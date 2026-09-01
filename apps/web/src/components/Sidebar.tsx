@@ -50,6 +50,7 @@ import {
   FolderIcon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
+  MessageSquareIcon,
   PinIcon,
   PinOffIcon,
   PlusIcon,
@@ -147,9 +148,10 @@ import { cn } from "~/lib/utils";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import {
-  ExowattIconStatusIndicator,
-  resolveExowattThreadStatus,
-} from "./ExowattIconStatusIndicator";
+  ExowattSidebarThreadIcon,
+  resolveExowattSidebarThreadIconName,
+} from "./exowatt/ExowattSidebarThreadIcon";
+import { SubagentIcon } from "./SubagentIcon";
 import { buildThreadActionMenuItems } from "./threadActionMenu.logic";
 import {
   animateSidebarLayoutChanges,
@@ -1112,10 +1114,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   // switching sidebars must not light up every historical thread as unread.
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveSidebarThreadStatus(thread);
-  const statusLight = resolveExowattThreadStatus({
-    sidebarStatus: status,
-    latestTurnState: thread.latestTurn?.state ?? null,
-  });
   // A woken thread reappears at its original position (the sort is
   // deliberately static), so the pill has to carry the weight. Snoozing is
   // an explicit act, so the pill clears only when the user re-engages:
@@ -1613,17 +1611,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
           >
             {/* Settled history recedes: dimmed favicon at rest, restored on
               hover so the tail stays scannable when you're hunting. */}
-            <ExowattIconStatusIndicator status={statusLight} compact>
-              <span
-                className={cn(
-                  "shrink-0 transition-opacity",
-                  (!props.isActive || variantAction === "unsettle") &&
-                    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                )}
-              >
-                {props.project ? <ProjectFavicon project={props.project} className="size-4" /> : null}
-              </span>
-            </ExowattIconStatusIndicator>
+            <ExowattSidebarThreadIcon
+              thread={thread}
+              className={cn(
+                "transition-opacity",
+                (!props.isActive || variantAction === "unsettle") &&
+                  "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+              )}
+            />
             {draftIndicator}
             {title}
             {pinIndicator}
@@ -1769,11 +1764,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
           <div className="relative z-10 h-[4.875rem] px-[var(--sidebar-row-content-inset)] py-[var(--sidebar-content-inset)]">
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
-              <ExowattIconStatusIndicator status={statusLight} compact>
-                {props.project ? (
-                  <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-                ) : null}
-              </ExowattIconStatusIndicator>
+              <ExowattSidebarThreadIcon thread={thread} />
               {props.projectDisplayName ? (
                 <span
                   className={cn(
@@ -2112,9 +2103,11 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
             />
           }
         >
-          {props.project ? (
-            <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-          ) : null}
+          <SubagentIcon
+            name={resolveExowattSidebarThreadIconName(thread)}
+            className="size-4 shrink-0 text-icon-muted"
+            fallbackIcon={MessageSquareIcon}
+          />
           <span className="min-w-0 flex-1 truncate">{thread.title}</span>
           <span className="shrink-0 text-xs text-muted-foreground/55 tabular-nums">
             {threadTimeLabel(thread)}

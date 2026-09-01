@@ -6,6 +6,7 @@ import {
   isSubagentIconName,
   type ModelSelection,
   type OrchestrationEvent,
+  type OrchestrationThread,
   type OrchestrationThreadActivity,
   ProviderDriverKind,
   type ProjectId,
@@ -66,6 +67,13 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
 import { GitWorkflowService } from "../../git/GitWorkflowService.ts";
+import {
+  EXOWATT_THREAD_ICON_BACKFILL_CONCURRENCY,
+  EXOWATT_THREAD_ICON_BACKFILL_SPACING,
+  exowattThreadIconBackfillCandidates,
+  exowattThreadIconSelection,
+  exowattThreadNeedsIcon,
+} from "./exowattThreadIcon.ts";
 const isProviderAdapterRequestError = Schema.is(ProviderAdapterRequestError);
 const isProviderAdapterValidationError = Schema.is(ProviderAdapterValidationError);
 const isProviderWorkspaceMissingError = Schema.is(ProviderWorkspaceMissingError);
@@ -767,6 +775,137 @@ const make = Effect.gen(function* () {
           ),
         ),
       { concurrency: 4, discard: true },
+    );
+  });
+
+  // Exowatt: per-thread sidebar icons ride the same Luna path as subagent
+  // icons. Nothing is persisted on failure so the client keeps its semantic
+  // fallback and the next server start can retry via backfill.
+  const runExowattThreadIconSelection = Effect.fn("runExowattThreadIconSelection")(
+    function* (input: {
+      readonly threadId: ThreadId;
+      /**
+       * Backfill passes the snapshot thread because the active-thread detail
+       * lookup excludes archived threads, which still need icons in the
+       * archive list.
+       */
+      readonly thread?: OrchestrationThread;
+    }) {
+      const thread = input.thread ?? (yield* resolveThread(input.threadId));
+      if (!thread || !exowattThreadNeedsIcon(thread)) {
+        return;
+      }
+      const project = yield* resolveProject(thread.projectId);
+      const selection = exowattThreadIconSelection(thread, project?.title);
+      if (!selection) {
+        return;
+      }
+      const cwd =
+        resolveThreadWorkspaceCwd({
+          thread,
+          projects: project ? [project] : [],
+        }) ?? process.cwd();
+      const { textGenerationModelSelection: modelSelection } =
+        yield* serverSettingsService.getSettings;
+      const generated = yield* textGeneration
+        .generateSubagentIcon({
+          cwd,
+          parentContext: selection.parentContext,
+          title: selection.title,
+          description: selection.description,
+          modelSelection,
+        })
+        .pipe(
+          Effect.timeoutOption(SUBAGENT_ICON_SELECTION_TIMEOUT),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.failCause(cause)
+              : Effect.logWarning("thread icon selection failed; client keeps semantic fallback", {
+                  threadId: thread.id,
+                  fallbackIcon: selection.fallbackIcon,
+                  cause: Cause.pretty(cause),
+                }).pipe(Effect.as(Option.none())),
+          ),
+        );
+      if (Option.isNone(generated)) {
+        return;
+      }
+      if (!isSubagentIconName(generated.value.icon)) {
+        yield* Effect.logWarning(
+          "thread icon selection returned an invalid icon; client keeps semantic fallback",
+          { threadId: thread.id, icon: generated.value.icon },
+        );
+        return;
+      }
+      // Re-read before writing: a live thread may have gained an icon while Luna
+      // was thinking. Archived threads are not readable here, so they rely on
+      // the in-flight set above for de-duplication.
+      const current = yield* resolveThread(input.threadId);
+      if (current?.icon != null) {
+        return;
+      }
+      yield* orchestrationEngine.dispatch({
+        type: "thread.meta.update",
+        commandId: yield* serverCommandId("exowatt-thread-icon-selected"),
+        threadId: thread.id,
+        icon: generated.value.icon,
+      });
+    },
+  );
+  const selectingExowattThreadIcons = new Set<string>();
+  const selectExowattThreadIcon = Effect.fn("selectExowattThreadIcon")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly thread?: OrchestrationThread;
+  }) {
+    if (selectingExowattThreadIcons.has(input.threadId)) {
+      return;
+    }
+    selectingExowattThreadIcons.add(input.threadId);
+    yield* runExowattThreadIconSelection(input).pipe(
+      Effect.ensuring(Effect.sync(() => selectingExowattThreadIcons.delete(input.threadId))),
+    );
+  });
+
+  const processExowattThreadIconSafely = (
+    event: Extract<ProviderIntentEvent, { type: "thread.meta-updated" }>,
+  ) => {
+    if (event.payload.title === undefined || event.payload.icon !== undefined) {
+      return Effect.void;
+    }
+    return selectExowattThreadIcon({ threadId: event.payload.threadId }).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("thread icon selection failed; client keeps semantic fallback", {
+              threadId: event.payload.threadId,
+              cause: Cause.pretty(cause),
+            }),
+      ),
+    );
+  };
+  const exowattThreadIconWorker = yield* makeDrainableWorker(processExowattThreadIconSafely);
+  const backfillExowattThreadIcons = Effect.fn("backfillExowattThreadIcons")(function* () {
+    const snapshot = yield* projectionSnapshotQuery.getSnapshot();
+    const candidates = exowattThreadIconBackfillCandidates(snapshot.threads);
+    if (candidates.length === 0) {
+      return;
+    }
+    yield* Effect.logDebug("backfilling thread icons", { count: candidates.length });
+    yield* Effect.forEach(
+      candidates,
+      (candidate) =>
+        selectExowattThreadIcon({ threadId: candidate.id, thread: candidate }).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("failed to backfill a thread icon", {
+                  threadId: candidate.id,
+                  cause: Cause.pretty(cause),
+                }),
+          ),
+          Effect.andThen(Effect.sleep(EXOWATT_THREAD_ICON_BACKFILL_SPACING)),
+        ),
+      { concurrency: EXOWATT_THREAD_ICON_BACKFILL_CONCURRENCY, discard: true },
     );
   });
 
@@ -1605,6 +1744,18 @@ const make = Effect.gen(function* () {
           ...generationInput,
         }).pipe(Effect.forkScoped);
       }
+
+      yield* selectExowattThreadIcon({ threadId: event.payload.threadId }).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.failCause(cause)
+            : Effect.logWarning("thread icon selection failed; client keeps semantic fallback", {
+                threadId: event.payload.threadId,
+                cause: Cause.pretty(cause),
+              }),
+        ),
+        Effect.forkScoped,
+      );
     }
 
     let compactionSessionEnsured = false;
@@ -2027,6 +2178,7 @@ const make = Effect.gen(function* () {
         if (event.payload.regenerateTitle) yield* threadTitleRegenerationWorker.enqueue(event);
         else if (event.payload.titleState?.needsRefinement)
           yield* maybeRefineThreadTitle(event.payload.threadId);
+        yield* exowattThreadIconWorker.enqueue(event);
         return;
       case "thread.session-set":
         if (event.payload.session.status === "ready")
@@ -2120,7 +2272,8 @@ const make = Effect.gen(function* () {
       if (
         (event.type === "thread.meta-updated" &&
           (event.payload.regenerateTitle === true ||
-            event.payload.titleState?.needsRefinement === true)) ||
+            event.payload.titleState?.needsRefinement === true ||
+            event.payload.title !== undefined)) ||
         (event.type === "thread.session-set" && event.payload.session.status === "ready") ||
         (event.type === "thread.activity-appended" &&
           directSubagentIconSelectionInput(event) !== undefined) ||
@@ -2145,6 +2298,17 @@ const make = Effect.gen(function* () {
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
             : Effect.logWarning("failed to scan for missing subagent icons", {
+                cause: Cause.pretty(cause),
+              }),
+        ),
+      ),
+    );
+    yield* forkParked(
+      backfillExowattThreadIcons().pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("failed to scan for missing thread icons", {
                 cause: Cause.pretty(cause),
               }),
         ),
@@ -2188,6 +2352,7 @@ const make = Effect.gen(function* () {
       yield* worker.drain;
       yield* threadTitleRegenerationWorker.drain;
       yield* subagentIconSelectionWorker.drain;
+      yield* exowattThreadIconWorker.drain;
     }),
   } satisfies ProviderCommandReactorShape;
 });

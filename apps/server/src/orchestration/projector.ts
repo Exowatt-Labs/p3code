@@ -630,6 +630,7 @@ export function projectEvent(
                 ? { branchPullRequest: payload.branchPullRequest }
                 : {}),
               ...legacyLinkPatch,
+              ...(payload.icon !== undefined ? { icon: payload.icon } : {}),
               updatedAt: payload.updatedAt,
             }),
           };
