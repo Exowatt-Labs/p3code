@@ -71,6 +71,8 @@ export class DesktopSshEnvironment extends Context.Service<
 export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliPackageSpec?: () => string;
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
+  // Exowatt: prepares the remote (P3 server install + phi check) before launch.
+  readonly prepareRemoteRunner?: SshTunnel.SshPrepareRemoteRunner;
 }
 
 function discoverDesktopSshHostsEffect(input?: { readonly homeDir?: string }) {
@@ -175,6 +177,9 @@ export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
         ...(options.resolveCliRunner === undefined
           ? {}
           : { resolveCliRunner: options.resolveCliRunner }),
+        ...(options.prepareRemoteRunner === undefined
+          ? {}
+          : { prepareRemoteRunner: options.prepareRemoteRunner }),
       }),
     ),
   );

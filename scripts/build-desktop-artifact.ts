@@ -35,6 +35,11 @@ import {
 } from "./lib/cli-external-packages.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import {
+  EXOWATT_REMOTE_SERVER_EXTRA_RESOURCE,
+  EXOWATT_REMOTE_SERVER_FILE_EXCLUSIONS,
+  stageExowattRemoteServerPackage,
+} from "./lib/exowatt-remote-server-package.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -972,6 +977,7 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz.sha256",
+  ...EXOWATT_REMOTE_SERVER_FILE_EXCLUSIONS,
 ] as const;
 // Windows terminal helpers cannot run on macOS and slow signing and notarization.
 export const MAC_FILE_EXCLUSIONS = [
@@ -1094,6 +1100,8 @@ export const DESKTOP_EXTRA_RESOURCES = [
     from: "apps/desktop/prod-resources/resource-monitor",
     to: "resource-monitor",
   },
+  // Exowatt distro: P3 server tarball for SSH remotes (see lib/exowatt-remote-server-package.ts).
+  EXOWATT_REMOTE_SERVER_EXTRA_RESOURCE,
 ] as const;
 export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/browser-secret", to: "browser-secret" },
@@ -3586,6 +3594,30 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     arch: options.arch,
     verbose: options.verbose,
   });
+  // Exowatt distro: SSH remotes install this exact server build instead of
+  // upstream `t3@<version>` so Phi is available there too.
+  {
+    const remoteServerPackage = yield* stageExowattRemoteServerPackage({
+      serverDistDir: distDirs.serverDist,
+      stageResourcesDir,
+      version: appVersion,
+      dependencies: resolvedServerDependencies,
+      overrides: resolvedOverrides,
+    });
+    yield* Effect.log(
+      `[desktop-artifact] Staged P3 remote server package ${remoteServerPackage.archiveName} (${String(remoteServerPackage.bytes)} bytes, sha256 ${remoteServerPackage.sha256}).`,
+    );
+    // Also publish it next to the DMG so the release workflow can attach it.
+    yield* fs.makeDirectory(options.outputDir, { recursive: true });
+    yield* fs.copyFile(
+      remoteServerPackage.archivePath,
+      path.join(options.outputDir, remoteServerPackage.archiveName),
+    );
+    yield* fs.copyFile(
+      `${remoteServerPackage.archivePath}.sha256`,
+      path.join(options.outputDir, `${remoteServerPackage.archiveName}.sha256`),
+    );
+  }
 
   yield* assertPlatformBuildResources(
     options.platform,
