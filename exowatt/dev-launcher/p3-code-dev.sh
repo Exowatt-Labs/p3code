@@ -83,7 +83,9 @@ stop_runner() {
 }
 
 # 1. Never run alongside the production app: both would open ~/.t3/userdata.
-if pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1; then
+# P3_DEV_ALLOW_PRODUCTION=1 skips the check (debugging only; two servers on one
+# SQLite state dir is not a supported mode).
+if [ "${P3_DEV_ALLOW_PRODUCTION:-0}" != "1" ] && pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1; then
   choice="$(dialog "P3 Code (production) is running. $APP_NAME uses the same threads, projects and settings and cannot run alongside it. Quit P3 Code and start $APP_NAME?" "Cancel" "Quit P3 Code & continue")"
   [ "$choice" = "Quit P3 Code & continue" ] || { log "cancelled: production running"; exit 0; }
   osascript -e "tell application id \"$PROD_BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
