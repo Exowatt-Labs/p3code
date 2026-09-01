@@ -222,6 +222,16 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
+import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
+import {
+  resolveExowattSidebarRowProjectPrefix,
+  resolveExowattSidebarRowVariant,
+} from "./exowatt/exowattSidebarDensity";
+import {
+  orderExowattSidebarSectionProjects,
+  partitionExowattSidebarSections,
+} from "./exowatt/exowattSidebarSections";
+import { useExowattSidebarCollapsedProjects } from "./exowatt/useExowattSidebarCollapsedProjects";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipProvider } from "./ui/tooltip";
 import { composerDraftHasUserContent, DraftId, useComposerDraftStore } from "../composerDraftStore";
@@ -2859,6 +2869,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   }
                   onGroupByProjectChange={(enabled) =>
                     updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
+                  }
+                  projectSort={exowattProjectSort}
+                  onProjectSortChange={(sort) =>
+                    updateClientSettings({ "exowatt.sidebarProjectSort": sort })
                   }
                 />
               }

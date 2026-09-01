@@ -31,7 +31,7 @@ describe("applyExowattCustomization", () => {
 
     expect(root.dataset.exowattAccent).toBe("sunrise");
     expect(root.dataset.exowattNewThreadSunrise).toBe("on");
-    expect(root.dataset.exowattSidebarDensity).toBe("comfortable");
+    expect(root.dataset.exowattSidebarDensity).toBe("compact");
     expect(root.dataset.exowattSidebarSort).toBe("activity");
     expect(root.dataset.exowattStatusLightBlink).toBe("standard");
     expect(root.style.getPropertyValue("--exowatt-accent-light")).not.toBe("");

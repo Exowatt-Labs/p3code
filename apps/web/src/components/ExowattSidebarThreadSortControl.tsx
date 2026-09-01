@@ -1,4 +1,7 @@
-import type { ExowattSidebarThreadSortMode } from "@t3tools/contracts/settings";
+import type {
+  ExowattSidebarProjectSort,
+  ExowattSidebarThreadSortMode,
+} from "@t3tools/contracts/settings";
 import {
   ArrowDownAZIcon,
   ArrowUpDownIcon,
@@ -6,6 +9,7 @@ import {
   CircleDotIcon,
   Clock3Icon,
   FoldersIcon,
+  HandIcon,
 } from "lucide-react";
 import type { ComponentType } from "react";
 
@@ -34,16 +38,32 @@ export const EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS: readonly {
 ];
 const SORT_OPTIONS = EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS;
 
+/** Section order for the grouped default sidebar (PR #23's project sort set). */
+export const EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS: readonly {
+  readonly value: ExowattSidebarProjectSort;
+  readonly label: string;
+  readonly icon: ComponentType<{ className?: string }>;
+}[] = [
+  { value: "activity", label: "Last activity", icon: Clock3Icon },
+  { value: "created_at", label: "Created date", icon: CalendarDaysIcon },
+  { value: "name", label: "Name", icon: ArrowDownAZIcon },
+  { value: "manual", label: "Manual", icon: HandIcon },
+];
+
 export function ExowattSidebarThreadSortControl({
   mode,
   groupByProject,
+  projectSort,
   onModeChange,
   onGroupByProjectChange,
+  onProjectSortChange,
 }: {
   readonly mode: ExowattSidebarThreadSortMode;
   readonly groupByProject: boolean;
+  readonly projectSort?: ExowattSidebarProjectSort | undefined;
   readonly onModeChange: (mode: ExowattSidebarThreadSortMode) => void;
   readonly onGroupByProjectChange: (enabled: boolean) => void;
+  readonly onProjectSortChange?: ((sort: ExowattSidebarProjectSort) => void) | undefined;
 }) {
   return (
     <Menu>
@@ -85,12 +105,37 @@ export function ExowattSidebarThreadSortControl({
           checked={groupByProject}
           onCheckedChange={onGroupByProjectChange}
           variant="switch"
+          data-testid="exowatt-sidebar-group-by-project"
         >
           <span className="flex items-center gap-2">
             <FoldersIcon className="size-4 text-muted-foreground" />
-            <span>Group by project/workspace</span>
+            <span>Group by project</span>
           </span>
         </MenuCheckboxItem>
+        {groupByProject && projectSort !== undefined && onProjectSortChange ? (
+          <>
+            <MenuSeparator />
+            <MenuGroup>
+              <MenuGroupLabel>Sort projects</MenuGroupLabel>
+              <MenuRadioGroup
+                value={projectSort}
+                onValueChange={(value) => onProjectSortChange(value as ExowattSidebarProjectSort)}
+              >
+                {EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS.map((option) => {
+                  const Icon = option.icon;
+                  return (
+                    <MenuRadioItem key={option.value} value={option.value}>
+                      <span className="flex items-center gap-2">
+                        <Icon className="size-4 text-muted-foreground" />
+                        <span>{option.label}</span>
+                      </span>
+                    </MenuRadioItem>
+                  );
+                })}
+              </MenuRadioGroup>
+            </MenuGroup>
+          </>
+        ) : null}
       </MenuPopup>
     </Menu>
   );
