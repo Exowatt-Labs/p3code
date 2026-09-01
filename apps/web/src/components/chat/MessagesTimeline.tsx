@@ -144,6 +144,7 @@ import {
   buildExpandedImagePreview,
   ExpandedImagePreview,
 } from "./ExpandedImagePreview";
+import { SubagentIcon } from "../SubagentIcon";
 import {
   SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
   SnapShotAttachmentDetails,
@@ -4097,6 +4098,13 @@ function AgentSpawnMemberRow({
       )}
     >
       <div className="flex select-none items-center gap-1.5">
+        <SubagentIcon
+          name={agent.icon}
+          className={cn(
+            "size-3.5 shrink-0",
+            agent.status === "failed" ? failedToolIconClassName : "text-muted-foreground",
+          )}
+        />
         <p className="flex min-w-0 flex-1 items-baseline gap-1.5 text-sm leading-relaxed">
           <span
             className={cn(

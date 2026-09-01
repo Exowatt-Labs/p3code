@@ -17,7 +17,11 @@
  * folding (completion can create an agent; a late start only fills
  * metadata).
  */
-import type { OrchestrationThreadActivity } from "@t3tools/contracts";
+import {
+  isSubagentIconName,
+  type OrchestrationThreadActivity,
+  type SubagentIconName,
+} from "@t3tools/contracts";
 
 export type RuntimeSubagentStatus =
   | "pending"
@@ -59,6 +63,7 @@ export interface SubagentRunHandles {
 export interface RuntimeSubagent {
   readonly id: string;
   readonly kind: "subagent" | "subagent_batch" | "workflow" | "workflow_agent";
+  readonly icon: SubagentIconName | null;
   readonly title: string;
   readonly role: string | null;
   readonly model: string | null;
@@ -228,6 +233,7 @@ function mergeUsageMax(
 interface MutableAgent {
   id: string;
   kind: RuntimeSubagent["kind"];
+  icon: SubagentIconName | null;
   title: string;
   role: string | null;
   model: string | null;
@@ -285,6 +291,7 @@ function getOrCreate(
   const created: MutableAgent = {
     id,
     kind: kindFromPayload(payload, id),
+    icon: isSubagentIconName(payload.icon) ? payload.icon : null,
     title: asString(payload.title) ?? asString(payload.detail) ?? id,
     role: asString(payload.role) ?? null,
     model: asString(payload.model) ?? null,
@@ -318,6 +325,7 @@ function getOrCreate(
 /** Metadata fill from any payload: never downgrades known values to null. */
 function fillMetadata(agent: MutableAgent, payload: Record<string, unknown>): void {
   if (payload.taskType === "subagent_batch") agent.kind = "subagent_batch";
+  if (isSubagentIconName(payload.icon)) agent.icon = payload.icon;
   const title = asString(payload.title);
   if (title) agent.title = title;
   const role = asString(payload.role);

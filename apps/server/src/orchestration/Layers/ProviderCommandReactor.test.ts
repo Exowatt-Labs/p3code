@@ -345,6 +345,14 @@ describe("ProviderCommandReactor", () => {
         }),
       ),
     );
+    const generateSubagentIcon = vi.fn<TextGenerationShape["generateSubagentIcon"]>((_) =>
+      Effect.fail(
+        new TextGenerationError({
+          operation: "generateSubagentIcon",
+          detail: "disabled in test harness",
+        }),
+      ),
+    );
     const providerSnapshots = [
       {
         instanceId: modelSelection.instanceId,
@@ -488,6 +496,7 @@ describe("ProviderCommandReactor", () => {
         Layer.mock(TextGeneration, {
           generateBranchName,
           generateThreadTitle,
+          generateSubagentIcon,
         }),
       ),
       Layer.provideMerge(ServerSettingsService.layerTest()),
@@ -624,6 +633,7 @@ describe("ProviderCommandReactor", () => {
       refreshStatus,
       generateBranchName,
       generateThreadTitle,
+      generateSubagentIcon,
       runtimeSessions,
       stateDir,
       drain,
@@ -848,6 +858,111 @@ describe("ProviderCommandReactor", () => {
       );
     }),
   );
+  it("selects and persists a validated icon for a direct subagent", async () => {
+    const harness = await createHarness();
+    const now = "2026-01-01T00:00:00.000Z";
+    harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "shield-check" }));
+    await Effect.runPromise(Effect.yieldNow);
+
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.activity.append",
+        commandId: CommandId.make("cmd-direct-agent-start"),
+        threadId: ThreadId.make("thread-1"),
+        activity: {
+          id: EventId.make("activity-direct-agent-start"),
+          tone: "info",
+          kind: "task.started",
+          summary: "Subagent started",
+          payload: {
+            taskId: "agent-1",
+            taskType: "local_agent",
+            agentKind: "agent",
+            title: "Review authentication",
+            detail: "Audit access controls and session boundaries.",
+            icon: "bot",
+          },
+          turnId: null,
+          createdAt: now,
+        },
+        createdAt: now,
+      }),
+    );
+
+    await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
+    await harness.drain();
+
+    expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
+      cwd: "/tmp/provider-project",
+      title: "Review authentication",
+      description: "Audit access controls and session boundaries.",
+      modelSelection: {
+        instanceId: "codex",
+        model: "gpt-5.6-luna",
+        options: [{ id: "reasoningEffort", value: "low" }],
+      },
+    });
+    const thread = (await harness.readModel()).threads.find(
+      (entry) => entry.id === ThreadId.make("thread-1"),
+    );
+    expect(
+      thread?.activities.some(
+        (activity) =>
+          activity.kind === "task.updated" &&
+          typeof activity.payload === "object" &&
+          activity.payload !== null &&
+          (activity.payload as Record<string, unknown>).taskId === "agent-1" &&
+          (activity.payload as Record<string, unknown>).icon === "shield-check",
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the persisted fallback when icon selection fails", async () => {
+    const harness = await createHarness();
+    const now = "2026-01-01T00:00:00.000Z";
+    await Effect.runPromise(Effect.yieldNow);
+
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.activity.append",
+        commandId: CommandId.make("cmd-direct-agent-fallback"),
+        threadId: ThreadId.make("thread-1"),
+        activity: {
+          id: EventId.make("activity-direct-agent-fallback"),
+          tone: "info",
+          kind: "task.started",
+          summary: "Subagent started",
+          payload: {
+            taskId: "agent-fallback",
+            taskType: "local_agent",
+            agentKind: "agent",
+            title: "Inspect database",
+            detail: "Review persistence behavior.",
+            icon: "database",
+          },
+          turnId: null,
+          createdAt: now,
+        },
+        createdAt: now,
+      }),
+    );
+
+    await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
+    await harness.drain();
+
+    const thread = (await harness.readModel()).threads.find(
+      (entry) => entry.id === ThreadId.make("thread-1"),
+    );
+    const iconPayloads = thread?.activities
+      .filter(
+        (activity) =>
+          typeof activity.payload === "object" &&
+          activity.payload !== null &&
+          (activity.payload as Record<string, unknown>).taskId === "agent-fallback",
+      )
+      .map((activity) => (activity.payload as Record<string, unknown>).icon);
+    expect(iconPayloads).toEqual(["database"]);
+  });
 
   it("reacts to thread.turn.start by ensuring session and sending provider turn", async () => {
     const harness = await createHarness();
