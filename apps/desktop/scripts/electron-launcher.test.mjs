@@ -36,6 +36,36 @@ describe("electron development launcher", () => {
     );
   });
 
+  it("carries the exowatt dev-launcher settings into Dock relaunches", () => {
+    const script = makeDevelopmentLauncherScript({
+      electronBinaryPath: "/repo/node_modules/electron/Electron",
+      mainEntryPath: "/repo/apps/desktop/dist-electron/main.cjs",
+      desktopRoot: "/repo/apps/desktop",
+      environment: {
+        T3CODE_DEV_INSTANCE: "p3code-dev",
+        T3CODE_DESKTOP_KEYCHAIN_APP_NAME: "t3code",
+      },
+    });
+
+    assert.include(
+      script,
+      "if [ -z \"${T3CODE_DEV_INSTANCE:-}\" ]; then export T3CODE_DEV_INSTANCE='p3code-dev'; fi",
+    );
+    assert.include(
+      script,
+      "if [ -z \"${T3CODE_DESKTOP_KEYCHAIN_APP_NAME:-}\" ]; then export T3CODE_DESKTOP_KEYCHAIN_APP_NAME='t3code'; fi",
+    );
+    assert.notInclude(
+      makeDevelopmentLauncherScript({
+        electronBinaryPath: "/repo/node_modules/electron/Electron",
+        mainEntryPath: "/repo/apps/desktop/dist-electron/main.cjs",
+        desktopRoot: "/repo/apps/desktop",
+        environment: {},
+      }),
+      "T3CODE_DESKTOP_KEYCHAIN_APP_NAME",
+    );
+  });
+
   it("repairs Electron before loading the package entrypoint", () => {
     const calls = [];
     const electronPath = resolveElectronBinaryPath({
