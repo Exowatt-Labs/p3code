@@ -196,7 +196,9 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.equal(defaultsByCommand.get("thread.previous"), "mod+shift+[");
       assert.equal(defaultsByCommand.get("thread.next"), "mod+shift+]");
       assert.equal(defaultsByCommand.get("thread.settle"), "mod+shift+s");
-      assert.equal(defaultsByCommand.get("thread.pin"), "mod+shift+p");
+      assert.equal(defaultsByCommand.get("thread.pin"), "mod+alt+shift+p");
+      assert.equal(defaultsByCommand.get("settings.open"), "mod+shift+p");
+      assert.equal(defaultsByCommand.get("commandPalette.toggle"), "mod+k");
       assert.equal(defaultsByCommand.get("thread.jump.1"), "mod+1");
       assert.equal(defaultsByCommand.get("thread.jump.9"), "mod+9");
       assert.equal(defaultsByCommand.get("modelPicker.toggle"), "mod+shift+m");
@@ -305,6 +307,39 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         }
         assert.isTrue(byCommand.has("script.run-tests.run"));
       }).pipe(Effect.provide(makeKeybindingsLayer())),
+  );
+
+  it.effect("migrates the legacy thread-pin conflict before adding Open Settings", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
+        { key: "mod+k", command: "commandPalette.toggle", when: "!terminalFocus" },
+      ]);
+
+      yield* Effect.gen(function* () {
+        const keybindings = yield* Keybindings.Keybindings;
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+      });
+
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.isFalse(
+        persisted.some((entry) => entry.command === "thread.pin" && entry.key === "mod+shift+p"),
+      );
+      assert.isTrue(
+        persisted.some(
+          (entry) => entry.command === "thread.pin" && entry.key === "mod+alt+shift+p",
+        ),
+      );
+      assert.isTrue(
+        persisted.some((entry) => entry.command === "settings.open" && entry.key === "mod+shift+p"),
+      );
+      assert.isTrue(
+        persisted.some(
+          (entry) => entry.command === "commandPalette.toggle" && entry.key === "mod+k",
+        ),
+      );
+    }).pipe(Effect.provide(makeKeybindingsLayer())),
   );
 
   it.effect("skips conflicting default keybindings on startup and logs a detailed warning", () => {
