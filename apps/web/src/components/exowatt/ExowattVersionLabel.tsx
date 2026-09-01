@@ -1,4 +1,4 @@
-import { APP_VERSION } from "../../branding";
+import { APP_GIT_SHA, APP_VERSION } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -18,6 +18,7 @@ const fullVersionLabel = (product: "t3code" | "P3 Code", version: string): strin
 export function formatExowattVersionLabel(
   appVersion: string,
   isDevelopment: boolean,
+  gitSha = "",
 ): ExowattVersionLabelPresentation {
   const normalizedAppVersion = normalizeVersion(appVersion) || "dev";
   const upstreamVersion = /^(\d+\.\d+\.\d+)/u.exec(normalizedAppVersion)?.[1] ?? "dev";
@@ -25,11 +26,15 @@ export function formatExowattVersionLabel(
   const compactP3Version = p3Version.startsWith(`${upstreamVersion}-`)
     ? p3Version.slice(upstreamVersion.length + 1)
     : p3Version;
+  // A dev build is whatever commit the checkout is on; make that visible so a
+  // daily-driven dev app can be checked against exowatt/main at a glance.
+  const shortSha = isDevelopment ? gitSha.trim().slice(0, 7) : "";
+  const shaSuffix = shortSha ? `·${shortSha}` : "";
   const t3VersionLabel = fullVersionLabel("t3code", upstreamVersion);
-  const p3VersionLabel = fullVersionLabel("P3 Code", p3Version);
+  const p3VersionLabel = `${fullVersionLabel("P3 Code", p3Version)}${shortSha ? ` @ ${shortSha}` : ""}`;
 
   return {
-    compactLabel: `T3 ${upstreamVersion} · P3 ${compactP3Version}`,
+    compactLabel: `T3 ${upstreamVersion} · P3 ${compactP3Version}${shaSuffix}`,
     t3VersionLabel,
     p3VersionLabel,
     copyText: `${t3VersionLabel}\n${p3VersionLabel}`,
@@ -37,7 +42,7 @@ export function formatExowattVersionLabel(
 }
 
 export function ExowattVersionLabel() {
-  const presentation = formatExowattVersionLabel(APP_VERSION, import.meta.env.DEV);
+  const presentation = formatExowattVersionLabel(APP_VERSION, import.meta.env.DEV, APP_GIT_SHA);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: "P3 Code version information",
     timeout: 1_200,
