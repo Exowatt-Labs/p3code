@@ -748,8 +748,16 @@ const make = Effect.gen(function* () {
   // icons. Nothing is persisted on failure so the client keeps its semantic
   // fallback and the next server start can retry via backfill.
   const runExowattThreadIconSelection = Effect.fn("runExowattThreadIconSelection")(
-    function* (input: { readonly threadId: ThreadId }) {
-      const thread = yield* resolveThread(input.threadId);
+    function* (input: {
+      readonly threadId: ThreadId;
+      /**
+       * Backfill passes the snapshot thread because the active-thread detail
+       * lookup excludes archived threads, which still need icons in the
+       * archive list.
+       */
+      readonly thread?: OrchestrationThread;
+    }) {
+      const thread = input.thread ?? (yield* resolveThread(input.threadId));
       if (!thread || !exowattThreadNeedsIcon(thread)) {
         return;
       }
@@ -795,8 +803,11 @@ const make = Effect.gen(function* () {
         );
         return;
       }
+      // Re-read before writing: a live thread may have gained an icon while Luna
+      // was thinking. Archived threads are not readable here, so they rely on
+      // the in-flight set above for de-duplication.
       const current = yield* resolveThread(input.threadId);
-      if (!current || current.icon != null) {
+      if (current?.icon != null) {
         return;
       }
       yield* orchestrationEngine.dispatch({
@@ -810,6 +821,7 @@ const make = Effect.gen(function* () {
   const selectingExowattThreadIcons = new Set<string>();
   const selectExowattThreadIcon = Effect.fn("selectExowattThreadIcon")(function* (input: {
     readonly threadId: ThreadId;
+    readonly thread?: OrchestrationThread;
   }) {
     if (selectingExowattThreadIcons.has(input.threadId)) {
       return;
@@ -848,7 +860,7 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(
       candidates,
       (candidate) =>
-        selectExowattThreadIcon({ threadId: candidate.id }).pipe(
+        selectExowattThreadIcon({ threadId: candidate.id, thread: candidate }).pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.interrupt

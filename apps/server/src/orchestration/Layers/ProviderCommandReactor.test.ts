@@ -155,6 +155,8 @@ describe("ProviderCommandReactor", () => {
     readonly subagentActivityBeforeStart?: OrchestrationThreadActivity;
     /** Exowatt: seed thread-1 with a first user prompt before the reactor starts. */
     readonly userMessageBeforeStart?: string;
+    /** Exowatt: archive thread-1 after seeding its prompt, before the reactor starts. */
+    readonly archiveBeforeStart?: boolean;
     /** Exowatt: make Luna icon selection succeed with this icon from the first call. */
     readonly iconSelectionResult?: SubagentIconName;
     readonly interruptTurnEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
@@ -544,6 +546,15 @@ describe("ProviderCommandReactor", () => {
           createdAt: now,
         }),
       );
+      if (input.archiveBeforeStart === true) {
+        await Effect.runPromise(
+          engine.dispatch({
+            type: "thread.archive",
+            commandId: CommandId.make("cmd-archive-before-reactor-start"),
+            threadId: ThreadId.make("thread-1"),
+          }),
+        );
+      }
     }
 
     scope = await Effect.runPromise(Scope.make("sequential"));
@@ -855,6 +866,18 @@ describe("ProviderCommandReactor", () => {
       expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
         description: "Audit the auth flow for session leaks",
       });
+    });
+
+    it("backfills archived threads too, since they still render in the archive list", async () => {
+      const harness = await createHarness({
+        userMessageBeforeStart: "Migrate the billing cron to the new scheduler",
+        archiveBeforeStart: true,
+        iconSelectionResult: "database",
+      });
+
+      await waitFor(() => harness.generateSubagentIcon.mock.calls.length >= 1);
+      await waitFor(async () => (await readThread(harness))?.icon === "database");
+      expect((await readThread(harness))?.archivedAt).not.toBeNull();
     });
 
     it("does not backfill threads that never received a user message", async () => {
