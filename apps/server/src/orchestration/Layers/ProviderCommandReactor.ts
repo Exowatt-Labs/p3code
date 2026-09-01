@@ -6,6 +6,7 @@ import {
   isSubagentIconName,
   type ModelSelection,
   type OrchestrationEvent,
+  type OrchestrationThread,
   type OrchestrationThreadActivity,
   ProviderDriverKind,
   type ProjectId,
