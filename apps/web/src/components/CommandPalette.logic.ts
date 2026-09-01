@@ -47,6 +47,22 @@ export interface CommandPaletteUiState {
   readonly openIntent: CommandPaletteOpenIntent | null;
 }
 
+export function dispatchGlobalNavigationShortcut(
+  event: {
+    readonly defaultPrevented: boolean;
+    readonly preventDefault: () => void;
+    readonly stopImmediatePropagation: () => void;
+  },
+  command: KeybindingCommand | null,
+  actions: { readonly openSettings: () => void },
+): boolean {
+  if (event.defaultPrevented || command !== "settings.open") return false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  actions.openSettings();
+  return true;
+}
+
 export type CommandPaletteUiAction =
   | { readonly _tag: "SetOpen"; readonly open: boolean }
   | { readonly _tag: "ToggleMode"; readonly mode: SearchOverlayMode }
