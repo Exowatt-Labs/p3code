@@ -82,6 +82,7 @@ export interface ThreadTitleGenerationResult {
 
 export interface SubagentIconGenerationInput {
   cwd: string;
+  parentContext: string;
   title: string;
   description: string;
   /** What model and provider to use for generation. */
