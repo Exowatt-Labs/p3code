@@ -3,11 +3,11 @@ import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thr
 import { Spinner } from "~/components/ui/spinner";
 import {
   ArchiveIcon,
-  ArrowUpDownIcon,
   ChevronRightIcon,
   FolderPlusIcon,
   Globe2Icon,
   SearchIcon,
+  LoaderIcon,
   SquarePenIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -78,11 +78,8 @@ import {
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
-  MAX_SIDEBAR_THREAD_PREVIEW_COUNT,
-  MIN_SIDEBAR_THREAD_PREVIEW_COUNT,
   type SidebarProjectSortOrder,
   type SidebarThreadPreviewCount,
-  type SidebarThreadSortOrder,
 } from "@t3tools/contracts/settings";
 import { isDesktopLocalConnectionTarget, isWslConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
@@ -163,14 +160,6 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 import { Input } from "./ui/input";
-import { Menu, MenuGroup, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./ui/menu";
-import {
-  NumberField,
-  NumberFieldDecrement,
-  NumberFieldGroup,
-  NumberFieldIncrement,
-  NumberFieldInput,
-} from "./ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import {
@@ -210,10 +199,13 @@ import {
   useThreadJumpHintsVisible,
   ThreadStatusPill,
 } from "./Sidebar.logic";
-import { sortThreads } from "../lib/threadSort";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { ExowattSidebarProductNav } from "./exowatt/ExowattSidebarProductNav";
+import { ExowattSidebarEmptyThreadsLabel } from "./exowatt/ExowattSidebarEmptyThreadsLabel";
+import { ExowattSidebarSortFilterMenu } from "./exowatt/ExowattSidebarSortFilterMenu";
 import { ExowattSidebarThreadIcon } from "./exowatt/ExowattSidebarThreadIcon";
+import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
+import { ExowattSidebarVisibleThreadsField } from "./exowatt/ExowattSidebarVisibleThreadsField";
+import { useExowattSidebarProjectThreadOrder } from "./exowatt/useExowattSidebarProjectThreadOrder";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
@@ -243,10 +235,9 @@ const SIDEBAR_SORT_LABELS: Record<SidebarProjectSortOrder, string> = {
   created_at: "Created at",
   manual: "Manual",
 };
-const SIDEBAR_THREAD_SORT_LABELS: Record<SidebarThreadSortOrder, string> = {
-  updated_at: "Last user message",
-  created_at: "Created at",
-};
+const SIDEBAR_PROJECT_SORT_OPTIONS = (
+  Object.entries(SIDEBAR_SORT_LABELS) as Array<[SidebarProjectSortOrder, string]>
+).map(([value, label]) => ({ value, label }));
 const SIDEBAR_LIST_ANIMATION_OPTIONS = {
   duration: 180,
   easing: "ease-out",
@@ -263,13 +254,6 @@ const SIDEBAR_ICON_ACTION_BUTTON_CLASS =
 function SidebarThreadDetailPrewarmer({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   useEnvironmentThread(threadRef.environmentId, threadRef.threadId);
   return null;
-}
-
-function clampSidebarThreadPreviewCount(value: number): SidebarThreadPreviewCount {
-  return Math.min(
-    MAX_SIDEBAR_THREAD_PREVIEW_COUNT,
-    Math.max(MIN_SIDEBAR_THREAD_PREVIEW_COUNT, value),
-  ) as SidebarThreadPreviewCount;
 }
 
 function formatProjectMemberActionLabel(
@@ -1014,7 +998,7 @@ const SidebarProjectThreadList = memo(function SidebarProjectThreadList(
             data-thread-selection-safe
             className="flex h-8 w-full translate-x-0 items-center px-2 text-left text-xs text-sidebar-muted-foreground/75"
           >
-            <span>No threads yet</span>
+            <ExowattSidebarEmptyThreadsLabel />
           </div>
         </SidebarMenuSubItem>
       ) : null}
@@ -2800,7 +2784,6 @@ interface SidebarProjectsContentProps {
   desktopUpdateActionPending: boolean;
   handleDesktopUpdateButtonClick: () => void;
   projectSortOrder: SidebarProjectSortOrder;
-  threadSortOrder: SidebarThreadSortOrder;
   threadPreviewCount: SidebarThreadPreviewCount;
   openAddProject: () => void;
   isManualProjectSorting: boolean;
@@ -2843,7 +2826,6 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
     desktopUpdateActionPending,
     handleDesktopUpdateButtonClick,
     projectSortOrder,
-    threadSortOrder,
     threadPreviewCount,
     openAddProject,
     isManualProjectSorting,
@@ -2932,13 +2914,16 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
         <div className="mb-1 flex items-center justify-between pl-2 pr-1.5">
           <span className="text-xs font-medium text-sidebar-muted-foreground/80">Projects</span>
           <div className="flex items-center gap-1">
-            <ProjectSortMenu
+            <ExowattSidebarSortFilterMenu
+              projectSortOptions={SIDEBAR_PROJECT_SORT_OPTIONS}
               projectSortOrder={projectSortOrder}
-              threadSortOrder={threadSortOrder}
-              threadPreviewCount={threadPreviewCount}
               onProjectSortOrderChange={handleProjectSortOrderChange}
-              onThreadSortOrderChange={handleThreadSortOrderChange}
-              onThreadPreviewCountChange={handleThreadPreviewCountChange}
+              visibleThreadsControl={
+                <ExowattSidebarVisibleThreadsField
+                  value={threadPreviewCount}
+                  onChange={handleThreadPreviewCountChange}
+                />
+              }
             />
             <Tooltip>
               <TooltipTrigger
@@ -3282,7 +3267,7 @@ function clearThreadSelectionOnOutsideMouseDown(event: globalThis.MouseEvent) {
 export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const reorderProjects = useUiStateStore((store) => store.reorderProjects);
   const navigate = useNavigate();
-  const sidebarThreadSortOrder = useClientSettings((s) => s.sidebarThreadSortOrder);
+  const orderProjectThreads = useExowattSidebarProjectThreadOrder();
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const sidebarThreadPreviewCount = useClientSettings((s) => s.sidebarThreadPreviewCount);
   const handleNewThread = useNewThreadHandler();
@@ -3630,7 +3615,6 @@ export default function LegacySidebar({ routeReveal }: { routeReveal: SidebarRou
         desktopUpdateActionPending={desktopUpdateActionPending}
         handleDesktopUpdateButtonClick={handleDesktopUpdateButtonClick}
         projectSortOrder={sidebarProjectSortOrder}
-        threadSortOrder={sidebarThreadSortOrder}
         threadPreviewCount={sidebarThreadPreviewCount}
         openAddProject={openAddProjectCommandPalette}
         isManualProjectSorting={isManualProjectSorting}

@@ -22,7 +22,7 @@ import {
 } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
-const SORT_OPTIONS: readonly {
+export const EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS: readonly {
   readonly value: ExowattSidebarThreadSortMode;
   readonly label: string;
   readonly icon: ComponentType<{ className?: string }>;
@@ -32,6 +32,7 @@ const SORT_OPTIONS: readonly {
   { value: "name", label: "Name", icon: ArrowDownAZIcon },
   { value: "status", label: "Status", icon: CircleDotIcon },
 ];
+const SORT_OPTIONS = EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS;
 
 export function ExowattSidebarThreadSortControl({
   mode,

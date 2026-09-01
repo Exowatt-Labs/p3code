@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   compareExowattSidebarThreads,
+  matchesExowattSidebarThreadFilter,
+  orderExowattSidebarProjectThreads,
   resolveExowattSidebarThreadStatusGroup,
   sortExowattSidebarThreads,
   type ExowattSidebarSortableThread,
@@ -122,5 +124,58 @@ describe("compareExowattSidebarThreads", () => {
       "newest",
       "older",
     ]);
+  });
+});
+
+describe("matchesExowattSidebarThreadFilter", () => {
+  it("keeps everything under the all filter", () => {
+    expect(matchesExowattSidebarThreadFilter(thread("a"), "all")).toBe(true);
+  });
+
+  it("matches running, needs-attention and pinned threads by their signals", () => {
+    const running = thread("running", { backgroundLiveness: "working" });
+    const attention = thread("attention", { hasPendingApprovals: true });
+    const pinned = thread("pinned", { pinnedAt: "2026-08-01T10:00:00.000Z" });
+    const idle = thread("idle");
+
+    expect(matchesExowattSidebarThreadFilter(running, "running")).toBe(true);
+    expect(matchesExowattSidebarThreadFilter(idle, "running")).toBe(false);
+    expect(matchesExowattSidebarThreadFilter(attention, "needs-attention")).toBe(true);
+    expect(matchesExowattSidebarThreadFilter(running, "needs-attention")).toBe(false);
+    expect(matchesExowattSidebarThreadFilter(pinned, "pinned")).toBe(true);
+    expect(matchesExowattSidebarThreadFilter(idle, "pinned")).toBe(false);
+  });
+});
+
+describe("orderExowattSidebarProjectThreads", () => {
+  it("filters first and then sorts with pinned threads on top", () => {
+    const ordered = orderExowattSidebarProjectThreads(
+      [
+        thread("idle-old", { updatedAt: "2026-08-01T09:00:00.000Z" }),
+        thread("running-old", {
+          backgroundLiveness: "working",
+          updatedAt: "2026-08-01T09:30:00.000Z",
+        }),
+        thread("running-new", {
+          backgroundLiveness: "working",
+          updatedAt: "2026-08-01T11:00:00.000Z",
+        }),
+        thread("running-pinned", {
+          backgroundLiveness: "working",
+          pinnedAt: "2026-08-01T08:00:00.000Z",
+          updatedAt: "2026-08-01T08:00:00.000Z",
+        }),
+      ],
+      { mode: "activity", filter: "running" },
+    );
+
+    expect(ordered.map(({ id }) => id)).toEqual(["running-pinned", "running-new", "running-old"]);
+  });
+
+  it("returns the same ordering as the plain sort when no filter is active", () => {
+    const threads = [thread("b", { title: "Bravo" }), thread("a", { title: "alpha" })];
+    expect(orderExowattSidebarProjectThreads(threads, { mode: "name", filter: "all" })).toEqual(
+      sortExowattSidebarThreads(threads, { mode: "name" }),
+    );
   });
 });
