@@ -2,12 +2,15 @@ import {
   type ChatAttachment,
   CommandId,
   EventId,
+  fallbackSubagentIconName,
   isSubagentIconName,
   type ModelSelection,
   type OrchestrationEvent,
+  type OrchestrationThreadActivity,
   ProviderDriverKind,
   type ProjectId,
   type OrchestrationSession,
+  type SubagentIconName,
   ThreadId,
   type ProviderSession,
   type RuntimeMode,
@@ -121,16 +124,25 @@ const SUBAGENT_ICON_SELECTION_TIMEOUT = Duration.seconds(10);
 const DEFAULT_RUNTIME_MODE: RuntimeMode = "full-access";
 export function directSubagentIconSelectionInput(
   event: Extract<OrchestrationEvent, { type: "thread.activity-appended" }>,
-):
-  | {
-      readonly taskId: string;
-      readonly title: string;
-      readonly description: string;
-    }
-  | undefined {
-  const { activity } = event.payload;
+): DirectSubagentIconSelection | undefined {
+  return directSubagentIconSelectionFromActivity(event.payload.activity);
+}
+
+type DirectSubagentIconSelection = {
+  readonly taskId: string;
+  readonly title: string;
+  readonly description: string;
+  readonly existingIcon: SubagentIconName | undefined;
+};
+
+function directSubagentIconSelectionFromActivity(
+  activity: OrchestrationThreadActivity,
+  includeRetainedLifecycleRows = false,
+): DirectSubagentIconSelection | undefined {
   if (
-    activity.kind !== "task.started" ||
+    (activity.kind !== "task.started" &&
+      (!includeRetainedLifecycleRows ||
+        !["task.progress", "task.updated", "task.completed"].includes(activity.kind))) ||
     typeof activity.payload !== "object" ||
     activity.payload === null
   ) {
@@ -140,7 +152,8 @@ export function directSubagentIconSelectionInput(
   if (
     payload.agentKind !== "agent" ||
     payload.taskType === "local_workflow" ||
-    payload.parentAgentId !== undefined ||
+    payload.workflowName !== undefined ||
+    payload.phaseIndex !== undefined ||
     typeof payload.taskId !== "string"
   ) {
     return undefined;
@@ -158,10 +171,27 @@ export function directSubagentIconSelectionInput(
     typeof payload.detail === "string" && payload.detail.trim().length > 0
       ? payload.detail.trim()
       : title;
-  return { taskId: payload.taskId, title, description };
+  return {
+    taskId: payload.taskId,
+    title,
+    description,
+    existingIcon: isSubagentIconName(payload.icon) ? payload.icon : undefined,
+  };
 }
 
-function providerErrorLabel(value: string | undefined): string {
+function subagentIconParentContext(thread: {
+  readonly title: string;
+  readonly messages: ReadonlyArray<ThreadTitleMessage>;
+}): string {
+  const recentContext = formatThreadTitleContext(thread.messages).message;
+  const boundedRecent =
+    recentContext.length > 2_500
+      ? `[Recent context]\n${recentContext.slice(-2_500)}`
+      : recentContext;
+  return [`Thread title: ${thread.title}`, boundedRecent].filter(Boolean).join("\n\n");
+}
+
+export function providerErrorLabel(value: string | undefined): string {
   const normalized = value?.trim();
   return normalized && normalized.length > 0 ? normalized : "unknown";
 }
@@ -563,14 +593,20 @@ const make = Effect.gen(function* () {
       .pipe(Effect.map(Option.getOrUndefined));
   });
 
-  const selectDirectSubagentIcon = Effect.fn("selectDirectSubagentIcon")(function* (
-    event: Extract<ProviderIntentEvent, { type: "thread.activity-appended" }>,
-  ) {
-    const input = directSubagentIconSelectionInput(event);
-    if (!input) {
+  const selectingSubagentIcons = new Set<string>();
+  const selectDirectSubagentIcon = Effect.fn("selectDirectSubagentIcon")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly activity: OrchestrationThreadActivity;
+    readonly occurredAt: string;
+    readonly selection: DirectSubagentIconSelection;
+  }) {
+    const selectionKey = `${input.threadId}:${input.selection.taskId}`;
+    if (selectingSubagentIcons.has(selectionKey)) {
       return;
     }
-    const thread = yield* resolveThread(event.payload.threadId);
+    selectingSubagentIcons.add(selectionKey);
+
+    const thread = yield* resolveThread(input.threadId);
     if (!thread) {
       return;
     }
@@ -580,13 +616,18 @@ const make = Effect.gen(function* () {
         thread,
         projects: project ? [project] : [],
       }) ?? process.cwd();
+    const parentContext = subagentIconParentContext(thread);
+    const fallbackIcon = fallbackSubagentIconName(
+      `${parentContext}\n\n${input.selection.title}\n${input.selection.description}`,
+    );
     const { textGenerationModelSelection: modelSelection } =
       yield* serverSettingsService.getSettings;
     const generated = yield* textGeneration
       .generateSubagentIcon({
         cwd,
-        title: input.title,
-        description: input.description,
+        parentContext,
+        title: input.selection.title,
+        description: input.selection.description,
         modelSelection,
       })
       .pipe(
@@ -596,27 +637,33 @@ const make = Effect.gen(function* () {
             ? Effect.failCause(cause)
             : Effect.logWarning("subagent icon selection failed; keeping deterministic fallback", {
                 threadId: thread.id,
-                taskId: input.taskId,
+                taskId: input.selection.taskId,
                 cause: Cause.pretty(cause),
               }).pipe(Effect.as(Option.none())),
         ),
       );
-    if (Option.isNone(generated)) {
+    if (Option.isNone(generated) && input.selection.existingIcon !== undefined) {
       yield* Effect.logDebug("subagent icon selection timed out; keeping deterministic fallback", {
         threadId: thread.id,
-        taskId: input.taskId,
+        taskId: input.selection.taskId,
       });
       return;
     }
-    if (!isSubagentIconName(generated.value.icon)) {
+    if (Option.isSome(generated) && !isSubagentIconName(generated.value.icon)) {
       yield* Effect.logWarning(
         "subagent icon selection returned an invalid icon; keeping deterministic fallback",
         {
           threadId: thread.id,
-          taskId: input.taskId,
+          taskId: input.selection.taskId,
           icon: generated.value.icon,
         },
       );
+    }
+    const icon =
+      Option.isSome(generated) && isSubagentIconName(generated.value.icon)
+        ? generated.value.icon
+        : fallbackIcon;
+    if (icon === input.selection.existingIcon) {
       return;
     }
 
@@ -630,21 +677,30 @@ const make = Effect.gen(function* () {
         kind: "task.updated",
         summary: "Subagent icon selected",
         payload: {
-          taskId: input.taskId,
+          taskId: input.selection.taskId,
           agentKind: "agent",
-          icon: generated.value.icon,
+          icon,
         },
-        turnId: event.payload.activity.turnId,
-        createdAt: event.occurredAt,
+        turnId: input.activity.turnId,
+        createdAt: input.occurredAt,
       },
-      createdAt: event.occurredAt,
+      createdAt: input.occurredAt,
     });
   });
 
   const processSubagentIconSelectionSafely = (
     event: Extract<ProviderIntentEvent, { type: "thread.activity-appended" }>,
-  ) =>
-    selectDirectSubagentIcon(event).pipe(
+  ) => {
+    const selection = directSubagentIconSelectionInput(event);
+    if (!selection) {
+      return Effect.void;
+    }
+    return selectDirectSubagentIcon({
+      threadId: event.payload.threadId,
+      activity: event.payload.activity,
+      occurredAt: event.occurredAt,
+      selection,
+    }).pipe(
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.interrupt;
@@ -655,9 +711,64 @@ const make = Effect.gen(function* () {
         });
       }),
     );
+  };
   const subagentIconSelectionWorker = yield* makeDrainableWorker(
     processSubagentIconSelectionSafely,
   );
+  const backfillMissingSubagentIcons = Effect.fn("backfillMissingSubagentIcons")(function* () {
+    const snapshot = yield* projectionSnapshotQuery.getSnapshot();
+    const candidates: Array<{
+      readonly threadId: ThreadId;
+      readonly activity: OrchestrationThreadActivity;
+      readonly selection: DirectSubagentIconSelection;
+    }> = [];
+
+    for (const thread of snapshot.threads) {
+      const taskIdsWithIcons = new Set<string>();
+      const candidateTaskIds = new Set<string>();
+      for (const activity of thread.activities) {
+        if (typeof activity.payload !== "object" || activity.payload === null) {
+          continue;
+        }
+        const payload = activity.payload as Record<string, unknown>;
+        if (typeof payload.taskId === "string" && isSubagentIconName(payload.icon)) {
+          taskIdsWithIcons.add(payload.taskId);
+        }
+      }
+      for (const activity of thread.activities) {
+        const selection = directSubagentIconSelectionFromActivity(activity, true);
+        if (
+          !selection ||
+          taskIdsWithIcons.has(selection.taskId) ||
+          candidateTaskIds.has(selection.taskId)
+        ) {
+          continue;
+        }
+        candidateTaskIds.add(selection.taskId);
+        candidates.push({ threadId: thread.id, activity, selection });
+      }
+    }
+
+    yield* Effect.forEach(
+      candidates,
+      (candidate) =>
+        selectDirectSubagentIcon({
+          ...candidate,
+          occurredAt: candidate.activity.createdAt,
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("failed to backfill a subagent icon", {
+                  threadId: candidate.threadId,
+                  taskId: candidate.selection.taskId,
+                  cause: Cause.pretty(cause),
+                }),
+          ),
+        ),
+      { concurrency: 4, discard: true },
+    );
+  });
 
   const rejectStartedThreadModelChangeIfRequired = Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
@@ -2028,6 +2139,17 @@ const make = Effect.gen(function* () {
     // Subscribe before returning, even while event handling waits for server activation.
     const domainEvents = yield* orchestrationEngine.subscribeDomainEvents;
     yield* forkParked(Stream.runForEach(domainEvents, processEvent));
+    yield* forkParked(
+      backfillMissingSubagentIcons().pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("failed to scan for missing subagent icons", {
+                cause: Cause.pretty(cause),
+              }),
+        ),
+      ),
+    );
 
     // Earlier events do not replay. Clear interrupted requests by their captured
     // IDs, then schedule persisted refinements after subscribing to their events.
