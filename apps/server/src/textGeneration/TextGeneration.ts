@@ -89,6 +89,10 @@ export const make = Effect.gen(function* () {
           }),
         ),
       ),
+    generateSubagentIcon: (input) =>
+      resolveInstance(registry, "generateSubagentIcon", input.modelSelection.instanceId).pipe(
+        Effect.flatMap((textGeneration) => textGeneration.generateSubagentIcon(input)),
+      ),
   });
 });
 
