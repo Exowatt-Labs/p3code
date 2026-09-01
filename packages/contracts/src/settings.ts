@@ -80,10 +80,6 @@ export const ExowattSidebarThreadFilter = Schema.Literals([
 export type ExowattSidebarThreadFilter = typeof ExowattSidebarThreadFilter.Type;
 export const DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER: ExowattSidebarThreadFilter = "all";
 
-export const ExowattThemeMode = Schema.Literals(["light", "dark", "system"]);
-export type ExowattThemeMode = typeof ExowattThemeMode.Type;
-export const DEFAULT_EXOWATT_THEME_MODE: ExowattThemeMode = "system";
-
 export const ExowattAccent = Schema.Literals(["sunrise", "amber", "ocean", "orchid"]);
 export type ExowattAccent = typeof ExowattAccent.Type;
 export const DEFAULT_EXOWATT_ACCENT: ExowattAccent = "sunrise";
@@ -406,9 +402,6 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   "exowatt.statusLightBlink": ExowattStatusLightBlink.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_STATUS_LIGHT_BLINK)),
-  ),
-  "exowatt.theme": ExowattThemeMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_THEME_MODE)),
   ),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
@@ -1646,7 +1639,6 @@ export const ClientSettingsPatch = Schema.Struct({
   "exowatt.sidebarDensity": Schema.optionalKey(ExowattSidebarDensity),
   "exowatt.sidebarSort": Schema.optionalKey(ExowattSidebarThreadSortMode),
   "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),
-  "exowatt.theme": Schema.optionalKey(ExowattThemeMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
