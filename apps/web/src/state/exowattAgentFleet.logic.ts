@@ -17,6 +17,8 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
+import type { ExowattStatusLightState } from "~/components/ExowattIconStatusIndicator";
+
 /** Coarse fleet status: one bucket per status light plus the two nonterminal live-ish states. */
 export type ExowattFleetStatus =
   | "running"
@@ -43,6 +45,23 @@ export const EXOWATT_FLEET_STATUS_LABELS: Record<ExowattFleetStatus, string> = {
   failed: "Error",
   cancelled: "Cancelled",
 };
+
+/** Fleet status → shared status light. Waiting shows as idle (gray) like the sidebar does. */
+export function fleetStatusToLight(status: ExowattFleetStatus): ExowattStatusLightState {
+  switch (status) {
+    case "running":
+      return "running";
+    case "completed":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "cancelled":
+      return "cancelled";
+    case "waiting":
+    case "idle":
+      return "idle";
+  }
+}
 
 export function toFleetStatus(status: RuntimeSubagentStatus): ExowattFleetStatus {
   switch (status) {
