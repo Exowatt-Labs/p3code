@@ -47,6 +47,8 @@ export interface SidebarThreadHeaderProps {
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
+  /** Exowatt: extra controls after the segmented group, e.g. the thread sort menu. */
+  trailing?: ReactNode;
 }
 
 export function SidebarThreadHeader({
@@ -67,6 +69,7 @@ export function SidebarThreadHeader({
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
+  trailing,
 }: SidebarThreadHeaderProps) {
   const resultsVisible = isSearching && searchResultCount > 0;
   // Results shrink as the query narrows, so the active index can outrun the
@@ -153,6 +156,7 @@ export function SidebarThreadHeader({
           <SquarePenIcon />
         </SidebarHeaderIconButton>
       </div>
+      {trailing}
     </div>
   );
 }

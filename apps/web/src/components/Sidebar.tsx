@@ -135,7 +135,7 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useTerminalFocus } from "../hooks/useTerminalFocus";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { useClientSettings, useUpdateClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -178,7 +178,6 @@ import {
   deleteSelectedThreadEntries,
   filterSidebarProjectScopeItems,
   formatWorkingDurationLabel,
-  firstValidTimestampMs,
   hasUnseenCompletion,
   isSidebarNestedLinkClick,
   isSidebarThreadWorking,
@@ -260,6 +259,8 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
+import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
@@ -2293,6 +2294,11 @@ export default function Sidebar() {
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
+  const sidebarThreadSortMode = useClientSettings((s) => s.exowattSidebarThreadSortMode);
+  const sidebarThreadGroupByProject = useClientSettings(
+    (s) => s.exowattSidebarThreadGroupByProject,
+  );
+  const updateClientSettings = useUpdateClientSettings();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const workingShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -2687,6 +2693,14 @@ export default function Sidebar() {
     const settled: EnvironmentThreadShell[] = [];
     const draggable = new Set<string>();
     const activeReorderable = new Set<string>();
+    const compareThreads = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
+      compareExowattSidebarThreads(left, right, {
+        mode: sidebarThreadSortMode,
+        groupByProject: sidebarThreadGroupByProject,
+        getProjectGroupKey: (thread) =>
+          projectGroupSortKeyByPhysicalProject.get(`${thread.environmentId}:${thread.projectId}`) ??
+          "\uffff",
+      });
     for (const thread of visible) {
       const capabilities = serverConfigs.get(thread.environmentId)?.environment.capabilities;
       // Threads on servers without the settlement capability (old server,
@@ -2757,6 +2771,15 @@ export default function Sidebar() {
               preferredIds: optimisticDrop.order,
               getId: (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
             }),
+      reorderablePinnedKeys: new Set(
+        pinned
+          .filter(
+            (thread) =>
+              serverConfigs.get(thread.environmentId)?.environment.capabilities.threadPinReorder ===
+              true,
+          )
+          .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+      ),
       draggableThreadKeys: draggable,
       activeReorderableThreadKeys: activeReorderable,
       activeThreads:
@@ -4832,6 +4855,18 @@ export default function Sidebar() {
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+              trailing={
+                <ExowattSidebarThreadSortControl
+                  mode={sidebarThreadSortMode}
+                  groupByProject={sidebarThreadGroupByProject}
+                  onModeChange={(mode: ExowattSidebarThreadSortMode) =>
+                    updateClientSettings({ exowattSidebarThreadSortMode: mode })
+                  }
+                  onGroupByProjectChange={(enabled) =>
+                    updateClientSettings({ exowattSidebarThreadGroupByProject: enabled })
+                  }
+                />
+              }
             />
           </SidebarGroup>
         }
