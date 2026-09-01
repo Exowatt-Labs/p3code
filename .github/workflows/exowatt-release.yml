@@ -126,17 +126,6 @@ jobs:
         if: steps.rebase.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Set P3 release version
-        if: steps.rebase.outputs.skip != 'true'
-        id: release_version
-        env:
-          TAG: ${{ steps.resolve.outputs.tag }}
-        run: |
-          set -euo pipefail
-          RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"
-          node scripts/update-release-package-versions.ts "${RELVER}"
-          echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
-
       - name: Build unsigned arm64 DMG
         if: steps.rebase.outputs.skip != 'true'
         env:
@@ -148,7 +137,7 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELVER: ${{ steps.release_version.outputs.relver }}
+          TAG: ${{ steps.resolve.outputs.tag }}
         run: |
           set -euo pipefail
           DMG="$(find . -name '*.dmg' -not -path '*/node_modules/*' | head -1)"
@@ -156,6 +145,7 @@ jobs:
             echo "No DMG produced by the build." >&2
             exit 1
           fi
+          RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"
           OUT="P3-Code-${RELVER}-arm64.dmg"
           cp "${DMG}" "${OUT}"
           SHA="$(shasum -a 256 "${OUT}" | awk '{print $1}')"
