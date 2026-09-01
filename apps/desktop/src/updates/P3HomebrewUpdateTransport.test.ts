@@ -87,13 +87,15 @@ describe("P3HomebrewUpdateTransport version handling", () => {
 describe("P3HomebrewUpdateTransport checks", () => {
   it.effect("caches automatic polls and bypasses the cache for forced checks", () => {
     let calls = 0;
+    const commandArguments: Array<ReadonlyArray<string>> = [];
     const transport = makeP3HomebrewUpdateTransport({
       environment,
       electronApp,
       env: { PATH: "/usr/bin", HOME: "/Users/test" },
       dependencies: dependencies({
-        execFile: async () => {
+        execFile: async (_executable, args) => {
           calls += 1;
+          commandArguments.push(args);
           return { stdout: "v1.2.3-exowatt.5\n" };
         },
       }),
@@ -109,6 +111,8 @@ describe("P3HomebrewUpdateTransport checks", () => {
         yield* transport.checkForUpdates({ force: true });
 
         assert.equal(calls, 2);
+        assert.include(commandArguments[0] ?? [], "repos/Exowatt-Labs/p3code/releases/latest");
+        assert.notInclude(commandArguments.flat().join(" "), "pingdotgg/t3code");
         assert.deepEqual(events, [
           "available",
           "ready",

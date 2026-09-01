@@ -208,7 +208,7 @@ function getAutoUpdateDisabledReason(args: {
     return "Automatic updates are only available in packaged production builds.";
   }
   if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    return "P3 Code updates are disabled by the P3CODE_DISABLE_AUTO_UPDATE emergency setting.";
   }
   return args.transportDisabledReason;
 }
@@ -256,7 +256,7 @@ export const make = Effect.gen(function* () {
       getAutoUpdateDisabledReason({
         isDevelopment: environment.isDevelopment,
         isPackaged: environment.isPackaged,
-        disabledByEnv: config.disableAutoUpdate,
+        disabledByEnv: config.disableP3AutoUpdate,
         transportDisabledReason,
       }),
     );
