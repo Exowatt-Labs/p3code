@@ -17,6 +17,10 @@ import * as Ref from "effect/Ref";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import {
+  currentExowattP3ServerDetection,
+  exowattP3ServerRefusalReason,
+} from "./exowattP3Server.ts";
+import {
   ensurePinnedRuntimeInstalled,
   PinnedRuntimeInstallError,
   PinnedRuntimePreflightBlockedError,
@@ -78,6 +82,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     const targetVersion = input.targetVersion.trim();
     if (!isExactServiceVersion(targetVersion)) {
       return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
+    }
+    // Exowatt: pinnedRuntime refuses too, but fail here with the reason intact
+    // (the generic mapping below would hide it) and before any progress event.
+    const p3 = currentExowattP3ServerDetection();
+    if (p3.p3Server) {
+      const reason = exowattP3ServerRefusalReason(targetVersion, p3);
+      yield* Effect.logWarning(`Refusing server self-update: ${reason}`);
+      return yield* failWith(reason);
     }
     if (yield* Ref.getAndSet(inFlight, true)) {
       return yield* failWith("A server update is already in progress.");

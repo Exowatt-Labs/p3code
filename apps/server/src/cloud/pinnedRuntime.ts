@@ -7,6 +7,10 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../processRunner.ts";
+import {
+  currentExowattP3ServerDetection,
+  exowattP3ServerRefusalReason,
+} from "./exowattP3Server.ts";
 
 /**
  * A pinned runtime is an exact `t3@<version>` npm-installed into
@@ -92,6 +96,15 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
   input: PinnedRuntimeInstallInput,
 ) {
   const { fs, runner } = input;
+  // Exowatt: a P3 server never installs (or switches to) stock `t3` from npm.
+  const p3 = currentExowattP3ServerDetection();
+  if (p3.p3Server) {
+    const reason = exowattP3ServerRefusalReason(input.version, p3);
+    yield* Effect.logWarning(`Refusing pinned runtime install: ${reason}`);
+    return yield* new PinnedRuntimeInstallError({
+      step: `refusing to install stock t3@${input.version} over the P3 Code server (${reason})`,
+    });
+  }
   const paths = pinnedRuntimePaths(input.path, input.baseDir, input.version);
   const [versionDirExists, entryExists, sentinel] = yield* Effect.all([
     fs.exists(paths.versionDir),
