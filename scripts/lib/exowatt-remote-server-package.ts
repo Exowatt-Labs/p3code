@@ -67,8 +67,20 @@ export function buildExowattRemoteServerPackageJson(input: {
     files: serverPackageJson.files,
     engines: serverPackageJson.engines,
     dependencies: input.dependencies,
-    overrides: input.overrides,
+    overrides: selectNpmCompatibleOverrides(input.overrides),
   };
+}
+
+/**
+ * Upstream publishes with pnpm, which accepts `parent>child` override
+ * selectors. `npm pack` rejects those keys as invalid package names, and npm
+ * ignores a dependency's `overrides` anyway (only the root manifest's apply),
+ * so the remote install behaves exactly like `npx t3@<version>` without them.
+ */
+export function selectNpmCompatibleOverrides(
+  overrides: Record<string, string>,
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(overrides).filter(([name]) => !name.includes(">")));
 }
 
 export class ExowattRemoteServerPackageError extends Schema.TaggedErrorClass<ExowattRemoteServerPackageError>()(

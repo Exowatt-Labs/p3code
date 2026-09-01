@@ -33,7 +33,11 @@ describe("exowatt remote server package", () => {
     const manifest = buildExowattRemoteServerPackageJson({
       version: "0.0.37",
       dependencies: { effect: "4.0.0-beta.103" },
-      overrides: { "@ai-sdk/provider": "2.0.0" },
+      overrides: {
+        "@ai-sdk/provider": "2.0.0",
+        // pnpm-only selector: npm pack rejects it as an invalid package name.
+        "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-arm64": "-",
+      },
     });
     assert.equal(manifest.name, "t3");
     assert.equal(manifest.version, "0.0.37");
