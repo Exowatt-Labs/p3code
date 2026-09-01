@@ -56,10 +56,13 @@ const SUBAGENT_ICONS = {
 export function SubagentIcon({
   name,
   className,
+  fallbackIcon = Bot,
 }: {
   name: SubagentIconName | null;
   className?: string;
+  /** Rendered while no allowlisted icon has been selected yet. */
+  fallbackIcon?: LucideIcon;
 }) {
-  const Icon = name ? SUBAGENT_ICONS[name] : Bot;
+  const Icon = name ? SUBAGENT_ICONS[name] : fallbackIcon;
   return <Icon aria-hidden className={className} />;
 }
