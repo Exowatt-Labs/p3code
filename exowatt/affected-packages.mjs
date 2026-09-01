@@ -14,8 +14,10 @@ const workspaceGlobs = ["apps/*", "infra/*", "packages/*", "oxlint-plugin-t3code
 
 // Not part of the P3 Code desktop distro; never checked in CI.
 const excluded = new Set(["@t3tools/mobile", "@t3tools/marketing", "t3code-relay"]);
-// apps/server: 200+ serial test files, sharded across runners in its own job.
+// The two big suites get their own sharded jobs: apps/server runs 200+ test
+// files strictly serially, apps/web has ~290 files dominated by import time.
 const serverPackage = "t3";
+const webPackage = "@t3tools/web";
 
 // Changes here never affect typecheck/test results.
 const ignored = [
@@ -88,13 +90,15 @@ while (grew) {
 const candidates = all ? [...packages.keys()] : [...selected];
 const affected = candidates.filter((name) => !excluded.has(name));
 const server = affected.includes(serverPackage);
-const others = affected.filter((name) => name !== serverPackage);
+const web = affected.includes(webPackage);
+const others = affected.filter((name) => name !== serverPackage && name !== webPackage);
 
 const filters = (names) => names.map((name) => `--filter ${JSON.stringify(name)}`).join(" ");
 
 const outputs = {
   any: affected.length > 0 ? "true" : "false",
   server: server ? "true" : "false",
+  web: web ? "true" : "false",
   others: others.length > 0 ? "true" : "false",
   typecheck_filters: filters(affected),
   test_filters: filters(others),
