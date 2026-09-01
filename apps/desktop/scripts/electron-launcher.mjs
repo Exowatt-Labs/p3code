@@ -20,7 +20,7 @@ export const APP_DISPLAY_NAME = isDevelopment
   ? `${PRODUCT_BASE_NAME} (Dev)`
   : `${PRODUCT_BASE_NAME} (Alpha)`;
 export const APP_BUNDLE_ID = isDevelopment
-  ? `com.t3tools.t3code.dev.${devBundleIdSuffix || "local"}`
+  ? `com.exowatt.p3code.dev.${devBundleIdSuffix || "local"}`
   : "com.exowatt.p3code";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3code-dev"] : ["t3code"];
 const LAUNCHER_VERSION = 15;
