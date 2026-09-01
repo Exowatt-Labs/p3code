@@ -49,12 +49,11 @@ export const DesktopConfig = Config.all({
     Config.withDefault(10_000),
   ),
   appImagePath: trimmedString("APPIMAGE"),
-  // Exowatt distro: updates ship via the internal Homebrew tap, and unsigned
-  // builds cannot OTA-update on macOS anyway. Default the updater off; set
-  // T3CODE_DISABLE_AUTO_UPDATE=false explicitly to re-enable.
+  // P3 uses a detached Homebrew transport for unsigned private releases, so
+  // automatic update checks are safe to enable by default.
   disableAutoUpdate: Config.boolean("T3CODE_DISABLE_AUTO_UPDATE").pipe(
     Config.option,
-    Config.map(Option.getOrElse(() => true)),
+    Config.map(Option.getOrElse(() => false)),
   ),
   mockUpdates: optionalBoolean("T3CODE_DESKTOP_MOCK_UPDATES"),
   mockUpdateServerPort: Config.port("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(

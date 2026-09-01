@@ -16,21 +16,22 @@ import * as TestClock from "effect/testing/TestClock";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as DesktopUpdateTransport from "./DesktopUpdateTransport.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 
 interface UpdatesHarnessOptions {
   readonly checkForUpdates?: Effect.Effect<
     void,
-    ElectronUpdater.ElectronUpdaterCheckForUpdatesError
+    DesktopUpdateTransport.DesktopUpdateTransportCheckError
   >;
   readonly beforeSetUpdateChannel?: Effect.Effect<void>;
   readonly setUpdateChannelError?: DesktopAppSettings.DesktopSettingsWriteError;
-  readonly setDisableDifferentialDownload?: Effect.Effect<void>;
+  readonly downloadUpdate?: Effect.Effect<void>;
   readonly stopBackend?: Effect.Effect<void>;
+  readonly previousInstallFailure?: string | null;
   readonly env?: Record<string, string | undefined>;
 }
 
@@ -38,9 +39,7 @@ const flushCallbacks = Effect.yieldNow;
 
 function makeHarness(options: UpdatesHarnessOptions = {}) {
   let checkCount = 0;
-  let allowDowngrade = false;
   let fullChangelog = false;
-  const feedUrls: ElectronUpdater.ElectronUpdaterFeedUrl[] = [];
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
   const sentStates: DesktopUpdateState[] = [];
 
@@ -61,30 +60,19 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
     }
   };
 
-  const updaterLayer = Layer.succeed(ElectronUpdater.ElectronUpdater, {
-    setFeedURL: (options) =>
+  const updaterLayer = Layer.succeed(DesktopUpdateTransport.DesktopUpdateTransport, {
+    disabledReason: Effect.succeed(null),
+    previousInstallFailure: Effect.succeed(options.previousInstallFailure ?? null),
+    setChannel: (channel) =>
       Effect.sync(() => {
-        feedUrls.push(options);
+        fullChangelog = channel === "nightly";
       }),
-    setAutoDownload: () => Effect.void,
-    setAutoInstallOnAppQuit: () => Effect.void,
-    setChannel: () => Effect.void,
-    setAllowPrerelease: () => Effect.void,
-    allowDowngrade: Effect.sync(() => allowDowngrade),
-    setAllowDowngrade: (value) =>
+    checkForUpdates: () =>
       Effect.sync(() => {
-        allowDowngrade = value;
-      }),
-    setFullChangelog: (value) =>
-      Effect.sync(() => {
-        fullChangelog = value;
-      }),
-    setDisableDifferentialDownload: () => options.setDisableDifferentialDownload ?? Effect.void,
-    checkForUpdates: Effect.sync(() => {
-      checkCount += 1;
-    }).pipe(Effect.andThen(options.checkForUpdates ?? Effect.void)),
-    downloadUpdate: Effect.void,
-    quitAndInstall: () => Effect.void,
+        checkCount += 1;
+      }).pipe(Effect.andThen(options.checkForUpdates ?? Effect.void)),
+    downloadUpdate: options.downloadUpdate ?? Effect.void,
+    quitAndInstall: Effect.void,
     on: (eventName, listener) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -95,7 +83,7 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
             removeListener(eventName, listener as unknown as (...args: readonly unknown[]) => void);
           }),
       ).pipe(Effect.asVoid),
-  } satisfies ElectronUpdater.ElectronUpdater["Service"]);
+  } satisfies DesktopUpdateTransport.DesktopUpdateTransport["Service"]);
 
   const windowLayer = Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected BrowserWindow creation"),
@@ -211,7 +199,6 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
   return {
     layer,
     checkCount: () => checkCount,
-    feedUrls: () => feedUrls,
     fullChangelog: () => fullChangelog,
     listenerCount: () =>
       Array.from(listeners.values()).reduce(
@@ -279,9 +266,6 @@ describe("DesktopUpdates", () => {
           const state = yield* updates.getState;
           assert.equal(state.enabled, true);
           assert.equal(state.status, "idle");
-          assert.deepEqual(harness.feedUrls(), [
-            { provider: "generic", url: "http://localhost:4141" },
-          ]);
           assert.equal(harness.listenerCount(), 6);
           assert.equal(harness.checkCount(), 0);
 
@@ -579,15 +563,14 @@ describe("DesktopUpdates", () => {
     const cause = new Error(
       "request failed for https://user:secret@example.com/update?token=secret",
     );
-    const updaterError = new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
-      channel: null,
+    const updaterError = new DesktopUpdateTransport.DesktopUpdateTransportCheckError({
       cause,
     });
     const harness = makeHarness({ checkForUpdates: Effect.fail(updaterError) });
     const loggedAnnotations: Array<Record<string, unknown>> = [];
     const logger = Logger.make(({ fiber }) => {
       const annotations = fiber.getRef(References.CurrentLogAnnotations);
-      if (annotations.errorTag === "ElectronUpdaterCheckForUpdatesError") {
+      if (annotations.errorTag === "DesktopUpdateTransportCheckError") {
         loggedAnnotations.push(annotations);
       }
     });
@@ -602,14 +585,10 @@ describe("DesktopUpdates", () => {
         const state = yield* updates.getState;
         const loggedAnnotation = loggedAnnotations.at(-1);
         assert.isDefined(loggedAnnotation);
-        assert.equal(loggedAnnotation.errorTag, "ElectronUpdaterCheckForUpdatesError");
-        assert.isNull(loggedAnnotation.channel);
+        assert.equal(loggedAnnotation.errorTag, "DesktopUpdateTransportCheckError");
         assert.notProperty(loggedAnnotation, "error");
         assert.notInclude(Object.values(loggedAnnotation).map(String).join(" "), "secret");
-        assert.equal(
-          state.message,
-          "Electron updater failed to check for updates on channel default.",
-        );
+        assert.equal(state.message, "P3 Code could not check the Exowatt release feed.");
         assert.notInclude(state.message ?? "", "secret");
       }),
     ).pipe(
@@ -623,14 +602,35 @@ describe("DesktopUpdates", () => {
     );
   });
 
+  it.effect("surfaces a failed detached install on the next launch", () => {
+    const harness = makeHarness({
+      previousInstallFailure:
+        "Homebrew could not upgrade P3 Code. The previous app is still installed.",
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "error");
+        assert.equal(state.errorContext, "install");
+        assert.equal(
+          state.message,
+          "Homebrew could not upgrade P3 Code. The previous app is still installed.",
+        );
+        assert.isTrue(state.canRetry);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("recovers download state after an unexpected setup failure", () => {
     let disableDifferentialCalls = 0;
     const harness = makeHarness({
-      setDisableDifferentialDownload: Effect.suspend(() => {
+      downloadUpdate: Effect.suspend(() => {
         disableDifferentialCalls += 1;
-        return disableDifferentialCalls === 1
-          ? Effect.void
-          : Effect.die(new Error("download setup failed"));
+        return Effect.die(new Error("download setup failed"));
       }),
     });
 
@@ -661,12 +661,9 @@ describe("DesktopUpdates", () => {
       const actionStarted = yield* Deferred.make<void>();
       let disableDifferentialCalls = 0;
       const harness = makeHarness({
-        setDisableDifferentialDownload: Effect.suspend(() => {
+        downloadUpdate: Effect.suspend(() => {
           disableDifferentialCalls += 1;
           if (disableDifferentialCalls === 1) {
-            return Effect.void;
-          }
-          if (disableDifferentialCalls === 2) {
             return Deferred.succeed(actionStarted, undefined).pipe(Effect.andThen(Effect.never));
           }
           return Effect.void;
