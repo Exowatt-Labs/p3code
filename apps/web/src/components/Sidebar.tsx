@@ -265,7 +265,7 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
-import { ExowattSidebarProductNav } from "./exowatt/ExowattSidebarProductNav";
+import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
@@ -2304,9 +2304,7 @@ export default function Sidebar() {
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const sidebarThreadSortMode = useClientSettings((s) => s["exowatt.sidebarSort"]);
-  const sidebarThreadGroupByProject = useClientSettings(
-    (s) => s.exowattSidebarThreadGroupByProject,
-  );
+  const sidebarThreadGroupByProject = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
   const updateClientSettings = useUpdateClientSettings();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const workingShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
@@ -4702,6 +4700,10 @@ export default function Sidebar() {
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (projectGroups.length <= 1 ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const focusThreadSearch = useCallback(() => {
+    threadSearchInputRef.current?.focus();
+    threadSearchInputRef.current?.select();
+  }, []);
   return (
     <>
       <ThreadContextDragGhost />
@@ -4872,12 +4874,11 @@ export default function Sidebar() {
                     updateClientSettings({ "exowatt.sidebarSort": mode })
                   }
                   onGroupByProjectChange={(enabled) =>
-                    updateClientSettings({ exowattSidebarThreadGroupByProject: enabled })
+                    updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
                   }
                 />
               }
             />
-            <ExowattSidebarProductNav />
           </SidebarGroup>
         }
       >

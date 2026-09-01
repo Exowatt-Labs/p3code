@@ -522,7 +522,10 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarThreadSortOrder: SidebarThreadSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_SORT_ORDER)),
   ),
-  exowattSidebarThreadGroupByProject: Schema.Boolean.pipe(
+  // P3 default-sidebar layout: section the stream by project. Off keeps
+  // upstream's flat stream; the legacy-sidebar migration below turns it on for
+  // users whose layout was project-grouped.
+  "exowatt.sidebarGroupByProject": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   exowattSidebarThreadFilter: ExowattSidebarThreadFilter.pipe(
@@ -551,18 +554,37 @@ export const ClientSettingsSchema = Schema.Struct({
 });
 
 // `exowatt.sidebarSort` (Customize page) and the sidebar header briefly wrote
-// two keys for the same preference. The header key is gone; a persisted value
-// under it is carried over once, on read, unless the surviving key is set.
+// two keys for the same preference, and the header's group-by toggle likewise
+// predates its `exowatt.*` key. The old keys are gone; a persisted value under
+// either is carried over once, on read, unless the surviving key is set.
 const LEGACY_EXOWATT_SIDEBAR_SORT_KEY = "exowattSidebarThreadSortMode";
-function migrateLegacyClientSettingsInput(input: unknown): unknown {
-  if (typeof input !== "object" || input === null || !(LEGACY_EXOWATT_SIDEBAR_SORT_KEY in input)) {
+const LEGACY_EXOWATT_SIDEBAR_GROUP_KEY = "exowattSidebarThreadGroupByProject";
+export function migrateLegacyClientSettingsInput(input: unknown): unknown {
+  if (typeof input !== "object" || input === null) {
     return input;
   }
-  const { [LEGACY_EXOWATT_SIDEBAR_SORT_KEY]: legacySort, ...rest } = input as Record<
-    string,
-    unknown
-  >;
-  return "exowatt.sidebarSort" in rest ? rest : { ...rest, "exowatt.sidebarSort": legacySort };
+  const {
+    [LEGACY_EXOWATT_SIDEBAR_SORT_KEY]: legacySort,
+    [LEGACY_EXOWATT_SIDEBAR_GROUP_KEY]: legacyGroup,
+    ...rest
+  } = input as Record<string, unknown>;
+  if (LEGACY_EXOWATT_SIDEBAR_SORT_KEY in input && !("exowatt.sidebarSort" in rest)) {
+    rest["exowatt.sidebarSort"] = legacySort;
+  }
+  if (LEGACY_EXOWATT_SIDEBAR_GROUP_KEY in input && !("exowatt.sidebarGroupByProject" in rest)) {
+    rest["exowatt.sidebarGroupByProject"] = legacyGroup;
+  }
+  // P3 retired the legacy per-project sidebar: a persisted opt-in flips off
+  // unconditionally so nobody lands on it again. That layout was grouped by
+  // project, so the default sidebar starts grouped for those users unless they
+  // already chose a grouping for it.
+  if (rest.legacySidebarEnabled === true) {
+    rest.legacySidebarEnabled = false;
+    if (!("exowatt.sidebarGroupByProject" in rest)) {
+      rest["exowatt.sidebarGroupByProject"] = true;
+    }
+  }
+  return rest;
 }
 export const ClientSettingsSchema = Schema.Unknown.pipe(
   Schema.decodeTo(
@@ -1897,7 +1919,7 @@ export const ClientSettingsPatch = Schema.Struct({
   ),
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
-  exowattSidebarThreadGroupByProject: Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarGroupByProject": Schema.optionalKey(Schema.Boolean),
   exowattSidebarThreadFilter: Schema.optionalKey(ExowattSidebarThreadFilter),
   sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
   timestampFormat: Schema.optionalKey(TimestampFormat),
