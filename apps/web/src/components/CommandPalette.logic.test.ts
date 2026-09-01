@@ -4,6 +4,7 @@ import type { Thread } from "../types";
 import {
   buildBrowseGroups,
   buildThreadActionItems,
+  dispatchGlobalNavigationShortcut,
   enumerateCommandPaletteItems,
   filterPinnedBrowseEntries,
   filterCommandPaletteGroups,
@@ -79,6 +80,44 @@ describe("reduceCommandPaletteUiState", () => {
       mode: "command",
       openIntent: null,
     });
+  });
+});
+
+describe("dispatchGlobalNavigationShortcut", () => {
+  it("consumes and dispatches Open Settings exactly once", () => {
+    const openSettings = vi.fn();
+    let defaultPrevented = false;
+    const event = {
+      get defaultPrevented() {
+        return defaultPrevented;
+      },
+      preventDefault: vi.fn(() => {
+        defaultPrevented = true;
+      }),
+      stopImmediatePropagation: vi.fn(),
+    };
+
+    expect(dispatchGlobalNavigationShortcut(event, "settings.open", { openSettings })).toBe(true);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(event.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledTimes(1);
+
+    expect(dispatchGlobalNavigationShortcut(event, "settings.open", { openSettings })).toBe(false);
+    expect(openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores unrelated commands", () => {
+    const openSettings = vi.fn();
+    const event = {
+      defaultPrevented: false,
+      preventDefault: vi.fn(),
+      stopImmediatePropagation: vi.fn(),
+    };
+
+    expect(dispatchGlobalNavigationShortcut(event, "commandPalette.toggle", { openSettings })).toBe(
+      false,
+    );
+    expect(openSettings).not.toHaveBeenCalled();
   });
 });
 
