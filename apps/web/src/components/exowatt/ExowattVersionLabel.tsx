@@ -1,4 +1,4 @@
-import { APP_GIT_SHA, APP_VERSION } from "../../branding";
+import { APP_GIT_SHA, APP_VERSION, IS_DEV_BUILD } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -41,8 +41,19 @@ export function formatExowattVersionLabel(
   };
 }
 
+export function ExowattDevBuildPill() {
+  return (
+    <span
+      className="inline-flex h-4 shrink-0 items-center rounded-full border border-primary/40 bg-primary/15 px-1.5 text-[8px] font-semibold uppercase leading-none tracking-wider text-primary"
+      data-exowatt-dev-pill
+    >
+      Dev
+    </span>
+  );
+}
+
 export function ExowattVersionLabel() {
-  const presentation = formatExowattVersionLabel(APP_VERSION, import.meta.env.DEV, APP_GIT_SHA);
+  const presentation = formatExowattVersionLabel(APP_VERSION, IS_DEV_BUILD, APP_GIT_SHA);
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: "P3 Code version information",
     timeout: 1_200,
@@ -56,10 +67,11 @@ export function ExowattVersionLabel() {
             <button
               type="button"
               aria-label={`Copy ${presentation.t3VersionLabel} and ${presentation.p3VersionLabel}`}
-              className="block h-8 w-full min-w-0 cursor-copy truncate rounded-md px-1 text-left text-[9px] leading-8 tracking-tight text-sidebar-muted-foreground/65 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2"
+              className="flex h-8 w-full min-w-0 cursor-copy items-center gap-1.5 rounded-md px-1 text-left text-[9px] leading-8 tracking-tight text-sidebar-muted-foreground/65 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2"
               onClick={() => copyToClipboard(presentation.copyText)}
             >
-              {presentation.compactLabel}
+              <span className="min-w-0 truncate">{presentation.compactLabel}</span>
+              {IS_DEV_BUILD ? <ExowattDevBuildPill /> : null}
             </button>
           }
         />

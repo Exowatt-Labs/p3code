@@ -13,6 +13,7 @@ import {
   SunMediumIcon,
 } from "lucide-react";
 
+import { IS_DEV_BUILD } from "../../branding";
 import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
@@ -44,38 +45,59 @@ const SORT_LABELS: Record<ExowattSidebarThreadSortMode, string> = {
   status: "Status",
 };
 
+export const DEV_ACCENT_LOCK_NOTE = "Dev build uses the blueprint theme";
+
 function AccentPicker({
   value,
   onChange,
+  disabled = false,
 }: {
   readonly value: ExowattAccent;
   readonly onChange: (accent: ExowattAccent) => void;
+  readonly disabled?: boolean;
 }) {
   return (
-    <div aria-label="Exowatt accent color" className="flex flex-wrap gap-1.5" role="radiogroup">
-      {EXOWATT_ACCENT_PRESETS.map((preset) => (
-        <button
-          key={preset.id}
-          aria-checked={preset.id === value}
-          aria-label={preset.label}
-          className={cn(
-            "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-            preset.id === value
-              ? "border-ring bg-accent text-accent-foreground"
-              : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
-          )}
-          onClick={() => onChange(preset.id)}
-          role="radio"
-          type="button"
-        >
+    <div className="flex flex-col items-end gap-1.5">
+      <div
+        aria-disabled={disabled || undefined}
+        aria-label="Exowatt accent color"
+        className={cn("flex flex-wrap gap-1.5", disabled && "opacity-50")}
+        role="radiogroup"
+      >
+        {EXOWATT_ACCENT_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            aria-checked={!disabled && preset.id === value}
+            aria-label={preset.label}
+            className={cn(
+              "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+              !disabled && preset.id === value
+                ? "border-ring bg-accent text-accent-foreground"
+                : "border-border bg-background text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground",
+            )}
+            disabled={disabled}
+            onClick={() => onChange(preset.id)}
+            role="radio"
+            type="button"
+          >
+            <span
+              aria-hidden="true"
+              className="size-3.5 rounded-full ring-1 ring-black/10 dark:ring-white/15"
+              style={{ background: preset.color }}
+            />
+            {preset.label}
+          </button>
+        ))}
+      </div>
+      {disabled ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-dev-accent-note>
           <span
             aria-hidden="true"
-            className="size-3.5 rounded-full ring-1 ring-black/10 dark:ring-white/15"
-            style={{ background: preset.color }}
+            className="size-2.5 rounded-full bg-primary ring-1 ring-black/10 dark:ring-white/15"
           />
-          {preset.label}
-        </button>
-      ))}
+          {DEV_ACCENT_LOCK_NOTE}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -156,9 +178,14 @@ export function ExowattCustomizeAppearancePage() {
           />
           <SettingsRow
             title="Exowatt accent"
-            description="Sunrise orange is the P3 default; choose another signal color when you want it."
+            description={
+              IS_DEV_BUILD
+                ? "Locked to blueprint blue so the dev build is never mistaken for production."
+                : "Sunrise orange is the P3 default; choose another signal color when you want it."
+            }
             control={
               <AccentPicker
+                disabled={IS_DEV_BUILD}
                 value={settings["exowatt.accent"]}
                 onChange={(value) => updateSettings({ "exowatt.accent": value })}
               />
