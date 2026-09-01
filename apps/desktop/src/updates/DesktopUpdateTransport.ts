@@ -22,10 +22,11 @@ export class DesktopUpdateTransportDownloadError extends Schema.TaggedErrorClass
   "DesktopUpdateTransportDownloadError",
   {
     cause: Schema.Defect(),
+    detail: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
-    return "P3 Code could not prepare the available update.";
+    return this.detail ?? "P3 Code could not prepare the available update.";
   }
 }
 
