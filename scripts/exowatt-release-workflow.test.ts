@@ -55,6 +55,23 @@ it("keeps the P3 release deterministic and desktop-only", () => {
   assert.equal(build.run, "vp run dist:desktop:dmg:arm64");
   assert.equal(build.env?.T3CODE_DESKTOP_SIGNED, "false");
   assert.equal(build.env?.T3CODE_DESKTOP_DMG_ONLY, "true");
+  assert.equal(build.env?.T3CODE_DESKTOP_VERSION, "${{ steps.release_version.outputs.relver }}");
+});
+
+it("stamps one release version into the app bundle, updater, and published assets", () => {
+  const stamp = stepNamed("Stamp P3 release version");
+  assert.equal(stamp.id, "release_version");
+  assert.include(stamp.run ?? "", 'RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"');
+  assert.include(stamp.run ?? "", 'node scripts/update-release-package-versions.ts "${RELVER}"');
+  assert.include(stamp.run ?? "", 'echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"');
+
+  const stampIndex = release.steps.indexOf(stamp);
+  const buildIndex = release.steps.indexOf(stepNamed("Build unsigned arm64 DMG"));
+  assert.isBelow(stampIndex, buildIndex);
+
+  const publish = stepNamed("Publish release");
+  assert.equal(publish.env?.RELVER, "${{ steps.release_version.outputs.relver }}");
+  assert.notInclude(publish.run ?? "", 'RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"');
 });
 
 it("never rewrites exowatt/main when the stack is already on the upstream tag", () => {
