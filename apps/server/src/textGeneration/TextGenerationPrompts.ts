@@ -22,6 +22,39 @@ function policyInstruction(instruction: string | undefined): ReadonlyArray<strin
 }
 
 // ---------------------------------------------------------------------------
+// Direct-subagent icon
+// ---------------------------------------------------------------------------
+
+export interface SubagentIconPromptInput {
+  title: string;
+  description: string;
+}
+
+export function buildSubagentIconPrompt(input: SubagentIconPromptInput) {
+  const prompt = [
+    "Choose the single Lucide icon that best represents this software-engineering subagent.",
+    "Return a JSON object with exactly one key: icon.",
+    "Rules:",
+    `- icon must be exactly one of: ${SUBAGENT_ICON_NAMES.join(", ")}`,
+    "- choose by the agent's responsibility, not its status",
+    "- do not return SVG, code, explanation, or any other keys",
+    "",
+    "Agent title:",
+    limitSection(input.title, 500),
+    "",
+    "Agent description:",
+    limitSection(input.description, 1_500),
+  ].join("\n");
+
+  return {
+    prompt,
+    outputSchema: Schema.Struct({
+      icon: SubagentIconName,
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Commit message
 // ---------------------------------------------------------------------------
 
