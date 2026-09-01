@@ -45,5 +45,7 @@ describe("applyExowattCustomization", () => {
     expect(root.dataset.exowattStatusLightBlink).toBe("off");
     expect(EXOWATT_CUSTOMIZATION_STYLES).toContain('[data-status-light="running"]');
     expect(EXOWATT_CUSTOMIZATION_STYLES).toContain('[data-draft-hero-backdrop="true"]');
+    expect(EXOWATT_CUSTOMIZATION_STYLES).toContain("@media (prefers-reduced-transparency: reduce)");
+    expect(EXOWATT_CUSTOMIZATION_STYLES).toContain('[data-draft-hero-artwork="true"]');
   });
 });
