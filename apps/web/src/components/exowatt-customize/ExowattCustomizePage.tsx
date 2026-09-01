@@ -267,6 +267,19 @@ export function ExowattCustomizeAppearancePage() {
             }
           />
           <SettingsRow
+            title="Group by project"
+            description="Section the thread list by project with collapsible headers. Off keeps one flat stream."
+            control={
+              <Switch
+                aria-label="Group threads by project"
+                checked={settings["exowatt.sidebarGroupByProject"]}
+                onCheckedChange={(checked) =>
+                  updateSettings({ "exowatt.sidebarGroupByProject": checked })
+                }
+              />
+            }
+          />
+          <SettingsRow
             title="Default thread sort"
             description="Set the initial ordering used by the thread sidebar."
             control={
