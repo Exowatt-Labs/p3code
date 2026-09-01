@@ -80,6 +80,7 @@ import {
   GitBranchIcon,
   ListFilterIcon,
   MessageCircleQuestionIcon,
+  PaintbrushIcon,
   PinIcon,
   PinOffIcon,
   PlusIcon,
@@ -279,6 +280,7 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
+import { ExowattSidebarNavGroup } from "./exowatt/ExowattSidebarNavGroup";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
@@ -2703,6 +2705,7 @@ export default function Sidebar() {
     projectScopeItems,
   } = useSidebarLookups();
   const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -4531,6 +4534,12 @@ export default function Sidebar() {
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (projectGroups.length <= 1 ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const handleCustomizeSelect = () => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    void router.navigate({ to: "/customize" });
+  };
   return (
     <>
       <ThreadContextDragGhost />
@@ -4695,6 +4704,17 @@ export default function Sidebar() {
                   }
                 />
               }
+            />
+            <ExowattSidebarNavGroup
+              entries={[
+                {
+                  id: "customize",
+                  label: "Customize",
+                  icon: PaintbrushIcon,
+                  isActive: pathname === "/customize",
+                  onSelect: handleCustomizeSelect,
+                },
+              ]}
             />
           </SidebarGroup>
         }
