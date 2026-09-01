@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - build-time config; resolves the checkout sha synchronously at load.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeZlib from "node:zlib";
 
 import tailwindcss from "@tailwindcss/vite";
@@ -40,6 +42,23 @@ const configuredRelayTracingDataset = repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.tr
 const configuredRelayTracingToken = repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim() || "";
 const configuredHostedAppChannel = process.env.VITE_HOSTED_APP_CHANNEL?.trim() || "";
 const configuredAppVersion = process.env.APP_VERSION?.trim() || pkg.version;
+// exowatt: short sha of the checkout serving this build, shown next to the
+// version in dev so the running code is identifiable at a glance. The dev
+// launcher passes P3_DEV_GIT_SHA; otherwise ask git, and stay empty when
+// neither is available (packaged builds, no git).
+const configuredAppGitSha = (() => {
+  const explicit = process.env.P3_DEV_GIT_SHA?.trim();
+  if (explicit) return explicit;
+  try {
+    return NodeChildProcess.execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+})();
 const configuredHostedAppUrl = (() => {
   const explicitHostedAppUrl = process.env.VITE_HOSTED_APP_URL?.trim();
   if (explicitHostedAppUrl) {
@@ -202,6 +221,7 @@ export default defineConfig(() => {
       "import.meta.env.VITE_HOSTED_APP_URL": JSON.stringify(configuredHostedAppUrl ?? ""),
       "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(configuredHostedAppChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
+      "import.meta.env.APP_GIT_SHA": JSON.stringify(configuredAppGitSha),
     },
     resolve: {
       tsconfigPaths: true,

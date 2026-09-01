@@ -20,4 +20,19 @@ describe("formatExowattVersionLabel", () => {
       copyText: "t3code v0.0.37\nP3 Code dev",
     });
   });
+
+  it("shows the checkout's short sha in dev so the running commit is visible", () => {
+    expect(formatExowattVersionLabel("0.0.37", true, "61e39a3bc0ffee")).toEqual({
+      compactLabel: "T3 0.0.37 · P3 dev·61e39a3",
+      t3VersionLabel: "t3code v0.0.37",
+      p3VersionLabel: "P3 Code dev @ 61e39a3",
+      copyText: "t3code v0.0.37\nP3 Code dev @ 61e39a3",
+    });
+  });
+
+  it("never shows a sha on release builds", () => {
+    expect(formatExowattVersionLabel("0.0.37-exowatt.12", false, "61e39a3").compactLabel).toBe(
+      "T3 0.0.37 · P3 exowatt.12",
+    );
+  });
 });
