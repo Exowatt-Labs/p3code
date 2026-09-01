@@ -298,7 +298,10 @@ describe("P3HomebrewUpdateTransport checks", () => {
 });
 
 describe("P3HomebrewUpdateTransport helper execution", () => {
-  it.effect("quietly stages the cask before offering restart", () => {
+  it.effect("stages with fetch only and does not mutate the app bundle", () => {
+    let appQuit = false;
+    let helperWritten = false;
+    let helperSpawned = false;
     const commands: Array<{
       executable: string;
       args: ReadonlyArray<string>;
@@ -306,7 +309,12 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
     }> = [];
     const transport = makeP3HomebrewUpdateTransport({
       environment,
-      electronApp,
+      electronApp: {
+        ...electronApp,
+        quit: Effect.sync(() => {
+          appQuit = true;
+        }),
+      } as ElectronApp.ElectronApp["Service"],
       dependencies: dependencies({
         execFile: async (executable, args, options) => {
           commands.push({ executable, args, env: options.env });
@@ -315,6 +323,13 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
           if (args[0] === "auth") return { stdout: "secret-test-token\n" };
           if (args[0] === "--repo") return { stdout: "/opt/homebrew/tap\n" };
           return { stdout: "" };
+        },
+        writeFile: async () => {
+          helperWritten = true;
+        },
+        spawnDetached: () => {
+          helperSpawned = true;
+          return { unref: () => undefined };
         },
       }),
     });
@@ -358,11 +373,21 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
           commands.some(
             ({ executable, args }) =>
               executable.endsWith("/brew") &&
-              (args[0] === "update" ||
+              (["install", "reinstall"].includes(args[0] ?? "") ||
+                args[0] === "update" ||
                 (args[0] === "upgrade" &&
                   (args[1] !== "--cask" || args[2] !== "p3-code" || args.length !== 3))),
           ),
         );
+        assert.notInclude(
+          commands
+            .filter(({ executable }) => executable.endsWith("/brew"))
+            .map(({ args }) => args[0]),
+          "upgrade",
+        );
+        assert.isFalse(helperWritten);
+        assert.isFalse(helperSpawned);
+        assert.isFalse(appQuit);
         assert.equal(events.at(-1), "ready");
       }),
     );
