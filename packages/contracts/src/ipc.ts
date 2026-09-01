@@ -1193,6 +1193,12 @@ export interface DesktopBridge {
   ) => Promise<ExowattRemoteStockServerStopResult>;
   // Exowatt: reveals the desktop app's local log directory in the OS file manager.
   exowattOpenLogsDirectory?: () => Promise<boolean>;
+  // Exowatt: background remote server upgrades report here (toast).
+  onExowattRemoteServerEvent?: (listener: (event: ExowattRemoteServerEvent) => void) => () => void;
+  // Exowatt (dev builds only): install the worktree's packed server on a remote.
+  exowattPushDevServer?: (
+    target: DesktopSshEnvironmentTarget,
+  ) => Promise<ExowattPushDevServerResult>;
   getServerExposureState: () => Promise<DesktopServerExposureState>;
   setServerExposureMode: (mode: DesktopServerExposureMode) => Promise<DesktopServerExposureState>;
   setTailscaleServeEnabled: (input: {
