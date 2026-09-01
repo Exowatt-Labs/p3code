@@ -64,6 +64,8 @@ const clientSettings: ClientSettings = {
   },
   sidebarProjectSortOrder: "manual",
   sidebarThreadSortOrder: "created_at",
+  exowattSidebarThreadSortMode: "status",
+  exowattSidebarThreadGroupByProject: true,
   sidebarThreadPreviewCount: 6,
   legacySidebarEnabled: false,
   sidebarWorkingShelfEnabled: false,
