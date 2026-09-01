@@ -24,6 +24,7 @@ function policyInstruction(instruction: string | undefined): ReadonlyArray<strin
 // ---------------------------------------------------------------------------
 
 export interface SubagentIconPromptInput {
+  parentContext: string;
   title: string;
   description: string;
 }
@@ -36,6 +37,9 @@ export function buildSubagentIconPrompt(input: SubagentIconPromptInput) {
     `- icon must be exactly one of: ${SUBAGENT_ICON_NAMES.join(", ")}`,
     "- choose by the agent's responsibility, not its status",
     "- do not return SVG, code, explanation, or any other keys",
+    "",
+    "Parent thread context:",
+    limitSection(input.parentContext, 2_500),
     "",
     "Agent title:",
     limitSection(input.title, 500),

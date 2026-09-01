@@ -12,13 +12,17 @@ import { normalizeCliError, sanitizeThreadTitle } from "./TextGenerationUtils.ts
 import { TextGenerationError } from "@t3tools/contracts";
 
 describe("buildSubagentIconPrompt", () => {
-  it("uses only agent metadata and rejects icons outside the allowlist", () => {
+  it("uses parent context plus agent responsibility and rejects icons outside the allowlist", () => {
     const result = buildSubagentIconPrompt({
+      parentContext: "Build a secure customer portal with session-based authentication.",
       title: "Review authentication",
       description: "Audit authorization boundaries and session handling.",
     });
     const decode = Schema.decodeUnknownSync(result.outputSchema);
 
+    expect(result.prompt).toContain(
+      "Parent thread context:\nBuild a secure customer portal with session-based authentication.",
+    );
     expect(result.prompt).toContain("Agent title:\nReview authentication");
     expect(result.prompt).toContain(
       "Agent description:\nAudit authorization boundaries and session handling.",
