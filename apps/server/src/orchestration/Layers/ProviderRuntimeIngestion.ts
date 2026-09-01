@@ -425,12 +425,14 @@ function taskLinkageActivityFields(payload: Record<string, unknown>): Record<str
 export function isDirectSpawnTaskPayload(payload: {
   readonly taskType?: string | undefined;
   readonly agentId?: string | undefined;
-  readonly parentAgentId?: string | undefined;
+  readonly workflowName?: string | undefined;
+  readonly phaseIndex?: number | undefined;
 }): boolean {
   return (
     classifyTaskAgentKind(payload) === "agent" &&
     payload.taskType !== "local_workflow" &&
-    payload.parentAgentId === undefined
+    payload.workflowName === undefined &&
+    payload.phaseIndex === undefined
   );
 }
 
@@ -635,7 +637,7 @@ export function runtimeEventToActivities(
             taskId: event.payload.taskId,
             ...(isDirectSpawnTaskPayload(event.payload)
               ? {
-                  icon: fallbackSubagentIconName(`${event.threadId}:${event.payload.taskId}`),
+                  icon: fallbackSubagentIconName(event.payload.description ?? event.payload.taskId),
                 }
               : {}),
             ...(event.payload.taskType ? { taskType: event.payload.taskType } : {}),
