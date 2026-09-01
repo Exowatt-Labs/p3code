@@ -17,6 +17,7 @@ import * as NodeReadline from "node:readline";
 
 import type { UsageProviderKind } from "@t3tools/contracts";
 
+import { initialExowattPhiScanState, parseExowattPhiTranscriptLine } from "./exowattPhiUsage.ts";
 import {
   initialCodexScanState,
   mightCarryUsage,
@@ -119,6 +120,7 @@ export async function readTranscriptRecords(
 ): Promise<readonly UsageRecord[] | null> {
   const records: UsageRecord[] = [];
   const codexState = initialCodexScanState();
+  const phiState = initialExowattPhiScanState();
 
   try {
     const lines = NodeReadline.createInterface({
@@ -143,6 +145,13 @@ export async function readTranscriptRecords(
       if (provider === "grok") {
         if (!mightCarryUsage(line, provider)) continue;
         for (const grokRecord of parseGrokLine(line)) records.push(grokRecord);
+        continue;
+      }
+
+      if (provider === "phi") {
+        if (!line.includes('"usage"') && !line.includes('"type":"session"')) continue;
+        const record = parseExowattPhiTranscriptLine(line, phiState);
+        if (record !== null) records.push(record);
         continue;
       }
 

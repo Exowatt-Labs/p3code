@@ -138,7 +138,11 @@ const UNPRICEABLE_MODELS = new Set([
 export function lookupRate(table: RateTable, model: string): ModelRate | null {
   const key = normalizeRateKey(model);
   const bareName = bareModelName(key);
-  if (bareName.length === 0 || UNPRICEABLE_MODELS.has(bareName)) return null;
+  if (bareName.length === 0) return null;
+  // A provider-qualified slug is unambiguous even when its bare family name
+  // is not. Phi reports exact slugs such as `exowatt/fable`.
+  if (key.includes("/")) return table.get(key) ?? null;
+  if (UNPRICEABLE_MODELS.has(bareName)) return null;
   return table.get(key) ?? null;
 }
 

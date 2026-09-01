@@ -87,6 +87,7 @@ describe("buildDayColumns", () => {
       { provider: "codex", value: 10 },
       { provider: "claude", value: 20 },
       { provider: "grok", value: 0 },
+      { provider: "phi", value: 0 },
     ]);
   });
 
@@ -106,6 +107,15 @@ describe("providersWithUsage", () => {
         { provider: "claude", costUsd: 0, totalTokens: 200 },
       ]),
     ).toEqual(["claude"]);
+  });
+
+  it("includes Phi when its transcript reports usage", () => {
+    expect(
+      providersWithUsage([
+        { provider: "codex", costUsd: 0, totalTokens: 0 },
+        { provider: "phi", costUsd: 0.0068, totalTokens: 608 },
+      ]),
+    ).toEqual(["phi"]);
   });
 });
 
