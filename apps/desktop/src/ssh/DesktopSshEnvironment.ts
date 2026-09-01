@@ -65,6 +65,11 @@ export class DesktopSshEnvironment extends Context.Service<
     readonly disconnectEnvironment: (
       target: DesktopSshEnvironmentTarget,
     ) => Effect.Effect<void, DesktopSshEnvironmentOperationError>;
+    // Exowatt: one-off authenticated remote operation (see SshEnvironmentManagerShape).
+    readonly runRemoteOperation: <T>(
+      target: DesktopSshEnvironmentTarget,
+      operation: SshTunnel.SshRemoteOperation<T>,
+    ) => Effect.Effect<T, DesktopSshEnvironmentOperationError>;
   }
 >()("@t3tools/desktop/ssh/DesktopSshEnvironment") {}
 
@@ -162,6 +167,14 @@ export const make = Effect.gen(function* () {
           Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
           Effect.provide(runtimeContext),
           Effect.withSpan("desktop.ssh.disconnectEnvironment"),
+        ),
+    runRemoteOperation: (target, operation) =>
+      manager
+        .runRemoteOperation(target, operation)
+        .pipe(
+          Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
+          Effect.provide(runtimeContext),
+          Effect.withSpan("desktop.ssh.runRemoteOperation"),
         ),
   });
 });
