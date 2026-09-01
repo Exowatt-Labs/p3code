@@ -9,6 +9,7 @@ import {
   ProviderSession,
   ProviderDriverKind,
   ProviderInstanceId,
+  type OrchestrationThreadActivity,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import {
@@ -150,6 +151,7 @@ describe("ProviderCommandReactor", () => {
     readonly requiresNewThreadForModelChange?: boolean;
     readonly titleRegenerationCompletionDispatchFailures?: number;
     readonly titleRegenerationBeforeStart?: "one" | "two";
+    readonly subagentActivityBeforeStart?: OrchestrationThreadActivity;
     readonly interruptTurnEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
     readonly stopSessionEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
     readonly startSessionEffect?: (
@@ -507,6 +509,17 @@ describe("ProviderCommandReactor", () => {
         }),
       );
     }
+    if (input?.subagentActivityBeforeStart) {
+      await Effect.runPromise(
+        engine.dispatch({
+          type: "thread.activity.append",
+          commandId: CommandId.make("cmd-subagent-activity-before-reactor-start"),
+          threadId: ThreadId.make("thread-1"),
+          activity: input.subagentActivityBeforeStart,
+          createdAt: input.subagentActivityBeforeStart.createdAt,
+        }),
+      );
+    }
 
     scope = await Effect.runPromise(Scope.make("sequential"));
     await Effect.runPromise(reactor.start().pipe(Scope.provide(scope)));
@@ -558,6 +571,7 @@ describe("ProviderCommandReactor", () => {
             taskId: "agent-1",
             taskType: "local_agent",
             agentKind: "agent",
+            parentAgentId: "thread-1",
             title: "Review authentication",
             detail: "Audit access controls and session boundaries.",
             icon: "bot",
@@ -574,6 +588,7 @@ describe("ProviderCommandReactor", () => {
 
     expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
       cwd: "/tmp/provider-project",
+      parentContext: expect.stringContaining("Thread title: Thread"),
       title: "Review authentication",
       description: "Audit access controls and session boundaries.",
       modelSelection: {
@@ -642,6 +657,44 @@ describe("ProviderCommandReactor", () => {
       )
       .map((activity) => (activity.payload as Record<string, unknown>).icon);
     expect(iconPayloads).toEqual(["database"]);
+  });
+
+  it("backfills and persists a semantic icon for an existing direct subagent", async () => {
+    const now = "2026-01-01T00:00:00.000Z";
+    const harness = await createHarness({
+      subagentActivityBeforeStart: {
+        id: EventId.make("activity-existing-agent"),
+        tone: "info",
+        kind: "task.started",
+        summary: "Subagent started",
+        payload: {
+          taskId: "agent-existing",
+          agentKind: "agent",
+          parentAgentId: "thread-1",
+          title: "Research provider behavior",
+          detail: "Investigate current model configuration.",
+        },
+        turnId: null,
+        createdAt: now,
+      },
+    });
+
+    await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
+    await waitFor(async () => {
+      const thread = (await harness.readModel()).threads.find(
+        (entry) => entry.id === ThreadId.make("thread-1"),
+      );
+      return (
+        thread?.activities.some(
+          (activity) =>
+            activity.kind === "task.updated" &&
+            typeof activity.payload === "object" &&
+            activity.payload !== null &&
+            (activity.payload as Record<string, unknown>).taskId === "agent-existing" &&
+            (activity.payload as Record<string, unknown>).icon === "search",
+        ) ?? false
+      );
+    });
   });
 
   it("reacts to thread.turn.start by ensuring session and sending provider turn", async () => {

@@ -113,6 +113,24 @@ describe("foldSubagentActivities", () => {
     expect(agent?.icon).toBe("shield-check");
   });
 
+  it.each([
+    ["Research provider behavior", "search"],
+    ["Implement the API", "code-2"],
+    ["Run tests", "flask-conical"],
+    ["Deploy the service", "cloud"],
+    ["Design the interface", "palette"],
+  ] as const)("hydrates a missing icon for %s", (title, icon) => {
+    const [agent] = fold([
+      activity("task.started", {
+        taskId: `task-${icon}`,
+        icon: "bot",
+        title,
+      }),
+    ]);
+
+    expect(agent?.icon).toBe(icon);
+  });
+
   it("progress can create an agent when its start row aged out of retention", () => {
     const agents = fold([
       activity("task.progress", {
