@@ -73,6 +73,12 @@ html[data-exowatt-new-thread-sunrise="off"] [data-draft-hero-backdrop="true"] {
   display: none !important;
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  [data-draft-hero-artwork="true"] {
+    opacity: 0 !important;
+  }
+}
+
 html[data-exowatt-status-light-blink="off"] [data-status-light="running"] {
   animation: none !important;
 }
