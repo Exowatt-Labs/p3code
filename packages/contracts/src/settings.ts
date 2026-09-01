@@ -47,6 +47,22 @@ export const ExowattSidebarThreadSortMode = Schema.Literals([
 export type ExowattSidebarThreadSortMode = typeof ExowattSidebarThreadSortMode.Type;
 export const DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE: ExowattSidebarThreadSortMode = "activity";
 
+export const ExowattThemeMode = Schema.Literals(["light", "dark", "system"]);
+export type ExowattThemeMode = typeof ExowattThemeMode.Type;
+export const DEFAULT_EXOWATT_THEME_MODE: ExowattThemeMode = "system";
+
+export const ExowattAccent = Schema.Literals(["sunrise", "amber", "ocean", "orchid"]);
+export type ExowattAccent = typeof ExowattAccent.Type;
+export const DEFAULT_EXOWATT_ACCENT: ExowattAccent = "sunrise";
+
+export const ExowattStatusLightBlink = Schema.Literals(["off", "subtle", "standard", "strong"]);
+export type ExowattStatusLightBlink = typeof ExowattStatusLightBlink.Type;
+export const DEFAULT_EXOWATT_STATUS_LIGHT_BLINK: ExowattStatusLightBlink = "standard";
+
+export const ExowattSidebarDensity = Schema.Literals(["comfortable", "compact"]);
+export type ExowattSidebarDensity = typeof ExowattSidebarDensity.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_DENSITY: ExowattSidebarDensity = "comfortable";
+
 export const SidebarProjectGroupingMode = Schema.Literals([
   "repository",
   "repository_path",
@@ -196,6 +212,22 @@ export const ClientSettingsSchema = Schema.Struct({
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   environmentIdentificationMode: EnvironmentIdentificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE)),
+  ),
+  "exowatt.accent": ExowattAccent.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_ACCENT)),
+  ),
+  "exowatt.newThreadSunrise": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  "exowatt.sidebarDensity": ExowattSidebarDensity.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_DENSITY)),
+  ),
+  "exowatt.sidebarSort": ExowattSidebarThreadSortMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE)),
+  ),
+  "exowatt.statusLightBlink": ExowattStatusLightBlink.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_STATUS_LIGHT_BLINK)),
+  ),
+  "exowatt.theme": ExowattThemeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_THEME_MODE)),
   ),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
@@ -993,6 +1025,12 @@ export const ClientSettingsPatch = Schema.Struct({
   confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
   diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
+  "exowatt.accent": Schema.optionalKey(ExowattAccent),
+  "exowatt.newThreadSunrise": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarDensity": Schema.optionalKey(ExowattSidebarDensity),
+  "exowatt.sidebarSort": Schema.optionalKey(ExowattSidebarThreadSortMode),
+  "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),
+  "exowatt.theme": Schema.optionalKey(ExowattThemeMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),
