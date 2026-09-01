@@ -69,6 +69,28 @@ describe("ExowattSidebarTopNav", () => {
     testState.defaultProjectRef = { environmentId: "env-1", projectId: "project-1" };
   });
 
+  it("lets the default sidebar supply its own New Chat and Search actions", () => {
+    const onNewChat = vi.fn();
+    const onSearch = vi.fn();
+    const html = renderToStaticMarkup(
+      <SidebarProvider>
+        <ExowattSidebarTopNav onNewChat={onNewChat} onSearch={onSearch} newChatDisabled={false} />
+      </SidebarProvider>,
+    );
+    // Search targets the sidebar's inline field, so it stops claiming the
+    // command palette's trigger id and no second search surface appears.
+    expect(html).toContain('data-testid="exowatt-sidebar-search"');
+    expect(html).not.toContain('data-testid="command-palette-trigger"');
+    expect(html.slice(0, html.indexOf("New Chat"))).not.toMatch(/ disabled=""/);
+
+    const disabledHtml = renderToStaticMarkup(
+      <SidebarProvider>
+        <ExowattSidebarTopNav onNewChat={onNewChat} newChatDisabled />
+      </SidebarProvider>,
+    );
+    expect(disabledHtml.slice(0, disabledHtml.indexOf("New Chat"))).toMatch(/ disabled=""/);
+  });
+
   it("marks the Customize row active on its route", () => {
     testState.pathname = "/customize";
     const html = render();

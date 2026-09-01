@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 
@@ -7,7 +8,7 @@ export interface ExowattSidebarNavEntry {
   readonly label: string;
   readonly icon: LucideIcon;
   readonly isActive: boolean;
-  readonly onSelect: () => void;
+  readonly onSelect: (event: ReactMouseEvent<HTMLElement>) => void;
   /** Shown as the native tooltip so rows stay label-only like Cursor's. */
   readonly shortcutLabel?: string | null | undefined;
   readonly disabled?: boolean | undefined;
