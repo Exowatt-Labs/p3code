@@ -77,7 +77,7 @@ export function ExowattStatusLight({
   compact = false,
 }: {
   readonly status: ExowattStatusLightState;
-  readonly label?: string;
+  readonly label?: string | undefined;
   readonly compact?: boolean;
 }) {
   const presentation = EXOWATT_STATUS_LIGHTS[status];
