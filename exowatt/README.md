@@ -35,6 +35,26 @@ Updates: `brew upgrade --cask p3-code`.
 - Never commit directly to upstream files without an `exowatt:` commit — the
   rebase pipeline is the only thing that moves the base.
 
+## PR gates
+
+PRs merge without human review; the authoring agent verifies locally. CI is
+one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
+
+- Runs on GitHub-hosted `ubuntu-latest` (no Blacksmith, no macOS), target
+  under 5 minutes wall clock.
+- Typechecks and unit-tests only the packages a PR touches plus their
+  dependents ([`affected-packages.mjs`](./affected-packages.mjs)); mobile,
+  marketing and the relay are never checked. Docs-only PRs pass in seconds.
+- `PR Check` is the single required status check on `exowatt/main` (repo
+  ruleset, admins may bypass). `gh pr merge --auto --squash` merges as soon as
+  it is green; `gh pr merge --admin` skips it.
+- Upstream workflows (CI, previews, mobile, vouch/size, relay deploy) are
+  deleted in this fork; deletions rebase cleanly. `release.yml` is kept on disk
+  because an upstream test reads it, but is disabled in the Actions UI — leave
+  it disabled after every rebase.
+- Copilot code review and CodeQL are org-level rules, not repo workflows; they
+  do not block merge.
+
 ## Secrets
 
 - `TAP_PUSH_TOKEN` (repo secret): token with push access to
