@@ -1,0 +1,161 @@
+name: exowatt-release
+
+# Exowatt internal T3 Code distro pipeline.
+#
+# Tracks upstream stable releases (not nightlies). On a new upstream stable
+# tag: rebases the exowatt/main patch stack onto it, builds an unsigned
+# (ad-hoc) arm64 DMG, publishes a GitHub Release on this repo, and bumps the
+# cask in Exowatt-Labs/homebrew-exowatt. Rebase conflicts and build failures
+# open an issue for the maintainer agent instead of shipping.
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "Upstream stable tag to build (default: latest stable release)"
+        required: false
+        default: ""
+      force:
+        description: "Build even if already based on the resolved tag"
+        type: boolean
+        default: false
+  schedule:
+    # Weekdays 09:17 ET: check for a new upstream stable release.
+    - cron: "17 14 * * 1-5"
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: exowatt-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: pingdotgg/t3code
+  TAP_REPO: Exowatt-Labs/homebrew-exowatt
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - name: Check out patch branch
+        uses: actions/checkout@v4
+        with:
+          ref: exowatt/main
+          fetch-depth: 0
+
+      - name: Resolve upstream stable tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${REQUESTED_TAG}" ]; then
+            TAG="${REQUESTED_TAG}"
+          else
+            # `gh release view` without a tag resolves the latest non-prerelease.
+            TAG="$(gh release view --repo "${UPSTREAM_REPO}" --json tagName --jq .tagName)"
+          fi
+          echo "Resolved upstream tag: ${TAG}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Rebase patch stack onto upstream tag
+        id: rebase
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          git config user.name "exowatt-t3-bot"
+          git config user.email "software@exowatt.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch upstream "refs/tags/${TAG}:refs/tags/${TAG}" --no-tags
+          if git merge-base --is-ancestor "${TAG}" HEAD && [ "${FORCE}" != "true" ]; then
+            echo "Already based on ${TAG}; nothing to do."
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          BASE="$(git merge-base HEAD "${TAG}")"
+          echo "Rebasing patch stack from base ${BASE} onto ${TAG}"
+          if ! git rebase --onto "${TAG}" "${BASE}"; then
+            git rebase --abort || true
+            gh issue create \
+              --title "Patch rebase conflict onto ${TAG}" \
+              --body "The exowatt/main patch stack does not apply cleanly onto upstream ${TAG}. A maintainer (or the maintainer agent) needs to resolve the conflict and re-run the exowatt-release workflow. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+              --label "pipeline-conflict" || true
+            exit 1
+          fi
+          echo "skip=false" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up pnpm
+        if: steps.rebase.outputs.skip != 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        if: steps.rebase.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.rebase.outputs.skip != 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build unsigned arm64 DMG
+        if: steps.rebase.outputs.skip != 'true'
+        env:
+          T3CODE_DESKTOP_SIGNED: "false"
+        run: pnpm dist:desktop:dmg:arm64
+
+      - name: Publish release
+        if: steps.rebase.outputs.skip != 'true'
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          DMG="$(find . -name '*.dmg' -not -path '*/node_modules/*' | head -1)"
+          if [ -z "${DMG}" ]; then
+            echo "No DMG produced by the build." >&2
+            exit 1
+          fi
+          RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"
+          OUT="T3-Code-Exowatt-${RELVER}-arm64.dmg"
+          cp "${DMG}" "${OUT}"
+          SHA="$(shasum -a 256 "${OUT}" | awk '{print $1}')"
+          gh release create "v${RELVER}" "${OUT}" \
+            --title "T3 Code Exowatt ${RELVER}" \
+            --notes "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap."
+          echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
+          echo "sha256=${SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Push rebased patch branch
+        if: steps.rebase.outputs.skip != 'true'
+        run: git push --force-with-lease origin HEAD:exowatt/main
+
+      - name: Bump Homebrew cask
+        if: steps.rebase.outputs.skip != 'true'
+        env:
+          TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
+          RELVER: ${{ steps.publish.outputs.relver }}
+          SHA256: ${{ steps.publish.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAP_PUSH_TOKEN:-}" ]; then
+            echo "::warning::TAP_PUSH_TOKEN secret not set; skipping cask bump. Update ${TAP_REPO} manually."
+            exit 0
+          fi
+          git clone "https://x-access-token:${TAP_PUSH_TOKEN}@github.com/${TAP_REPO}.git" tap
+          ./exowatt/render-cask.sh "${RELVER}" "${SHA256}" > tap/Casks/t3-code-exowatt.rb
+          cd tap
+          git config user.name "exowatt-t3-bot"
+          git config user.email "software@exowatt.com"
+          git add Casks/t3-code-exowatt.rb
+          git commit -m "t3-code-exowatt ${RELVER}"
+          git push
