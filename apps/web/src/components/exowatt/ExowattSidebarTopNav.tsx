@@ -1,4 +1,5 @@
 import { BotIcon, Grid2x2PlusIcon, SearchIcon, SendIcon } from "lucide-react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { useLocation, useRouter } from "@tanstack/react-router";
 
 import { openCommandPalette } from "../../commandPaletteBus";
@@ -11,22 +12,34 @@ type ExowattProductRoute = "/agents" | "/customize";
 
 /**
  * Cursor-style sidebar top: a vertical list of icon + label rows (New Chat,
- * Search, Agents, Customize). New Chat is the same action as the chat.new
- * shortcut; Search opens the command palette's thread search.
+ * Search, Agents, Customize). By default New Chat is the same action as the
+ * chat.new shortcut and Search opens the command palette's thread search; the
+ * default sidebar hands in its own handlers so New Chat follows upstream's
+ * new-thread button (project picker in multi-project setups) and Search
+ * focuses the inline search instead of opening a second one.
  */
 export function ExowattSidebarTopNav({
   newThreadShortcutLabel = null,
   searchShortcutLabel = null,
+  onNewChat,
+  newChatDisabled,
+  onSearch,
 }: {
   readonly newThreadShortcutLabel?: string | null;
   readonly searchShortcutLabel?: string | null;
+  readonly onNewChat?: ((event: ReactMouseEvent<HTMLElement>) => void) | undefined;
+  readonly newChatDisabled?: boolean | undefined;
+  readonly onSearch?: (() => void) | undefined;
 }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
-  const canCreateThread = defaultProjectRef !== null || activeThread != null;
+  const canCreateThread =
+    newChatDisabled !== undefined
+      ? !newChatDisabled
+      : defaultProjectRef !== null || activeThread != null;
 
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -49,7 +62,11 @@ export function ExowattSidebarTopNav({
           disabled: !canCreateThread,
           shortcutLabel: newThreadShortcutLabel,
           testId: "exowatt-sidebar-new-chat",
-          onSelect: () => {
+          onSelect: (event) => {
+            if (onNewChat) {
+              onNewChat(event);
+              return;
+            }
             closeMobileSidebar();
             void startNewThreadFromContext({
               activeDraftThread,
@@ -65,8 +82,8 @@ export function ExowattSidebarTopNav({
           icon: SearchIcon,
           isActive: false,
           shortcutLabel: searchShortcutLabel,
-          testId: "command-palette-trigger",
-          onSelect: () => openCommandPalette(),
+          testId: onSearch ? "exowatt-sidebar-search" : "command-palette-trigger",
+          onSelect: () => (onSearch ? onSearch() : openCommandPalette()),
         },
         {
           id: "agents",
