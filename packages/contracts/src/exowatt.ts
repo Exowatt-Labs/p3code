@@ -14,6 +14,65 @@ export function isExowattStockRemoteServerError(message: string | null | undefin
   return typeof message === "string" && message.includes(EXOWATT_STOCK_REMOTE_SERVER_CODE);
 }
 
+/**
+ * Token in the connection error raised when no installed remote server is
+ * compatible and the desktop has no tarball to install (dev builds). The web
+ * app offers the dev-only "push dev server" action off this token.
+ */
+export const EXOWATT_NO_COMPATIBLE_REMOTE_SERVER_CODE = "P3-NO-COMPATIBLE-REMOTE-SERVER";
+
+export function isExowattNoCompatibleRemoteServerError(
+  message: string | null | undefined,
+): boolean {
+  return typeof message === "string" && message.includes(EXOWATT_NO_COMPATIBLE_REMOTE_SERVER_CODE);
+}
+
+/**
+ * Server compatibility token. The desktop accepts any installed remote P3
+ * server whose token equals its own, regardless of release suffix or dev build,
+ * so the remote is never refused for a mere version mismatch. Bump the revision
+ * only when the desktop/server wire contract changes incompatibly (including an
+ * upstream rebase that changes it). Written into the P3 server tarball manifest
+ * as `exowattP3Compat` (scripts/lib/exowatt-remote-server-package.ts) and read
+ * back by the remote probe (packages/ssh/src/exowattRemoteServer.ts).
+ */
+export const EXOWATT_P3_SERVER_COMPAT = "p3.1";
+export const EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY = "exowattP3Compat";
+
+/**
+ * Pushed dev servers are versioned `0.0.0-dev.<sha>` (npm requires semver) so
+ * they sort below every release and never overwrite a release install.
+ */
+export const EXOWATT_DEV_SERVER_VERSION_PREFIX = "0.0.0-dev.";
+
+export function isExowattDevServerVersion(version: string): boolean {
+  return version.startsWith(EXOWATT_DEV_SERVER_VERSION_PREFIX);
+}
+
+/** Pushed to the renderer when a background remote server upgrade finishes. */
+export const ExowattRemoteServerEventSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("upgraded"),
+    host: Schema.String,
+    version: Schema.String,
+    previousVersion: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("upgrade-failed"),
+    host: Schema.String,
+    version: Schema.String,
+    message: Schema.String,
+  }),
+]);
+export type ExowattRemoteServerEvent = typeof ExowattRemoteServerEventSchema.Type;
+
+/** Result of pushing the dev worktree's server build to a remote. */
+export const ExowattPushDevServerResultSchema = Schema.Struct({
+  version: Schema.String,
+  entryPath: Schema.String,
+});
+export type ExowattPushDevServerResult = typeof ExowattPushDevServerResultSchema.Type;
+
 /** Result of stopping upstream's stock server on a remote host. */
 export const ExowattRemoteStockServerStopResultSchema = Schema.Struct({
   /** What happened to the background-service unit (systemd or launchd). */

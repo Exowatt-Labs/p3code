@@ -4,6 +4,7 @@ import * as NodeZlib from "node:zlib";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { EXOWATT_P3_SERVER_COMPAT } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -48,6 +49,8 @@ describe("exowatt remote server package", () => {
     assert.notInclude(Object.keys(manifest), "devDependencies");
     // apps/server/src/cloud/exowattP3Server.ts keys off this exact field.
     assert.strictEqual(manifest.exowattP3Server, true);
+    // The remote probe keys server selection off this token, not the version.
+    assert.strictEqual(manifest.exowattP3Compat, EXOWATT_P3_SERVER_COMPAT);
   });
 
   it.effect("packs the server dist with npm and records a matching sha256 sidecar", () =>

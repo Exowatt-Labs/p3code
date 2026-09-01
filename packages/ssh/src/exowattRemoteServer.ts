@@ -9,9 +9,13 @@
 // the SSH session, installs it under ~/.t3/p3-server/versions/<version>, and
 // points the upstream runner at that entry via `nodeScriptPath`.
 import {
+  EXOWATT_NO_COMPATIBLE_REMOTE_SERVER_CODE,
+  EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY,
   EXOWATT_STOCK_REMOTE_SERVER_CODE,
   ExowattRemoteStockServerStopResultSchema,
+  isExowattDevServerVersion,
   type DesktopSshEnvironmentTarget,
+  type ExowattRemoteServerEvent,
   type ExowattRemoteStockServerStopResult,
 } from "@t3tools/contracts";
 import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -43,15 +47,35 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
 export const EXOWATT_REMOTE_SERVER_ROOT = ".t3/p3-server";
 export const EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL = ".install-complete";
 
+/**
+ * P3 server builds installed before the compat token existed (0.0.37-exowatt.*)
+ * carry the `exowattP3Server` marker but no `exowattP3Compat`; they speak the
+ * first revision.
+ */
+export const EXOWATT_LEGACY_P3_SERVER_COMPAT = "p3.1";
+
 /** Markers that identify a running server as a P3 build (see decide below). */
 export const EXOWATT_SERVER_COMMAND_MARKERS = [`/${EXOWATT_REMOTE_SERVER_ROOT}/`, "-exowatt."];
 
 export interface ExowattRemoteServerPackageSource {
   readonly version: string;
+  /** EXOWATT_P3_SERVER_COMPAT the tarball was built with. */
+  readonly compat: string;
   readonly sha256: string;
   readonly archiveName: string;
   readonly read: Effect.Effect<Uint8Array, SshLaunchError>;
 }
+
+/** One `~/.t3/p3-server/versions/<version>` entry as reported by the probe. */
+const RemoteInstalledServer = Schema.Struct({
+  version: Schema.String,
+  /** `exowattP3Compat` from the installed manifest; null when absent. */
+  compat: Schema.NullOr(Schema.String),
+  entryPath: Schema.String,
+  /** Install sentinel present (npm install finished). */
+  complete: Schema.Boolean,
+});
+export type ExowattRemoteInstalledServer = typeof RemoteInstalledServer.Type;
 
 const RemoteProbeResult = Schema.Struct({
   node: Schema.Boolean,
@@ -61,6 +85,7 @@ const RemoteProbeResult = Schema.Struct({
   entryPath: Schema.optional(Schema.String),
   phiPath: Schema.optional(Schema.String),
   phiVersion: Schema.optional(Schema.String),
+  installedServers: Schema.optional(Schema.Array(RemoteInstalledServer)),
   externalServer: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -126,6 +151,33 @@ try {
     fs.existsSync(entryPath) &&
     fs.readFileSync(path.join(versionDir, ${JSON.stringify(EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL)}), "utf8").trim() === sha256;
 } catch {}
+// Every installed P3 server build, so the desktop can pick a compatible one
+// instead of insisting on its own exact version.
+const installedServers = [];
+try {
+  for (const name of fs.readdirSync(path.join(home, ${JSON.stringify(EXOWATT_REMOTE_SERVER_ROOT)}, "versions"))) {
+    if (name.startsWith(".")) continue;
+    const dir = path.join(home, ${JSON.stringify(EXOWATT_REMOTE_SERVER_ROOT)}, "versions", name);
+    const entry = path.join(dir, "node_modules", "t3", "dist", "bin.mjs");
+    if (!fs.existsSync(entry)) continue;
+    let manifest = {};
+    try {
+      manifest = JSON.parse(fs.readFileSync(path.join(dir, "node_modules", "t3", "package.json"), "utf8"));
+    } catch {}
+    const compatField = manifest[${JSON.stringify(EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY)}];
+    installedServers.push({
+      version: typeof manifest.version === "string" ? manifest.version : name,
+      compat:
+        typeof compatField === "string"
+          ? compatField
+          : manifest.exowattP3Server === true
+            ? ${JSON.stringify(EXOWATT_LEGACY_P3_SERVER_COMPAT)}
+            : null,
+      entryPath: entry,
+      complete: fs.existsSync(path.join(dir, ${JSON.stringify(EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL)})),
+    });
+  }
+} catch {}
 const phiPath = run("sh", ["-c", "command -v phi"]);
 const phiVersion = phiPath ? run(phiPath, ["--version"]).split(/\\r?\\n/)[0] : "";
 let externalServer = null;
@@ -171,6 +223,7 @@ process.stdout.write(
     entryPath,
     phiPath,
     phiVersion,
+    installedServers,
     externalServer,
   }) + "\\n",
 );
@@ -280,23 +333,59 @@ export function isExowattServerCommand(command: string): boolean {
   return EXOWATT_SERVER_COMMAND_MARKERS.some((marker) => command.includes(marker));
 }
 
+/** Numeric-aware version ordering; `0.0.0-dev.<sha>` sorts below every release. */
+export function compareExowattServerVersions(a: string, b: string): number {
+  const split = (value: string) => value.split(/[.-]/u).filter((part) => part.length > 0);
+  const left = split(a);
+  const right = split(b);
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const l = left[index];
+    const r = right[index];
+    if (l === undefined) return r === undefined ? 0 : /^\d+$/u.test(r) ? -1 : 1;
+    if (r === undefined) return /^\d+$/u.test(l) ? 1 : -1;
+    const ln = /^\d+$/u.test(l) ? Number(l) : NaN;
+    const rn = /^\d+$/u.test(r) ? Number(r) : NaN;
+    if (!Number.isNaN(ln) && !Number.isNaN(rn)) {
+      if (ln !== rn) return ln < rn ? -1 : 1;
+      continue;
+    }
+    if (l !== r) return l < r ? -1 : 1;
+  }
+  return 0;
+}
+
 export type ExowattRemotePreparationDecision =
-  | { readonly kind: "passthrough"; readonly reason: "node-missing" }
-  | { readonly kind: "fail"; readonly message: string }
-  | { readonly kind: "install"; readonly entryPath: string }
-  | { readonly kind: "ready"; readonly entryPath: string };
+  /** Not a P3 concern here (e.g. no node on the remote): let upstream report it. */
+  | { readonly kind: "passthrough"; readonly reason: string }
+  /** Run an installed compatible server; optionally stage a newer one afterwards. */
+  | {
+      readonly kind: "ready";
+      readonly entryPath: string;
+      readonly version: string;
+      /** Set when the desktop bundles a newer compatible build than `version`. */
+      readonly backgroundUpgrade: string | null;
+    }
+  /** No compatible server on the remote: install the bundled one before launch. */
+  | { readonly kind: "install"; readonly version: string }
+  | { readonly kind: "fail"; readonly message: string };
 
 /**
- * Pure decision over the probe result. Order matters: a stock server already
- * bound to the shared ~/.t3 data directory and a missing `phi` are both
- * reported before any upload happens.
+ * Picks the server the remote should run. Compatibility, not equality: any
+ * complete install whose compat token matches the desktop's is acceptable, so a
+ * dev desktop or an older/newer release keeps using the VM. Preference order:
+ * the desktop's own bundled version when installed, else the newest compatible
+ * release (pushed dev builds only when nothing else is compatible).
  */
 export function decideExowattRemotePreparation(input: {
   readonly target: DesktopSshEnvironmentTarget;
   readonly probe: ExowattRemoteProbeResult;
+  /** The bundled tarball, or null for a dev build that has not packed one. */
+  readonly source: Pick<ExowattRemoteServerPackageSource, "version" | "compat"> | null;
+  readonly compat: string;
+  readonly isDevelopment: boolean;
 }): ExowattRemotePreparationDecision {
-  const host = describeTarget(input.target);
-  const probe = input.probe;
+  const { probe, target, source } = input;
+  const host = describeTarget(target);
   if (!probe.node) {
     // Upstream's launch script reports the missing-node case with its own guidance.
     return { kind: "passthrough", reason: "node-missing" };
@@ -324,14 +413,54 @@ export function decideExowattRemotePreparation(input: {
         `P3 Code's default provider needs Phi on the remote. Install it there (see docs/user/providers-phi.md, e.g. 'npm install --global @earendil-works/pi-coding-agent@0.83.0') or add its directory to PATH in ~/.profile, then reconnect.`,
     };
   }
-  const entryPath = probe.entryPath?.trim() ?? "";
-  if (entryPath.length === 0) {
+  const compatible = (probe.installedServers ?? []).filter(
+    (server) => server.complete && server.compat === input.compat,
+  );
+  const exact =
+    source === null ? undefined : compatible.find((server) => server.version === source.version);
+  if (exact !== undefined) {
     return {
-      kind: "fail",
-      message: `Remote host ${host} probe did not report where the P3 server would be installed.`,
+      kind: "ready",
+      entryPath: exact.entryPath,
+      version: exact.version,
+      backgroundUpgrade: null,
     };
   }
-  return probe.installed === true ? { kind: "ready", entryPath } : { kind: "install", entryPath };
+  const releases = compatible.filter((server) => !isExowattDevServerVersion(server.version));
+  const pool = releases.length > 0 ? releases : compatible;
+  const best = pool.toSorted((a, b) => compareExowattServerVersions(a.version, b.version)).at(-1);
+  if (best !== undefined) {
+    const upgrade =
+      source !== null &&
+      source.compat === input.compat &&
+      !isExowattDevServerVersion(source.version) &&
+      compareExowattServerVersions(source.version, best.version) > 0
+        ? source.version
+        : null;
+    return {
+      kind: "ready",
+      entryPath: best.entryPath,
+      version: best.version,
+      backgroundUpgrade: upgrade,
+    };
+  }
+  if (source !== null) {
+    return { kind: "install", version: source.version };
+  }
+  const installed = (probe.installedServers ?? []).map(
+    (server) => `${server.version} (${server.compat ?? "no compat token"})`,
+  );
+  return {
+    kind: "fail",
+    message:
+      `Remote host ${host} has no P3 Code server compatible with this ${input.isDevelopment ? "dev build" : "build"} (${input.compat})` +
+      (installed.length > 0 ? `; installed: ${installed.join(", ")}` : "") +
+      `. P3 Code never runs the stock T3 server on a remote. ` +
+      (input.isDevelopment
+        ? `Connect once from the released P3 Code app to install its server, or run 'pnpm exowatt:pack-dev-server' in the worktree and use "Push dev server to this host".`
+        : `Update P3 Code on this machine and reconnect.`) +
+      ` [${EXOWATT_NO_COMPATIBLE_REMOTE_SERVER_CODE}]`,
+  };
 }
 
 const decodeRemoteJson = <A, E>(
@@ -367,13 +496,103 @@ function targetLogFields(target: DesktopSshEnvironmentTarget) {
 }
 
 /**
+ * Uploads the tarball and runs `npm install` into
+ * `~/.t3/p3-server/versions/<version>/`. Each version has its own directory,
+ * so this is safe while another version is serving (background upgrades, dev
+ * pushes). `runner` only supplies upstream's node-discovery env script.
+ */
+export const installExowattRemoteServer = Effect.fn("ssh/exowattRemoteServer.install")(function* (
+  source: ExowattRemoteServerPackageSource,
+  target: DesktopSshEnvironmentTarget,
+  authOptions: SshAuthOptions,
+  runner?: RemoteT3RunnerOptions,
+): Effect.fn.Return<
+  { readonly entryPath: string; readonly version: string },
+  SshCommandError | SshInvalidTargetError | SshLaunchError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+> {
+  if (!SAFE_VERSION_PATTERN.test(source.version) || !SHA256_PATTERN.test(source.sha256)) {
+    return yield* new SshLaunchError({
+      message: `P3 Code cannot prepare the remote host: invalid server package metadata (version '${source.version}').`,
+      stdout: "",
+    });
+  }
+  const logFields = { ...targetLogFields(target), version: source.version };
+  const bytes = yield* source.read;
+  yield* Effect.logInfo("ssh.exowatt.remoteServer.upload.start", {
+    ...logFields,
+    archiveName: source.archiveName,
+    bytes: bytes.byteLength,
+  });
+  yield* runSshCommand(target, {
+    remoteCommandArgs: [
+      "sh",
+      "-c",
+      shellSingleQuote(buildExowattRemoteUploadScript({ archiveName: source.archiveName })),
+    ],
+    stdin: bytes,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+    ...authFields(authOptions),
+  });
+  yield* Effect.logInfo("ssh.exowatt.remoteServer.install.start", logFields);
+  const installResult = yield* runSshCommand(target, {
+    remoteCommandArgs: ["sh", "-l", "-s"],
+    stdin: buildExowattRemoteInstallScript({
+      version: source.version,
+      sha256: source.sha256,
+      archiveName: source.archiveName,
+      runner,
+    }),
+    timeoutMs: INSTALL_TIMEOUT_MS,
+    ...authFields(authOptions),
+  });
+  const installed = yield* decodeRemoteJson(installResult.stdout, decodeInstallResult).pipe(
+    Effect.mapError(
+      (cause) =>
+        new SshLaunchError({
+          message: "P3 Code could not read the remote server install result.",
+          stdout: installResult.stdout,
+          cause,
+        }),
+    ),
+  );
+  yield* Effect.logInfo("ssh.exowatt.remoteServer.install.succeeded", {
+    ...logFields,
+    entryPath: installed.entryPath,
+  });
+  return { entryPath: installed.entryPath, version: source.version };
+});
+
+export interface ExowattPrepareRemoteRunnerOptions {
+  /**
+   * Bundled tarball (packaged builds) or the worktree's packed dev tarball;
+   * null when none. Re-resolved on every connect so a dev tarball packed after
+   * launch is picked up.
+   */
+  readonly resolveSource: Effect.Effect<
+    ExowattRemoteServerPackageSource | null,
+    never,
+    FileSystem.FileSystem | Path.Path
+  >;
+  readonly compat: string;
+  readonly isDevelopment: boolean;
+  /** Receives the outcome of background upgrades (renderer toast). */
+  readonly onEvent?: (event: ExowattRemoteServerEvent) => Effect.Effect<void>;
+}
+
+/**
  * Builds the `prepareRemoteRunner` hook for `SshEnvironmentManager.layer`.
- * Returns the upstream runner with `nodeScriptPath` pointing at the installed
- * P3 server entry, or fails with a clear `SshLaunchError`.
+ * Returns the upstream runner with `nodeScriptPath` pointing at a compatible
+ * installed P3 server (installing the bundled one first when none is), or fails
+ * with a clear `SshLaunchError`. It never lets a remote fall through to
+ * upstream's `npx t3@<spec>` stock install. When a newer compatible build is
+ * bundled, it is staged in the background after the connection is up and
+ * becomes the runner on the next connect.
  */
 export function makeExowattPrepareRemoteRunner(
-  source: ExowattRemoteServerPackageSource,
+  options: ExowattPrepareRemoteRunnerOptions,
 ): SshPrepareRemoteRunner {
+  const upgradesInFlight = new Set<string>();
   return Effect.fn("ssh/exowattRemoteServer.prepare")(function* (
     target: DesktopSshEnvironmentTarget,
     runner: RemoteT3RunnerOptions | undefined,
@@ -383,19 +602,17 @@ export function makeExowattPrepareRemoteRunner(
     SshCommandError | SshInvalidTargetError | SshLaunchError,
     ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
   > {
-    if (!SAFE_VERSION_PATTERN.test(source.version) || !SHA256_PATTERN.test(source.sha256)) {
-      return yield* new SshLaunchError({
-        message: `P3 Code cannot prepare the remote host: invalid server package metadata (version '${source.version}').`,
-        stdout: "",
-      });
+    // Upstream's dev knob T3CODE_DEV_REMOTE_T3_SERVER_ENTRY_PATH is explicit: honour it.
+    if (options.isDevelopment && runner?.nodeScriptPath !== undefined) {
+      return runner;
     }
-    const logFields = { ...targetLogFields(target), version: source.version };
-    yield* Effect.logInfo("ssh.exowatt.remoteServer.probe.start", logFields);
+    const source = yield* options.resolveSource;
+    yield* Effect.logInfo("ssh.exowatt.remoteServer.probe.start", targetLogFields(target));
     const probeResult = yield* runSshCommand(target, {
       remoteCommandArgs: ["sh", "-l", "-s"],
       stdin: buildExowattRemoteProbeScript({
-        version: source.version,
-        sha256: source.sha256,
+        version: source?.version ?? "",
+        sha256: source?.sha256 ?? "",
         runner,
       }),
       timeoutMs: PROBE_TIMEOUT_MS,
@@ -411,71 +628,111 @@ export function makeExowattPrepareRemoteRunner(
           }),
       ),
     );
-    const decision = decideExowattRemotePreparation({ target, probe });
+    const decision = decideExowattRemotePreparation({
+      target,
+      probe,
+      source,
+      compat: options.compat,
+      isDevelopment: options.isDevelopment,
+    });
     yield* Effect.logInfo("ssh.exowatt.remoteServer.probe.result", {
-      ...logFields,
+      ...targetLogFields(target),
+      bundledVersion: source?.version ?? null,
+      compat: options.compat,
       decision: decision.kind,
       nodeVersion: probe.nodeVersion ?? null,
       phiPath: probe.phiPath ?? null,
       phiVersion: probe.phiVersion ?? null,
       externalServer: probe.externalServer ?? null,
+      installedServers: probe.installedServers ?? [],
+      ...(decision.kind === "ready"
+        ? { version: decision.version, backgroundUpgrade: decision.backgroundUpgrade }
+        : {}),
     });
     switch (decision.kind) {
       case "passthrough":
         return runner;
       case "fail":
         return yield* new SshLaunchError({ message: decision.message, stdout: probeResult.stdout });
-      case "ready":
+      case "ready": {
+        if (decision.backgroundUpgrade !== null && source !== null) {
+          yield* stageUpgradeInBackground({
+            source,
+            target,
+            authOptions,
+            runner,
+            previousVersion: decision.version,
+            inFlight: upgradesInFlight,
+            onEvent: options.onEvent,
+          });
+        }
         return { ...runner, nodeScriptPath: decision.entryPath };
-      case "install":
-        break;
+      }
+      case "install": {
+        if (source === null) return runner; // unreachable: decide() only installs with a source
+        const installed = yield* installExowattRemoteServer(source, target, authOptions, runner);
+        return { ...runner, nodeScriptPath: installed.entryPath };
+      }
     }
-
-    const bytes = yield* source.read;
-    yield* Effect.logInfo("ssh.exowatt.remoteServer.upload.start", {
-      ...logFields,
-      archiveName: source.archiveName,
-      bytes: bytes.byteLength,
-    });
-    yield* runSshCommand(target, {
-      remoteCommandArgs: [
-        "sh",
-        "-c",
-        shellSingleQuote(buildExowattRemoteUploadScript({ archiveName: source.archiveName })),
-      ],
-      stdin: bytes,
-      timeoutMs: UPLOAD_TIMEOUT_MS,
-      ...authFields(authOptions),
-    });
-    yield* Effect.logInfo("ssh.exowatt.remoteServer.install.start", logFields);
-    const installResult = yield* runSshCommand(target, {
-      remoteCommandArgs: ["sh", "-l", "-s"],
-      stdin: buildExowattRemoteInstallScript({
-        version: source.version,
-        sha256: source.sha256,
-        archiveName: source.archiveName,
-        runner,
-      }),
-      timeoutMs: INSTALL_TIMEOUT_MS,
-      ...authFields(authOptions),
-    });
-    const installed = yield* decodeRemoteJson(installResult.stdout, decodeInstallResult).pipe(
-      Effect.mapError(
-        (cause) =>
-          new SshLaunchError({
-            message: "P3 Code could not read the remote server install result.",
-            stdout: installResult.stdout,
-            cause,
-          }),
-      ),
-    );
-    yield* Effect.logInfo("ssh.exowatt.remoteServer.install.succeeded", {
-      ...logFields,
-      entryPath: installed.entryPath,
-    });
-    return { ...runner, nodeScriptPath: installed.entryPath };
   });
 }
+
+const stageUpgradeInBackground = Effect.fn("ssh/exowattRemoteServer.backgroundUpgrade")(
+  function* (input: {
+    readonly source: ExowattRemoteServerPackageSource;
+    readonly target: DesktopSshEnvironmentTarget;
+    readonly authOptions: SshAuthOptions;
+    readonly runner: RemoteT3RunnerOptions | undefined;
+    readonly previousVersion: string;
+    readonly inFlight: Set<string>;
+    readonly onEvent: ExowattPrepareRemoteRunnerOptions["onEvent"];
+  }): Effect.fn.Return<
+    void,
+    never,
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+  > {
+    const host = describeTarget(input.target);
+    const key = `${host}#${input.source.version}`;
+    if (input.inFlight.has(key)) return;
+    input.inFlight.add(key);
+    const upgrade = installExowattRemoteServer(
+      input.source,
+      input.target,
+      input.authOptions,
+      input.runner,
+    ).pipe(
+      Effect.flatMap(
+        () =>
+          input.onEvent?.({
+            type: "upgraded",
+            host,
+            version: input.source.version,
+            previousVersion: input.previousVersion,
+          }) ?? Effect.void,
+      ),
+      Effect.catch((error: SshCommandError | SshInvalidTargetError | SshLaunchError) =>
+        Effect.logWarning("ssh.exowatt.remoteServer.backgroundUpgrade.failed", {
+          ...targetLogFields(input.target),
+          version: input.source.version,
+          error: error.message,
+        }).pipe(
+          Effect.andThen(
+            input.onEvent?.({
+              type: "upgrade-failed",
+              host,
+              version: input.source.version,
+              message: error.message,
+            }) ?? Effect.void,
+          ),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => input.inFlight.delete(key))),
+    );
+    // Detached from the connect: the tunnel comes up on the installed server now
+    // and the staged build is picked on the next connect.
+    yield* Effect.forkDetach(upgrade);
+  },
+);
 
 const STOP_STOCK_SERVER_TIMEOUT_MS = 30_000;
 
@@ -507,16 +764,24 @@ elif command -v launchctl >/dev/null 2>&1; then
 else
   SERVICE="unsupported"
 fi
-STOPPED=""
-if command -v pgrep >/dev/null 2>&1; then
-  for pid in $(pgrep -u "$(id -u)" -f '/\\.t3/runtime/versions/[^ ]*/dist/bin\\.mjs serve' 2>/dev/null || true); do
+# Any stock \`t3 ... serve\` owned by this user: the pinned runtime under
+# ~/.t3/runtime, an npx-launched one (~/.npm/_npx/.../.bin/t3, as upstream's
+# remote bootstrap starts), or a global install. P3 servers live under
+# ~/.t3/p3-server and are never matched. (A function, because bash 3.2 —
+# macOS /bin/sh — cannot parse a case statement inside "$(...)".)
+stop_stock_servers() {
+  ps -u "$(id -u)" -o pid= -o args= 2>/dev/null | while read -r pid args; do
     [ "$pid" = "$$" ] && continue
-    if kill "$pid" 2>/dev/null; then
-      STOPPED="$STOPPED\${STOPPED:+,}$pid"
-    fi
+    case "$args" in
+      *"/.t3/p3-server/"*) ;;
+      *"/t3/dist/bin.mjs serve"*|*"/.bin/t3 serve"*|*"/bin/t3 serve"*)
+        kill "$pid" 2>/dev/null && printf '%s,' "$pid" ;;
+    esac
   done
-  [ -n "$STOPPED" ] && sleep 1
-fi
+}
+STOPPED="$(stop_stock_servers)"
+STOPPED="\${STOPPED%,}"
+[ -n "$STOPPED" ] && sleep 1
 printf '{"service":"%s","stoppedPids":[%s]}\\n' "$SERVICE" "$STOPPED"
 `;
 
