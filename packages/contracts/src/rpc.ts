@@ -359,6 +359,9 @@ import {
   ProjectCloneSubscribeInput,
 } from "./projectClone.ts";
   ExowattHarnessConfigError,
+  ExowattHarnessAssetInventoryResult,
+  ExowattHarnessAssetListInput,
+  ExowattHarnessAssetToggleInput,
   ExowattHarnessMcpAddInput,
   ExowattHarnessMcpInventoryResult,
   ExowattHarnessMcpListInput,
@@ -510,6 +513,8 @@ export const WS_METHODS = {
   exowattHarnessMcpList: "exowatt.harnessMcp.list",
   exowattHarnessMcpAdd: "exowatt.harnessMcp.add",
   exowattHarnessMcpToggle: "exowatt.harnessMcp.toggle",
+  exowattHarnessAssetList: "exowatt.harnessAsset.list",
+  exowattHarnessAssetToggle: "exowatt.harnessAsset.toggle",
 
   scheduledTasksList: "scheduledTasks.list",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
@@ -785,6 +790,18 @@ export const WsExowattHarnessMcpAddRpc = Rpc.make(WS_METHODS.exowattHarnessMcpAd
 export const WsExowattHarnessMcpToggleRpc = Rpc.make(WS_METHODS.exowattHarnessMcpToggle, {
   payload: ExowattHarnessMcpToggleInput,
   success: ExowattHarnessMcpInventoryResult,
+  error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattHarnessAssetListRpc = Rpc.make(WS_METHODS.exowattHarnessAssetList, {
+  payload: ExowattHarnessAssetListInput,
+  success: ExowattHarnessAssetInventoryResult,
+  error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattHarnessAssetToggleRpc = Rpc.make(WS_METHODS.exowattHarnessAssetToggle, {
+  payload: ExowattHarnessAssetToggleInput,
+  success: ExowattHarnessAssetInventoryResult,
   error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
 });
 
@@ -1912,6 +1929,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattHarnessMcpListRpc,
   WsExowattHarnessMcpAddRpc,
   WsExowattHarnessMcpToggleRpc,
+  WsExowattHarnessAssetListRpc,
+  WsExowattHarnessAssetToggleRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
