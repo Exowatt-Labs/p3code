@@ -29,9 +29,11 @@ export type ExowattCustomizationSettings = Pick<
   | "exowatt.sidebarDensity"
   | "exowatt.sidebarSort"
   | "exowatt.statusLightBlink"
-  | "exowatt.theme"
 >;
 
+// Theme deliberately has no `exowatt.*` key: the Customize page reads and
+// writes the upstream appearance preference through useTheme, so Settings >
+// Appearance and Customize can never disagree.
 export function selectExowattCustomization(settings: ClientSettings): ExowattCustomizationSettings {
   return {
     "exowatt.accent": settings["exowatt.accent"],
@@ -39,7 +41,6 @@ export function selectExowattCustomization(settings: ClientSettings): ExowattCus
     "exowatt.sidebarDensity": settings["exowatt.sidebarDensity"],
     "exowatt.sidebarSort": settings["exowatt.sidebarSort"],
     "exowatt.statusLightBlink": settings["exowatt.statusLightBlink"],
-    "exowatt.theme": settings["exowatt.theme"],
   };
 }
 
