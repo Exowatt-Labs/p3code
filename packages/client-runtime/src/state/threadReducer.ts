@@ -289,6 +289,7 @@ export function applyThreadDetailEvent(
           ...(event.payload.activeOrderKey !== undefined
             ? { activeOrderKey: event.payload.activeOrderKey }
             : {}),
+          ...(event.payload.icon !== undefined ? { icon: event.payload.icon } : {}),
           updatedAt: event.payload.updatedAt,
         },
       };
