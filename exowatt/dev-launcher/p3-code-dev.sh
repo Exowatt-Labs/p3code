@@ -181,10 +181,11 @@ OFFLINE=""
 if ! git fetch --quiet --tags "$UPSTREAM_REMOTE" "$UPSTREAM_REF"; then
   log "WARN: git fetch $UPSTREAM_REMOTE $UPSTREAM_REF failed (offline?)"
   OFFLINE=" · offline"
+elif [ "$BEFORE" = "$(git rev-parse "$UPSTREAM")" ]; then
+  log "up to date with $UPSTREAM at $BEFORE"
 elif [ -z "$(git status --porcelain)" ] \
   && [ "$(git rev-parse --abbrev-ref HEAD)" != "HEAD" ] \
-  && git merge-base --is-ancestor HEAD "$UPSTREAM" \
-  && [ "$BEFORE" != "$(git rev-parse "$UPSTREAM")" ]; then
+  && git merge-base --is-ancestor HEAD "$UPSTREAM"; then
   if git merge --quiet --ff-only "$UPSTREAM"; then
     NEW_MERGES="$(git rev-list --count --first-parent "$BEFORE..HEAD" 2>/dev/null || echo "?")"
     log "fast-forwarded $BEFORE -> $(git rev-parse HEAD) ($NEW_MERGES new merges from $UPSTREAM)"
