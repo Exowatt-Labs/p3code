@@ -531,6 +531,11 @@ import { previewEnvironment } from "../state/preview";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { fileAttachmentCapabilityBlockReason } from "./chat/composerAttachmentFiles";
+import {
+  describeExowattStockRemoteServerStop,
+  EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL,
+  resolveExowattStockRemoteServerAction,
+} from "./chat/exowattStockRemoteServer";
 import { assetEnvironment } from "../state/assets";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
