@@ -1,4 +1,7 @@
-import type { ExowattSidebarThreadSortMode } from "@t3tools/contracts/settings";
+import type {
+  ExowattSidebarThreadFilter,
+  ExowattSidebarThreadSortMode,
+} from "@t3tools/contracts/settings";
 
 export type ExowattSidebarThreadStatusGroup = "running" | "needs-attention" | "idle";
 
@@ -139,4 +142,39 @@ export function sortExowattSidebarThreads<T extends ExowattSidebarSortableThread
     ...pinned,
     ...unpinned.toSorted((left, right) => compareExowattSidebarThreads(left, right, options)),
   ];
+}
+
+export function matchesExowattSidebarThreadFilter(
+  thread: ExowattSidebarSortableThread,
+  filter: ExowattSidebarThreadFilter,
+): boolean {
+  switch (filter) {
+    case "all":
+      return true;
+    case "pinned":
+      return thread.pinnedAt != null;
+    case "running":
+      return resolveExowattSidebarThreadStatusGroup(thread) === "running";
+    case "needs-attention":
+      return resolveExowattSidebarThreadStatusGroup(thread) === "needs-attention";
+  }
+}
+
+/**
+ * The legacy per-project tree lists one project's threads at a time, so
+ * grouping is implicit: apply the filter, then the chosen sort with pinned
+ * threads first.
+ */
+export function orderExowattSidebarProjectThreads<T extends ExowattSidebarSortableThread>(
+  threads: readonly T[],
+  options: {
+    readonly mode: ExowattSidebarThreadSortMode;
+    readonly filter: ExowattSidebarThreadFilter;
+  },
+): T[] {
+  const matching =
+    options.filter === "all"
+      ? threads
+      : threads.filter((thread) => matchesExowattSidebarThreadFilter(thread, options.filter));
+  return sortExowattSidebarThreads(matching, { mode: options.mode });
 }
