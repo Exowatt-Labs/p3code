@@ -598,6 +598,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
         undefined,
       );
+      const macDmgOnly = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        true,
+      );
       const linux = yield* createBuildConfig(
         "linux",
         "AppImage",
