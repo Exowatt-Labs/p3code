@@ -768,6 +768,42 @@ export const AntigravityAuthMethod = Schema.Literals(
 );
 export type AntigravityAuthMethod = typeof AntigravityAuthMethod.Type;
 
+export const PhiSettings = makeProviderSettingsSchema(
+  {
+    // Phi is P3 Code's default harness. Keep native extension, skill, context,
+    // auth, model, and session discovery enabled unless the user opts out via
+    // Phi's own configuration.
+    enabled: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    binaryPath: makeBinaryPathSetting("phi").pipe(
+      Schema.annotateKey({
+        title: "Binary path",
+        description: "Path to the Phi coding-agent binary.",
+        providerSettingsForm: { placeholder: "phi", clearWhenEmpty: "omit" },
+      }),
+    ),
+    launchArgs: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Launch arguments",
+        description:
+          "Optional Phi arguments. P3 Code always controls RPC mode, session identity, and approval enforcement.",
+        providerSettingsForm: { placeholder: "--thinking high", clearWhenEmpty: "omit" },
+      }),
+    ),
+    customModels: Schema.Array(Schema.String).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+  },
+  {
+    order: ["binaryPath", "launchArgs"],
+  },
+);
+export type PhiSettings = typeof PhiSettings.Type;
+
 export const AntigravitySettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(

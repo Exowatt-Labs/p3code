@@ -51,6 +51,7 @@ export type BuiltInDriversEnv =
  * iteration order has no functional effect on instance lookup.
  */
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
+  PhiDriver,
   CodexDriver,
   ClaudeDriver,
   CursorDriver,
