@@ -126,11 +126,11 @@ jobs:
             exit 1
           fi
           RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"
-          OUT="T3-Code-Exowatt-${RELVER}-arm64.dmg"
+          OUT="P3-Code-${RELVER}-arm64.dmg"
           cp "${DMG}" "${OUT}"
           SHA="$(shasum -a 256 "${OUT}" | awk '{print $1}')"
           gh release create "v${RELVER}" "${OUT}" \
-            --title "T3 Code Exowatt ${RELVER}" \
+            --title "P3 Code ${RELVER}" \
             --notes "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap."
           echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
           echo "sha256=${SHA}" >> "${GITHUB_OUTPUT}"

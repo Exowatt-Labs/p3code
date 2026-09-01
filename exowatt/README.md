@@ -1,6 +1,7 @@
-# Exowatt T3 Code Distro
+# P3 Code (Exowatt T3 Code Distro)
 
-This repo is Exowatt's internal distribution of [T3 Code](https://github.com/pingdotgg/t3code).
+This repo is Exowatt's internal distribution of
+[T3 Code](https://github.com/pingdotgg/t3code), branded **P3 Code**.
 
 ## How it works
 
@@ -19,11 +20,12 @@ This repo is Exowatt's internal distribution of [T3 Code](https://github.com/pin
 
 ```sh
 export HOMEBREW_GITHUB_API_TOKEN=$(gh auth token)
-brew tap exowatt-labs/exowatt git@github.com:Exowatt-Labs/homebrew-exowatt.git
-brew install --cask t3-code-exowatt
+brew tap exowatt-labs/exowatt https://github.com/Exowatt-Labs/homebrew-exowatt.git
+brew trust exowatt-labs/exowatt
+brew install --cask p3-code
 ```
 
-Updates: `brew upgrade --cask t3-code-exowatt`.
+Updates: `brew upgrade --cask p3-code`.
 
 ## Patch stack rules
 
