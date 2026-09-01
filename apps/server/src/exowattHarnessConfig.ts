@@ -17,15 +17,13 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-// The package entry (`main`) is a UMD build whose `require("./impl/*")` calls the
-// server bundle cannot inline, so the packed CLI crash-looped at startup with
-// MODULE_NOT_FOUND. The ESM build has no runtime requires.
-import {
-  applyEdits,
-  modify,
-  parse as parseJsonc,
-  type ParseError,
-} from "jsonc-parser/lib/esm/main.js";
+// Import the package root: under plain Node (`node src/bin.ts`, the dev runner)
+// that is the UMD build, which loads through CJS `require`. Its ESM build cannot
+// run unbundled (extensionless `./impl/*` imports) and its UMD build cannot be
+// bundled (the factory-scoped `require("./impl/*")` survives as a runtime
+// require), so the pack config aliases `jsonc-parser` to the ESM entry for the
+// bundle only (apps/server/vite.config.ts).
+import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import * as NodeFs from "node:fs/promises";
 import * as NodeOs from "node:os";
