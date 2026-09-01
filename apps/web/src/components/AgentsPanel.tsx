@@ -31,25 +31,10 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { Button } from "~/components/ui/button";
 import { SubagentIcon } from "~/components/SubagentIcon";
 import {
-  AGENT_STATUS_PRESENTATION,
-  agentStatusAriaLabel,
-} from "~/components/agentStatusPresentation";
-
-function StatusDot({ status }: { status: RuntimeSubagent["status"] }) {
-  const visuals = AGENT_STATUS_PRESENTATION[status];
-  return (
-    <span
-      role="img"
-      aria-label={agentStatusAriaLabel(status)}
-      className={cn(
-        // `block`: an empty inline span ignores width/height, which collapses
-        // the dot to 0x0 when it sits in the absolutely-positioned icon badge.
-        "block size-2.5 shrink-0 rounded-full ring-2 ring-background shadow-sm",
-        visuals.dotClass,
-      )}
-    />
-  );
-}
+  EXOWATT_SUBAGENT_STATUS_LABELS,
+  ExowattIconStatusIndicator,
+  resolveExowattSubagentStatus,
+} from "~/components/ExowattIconStatusIndicator";
 
 function formatElapsedSeconds(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
@@ -132,9 +117,7 @@ function agentActivityText(agent: RuntimeSubagent): string | null {
 
 /** Flat, non-interactive agent status line. No unfold. */
 function AgentRow({ agent }: { agent: RuntimeSubagent }) {
-  const visuals = AGENT_STATUS_PRESENTATION[agent.status];
-  const statusLabel =
-    agent.kind === "subagent_batch" && agent.status === "idle" ? "Idle" : visuals.label;
+  const statusLabel = EXOWATT_SUBAGENT_STATUS_LABELS[agent.status];
   const activity = agentActivityText(agent);
   const modelLabel = formatSubagentModelLabel(agent.model, agent.effort);
   const role =
@@ -150,12 +133,13 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
 
   return (
     <div className="grid h-[3.875rem] grid-cols-[1.25rem_minmax(0,1fr)_auto] grid-rows-[1.25rem_1.125rem_1rem] items-center gap-x-2 rounded-md px-1.5 py-1">
-      <span className="relative col-start-1 row-start-1 flex size-5 items-center justify-center">
+      <ExowattIconStatusIndicator
+        status={resolveExowattSubagentStatus(agent.status)}
+        label={statusLabel}
+        className="col-start-1 row-start-1"
+      >
         <SubagentIcon name={agent.icon} className="size-4 text-muted-foreground" />
-        <span className="absolute -bottom-1 -right-1">
-          <StatusDot status={agent.status} />
-        </span>
-      </span>
+      </ExowattIconStatusIndicator>
       <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 truncate text-sm font-medium">{agent.title}</span>
         {role ? (
