@@ -169,6 +169,13 @@ export function normalizeInstalledCaskVersion(output: string): string | null {
   return null;
 }
 
+export function resolveCurrentP3Version(appVersion: string, installedCaskOutput: string): string {
+  if (parseSemver(appVersion) && /-exowatt\.\d+$/.test(appVersion)) {
+    return appVersion;
+  }
+  return normalizeInstalledCaskVersion(installedCaskOutput) ?? appVersion;
+}
+
 export function isP3ReleaseNewer(currentVersion: string, releaseTag: string): boolean {
   const releaseVersion = normalizeP3ReleaseVersion(releaseTag);
   if (!releaseVersion || !parseSemver(currentVersion)) return false;
@@ -525,7 +532,7 @@ export function makeP3HomebrewUpdateTransport(input: {
                 Option.match({
                   onNone: () => input.environment.appVersion,
                   onSome: (result) =>
-                    normalizeInstalledCaskVersion(result.stdout) ?? input.environment.appVersion,
+                    resolveCurrentP3Version(input.environment.appVersion, result.stdout),
                 }),
               ),
             )
