@@ -196,8 +196,8 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.equal(defaultsByCommand.get("thread.previous"), "mod+shift+[");
       assert.equal(defaultsByCommand.get("thread.next"), "mod+shift+]");
       assert.equal(defaultsByCommand.get("thread.settle"), "mod+shift+s");
-      assert.equal(defaultsByCommand.get("thread.pin"), "mod+alt+shift+p");
-      assert.equal(defaultsByCommand.get("settings.open"), "mod+shift+p");
+      assert.equal(defaultsByCommand.get("thread.pin"), "mod+shift+p");
+      assert.equal(defaultsByCommand.get("settings.open"), "mod+,");
       assert.equal(defaultsByCommand.get("commandPalette.toggle"), "mod+k");
       assert.equal(defaultsByCommand.get("thread.jump.1"), "mod+1");
       assert.equal(defaultsByCommand.get("thread.jump.9"), "mod+9");
@@ -309,11 +309,12 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       }).pipe(Effect.provide(makeKeybindingsLayer())),
   );
 
-  it.effect("migrates the legacy thread-pin conflict before adding Open Settings", () =>
+  it.effect("restores upstream thread.pin from the P3 .12-.14 defaults on startup", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
-        { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
+        { key: "mod+alt+shift+p", command: "thread.pin", when: "!terminalFocus" },
+        { key: "mod+shift+p", command: "settings.open", when: "!terminalFocus" },
         { key: "mod+k", command: "commandPalette.toggle", when: "!terminalFocus" },
       ]);
 
@@ -323,21 +324,32 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       });
 
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
-      assert.isFalse(
+      const rulesFor = (command: string) =>
+        persisted.filter((entry) => entry.command === command).map((entry) => entry.key);
+      assert.deepEqual(rulesFor("thread.pin"), ["mod+shift+p"]);
+      assert.deepEqual(rulesFor("settings.open"), ["mod+,"]);
+      assert.deepEqual(rulesFor("commandPalette.toggle"), ["mod+k"]);
+    }).pipe(Effect.provide(makeKeybindingsLayer())),
+  );
+
+  it.effect("leaves an untouched upstream keybindings file's thread.pin alone", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
+      ]);
+
+      yield* Effect.gen(function* () {
+        const keybindings = yield* Keybindings.Keybindings;
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+      });
+
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.isTrue(
         persisted.some((entry) => entry.command === "thread.pin" && entry.key === "mod+shift+p"),
       );
       assert.isTrue(
-        persisted.some(
-          (entry) => entry.command === "thread.pin" && entry.key === "mod+alt+shift+p",
-        ),
-      );
-      assert.isTrue(
-        persisted.some((entry) => entry.command === "settings.open" && entry.key === "mod+shift+p"),
-      );
-      assert.isTrue(
-        persisted.some(
-          (entry) => entry.command === "commandPalette.toggle" && entry.key === "mod+k",
-        ),
+        persisted.some((entry) => entry.command === "settings.open" && entry.key === "mod+,"),
       );
     }).pipe(Effect.provide(makeKeybindingsLayer())),
   );
