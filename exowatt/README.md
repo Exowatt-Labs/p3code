@@ -43,7 +43,7 @@ Spotlight, Finder, the launcher's Dock tile, or the running app's own Dock tile
 (the runtime bundle's executable hands off to the launcher when it is started
 outside the dev runner):
 
-1. asks to quit the production app if it is running (both open the same state);
+1. runs alongside the production app if it is running — no prompt (see below);
 2. stops the dev runner if one is running (a relaunch never just refocuses);
 3. brings the checkout to `origin/exowatt/main` and says so with a notification
    — `P3 Dev: Updated to <sha> (<n> new merges)` or `Up to date @ <sha>`. The
@@ -67,9 +67,16 @@ fetches, pulls and reports without touching a running app. The dev build is
 visually distinct everywhere (Dock, About, splash, favicon) through
 `assets/dev/blueprint-*`; production icons stay in `assets/prod/`.
 
-Do not run it alongside the production app: two servers on one SQLite state
-directory is unsupported (`P3_DEV_ALLOW_PRODUCTION=1` bypasses the check for
-debugging only).
+Running it alongside the production app is supported and the normal way to use
+it: the server opens the shared SQLite database in WAL mode with a 5 s busy
+timeout (`apps/server/src/persistence/Layers/Sqlite.ts`), the dev server is
+pinned to its own ports, and the dev Electron runs as `P3 Code (Dev)` under its
+own bundle id, so windows, Dock tiles and ports never collide. The one thing
+the launcher calls out — as a notification, never a dialog — is schema drift:
+when production is running and `Migrations.ts` / `ExowattSchemaPatches.ts`
+changed since the installed production release (`/Applications/P3 Code.app`
+version → tag `v<version>`), the dev server will migrate the shared state
+forward while production is still on it.
 
 ## Patch stack rules
 

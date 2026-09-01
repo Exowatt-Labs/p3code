@@ -13,9 +13,13 @@
 # <sha>"); an update that cannot be applied is a loud dialog, never a silent
 # stale launch. The dev app is pointed at the SAME state as the installed
 # production app (T3CODE_HOME=~/.t3 -> ~/.t3/userdata), so threads, projects,
-# settings and provider auth are identical. Production and Dev must not run at
-# the same time against that database, so a running production app is detected
-# and the user is asked to quit it first.
+# settings and provider auth are identical. Production and Dev run side by side
+# on that state: the server opens SQLite in WAL mode with a busy timeout
+# (apps/server/src/persistence/Layers/Sqlite.ts), the dev server is pinned to
+# its own ports (T3CODE_DEV_INSTANCE) and the dev Electron has its own bundle id
+# and name ("P3 Code (Dev)"), so nothing collides. The only thing worth saying
+# when production is up is a schema that moved since its release — announced as
+# a notification, never a prompt.
 #
 # P3_DEV_UPDATE_ONLY=1 (or `--update-only`): fetch/pull/install and report, but
 # leave any running dev app alone. Used for verification and for checking what
@@ -36,8 +40,11 @@ fi
 REPO="${P3_DEV_REPO:-$HOME/Developer/p3code-dev}"
 BRANCH="${P3_DEV_BRANCH:-exowatt/main}"
 T3_HOME="${P3_DEV_T3_HOME:-$HOME/.t3}"
-PROD_BUNDLE_ID="com.exowatt.p3code"
+PROD_APP="${P3_DEV_PROD_APP:-/Applications/P3 Code.app}"
 PROD_PROCESS_NAME="P3 Code"
+# Files whose change since production's release means the dev server will
+# migrate the shared database forward while production is still on it.
+SCHEMA_PATHS="apps/server/src/persistence/Migrations.ts apps/server/src/persistence/ExowattSchemaPatches.ts"
 
 LOG_DIR="${P3_DEV_LOG_DIR:-$HOME/Library/Logs/$APP_NAME}"
 STATE_DIR="${P3_DEV_STATE_DIR:-$HOME/Library/Application Support/$APP_NAME}"
@@ -98,17 +105,34 @@ stop_runner() {
   rm -f "$PID_FILE"
 }
 
-# 1. Never run alongside the production app: both would open ~/.t3/userdata.
-# P3_DEV_ALLOW_PRODUCTION=1 skips the check (debugging only; two servers on one
-# SQLite state dir is not a supported mode).
-if [ "$UPDATE_ONLY" = "0" ] && [ "${P3_DEV_ALLOW_PRODUCTION:-0}" != "1" ] && pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1; then
-  choice="$(dialog "P3 Code (production) is running. $APP_NAME uses the same threads, projects and settings and cannot run alongside it. Quit P3 Code and start $APP_NAME?" "Cancel" "Quit P3 Code & continue")"
-  [ "$choice" = "Quit P3 Code & continue" ] || { log "cancelled: production running"; exit 0; }
-  osascript -e "tell application id \"$PROD_BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
-  for _ in $(seq 1 60); do pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1 || break; sleep 0.5; done
-  pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1 && fail "P3 Code did not quit. Quit it manually and relaunch $APP_NAME."
-  log "production quit"
-fi
+# 1. Production running alongside is fine (WAL + busy timeout, separate ports and
+#    bundle id). Remember it so the schema drift check below can speak up.
+PROD_RUNNING=0
+pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1 && PROD_RUNNING=1
+[ "$PROD_RUNNING" = "1" ] && log "production is running; dev starts alongside it"
+
+# Installed production version -> its release tag, so schema drift since that
+# release can be measured against the checkout being launched.
+prod_release_tag() {
+  local version
+  version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$PROD_APP/Contents/Info.plist" 2>/dev/null || true)"
+  [ -n "$version" ] || return 1
+  git rev-parse --verify --quiet "refs/tags/v$version^{commit}" >/dev/null 2>&1 || return 1
+  printf 'v%s' "$version"
+}
+# One-line heads-up (never a prompt) when the dev checkout carries schema changes
+# production's release does not have: the dev server migrates the shared
+# database forward while production keeps using it.
+warn_schema_drift() {
+  [ "$PROD_RUNNING" = "1" ] || return 0
+  local tag
+  tag="$(prod_release_tag)" || { log "schema drift check skipped: production release tag not found"; return 0; }
+  # shellcheck disable=SC2086
+  if ! git diff --quiet "$tag" HEAD -- $SCHEMA_PATHS; then
+    log "schema drift: $SCHEMA_PATHS changed since production $tag"
+    notify "Heads-up: schema changed since P3 Code $tag; dev migrates the shared state while production runs."
+  fi
+}
 
 # 2. Already running? A relaunch IS "pull latest & restart" — never just a
 #    refocus, so the user can always relaunch to pick up a merge. The runner is
@@ -133,7 +157,8 @@ cd "$REPO" || fail "Cannot cd to $REPO"
 BEFORE="$(git rev-parse HEAD)"
 short() { git rev-parse --short=7 "$1"; }
 
-if ! git fetch --quiet origin "$BRANCH"; then
+# Tags come along so the installed production version can be mapped to its release.
+if ! git fetch --quiet --tags origin "$BRANCH"; then
   log "WARN: git fetch origin $BRANCH failed (offline?)"
   notify "Could not reach origin — running current checkout $(short HEAD)."
   if [ "$UPDATE_ONLY" = "0" ]; then
@@ -177,6 +202,7 @@ else
     notify "Updated to $(short HEAD) ($NEW_MERGES new $merges_word)"
   fi
 fi
+[ "$UPDATE_ONLY" = "0" ] && warn_schema_drift
 
 # 4. Install dependencies only when the lockfile changed (or never installed).
 LOCK_SHA="$(shasum -a 256 pnpm-lock.yaml | cut -d' ' -f1)"
