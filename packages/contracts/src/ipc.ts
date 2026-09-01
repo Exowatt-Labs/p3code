@@ -1111,6 +1111,8 @@ export interface DesktopBridge {
   exowattStopRemoteStockServer?: (
     target: DesktopSshEnvironmentTarget,
   ) => Promise<ExowattRemoteStockServerStopResult>;
+  // Exowatt: reveals the desktop app's local log directory in the OS file manager.
+  exowattOpenLogsDirectory?: () => Promise<boolean>;
   getServerExposureState: () => Promise<DesktopServerExposureState>;
   setServerExposureMode: (mode: DesktopServerExposureMode) => Promise<DesktopServerExposureState>;
   setTailscaleServeEnabled: (input: {
