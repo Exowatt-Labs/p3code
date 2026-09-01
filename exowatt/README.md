@@ -72,3 +72,5 @@ one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
 In-app auto-update is patched off (`exowatt: disable in-app auto-update`):
 macOS OTA updates require a signed app, and we must not let the app replace
 itself with a stock upstream build. All updates ship through the Homebrew tap.
+
+<!-- gate timing probe -->
