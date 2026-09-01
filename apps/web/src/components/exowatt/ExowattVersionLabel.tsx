@@ -1,0 +1,73 @@
+import { APP_VERSION } from "../../branding";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { SidebarMenuItem } from "../ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+
+export interface ExowattVersionLabelPresentation {
+  readonly compactLabel: string;
+  readonly t3VersionLabel: string;
+  readonly p3VersionLabel: string;
+  readonly copyText: string;
+}
+
+const normalizeVersion = (version: string): string => version.trim().replace(/^v/u, "");
+
+const fullVersionLabel = (product: "t3code" | "P3 Code", version: string): string =>
+  version === "dev" ? `${product} dev` : `${product} v${version}`;
+
+export function formatExowattVersionLabel(
+  appVersion: string,
+  isDevelopment: boolean,
+): ExowattVersionLabelPresentation {
+  const normalizedAppVersion = normalizeVersion(appVersion) || "dev";
+  const upstreamVersion = /^(\d+\.\d+\.\d+)/u.exec(normalizedAppVersion)?.[1] ?? "dev";
+  const p3Version = isDevelopment ? "dev" : normalizedAppVersion;
+  const compactP3Version = p3Version.startsWith(`${upstreamVersion}-`)
+    ? p3Version.slice(upstreamVersion.length + 1)
+    : p3Version;
+  const t3VersionLabel = fullVersionLabel("t3code", upstreamVersion);
+  const p3VersionLabel = fullVersionLabel("P3 Code", p3Version);
+
+  return {
+    compactLabel: `T3 ${upstreamVersion} · P3 ${compactP3Version}`,
+    t3VersionLabel,
+    p3VersionLabel,
+    copyText: `${t3VersionLabel}\n${p3VersionLabel}`,
+  };
+}
+
+export function ExowattVersionLabel() {
+  const presentation = formatExowattVersionLabel(APP_VERSION, import.meta.env.DEV);
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: "P3 Code version information",
+    timeout: 1_200,
+  });
+
+  return (
+    <SidebarMenuItem className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`Copy ${presentation.t3VersionLabel} and ${presentation.p3VersionLabel}`}
+              className="block h-8 w-full min-w-0 cursor-copy truncate rounded-md px-1 text-left text-[9px] leading-8 tracking-tight text-sidebar-muted-foreground/65 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2"
+              onClick={() => copyToClipboard(presentation.copyText)}
+            >
+              {presentation.compactLabel}
+            </button>
+          }
+        />
+        <TooltipPopup side="top">
+          <div className="space-y-0.5 whitespace-nowrap text-left">
+            <div>{presentation.t3VersionLabel}</div>
+            <div>{presentation.p3VersionLabel}</div>
+            <div className="text-muted-foreground">
+              {isCopied ? "Copied" : "Click to copy both"}
+            </div>
+          </div>
+        </TooltipPopup>
+      </Tooltip>
+    </SidebarMenuItem>
+  );
+}

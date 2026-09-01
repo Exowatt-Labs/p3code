@@ -19,6 +19,7 @@ import {
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
+import { ExowattVersionLabel } from "../exowatt/ExowattVersionLabel";
 import { Badge } from "../ui/badge";
 import {
   SidebarFooter,
@@ -211,6 +212,7 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label="Usage"
             onClick={handleUsageClick}
           />
+          <ExowattVersionLabel />
         </>
       )}
       <SidebarUpdatePill />
