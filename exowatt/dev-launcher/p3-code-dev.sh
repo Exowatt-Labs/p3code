@@ -201,12 +201,15 @@ notify "P3 Dev live · $(short HEAD)${SUFFIX}${OFFLINE}"
 
 # 4. Install dependencies only when the lockfile changed (or never installed).
 #    Non-interactive on purpose: without a TTY pnpm must never wait on a prompt
-#    (e.g. "purge node_modules?") — the app would look hung.
+#    (e.g. "purge node_modules?") — the app would look hung. Deliberately NOT
+#    CI=true: pnpm 11 records the install's settings in node_modules, and a
+#    CI-mode install differs from what `pnpm exec` later expects, so every run
+#    (both watchers at once) re-installed "+3 packages" and raced each other.
 LOCK_SHA="$(shasum -a 256 pnpm-lock.yaml | cut -d' ' -f1)"
 if [ ! -d node_modules ] || [ "$LOCK_SHA" != "$(cat "$LOCK_SHA_FILE" 2>/dev/null)" ]; then
   log "lockfile changed; running pnpm install"
   notify "Installing dependencies (lockfile changed)…"
-  if CI=true pnpm install --frozen-lockfile --config.confirmModulesPurge=false >>"$LOG_DIR/install.log" 2>&1; then
+  if pnpm install --frozen-lockfile --config.confirmModulesPurge=false </dev/null >>"$LOG_DIR/install.log" 2>&1; then
     printf '%s\n' "$LOCK_SHA" >"$LOCK_SHA_FILE"
   else
     fail "pnpm install failed. See $LOG_DIR/install.log"
@@ -263,13 +266,12 @@ export P3_DEV_GIT_SHA
 unset ELECTRON_RUN_AS_NODE T3_SERVICE_LAUNCHER_CONTEXT T3_BOOT_SERVICE_UNIT
 # pnpm 11 re-verifies (and reinstalls) dependencies before every `pnpm exec`;
 # two of them starting at once race in node_modules and one dies. The launcher
-# already installed above, so tell both to skip it.
-export npm_config_verify_deps_before_run=false
-
+# already installed above, so both skip it. (The `--config.` flag is the only
+# form pnpm honours here; npm_config_verify_deps_before_run is ignored.)
 perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or die "exec: $!"' -- \
   bash -c '
-    (cd apps/server && exec pnpm exec vp pack --watch) >"$1" 2>&1 &
-    exec pnpm exec node scripts/dev-runner.ts dev:desktop --home-dir "$2"
+    (cd apps/server && exec pnpm --config.verifyDepsBeforeRun=false exec vp pack --watch) >"$1" 2>&1 &
+    exec pnpm --config.verifyDepsBeforeRun=false exec node scripts/dev-runner.ts dev:desktop --home-dir "$2"
   ' p3-code-dev-run "$LOG_DIR/server-watch.log" "$T3_HOME" \
   </dev/null >>"$RUN_LOG" 2>&1 &
 RUNNER_PID=$!
