@@ -248,6 +248,16 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
+import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
+import {
+  resolveExowattSidebarRowProjectPrefix,
+  resolveExowattSidebarRowVariant,
+} from "./exowatt/exowattSidebarDensity";
+import {
+  orderExowattSidebarSectionProjects,
+  partitionExowattSidebarSections,
+} from "./exowatt/exowattSidebarSections";
+import { useExowattSidebarCollapsedProjects } from "./exowatt/useExowattSidebarCollapsedProjects";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
@@ -1054,6 +1064,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   environmentMachine: EnvironmentMachineKind;
   project: EnvironmentProject | null;
   projectDisplayName: string | null;
+  // P3 compact density: tiny muted project label before the title on slim
+  // rows (null when grouped by project or scoped to one project).
+  exowattProjectPrefix?: string | null | undefined;
   providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
@@ -1646,6 +1659,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   ) : null;
 
   if (variant === "slim") {
+    // P3 compact density renders pinned cards as slim rows too, so the
+    // sortable bag applies here exactly as on the card root below.
+    const slimSortable = props.sortable;
     return (
       <li
         data-thread-item
@@ -1667,6 +1683,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
                 data-testid="sidebar-row-slim"
+                data-exowatt-row-action={variantAction}
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(rowSurfaceClassName, "flex h-9 items-center gap-2.5 px-2.5")}
                 onClick={handleClick}
@@ -1688,6 +1705,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
               )}
             />
             {draftIndicator}
+            {props.exowattProjectPrefix ? (
+              <span
+                className="max-w-[4.5rem] shrink-0 truncate text-[10px] font-medium text-sidebar-muted-foreground/60"
+                data-exowatt-project-prefix=""
+              >
+                {props.exowattProjectPrefix}
+              </span>
+            ) : null}
             {title}
             {pinIndicator}
             {terminalStatusIcon}
@@ -2231,6 +2256,9 @@ export default function Sidebar() {
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const sidebarThreadSortMode = useClientSettings((s) => s["exowatt.sidebarSort"]);
   const sidebarThreadGroupByProject = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
+  const exowattProjectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
+  const exowattDensity = useClientSettings((s) => s["exowatt.sidebarDensity"]);
+  const { collapsedProjectKeys, toggleProjectCollapsed } = useExowattSidebarCollapsedProjects();
   const updateClientSettings = useUpdateClientSettings();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const workingShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
@@ -2442,6 +2470,20 @@ export default function Sidebar() {
         projectGroups.flatMap((group) =>
           group.memberProjects.map(
             (project) => [`${project.environmentId}:${project.id}`, group.displayName] as const,
+          ),
+        ),
+      ),
+    [projectGroups],
+  );
+  // Short project title (no environment label) for the compact-row prefix,
+  // where "MBX2 · Super Charles" would truncate to the shared environment
+  // part and say nothing.
+  const exowattProjectShortTitleByKey = useMemo(
+    () =>
+      new Map(
+        projectGroups.flatMap((group) =>
+          group.memberProjects.map(
+            (project) => [`${project.environmentId}:${project.id}`, group.title] as const,
           ),
         ),
       ),
@@ -3351,6 +3393,102 @@ export default function Sidebar() {
     if (started) {
       listMotionRef.current?.release();
       setDragState(null);
+    }
+  }, []);
+  const orderedPinnedThreads = useMemo(() => {
+    if (optimisticPinnedOrder === null) return pinnedThreads;
+    return orderItemsByPreferredIds({
+      items: pinnedThreads,
+      preferredIds: optimisticPinnedOrder.order,
+      getId: (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    });
+  }, [optimisticPinnedOrder, pinnedThreads]);
+  // P3 "Group by project": the stream is sliced into one section per logical
+  // project (own section order, collapsible), each keeping upstream's
+  // pinned → active → snoozed → settled shelves. Grouping off yields a single
+  // untitled section so the renderer below has one code path.
+  const exowattSectionProjects = useMemo(() => {
+    if (!sidebarThreadGroupByProject) return unsortedProjectGroups;
+    return orderExowattSidebarSectionProjects(
+      unsortedProjectGroups,
+      threads,
+      exowattProjectSort,
+      new Map(
+        orderedProjects.map((project, index) => [`${project.environmentId}:${project.id}`, index]),
+      ),
+    );
+  }, [
+    exowattProjectSort,
+    orderedProjects,
+    sidebarThreadGroupByProject,
+    threads,
+    unsortedProjectGroups,
+  ]);
+  const streamSections = useMemo(
+    () =>
+      partitionExowattSidebarSections(
+        {
+          pinned: orderedPinnedThreads,
+          active: activeThreads,
+          snoozed: snoozedThreads,
+          settled: settledThreads,
+          visibleSnoozed: visibleSnoozedThreads,
+          renderedSettled: renderedSettledThreads,
+        },
+        {
+          groupByProject: sidebarThreadGroupByProject,
+          projects: exowattSectionProjects,
+          collapsedProjectKeys,
+        },
+      ),
+    [
+      activeThreads,
+      collapsedProjectKeys,
+      exowattSectionProjects,
+      orderedPinnedThreads,
+      renderedSettledThreads,
+      settledThreads,
+      sidebarThreadGroupByProject,
+      snoozedThreads,
+      visibleSnoozedThreads,
+    ],
+  );
+  useEffect(() => {
+    if (optimisticPinnedOrder === null) return;
+    const canonical = pinnedThreads.filter((thread) =>
+      reorderablePinnedKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+    );
+    const canonicalKeys = canonical.map((thread) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    );
+    // The override represents one drop against one snapshot of the world.
+    // Release it when the world moves on: membership changed (pin/unpin/
+    // snooze/wake — the override can't say where members it never saw
+    // belong), a key changed to something we did NOT write (a concurrent
+    // client's reorder that must win), every key we wrote has landed, or
+    // canonical already matches. Releasing on the FIRST landed key instead
+    // of the last exposes the half-written order mid-materialization and
+    // the block visibly reshuffles once per write.
+    const membershipChanged =
+      canonicalKeys.length !== optimisticPinnedOrder.order.length ||
+      canonicalKeys.some((key) => !optimisticPinnedOrder.order.includes(key));
+    const foreignKeyLanded = canonical.some((thread, index) => {
+      const threadKey = canonicalKeys[index]!;
+      const currentKey = thread.pinOrderKey ?? null;
+      if (currentKey === optimisticPinnedOrder.keysAtDrop.get(threadKey)) return false;
+      return currentKey !== optimisticPinnedOrder.assignedKeys.get(threadKey);
+    });
+    const currentKeyByThreadKey = new Map(
+      canonical.map((thread, index) => [canonicalKeys[index]!, thread.pinOrderKey ?? null]),
+    );
+    const allAssignmentsLanded = [...optimisticPinnedOrder.assignedKeys].every(
+      ([threadKey, orderKey]) => currentKeyByThreadKey.get(threadKey) === orderKey,
+    );
+    const orderConfirmed =
+      !membershipChanged &&
+      canonicalKeys.every((key, index) => key === optimisticPinnedOrder.order[index]);
+    if (membershipChanged || foreignKeyLanded || allAssignmentsLanded || orderConfirmed) {
+      setOptimisticPinnedOrder(null);
     }
   }, []);
   const attachDragSensor = useCallback((sensor: SidebarPointerSensor) => {
@@ -4787,6 +4925,10 @@ export default function Sidebar() {
                   onGroupByProjectChange={(enabled) =>
                     updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
                   }
+                  projectSort={exowattProjectSort}
+                  onProjectSortChange={(sort) =>
+                    updateClientSettings({ "exowatt.sidebarProjectSort": sort })
+                  }
                 />
               }
             />
@@ -5171,14 +5313,83 @@ export default function Sidebar() {
                           onClick={showMoreSettled}
                           className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground/55 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                         >
-                          <PlusIcon aria-hidden className="size-4 shrink-0" />
-                          Show {Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT)} more
-                        </button>
-                      </li>
-                    ) : null}
-                  </ul>
-                </SortableContext>
-              </DndContext>
+                          <button
+                            type="button"
+                            onClick={toggleSnoozedShelf}
+                            aria-expanded={snoozedShelfExpanded}
+                            data-testid="sidebar-snoozed-shelf-toggle"
+                            className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
+                          >
+                            <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                              {snoozedShelfExpanded
+                                ? "Snoozed"
+                                : `Snoozed (${stream.snoozed.length})`}
+                            </span>
+                            <span className="h-px flex-1 bg-blue-500/20 dark:bg-blue-400/15" />
+                            <ChevronDownIcon
+                              aria-hidden
+                              className={cn(
+                                "size-3 text-blue-600 transition-transform dark:text-blue-400",
+                                snoozedShelfExpanded && "rotate-180",
+                              )}
+                            />
+                          </button>
+                        </li>,
+                      );
+                      for (const thread of stream.visibleSnoozed) {
+                        items.push(renderThreadRow(thread, "snoozed"));
+                      }
+                    }
+                    if (stream.settled.length > 0) {
+                      items.push(
+                        <li
+                          key={`${sectionKey}:settled-shelf-header`}
+                          data-thread-selection-safe
+                          className="list-none"
+                        >
+                          <button
+                            type="button"
+                            onClick={toggleSettledShelf}
+                            aria-expanded={settledShelfExpanded}
+                            data-testid="sidebar-settled-shelf-toggle"
+                            className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
+                          >
+                            <span className="text-xs font-medium text-muted-foreground/50">
+                              {settledShelfExpanded
+                                ? "Settled"
+                                : `Settled (${stream.settled.length})`}
+                            </span>
+                            <span className="h-px flex-1 bg-sidebar-border/60" />
+                            <ChevronDownIcon
+                              aria-hidden
+                              className={cn(
+                                "size-3 text-muted-foreground/50 transition-transform",
+                                settledShelfExpanded && "rotate-180",
+                              )}
+                            />
+                          </button>
+                        </li>,
+                      );
+                    }
+                    for (const thread of stream.renderedSettled) {
+                      items.push(renderThreadRow(thread, "settled"));
+                    }
+                  }
+                  return items;
+                })()}
+                {settledShelfExpanded && hiddenSettledCount > 0 ? (
+                  <li className="list-none">
+                    <button
+                      type="button"
+                      onClick={showMoreSettled}
+                      className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground/55 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                    >
+                      <PlusIcon aria-hidden className="size-4 shrink-0" />
+                      Show {Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT)} more
+                    </button>
+                  </li>
+                ) : null}
+              </ul>
             </TooltipProvider>
           ) : null}
           {!isSearchingThreads &&
