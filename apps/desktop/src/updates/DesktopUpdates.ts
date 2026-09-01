@@ -109,7 +109,12 @@ export class DesktopUpdatePollerError extends Schema.TaggedErrorClass<DesktopUpd
 export class DesktopUpdateEventHandlingError extends Schema.TaggedErrorClass<DesktopUpdateEventHandlingError>()(
   "DesktopUpdateEventHandlingError",
   {
-    event: Schema.Literals(["update-available", "download-progress", "update-downloaded"]),
+    event: Schema.Literals([
+      "update-available",
+      "update-staging-error",
+      "download-progress",
+      "update-downloaded",
+    ]),
     cause: Schema.Defect(),
   },
 ) {
@@ -756,6 +761,17 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const handleUpdateStagingError = Effect.fn("desktop.updates.handleUpdateStagingError")(function* (
+    cause: unknown,
+  ) {
+    const message =
+      cause instanceof Error ? cause.message : "P3 Code could not prepare the available update.";
+    yield* updateState((current) => reduceDesktopUpdateStateOnDownloadFailure(current, message));
+    yield* logUpdaterError(message, {
+      event: "update-staging-error",
+    });
+  });
+
   const handleUpdateDownloaded = Effect.fn("desktop.updates.handleUpdateDownloaded")(function* (
     raw: unknown,
   ) {
@@ -828,6 +844,9 @@ export const make = Effect.gen(function* () {
       });
       yield* updateTransport.on("error", (error: unknown) => {
         runEffect(handleUpdaterError(error));
+      });
+      yield* updateTransport.on("update-staging-error", (error: unknown) => {
+        runEffect(handleUpdateStagingError(error));
       });
       yield* updateTransport.on("download-progress", (progress: unknown) => {
         runEffect(handleDownloadProgress(progress));
