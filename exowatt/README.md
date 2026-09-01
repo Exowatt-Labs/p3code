@@ -40,6 +40,12 @@ Updates: `brew upgrade --cask p3-code`.
 - `TAP_PUSH_TOKEN` (repo secret): token with push access to
   `Exowatt-Labs/homebrew-exowatt`. If unset, the cask bump step is skipped and
   logged as a warning.
+- `P3_WATCH_EVENT_SECRET` (repo secret): shared secret authenticating pipeline
+  events POSTed to the p3-watch app (`#p3-code` Slack updates). The release
+  workflow dispatches `p3-notify.yml` (self-hosted runner, inside the network)
+  with the plain `GITHUB_TOKEN`; the relay adds this secret as the
+  `X-Pipeline-Secret` header. If unset, the relay fails and the pipeline is
+  unaffected (all notify dispatches are `|| true`).
 
 ## Why auto-update is disabled
 
