@@ -75,6 +75,11 @@ import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
+import { environmentCatalog } from "../connection/catalog";
+import {
+  EXOWATT_PUSH_DEV_SERVER_LABEL,
+  resolveExowattPushDevServerAction,
+} from "./chat/exowattRemoteServer";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { useProjects, useThreadShells } from "../state/entities";
@@ -594,6 +599,9 @@ function OpenCommandPaletteDialog(props: {
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const clientSettings = useClientSettings();
+  const exowattRetryEnvironment = useAtomCommand(environmentCatalog.retryNow, {
+    reportFailure: false,
+  });
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
@@ -1636,6 +1644,49 @@ function OpenCommandPaletteDialog(props: {
       });
     },
   });
+
+  // Exowatt (dev builds only): install the worktree's packed server on an SSH
+  // remote as its own versions/ entry, then reconnect to it.
+  for (const environment of environments) {
+    const push = resolveExowattPushDevServerAction({
+      environment,
+      bridge: window.desktopBridge,
+      isDevelopment: import.meta.env.DEV,
+    });
+    if (push === null) continue;
+    actionItems.push({
+      kind: "action",
+      value: `action:exowatt-push-dev-server:${environment.environmentId}`,
+      searchTerms: ["push dev server", "p3", "remote", "ssh", push.host, environment.label],
+      title: `${EXOWATT_PUSH_DEV_SERVER_LABEL}: ${push.host}`,
+      description: "Dev only. Installs the packed worktree server beside the release server.",
+      icon: <ServerIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        try {
+          const result = await push.push();
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: `Dev server ${result.version} installed on ${push.host}`,
+              description: "Reconnecting with the pushed server.",
+            }),
+          );
+        } catch (error) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not push the dev server",
+              description:
+                error instanceof Error ? error.message : "The remote host rejected the install.",
+            }),
+          );
+          return;
+        }
+        await window.desktopBridge?.disconnectSshEnvironment(push.target);
+        await exowattRetryEnvironment(environment.environmentId);
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

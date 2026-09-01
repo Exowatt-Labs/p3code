@@ -38,3 +38,6 @@ node_modules/
 *.log
 .env*
 !.env.example
+
+# Exowatt: packed dev server tarballs for "Push dev server to this host"
+apps/desktop/dev-resources/
