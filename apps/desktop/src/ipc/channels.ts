@@ -63,6 +63,10 @@ export const RESOLVE_SSH_PASSWORD_PROMPT_CHANNEL = "desktop:resolve-ssh-password
 export const EXOWATT_STOP_REMOTE_STOCK_SERVER_CHANNEL = "desktop:exowatt-stop-remote-stock-server";
 // Exowatt: reveal the local app log directory in the OS file manager.
 export const EXOWATT_OPEN_LOGS_DIRECTORY_CHANNEL = "desktop:exowatt-open-logs-directory";
+// Exowatt: main -> renderer, background remote server upgrade finished/failed.
+export const EXOWATT_REMOTE_SERVER_EVENT_CHANNEL = "desktop:exowatt-remote-server-event";
+// Exowatt (dev builds): install the worktree's packed server on an SSH remote.
+export const EXOWATT_PUSH_DEV_SERVER_CHANNEL = "desktop:exowatt-push-dev-server";
 export const GET_SERVER_EXPOSURE_STATE_CHANNEL = "desktop:get-server-exposure-state";
 export const SET_SERVER_EXPOSURE_MODE_CHANNEL = "desktop:set-server-exposure-mode";
 export const SET_TAILSCALE_SERVE_ENABLED_CHANNEL = "desktop:set-tailscale-serve-enabled";
