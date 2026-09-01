@@ -89,6 +89,42 @@ describe("electron development launcher", () => {
     );
   });
 
+  it("hands Dock/Spotlight starts to the P3 Code Dev launcher app when one is known", () => {
+    const base = {
+      electronBinaryPath: "/repo/node_modules/electron/Electron",
+      mainEntryPath: "/repo/apps/desktop/dist-electron/main.cjs",
+      desktopRoot: "/repo/apps/desktop",
+    };
+    const script = makeDevelopmentLauncherScript({
+      ...base,
+      environment: {
+        VITE_DEV_SERVER_URL: "http://127.0.0.1:5733",
+        T3CODE_DEV_RELAUNCH_APP: "/Applications/P3 Code Dev.app",
+      },
+    });
+    const lines = script.split("\n");
+
+    // The hand-off is keyed on the dev-runner environment being absent, so it
+    // must run before the baked VITE_DEV_SERVER_URL fallback is exported.
+    const shimIndex = lines.findIndex((line) => line.includes("/usr/bin/open -a"));
+    const fallbackIndex = lines.findIndex((line) => line.includes("export VITE_DEV_SERVER_URL="));
+    assert.isAbove(shimIndex, 0);
+    assert.isBelow(shimIndex, fallbackIndex);
+    assert.equal(
+      lines[shimIndex],
+      "if [ -z \"${VITE_DEV_SERVER_URL:-}\" ] && [ -d '/Applications/P3 Code Dev.app' ]; then exec /usr/bin/open -a '/Applications/P3 Code Dev.app'; fi",
+    );
+
+    assert.notInclude(makeDevelopmentLauncherScript({ ...base, environment: {} }), "/usr/bin/open");
+    assert.notInclude(
+      makeDevelopmentLauncherScript({
+        ...base,
+        environment: { T3CODE_DEV_RELAUNCH_APP: "/not/an/app/bundle" },
+      }),
+      "/usr/bin/open",
+    );
+  });
+
   it("repairs Electron before loading the package entrypoint", () => {
     const calls = [];
     const electronPath = resolveElectronBinaryPath({
