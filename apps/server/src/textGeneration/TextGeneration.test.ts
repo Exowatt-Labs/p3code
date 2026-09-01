@@ -21,6 +21,8 @@ const makeStubTextGeneration = (
     generatePrContent: () => Effect.die("generatePrContent stub not configured for this test"),
     generateBranchName: () => Effect.die("generateBranchName stub not configured for this test"),
     generateThreadTitle: () => Effect.die("generateThreadTitle stub not configured for this test"),
+    generateSubagentIcon: () =>
+      Effect.die("generateSubagentIcon stub not configured for this test"),
     ...overrides,
   });
 
@@ -116,6 +118,33 @@ describe("makeTextGenerationFromRegistry", () => {
         expect(result.failure.operation).toBe("generateBranchName");
         expect(result.failure.detail).toContain("missing_instance");
       }
+    }),
+  );
+
+  it.effect("routes subagent icon selection through the configured instance", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("codex");
+      const calls: string[] = [];
+      const instance = makeStubInstance(
+        instanceId,
+        makeStubTextGeneration({
+          generateSubagentIcon: (input) => {
+            calls.push(`${input.title}: ${input.description}`);
+            return Effect.succeed({ icon: "shield-check" });
+          },
+        }),
+      );
+      const tg = TextGeneration.makeTextGenerationFromRegistry(makeStubRegistry([instance]));
+
+      const result = yield* tg.generateSubagentIcon({
+        cwd: process.cwd(),
+        title: "Audit auth",
+        description: "Review access controls",
+        modelSelection: createModelSelection(instanceId, "gpt-5.6-luna"),
+      });
+
+      expect(result).toEqual({ icon: "shield-check" });
+      expect(calls).toEqual(["Audit auth: Review access controls"]);
     }),
   );
 });

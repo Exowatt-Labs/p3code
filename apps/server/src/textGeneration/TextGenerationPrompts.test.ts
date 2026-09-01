@@ -1,13 +1,32 @@
 import { describe, expect, it } from "vite-plus/test";
+import * as Schema from "effect/Schema";
 
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildSubagentIconPrompt,
   buildThreadTitlePrompt,
 } from "./TextGenerationPrompts.ts";
 import { normalizeCliError, sanitizeThreadTitle } from "./TextGenerationUtils.ts";
 import { TextGenerationError } from "@t3tools/contracts";
+
+describe("buildSubagentIconPrompt", () => {
+  it("uses only agent metadata and rejects icons outside the allowlist", () => {
+    const result = buildSubagentIconPrompt({
+      title: "Review authentication",
+      description: "Audit authorization boundaries and session handling.",
+    });
+    const decode = Schema.decodeUnknownSync(result.outputSchema);
+
+    expect(result.prompt).toContain("Agent title:\nReview authentication");
+    expect(result.prompt).toContain(
+      "Agent description:\nAudit authorization boundaries and session handling.",
+    );
+    expect(decode({ icon: "shield-check" })).toEqual({ icon: "shield-check" });
+    expect(() => decode({ icon: "arbitrary-icon" })).toThrow();
+  });
+});
 
 describe("buildCommitMessagePrompt", () => {
   it("includes staged patch and summary in the prompt", () => {
