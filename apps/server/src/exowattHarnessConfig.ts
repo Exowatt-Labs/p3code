@@ -17,7 +17,15 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
+// The package entry (`main`) is a UMD build whose `require("./impl/*")` calls the
+// server bundle cannot inline, so the packed CLI crash-looped at startup with
+// MODULE_NOT_FOUND. The ESM build has no runtime requires.
+import {
+  applyEdits,
+  modify,
+  parse as parseJsonc,
+  type ParseError,
+} from "jsonc-parser/lib/esm/main.js";
 import { parse as parseToml } from "smol-toml";
 import * as NodeFs from "node:fs/promises";
 import * as NodeOs from "node:os";
