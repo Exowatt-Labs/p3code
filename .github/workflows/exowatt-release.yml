@@ -25,6 +25,8 @@ on:
 permissions:
   contents: write
   issues: write
+  # Dispatching the p3-notify relay workflow (Slack status updates).
+  actions: write
 
 concurrency:
   group: exowatt-release
@@ -82,13 +84,32 @@ jobs:
           echo "Rebasing patch stack from base ${BASE} onto ${TAG}"
           if ! git rebase --onto "${TAG}" "${BASE}"; then
             git rebase --abort || true
-            gh issue create \
+            ISSUE_URL="$(gh issue create \
               --title "Patch rebase conflict onto ${TAG}" \
               --body "The exowatt/main patch stack does not apply cleanly onto upstream ${TAG}. A maintainer (or the maintainer agent) needs to resolve the conflict and re-run the exowatt-release workflow. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-              --label "pipeline-conflict" || true
+              --label "pipeline-conflict" || true)"
+            echo "conflict=true" >> "${GITHUB_OUTPUT}"
+            gh workflow run p3-notify.yml --ref exowatt/main \
+              -f event=rebase_conflict \
+              -f run_id="${GITHUB_RUN_ID}" \
+              -f run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+              -f upstream_tag="${TAG}" \
+              -f issue_url="${ISSUE_URL}" || true
             exit 1
           fi
           echo "skip=false" >> "${GITHUB_OUTPUT}"
+
+      - name: Notify build started
+        if: steps.rebase.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          gh workflow run p3-notify.yml --ref exowatt/main \
+            -f event=build_started \
+            -f run_id="${GITHUB_RUN_ID}" \
+            -f run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            -f upstream_tag="${TAG}" || true
 
       - name: Set up pnpm
         if: steps.rebase.outputs.skip != 'true'
@@ -159,3 +180,31 @@ jobs:
           git add Casks/p3-code.rb
           git commit -m "t3-code-exowatt ${RELVER}"
           git push
+
+      # After the cask bump so `brew upgrade` is actionable when announced.
+      - name: Notify release published
+        if: steps.rebase.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELVER: ${{ steps.publish.outputs.relver }}
+        run: |
+          gh workflow run p3-notify.yml --ref exowatt/main \
+            -f event=release_published \
+            -f run_id="${GITHUB_RUN_ID}" \
+            -f run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            -f version="v${RELVER}" \
+            -f release_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/v${RELVER}" || true
+
+      # Rebase conflicts already notify from the rebase step; this covers
+      # every other failure mode (build, publish, push, cask bump).
+      - name: Notify failure
+        if: failure() && steps.rebase.outputs.conflict != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          gh workflow run p3-notify.yml --ref exowatt/main \
+            -f event=build_failed \
+            -f run_id="${GITHUB_RUN_ID}" \
+            -f run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            -f upstream_tag="${TAG:-unknown}" || true
