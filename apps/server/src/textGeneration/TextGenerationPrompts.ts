@@ -9,7 +9,7 @@
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import { limitTitleMessage } from "./ThreadTitleContext.ts";
-import type { ChatAttachment } from "@t3tools/contracts";
+import { SUBAGENT_ICON_NAMES, SubagentIconName, type ChatAttachment } from "@t3tools/contracts";
 
 import { limitSection } from "./TextGenerationUtils.ts";
 import type { TextGenerationPolicy } from "./TextGenerationPolicy.ts";
@@ -19,6 +19,39 @@ const EARLIER_CONTENT_TRUNCATION_MARKER = "[Earlier content truncated]\n\n";
 function policyInstruction(instruction: string | undefined): ReadonlyArray<string> {
   const trimmed = instruction?.trim();
   return trimmed ? ["", "Additional instructions:", limitSection(trimmed, 20_000)] : [];
+}
+
+// ---------------------------------------------------------------------------
+// Direct-subagent icon
+// ---------------------------------------------------------------------------
+
+export interface SubagentIconPromptInput {
+  title: string;
+  description: string;
+}
+
+export function buildSubagentIconPrompt(input: SubagentIconPromptInput) {
+  const prompt = [
+    "Choose the single Lucide icon that best represents this software-engineering subagent.",
+    "Return a JSON object with exactly one key: icon.",
+    "Rules:",
+    `- icon must be exactly one of: ${SUBAGENT_ICON_NAMES.join(", ")}`,
+    "- choose by the agent's responsibility, not its status",
+    "- do not return SVG, code, explanation, or any other keys",
+    "",
+    "Agent title:",
+    limitSection(input.title, 500),
+    "",
+    "Agent description:",
+    limitSection(input.description, 1_500),
+  ].join("\n");
+
+  return {
+    prompt,
+    outputSchema: Schema.Struct({
+      icon: SubagentIconName,
+    }),
+  };
 }
 
 // ---------------------------------------------------------------------------

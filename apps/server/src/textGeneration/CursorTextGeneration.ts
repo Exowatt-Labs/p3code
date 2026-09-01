@@ -15,6 +15,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildSubagentIconPrompt,
   buildThreadTitlePrompt,
 } from "./TextGenerationPrompts.ts";
 import {
@@ -54,7 +55,8 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       | "generateCommitMessage"
       | "generatePrContent"
       | "generateBranchName"
-      | "generateThreadTitle";
+      | "generateThreadTitle"
+      | "generateSubagentIcon";
     cwd: string;
     prompt: string;
     outputSchemaJson: S;
@@ -261,10 +263,23 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       } satisfies TextGeneration.ThreadTitleGenerationResult;
     });
 
+  const generateSubagentIcon: TextGeneration.TextGeneration["Service"]["generateSubagentIcon"] =
+    Effect.fn("CursorTextGeneration.generateSubagentIcon")(function* (input) {
+      const { prompt, outputSchema } = buildSubagentIconPrompt(input);
+      return yield* runCursorJson({
+        operation: "generateSubagentIcon",
+        cwd: input.cwd,
+        prompt,
+        outputSchemaJson: outputSchema,
+        modelSelection: input.modelSelection,
+      });
+    });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
+    generateSubagentIcon,
   } satisfies TextGeneration.TextGeneration["Service"];
 });
