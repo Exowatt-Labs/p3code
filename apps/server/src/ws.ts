@@ -1744,6 +1744,18 @@ const makeWsRpcLayer = (
             ExowattHarnessConfig.toggleHarnessMcpServer(input),
             { "rpc.aggregate": "server" },
           ),
+        [WS_METHODS.exowattHarnessAssetList]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattHarnessAssetList,
+            ExowattHarnessConfig.listHarnessAssets(input),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattHarnessAssetToggle]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattHarnessAssetToggle,
+            ExowattHarnessConfig.toggleHarnessAsset(input),
+            { "rpc.aggregate": "server" },
+          ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
