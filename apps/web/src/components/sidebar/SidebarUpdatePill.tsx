@@ -72,7 +72,7 @@ export function openSidebarUpdateReleaseNotesPopoverOnForwardTab(
   flushSync(() => handle.open(triggerId));
 }
 
-function resolveSidebarUpdatePresentation({
+export function resolveSidebarUpdatePresentation({
   action,
   showsEverything,
   run,
@@ -106,6 +106,51 @@ function resolveSidebarUpdatePresentation({
     iconStatus,
     showUpdateDetails,
     showUpdateIconState: showUpdateDetails && !showCheckIcon,
+  } as const;
+}
+
+export function resolveSidebarUpdateControlState(input: {
+  readonly state: DesktopUpdateState | null;
+  readonly showCheckIcon: boolean;
+  readonly isActionPending: boolean;
+}) {
+  const action = input.state ? resolveDesktopUpdateButtonAction(input.state) : "none";
+  const isDownloading = input.state?.status === "downloading";
+  const presentation = resolveSidebarUpdatePresentation({
+    action,
+    isError: input.state?.status === "error",
+    isDownloading,
+    showCheckIcon: input.showCheckIcon,
+  });
+  const tooltip = presentation.showUpdateDetails
+    ? input.state
+      ? getDesktopUpdateButtonTooltip(input.state)
+      : "Update available"
+    : input.showCheckIcon
+      ? "Checking for updates…"
+      : input.state?.status === "up-to-date"
+        ? "P3 Code is up to date. Check again"
+        : "Check for updates";
+  const disabled = input.showCheckIcon
+    ? true
+    : presentation.showUpdateDetails
+      ? isDesktopUpdateButtonDisabled(input.state)
+      : !canCheckForUpdate(input.state);
+  const isInteractionDisabled = disabled || input.isActionPending;
+  const cursorClass =
+    input.showCheckIcon || input.isActionPending
+      ? "cursor-wait"
+      : disabled
+        ? "cursor-not-allowed"
+        : "cursor-pointer";
+
+  return {
+    ...presentation,
+    action,
+    cursorClass,
+    disabled,
+    isInteractionDisabled,
+    tooltip,
   } as const;
 }
 
@@ -229,12 +274,13 @@ function SidebarUpdateControl() {
     isChecking: state?.status === "checking",
     prefersReducedMotion,
   });
-  const { iconStatus, showUpdateDetails, showUpdateIconState } = resolveSidebarUpdatePresentation({
+  const {
     action,
     showsEverything: runsEverything,
     run,
     isDownloading,
     showCheckIcon,
+    isActionPending,
   });
   const tooltip = runsEverything
     ? everything.summary

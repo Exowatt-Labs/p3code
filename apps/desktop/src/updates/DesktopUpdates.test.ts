@@ -10,7 +10,6 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Ref from "effect/Ref";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
@@ -18,8 +17,200 @@ import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as DesktopUpdateTransport from "./DesktopUpdateTransport.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
-import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
+
+interface UpdatesHarnessOptions {
+  readonly checkForUpdates?: Effect.Effect<
+    void,
+    DesktopUpdateTransport.DesktopUpdateTransportCheckError
+  >;
+  readonly beforeSetUpdateChannel?: Effect.Effect<void>;
+  readonly setUpdateChannelError?: DesktopAppSettings.DesktopSettingsWriteError;
+  readonly downloadUpdate?: Effect.Effect<void>;
+  readonly stopBackend?: Effect.Effect<void>;
+  readonly previousInstallFailure?: string | null;
+  readonly env?: Record<string, string | undefined>;
+}
+
+const flushCallbacks = Effect.yieldNow;
+
+function makeHarness(options: UpdatesHarnessOptions = {}) {
+  let checkCount = 0;
+  let fullChangelog = false;
+  const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
+  const sentStates: DesktopUpdateState[] = [];
+
+  const addListener = (eventName: string, listener: (...args: readonly unknown[]) => void) => {
+    const eventListeners = listeners.get(eventName) ?? new Set();
+    eventListeners.add(listener);
+    listeners.set(eventName, eventListeners);
+  };
+
+  const removeListener = (eventName: string, listener: (...args: readonly unknown[]) => void) => {
+    const eventListeners = listeners.get(eventName);
+    if (!eventListeners) {
+      return;
+    }
+    eventListeners.delete(listener);
+    if (eventListeners.size === 0) {
+      listeners.delete(eventName);
+    }
+  };
+
+  const updaterLayer = Layer.succeed(DesktopUpdateTransport.DesktopUpdateTransport, {
+    disabledReason: Effect.succeed(null),
+    previousInstallFailure: Effect.succeed(options.previousInstallFailure ?? null),
+    setChannel: (channel) =>
+      Effect.sync(() => {
+        fullChangelog = channel === "nightly";
+      }),
+    checkForUpdates: () =>
+      Effect.sync(() => {
+        checkCount += 1;
+      }).pipe(Effect.andThen(options.checkForUpdates ?? Effect.void)),
+    downloadUpdate: options.downloadUpdate ?? Effect.void,
+    quitAndInstall: Effect.void,
+    on: (eventName, listener) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          addListener(eventName, listener as unknown as (...args: readonly unknown[]) => void);
+        }),
+        () =>
+          Effect.sync(() => {
+            removeListener(eventName, listener as unknown as (...args: readonly unknown[]) => void);
+          }),
+      ).pipe(Effect.asVoid),
+  } satisfies DesktopUpdateTransport.DesktopUpdateTransport["Service"]);
+
+  const windowLayer = Layer.succeed(ElectronWindow.ElectronWindow, {
+    create: () => Effect.die("unexpected BrowserWindow creation"),
+    main: Effect.succeed(Option.none()),
+    currentMainOrFirst: Effect.succeed(Option.none()),
+    focusedMainOrFirst: Effect.succeed(Option.none()),
+    setMain: () => Effect.void,
+    clearMain: () => Effect.void,
+    reveal: () => Effect.void,
+    sendAll: (_channel, state) =>
+      Effect.sync(() => {
+        sentStates.push(state as DesktopUpdateState);
+      }),
+    destroyAll: Effect.void,
+    syncAllAppearance: () => Effect.void,
+  } satisfies ElectronWindow.ElectronWindow["Service"]);
+
+  const stubBackendInstance: DesktopBackendPool.DesktopBackendInstance = {
+    id: DesktopBackendPool.PRIMARY_INSTANCE_ID,
+    label: Effect.succeed("Windows"),
+    start: Effect.void,
+    stop: () => options.stopBackend ?? Effect.void,
+    currentConfig: Effect.succeed(Option.none()),
+    snapshot: Effect.succeed({
+      desiredRunning: false,
+      ready: false,
+      activePid: Option.none(),
+      restartAttempt: 0,
+      restartScheduled: false,
+    }),
+    waitForReady: () => Effect.succeed(true),
+  };
+  const backendLayer = DesktopBackendPool.layerTest([stubBackendInstance]);
+
+  const environmentLayer = DesktopEnvironment.layer({
+    dirname: "/repo/apps/desktop/src",
+    homeDirectory: `/tmp/t3-desktop-updates-home-${process.pid}`,
+    platform: "darwin",
+    processArch: "x64",
+    appVersion: "1.2.3",
+    appPath: "/repo",
+    isPackaged: true,
+    resourcesPath: "/missing/resources",
+    runningUnderArm64Translation: false,
+  }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        DesktopConfig.layerTest({
+          T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
+          T3CODE_DESKTOP_MOCK_UPDATES: "true",
+          T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
+          ...options.env,
+        }),
+      ),
+    ),
+  );
+
+  let testSettings: DesktopAppSettings.DesktopSettings = {
+    ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+  };
+  const setUpdateChannelError = options.setUpdateChannelError;
+  const settingsLayer =
+    setUpdateChannelError || options.beforeSetUpdateChannel
+      ? Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
+          get: Effect.sync(() => testSettings),
+          load: Effect.sync(() => testSettings),
+          setMainWindowBounds: () => Effect.die("unexpected main window bounds update"),
+          setServerExposureMode: () => Effect.die("unexpected server exposure update"),
+          setTailscaleServe: () => Effect.die("unexpected Tailscale Serve update"),
+          setUpdateChannel: (channel) =>
+            setUpdateChannelError
+              ? Effect.fail(setUpdateChannelError)
+              : (options.beforeSetUpdateChannel ?? Effect.void).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      const changed = testSettings.updateChannel !== channel;
+                      testSettings = {
+                        ...testSettings,
+                        updateChannel: channel,
+                        updateChannelConfiguredByUser: true,
+                      };
+                      return { settings: testSettings, changed };
+                    }),
+                  ),
+                ),
+          setWslBackendEnabled: () => Effect.die("unexpected WSL backend toggle"),
+          setWslDistro: () => Effect.die("unexpected WSL distro change"),
+          setWslOnly: () => Effect.die("unexpected WSL-only toggle"),
+          applyWslWindowsFallback: Effect.die("unexpected WSL Windows fallback"),
+          applyWslWindowsFallbackInMemory: Effect.die("unexpected WSL Windows fallback"),
+        } satisfies DesktopAppSettings.DesktopAppSettings["Service"])
+      : DesktopAppSettings.layer;
+
+  const layer = DesktopUpdates.layer.pipe(
+    Layer.provideMerge(updaterLayer),
+    Layer.provideMerge(windowLayer),
+    Layer.provideMerge(backendLayer),
+    Layer.provideMerge(DesktopState.layer),
+    Layer.provideMerge(settingsLayer),
+    Layer.provideMerge(
+      DesktopConfig.layerTest({
+        T3CODE_HOME: `/tmp/t3-desktop-updates-test-${process.pid}`,
+        T3CODE_DESKTOP_MOCK_UPDATES: "true",
+        T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "4141",
+        ...options.env,
+      }),
+    ),
+    Layer.provideMerge(environmentLayer),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+  return {
+    layer,
+    checkCount: () => checkCount,
+    fullChangelog: () => fullChangelog,
+    listenerCount: () =>
+      Array.from(listeners.values()).reduce(
+        (total, eventListeners) => total + eventListeners.size,
+        0,
+      ),
+    sentStates,
+    emit: (eventName: string, payload?: unknown) => {
+      for (const listener of listeners.get(eventName) ?? []) {
+        listener(payload);
+      }
+    },
+  };
+}
 
 describe("DesktopUpdates", () => {
   it("preserves complete causes for update poller and event failures", () => {
@@ -73,9 +264,6 @@ describe("DesktopUpdates", () => {
           const state = yield* updates.getState;
           assert.equal(state.enabled, true);
           assert.equal(state.status, "idle");
-          assert.deepEqual(harness.feedUrls(), [
-            { provider: "generic", url: "http://localhost:4141" },
-          ]);
           assert.equal(harness.listenerCount(), 6);
           assert.equal(harness.checkCount(), 0);
 
@@ -172,11 +360,6 @@ describe("DesktopUpdates", () => {
               version: "1.2.4-nightly.20260709.765",
               note: "- [codex] Upgrade Clerk stack by @juliusmarminge in #3821",
             },
-            { version: "1.2.4-nightly.20260709.764", note: "- Change 764" },
-            { version: "1.2.4-nightly.20260709.763", note: "- Change 763" },
-            { version: "1.2.4-nightly.20260709.762", note: "- Change 762" },
-            { version: "1.2.4-nightly.20260709.761", note: "- Change 761" },
-            { version: "1.2.4-nightly.20260709.760", note: "- Change 760" },
           ],
         });
         yield* flushCallbacks;
@@ -187,21 +370,13 @@ describe("DesktopUpdates", () => {
           {
             version: "1.2.4-nightly.20260709.766",
             items: ["feat(client): persist offline environment data by @juliusmarminge in #3795"],
-            totalItems: 1,
           },
           {
             version: "1.2.4-nightly.20260709.765",
             items: ["[codex] Upgrade Clerk stack by @juliusmarminge in #3821"],
-            totalItems: 1,
           },
-          { version: "1.2.4-nightly.20260709.764", items: ["Change 764"], totalItems: 1 },
-          { version: "1.2.4-nightly.20260709.763", items: ["Change 763"], totalItems: 1 },
-          { version: "1.2.4-nightly.20260709.762", items: ["Change 762"], totalItems: 1 },
-          { version: "1.2.4-nightly.20260709.761", items: ["Change 761"], totalItems: 1 },
         ]);
-        assert.equal(state.omittedReleaseCount, 1);
         assert.deepEqual(harness.sentStates.at(-1)?.releaseNotes, state.releaseNotes);
-        assert.equal(harness.sentStates.at(-1)?.omittedReleaseCount, 1);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -232,9 +407,8 @@ describe("DesktopUpdates", () => {
         assert.equal(unchangedState.status, "downloaded");
         assert.equal(unchangedState.downloadedVersion, "1.2.4");
         assert.deepEqual(unchangedState.releaseNotes, [
-          { version: "1.2.4", items: ["fix: queued update"], totalItems: 1 },
+          { version: "1.2.4", items: ["fix: queued update"] },
         ]);
-        assert.equal(unchangedState.omittedReleaseCount, 0);
 
         const nextResult = yield* updates.check("poll");
         assert.isTrue(nextResult.checked);
@@ -274,10 +448,7 @@ describe("DesktopUpdates", () => {
         assert.equal(state.status, "downloaded");
         assert.equal(state.availableVersion, "1.2.4");
         assert.equal(state.downloadedVersion, "1.2.4");
-        assert.deepEqual(state.releaseNotes, [
-          { version: "1.2.4", items: ["fix: queued update"], totalItems: 1 },
-        ]);
-        assert.equal(state.omittedReleaseCount, 0);
+        assert.deepEqual(state.releaseNotes, [{ version: "1.2.4", items: ["fix: queued update"] }]);
         assert.equal(state.downloadPercent, 100);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
@@ -307,10 +478,7 @@ describe("DesktopUpdates", () => {
         assert.equal(state.status, "downloaded");
         assert.equal(state.availableVersion, "1.2.4");
         assert.equal(state.downloadedVersion, "1.2.4");
-        assert.deepEqual(state.releaseNotes, [
-          { version: "1.2.4", items: ["fix: queued update"], totalItems: 1 },
-        ]);
-        assert.equal(state.omittedReleaseCount, 0);
+        assert.deepEqual(state.releaseNotes, [{ version: "1.2.4", items: ["fix: queued update"] }]);
         assert.equal(state.downloadPercent, 100);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
@@ -436,15 +604,14 @@ describe("DesktopUpdates", () => {
       new Error("request failed for https://user:secret@example.com/update?token=secret"),
       { code: "ERR_UPDATER_LATEST_VERSION_NOT_FOUND" },
     );
-    const updaterError = new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
-      channel: null,
+    const updaterError = new DesktopUpdateTransport.DesktopUpdateTransportCheckError({
       cause,
     });
     const harness = makeHarness({ checkForUpdates: Effect.fail(updaterError) });
     const loggedAnnotations: Array<Record<string, unknown>> = [];
     const logger = Logger.make(({ fiber }) => {
       const annotations = fiber.getRef(References.CurrentLogAnnotations);
-      if (annotations.errorTag === "ElectronUpdaterCheckForUpdatesError") {
+      if (annotations.errorTag === "DesktopUpdateTransportCheckError") {
         loggedAnnotations.push(annotations);
       }
     });
@@ -467,10 +634,7 @@ describe("DesktopUpdates", () => {
         );
         assert.notProperty(loggedAnnotation, "error");
         assert.notInclude(Object.values(loggedAnnotation).map(String).join(" "), "secret");
-        assert.equal(
-          state.message,
-          "Electron updater failed to check for updates on channel default.",
-        );
+        assert.equal(state.message, "P3 Code could not check the Exowatt release feed.");
         assert.notInclude(state.message ?? "", "secret");
       }),
     ).pipe(
@@ -530,11 +694,9 @@ describe("DesktopUpdates", () => {
   it.effect("recovers download state after an unexpected setup failure", () => {
     let disableDifferentialCalls = 0;
     const harness = makeHarness({
-      setDisableDifferentialDownload: Effect.suspend(() => {
+      downloadUpdate: Effect.suspend(() => {
         disableDifferentialCalls += 1;
-        return disableDifferentialCalls === 1
-          ? Effect.void
-          : Effect.die(new Error("download setup failed"));
+        return Effect.die(new Error("download setup failed"));
       }),
     });
 
@@ -565,12 +727,9 @@ describe("DesktopUpdates", () => {
       const actionStarted = yield* Deferred.make<void>();
       let disableDifferentialCalls = 0;
       const harness = makeHarness({
-        setDisableDifferentialDownload: Effect.suspend(() => {
+        downloadUpdate: Effect.suspend(() => {
           disableDifferentialCalls += 1;
           if (disableDifferentialCalls === 1) {
-            return Effect.void;
-          }
-          if (disableDifferentialCalls === 2) {
             return Deferred.succeed(actionStarted, undefined).pipe(Effect.andThen(Effect.never));
           }
           return Effect.void;
@@ -1059,6 +1218,7 @@ describe("DesktopUpdates", () => {
         const error = yield* updates.setChannel("nightly").pipe(Effect.flip);
 
         assert.instanceOf(error, DesktopUpdates.DesktopUpdateChannelPersistenceError);
+        assert.isTrue(DesktopUpdates.isDesktopUpdateSetChannelError(error));
         assert.equal(error.channel, "nightly");
         assert.strictEqual(error.cause, settingsFailure);
         assert.strictEqual(error.cause.cause, diskFailure);
