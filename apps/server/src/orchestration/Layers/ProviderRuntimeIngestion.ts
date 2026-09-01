@@ -9,6 +9,7 @@ import {
   CheckpointRef,
   classifyTaskAgentKind,
   EventId,
+  fallbackSubagentIconName,
   isToolLifecycleItemType,
   ThreadId,
   type ThreadTokenUsageSnapshot,
@@ -362,6 +363,18 @@ function taskLinkageActivityFields(payload: Record<string, unknown>): Record<str
   return fields;
 }
 
+export function isDirectSpawnTaskPayload(payload: {
+  readonly taskType?: string | undefined;
+  readonly agentId?: string | undefined;
+  readonly parentAgentId?: string | undefined;
+}): boolean {
+  return (
+    classifyTaskAgentKind(payload) === "agent" &&
+    payload.taskType !== "local_workflow" &&
+    payload.parentAgentId === undefined
+  );
+}
+
 export function runtimeEventToActivities(
   event: ProviderRuntimeEvent,
   taskTitle?: string,
@@ -560,6 +573,11 @@ export function runtimeEventToActivities(
                 : "Task started",
           payload: {
             taskId: event.payload.taskId,
+            ...(isDirectSpawnTaskPayload(event.payload)
+              ? {
+                  icon: fallbackSubagentIconName(`${event.threadId}:${event.payload.taskId}`),
+                }
+              : {}),
             ...(event.payload.taskType ? { taskType: event.payload.taskType } : {}),
             ...(event.payload.description
               ? { detail: truncateDetail(event.payload.description) }
