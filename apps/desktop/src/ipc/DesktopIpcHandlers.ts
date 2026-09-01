@@ -37,6 +37,7 @@ import {
   downloadUpdate,
   getUpdateState,
   installUpdate,
+  restartApplication,
   setUpdateChannel,
 } from "./methods/updates.ts";
 import {
