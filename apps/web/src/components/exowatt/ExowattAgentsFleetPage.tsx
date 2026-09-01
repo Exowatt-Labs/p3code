@@ -21,6 +21,7 @@ import {
   filterFleetRows,
   fleetHarnessOptions,
   fleetProjectOptions,
+  fleetStatusToLight,
   formatFleetDuration,
   groupFleetRowsByThread,
   isFleetStatusLive,
@@ -32,6 +33,7 @@ import {
   type ExowattFleetStatusFilter,
   type ExowattFleetThreadGroup,
 } from "../../state/exowattAgentFleet.logic";
+import { ExowattIconStatusIndicator } from "../ExowattIconStatusIndicator";
 import { SubagentIcon } from "../SubagentIcon";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -40,7 +42,6 @@ import { Toggle } from "../ui/toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { ExowattFleetIconStatus, fleetStatusToLight } from "./ExowattFleetStatusLight";
 
 const STATUS_FILTERS: ReadonlyArray<{ value: ExowattFleetStatusFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -170,13 +171,13 @@ const FleetRowView = memo(function FleetRowView({
         grouped && "ps-8",
       )}
     >
-      <ExowattFleetIconStatus
+      <ExowattIconStatusIndicator
         status={fleetStatusToLight(row.status)}
         label={statusLabel}
         className="col-start-1 row-start-1"
       >
         <SubagentIcon name={row.agent.icon} className="size-4 text-muted-foreground" />
-      </ExowattFleetIconStatus>
+      </ExowattIconStatusIndicator>
 
       <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 truncate text-sm font-medium">{row.agent.title}</span>

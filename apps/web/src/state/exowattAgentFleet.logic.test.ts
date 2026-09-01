@@ -14,6 +14,7 @@ import {
   filterFleetRows,
   fleetHarnessOptions,
   fleetProjectOptions,
+  fleetStatusToLight,
   formatFleetDuration,
   formatHarnessLabel,
   groupFleetRowsByThread,
@@ -111,6 +112,17 @@ describe("toFleetStatus", () => {
     expect(toFleetStatus("failed")).toBe("failed");
     expect(toFleetStatus("cancelled")).toBe("cancelled");
     expect(toFleetStatus("interrupted")).toBe("cancelled");
+  });
+});
+
+describe("fleetStatusToLight", () => {
+  it("maps fleet statuses onto the shared status-light states", () => {
+    expect(fleetStatusToLight("running")).toBe("running");
+    expect(fleetStatusToLight("completed")).toBe("completed");
+    expect(fleetStatusToLight("failed")).toBe("failed");
+    expect(fleetStatusToLight("cancelled")).toBe("cancelled");
+    expect(fleetStatusToLight("waiting")).toBe("idle");
+    expect(fleetStatusToLight("idle")).toBe("idle");
   });
 });
 
