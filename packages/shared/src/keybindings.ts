@@ -143,7 +143,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+-", command: "preview.zoomOut", when: "previewFocus" },
   { key: "mod+0", command: "preview.resetZoom", when: "previewFocus" },
   { key: "mod+k", command: "commandPalette.toggle", when: "!terminalFocus" },
-  { key: "mod+shift+p", command: "settings.open", when: "!terminalFocus" },
+  // Same key as the desktop "Settings..." menu accelerator; keeps every
+  // upstream default (notably mod+shift+p thread.pin) untouched.
+  { key: "mod+,", command: "settings.open", when: "!terminalFocus" },
   { key: "mod+p", command: "filePicker.toggle", when: "!terminalFocus" },
   { key: "mod+shift+f", command: "projectSearch.toggle", when: "!terminalFocus" },
   { key: "mod+u", command: "usage.open", when: "!terminalFocus" },
@@ -214,9 +216,15 @@ export const DEFAULT_KEYBINDING_MIGRATIONS: ReadonlyArray<{
   readonly from: KeybindingRule;
   readonly to: KeybindingRule;
 }> = [
+  // P3 0.0.37-exowatt.12 through .14 shipped these two defaults and wrote them
+  // into keybindings.json; undo them so upstream's thread.pin comes back.
   {
-    from: { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
-    to: { key: "mod+alt+shift+p", command: "thread.pin", when: "!terminalFocus" },
+    from: { key: "mod+alt+shift+p", command: "thread.pin", when: "!terminalFocus" },
+    to: { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
+  },
+  {
+    from: { key: "mod+shift+p", command: "settings.open", when: "!terminalFocus" },
+    to: { key: "mod+,", command: "settings.open", when: "!terminalFocus" },
   },
 ];
 
