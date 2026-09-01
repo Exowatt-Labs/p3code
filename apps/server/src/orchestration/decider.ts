@@ -915,6 +915,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           ...(command.linkedPullRequest !== undefined
             ? { linkedPullRequest: command.linkedPullRequest }
             : {}),
+          ...(command.icon !== undefined ? { icon: command.icon } : {}),
           updatedAt: occurredAt,
         },
       };

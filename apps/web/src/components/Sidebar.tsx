@@ -135,9 +135,10 @@ import type { SidebarThreadSummary } from "../types";
 import { cn } from "~/lib/utils";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import {
-  ExowattIconStatusIndicator,
-  resolveExowattThreadStatus,
-} from "./ExowattIconStatusIndicator";
+  ExowattSidebarThreadIcon,
+  resolveExowattSidebarThreadIconName,
+} from "./exowatt/ExowattSidebarThreadIcon";
+import { SubagentIcon } from "./SubagentIcon";
 import { buildThreadActionMenuItems } from "./threadActionMenu.logic";
 import {
   animateSidebarLayoutChanges,
@@ -1090,10 +1091,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   const status = resolveSidebarThreadStatus(thread);
   const isInFlight =
     status === "working" || status === "monitoring" || status === "approval" || status === "input";
-  const statusLight = resolveExowattThreadStatus({
-    sidebarStatus: status,
-    latestTurnState: thread.latestTurn?.state ?? null,
-  });
   // A woken thread reappears at its original position (the sort is
   // deliberately static), so the pill has to carry the weight. Snoozing is
   // an explicit act, so the pill clears only when the user re-engages:
@@ -1568,24 +1565,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
           >
             {/* Settled history recedes: dimmed favicon at rest, restored on
               hover so the tail stays scannable when you're hunting. */}
-            <ExowattIconStatusIndicator status={statusLight} compact>
-              <span
-                className={cn(
-                  "shrink-0 transition-opacity",
-                  !props.isActive &&
-                    "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                )}
-              >
-                <ProjectFavicon
-                  environmentId={thread.environmentId}
-                  cwd={props.projectCwd ?? ""}
-                  projectName={props.projectTitle ?? ""}
-                  faviconPath={props.projectFaviconPath}
-                  projectIcon={props.projectIcon}
-                  className="size-4"
-                />
-              </span>
-            </ExowattIconStatusIndicator>
+            <ExowattSidebarThreadIcon
+              thread={thread}
+              className={cn(
+                "transition-opacity",
+                !props.isActive &&
+                  "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+              )}
+            />
             {draftIndicator}
             {title}
             {pinIndicator}
@@ -1729,16 +1716,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
           <div className="relative z-10 h-[4.875rem] px-[var(--sidebar-row-content-inset)] py-[var(--sidebar-content-inset)]">
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
-              <ExowattIconStatusIndicator status={statusLight} compact>
-                <ProjectFavicon
-                  environmentId={thread.environmentId}
-                  cwd={props.projectCwd ?? ""}
-                  projectName={props.projectTitle ?? ""}
-                  faviconPath={props.projectFaviconPath}
-                  projectIcon={props.projectIcon}
-                  className="size-4"
-                />
-              </ExowattIconStatusIndicator>
+              <ExowattSidebarThreadIcon thread={thread} />
               {props.projectDisplayName ? (
                 <span
                   className={cn(
@@ -2048,13 +2026,10 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
             />
           }
         >
-          <ProjectFavicon
-            environmentId={thread.environmentId}
-            cwd={props.projectCwd ?? ""}
-            projectName={props.projectTitle ?? ""}
-            faviconPath={props.projectFaviconPath}
-            projectIcon={props.projectIcon}
-            className="size-4 shrink-0"
+          <SubagentIcon
+            name={resolveExowattSidebarThreadIconName(thread)}
+            className="size-4 shrink-0 text-icon-muted"
+            fallbackIcon={MessageSquareIcon}
           />
           <span className="min-w-0 flex-1 truncate">{thread.title}</span>
           <span className="shrink-0 text-xs text-muted-foreground/55 tabular-nums">

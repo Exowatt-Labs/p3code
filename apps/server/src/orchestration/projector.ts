@@ -519,6 +519,7 @@ export function projectEvent(
             ...(payload.branchPullRequest !== undefined
               ? { branchPullRequest: payload.branchPullRequest }
               : {}),
+            ...(payload.icon !== undefined ? { icon: payload.icon } : {}),
             updatedAt: payload.updatedAt,
           }),
         })),
