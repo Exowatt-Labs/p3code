@@ -29,6 +29,16 @@ describe("Phi launch policy", () => {
     ).toEqual(["--mode", "rpc", "--no-session"]);
   });
 
+  it("loads the P3 runtime extension after user-owned launch arguments", () => {
+    expect(
+      buildPhiRpcLaunch({
+        launchArgs: ["--thinking", "high"],
+        environment: {},
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+      }).args,
+    ).toEqual(["--mode", "rpc", "--thinking", "high", "--extension", "/tmp/p3-phi-runtime.ts"]);
+  });
+
   it("keeps model, thinking, extension, and package-owned flags", () => {
     expect(
       resolvePhiLaunchArgs(
@@ -48,16 +58,21 @@ describe("Phi launch policy", () => {
     });
   });
 
-  it.each(["--mode print", "--session /tmp/session.jsonl", "--resume", "--no-session"])(
-    "rejects P3-owned execution and session argument %s",
-    (launchArgs) => {
-      const result = resolvePhiLaunchArgs(launchArgs);
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.message).toContain("controlled by P3 Code");
-      }
-    },
-  );
+  it.each([
+    "--mode print",
+    "--session /tmp/session.jsonl",
+    "--session-dir /tmp/other-store",
+    "--resume",
+    "--no-session",
+    "--approve",
+    "--no-approve",
+  ])("rejects P3-owned execution and session argument %s", (launchArgs) => {
+    const result = resolvePhiLaunchArgs(launchArgs);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.message).toContain("controlled by P3 Code");
+    }
+  });
 
   it("rejects positional prompts while allowing extension equals flags", () => {
     expect(resolvePhiLaunchArgs("hello")).toEqual({

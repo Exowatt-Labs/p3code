@@ -21,7 +21,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 export const PHI_NPM_PACKAGE = "@earendil-works/pi-coding-agent";
 export const DEFAULT_PHI_BINARY = "phi";
-export const MINIMUM_PHI_VERSION = "0.80.5";
+export const MINIMUM_PHI_VERSION = "0.83.0";
 
 export class PhiRpcError extends Schema.TaggedErrorClass<PhiRpcError>()("PhiRpcError", {
   operation: Schema.String,
@@ -97,6 +97,7 @@ export function splitPhiJsonlChunks(
 const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown);
 const decodeJsonLine = Schema.decodeSync(UnknownFromJsonString);
 const encodeJsonLine = Schema.encodeSync(UnknownFromJsonString);
+const phiTextEncoder = new TextEncoder();
 
 function summarizePhiError(error: unknown): string {
   const text = typeof error === "string" ? error : JSON.stringify(error);
@@ -253,10 +254,13 @@ export const makePhiRpcConnection = Effect.fnUntraced(function* (options: PhiRpc
           for (const line of lines) {
             const record = parsePhiRecord(line);
             if (record === undefined) {
-              yield* Effect.logDebug("Dropping non-JSON Phi stdout line.", {
-                lineLength: line.length,
+              const error = new PhiRpcError({
+                operation: "protocol",
+                detail: `received malformed JSONL record (${line.length} characters)`,
               });
-              continue;
+              yield* failTransport(error);
+              yield* terminateProcess;
+              return;
             }
             yield* routeRecord(record);
           }
@@ -266,6 +270,13 @@ export const makePhiRpcConnection = Effect.fnUntraced(function* (options: PhiRpc
     const trailing = buffer.length > 0 ? parsePhiRecord(buffer) : undefined;
     if (trailing !== undefined) {
       yield* routeRecord(trailing);
+    } else if (buffer.length > 0) {
+      const error = new PhiRpcError({
+        operation: "protocol",
+        detail: `received malformed trailing JSONL record (${buffer.length} characters)`,
+      });
+      yield* failTransport(error);
+      yield* terminateProcess;
     }
   }).pipe(
     Effect.matchCauseEffect({
@@ -322,7 +333,7 @@ export const makePhiRpcConnection = Effect.fnUntraced(function* (options: PhiRpc
     Effect.gen(function* () {
       const accepted = yield* Queue.offer(
         outgoing,
-        new TextEncoder().encode(`${encodeJsonLine(record)}\n`),
+        phiTextEncoder.encode(`${encodeJsonLine(record)}\n`),
       );
       if (!accepted) {
         return yield* Deferred.await(transportDown);
