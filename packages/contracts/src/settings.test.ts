@@ -594,11 +594,8 @@ describe("ClientSettings sidebar", () => {
     expect(decodeClientSettingsPatch(stored)).toEqual({});
   });
 
-  it("preserves an explicit legacy sidebar opt-in", () => {
-    expect(decodeClientSettings({ legacySidebarEnabled: true }).legacySidebarEnabled).toBe(true);
-    expect(decodeClientSettingsPatch({ legacySidebarEnabled: true }).legacySidebarEnabled).toBe(
-      true,
-    );
+  it("no longer honours a persisted legacy sidebar opt-in (P3 ships the default sidebar only)", () => {
+    expect(decodeClientSettings({ legacySidebarEnabled: true }).legacySidebarEnabled).toBe(false);
   });
 
   it("keeps unpin confirmation opt-in and patchable", () => {
@@ -761,6 +758,39 @@ describe("ClientSettings Exowatt customization", () => {
       "exowatt.sidebarSort": "status",
     });
     expect(bothPresent["exowatt.sidebarSort"]).toBe("status");
+  });
+
+  it("carries the retired header group-by key over to exowatt.sidebarGroupByProject", () => {
+    expect(decodeClientSettings({})["exowatt.sidebarGroupByProject"]).toBe(false);
+    const migrated = decodeClientSettings({ exowattSidebarThreadGroupByProject: true });
+    expect(migrated["exowatt.sidebarGroupByProject"]).toBe(true);
+    expect(migrated).not.toHaveProperty("exowattSidebarThreadGroupByProject");
+    expect(
+      decodeClientSettings({
+        exowattSidebarThreadGroupByProject: true,
+        "exowatt.sidebarGroupByProject": false,
+      })["exowatt.sidebarGroupByProject"],
+    ).toBe(false);
+  });
+
+  it("retires the legacy sidebar opt-in and keeps that layout project-grouped", () => {
+    const migrated = decodeClientSettings({ legacySidebarEnabled: true });
+    expect(migrated.legacySidebarEnabled).toBe(false);
+    expect(migrated["exowatt.sidebarGroupByProject"]).toBe(true);
+
+    // An explicit grouping choice for the default sidebar wins over the
+    // legacy-derived default, so re-reading an unflushed file stays idempotent.
+    const alreadyChosen = decodeClientSettings({
+      legacySidebarEnabled: true,
+      "exowatt.sidebarGroupByProject": false,
+    });
+    expect(alreadyChosen.legacySidebarEnabled).toBe(false);
+    expect(alreadyChosen["exowatt.sidebarGroupByProject"]).toBe(false);
+
+    // Users who never opted into legacy keep upstream's flat stream.
+    expect(
+      decodeClientSettings({ legacySidebarEnabled: false })["exowatt.sidebarGroupByProject"],
+    ).toBe(false);
   });
 });
 
