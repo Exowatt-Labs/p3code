@@ -74,6 +74,14 @@ it("never rewrites exowatt/main when the stack is already on the upstream tag", 
   assert.include(String(push.run), "--force-with-lease");
 });
 
+it("attaches the bundled P3 server tarball to the release for remote hosts", () => {
+  const publish = stepNamed("Publish release").run ?? "";
+  assert.include(publish, "-name 't3-*.tgz'");
+  assert.include(publish, 'SERVER_OUT="P3-Code-server-${RELVER}.tgz"');
+  assert.include(publish, '"${SERVER_OUT}.sha256"');
+  assert.include(publish, 'gh release create "v${RELVER}" "${ASSETS[@]}"');
+});
+
 it("keys reusable native downloads to their complete inputs", () => {
   const electron = stepNamed("Cache Electron downloads");
   assert.equal(electron.uses, "actions/cache@v6");
