@@ -56,6 +56,7 @@ import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
 import * as DesktopShellEnvironment from "./shell/DesktopShellEnvironment.ts";
 import * as DesktopSshEnvironment from "./ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "./ssh/DesktopSshPasswordPrompts.ts";
+import * as ExowattRemoteServerSource from "./ssh/ExowattRemoteServerSource.ts";
 import * as DesktopState from "./app/DesktopState.ts";
 import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopUpdates from "./updates/DesktopUpdates.ts";
@@ -105,8 +106,17 @@ const resolveDesktopSshCliRunner = (
 const desktopSshEnvironmentLayer = Layer.unwrap(
   Effect.gen(function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    // Exowatt: packaged builds ship the P3 server tarball; install it on the
+    // remote (and verify `phi`) instead of upstream's `npx t3@<version>`.
+    const prepareRemoteRunner = yield* ExowattRemoteServerSource.resolveExowattPrepareRemoteRunner({
+      resourcesPath: environment.resourcesPath,
+      appVersion: environment.appVersion,
+    });
     return DesktopSshEnvironment.layer({
       resolveCliRunner: Effect.succeed(resolveDesktopSshCliRunner(environment)),
+      ...(Option.isSome(prepareRemoteRunner)
+        ? { prepareRemoteRunner: prepareRemoteRunner.value }
+        : {}),
     });
   }),
 );
