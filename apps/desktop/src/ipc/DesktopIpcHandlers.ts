@@ -36,6 +36,7 @@ import {
   downloadUpdate,
   getUpdateState,
   installUpdate,
+  restartApplication,
   setUpdateChannel,
 } from "./methods/updates.ts";
 import {
@@ -144,6 +145,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(downloadUpdate);
   yield* ipc.handle(installUpdate);
   yield* ipc.handle(checkForUpdate);
+  yield* ipc.handle(restartApplication);
   for (const previewMethod of PreviewIpc.methods) {
     yield* ipc.handle(previewMethod);
   }
