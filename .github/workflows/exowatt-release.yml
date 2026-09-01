@@ -1,6 +1,5 @@
-name: exowatt-release
-
 # Exowatt internal T3 Code distro pipeline.
+name: exowatt-release
 #
 # Tracks upstream stable releases (not nightlies). On a new upstream stable
 # tag: rebases the exowatt/main patch stack onto it, builds an unsigned
