@@ -306,7 +306,7 @@ function createTextGeneration(
       }),
     generateSubagentIcon: () =>
       Effect.succeed({
-        icon: "bot",
+        icon: "code-2",
       }),
     ...overrides,
   };

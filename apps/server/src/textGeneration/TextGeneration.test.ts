@@ -138,6 +138,7 @@ describe("makeTextGenerationFromRegistry", () => {
 
       const result = yield* tg.generateSubagentIcon({
         cwd: process.cwd(),
+        parentContext: "Secure the customer portal",
         title: "Audit auth",
         description: "Review access controls",
         modelSelection: createModelSelection(instanceId, "gpt-5.6-luna"),
