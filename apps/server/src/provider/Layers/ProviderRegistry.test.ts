@@ -1816,8 +1816,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, ServerSettingsModule.layerTest(), Te
                 ) {
                   return providers;
                 }
-                yield* TestClock.adjust("50 millis");
-                yield* Effect.yieldNow;
+                yield* Effect.sleep("10 millis").pipe(TestClock.withLive);
               }
               return yield* registry.getProviders;
             });
