@@ -112,6 +112,13 @@ function readRecord(value: unknown, key: string): Record<string, unknown> | unde
   return isRecord(field) ? field : undefined;
 }
 
+// Phi extensions render status/widget text for a terminal; strip CSI/OSC
+// sequences so the thread's work log shows plain text.
+function stripAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
+}
+
 function messageText(message: unknown): string {
   const content = isRecord(message) ? message.content : undefined;
   if (typeof content === "string") return content;
@@ -278,10 +285,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         }
         const turnId = ctx.activeTurn?.turnId;
         if (["notify", "setStatus", "setWidget", "setTitle", "set_editor_text"].includes(method)) {
-          const message =
+          const rawMessage =
             phiRecordString(record, "message") ??
             phiRecordString(record, "statusText") ??
             phiRecordString(record, "title");
+          const message = rawMessage ? stripAnsi(rawMessage).trim() : undefined;
           if (message) {
             yield* emit({
               ...(yield* eventBase(ctx, turnId)),
