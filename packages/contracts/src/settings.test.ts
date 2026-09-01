@@ -172,7 +172,6 @@ describe("ClientSettings Exowatt customization", () => {
   it("defaults to the P3 visual profile", () => {
     const settings = decodeClientSettings({});
 
-    expect(settings["exowatt.theme"]).toBe("system");
     expect(settings["exowatt.accent"]).toBe("sunrise");
     expect(settings["exowatt.newThreadSunrise"]).toBe(true);
     expect(settings["exowatt.statusLightBlink"]).toBe("standard");
@@ -182,7 +181,6 @@ describe("ClientSettings Exowatt customization", () => {
 
   it("decodes every customization key through the persisted client schema", () => {
     const patch = decodeClientSettingsPatch({
-      "exowatt.theme": "dark",
       "exowatt.accent": "ocean",
       "exowatt.newThreadSunrise": false,
       "exowatt.statusLightBlink": "subtle",
@@ -191,7 +189,6 @@ describe("ClientSettings Exowatt customization", () => {
     });
 
     expect(patch).toEqual({
-      "exowatt.theme": "dark",
       "exowatt.accent": "ocean",
       "exowatt.newThreadSunrise": false,
       "exowatt.statusLightBlink": "subtle",
@@ -200,8 +197,18 @@ describe("ClientSettings Exowatt customization", () => {
     });
   });
 
+  it("drops the retired exowatt.theme key so persisted settings keep decoding", () => {
+    // Theme lives in the upstream appearance preference (useTheme); the
+    // Customize page used to persist a parallel copy that fought it.
+    const settings = decodeClientSettings({ "exowatt.theme": "dark" });
+
+    expect(settings).not.toHaveProperty("exowatt.theme");
+    expect(decodeClientSettingsPatch({ "exowatt.theme": "dark" })).not.toHaveProperty(
+      "exowatt.theme",
+    );
+  });
+
   it("rejects unsupported Exowatt customization values", () => {
-    expect(() => decodeClientSettingsPatch({ "exowatt.theme": "sepia" })).toThrow();
     expect(() => decodeClientSettingsPatch({ "exowatt.statusLightBlink": "maximum" })).toThrow();
     expect(() => decodeClientSettingsPatch({ "exowatt.sidebarSort": "alphabetical" })).toThrow();
   });
