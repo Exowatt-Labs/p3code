@@ -14,6 +14,7 @@ import {
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
+import { ExowattLogsButton } from "../exowatt/ExowattLogsButton";
 import { ExowattVersionLabel } from "../exowatt/ExowattVersionLabel";
 import { Badge } from "../ui/badge";
 import {
@@ -189,6 +190,7 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label="Usage"
             onClick={handleUsageClick}
           />
+          <ExowattLogsButton />
           <ExowattVersionLabel />
         </>
       )}
