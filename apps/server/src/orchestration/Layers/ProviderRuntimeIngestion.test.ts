@@ -215,8 +215,8 @@ describe("ProviderRuntimeIngestion", () => {
       threadId: asThreadId("thread-1"),
       payload: {
         taskId: "agent-1",
-        taskType: "local_agent",
-        description: "Review access controls",
+        description: "Research provider behavior",
+        parentAgentId: "thread-1",
       },
     } as unknown as ProviderRuntimeEvent;
     const workflowEvent = {
@@ -239,7 +239,7 @@ describe("ProviderRuntimeIngestion", () => {
       | Record<string, unknown>
       | undefined;
 
-    expect(directPayload?.icon).toBeDefined();
+    expect(directPayload?.icon).toBe("search");
     expect(repeatedPayload?.icon).toBe(directPayload?.icon);
     expect(workflowPayload?.icon).toBeUndefined();
   });
