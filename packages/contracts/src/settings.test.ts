@@ -223,8 +223,21 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.accent"]).toBe("sunrise");
     expect(settings["exowatt.newThreadSunrise"]).toBe(true);
     expect(settings["exowatt.statusLightBlink"]).toBe("standard");
-    expect(settings["exowatt.sidebarDensity"]).toBe("comfortable");
+    expect(settings["exowatt.sidebarDensity"]).toBe("compact");
     expect(settings["exowatt.sidebarSort"]).toBe("activity");
+    expect(settings["exowatt.sidebarGroupByProject"]).toBe(false);
+    expect(settings["exowatt.sidebarProjectSort"]).toBe("activity");
+  });
+
+  it("accepts every section order for the grouped default sidebar", () => {
+    for (const order of ["activity", "created_at", "name", "manual"] as const) {
+      expect(
+        decodeClientSettingsPatch({ "exowatt.sidebarProjectSort": order })[
+          "exowatt.sidebarProjectSort"
+        ],
+      ).toBe(order);
+    }
+    expect(() => decodeClientSettingsPatch({ "exowatt.sidebarProjectSort": "size" })).toThrow();
   });
 
   it("decodes every customization key through the persisted client schema", () => {
