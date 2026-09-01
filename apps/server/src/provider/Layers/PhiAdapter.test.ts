@@ -251,4 +251,46 @@ describe("PhiAdapter", () => {
       assert.equal(events.at(-1)?.type, "request.resolved");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("strips terminal escape codes from Phi extension status text", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-ansi-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, {
+        type: "extension_ui_request",
+        id: "phi-status-1",
+        method: "setStatus",
+        statusText: "\u001b[38;5;109m●\u001b[39m \u001b[38;5;244mponytail: \u001b[39m⚡ FULL",
+      });
+      yield* Queue.offer(fake.events, {
+        type: "extension_ui_request",
+        id: "phi-status-2",
+        method: "setStatus",
+        statusText: "\u001b[2K\u001b[0m",
+      });
+      yield* Effect.forEach(Array.from({ length: 5 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      const warnings = events.filter((event) => event.type === "runtime.warning");
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0]?.payload.message, "● ponytail: ⚡ FULL");
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
