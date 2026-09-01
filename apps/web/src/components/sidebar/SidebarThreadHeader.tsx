@@ -30,6 +30,8 @@ export interface SidebarThreadHeaderProps {
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
+  /** Exowatt: extra controls after the segmented group, e.g. the thread sort menu. */
+  trailing?: ReactNode;
 }
 
 export function SidebarThreadHeader({
@@ -50,6 +52,7 @@ export function SidebarThreadHeader({
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
+  trailing,
 }: SidebarThreadHeaderProps) {
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
@@ -131,6 +134,7 @@ export function SidebarThreadHeader({
           <SquarePenIcon />
         </SidebarHeaderIconButton>
       </div>
+      {trailing}
     </div>
   );
 }

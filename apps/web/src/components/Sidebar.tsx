@@ -114,7 +114,7 @@ import { useTerminalFocus } from "../hooks/useTerminalFocus";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { useClientSettings, useUpdateClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -219,6 +219,8 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
+import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipProvider } from "./ui/tooltip";
 import { composerDraftHasUserContent, DraftId, useComposerDraftStore } from "../composerDraftStore";
@@ -2843,6 +2845,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+              trailing={
+                <ExowattSidebarThreadSortControl
+                  mode={sidebarThreadSortMode}
+                  groupByProject={sidebarThreadGroupByProject}
+                  onModeChange={(mode: ExowattSidebarThreadSortMode) =>
+                    updateClientSettings({ exowattSidebarThreadSortMode: mode })
+                  }
+                  onGroupByProjectChange={(enabled) =>
+                    updateClientSettings({ exowattSidebarThreadGroupByProject: enabled })
+                  }
+                />
+              }
             />
           </SidebarGroup>
         }
