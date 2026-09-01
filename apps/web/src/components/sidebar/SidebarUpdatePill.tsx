@@ -1,4 +1,5 @@
 import { TriangleAlertIcon } from "lucide-react";
+import type { DesktopUpdateState } from "@t3tools/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { isElectron } from "../../env";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -28,30 +29,79 @@ import {
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
 
-function resolveSidebarUpdatePresentation({
+export function resolveSidebarUpdatePresentation({
   action,
+  isError,
   isDownloading,
   showCheckIcon,
 }: {
   readonly action: ReturnType<typeof resolveDesktopUpdateButtonAction>;
+  readonly isError: boolean;
   readonly isDownloading: boolean;
   readonly showCheckIcon: boolean;
 }) {
-  const showUpdateDetails = action !== "none" || isDownloading;
+  const showUpdateDetails = action !== "none" || isDownloading || isError;
   const iconStatus = showCheckIcon
     ? "checking"
-    : action === "install"
-      ? "downloaded"
-      : isDownloading
-        ? "downloading"
-        : action === "download"
-          ? "available"
-          : "idle";
+    : isError
+      ? "error"
+      : action === "install"
+        ? "downloaded"
+        : isDownloading
+          ? "downloading"
+          : action === "download"
+            ? "available"
+            : "idle";
 
   return {
     iconStatus,
     showUpdateDetails,
     showUpdateIconState: showUpdateDetails && !showCheckIcon,
+  } as const;
+}
+
+export function resolveSidebarUpdateControlState(input: {
+  readonly state: DesktopUpdateState | null;
+  readonly showCheckIcon: boolean;
+  readonly isActionPending: boolean;
+}) {
+  const action = input.state ? resolveDesktopUpdateButtonAction(input.state) : "none";
+  const isDownloading = input.state?.status === "downloading";
+  const presentation = resolveSidebarUpdatePresentation({
+    action,
+    isError: input.state?.status === "error",
+    isDownloading,
+    showCheckIcon: input.showCheckIcon,
+  });
+  const tooltip = presentation.showUpdateDetails
+    ? input.state
+      ? getDesktopUpdateButtonTooltip(input.state)
+      : "Update available"
+    : input.showCheckIcon
+      ? "Checking for updates…"
+      : input.state?.status === "up-to-date"
+        ? "P3 Code is up to date. Check again"
+        : "Check for updates";
+  const disabled = input.showCheckIcon
+    ? true
+    : presentation.showUpdateDetails
+      ? isDesktopUpdateButtonDisabled(input.state)
+      : !canCheckForUpdate(input.state);
+  const isInteractionDisabled = disabled || input.isActionPending;
+  const cursorClass =
+    input.showCheckIcon || input.isActionPending
+      ? "cursor-wait"
+      : disabled
+        ? "cursor-not-allowed"
+        : "cursor-pointer";
+
+  return {
+    ...presentation,
+    action,
+    cursorClass,
+    disabled,
+    isInteractionDisabled,
+    tooltip,
   } as const;
 }
 
@@ -155,31 +205,25 @@ function SidebarUpdateControl() {
     }
   }, [prefersReducedMotion, state?.status]);
 
-  const action = state ? resolveDesktopUpdateButtonAction(state) : "none";
-  const isDownloading = state?.status === "downloading";
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
     isAnimationLatched: isCheckAnimationLatched,
     isChecking: state?.status === "checking",
     prefersReducedMotion,
   });
-  const { iconStatus, showUpdateDetails, showUpdateIconState } = resolveSidebarUpdatePresentation({
+  const {
     action,
-    isDownloading,
+    cursorClass,
+    disabled,
+    iconStatus,
+    isInteractionDisabled,
+    showUpdateDetails,
+    showUpdateIconState,
+    tooltip,
+  } = resolveSidebarUpdateControlState({
+    state,
     showCheckIcon,
+    isActionPending,
   });
-  const tooltip = showUpdateDetails
-    ? state
-      ? getDesktopUpdateButtonTooltip(state)
-      : "Update available"
-    : showCheckIcon
-      ? "Checking for updates…"
-      : "Check for updates";
-  const disabled = showCheckIcon
-    ? true
-    : showUpdateDetails
-      ? isDesktopUpdateButtonDisabled(state)
-      : !canCheckForUpdate(state);
-  const isInteractionDisabled = disabled || isActionPending;
 
   const handleAction = useCallback(async () => {
     const bridge = window.desktopBridge;
@@ -316,7 +360,7 @@ function SidebarUpdateControl() {
               aria-disabled={isInteractionDisabled || undefined}
               className={cn(
                 "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2",
-                isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
+                cursorClass,
                 showUpdateIconState
                   ? cn(
                       "bg-update-surface text-update-foreground",
@@ -338,6 +382,9 @@ function SidebarUpdateControl() {
                 onCheckAnimationIteration={handleCheckAnimationIteration}
                 status={iconStatus}
               />
+              <span aria-live="polite" className="sr-only">
+                {tooltip}
+              </span>
             </button>
           }
         />

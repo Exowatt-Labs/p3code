@@ -85,7 +85,7 @@ describe("desktop update button state", () => {
     };
     expect(shouldShowDesktopUpdateButton(state)).toBe(true);
     expect(resolveDesktopUpdateButtonAction(state)).toBe("install");
-    expect(getDesktopUpdateButtonTooltip(state)).toContain("Click to restart and install");
+    expect(getDesktopUpdateButtonTooltip(state)).toContain("Click to install and restart");
   });
 
   it("prefers a newly available release over a stale downloaded version", () => {
@@ -344,5 +344,18 @@ describe("getDesktopUpdateButtonTooltip", () => {
     expect(getDesktopUpdateButtonTooltip({ ...baseState, status: "up-to-date" })).toBe(
       "Up to date",
     );
+  });
+
+  it("shows a useful recovered Homebrew failure", () => {
+    const message = "Homebrew could not upgrade P3 Code. The previous app is still installed.";
+    expect(
+      getDesktopUpdateButtonTooltip({
+        ...baseState,
+        status: "error",
+        errorContext: "install",
+        message,
+        canRetry: true,
+      }),
+    ).toBe(message);
   });
 });
