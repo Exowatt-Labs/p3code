@@ -30,31 +30,21 @@ import { orchestrationEnvironment } from "~/state/orchestration";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Button } from "~/components/ui/button";
 import { SubagentIcon } from "~/components/SubagentIcon";
-
-/**
- * In-flight states all present as Working (one steady state, per the
- * monitoring-pill design: detail belongs in the activity sub-line, and a
- * stalled/waiting/queued subagent is still the fleet doing its job, not a
- * user problem). Only settled states differentiate.
- */
-const STATUS_VISUALS: Record<RuntimeSubagent["status"], { dotClass: string; label: string }> = {
-  pending: { dotClass: "bg-info", label: "Working" },
-  running: { dotClass: "bg-info", label: "Working" },
-  waiting: { dotClass: "bg-info", label: "Working" },
-  // Idle reads as settled (muted, not sky): a resting Codex child looks done
-  // unless resumed — live-test: sky idle dots read as stuck in-progress.
-  idle: { dotClass: "bg-muted-foreground/50", label: "Idle · resumable" },
-  completed: { dotClass: "bg-success", label: "Completed" },
-  failed: { dotClass: "bg-destructive", label: "Failed" },
-  cancelled: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
-  interrupted: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
-};
+import {
+  AGENT_STATUS_PRESENTATION,
+  agentStatusAriaLabel,
+} from "~/components/agentStatusPresentation";
 
 function StatusDot({ status }: { status: RuntimeSubagent["status"] }) {
+  const visuals = AGENT_STATUS_PRESENTATION[status];
   return (
     <span
-      aria-hidden
-      className={cn("size-1.5 shrink-0 rounded-full", STATUS_VISUALS[status].dotClass)}
+      role="img"
+      aria-label={agentStatusAriaLabel(status)}
+      className={cn(
+        "size-2.5 shrink-0 rounded-full ring-2 ring-background shadow-sm",
+        visuals.dotClass,
+      )}
     />
   );
 }
@@ -140,7 +130,7 @@ function agentActivityText(agent: RuntimeSubagent): string | null {
 
 /** Flat, non-interactive agent status line. No unfold. */
 function AgentRow({ agent }: { agent: RuntimeSubagent }) {
-  const visuals = STATUS_VISUALS[agent.status];
+  const visuals = AGENT_STATUS_PRESENTATION[agent.status];
   const activity = agentActivityText(agent);
   const modelLabel = formatSubagentModelLabel(agent.model, agent.effort);
   const role =
@@ -155,10 +145,10 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
   ].filter((value): value is string => value !== null);
 
   return (
-    <div className="grid h-[3.875rem] grid-cols-[1rem_minmax(0,1fr)_auto] grid-rows-[1.25rem_1.125rem_1rem] items-center gap-x-2 rounded-md px-1.5 py-1">
-      <span className="relative col-start-1 row-start-1 flex items-center">
+    <div className="grid h-[3.875rem] grid-cols-[1.25rem_minmax(0,1fr)_auto] grid-rows-[1.25rem_1.125rem_1rem] items-center gap-x-2 rounded-md px-1.5 py-1">
+      <span className="relative col-start-1 row-start-1 flex size-5 items-center justify-center">
         <SubagentIcon name={agent.icon} className="size-4 text-muted-foreground" />
-        <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-card p-px">
+        <span className="absolute -bottom-1 -right-1">
           <StatusDot status={agent.status} />
         </span>
       </span>
@@ -189,7 +179,6 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
       <span className="col-start-2 col-end-4 row-start-3 truncate font-mono text-[.7rem] tabular-nums text-muted-foreground/70">
         {metadata.join(" · ")}
       </span>
-      <span className="sr-only">{visuals.label}</span>
     </div>
   );
 }

@@ -51,7 +51,6 @@ const SUBAGENT_ICONS = {
   "lock-keyhole": LockKeyhole,
   network: Network,
   cpu: Cpu,
-  bot: Bot,
 } satisfies Record<SubagentIconName, LucideIcon>;
 
 export function SubagentIcon({
