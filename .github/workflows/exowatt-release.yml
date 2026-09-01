@@ -152,10 +152,10 @@ jobs:
             exit 0
           fi
           git clone "https://x-access-token:${TAP_PUSH_TOKEN}@github.com/${TAP_REPO}.git" tap
-          ./exowatt/render-cask.sh "${RELVER}" "${SHA256}" > tap/Casks/t3-code-exowatt.rb
+          ./exowatt/render-cask.sh "${RELVER}" "${SHA256}" > tap/Casks/p3-code.rb
           cd tap
           git config user.name "exowatt-t3-bot"
           git config user.email "software@exowatt.com"
-          git add Casks/t3-code-exowatt.rb
+          git add Casks/p3-code.rb
           git commit -m "t3-code-exowatt ${RELVER}"
           git push
