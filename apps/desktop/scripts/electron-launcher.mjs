@@ -20,7 +20,7 @@ export const APP_DISPLAY_NAME = isDevelopment
   ? `${PRODUCT_BASE_NAME} (Dev)`
   : `${PRODUCT_BASE_NAME} (Alpha)`;
 export const APP_BUNDLE_ID = isDevelopment
-  ? `com.t3tools.t3code.dev.${devBundleIdSuffix || "local"}`
+  ? `com.exowatt.p3code.dev.${devBundleIdSuffix || "local"}`
   : "com.exowatt.p3code";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["t3code-dev"] : ["t3code"];
 const LAUNCHER_VERSION = 19;
@@ -122,6 +122,11 @@ export function makeDevelopmentEnvironmentScript(environment) {
     ["T3CODE_OTLP_HEADERS", environment.T3CODE_OTLP_HEADERS],
     ["T3CODE_OTLP_PROTOCOL", environment.T3CODE_OTLP_PROTOCOL],
     ["T3CODE_DESKTOP_APP_USER_MODEL_ID", APP_BUNDLE_ID],
+    // exowatt: a Dock/Spotlight relaunch of the runtime bundle must keep the
+    // dev-launcher's Keychain + instance settings, or the connection catalog
+    // stops decrypting (exowatt/dev-launcher, apps/desktop/src/main.ts).
+    ["T3CODE_DEV_INSTANCE", environment.T3CODE_DEV_INSTANCE],
+    ["T3CODE_DESKTOP_KEYCHAIN_APP_NAME", environment.T3CODE_DESKTOP_KEYCHAIN_APP_NAME],
   ].filter((entry) => typeof entry[1] === "string" && entry[1].trim().length > 0);
   return [
     ...envEntries.map(
