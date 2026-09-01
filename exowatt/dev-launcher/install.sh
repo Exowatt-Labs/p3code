@@ -1,17 +1,20 @@
 #!/bin/bash
 # Install (or refresh) "/Applications/P3 Code Dev.app": a tiny launcher bundle
-# that fast-forwards a dedicated checkout and starts the desktop dev build
-# against the production data. See exowatt/README.md ("Daily-driving the dev
-# build").
+# that runs the desktop dev build LIVE off the live worktree (Vite HMR + bundle
+# watchers) against the production data. See exowatt/README.md ("Live dev loop").
 #
 #   exowatt/dev-launcher/install.sh [--repo DIR] [--branch NAME]
 #
-# --repo defaults to ~/Developer/p3code-dev and is cloned from
-# Exowatt-Labs/p3code if missing. --branch defaults to exowatt/main.
+# --repo defaults to ~/Developer/p3code-live. If it does not exist it is cloned
+# from Exowatt-Labs/p3code onto a local branch `live` tracking origin/<--branch>
+# (default exowatt/main). An existing directory is used as is — it may just as
+# well be a `git worktree` of another clone; the launcher follows whatever
+# upstream the checked-out branch tracks.
 set -euo pipefail
 
-REPO_DIR="$HOME/Developer/p3code-dev"
+REPO_DIR="$HOME/Developer/p3code-live"
 BRANCH="exowatt/main"
+LOCAL_BRANCH="live"
 REMOTE_URL="https://github.com/Exowatt-Labs/p3code.git"
 APP_PATH="/Applications/P3 Code Dev.app"
 BUNDLE_ID="com.exowatt.p3code.dev"
@@ -29,9 +32,11 @@ SOURCE_ROOT="$(cd "$HERE/../.." && pwd)"
 ICON_SRC="$SOURCE_ROOT/assets/dev/blueprint-macos-1024.png"
 [ -f "$ICON_SRC" ] || { echo "missing $ICON_SRC" >&2; exit 1; }
 
-if [ ! -d "$REPO_DIR/.git" ]; then
-  echo "Cloning $REMOTE_URL ($BRANCH) into $REPO_DIR"
+# `.git` is a file in a linked worktree, so ask git rather than testing for a directory.
+if ! git -C "$REPO_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "Cloning $REMOTE_URL ($BRANCH) into $REPO_DIR as local branch $LOCAL_BRANCH"
   git clone --branch "$BRANCH" "$REMOTE_URL" "$REPO_DIR"
+  git -C "$REPO_DIR" checkout -q -b "$LOCAL_BRANCH" --track "origin/$BRANCH"
 fi
 
 echo "Building $APP_PATH"
@@ -80,5 +85,5 @@ codesign --force --sign - "$APP_PATH" >/dev/null 2>&1 || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_PATH" >/dev/null 2>&1 || true
 touch "$APP_PATH"
 
-echo "Installed $APP_PATH -> $REPO_DIR ($BRANCH)"
+echo "Installed $APP_PATH -> live worktree $REPO_DIR"
 echo "Open it from Spotlight ('P3 Code Dev'); logs: ~/Library/Logs/P3 Code Dev/"
