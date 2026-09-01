@@ -105,6 +105,31 @@ describe("DesktopClerk", () => {
     });
   });
 
+  it.effect("pins production P3 to the existing t3code userData path before SDK startup", () => {
+    const cleanup = vi.fn();
+    const events: string[] = [];
+    storageMock.mockReturnValue(storageAdapter);
+    createClerkBridgeMock.mockImplementation(() => {
+      events.push("createClerkBridge");
+      return { cleanup, isPrimaryInstance: true };
+    });
+
+    return Effect.gen(function* () {
+      yield* Effect.scoped(Layer.build(makeDesktopClerkLayer(false, events)));
+
+      assert.deepEqual(createClerkBridgeMock.mock.calls, [
+        [
+          {
+            storage: storageAdapter,
+            passkeys: true,
+            renderer: { scheme: "t3code", host: "app" },
+          },
+        ],
+      ]);
+      assert.deepEqual(events, ["setPath:userData:/tmp/app-data/t3code", "createClerkBridge"]);
+    });
+  });
+
   it.effect("preserves bridge initialization failures", () => {
     const cause = new Error("bridge initialization failed");
     storageMock.mockReturnValue(storageAdapter);

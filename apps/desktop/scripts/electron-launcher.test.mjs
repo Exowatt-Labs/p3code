@@ -1,6 +1,7 @@
 import { assert, describe, it } from "vite-plus/test";
 
 import {
+  APP_BUNDLE_ID,
   makeDevelopmentLauncherScript,
   resolveElectronBinaryPath,
   resolveMacLauncherIconPaths,
@@ -8,6 +9,10 @@ import {
 } from "./electron-launcher.mjs";
 
 describe("electron development launcher", () => {
+  it("uses the dedicated P3 identity for production launches", () => {
+    assert.equal(APP_BUNDLE_ID, "com.exowatt.p3code");
+  });
+
   it("uses captured values only as fallbacks for a live runner environment", () => {
     const script = makeDevelopmentLauncherScript({
       electronBinaryPath: "/repo/node_modules/electron/Electron",
