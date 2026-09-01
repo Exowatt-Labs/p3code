@@ -9,6 +9,7 @@ import {
   makeP3HomebrewUpdateTransport,
   normalizeInstalledCaskVersion,
   normalizeP3ReleaseVersion,
+  resolveCurrentP3Version,
   resolveExecutablePath,
   resolveMacAppBundlePath,
   type P3HomebrewUpdateTransportDependencies,
@@ -62,6 +63,11 @@ describe("P3HomebrewUpdateTransport version handling", () => {
     assert.isTrue(isP3ReleaseNewer("1.2.3-exowatt.99", "v1.3.0-exowatt.1"));
     assert.isFalse(isP3ReleaseNewer("1.2.3-exowatt.5", "v1.2.3-exowatt.5"));
     assert.isFalse(isP3ReleaseNewer("1.2.3-exowatt.5", "not-a-version"));
+    assert.equal(
+      resolveCurrentP3Version("1.2.3-exowatt.5", "p3-code 1.2.3-exowatt.4\n"),
+      "1.2.3-exowatt.5",
+    );
+    assert.equal(resolveCurrentP3Version("0.0.36", "p3-code 1.2.3-exowatt.5\n"), "1.2.3-exowatt.5");
   });
 
   it("finds Apple Silicon and Intel Homebrew installations", () => {
@@ -163,6 +169,30 @@ describe("P3HomebrewUpdateTransport checks", () => {
           args[0] === "api"
             ? { stdout: "v1.2.3-exowatt.5\n" }
             : { stdout: "p3-code 1.2.3-exowatt.5\n" },
+      }),
+    });
+    let noUpdate = false;
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* transport.on("update-not-available", () => {
+          noUpdate = true;
+        });
+        yield* transport.checkForUpdates({ force: true });
+        assert.isTrue(noUpdate);
+      }),
+    );
+  });
+
+  it.effect("uses the stamped bundle version when Homebrew metadata is stale", () => {
+    const transport = makeP3HomebrewUpdateTransport({
+      environment: { ...environment, appVersion: "1.2.3-exowatt.5" },
+      electronApp,
+      dependencies: dependencies({
+        execFile: async (_executable, args) =>
+          args[0] === "api"
+            ? { stdout: "v1.2.3-exowatt.5\n" }
+            : { stdout: "p3-code 1.2.3-exowatt.4\n" },
       }),
     });
     let noUpdate = false;

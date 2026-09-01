@@ -152,6 +152,17 @@ jobs:
         if: steps.rebase.outputs.skip != 'true'
         run: vp install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
 
+      - name: Stamp P3 release version
+        if: steps.rebase.outputs.skip != 'true'
+        id: release_version
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"
+          node scripts/update-release-package-versions.ts "${RELVER}"
+          echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
+
       - name: Cache resource monitor
         if: steps.rebase.outputs.skip != 'true'
         id: resource_monitor_cache
@@ -172,6 +183,7 @@ jobs:
           T3CODE_DESKTOP_SIGNED: "false"
           T3CODE_DESKTOP_DMG_ONLY: "true"
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: ${{ steps.resource_monitor_cache.outputs.cache-hit == 'true' }}
+          T3CODE_DESKTOP_VERSION: ${{ steps.release_version.outputs.relver }}
           T3CODE_DESKTOP_VERBOSE: "true"
         run: vp run dist:desktop:dmg:arm64
 
@@ -181,6 +193,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.resolve.outputs.tag }}
+          RELVER: ${{ steps.release_version.outputs.relver }}
         run: |
           set -euo pipefail
           DMG="$(find . -name '*.dmg' -not -path '*/node_modules/*' | head -1)"
@@ -188,7 +201,6 @@ jobs:
             echo "No DMG produced by the build." >&2
             exit 1
           fi
-          RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"
           OUT="P3-Code-${RELVER}-arm64.dmg"
           cp "${DMG}" "${OUT}"
           SHA="$(shasum -a 256 "${OUT}" | awk '{print $1}')"
