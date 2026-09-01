@@ -68,6 +68,19 @@ import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
 
+// exowatt: an unpackaged dev build that runs against the installed app's state
+// (T3CODE_HOME=~/.t3, see exowatt/dev-launcher) must also decrypt that state.
+// Electron derives the macOS Keychain item for safeStorage ("<name> Safe
+// Storage") from app.name before `ready`; the packaged build's name is "t3code"
+// (scripts/build-desktop-artifact.ts) while a dev binary reports "Electron", so
+// the connection catalog and saved environments would be unreadable. Must run
+// synchronously at module load, before Electron finishes pre-ready init.
+// oxlint-disable-next-line t3code/no-global-process-runtime -- pre-ready Electron setup; no Effect runtime exists yet.
+const keychainAppNameOverride = process.env.T3CODE_DESKTOP_KEYCHAIN_APP_NAME?.trim();
+if (keychainAppNameOverride && !Electron.app.isPackaged) {
+  Electron.app.setName(keychainAppNameOverride);
+}
+
 const desktopEnvironmentLayer = Layer.unwrap(
   Effect.gen(function* () {
     const metadata = yield* Effect.service(ElectronApp.ElectronApp).pipe(
