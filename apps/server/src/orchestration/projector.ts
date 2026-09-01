@@ -471,6 +471,7 @@ export function projectEvent(
             ...(payload.linkedPullRequest !== undefined
               ? { linkedPullRequest: payload.linkedPullRequest }
               : {}),
+            ...(payload.icon !== undefined ? { icon: payload.icon } : {}),
             updatedAt: payload.updatedAt,
           }),
         })),

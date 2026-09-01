@@ -306,6 +306,43 @@ describe("applyThreadDetailEvent", () => {
       }
     });
 
+    it("stores the exowatt thread icon and leaves it alone when the payload omits it", () => {
+      const selected = applyThreadDetailEvent(baseThread, {
+        ...baseEventFields,
+        sequence: 5,
+        occurredAt: "2026-04-01T05:00:00.000Z",
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-1"),
+        type: "thread.meta-updated",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          icon: "bug",
+          updatedAt: "2026-04-01T05:00:00.000Z",
+        },
+      });
+      expect(selected.kind).toBe("updated");
+      if (selected.kind !== "updated") return;
+      expect(selected.thread.icon).toBe("bug");
+
+      const retitled = applyThreadDetailEvent(selected.thread, {
+        ...baseEventFields,
+        sequence: 6,
+        occurredAt: "2026-04-01T06:00:00.000Z",
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-1"),
+        type: "thread.meta-updated",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          title: "Renamed",
+          updatedAt: "2026-04-01T06:00:00.000Z",
+        },
+      });
+      expect(retitled.kind).toBe("updated");
+      if (retitled.kind === "updated") {
+        expect(retitled.thread.icon).toBe("bug");
+      }
+    });
+
     it("sets and clears a linked pull request", () => {
       const linkedPullRequest = {
         projectId: ProjectId.make("project-1"),
