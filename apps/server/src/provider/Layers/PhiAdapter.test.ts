@@ -126,6 +126,46 @@ describe("PhiAdapter", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("ignores Phi session renames instead of desynchronizing the turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-session-rename-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      // Phi 0.83 auto-names the session mid-turn and announces it over RPC.
+      yield* Queue.offer(fake.events, { type: "session_info_changed", name: "P3 QA smoke" });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "P3 QA OK" }] },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+      assert.deepStrictEqual(
+        events.map((event) => event.type),
+        ["session.started", "thread.started", "turn.started", "item.completed", "turn.completed"],
+      );
+      assert.equal(fake.wasTerminated(), false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("kills Phi when tool execution arrives outside a P3 turn", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
