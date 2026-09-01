@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - build-time config; resolves the checkout sha synchronously at load.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -223,6 +225,7 @@ export default defineConfig(() => {
         configuredDesktopUpdateRepository,
       ),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
+      "import.meta.env.APP_GIT_SHA": JSON.stringify(configuredAppGitSha),
     },
     resolve: {
       tsconfigPaths: true,

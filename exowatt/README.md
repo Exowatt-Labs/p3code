@@ -38,23 +38,33 @@ bash exowatt/dev-launcher/install.sh   # --repo DIR --branch NAME to override
 
 It creates `/Applications/P3 Code Dev.app` (bundle id `com.exowatt.p3code.dev`)
 around a dedicated checkout at `~/Developer/p3code-dev` tracking
-`origin/exowatt/main`. Each launch from Spotlight/Finder/Dock:
+`origin/exowatt/main`. **Every launch is "pull latest & restart"** — from
+Spotlight, Finder, the launcher's Dock tile, or the running app's own Dock tile
+(the runtime bundle's executable hands off to the launcher when it is started
+outside the dev runner):
 
 1. asks to quit the production app if it is running (both open the same state);
-2. `git pull --ff-only` (a diverged or dirty checkout runs as-is and posts a
-   notification), `pnpm install --frozen-lockfile` only when `pnpm-lock.yaml`
-   changed;
-3. starts `dev:desktop` detached with `T3CODE_HOME=~/.t3`, so the dev build sees
+2. stops the dev runner if one is running (a relaunch never just refocuses);
+3. brings the checkout to `origin/exowatt/main` and says so with a notification
+   — `P3 Dev: Updated to <sha> (<n> new merges)` or `Up to date @ <sha>`. The
+   checkout is launcher-owned: local commits or a foreign branch are set aside
+   under `refs/p3dev/backup-*` and reset to the remote; uncommitted edits or an
+   unreachable origin get a dialog (discard & update / run current checkout /
+   cancel) instead of a silent stale launch. `pnpm install --frozen-lockfile`
+   runs only when `pnpm-lock.yaml` changed;
+4. starts `dev:desktop` detached with `T3CODE_HOME=~/.t3`, so the dev build sees
    exactly the production threads, projects, settings, providers and remote
    hosts (`~/.t3/userdata`, Keychain item `t3code Safe Storage` via
    `T3CODE_DESKTOP_KEYCHAIN_APP_NAME`), on its own ports
    (`T3CODE_DEV_INSTANCE=p3code-dev`, 15231/7191) so it never collides with the
    production server on 3773 or other worktrees' dev runners.
 
-Relaunching the app while it is running offers **Show** or **Pull latest &
-restart** — that is the refresh mechanism. Logs live in
-`~/Library/Logs/P3 Code Dev/` (`dev-latest.log`, `launcher.log`). The dev build
-is visually distinct everywhere (Dock, About, splash, favicon) through
+The sidebar footer shows the running commit in dev (`P3 dev·<sha>`), so what
+is running can always be compared with `exowatt/main`. Logs live in
+`~/Library/Logs/P3 Code Dev/` (`dev-latest.log`, `launcher.log`).
+`P3_DEV_UPDATE_ONLY=1 "/Applications/P3 Code Dev.app/Contents/MacOS/p3-code-dev"`
+fetches, pulls and reports without touching a running app. The dev build is
+visually distinct everywhere (Dock, About, splash, favicon) through
 `assets/dev/blueprint-*`; production icons stay in `assets/prod/`.
 
 Do not run it alongside the production app: two servers on one SQLite state

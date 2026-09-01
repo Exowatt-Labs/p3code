@@ -26,3 +26,6 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
+// exowatt: short sha of the serving checkout (apps/web/vite.config.ts); empty in
+// packaged builds.
+export const APP_GIT_SHA = import.meta.env.APP_GIT_SHA || "";
