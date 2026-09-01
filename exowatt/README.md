@@ -27,45 +27,79 @@ brew install --cask p3-code
 
 Updates: `brew upgrade --cask p3-code`.
 
-## Daily-driving the dev build
+## Live dev loop
 
-To run every merge to `exowatt/main` without waiting for a release, install the
-**P3 Code Dev** launcher (blueprint icon) next to the production app:
+Dev changes are not batched, built or PR'd to be seen. **P3 Code Dev** runs
+live off ONE designated local working tree — the **live worktree** at
+`~/Developer/p3code-live` (local branch `live`, tracking `exowatt/main`; it is
+a `git worktree` of the main clone, but a plain clone works too) — with hot
+reload, so an edit saved in that tree shows up in the running dev window within
+seconds, without a commit or a PR. Install the launcher (blueprint icon) next to
+the production app:
 
 ```sh
 bash exowatt/dev-launcher/install.sh   # --repo DIR --branch NAME to override
 ```
 
 It creates `/Applications/P3 Code Dev.app` (bundle id `com.exowatt.p3code.dev`)
-around a dedicated checkout at `~/Developer/p3code-dev` tracking
-`origin/exowatt/main`. **Every launch is "pull latest & restart"** — from
-Spotlight, Finder, the launcher's Dock tile, or the running app's own Dock tile
-(the runtime bundle's executable hands off to the launcher when it is started
-outside the dev runner):
+and clones the live worktree if the directory does not exist yet.
+
+Rules of the road:
+
+- **UI / visual agents edit the live worktree directly** — one visual agent at
+  a time, so the window always shows one coherent change.
+- **Backend / pipeline agents keep their own worktrees and open PRs** as usual;
+  the live worktree is for things you need to see.
+- When the user approves a visual change it is **committed from the live
+  worktree and opened as an `exowatt:` PR** (several approved tweaks can be
+  batched into one PR). Once merged, the next launch fast-forwards the clean
+  tree onto `exowatt/main`.
+
+**Every launch** — Spotlight, Finder, the launcher's Dock tile, or the running
+app's own Dock tile (the runtime bundle's executable hands off to the launcher
+when started outside the dev runner) — is "restart on the live worktree":
 
 1. runs alongside the production app if it is running — no prompt (see below);
 2. stops the dev runner if one is running (a relaunch never just refocuses);
-3. brings the checkout to `origin/exowatt/main` and says so with a notification
-   — `P3 Dev: Updated to <sha> (<n> new merges)` or `Up to date @ <sha>`. The
-   checkout is launcher-owned: local commits or a foreign branch are set aside
-   under `refs/p3dev/backup-*` and reset to the remote; uncommitted edits or an
-   unreachable origin get a dialog (discard & update / run current checkout /
-   cancel) instead of a silent stale launch. `pnpm install --frozen-lockfile`
-   runs only when `pnpm-lock.yaml` changed;
-4. starts `dev:desktop` detached with `T3CODE_HOME=~/.t3`, so the dev build sees
-   exactly the production threads, projects, settings, providers and remote
-   hosts (`~/.t3/userdata`, Keychain item `t3code Safe Storage` via
+3. if the worktree is **clean and behind** its upstream, fast-forwards it. If
+   it is **dirty or has local commits, it is run exactly as it is** — never
+   reset, stashed or asked about. Either way one notification says what is
+   running: `P3 Dev live · <sha> (+N uncommitted files, +M local commits)`
+   (`· offline` when the upstream could not be fetched).
+   `pnpm install --frozen-lockfile` runs, non-interactively, only when
+   `pnpm-lock.yaml` changed;
+4. starts the dev processes detached with `T3CODE_HOME=~/.t3`, so the dev app
+   sees exactly the production threads, projects, settings, providers and
+   remote hosts (`~/.t3/userdata`, Keychain item `t3code Safe Storage` via
    `T3CODE_DESKTOP_KEYCHAIN_APP_NAME`), on its own ports
    (`T3CODE_DEV_INSTANCE=p3code-dev`, 15231/7191) so it never collides with the
    production server on 3773 or other worktrees' dev runners.
 
-The sidebar footer shows the running commit in dev (`P3 dev·<sha>`), so what
-is running can always be compared with `exowatt/main`. Logs live in
-`~/Library/Logs/P3 Code Dev/` (`dev-latest.log`, `launcher.log`).
+What reloads how:
+
+| Edit in the live worktree                       | Effect                                                                                                                                         |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/**` (renderer)                        | Vite HMR — the window updates in place, state kept                                                                                             |
+| `apps/server/**`, `packages/**` (server side)   | `vp pack --watch` rewrites `apps/server/dist/bin.mjs`; `dev-electron.mjs` restarts Electron, which respawns the backend (~3 s, window reopens) |
+| `apps/desktop/src/**` (Electron main / preload) | `vp pack --watch` rewrites `dist-electron/*.cjs`; Electron restarts (~3 s)                                                                     |
+| `pnpm-lock.yaml`, `vite.config.ts`, env files   | relaunch P3 Code Dev                                                                                                                           |
+
+No production build is involved: no `electron-builder`, no DMG, no web `vp
+build` (`T3CODE_DESKTOP_LIVE=1` makes the desktop `dev` task skip its `t3#build`
+dependency; the server watcher owns `apps/server/dist`).
+
+An agent can check its change landed without touching the user's screen: the
+dev Electron exposes the Chrome DevTools Protocol on `127.0.0.1:9333`
+(`P3_DEV_REMOTE_DEBUGGING_PORT`, `0` disables) — `GET /json` lists the page,
+then `Runtime.evaluate` / `Page.captureScreenshot` over its websocket.
+
+The sidebar footer shows the commit the launch started from (`P3 dev·<sha>`).
+Logs live in `~/Library/Logs/P3 Code Dev/` (`dev-latest.log`,
+`server-watch.log`, `launcher.log`).
 `P3_DEV_UPDATE_ONLY=1 "/Applications/P3 Code Dev.app/Contents/MacOS/p3-code-dev"`
-fetches, pulls and reports without touching a running app. The dev build is
-visually distinct everywhere (Dock, About, splash, favicon) through
-`assets/dev/blueprint-*`; production icons stay in `assets/prod/`.
+fetches, fast-forwards (when clean) and reports without touching a running app.
+The dev build is visually distinct everywhere (Dock, About, splash, favicon)
+through `assets/dev/blueprint-*`; production icons stay in `assets/prod/`.
 
 Running it alongside the production app is supported and the normal way to use
 it: the server opens the shared SQLite database in WAL mode with a 5 s busy
