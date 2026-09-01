@@ -474,9 +474,6 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarThreadSortOrder: SidebarThreadSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_SORT_ORDER)),
   ),
-  exowattSidebarThreadSortMode: ExowattSidebarThreadSortMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE)),
-  ),
   exowattSidebarThreadGroupByProject: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -504,6 +501,31 @@ export const ClientSettingsSchema = Schema.Struct({
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
+
+// `exowatt.sidebarSort` (Customize page) and the sidebar header briefly wrote
+// two keys for the same preference. The header key is gone; a persisted value
+// under it is carried over once, on read, unless the surviving key is set.
+const LEGACY_EXOWATT_SIDEBAR_SORT_KEY = "exowattSidebarThreadSortMode";
+function migrateLegacyClientSettingsInput(input: unknown): unknown {
+  if (typeof input !== "object" || input === null || !(LEGACY_EXOWATT_SIDEBAR_SORT_KEY in input)) {
+    return input;
+  }
+  const { [LEGACY_EXOWATT_SIDEBAR_SORT_KEY]: legacySort, ...rest } = input as Record<
+    string,
+    unknown
+  >;
+  return "exowatt.sidebarSort" in rest ? rest : { ...rest, "exowatt.sidebarSort": legacySort };
+}
+export const ClientSettingsSchema = Schema.Unknown.pipe(
+  Schema.decodeTo(
+    ClientSettingsFields,
+    SchemaTransformation.transform({
+      decode: (input) =>
+        migrateLegacyClientSettingsInput(input) as typeof ClientSettingsFields.Encoded,
+      encode: (settings): unknown => settings,
+    }),
+  ),
+);
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
@@ -1673,7 +1695,6 @@ export const ClientSettingsPatch = Schema.Struct({
   ),
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
-  exowattSidebarThreadSortMode: Schema.optionalKey(ExowattSidebarThreadSortMode),
   exowattSidebarThreadGroupByProject: Schema.optionalKey(Schema.Boolean),
   exowattSidebarThreadFilter: Schema.optionalKey(ExowattSidebarThreadFilter),
   sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
