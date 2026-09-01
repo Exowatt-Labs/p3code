@@ -36,7 +36,7 @@ export function ExowattSidebarProductNav() {
           id: "customize",
           label: "Customize",
           icon: PaintbrushIcon,
-          isActive: pathname === "/customize",
+          isActive: pathname === "/customize" || pathname.startsWith("/customize/"),
           onSelect: () => navigateTo("/customize"),
         },
       ]}

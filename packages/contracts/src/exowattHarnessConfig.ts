@@ -1,0 +1,85 @@
+import * as Schema from "effect/Schema";
+
+import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+export const ExowattHarnessId = Schema.Literals([
+  "phi",
+  "codex",
+  "claude",
+  "cursor",
+  "grok",
+  "opencode",
+]);
+export type ExowattHarnessId = typeof ExowattHarnessId.Type;
+
+export const ExowattHarnessItemStatus = Schema.Literals(["enabled", "disabled"]);
+export type ExowattHarnessItemStatus = typeof ExowattHarnessItemStatus.Type;
+
+export const ExowattMcpTransport = Schema.Literals(["stdio", "http"]);
+export type ExowattMcpTransport = typeof ExowattMcpTransport.Type;
+
+export const ExowattMcpServer = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  status: ExowattHarnessItemStatus,
+  sourcePath: TrimmedNonEmptyString,
+  transport: ExowattMcpTransport,
+  command: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.String),
+  args: Schema.Array(Schema.String),
+  envNames: Schema.Array(Schema.String),
+});
+export type ExowattMcpServer = typeof ExowattMcpServer.Type;
+
+export const ExowattHarnessMcpInventory = Schema.Struct({
+  harness: ExowattHarnessId,
+  label: TrimmedNonEmptyString,
+  rootPath: TrimmedNonEmptyString,
+  sourcePaths: Schema.Array(Schema.String),
+  supportsToggle: Schema.Boolean,
+  supportsAdd: Schema.Boolean,
+  servers: Schema.Array(ExowattMcpServer),
+  warnings: Schema.Array(Schema.String),
+});
+export type ExowattHarnessMcpInventory = typeof ExowattHarnessMcpInventory.Type;
+
+export const ExowattHarnessMcpInventoryResult = Schema.Struct({
+  harnesses: Schema.Array(ExowattHarnessMcpInventory),
+});
+export type ExowattHarnessMcpInventoryResult = typeof ExowattHarnessMcpInventoryResult.Type;
+
+export const ExowattHarnessMcpListInput = Schema.Struct({});
+export type ExowattHarnessMcpListInput = typeof ExowattHarnessMcpListInput.Type;
+
+export const ExowattMcpEnvironmentVariable = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  value: Schema.String,
+});
+export type ExowattMcpEnvironmentVariable = typeof ExowattMcpEnvironmentVariable.Type;
+
+export const ExowattHarnessMcpAddInput = Schema.Struct({
+  harness: ExowattHarnessId,
+  name: TrimmedNonEmptyString,
+  transport: ExowattMcpTransport,
+  command: Schema.optionalKey(TrimmedNonEmptyString),
+  url: Schema.optionalKey(TrimmedNonEmptyString),
+  args: Schema.Array(Schema.String),
+  env: Schema.Array(ExowattMcpEnvironmentVariable),
+});
+export type ExowattHarnessMcpAddInput = typeof ExowattHarnessMcpAddInput.Type;
+
+export const ExowattHarnessMcpToggleInput = Schema.Struct({
+  harness: ExowattHarnessId,
+  name: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+export type ExowattHarnessMcpToggleInput = typeof ExowattHarnessMcpToggleInput.Type;
+
+export class ExowattHarnessConfigError extends Schema.TaggedErrorClass<ExowattHarnessConfigError>()(
+  "ExowattHarnessConfigError",
+  {
+    operation: Schema.String,
+    path: Schema.optionalKey(Schema.String),
+    reason: Schema.String,
+  },
+) {}
