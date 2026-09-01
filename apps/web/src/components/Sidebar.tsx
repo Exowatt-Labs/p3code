@@ -2238,7 +2238,7 @@ export default function Sidebar() {
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
-  const sidebarThreadSortMode = useClientSettings((s) => s.exowattSidebarThreadSortMode);
+  const sidebarThreadSortMode = useClientSettings((s) => s["exowatt.sidebarSort"]);
   const sidebarThreadGroupByProject = useClientSettings(
     (s) => s.exowattSidebarThreadGroupByProject,
   );
@@ -4789,7 +4789,7 @@ export default function Sidebar() {
                   mode={sidebarThreadSortMode}
                   groupByProject={sidebarThreadGroupByProject}
                   onModeChange={(mode: ExowattSidebarThreadSortMode) =>
-                    updateClientSettings({ exowattSidebarThreadSortMode: mode })
+                    updateClientSettings({ "exowatt.sidebarSort": mode })
                   }
                   onGroupByProjectChange={(enabled) =>
                     updateClientSettings({ exowattSidebarThreadGroupByProject: enabled })
