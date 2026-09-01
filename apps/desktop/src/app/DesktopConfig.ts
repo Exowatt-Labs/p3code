@@ -56,12 +56,15 @@ export const DesktopConfig = Config.all({
     Config.withDefault("http/json"),
   ),
   appImagePath: trimmedString("APPIMAGE"),
-  // Exowatt distro: updates ship via the internal Homebrew tap, and unsigned
-  // builds cannot OTA-update on macOS anyway. Default the updater off; set
-  // T3CODE_DISABLE_AUTO_UPDATE=false explicitly to re-enable.
+  // Keep the upstream signed Electron updater disabled in the unsigned P3
+  // distro. P3's Homebrew transport has its own independent emergency switch.
   disableAutoUpdate: Config.boolean("T3CODE_DISABLE_AUTO_UPDATE").pipe(
     Config.option,
     Config.map(Option.getOrElse(() => true)),
+  ),
+  disableP3AutoUpdate: Config.boolean("P3CODE_DISABLE_AUTO_UPDATE").pipe(
+    Config.option,
+    Config.map(Option.getOrElse(() => false)),
   ),
   mockUpdates: optionalBoolean("T3CODE_DESKTOP_MOCK_UPDATES"),
   mockUpdateServerPort: Config.Port("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(
