@@ -395,6 +395,11 @@ import { previewEnvironment } from "../state/preview";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { fileAttachmentCapabilityBlockReason } from "./chat/composerAttachmentFiles";
+import {
+  describeExowattStockRemoteServerStop,
+  EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL,
+  resolveExowattStockRemoteServerAction,
+} from "./chat/exowattStockRemoteServer";
 import { assetEnvironment } from "../state/assets";
 import { readPreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -1995,6 +2000,47 @@ function ChatViewContent(props: ChatViewProps) {
     },
     [retryEnvironment],
   );
+  // Exowatt: the remote refused because a stock T3 server owns ~/.t3 there.
+  const exowattStockRemoteServerAction = useMemo(
+    () =>
+      resolveExowattStockRemoteServerAction({
+        environment: activeEnvironment,
+        error: activeEnvironment?.connection.error ?? null,
+        bridge: window.desktopBridge,
+      }),
+    [activeEnvironment],
+  );
+  const [exowattStoppingStockRemoteServer, setExowattStoppingStockRemoteServer] = useState(false);
+  const handleExowattStopStockRemoteServer = useCallback(
+    async (environmentId: EnvironmentId) => {
+      if (exowattStockRemoteServerAction === null) return;
+      setExowattStoppingStockRemoteServer(true);
+      try {
+        const result = await exowattStockRemoteServerAction.stop();
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title: "Stopped the stock T3 Code server",
+            description: describeExowattStockRemoteServerStop(result),
+          }),
+        );
+      } catch (error) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not stop the stock T3 Code server",
+            description:
+              error instanceof Error ? error.message : "The remote host rejected the request.",
+          }),
+        );
+        return;
+      } finally {
+        setExowattStoppingStockRemoteServer(false);
+      }
+      await handleReconnectActiveEnvironment(environmentId);
+    },
+    [exowattStockRemoteServerAction, handleReconnectActiveEnvironment],
+  );
   const logicalProjectEnvironments = useMemo(() => {
     if (!activeProject) return [];
     const logicalKey = deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings);
@@ -2247,8 +2293,24 @@ function ChatViewContent(props: ChatViewProps) {
             "Reconnect this environment before sending messages or running actions.",
           actions: (
             <>
+              {exowattStockRemoteServerAction !== null ? (
+                <Button
+                  size="xs"
+                  disabled={exowattStoppingStockRemoteServer}
+                  onClick={() =>
+                    void handleExowattStopStockRemoteServer(
+                      activeEnvironmentUnavailableState.environmentId,
+                    )
+                  }
+                >
+                  {exowattStoppingStockRemoteServer
+                    ? "Stopping..."
+                    : EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL}
+                </Button>
+              ) : null}
               <Button
                 size="xs"
+                variant={exowattStockRemoteServerAction !== null ? "outline" : undefined}
                 disabled={environmentReconnecting}
                 onClick={() =>
                   void handleReconnectActiveEnvironment(
@@ -2346,6 +2408,9 @@ function ChatViewContent(props: ChatViewProps) {
     activeEnvironmentUnavailableState,
     reconnectWarningGraceElapsed,
     handleReconnectActiveEnvironment,
+    exowattStockRemoteServerAction,
+    exowattStoppingStockRemoteServer,
+    handleExowattStopStockRemoteServer,
     navigate,
     setDismissedVersionMismatchKey,
     showVersionMismatchBanner,

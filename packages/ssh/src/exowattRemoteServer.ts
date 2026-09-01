@@ -8,7 +8,12 @@
 // server tarball (scripts/lib/exowatt-remote-server-package.ts), streams it over
 // the SSH session, installs it under ~/.t3/p3-server/versions/<version>, and
 // points the upstream runner at that entry via `nodeScriptPath`.
-import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
+import {
+  EXOWATT_STOCK_REMOTE_SERVER_CODE,
+  ExowattRemoteStockServerStopResultSchema,
+  type DesktopSshEnvironmentTarget,
+  type ExowattRemoteStockServerStopResult,
+} from "@t3tools/contracts";
 import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -307,7 +312,7 @@ export function decideExowattRemotePreparation(input: {
       message:
         `Remote host ${host} is already running a stock T3 Code server (${where}) on the shared ~/.t3 data directory, so P3 Code cannot start its own server there and Phi would be unavailable. ` +
         `Stop it and reconnect: for the background service run 'systemctl --user disable --now t3code.service' on the remote, or replace it with the P3 server build. ` +
-        `Running command: ${external.command || "(unknown)"}`,
+        `Running command: ${external.command || "(unknown)"} [${EXOWATT_STOCK_REMOTE_SERVER_CODE}]`,
     };
   }
   const phiPath = probe.phiPath?.trim() ?? "";
@@ -471,3 +476,86 @@ export function makeExowattPrepareRemoteRunner(
     return { ...runner, nodeScriptPath: installed.entryPath };
   });
 }
+
+const STOP_STOCK_SERVER_TIMEOUT_MS = 30_000;
+
+/**
+ * Stops upstream's stock T3 Code server on the remote so P3 can start its own
+ * on the shared ~/.t3 directory: disables the user-level background service
+ * (systemd `t3code.service`, or launchd on macOS) when one is installed, then
+ * signals any stray stock `t3 ... serve` process owned by this user that still
+ * runs from ~/.t3/runtime (P3 servers live under ~/.t3/p3-server and are never
+ * matched). The stock runtime on disk is left untouched. POSIX sh only.
+ */
+export const EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT = `set -u
+SERVICE="absent"
+if command -v systemctl >/dev/null 2>&1; then
+  if systemctl --user cat t3code.service >/dev/null 2>&1; then
+    if systemctl --user disable --now t3code.service >&2; then
+      SERVICE="disabled"
+    else
+      printf 'systemctl --user disable --now t3code.service failed on the remote host.\\n' >&2
+      exit 1
+    fi
+  fi
+elif command -v launchctl >/dev/null 2>&1; then
+  PLIST="$HOME/Library/LaunchAgents/com.t3tools.t3code.service.plist"
+  if [ -f "$PLIST" ]; then
+    launchctl bootout "gui/$(id -u)/com.t3tools.t3code.service" >/dev/null 2>&1 || true
+    mv -f "$PLIST" "$PLIST.disabled-by-p3" && SERVICE="disabled"
+  fi
+else
+  SERVICE="unsupported"
+fi
+STOPPED=""
+if command -v pgrep >/dev/null 2>&1; then
+  for pid in $(pgrep -u "$(id -u)" -f '/\\.t3/runtime/versions/[^ ]*/dist/bin\\.mjs serve' 2>/dev/null || true); do
+    [ "$pid" = "$$" ] && continue
+    if kill "$pid" 2>/dev/null; then
+      STOPPED="$STOPPED\${STOPPED:+,}$pid"
+    fi
+  done
+  [ -n "$STOPPED" ] && sleep 1
+fi
+printf '{"service":"%s","stoppedPids":[%s]}\\n' "$SERVICE" "$STOPPED"
+`;
+
+const decodeStopResult = Schema.decodeEffect(
+  fromLenientJson(ExowattRemoteStockServerStopResultSchema),
+);
+
+/** One-click remediation for the EXOWATT_STOCK_REMOTE_SERVER_CODE connection error. */
+export const stopExowattRemoteStockServer = Effect.fn("ssh/exowattRemoteServer.stopStockServer")(
+  function* (
+    target: DesktopSshEnvironmentTarget,
+    authOptions: SshAuthOptions,
+  ): Effect.fn.Return<
+    ExowattRemoteStockServerStopResult,
+    SshCommandError | SshInvalidTargetError | SshLaunchError,
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+  > {
+    yield* Effect.logInfo("ssh.exowatt.remoteServer.stopStock.start", targetLogFields(target));
+    const result = yield* runSshCommand(target, {
+      remoteCommandArgs: ["sh", "-s"],
+      stdin: EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT,
+      timeoutMs: STOP_STOCK_SERVER_TIMEOUT_MS,
+      ...authFields(authOptions),
+    });
+    const decoded = yield* decodeRemoteJson(result.stdout, decodeStopResult).pipe(
+      Effect.mapError(
+        (cause) =>
+          new SshLaunchError({
+            message: `P3 Code could not read the result of stopping the stock T3 Code server on ${describeTarget(target)}.`,
+            stdout: result.stdout,
+            cause,
+          }),
+      ),
+    );
+    yield* Effect.logInfo("ssh.exowatt.remoteServer.stopStock.result", {
+      ...targetLogFields(target),
+      service: decoded.service,
+      stoppedPids: decoded.stoppedPids,
+    });
+    return decoded;
+  },
+);
