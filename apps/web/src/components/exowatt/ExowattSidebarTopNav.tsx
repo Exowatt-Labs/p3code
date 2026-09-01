@@ -79,7 +79,7 @@ export function ExowattSidebarTopNav({
           id: "customize",
           label: "Customize",
           icon: Grid2x2PlusIcon,
-          isActive: pathname === "/customize",
+          isActive: pathname === "/customize" || pathname.startsWith("/customize/"),
           onSelect: () => navigateTo("/customize"),
         },
       ]}

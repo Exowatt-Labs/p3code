@@ -1,7 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
-import { ExowattCustomizePage } from "../components/exowatt-customize/ExowattCustomizePage";
+import { ExowattCustomizeLayout } from "../components/exowatt-customize/ExowattCustomizeLayout";
 
 export const Route = createFileRoute("/customize")({
-  component: ExowattCustomizePage,
+  beforeLoad: ({ location }) => {
+    if (location.pathname === "/customize") {
+      throw redirect({ to: "/customize/appearance", replace: true });
+    }
+  },
+  component: () => (
+    <ExowattCustomizeLayout>
+      <Outlet />
+    </ExowattCustomizeLayout>
+  ),
 });
