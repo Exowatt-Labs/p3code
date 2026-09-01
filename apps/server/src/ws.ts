@@ -79,6 +79,7 @@ import { RpcSerialization, RpcServer } from "effect/unstable/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import {
@@ -1999,6 +2000,24 @@ const makeWsRpcLayer = (
             {
               "rpc.aggregate": "server",
             },
+          ),
+        [WS_METHODS.exowattHarnessMcpList]: (_input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattHarnessMcpList,
+            ExowattHarnessConfig.listHarnessMcpConfigs(),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattHarnessMcpAdd]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattHarnessMcpAdd,
+            ExowattHarnessConfig.addHarnessMcpServer(input),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattHarnessMcpToggle]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattHarnessMcpToggle,
+            ExowattHarnessConfig.toggleHarnessMcpServer(input),
+            { "rpc.aggregate": "server" },
           ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(

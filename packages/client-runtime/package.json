@@ -111,6 +111,10 @@
       "types": "./src/state/entities.ts",
       "default": "./src/state/entities.ts"
     },
+    "./state/exowatt-harness-config": {
+      "types": "./src/state/exowattHarnessConfig.ts",
+      "default": "./src/state/exowattHarnessConfig.ts"
+    },
     "./state/filesystem": {
       "types": "./src/state/filesystem.ts",
       "default": "./src/state/filesystem.ts"
