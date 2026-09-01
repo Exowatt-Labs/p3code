@@ -4704,6 +4704,12 @@ export default function Sidebar() {
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (projectGroups.length <= 1 ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const handleAgentsSelect = () => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    void router.navigate({ to: "/agents" });
+  };
   const handleCustomizeSelect = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -4887,6 +4893,13 @@ export default function Sidebar() {
             />
             <ExowattSidebarNavGroup
               entries={[
+                {
+                  id: "agents",
+                  label: "Agents",
+                  icon: BotIcon,
+                  isActive: pathname === "/agents",
+                  onSelect: handleAgentsSelect,
+                },
                 {
                   id: "customize",
                   label: "Customize",
