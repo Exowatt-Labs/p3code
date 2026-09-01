@@ -72,7 +72,7 @@ export function getArm64IntelBuildWarningDescription(state: DesktopUpdateState):
 
 export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string {
   if (state.status === "available") {
-    return `Update ${state.availableVersion ?? "available"} ready to download`;
+    return `Preparing update ${state.availableVersion ?? ""}…`.trim();
   }
   if (state.status === "downloading") {
     const progress =
@@ -80,7 +80,7 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     return `Downloading update${progress}`;
   }
   if (state.status === "downloaded") {
-    return `Update ${state.downloadedVersion ?? state.availableVersion ?? "ready"} available. Click to install and restart.`;
+    return `Update ${state.downloadedVersion ?? state.availableVersion ?? "ready"} is ready. Restart to update.`;
   }
   if (state.status === "error") {
     if (state.errorContext === "download" && state.availableVersion) {
@@ -90,7 +90,7 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
       return `Install failed for ${state.downloadedVersion}. Click to retry.`;
     }
     if (state.downloadedVersion) {
-      return `Update ${state.downloadedVersion} available. Click to install and restart.`;
+      return `Update ${state.downloadedVersion} is ready. Restart to update.`;
     }
     return state.message ?? "Update failed";
   }

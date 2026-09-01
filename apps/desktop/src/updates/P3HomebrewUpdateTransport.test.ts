@@ -7,6 +7,7 @@ import {
   buildHelperArguments,
   isP3ReleaseNewer,
   makeP3HomebrewUpdateTransport,
+  normalizeInstalledCaskVersion,
   normalizeP3ReleaseVersion,
   resolveExecutablePath,
   resolveMacAppBundlePath,
@@ -34,7 +35,12 @@ function dependencies(
     now: () => 1_000,
     executableExists: (path) =>
       path === "/opt/homebrew/bin/brew" || path === "/opt/homebrew/bin/gh",
-    execFile: async () => ({ stdout: "v1.2.3-exowatt.5\n" }),
+    execFile: async (_executable, args) => {
+      if (args[0] === "api") return { stdout: "v1.2.3-exowatt.5\n" };
+      if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
+      if (args[0] === "auth") return { stdout: "test-token\n" };
+      return { stdout: "" };
+    },
     writeFile: async () => undefined,
     readFile: async () => {
       throw new Error("missing");
@@ -51,6 +57,7 @@ function dependencies(
 describe("P3HomebrewUpdateTransport version handling", () => {
   it("normalizes P3 release tags and compares Exowatt release numbers", () => {
     assert.equal(normalizeP3ReleaseVersion(" v1.2.3-exowatt.5\n"), "1.2.3-exowatt.5");
+    assert.equal(normalizeInstalledCaskVersion("p3-code 1.2.3-exowatt.5\n"), "1.2.3-exowatt.5");
     assert.isTrue(isP3ReleaseNewer("1.2.3-exowatt.4", "v1.2.3-exowatt.5"));
     assert.isTrue(isP3ReleaseNewer("1.2.3-exowatt.99", "v1.3.0-exowatt.1"));
     assert.isFalse(isP3ReleaseNewer("1.2.3-exowatt.5", "v1.2.3-exowatt.5"));
@@ -86,7 +93,7 @@ describe("P3HomebrewUpdateTransport version handling", () => {
 
 describe("P3HomebrewUpdateTransport checks", () => {
   it.effect("caches automatic polls and bypasses the cache for forced checks", () => {
-    let calls = 0;
+    let releaseCalls = 0;
     const commandArguments: Array<ReadonlyArray<string>> = [];
     const transport = makeP3HomebrewUpdateTransport({
       environment,
@@ -94,9 +101,14 @@ describe("P3HomebrewUpdateTransport checks", () => {
       env: { PATH: "/usr/bin", HOME: "/Users/test" },
       dependencies: dependencies({
         execFile: async (_executable, args) => {
-          calls += 1;
           commandArguments.push(args);
-          return { stdout: "v1.2.3-exowatt.5\n" };
+          if (args[0] === "api") {
+            releaseCalls += 1;
+            return { stdout: "v1.2.3-exowatt.5\n" };
+          }
+          if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
+          if (args[0] === "auth") return { stdout: "test-token\n" };
+          return { stdout: "" };
         },
       }),
     });
@@ -110,17 +122,10 @@ describe("P3HomebrewUpdateTransport checks", () => {
         yield* transport.checkForUpdates({ force: false });
         yield* transport.checkForUpdates({ force: true });
 
-        assert.equal(calls, 2);
+        assert.equal(releaseCalls, 2);
         assert.include(commandArguments[0] ?? [], "repos/Exowatt-Labs/p3code/releases/latest");
         assert.notInclude(commandArguments.flat().join(" "), "pingdotgg/t3code");
-        assert.deepEqual(events, [
-          "available",
-          "ready",
-          "available",
-          "ready",
-          "available",
-          "ready",
-        ]);
+        assert.deepEqual(events, ["available", "ready", "available", "available"]);
       }),
     );
   });
@@ -130,7 +135,34 @@ describe("P3HomebrewUpdateTransport checks", () => {
       environment,
       electronApp,
       dependencies: dependencies({
-        execFile: async () => ({ stdout: "v1.2.3-exowatt.4\n" }),
+        execFile: async (_executable, args) =>
+          args[0] === "api"
+            ? { stdout: "v1.2.3-exowatt.4\n" }
+            : { stdout: "p3-code 1.2.3-exowatt.4\n" },
+      }),
+    });
+    let noUpdate = false;
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* transport.on("update-not-available", () => {
+          noUpdate = true;
+        });
+        yield* transport.checkForUpdates({ force: true });
+        assert.isTrue(noUpdate);
+      }),
+    );
+  });
+
+  it.effect("uses the installed cask version when the packaged bundle version is stale", () => {
+    const transport = makeP3HomebrewUpdateTransport({
+      environment: { ...environment, appVersion: "0.0.36" },
+      electronApp,
+      dependencies: dependencies({
+        execFile: async (_executable, args) =>
+          args[0] === "api"
+            ? { stdout: "v1.2.3-exowatt.5\n" }
+            : { stdout: "p3-code 1.2.3-exowatt.5\n" },
       }),
     });
     let noUpdate = false;
@@ -148,6 +180,82 @@ describe("P3HomebrewUpdateTransport checks", () => {
 });
 
 describe("P3HomebrewUpdateTransport helper execution", () => {
+  it.effect("quietly stages the cask before offering restart", () => {
+    const commands: Array<{
+      args: ReadonlyArray<string>;
+      env: NodeJS.ProcessEnv;
+    }> = [];
+    const transport = makeP3HomebrewUpdateTransport({
+      environment,
+      electronApp,
+      dependencies: dependencies({
+        execFile: async (_executable, args, options) => {
+          commands.push({ args, env: options.env });
+          if (args[0] === "api") return { stdout: "v1.2.3-exowatt.5\n" };
+          if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
+          if (args[0] === "auth") return { stdout: "secret-test-token\n" };
+          return { stdout: "" };
+        },
+      }),
+    });
+    const events: string[] = [];
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* transport.on("download-progress", () => events.push("progress"));
+        yield* transport.on("update-downloaded", () => events.push("ready"));
+        yield* transport.checkForUpdates({ force: true });
+
+        assert.deepInclude(
+          commands.map(({ args }) => args),
+          [
+            "tap",
+            "--force-auto-update",
+            "exowatt-labs/exowatt",
+            "https://github.com/Exowatt-Labs/homebrew-exowatt.git",
+          ],
+        );
+        assert.deepInclude(
+          commands.map(({ args }) => args),
+          ["fetch", "--cask", "p3-code"],
+        );
+        assert.notInclude(commands.flatMap(({ args }) => args).join(" "), "secret-test-token");
+        assert.equal(
+          commands.find(({ args }) => args[0] === "fetch")?.env.HOMEBREW_GITHUB_API_TOKEN,
+          "secret-test-token",
+        );
+        assert.equal(events.at(-1), "ready");
+      }),
+    );
+  });
+
+  it.effect("surfaces a manual fallback when background staging fails", () => {
+    const transport = makeP3HomebrewUpdateTransport({
+      environment,
+      electronApp,
+      dependencies: dependencies({
+        execFile: async (_executable, args) => {
+          if (args[0] === "api") return { stdout: "v1.2.3-exowatt.5\n" };
+          if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
+          if (args[0] === "auth") return { stdout: "test-token\n" };
+          if (args[0] === "fetch") throw new Error("network unavailable");
+          return { stdout: "" };
+        },
+      }),
+    });
+    let stagingError = "";
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* transport.on("update-staging-error", (error: Error) => {
+          stagingError = error.message;
+        });
+        yield* transport.checkForUpdates({ force: true });
+        assert.include(stagingError, "brew fetch --cask p3-code");
+      }),
+    );
+  });
+
   it("builds secret-free, explicit helper arguments", () => {
     const args = buildHelperArguments({
       helperPath: "/tmp/updater.sh",
