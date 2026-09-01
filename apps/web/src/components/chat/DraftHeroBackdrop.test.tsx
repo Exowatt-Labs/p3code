@@ -9,6 +9,8 @@ import {
 } from "../exowatt-customize/exowattCustomize";
 import { DraftHeroBackdrop } from "./DraftHeroBackdrop";
 
+const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
+
 function createRootStub(): HTMLElement {
   const properties = new Map<string, string>();
   return {
@@ -52,7 +54,7 @@ describe("DraftHeroBackdrop", () => {
   // sunrise toggle is applied as a document attribute rather than by
   // unmounting the artwork, so every combination must render without throwing.
   it("mounts with empty, default, and toggled customization settings", () => {
-    const fromEmptyFile = Schema.decodeUnknownSync(ClientSettingsSchema)({});
+    const fromEmptyFile = decodeClientSettings({});
     expect(selectExowattCustomization(fromEmptyFile)["exowatt.newThreadSunrise"]).toBe(true);
 
     for (const settings of [
