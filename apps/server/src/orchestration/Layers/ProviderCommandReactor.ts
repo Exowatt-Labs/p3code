@@ -2,6 +2,7 @@ import {
   type ChatAttachment,
   CommandId,
   EventId,
+  isSubagentIconName,
   type ModelSelection,
   type OrchestrationEvent,
   ProviderDriverKind,
@@ -65,6 +66,7 @@ type ProviderIntentEvent = Extract<
   {
     type:
       | "thread.meta-updated"
+      | "thread.activity-appended"
       | "thread.runtime-mode-set"
       | "thread.turn-start-requested"
       | "thread.turn-interrupt-requested"
@@ -107,6 +109,7 @@ const turnStartKeyForEvent = (event: ProviderIntentEvent): string =>
 
 const HANDLED_TURN_START_KEY_MAX = 10_000;
 const HANDLED_TURN_START_KEY_TTL = Duration.minutes(30);
+const SUBAGENT_ICON_SELECTION_TIMEOUT = Duration.seconds(10);
 const DEFAULT_RUNTIME_MODE: RuntimeMode = "full-access";
 const MAX_REGENERATION_ATTACHMENTS = 4;
 const MAX_THREAD_TITLE_CONTEXT_CHARS = 8_000;
@@ -119,6 +122,48 @@ type ThreadTitleMessage = {
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
 };
+
+export function directSubagentIconSelectionInput(
+  event: Extract<OrchestrationEvent, { type: "thread.activity-appended" }>,
+):
+  | {
+      readonly taskId: string;
+      readonly title: string;
+      readonly description: string;
+    }
+  | undefined {
+  const { activity } = event.payload;
+  if (
+    activity.kind !== "task.started" ||
+    typeof activity.payload !== "object" ||
+    activity.payload === null
+  ) {
+    return undefined;
+  }
+  const payload = activity.payload as Record<string, unknown>;
+  if (
+    payload.agentKind !== "agent" ||
+    payload.taskType === "local_workflow" ||
+    payload.parentAgentId !== undefined ||
+    typeof payload.taskId !== "string"
+  ) {
+    return undefined;
+  }
+  const title =
+    typeof payload.title === "string"
+      ? payload.title.trim()
+      : typeof payload.detail === "string"
+        ? payload.detail.trim()
+        : "";
+  if (title.length === 0) {
+    return undefined;
+  }
+  const description =
+    typeof payload.detail === "string" && payload.detail.trim().length > 0
+      ? payload.detail.trim()
+      : title;
+  return { taskId: payload.taskId, title, description };
+}
 
 function formatThreadTitleSection(message: ThreadTitleMessage): string | undefined {
   if (message.role === "system") {
@@ -541,6 +586,102 @@ const make = Effect.gen(function* () {
       .getThreadDetailById(threadId, { activityKinds: [] })
       .pipe(Effect.map(Option.getOrUndefined));
   });
+
+  const selectDirectSubagentIcon = Effect.fn("selectDirectSubagentIcon")(function* (
+    event: Extract<ProviderIntentEvent, { type: "thread.activity-appended" }>,
+  ) {
+    const input = directSubagentIconSelectionInput(event);
+    if (!input) {
+      return;
+    }
+    const thread = yield* resolveThread(event.payload.threadId);
+    if (!thread) {
+      return;
+    }
+    const project = yield* resolveProject(thread.projectId);
+    const cwd =
+      resolveThreadWorkspaceCwd({
+        thread,
+        projects: project ? [project] : [],
+      }) ?? process.cwd();
+    const { textGenerationModelSelection: modelSelection } =
+      yield* serverSettingsService.getSettings;
+    const generated = yield* textGeneration
+      .generateSubagentIcon({
+        cwd,
+        title: input.title,
+        description: input.description,
+        modelSelection,
+      })
+      .pipe(
+        Effect.timeoutOption(SUBAGENT_ICON_SELECTION_TIMEOUT),
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.failCause(cause)
+            : Effect.logWarning("subagent icon selection failed; keeping deterministic fallback", {
+                threadId: thread.id,
+                taskId: input.taskId,
+                cause: Cause.pretty(cause),
+              }).pipe(Effect.as(Option.none())),
+        ),
+      );
+    if (Option.isNone(generated)) {
+      yield* Effect.logDebug("subagent icon selection timed out; keeping deterministic fallback", {
+        threadId: thread.id,
+        taskId: input.taskId,
+      });
+      return;
+    }
+    if (!isSubagentIconName(generated.value.icon)) {
+      yield* Effect.logWarning(
+        "subagent icon selection returned an invalid icon; keeping deterministic fallback",
+        {
+          threadId: thread.id,
+          taskId: input.taskId,
+          icon: generated.value.icon,
+        },
+      );
+      return;
+    }
+
+    yield* orchestrationEngine.dispatch({
+      type: "thread.activity.append",
+      commandId: yield* serverCommandId("subagent-icon-selected"),
+      threadId: thread.id,
+      activity: {
+        id: yield* serverEventId(),
+        tone: "info",
+        kind: "task.updated",
+        summary: "Subagent icon selected",
+        payload: {
+          taskId: input.taskId,
+          agentKind: "agent",
+          icon: generated.value.icon,
+        },
+        turnId: event.payload.activity.turnId,
+        createdAt: event.occurredAt,
+      },
+      createdAt: event.occurredAt,
+    });
+  });
+
+  const processSubagentIconSelectionSafely = (
+    event: Extract<ProviderIntentEvent, { type: "thread.activity-appended" }>,
+  ) =>
+    selectDirectSubagentIcon(event).pipe(
+      Effect.catchCause((cause) => {
+        if (Cause.hasInterruptsOnly(cause)) {
+          return Effect.interrupt;
+        }
+        return Effect.logWarning("subagent icon selection failed; keeping deterministic fallback", {
+          threadId: event.payload.threadId,
+          cause: Cause.pretty(cause),
+        });
+      }),
+    );
+  const subagentIconSelectionWorker = yield* makeDrainableWorker(
+    processSubagentIconSelectionSafely,
+  );
 
   const rejectStartedThreadModelChangeIfRequired = Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
@@ -1704,6 +1845,9 @@ const make = Effect.gen(function* () {
       eventType: event.type,
     });
     switch (event.type) {
+      case "thread.activity-appended":
+        yield* subagentIconSelectionWorker.enqueue(event);
+        return;
       case "thread.meta-updated":
         yield* threadTitleRegenerationWorker.enqueue(event);
         return;
@@ -1786,6 +1930,8 @@ const make = Effect.gen(function* () {
     const processEvent = Effect.fn("processEvent")(function* (event: OrchestrationEvent) {
       if (
         (event.type === "thread.meta-updated" && event.payload.regenerateTitle === true) ||
+        (event.type === "thread.activity-appended" &&
+          directSubagentIconSelectionInput(event) !== undefined) ||
         event.type === "thread.runtime-mode-set" ||
         event.type === "thread.turn-start-requested" ||
         event.type === "thread.turn-interrupt-requested" ||
@@ -1833,6 +1979,7 @@ const make = Effect.gen(function* () {
     drain: Effect.gen(function* () {
       yield* worker.drain;
       yield* threadTitleRegenerationWorker.drain;
+      yield* subagentIconSelectionWorker.drain;
     }),
   } satisfies ProviderCommandReactorShape;
 });

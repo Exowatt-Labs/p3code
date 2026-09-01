@@ -105,6 +105,7 @@ describe("foldSubagentActivities", () => {
     const agents = fold([
       activity("task.started", {
         taskId: "task-1",
+        icon: "search",
         title: "Audit auth flow",
         role: "explorer",
       }),
@@ -122,6 +123,7 @@ describe("foldSubagentActivities", () => {
     ]);
     expect(agents).toHaveLength(1);
     const agent = agents[0]!;
+    expect(agent.icon).toBe("search");
     expect(agent.title).toBe("Audit auth flow");
     expect(agent.role).toBe("explorer");
     expect(agent.status).toBe("completed");
@@ -129,6 +131,21 @@ describe("foldSubagentActivities", () => {
     expect(agent.usage?.totalTokens).toBe(5000);
     expect(agent.activationCount).toBe(1);
     expect(agent.completedAt).not.toBeNull();
+  });
+
+  it("keeps a persisted fallback until a valid selected icon replaces it", () => {
+    const [agent] = fold([
+      activity("task.started", {
+        taskId: "task-icon",
+        icon: "bot",
+        title: "Review access controls",
+      }),
+      activity("task.updated", { taskId: "task-icon", icon: "not-allowlisted" }),
+      activity("task.updated", { taskId: "task-icon", icon: "shield-check" }),
+      activity("task.progress", { taskId: "task-icon", summary: "Reviewing policies" }),
+    ]);
+
+    expect(agent?.icon).toBe("shield-check");
   });
 
   it("progress can create an agent when its start row aged out of retention", () => {

@@ -29,6 +29,7 @@ import { cn } from "~/lib/utils";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Button } from "~/components/ui/button";
+import { SubagentIcon } from "~/components/SubagentIcon";
 
 /**
  * In-flight states all present as Working (one steady state, per the
@@ -156,9 +157,12 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
   ].filter((value): value is string => value !== null);
 
   return (
-    <div className="grid h-[3.875rem] grid-cols-[0.375rem_minmax(0,1fr)_auto] grid-rows-[1.25rem_1.125rem_1rem] items-center gap-x-2 rounded-md px-1.5 py-1">
-      <span className="col-start-1 row-start-1 flex items-center">
-        <StatusDot status={agent.status} />
+    <div className="grid h-[3.875rem] grid-cols-[1rem_minmax(0,1fr)_auto] grid-rows-[1.25rem_1.125rem_1rem] items-center gap-x-2 rounded-md px-1.5 py-1">
+      <span className="relative col-start-1 row-start-1 flex items-center">
+        <SubagentIcon name={agent.icon} className="size-4 text-muted-foreground" />
+        <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-card p-px">
+          <StatusDot status={agent.status} />
+        </span>
       </span>
       <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 truncate text-sm font-medium">{agent.title}</span>

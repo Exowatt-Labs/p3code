@@ -55,7 +55,10 @@ import { OrchestrationProjectionPipelineLive } from "./ProjectionPipeline.ts";
 import { OrchestrationProjectionSnapshotQueryLive } from "./ProjectionSnapshotQuery.ts";
 import * as ThreadBackgroundLiveness from "../ThreadBackgroundLiveness.ts";
 import * as ThreadPlanProgress from "../ThreadPlanProgress.ts";
-import { ProviderRuntimeIngestionLive } from "./ProviderRuntimeIngestion.ts";
+import {
+  ProviderRuntimeIngestionLive,
+  runtimeEventToActivities,
+} from "./ProviderRuntimeIngestion.ts";
 import { DEFAULT_THREAD_TITLE } from "../threadTitles.ts";
 import { OrchestrationEngineService } from "../Services/OrchestrationEngine.ts";
 import { ProviderRuntimeIngestionService } from "../Services/ProviderRuntimeIngestion.ts";
@@ -239,6 +242,44 @@ describe("ProviderRuntimeIngestion", () => {
   > | null = null;
   let scope: Scope.Closeable | null = null;
   const tempDirs: string[] = [];
+
+  it("persists a deterministic fallback icon only for direct subagents", () => {
+    const directEvent = {
+      type: "task.started",
+      eventId: asEventId("evt-icon-direct"),
+      provider: ProviderDriverKind.make("codex"),
+      createdAt: "2026-01-01T00:00:00.000Z",
+      threadId: asThreadId("thread-1"),
+      payload: {
+        taskId: "agent-1",
+        taskType: "local_agent",
+        description: "Review access controls",
+      },
+    } as unknown as ProviderRuntimeEvent;
+    const workflowEvent = {
+      ...directEvent,
+      eventId: asEventId("evt-icon-workflow"),
+      payload: {
+        taskId: "workflow-1",
+        taskType: "local_workflow",
+        description: "Run security workflow",
+      },
+    } as unknown as ProviderRuntimeEvent;
+
+    const directPayload = runtimeEventToActivities(directEvent)[0]?.payload as
+      | Record<string, unknown>
+      | undefined;
+    const repeatedPayload = runtimeEventToActivities(directEvent)[0]?.payload as
+      | Record<string, unknown>
+      | undefined;
+    const workflowPayload = runtimeEventToActivities(workflowEvent)[0]?.payload as
+      | Record<string, unknown>
+      | undefined;
+
+    expect(directPayload?.icon).toBeDefined();
+    expect(repeatedPayload?.icon).toBe(directPayload?.icon);
+    expect(workflowPayload?.icon).toBeUndefined();
+  });
 
   function makeTempDir(prefix: string): string {
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), prefix));

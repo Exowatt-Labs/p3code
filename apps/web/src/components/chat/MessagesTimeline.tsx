@@ -111,6 +111,7 @@ import {
   buildExpandedImagePreview,
   ExpandedImagePreview,
 } from "./ExpandedImagePreview";
+import { SubagentIcon } from "../SubagentIcon";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { ChangedFilesCard } from "./ChangedFilesTree";
 import {
@@ -3129,7 +3130,20 @@ const AgentSpawnCtaRow = memo(function AgentSpawnCtaRow(props: { workEntry: Time
       className="flex w-full items-center gap-2 rounded-md border border-border/60 bg-card/50 px-2.5 py-1.5 text-left text-[.8125rem] transition hover:bg-accent/50"
     >
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
-      <WorkEntryIcon name="bot" className="size-3.5 shrink-0 text-muted-foreground" />
+      {!workflowGroup && agents.length > 0 ? (
+        <span aria-hidden className="flex shrink-0 -space-x-1">
+          {agents.slice(0, 3).map((agent) => (
+            <span
+              key={agent.id}
+              className="flex size-5 items-center justify-center rounded-full border border-border/70 bg-card"
+            >
+              <SubagentIcon name={agent.icon} className="size-3 text-muted-foreground" />
+            </span>
+          ))}
+        </span>
+      ) : (
+        <WorkEntryIcon name="bot" className="size-3.5 shrink-0 text-muted-foreground" />
+      )}
       <span className="min-w-0 truncate">
         <span className="font-medium">{lead}</span>
         {workflowName ? <span className="text-muted-foreground"> · {workflowName}</span> : null}
