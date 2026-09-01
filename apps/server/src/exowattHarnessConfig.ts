@@ -2,6 +2,12 @@
 // @effect-diagnostics globalDate:off - Date.now only makes atomic-write temp names unique.
 import {
   type ExowattHarnessId,
+  type ExowattHarnessAsset,
+  type ExowattHarnessAssetInventory,
+  type ExowattHarnessAssetInventoryResult,
+  type ExowattHarnessAssetKind,
+  type ExowattHarnessAssetListInput,
+  type ExowattHarnessAssetToggleInput,
   type ExowattHarnessMcpAddInput,
   type ExowattHarnessMcpInventory,
   type ExowattHarnessMcpInventoryResult,
@@ -514,5 +520,392 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(
         isHarnessConfigError(cause)
           ? cause
           : error("toggle", cause instanceof Error ? cause.message : String(cause)),
+    }),
+);
+
+async function directoryNames(path: string): Promise<ReadonlyArray<string>> {
+  try {
+    return (await NodeFs.readdir(path, { withFileTypes: true }))
+      .filter(
+        (entry) => !entry.name.startsWith(".") && (entry.isDirectory() || entry.isSymbolicLink()),
+      )
+      .map((entry) => entry.name)
+      .sort((left, right) => left.localeCompare(right));
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw cause;
+  }
+}
+
+async function directoryAssets(path: string): Promise<ReadonlyArray<ExowattHarnessAsset>> {
+  try {
+    return (await NodeFs.readdir(path, { withFileTypes: true }))
+      .filter((entry) => !entry.name.startsWith("."))
+      .map((entry) => ({
+        id: NodePath.join(path, entry.name),
+        name: entry.name.replace(/\.(?:ts|js|mjs|cjs)$/i, ""),
+        status: "enabled" as const,
+        sourcePath: NodePath.join(path, entry.name),
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name));
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw cause;
+  }
+}
+
+async function skillAssets(path: string): Promise<ReadonlyArray<ExowattHarnessAsset>> {
+  const names = await directoryNames(path);
+  const assets = await Promise.all(
+    names.map(async (name): Promise<ExowattHarnessAsset | null> => {
+      const skillPath = NodePath.join(path, name, "SKILL.md");
+      try {
+        await NodeFs.access(skillPath);
+        return { id: skillPath, name, status: "enabled", sourcePath: skillPath };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return assets.filter((asset): asset is ExowattHarnessAsset => asset !== null);
+}
+
+function packageAssets(raw: string, sourcePath: string): ReadonlyArray<ExowattHarnessAsset> {
+  const parsed = record(parseJsonc(raw, [], { allowTrailingComma: true, disallowComments: false }));
+  return stringArray(parsed?.packages).map((name) => ({
+    id: `${sourcePath}:${name}`,
+    name,
+    status: "enabled",
+    sourcePath,
+  }));
+}
+
+export function codexPluginAssets(
+  raw: string,
+  sourcePath: string,
+): ReadonlyArray<ExowattHarnessAsset> {
+  try {
+    const plugins = record(record(parseToml(raw))?.plugins);
+    if (!plugins) return [];
+    return Object.entries(plugins)
+      .map(([name, value]) => ({
+        id: `${sourcePath}:${name}`,
+        name,
+        status: record(value)?.enabled === false ? ("disabled" as const) : ("enabled" as const),
+        sourcePath,
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name));
+  } catch {
+    return [];
+  }
+}
+
+export function disabledNames(raw: string, kind: "skills" | "plugins"): ReadonlySet<string> {
+  try {
+    const section = record(record(parseToml(raw))?.[kind]);
+    return new Set(stringArray(section?.disabled));
+  } catch {
+    return new Set();
+  }
+}
+
+export function applyDisabledNames(
+  raw: string,
+  kind: "skills" | "plugins",
+  names: ReadonlySet<string>,
+): string {
+  const list = `[${[...names].sort().map(tomlString).join(", ")}]`;
+  const sectionPattern = new RegExp(`(^\\[${kind}\\][^\\r\\n]*(?:\\r?\\n(?!\\[)[^\\r\\n]*)*)`, "m");
+  if (!sectionPattern.test(raw)) {
+    return `${raw.trimEnd()}${raw.trim() ? "\n\n" : ""}[${kind}]\ndisabled = ${list}\n`;
+  }
+  return raw.replace(sectionPattern, (section) => {
+    const settingPattern = /^disabled\s*=.*$/m;
+    return settingPattern.test(section)
+      ? section.replace(settingPattern, `disabled = ${list}`)
+      : section.replace(/\r?\n/, `\ndisabled = ${list}\n`);
+  });
+}
+
+export function applyCodexPluginEnabled(raw: string, name: string, enabled: boolean): string {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const sectionPattern = new RegExp(
+    `(^\\[plugins\\.(?:${escaped}|"${escaped}")\\][^\\r\\n]*(?:\\r?\\n(?!\\[)[^\\r\\n]*)*)`,
+    "m",
+  );
+  if (!sectionPattern.test(raw)) {
+    throw error("toggle-asset", `No Codex plugin named '${name}' exists.`);
+  }
+  return raw.replace(sectionPattern, (section) => {
+    const settingPattern = /^enabled\s*=.*$/m;
+    return settingPattern.test(section)
+      ? section.replace(settingPattern, `enabled = ${String(enabled)}`)
+      : section.replace(/\r?\n/, `\nenabled = ${String(enabled)}\n`);
+  });
+}
+
+async function claudePluginAssets(
+  location: HarnessLocation,
+): Promise<ReadonlyArray<ExowattHarnessAsset>> {
+  const installedPath = NodePath.join(location.rootPath, "plugins", "installed_plugins.json");
+  const settingsPath = NodePath.join(location.rootPath, "settings.json");
+  const installed = record(
+    parseJsonc(await readOptional(installedPath), [], {
+      allowTrailingComma: true,
+      disallowComments: false,
+    }),
+  );
+  const settings = record(
+    parseJsonc(await readOptional(settingsPath), [], {
+      allowTrailingComma: true,
+      disallowComments: false,
+    }),
+  );
+  const plugins = record(installed?.plugins);
+  const enabledPlugins = record(settings?.enabledPlugins);
+  if (!plugins) return [];
+  return Object.entries(plugins)
+    .map(([name, installs]) => {
+      const firstInstall = Array.isArray(installs) ? record(installs[0]) : null;
+      const sourcePath =
+        typeof firstInstall?.installPath === "string" ? firstInstall.installPath : installedPath;
+      return {
+        id: `${installedPath}:${name}`,
+        name,
+        status: enabledPlugins?.[name] === false ? ("disabled" as const) : ("enabled" as const),
+        sourcePath,
+      };
+    })
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+async function cursorPluginAssets(rootPath: string): Promise<ReadonlyArray<ExowattHarnessAsset>> {
+  const cachePath = NodePath.join(rootPath, "plugins", "cache");
+  const vendors = await directoryNames(cachePath);
+  const assets = await Promise.all(
+    vendors.map(async (vendor) => {
+      const vendorPath = NodePath.join(cachePath, vendor);
+      const pluginNames = await directoryNames(vendorPath);
+      return Promise.all(
+        pluginNames.map(async (name): Promise<ExowattHarnessAsset> => {
+          const revisions = await directoryNames(NodePath.join(vendorPath, name));
+          const sourcePath = NodePath.join(vendorPath, name, revisions.at(-1) ?? "");
+          return {
+            id: `${vendor}:${name}`,
+            name: `${name}@${vendor}`,
+            status: "enabled",
+            sourcePath,
+          };
+        }),
+      );
+    }),
+  );
+  return assets.flat().sort((left, right) => left.name.localeCompare(right.name));
+}
+
+async function cursorExtensionAssets(
+  rootPath: string,
+): Promise<ReadonlyArray<ExowattHarnessAsset>> {
+  const manifestPath = NodePath.join(rootPath, "extensions", "extensions.json");
+  const parsed = parseJsonc(await readOptional(manifestPath), [], {
+    allowTrailingComma: true,
+    disallowComments: false,
+  });
+  if (!Array.isArray(parsed)) return directoryAssets(NodePath.join(rootPath, "extensions"));
+  return parsed.flatMap((value): ReadonlyArray<ExowattHarnessAsset> => {
+    const valueRecord = record(value);
+    const identifier = record(valueRecord?.identifier);
+    const location = record(valueRecord?.location);
+    const name = typeof identifier?.id === "string" ? identifier.id : null;
+    const sourcePath =
+      typeof location?.path === "string"
+        ? location.path
+        : typeof location?.fsPath === "string"
+          ? location.fsPath
+          : null;
+    return name && sourcePath
+      ? [{ id: `${manifestPath}:${name}`, name, status: "enabled", sourcePath }]
+      : [];
+  });
+}
+
+async function openCodePluginAssets(
+  configPath: string,
+): Promise<ReadonlyArray<ExowattHarnessAsset>> {
+  const parsed = record(
+    parseJsonc(await readOptional(configPath), [], {
+      allowTrailingComma: true,
+      disallowComments: false,
+    }),
+  );
+  return stringArray(parsed?.plugin).map((name) => ({
+    id: `${configPath}:${name}`,
+    name,
+    status: "enabled",
+    sourcePath: configPath,
+  }));
+}
+
+function sourcePathsForAsset(
+  location: HarnessLocation,
+  kind: ExowattHarnessAssetKind,
+): ReadonlyArray<string> {
+  if (location.harness === "phi") {
+    return kind === "plugins"
+      ? [NodePath.join(location.rootPath, "settings.json")]
+      : [NodePath.join(location.rootPath, kind)];
+  }
+  if (location.harness === "codex") {
+    return kind === "extensions"
+      ? []
+      : kind === "plugins"
+        ? [location.configPath, NodePath.join(location.rootPath, "plugins")]
+        : [NodePath.join(location.rootPath, "skills"), location.configPath];
+  }
+  if (location.harness === "claude") {
+    return kind === "extensions"
+      ? []
+      : kind === "plugins"
+        ? [
+            NodePath.join(location.rootPath, "plugins", "installed_plugins.json"),
+            NodePath.join(location.rootPath, "settings.json"),
+          ]
+        : [NodePath.join(location.rootPath, "skills")];
+  }
+  if (location.harness === "cursor") {
+    return [
+      NodePath.join(
+        location.rootPath,
+        kind === "plugins" ? NodePath.join("plugins", "cache") : kind,
+      ),
+    ];
+  }
+  if (location.harness === "grok") {
+    return kind === "extensions"
+      ? []
+      : [NodePath.join(location.rootPath, kind), location.configPath];
+  }
+  return kind === "extensions"
+    ? []
+    : kind === "plugins"
+      ? [NodePath.join(location.rootPath, "plugins"), location.configPath]
+      : [NodePath.join(location.rootPath, "skills")];
+}
+
+function supportsAssetToggle(harness: ExowattHarnessId, kind: ExowattHarnessAssetKind): boolean {
+  return (
+    (harness === "codex" && kind === "plugins") ||
+    (harness === "claude" && kind === "plugins") ||
+    (harness === "grok" && (kind === "skills" || kind === "plugins"))
+  );
+}
+
+async function assetsFor(
+  location: HarnessLocation,
+  kind: ExowattHarnessAssetKind,
+): Promise<ReadonlyArray<ExowattHarnessAsset>> {
+  const sourcePaths = sourcePathsForAsset(location, kind);
+  if (sourcePaths.length === 0) return [];
+  if (location.harness === "phi" && kind === "plugins") {
+    const settingsPath = sourcePaths[0]!;
+    return packageAssets(await readOptional(settingsPath), settingsPath);
+  }
+  if (location.harness === "codex" && kind === "plugins") {
+    return codexPluginAssets(await readOptional(location.configPath), location.configPath);
+  }
+  if (location.harness === "claude" && kind === "plugins") {
+    return claudePluginAssets(location);
+  }
+  if (location.harness === "cursor" && kind === "plugins") {
+    return cursorPluginAssets(location.rootPath);
+  }
+  if (location.harness === "cursor" && kind === "extensions") {
+    return cursorExtensionAssets(location.rootPath);
+  }
+  if (location.harness === "opencode" && kind === "plugins") {
+    return openCodePluginAssets(await existingConfigPath(location));
+  }
+  const directoryPath = sourcePaths[0]!;
+  const assets =
+    kind === "skills" ? await skillAssets(directoryPath) : await directoryAssets(directoryPath);
+  if (location.harness !== "grok" || kind === "extensions") return assets;
+  const disabled = disabledNames(await readOptional(location.configPath), kind);
+  return assets.map((asset) => ({
+    ...asset,
+    status: disabled.has(asset.name) ? "disabled" : "enabled",
+  }));
+}
+
+async function listAssets(
+  kind: ExowattHarnessAssetKind,
+): Promise<ExowattHarnessAssetInventoryResult> {
+  const locations = resolveHarnessLocations();
+  return {
+    harnesses: await Promise.all(
+      HARNESSES.map(async (harness): Promise<ExowattHarnessAssetInventory> => {
+        const location = locations[harness];
+        return {
+          harness,
+          label: location.label,
+          kind,
+          sourcePaths: [...sourcePathsForAsset(location, kind)],
+          supportsToggle: supportsAssetToggle(harness, kind),
+          assets: [...(await assetsFor(location, kind))],
+          warnings: [],
+        };
+      }),
+    ),
+  };
+}
+
+export const listHarnessAssets = Effect.fn("listHarnessAssets")(
+  (input: ExowattHarnessAssetListInput) =>
+    Effect.tryPromise({
+      try: () => listAssets(input.kind),
+      catch: (cause) =>
+        error("list-assets", cause instanceof Error ? cause.message : String(cause)),
+    }),
+);
+
+export const toggleHarnessAsset = Effect.fn("toggleHarnessAsset")(
+  (input: ExowattHarnessAssetToggleInput) =>
+    Effect.tryPromise({
+      try: async () => {
+        const location = resolveHarnessLocations()[input.harness];
+        if (!supportsAssetToggle(input.harness, input.kind)) {
+          throw error(
+            "toggle-asset",
+            `${location.label} does not expose a stable toggle for this item.`,
+          );
+        }
+        if (input.harness === "codex" && input.kind === "plugins") {
+          const raw = await readOptional(location.configPath);
+          await atomicWrite(
+            location.configPath,
+            applyCodexPluginEnabled(raw, input.name, input.enabled),
+          );
+        } else if (input.harness === "claude" && input.kind === "plugins") {
+          const settingsPath = NodePath.join(location.rootPath, "settings.json");
+          const raw = (await readOptional(settingsPath)) || "{}\n";
+          const next = applyEdits(
+            raw,
+            modify(raw, ["enabledPlugins", input.name], input.enabled, {
+              formattingOptions: jsonFormatting(raw),
+            }),
+          );
+          await atomicWrite(settingsPath, next);
+        } else if (input.harness === "grok" && input.kind !== "extensions") {
+          const raw = await readOptional(location.configPath);
+          const disabled = new Set(disabledNames(raw, input.kind));
+          if (input.enabled) disabled.delete(input.name);
+          else disabled.add(input.name);
+          await atomicWrite(location.configPath, applyDisabledNames(raw, input.kind, disabled));
+        }
+        return listAssets(input.kind);
+      },
+      catch: (cause) =>
+        isHarnessConfigError(cause)
+          ? cause
+          : error("toggle-asset", cause instanceof Error ? cause.message : String(cause)),
     }),
 );

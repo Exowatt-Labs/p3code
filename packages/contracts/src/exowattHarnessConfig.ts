@@ -75,6 +75,47 @@ export const ExowattHarnessMcpToggleInput = Schema.Struct({
 });
 export type ExowattHarnessMcpToggleInput = typeof ExowattHarnessMcpToggleInput.Type;
 
+export const ExowattHarnessAssetKind = Schema.Literals(["skills", "plugins", "extensions"]);
+export type ExowattHarnessAssetKind = typeof ExowattHarnessAssetKind.Type;
+
+export const ExowattHarnessAsset = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  status: ExowattHarnessItemStatus,
+  sourcePath: TrimmedNonEmptyString,
+});
+export type ExowattHarnessAsset = typeof ExowattHarnessAsset.Type;
+
+export const ExowattHarnessAssetInventory = Schema.Struct({
+  harness: ExowattHarnessId,
+  label: TrimmedNonEmptyString,
+  kind: ExowattHarnessAssetKind,
+  sourcePaths: Schema.Array(Schema.String),
+  supportsToggle: Schema.Boolean,
+  assets: Schema.Array(ExowattHarnessAsset),
+  warnings: Schema.Array(Schema.String),
+});
+export type ExowattHarnessAssetInventory = typeof ExowattHarnessAssetInventory.Type;
+
+export const ExowattHarnessAssetInventoryResult = Schema.Struct({
+  harnesses: Schema.Array(ExowattHarnessAssetInventory),
+});
+export type ExowattHarnessAssetInventoryResult = typeof ExowattHarnessAssetInventoryResult.Type;
+
+export const ExowattHarnessAssetListInput = Schema.Struct({
+  kind: ExowattHarnessAssetKind,
+});
+export type ExowattHarnessAssetListInput = typeof ExowattHarnessAssetListInput.Type;
+
+export const ExowattHarnessAssetToggleInput = Schema.Struct({
+  harness: ExowattHarnessId,
+  kind: ExowattHarnessAssetKind,
+  name: TrimmedNonEmptyString,
+  sourcePath: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+export type ExowattHarnessAssetToggleInput = typeof ExowattHarnessAssetToggleInput.Type;
+
 export class ExowattHarnessConfigError extends Schema.TaggedErrorClass<ExowattHarnessConfigError>()(
   "ExowattHarnessConfigError",
   {

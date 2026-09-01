@@ -4,7 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  applyCodexPluginEnabled,
+  applyDisabledNames,
   addMcpServerToContents,
+  codexPluginAssets,
+  disabledNames,
   parseJsonMcpConfig,
   parseOpenCodeMcpConfig,
   parseTomlMcpConfig,
@@ -140,5 +144,29 @@ describe("Exowatt harness MCP config", () => {
       command: "uvx",
       args: ["example-server"],
     });
+  });
+
+  it("parses and toggles Codex plugin tables", async () => {
+    const raw = await fixture("codex-config.toml");
+    expect(codexPluginAssets(raw, "/tmp/config.toml")).toEqual([
+      expect.objectContaining({ name: "documents@example", status: "enabled" }),
+      expect.objectContaining({ name: "legacy@example", status: "disabled" }),
+    ]);
+
+    const toggled = applyCodexPluginEnabled(raw, "documents@example", false);
+    expect(codexPluginAssets(toggled, "/tmp/config.toml")[0]).toMatchObject({
+      name: "documents@example",
+      status: "disabled",
+    });
+  });
+
+  it("updates Grok disabled lists without disturbing neighboring config", async () => {
+    const raw = await fixture("grok-config.toml");
+    expect([...disabledNames(raw, "skills")]).toEqual(["legacy-skill"]);
+
+    const next = applyDisabledNames(raw, "skills", new Set(["review", "deploy"]));
+    expect([...disabledNames(next, "skills")].sort()).toEqual(["deploy", "review"]);
+    expect(next).toContain("[mcp_servers.search]");
+    expect(next).toContain('disabled = ["legacy-plugin"]');
   });
 });
