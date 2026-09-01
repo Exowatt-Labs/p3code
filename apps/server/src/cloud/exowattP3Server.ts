@@ -57,7 +57,6 @@ export function resolveExowattServerManifestPath(moduleUrl: string): string {
 
 export function readExowattServerManifest(manifestPath: string): unknown {
   try {
-    // @effect-diagnostics-next-line preferSchemaOverJson:off - best-effort marker lookup.
     return JSON.parse(NodeFS.readFileSync(manifestPath, "utf8"));
   } catch {
     return undefined;
