@@ -51,7 +51,7 @@ const clientSettings: ClientSettings = {
   },
   sidebarProjectSortOrder: "manual",
   sidebarThreadSortOrder: "created_at",
-  exowattSidebarThreadGroupByProject: true,
+  "exowatt.sidebarGroupByProject": true,
   exowattSidebarThreadFilter: "running",
   sidebarThreadPreviewCount: 6,
   legacySidebarEnabled: false,
