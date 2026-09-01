@@ -17,7 +17,12 @@ const RESERVED_PHI_LAUNCH_ARGUMENTS = new Set([
   "--resume",
   "-r",
   "--session",
+  "--session-dir",
   "--session-id",
+  "--approve",
+  "-a",
+  "--no-approve",
+  "-na",
   "--version",
   "-v",
 ]);
@@ -35,7 +40,6 @@ const PHI_ARGUMENTS_WITH_VALUES = new Set([
   "-n",
   "--prompt-template",
   "--provider",
-  "--session-dir",
   "--skill",
   "--system-prompt",
   "--theme",
@@ -47,10 +51,6 @@ const PHI_ARGUMENTS_WITH_VALUES = new Set([
 ]);
 
 const PHI_ARGUMENTS_WITHOUT_VALUES = new Set([
-  "--approve",
-  "-a",
-  "--no-approve",
-  "-na",
   "--no-builtin-tools",
   "-nbt",
   "--no-context-files",
@@ -91,8 +91,8 @@ function normalizePhiBuiltInEqualsArguments(args: ReadonlyArray<string>): Readon
 }
 
 /**
- * Phi may still receive its native model, resource, extension, trust, and
- * storage flags. P3 owns only RPC execution mode and native session identity.
+ * Phi may still receive native model, resource, extension, and trust flags.
+ * P3 owns RPC mode, session location/identity, and approval enforcement.
  */
 export function resolvePhiLaunchArgs(launchArgs: string): PhiLaunchArgsResolution {
   const args = normalizePhiBuiltInEqualsArguments(tokenizeCliArgs(launchArgs));
@@ -157,6 +157,7 @@ export function buildPhiRpcLaunch(input: {
   readonly launchArgs: ReadonlyArray<string>;
   readonly environment: NodeJS.ProcessEnv;
   readonly ephemeral?: boolean | undefined;
+  readonly runtimeExtensionPath?: string | undefined;
 }): PhiRpcLaunch {
   return {
     command: input.binaryPath?.trim() || DEFAULT_PHI_BINARY,
@@ -165,6 +166,7 @@ export function buildPhiRpcLaunch(input: {
       "rpc",
       ...(input.ephemeral === true ? ["--no-session"] : []),
       ...input.launchArgs,
+      ...(input.runtimeExtensionPath ? ["--extension", input.runtimeExtensionPath] : []),
     ],
     env: { ...input.environment },
   };
