@@ -1,0 +1,36 @@
+import { assert, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/unstable/sql/SqlClient";
+
+import { applyExowattSchemaPatches } from "./ExowattSchemaPatches.ts";
+import { runMigrations } from "./Migrations.ts";
+import * as NodeSqliteClient from "./NodeSqliteClient.ts";
+
+const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
+
+layer("ExowattSchemaPatches", (it) => {
+  it.effect("adds the thread icon column after upstream migrations and is idempotent", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* runMigrations();
+
+      const columns = yield* sql<{ readonly name: string }>`
+        PRAGMA table_info(projection_threads)
+      `;
+      assert.ok(columns.some((column) => column.name === "exowatt_icon"));
+
+      const secondRun = yield* applyExowattSchemaPatches();
+      assert.deepStrictEqual(secondRun, []);
+    }),
+  );
+
+  it.effect("does nothing before the projection tables exist", () =>
+    Effect.gen(function* () {
+      yield* runMigrations({ toMigrationInclusive: 4 });
+      const added = yield* applyExowattSchemaPatches();
+      assert.deepStrictEqual(added, []);
+    }),
+  );
+});
