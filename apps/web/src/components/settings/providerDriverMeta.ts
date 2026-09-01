@@ -48,6 +48,13 @@ export interface ProviderEnvironmentFieldDefinition {
 
 const PROVIDER_CLIENT_DEFINITIONS: readonly ProviderClientDefinition[] = [
   {
+    value: ProviderDriverKind.make("phi"),
+    label: "Phi",
+    icon: PiAgentIcon,
+    badgeLabel: "Stable Adapter",
+    settingsSchema: PhiSettings,
+  },
+  {
     value: ProviderDriverKind.make("codex"),
     label: "Codex",
     settingsSchema: CodexSettings,
