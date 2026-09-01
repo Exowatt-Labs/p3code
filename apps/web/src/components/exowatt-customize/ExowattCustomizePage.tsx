@@ -1,0 +1,304 @@
+import type {
+  ExowattAccent,
+  ExowattSidebarDensity,
+  ExowattSidebarThreadSortMode,
+  ExowattStatusLightBlink,
+  ExowattThemeMode,
+} from "@t3tools/contracts/settings";
+import { Link } from "@tanstack/react-router";
+import {
+  ArrowUpRightIcon,
+  ListFilterIcon,
+  PaletteIcon,
+  SparklesIcon,
+  SunMediumIcon,
+} from "lucide-react";
+
+import { isElectron } from "../../env";
+import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
+import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
+import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SidebarInset } from "../ui/sidebar";
+import { Switch } from "../ui/switch";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
+import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { EXOWATT_ACCENT_PRESETS, selectExowattCustomization } from "./exowattCustomize";
+
+const THEME_OPTIONS: ReadonlyArray<{ value: ExowattThemeMode; label: string }> = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "System" },
+];
+
+const BLINK_LABELS: Record<Exclude<ExowattStatusLightBlink, "off">, string> = {
+  subtle: "Subtle",
+  standard: "Standard",
+  strong: "Strong",
+};
+
+const SORT_LABELS: Record<ExowattSidebarThreadSortMode, string> = {
+  activity: "Recent activity",
+  created_at: "Date created",
+  name: "Name",
+  status: "Status",
+};
+
+function AccentPicker({
+  value,
+  onChange,
+}: {
+  readonly value: ExowattAccent;
+  readonly onChange: (accent: ExowattAccent) => void;
+}) {
+  return (
+    <div aria-label="Exowatt accent color" className="flex flex-wrap gap-1.5" role="radiogroup">
+      {EXOWATT_ACCENT_PRESETS.map((preset) => (
+        <button
+          key={preset.id}
+          aria-checked={preset.id === value}
+          aria-label={preset.label}
+          className={cn(
+            "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+            preset.id === value
+              ? "border-ring bg-accent text-accent-foreground"
+              : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+          onClick={() => onChange(preset.id)}
+          role="radio"
+          type="button"
+        >
+          <span
+            aria-hidden="true"
+            className="size-3.5 rounded-full ring-1 ring-black/10 dark:ring-white/15"
+            style={{ background: preset.color }}
+          />
+          {preset.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ExowattCustomizePage() {
+  const settings = useClientSettings(selectExowattCustomization);
+  const updateSettings = useUpdateClientSettings();
+  const blink = settings["exowatt.statusLightBlink"];
+  const blinkEnabled = blink !== "off";
+  const blinkIntensity = blinkEnabled ? blink : "standard";
+
+  const updateTheme = (value: string) => {
+    if (value === "light" || value === "dark" || value === "system") {
+      updateSettings({ "exowatt.theme": value });
+    }
+  };
+  const updateBlinkIntensity = (value: string | null) => {
+    if (value === "subtle" || value === "standard" || value === "strong") {
+      updateSettings({ "exowatt.statusLightBlink": value });
+    }
+  };
+  const updateDensity = (value: string | null) => {
+    if (value === "comfortable" || value === "compact") {
+      updateSettings({ "exowatt.sidebarDensity": value as ExowattSidebarDensity });
+    }
+  };
+  const updateSort = (value: string | null) => {
+    if (value === "activity" || value === "created_at" || value === "name" || value === "status") {
+      updateSettings({ "exowatt.sidebarSort": value });
+    }
+  };
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
+        <WorkspacePageHeader electron={isElectron}>
+          <WorkspaceBreadcrumb ariaLabel="Customize breadcrumb">
+            <WorkspaceBreadcrumbItem current>
+              <h1>Customize</h1>
+            </WorkspaceBreadcrumbItem>
+          </WorkspaceBreadcrumb>
+        </WorkspacePageHeader>
+
+        <div className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto">
+          <WorkspacePageContainer className="gap-10">
+            <section className="relative overflow-hidden rounded-2xl border border-border bg-card px-5 py-6 sm:px-6">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 opacity-80"
+                style={{
+                  background:
+                    "radial-gradient(34rem 15rem at 12% 110%, color-mix(in oklab, var(--exowatt-accent) 22%, transparent), transparent)",
+                }}
+              />
+              <div className="relative max-w-2xl">
+                <div className="mb-3 flex size-9 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                  <SunMediumIcon className="size-5" />
+                </div>
+                <h2 className="text-xl font-semibold tracking-tight">
+                  Make P3 Code feel like yours.
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  These P3-specific choices update instantly and stay on this device.
+                </p>
+              </div>
+            </section>
+
+            <SettingsSection icon={<PaletteIcon className="size-4.5" />} title="Look and feel">
+              <SettingsRow
+                title="Theme"
+                description="Use a light or dark workspace, or follow your system."
+                control={
+                  <ToggleGroup
+                    aria-label="Theme"
+                    value={[settings["exowatt.theme"]]}
+                    variant="segmented"
+                    onValueChange={(value) => {
+                      const next = value[0];
+                      if (next) updateTheme(next);
+                    }}
+                  >
+                    {THEME_OPTIONS.map((option) => (
+                      <Toggle key={option.value} value={option.value}>
+                        {option.label}
+                      </Toggle>
+                    ))}
+                  </ToggleGroup>
+                }
+              />
+              <SettingsRow
+                title="Exowatt accent"
+                description="Sunrise orange is the P3 default; choose another signal color when you want it."
+                control={
+                  <AccentPicker
+                    value={settings["exowatt.accent"]}
+                    onChange={(value) => updateSettings({ "exowatt.accent": value })}
+                  />
+                }
+              />
+              <SettingsRow
+                title="New-thread sunrise"
+                description="Show the warm sunrise visual behind a fresh thread."
+                control={
+                  <Switch
+                    aria-label="Show new-thread sunrise"
+                    checked={settings["exowatt.newThreadSunrise"]}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ "exowatt.newThreadSunrise": checked })
+                    }
+                  />
+                }
+              />
+            </SettingsSection>
+
+            <SettingsSection
+              icon={<SparklesIcon className="size-4.5" />}
+              title="Motion and signals"
+            >
+              <SettingsRow
+                title="Status-light blink"
+                description="Animate active agent and thread status lights at your preferred intensity."
+                control={
+                  <div className="flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 animate-status-pulse rounded-full bg-blue-500"
+                      data-status-light="running"
+                    />
+                    <Switch
+                      aria-label="Blink status lights"
+                      checked={blinkEnabled}
+                      onCheckedChange={(checked) =>
+                        updateSettings({
+                          "exowatt.statusLightBlink": checked ? blinkIntensity : "off",
+                        })
+                      }
+                    />
+                    <Select value={blinkIntensity} onValueChange={updateBlinkIntensity}>
+                      <SelectTrigger
+                        aria-label="Status-light blink intensity"
+                        className="w-28"
+                        disabled={!blinkEnabled}
+                        size="compact"
+                      >
+                        <SelectValue>{BLINK_LABELS[blinkIntensity]}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="end" alignItemWithTrigger={false}>
+                        {Object.entries(BLINK_LABELS).map(([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+                }
+              />
+            </SettingsSection>
+
+            <SettingsSection icon={<ListFilterIcon className="size-4.5" />} title="Sidebar">
+              <SettingsRow
+                title="Density"
+                description="Choose roomier rows or fit more navigation into the same space."
+                control={
+                  <Select value={settings["exowatt.sidebarDensity"]} onValueChange={updateDensity}>
+                    <SelectTrigger aria-label="Sidebar density" className="w-36">
+                      <SelectValue>
+                        {settings["exowatt.sidebarDensity"] === "compact"
+                          ? "Compact"
+                          : "Comfortable"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup align="end" alignItemWithTrigger={false}>
+                      <SelectItem value="comfortable">Comfortable</SelectItem>
+                      <SelectItem value="compact">Compact</SelectItem>
+                    </SelectPopup>
+                  </Select>
+                }
+              />
+              <SettingsRow
+                title="Default thread sort"
+                description="Set the initial ordering used by the thread sidebar."
+                control={
+                  <Select value={settings["exowatt.sidebarSort"]} onValueChange={updateSort}>
+                    <SelectTrigger aria-label="Default thread sort" className="w-40">
+                      <SelectValue>{SORT_LABELS[settings["exowatt.sidebarSort"]]}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup align="end" alignItemWithTrigger={false}>
+                      {Object.entries(SORT_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                }
+              />
+            </SettingsSection>
+
+            <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold">Looking for the rest?</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Providers, keybindings, advanced appearance, and general behavior stay in
+                  Settings.
+                </p>
+              </div>
+              <Button
+                render={<Link to="/settings/general" />}
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+              >
+                Open Settings
+                <ArrowUpRightIcon className="size-3.5" />
+              </Button>
+            </section>
+          </WorkspacePageContainer>
+        </div>
+      </div>
+    </SidebarInset>
+  );
+}
