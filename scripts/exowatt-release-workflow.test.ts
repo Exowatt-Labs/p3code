@@ -65,13 +65,23 @@ it("never rewrites exowatt/main when the stack is already on the upstream tag", 
   assert.include(script, 'echo "rebased=true" >> "${GITHUB_OUTPUT}"');
   // The forced-rebuild branch must exit before any `git rebase` runs.
   const forcedRebuild = script.indexOf('echo "rebased=false"');
-  const rebaseCall = script.indexOf("git rebase --onto");
+  // exowatt/main carries merge commits and duplicate lineages; only a
+  // topology-preserving rebase replays it cleanly onto a new upstream tag.
+  const rebaseCall = script.indexOf("git rebase --rebase-merges --onto");
   assert.isAbove(forcedRebuild, -1);
   assert.isAbove(rebaseCall, forcedRebuild);
 
   const push = stepNamed("Push rebased patch branch") as WorkflowStep & { readonly if?: string };
   assert.include(String(push.if), "steps.rebase.outputs.rebased == 'true'");
   assert.include(String(push.run), "--force-with-lease");
+});
+
+it("attaches the bundled P3 server tarball to the release for remote hosts", () => {
+  const publish = stepNamed("Publish release").run ?? "";
+  assert.include(publish, "-name 't3-*.tgz'");
+  assert.include(publish, 'SERVER_OUT="P3-Code-server-${RELVER}.tgz"');
+  assert.include(publish, '"${SERVER_OUT}.sha256"');
+  assert.include(publish, 'gh release create "v${RELVER}" "${ASSETS[@]}"');
 });
 
 it("keys reusable native downloads to their complete inputs", () => {

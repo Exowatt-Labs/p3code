@@ -93,7 +93,10 @@ jobs:
           fi
           BASE="$(git merge-base HEAD "${TAG}")"
           echo "Rebasing patch stack from base ${BASE} onto ${TAG}"
-          if ! git rebase --onto "${TAG}" "${BASE}"; then
+          # --rebase-merges replays the branch topology as-is. A flat rebase
+          # linearizes merged PRs and re-applies the duplicate lineages already
+          # on exowatt/main, which conflicts with itself before reaching the tag.
+          if ! git rebase --rebase-merges --onto "${TAG}" "${BASE}"; then
             git rebase --abort || true
             ISSUE_URL="$(gh issue create \
               --title "Patch rebase conflict onto ${TAG}" \
@@ -189,10 +192,23 @@ jobs:
           OUT="P3-Code-${RELVER}-arm64.dmg"
           cp "${DMG}" "${OUT}"
           SHA="$(shasum -a 256 "${OUT}" | awk '{print $1}')"
-          gh release create "v${RELVER}" "${OUT}" \
+          ASSETS=("${OUT}")
+          # The desktop build also emits the P3 server npm tarball it bundles
+          # for SSH remotes (scripts/lib/exowatt-remote-server-package.ts).
+          # Attach it so operators can pre-install it by hand: npm i -g <tgz>.
+          SERVER_TGZ="$(find "$(dirname "${DMG}")" -maxdepth 1 -name 't3-*.tgz' | head -1)"
+          if [ -n "${SERVER_TGZ}" ]; then
+            SERVER_OUT="P3-Code-server-${RELVER}.tgz"
+            cp "${SERVER_TGZ}" "${SERVER_OUT}"
+            shasum -a 256 "${SERVER_OUT}" > "${SERVER_OUT}.sha256"
+            ASSETS+=("${SERVER_OUT}" "${SERVER_OUT}.sha256")
+          else
+            echo "::warning::No P3 server tarball found next to the DMG; skipping the server release asset."
+          fi
+          gh release create "v${RELVER}" "${ASSETS[@]}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "P3 Code ${RELVER}" \
-            --notes "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap."
+            --notes "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap. The P3-Code-server tarball is the server build the desktop installs on SSH remote hosts."
           echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
           echo "sha256=${SHA}" >> "${GITHUB_OUTPUT}"
 
