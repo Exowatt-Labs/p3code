@@ -82,7 +82,7 @@ describe("desktop update button state", () => {
       canRetry: true,
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("install");
-    expect(getDesktopUpdateButtonTooltip(state)).toContain("Click to install and restart");
+    expect(getDesktopUpdateButtonTooltip(state)).toContain("Restart to update");
   });
 
   it("prefers a newly available release over a stale downloaded version", () => {
@@ -253,7 +253,7 @@ describe("desktop update UI helpers", () => {
     expect(getArm64IntelBuildWarningDescription(state)).toContain("Download the available update");
   });
 
-  it("includes the downloaded version in the install confirmation copy", () => {
+  it("includes the downloaded version in legacy confirmation copy", () => {
     expect(
       getDesktopUpdateInstallConfirmationMessage({
         availableVersion: "1.1.0",
