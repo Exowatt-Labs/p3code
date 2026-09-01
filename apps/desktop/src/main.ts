@@ -21,6 +21,7 @@ import type { RemoteT3RunnerOptions } from "@t3tools/ssh/tunnel";
 import serverPackageJson from "../../server/package.json" with { type: "json" };
 
 import * as DesktopIpc from "./ipc/DesktopIpc.ts";
+import * as IpcChannels from "./ipc/channels.ts";
 import * as ElectronApp from "./electron/ElectronApp.ts";
 import * as ElectronDialog from "./electron/ElectronDialog.ts";
 import * as ElectronMenu from "./electron/ElectronMenu.ts";
@@ -120,19 +121,20 @@ const desktopSshEnvironmentLayer = Layer.unwrap(
   Effect.gen(function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const settings = yield* DesktopAppSettings.DesktopAppSettings;
-    // Exowatt: packaged builds ship the P3 server tarball; install it on the
-    // remote (and verify `phi`) instead of upstream's `npx t3@<version>`.
-    const prepareRemoteRunner = yield* ExowattRemoteServerSource.resolveExowattPrepareRemoteRunner({
-      resourcesPath: environment.resourcesPath,
-      appVersion: environment.appVersion,
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    // Exowatt: remotes run a compatible installed P3 server (or the bundled
+    // one, verified alongside `phi`) — never upstream's `npx t3@<version>`,
+    // in dev builds too. Background upgrades report to the renderer as a toast.
+    const prepareRemoteRunner = ExowattRemoteServerSource.resolveExowattPrepareRemoteRunner({
+      environment,
+      onEvent: (event) =>
+        electronWindow.sendAll(IpcChannels.EXOWATT_REMOTE_SERVER_EVENT_CHANNEL, event),
     });
     return DesktopSshEnvironment.layer({
       resolveCliRunner: settings.get.pipe(
         Effect.map((currentSettings) => resolveDesktopSshCliRunner(environment, currentSettings)),
       ),
-      ...(Option.isSome(prepareRemoteRunner)
-        ? { prepareRemoteRunner: prepareRemoteRunner.value }
-        : {}),
+      prepareRemoteRunner,
     });
   }),
 );

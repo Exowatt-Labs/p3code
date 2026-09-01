@@ -9,6 +9,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import {
+  EXOWATT_P3_SERVER_COMPAT,
+  EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY,
+} from "@t3tools/contracts";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 
 import serverPackageJson from "../../apps/server/package.json" with { type: "json" };
@@ -47,6 +51,8 @@ export interface ExowattRemoteServerPackageJson {
   readonly overrides: Record<string, string>;
   /** Marks a P3 server build; see apps/server/src/cloud/exowattP3Server.ts. */
   readonly exowattP3Server: true;
+  /** Desktop/server compatibility token; see EXOWATT_P3_SERVER_COMPAT. */
+  readonly [EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY]: string;
 }
 
 /**
@@ -72,6 +78,8 @@ export function buildExowattRemoteServerPackageJson(input: {
     overrides: selectNpmCompatibleOverrides(input.overrides),
     // The server reads this at runtime to refuse stock `t3` npm self-updates.
     exowattP3Server: true,
+    // The desktop's remote probe reads this to pick a compatible installed server.
+    [EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY]: EXOWATT_P3_SERVER_COMPAT,
   };
 }
 

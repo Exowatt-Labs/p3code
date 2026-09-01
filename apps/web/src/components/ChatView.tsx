@@ -401,6 +401,11 @@ import {
   EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL,
   resolveExowattStockRemoteServerAction,
 } from "./chat/exowattStockRemoteServer";
+import {
+  EXOWATT_PUSH_DEV_SERVER_LABEL,
+  resolveExowattPushDevServerAction,
+  shouldOfferExowattPushDevServer,
+} from "./chat/exowattRemoteServer";
 import { assetEnvironment } from "../state/assets";
 import { readPreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -2030,6 +2035,52 @@ function ChatViewContent(props: ChatViewProps) {
     },
     [exowattStockRemoteServerAction, handleReconnectActiveEnvironment],
   );
+  // Exowatt (dev builds): nothing compatible on the remote and no bundled
+  // server; offer to install the worktree's packed server instead of stock t3.
+  const exowattPushDevServerAction = useMemo(() => {
+    const action = resolveExowattPushDevServerAction({
+      environment: activeEnvironment,
+      bridge: window.desktopBridge,
+      isDevelopment: import.meta.env.DEV,
+    });
+    return shouldOfferExowattPushDevServer({
+      action,
+      error: activeEnvironment?.connection.error ?? null,
+    })
+      ? action
+      : null;
+  }, [activeEnvironment]);
+  const [exowattPushingDevServer, setExowattPushingDevServer] = useState(false);
+  const handleExowattPushDevServer = useCallback(
+    async (environmentId: EnvironmentId) => {
+      if (exowattPushDevServerAction === null) return;
+      setExowattPushingDevServer(true);
+      try {
+        const result = await exowattPushDevServerAction.push();
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title: `Dev server ${result.version} installed on ${exowattPushDevServerAction.host}`,
+            description: "Reconnecting with the pushed server.",
+          }),
+        );
+      } catch (error) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not push the dev server",
+            description:
+              error instanceof Error ? error.message : "The remote host rejected the install.",
+          }),
+        );
+        return;
+      } finally {
+        setExowattPushingDevServer(false);
+      }
+      await handleReconnectActiveEnvironment(environmentId);
+    },
+    [exowattPushDevServerAction, handleReconnectActiveEnvironment],
+  );
   const logicalProjectEnvironments = useMemo(() => {
     if (!activeProject) return [];
     const logicalKey = deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings);
@@ -2291,9 +2342,24 @@ function ChatViewContent(props: ChatViewProps) {
                     : EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL}
                 </Button>
               ) : null}
+              {exowattPushDevServerAction !== null ? (
+                <Button
+                  size="xs"
+                  disabled={exowattPushingDevServer}
+                  onClick={() =>
+                    void handleExowattPushDevServer(activeEnvironmentUnavailableState.environmentId)
+                  }
+                >
+                  {exowattPushingDevServer ? "Pushing..." : EXOWATT_PUSH_DEV_SERVER_LABEL}
+                </Button>
+              ) : null}
               <Button
                 size="xs"
-                variant={exowattStockRemoteServerAction !== null ? "outline" : undefined}
+                variant={
+                  exowattStockRemoteServerAction !== null || exowattPushDevServerAction !== null
+                    ? "outline"
+                    : undefined
+                }
                 disabled={environmentReconnecting}
                 onClick={() =>
                   void handleReconnectActiveEnvironment(
@@ -2397,6 +2463,9 @@ function ChatViewContent(props: ChatViewProps) {
     exowattStockRemoteServerAction,
     exowattStoppingStockRemoteServer,
     handleExowattStopStockRemoteServer,
+    exowattPushDevServerAction,
+    exowattPushingDevServer,
+    handleExowattPushDevServer,
     navigate,
     setDismissedVersionMismatchKey,
     showVersionMismatchBanner,
