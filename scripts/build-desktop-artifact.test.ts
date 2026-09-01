@@ -568,6 +568,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
         undefined,
       );
+      const macDmgOnly = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        true,
+      );
       const linux = yield* createBuildConfig(
         "linux",
         "AppImage",
@@ -646,6 +657,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         iconSize: 80,
         iconTextSize: 12,
       });
+      assert.deepStrictEqual((mac.mac as Record<string, unknown>).target, ["dmg", "zip"]);
+      assert.deepStrictEqual((macDmgOnly.mac as Record<string, unknown>).target, ["dmg"]);
       // Linux must register the renderer schemes so the generated .desktop
       // entry advertises MimeType=x-scheme-handler/t3code; for OAuth deep links.
       assert.deepStrictEqual((linux.linux as Record<string, unknown>).protocols, [
