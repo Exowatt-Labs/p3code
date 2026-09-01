@@ -111,26 +111,54 @@ jobs:
             -f run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             -f upstream_tag="${TAG}" || true
 
-      - name: Set up pnpm
+      - name: Set up Vite+
         if: steps.rebase.outputs.skip != 'true'
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node
-        if: steps.rebase.outputs.skip != 'true'
-        uses: actions/setup-node@v4
+        uses: voidzero-dev/setup-vp@v1
         with:
           node-version-file: package.json
-          cache: pnpm
+          cache: true
+          run-install: false
 
-      - name: Install dependencies
+      # These caches contain immutable, versioned downloads. Exact keys avoid
+      # carrying a stale binary across dependency or source changes.
+      - name: Cache Electron downloads
         if: steps.rebase.outputs.skip != 'true'
-        run: pnpm install --frozen-lockfile
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: p3-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/desktop/package.json') }}
+
+      # The desktop graph is desktop + server + web + their workspace
+      # dependencies. Excluding mobile/marketing/infra cuts almost half the
+      # linked packages while preserving the exact graph used by the packager.
+      - name: Install desktop dependencies
+        if: steps.rebase.outputs.skip != 'true'
+        run: vp install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+
+      - name: Cache resource monitor
+        if: steps.rebase.outputs.skip != 'true'
+        id: resource_monitor_cache
+        uses: actions/cache@v6
+        with:
+          path: native/resource-monitor/target/aarch64-apple-darwin/release/t3-resource-monitor
+          key: p3-resource-monitor-aarch64-apple-darwin-${{ hashFiles('native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/src/**') }}
+
+      - name: Set up Rust
+        if: steps.rebase.outputs.skip != 'true' && steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
 
       - name: Build unsigned arm64 DMG
         if: steps.rebase.outputs.skip != 'true'
         env:
           T3CODE_DESKTOP_SIGNED: "false"
-        run: pnpm dist:desktop:dmg:arm64
+          T3CODE_DESKTOP_DMG_ONLY: "true"
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: ${{ steps.resource_monitor_cache.outputs.cache-hit == 'true' }}
+          T3CODE_DESKTOP_VERBOSE: "true"
+        run: vp run dist:desktop:dmg:arm64
 
       - name: Publish release
         if: steps.rebase.outputs.skip != 'true'
