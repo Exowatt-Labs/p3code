@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./productBranding": {
+      "types": "./src/productBranding.ts",
+      "import": "./src/productBranding.ts"
+    },
     "./themePalettes": {
       "types": "./src/themePalettes.ts",
       "import": "./src/themePalettes.ts"

@@ -16,7 +16,7 @@ cask "p3-code" do
   url "https://github.com/Exowatt-Labs/p3code/releases/download/v#{version}/P3-Code-#{version}-arm64.dmg",
       using: GitHubPrivateReleaseDownloadStrategy
   name "P3 Code"
-  desc "Exowatt internal build of T3 Code (upstream stable + Exowatt patch stack)"
+  desc "Exowatt internal P3 Code build (upstream stable + Exowatt patch stack)"
   homepage "https://github.com/Exowatt-Labs/p3code"
 
   app "P3 Code.app"
