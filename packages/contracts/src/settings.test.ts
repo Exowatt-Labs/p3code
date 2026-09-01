@@ -415,6 +415,18 @@ describe("ClientSettings Exowatt customization", () => {
     expect(() => decodeClientSettingsPatch({ "exowatt.statusLightBlink": "maximum" })).toThrow();
     expect(() => decodeClientSettingsPatch({ "exowatt.sidebarSort": "alphabetical" })).toThrow();
   });
+
+  it("carries the retired sidebar header sort key over to exowatt.sidebarSort once", () => {
+    const migrated = decodeClientSettings({ exowattSidebarThreadSortMode: "name" });
+    expect(migrated["exowatt.sidebarSort"]).toBe("name");
+    expect(migrated).not.toHaveProperty("exowattSidebarThreadSortMode");
+
+    const bothPresent = decodeClientSettings({
+      exowattSidebarThreadSortMode: "name",
+      "exowatt.sidebarSort": "status",
+    });
+    expect(bothPresent["exowatt.sidebarSort"]).toBe("status");
+  });
 });
 
 describe("ServerSettings.providerInstances (slice-2 invariant)", () => {
