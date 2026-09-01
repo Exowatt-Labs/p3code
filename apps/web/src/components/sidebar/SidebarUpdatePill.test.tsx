@@ -154,7 +154,7 @@ describe("sidebar updater control", () => {
       cursorClass: "cursor-pointer",
       disabled: false,
       iconStatus: "downloaded",
-      tooltip: "Update 1.1.0 available. Click to install and restart.",
+      tooltip: "Update 1.1.0 is ready. Restart to update.",
     });
   });
 
