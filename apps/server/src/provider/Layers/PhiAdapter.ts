@@ -579,6 +579,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           case "agent_end":
           case "turn_end":
           case "queue_update":
+          // Session auto-naming (`{ type, name }`); P3 owns thread titles.
+          case "session_info_changed":
           case "auto_retry_end":
           case "summarization_retry_attempt_start":
           case "summarization_retry_finished":
