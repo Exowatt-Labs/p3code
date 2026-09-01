@@ -1,4 +1,10 @@
-import { CheckIcon, DownloadIcon, RefreshCwIcon, RotateCwIcon } from "lucide-react";
+import {
+  CheckIcon,
+  DownloadIcon,
+  RefreshCwIcon,
+  RotateCwIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import type { AnimationEventHandler } from "react";
 
 import { cn } from "../../lib/utils";
@@ -11,7 +17,8 @@ export type DesktopUpdateStatusIconState =
   | "checking"
   | "available"
   | "downloading"
-  | "downloaded";
+  | "downloaded"
+  | "error";
 
 function normalizeDesktopUpdateDownloadPercent(percent: number | null): number {
   if (percent === null || !Number.isFinite(percent)) return 0;
@@ -116,6 +123,7 @@ export function DesktopUpdateStatusIcon({
     return <DesktopUpdateDownloadingIcon percent={downloadPercent ?? null} />;
   }
   if (status === "downloaded") return <DesktopUpdateDownloadedIcon />;
+  if (status === "error") return <TriangleAlertIcon className="size-4" />;
 
   return (
     <RefreshCwIcon
