@@ -1,0 +1,81 @@
+import * as NodeFS from "node:fs";
+import * as NodeURL from "node:url";
+
+import { assert, it } from "@effect/vitest";
+import { parse } from "yaml";
+
+interface WorkflowStep {
+  readonly env?: Record<string, unknown>;
+  readonly id?: string;
+  readonly name?: string;
+  readonly run?: string;
+  readonly uses?: string;
+  readonly with?: Record<string, unknown>;
+}
+
+interface ReleaseWorkflow {
+  readonly jobs: {
+    readonly release: {
+      readonly "runs-on": string;
+      readonly steps: ReadonlyArray<WorkflowStep>;
+    };
+  };
+}
+
+const workflowPath = NodeURL.fileURLToPath(
+  new URL("../.github/workflows/exowatt-release.yml", import.meta.url),
+);
+const workflow = parse(NodeFS.readFileSync(workflowPath, "utf8")) as ReleaseWorkflow;
+const release = workflow.jobs.release;
+
+function stepNamed(name: string): WorkflowStep {
+  const step = release.steps.find((candidate) => candidate.name === name);
+  if (!step) {
+    throw new Error(`Missing release workflow step: ${name}`);
+  }
+  return step;
+}
+
+it("keeps the P3 release deterministic and desktop-only", () => {
+  assert.equal(release["runs-on"], "macos-15");
+  assert.deepStrictEqual(stepNamed("Check out patch branch").with, {
+    ref: "exowatt/main",
+    "fetch-depth": 0,
+  });
+
+  const install = stepNamed("Install desktop dependencies").run ?? "";
+  assert.include(install, "--frozen-lockfile");
+  assert.include(install, "--filter=@t3tools/desktop...");
+  assert.include(install, "--filter=t3...");
+  assert.include(install, "--filter=@t3tools/scripts...");
+  assert.notInclude(install, "mobile");
+
+  const build = stepNamed("Build unsigned arm64 DMG");
+  assert.equal(build.run, "vp run dist:desktop:dmg:arm64");
+  assert.equal(build.env?.T3CODE_DESKTOP_SIGNED, "false");
+  assert.equal(build.env?.T3CODE_DESKTOP_DMG_ONLY, "true");
+});
+
+it("keys reusable native downloads to their complete inputs", () => {
+  const electron = stepNamed("Cache Electron downloads");
+  assert.equal(electron.uses, "actions/cache@v6");
+  assert.include(
+    String(electron.with?.key),
+    "hashFiles('pnpm-lock.yaml', 'apps/desktop/package.json')",
+  );
+  assert.notProperty(electron.with ?? {}, "restore-keys");
+
+  const resourceMonitor = stepNamed("Cache resource monitor");
+  assert.equal(resourceMonitor.id, "resource_monitor_cache");
+  assert.include(
+    String(resourceMonitor.with?.key),
+    "hashFiles('native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/src/**')",
+  );
+  assert.notProperty(resourceMonitor.with ?? {}, "restore-keys");
+
+  const build = stepNamed("Build unsigned arm64 DMG");
+  assert.include(
+    String(build.env?.T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR),
+    "steps.resource_monitor_cache.outputs.cache-hit",
+  );
+});
