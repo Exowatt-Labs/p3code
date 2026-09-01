@@ -161,7 +161,22 @@ export interface SshEnvironmentManagerShape {
   readonly disconnectEnvironment: (
     target: DesktopSshEnvironmentTarget,
   ) => Effect.Effect<void, SshEnvironmentEffectError, SshEnvironmentEffectContext>;
+  // Exowatt: one-off authenticated remote operation (no tunnel), e.g. stopping
+  // a stock T3 service so the P3 server can start (exowattRemoteServer.ts).
+  readonly runRemoteOperation: <T>(
+    target: DesktopSshEnvironmentTarget,
+    operation: SshRemoteOperation<T>,
+  ) => Effect.Effect<T, SshEnvironmentEffectError, SshEnvironmentEffectContext>;
 }
+
+export type SshRemoteOperation<T> = (
+  resolvedTarget: DesktopSshEnvironmentTarget,
+  authOptions: SshAuthOptions,
+) => Effect.Effect<
+  T,
+  SshCommandError | SshInvalidTargetError | SshLaunchError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+>;
 
 const RemoteLaunchResult = Schema.Struct({
   remotePort: Schema.Number,
@@ -1637,7 +1652,25 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     );
   });
 
-  return SshEnvironmentManager.of({ ensureEnvironment, disconnectEnvironment });
+  // Exowatt: see SshEnvironmentManagerShape.runRemoteOperation.
+  const runRemoteOperation = Effect.fn("ssh/tunnel.runRemoteOperation")(function* <T>(
+    target: DesktopSshEnvironmentTarget,
+    operation: SshRemoteOperation<T>,
+  ): Effect.fn.Return<T, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
+    const baseResolved = yield* resolveSshTarget(target.alias || target.hostname);
+    const resolvedTarget: DesktopSshEnvironmentTarget = {
+      ...baseResolved,
+      ...(target.username !== null ? { username: target.username } : {}),
+      ...(target.port !== null ? { port: target.port } : {}),
+    };
+    return yield* runWithSshAuth({
+      key: targetConnectionKey(resolvedTarget),
+      target: resolvedTarget,
+      operation: (authOptions) => operation(resolvedTarget, authOptions),
+    });
+  });
+
+  return SshEnvironmentManager.of({ ensureEnvironment, disconnectEnvironment, runRemoteOperation });
 });
 
 /**
