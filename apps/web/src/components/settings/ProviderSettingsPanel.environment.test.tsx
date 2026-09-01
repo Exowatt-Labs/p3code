@@ -190,7 +190,7 @@ describe("EnvironmentProviderSettings routing", () => {
 
   it("routes refresh and provider update commands to the selected environment", async () => {
     atoms.providers = [provider()];
-    const panel = renderPanel();
+    let panel = renderPanel();
     const refreshButton = visitElements(panel, isRefreshButton);
     expect(refreshButton).not.toBeNull();
     (refreshButton?.props.onClick as (() => void) | undefined)?.();
@@ -200,6 +200,13 @@ describe("EnvironmentProviderSettings routing", () => {
       environmentId,
       input: { refreshModels: true },
     });
+
+    const providerRow = visitElements(
+      panel,
+      (element) => element.props.instanceId === codexId && element.props.mode === "list",
+    );
+    (providerRow?.props.onSelect as (() => void) | undefined)?.();
+    panel = renderPanel();
 
     const providerCard = visitElements(
       panel,
