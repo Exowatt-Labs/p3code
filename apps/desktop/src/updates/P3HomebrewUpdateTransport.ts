@@ -1,0 +1,521 @@
+// @effect-diagnostics nodeBuiltinImport:off - detached process execution and pre-service executable probes form the native updater boundary.
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
+
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
+import {
+  DesktopUpdateTransport,
+  DesktopUpdateTransportCheckError,
+  DesktopUpdateTransportDownloadError,
+  DesktopUpdateTransportInstallError,
+} from "./DesktopUpdateTransport.ts";
+
+const RELEASE_REPOSITORY = "Exowatt-Labs/p3code";
+const TAP_NAME = "exowatt-labs/exowatt";
+const TAP_REPOSITORY_URL = "https://github.com/Exowatt-Labs/homebrew-exowatt.git";
+const CASK_NAME = "p3-code";
+const RELEASE_CACHE_TTL_MS = 6 * 60 * 60 * 1_000;
+const INSTALL_RESULT_FILE_NAME = "p3-update-result.json";
+
+type UpdateEventName =
+  | "checking-for-update"
+  | "update-available"
+  | "update-not-available"
+  | "error"
+  | "download-progress"
+  | "update-downloaded";
+
+interface ReleaseCache {
+  readonly checkedAtMs: number;
+  readonly version: string;
+}
+
+interface ExecFileResult {
+  readonly stdout: string;
+}
+
+export interface P3HomebrewUpdateTransportDependencies {
+  readonly now: () => number;
+  readonly executableExists: (path: string) => boolean;
+  readonly execFile: (
+    executable: string,
+    args: ReadonlyArray<string>,
+    options: {
+      readonly env: NodeJS.ProcessEnv;
+      readonly timeout: number;
+    },
+  ) => Promise<ExecFileResult>;
+  readonly writeFile: (path: string, contents: string, mode: number) => Promise<void>;
+  readonly readFile: (path: string) => Promise<string>;
+  readonly removeFile: (path: string) => Promise<void>;
+  readonly makeDirectory: (path: string) => Promise<void>;
+  readonly spawnDetached: (
+    executable: string,
+    args: ReadonlyArray<string>,
+    options: { readonly env: NodeJS.ProcessEnv },
+  ) => { readonly unref: () => void };
+  readonly randomId: () => string;
+  readonly temporaryDirectory: string;
+}
+
+const InstallResult = Schema.Struct({
+  status: Schema.String,
+  message: Schema.String,
+});
+const decodeInstallResult = Schema.decodeUnknownEffect(Schema.fromJsonString(InstallResult));
+
+class P3UpdateResultReadError extends Schema.TaggedErrorClass<P3UpdateResultReadError>()(
+  "P3UpdateResultReadError",
+  { cause: Schema.Defect() },
+) {}
+
+const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+
+const defaultDependencies: P3HomebrewUpdateTransportDependencies = {
+  now: Date.now,
+  executableExists: (path) => {
+    try {
+      NodeFS.accessSync(path, NodeFS.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  execFile: async (executable, args, options) => {
+    const result = await execFileAsync(executable, [...args], {
+      env: options.env,
+      timeout: options.timeout,
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+    });
+    return { stdout: String(result.stdout) };
+  },
+  writeFile: (path, contents, mode) => NodeFS.promises.writeFile(path, contents, { mode }),
+  readFile: (path) => NodeFS.promises.readFile(path, "utf8"),
+  removeFile: (path) => NodeFS.promises.unlink(path),
+  makeDirectory: (path) => NodeFS.promises.mkdir(path, { recursive: true }).then(() => undefined),
+  spawnDetached: (executable, args, options) => {
+    const child = NodeChildProcess.spawn(executable, [...args], {
+      detached: true,
+      stdio: "ignore",
+      env: options.env,
+    });
+    return { unref: () => child.unref() };
+  },
+  randomId: NodeCrypto.randomUUID,
+  temporaryDirectory: NodeOS.tmpdir(),
+};
+
+export function resolveExecutablePath(input: {
+  readonly name: "brew" | "gh";
+  readonly env: NodeJS.ProcessEnv;
+  readonly executableExists: (path: string) => boolean;
+}): string | null {
+  const fixedCandidates =
+    input.name === "brew"
+      ? ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+      : ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"];
+  const prefixCandidate =
+    input.name === "brew" && input.env.HOMEBREW_PREFIX
+      ? [`${input.env.HOMEBREW_PREFIX}/bin/brew`]
+      : [];
+  const pathCandidates = (input.env.PATH ?? "")
+    .split(NodePath.delimiter)
+    .filter(Boolean)
+    .map((entry) => NodePath.join(entry, input.name));
+
+  for (const candidate of [...prefixCandidate, ...fixedCandidates, ...pathCandidates]) {
+    if (input.executableExists(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function resolveMacAppBundlePath(appPath: string, resourcesPath: string): string | null {
+  for (const candidate of [resourcesPath, appPath]) {
+    const markerIndex = candidate.indexOf(".app/");
+    if (markerIndex >= 0) {
+      return candidate.slice(0, markerIndex + ".app".length);
+    }
+    if (candidate.endsWith(".app")) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export function normalizeP3ReleaseVersion(tag: string): string | null {
+  const version = tag.trim().replace(/^v/, "");
+  return parseSemver(version) ? version : null;
+}
+
+export function isP3ReleaseNewer(currentVersion: string, releaseTag: string): boolean {
+  const releaseVersion = normalizeP3ReleaseVersion(releaseTag);
+  if (!releaseVersion || !parseSemver(currentVersion)) return false;
+  return compareSemverVersions(releaseVersion, currentVersion) > 0;
+}
+
+export function buildHelperArguments(input: {
+  readonly helperPath: string;
+  readonly parentPid: number;
+  readonly brewPath: string;
+  readonly ghPath: string;
+  readonly appBundlePath: string;
+  readonly resultPath: string;
+  readonly targetVersion: string;
+}): ReadonlyArray<string> {
+  return [
+    input.helperPath,
+    "--parent-pid",
+    String(input.parentPid),
+    "--brew",
+    input.brewPath,
+    "--gh",
+    input.ghPath,
+    "--app",
+    input.appBundlePath,
+    "--result",
+    input.resultPath,
+    "--target-version",
+    input.targetVersion,
+  ];
+}
+
+export const P3_HOMEBREW_UPDATE_HELPER = `#!/bin/sh
+set -u
+
+PARENT_PID=""
+BREW=""
+GH=""
+APP_BUNDLE=""
+RESULT_PATH=""
+TARGET_VERSION=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --parent-pid) PARENT_PID="$2"; shift 2 ;;
+    --brew) BREW="$2"; shift 2 ;;
+    --gh) GH="$2"; shift 2 ;;
+    --app) APP_BUNDLE="$2"; shift 2 ;;
+    --result) RESULT_PATH="$2"; shift 2 ;;
+    --target-version) TARGET_VERSION="$2"; shift 2 ;;
+    *) exit 64 ;;
+  esac
+done
+
+write_result() {
+  status="$1"
+  code="$2"
+  message="$3"
+  temporary_result="\${RESULT_PATH}.tmp.$$"
+  printf '{"status":"%s","code":"%s","message":"%s","targetVersion":"%s"}\\n' \
+    "$status" "$code" "$message" "$TARGET_VERSION" > "$temporary_result"
+  mv "$temporary_result" "$RESULT_PATH"
+}
+
+finish() {
+  /usr/bin/open -n "$APP_BUNDLE" >/dev/null 2>&1 || true
+  rm -f "$0"
+  exit "$1"
+}
+
+wait_count=0
+while kill -0 "$PARENT_PID" 2>/dev/null && [ "$wait_count" -lt 600 ]; do
+  sleep 0.2
+  wait_count=$((wait_count + 1))
+done
+
+TOKEN="$("$GH" auth token 2>/dev/null)" || {
+  write_result failed github-auth "GitHub authentication is unavailable. Sign in with gh and try again."
+  finish 1
+}
+if [ -z "$TOKEN" ]; then
+  write_result failed github-auth "GitHub authentication is unavailable. Sign in with gh and try again."
+  finish 1
+fi
+HOMEBREW_GITHUB_API_TOKEN="$TOKEN"
+export HOMEBREW_GITHUB_API_TOKEN
+unset TOKEN
+
+"$BREW" tap --force-auto-update "${TAP_NAME}" "${TAP_REPOSITORY_URL}" >/dev/null 2>&1 || {
+  write_result failed tap-update "The Exowatt Homebrew tap could not be updated."
+  finish 1
+}
+"$BREW" update --quiet >/dev/null 2>&1 || {
+  write_result failed brew-update "Homebrew could not refresh its package metadata."
+  finish 1
+}
+
+if "$BREW" list --cask "${CASK_NAME}" >/dev/null 2>&1; then
+  "$BREW" upgrade --cask "${CASK_NAME}" >/dev/null 2>&1 || {
+    write_result failed cask-upgrade "Homebrew could not upgrade P3 Code. The previous app is still installed."
+    finish 1
+  }
+else
+  "$BREW" install --cask "${CASK_NAME}" >/dev/null 2>&1 || {
+    write_result failed cask-install "Homebrew could not install the P3 Code cask. The previous app is still installed."
+    finish 1
+  }
+fi
+
+write_result succeeded updated "P3 Code was updated successfully."
+finish 0
+`;
+
+function helperEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    HOME: env.HOME,
+    LANG: env.LANG,
+    LC_ALL: env.LC_ALL,
+    PATH: env.PATH,
+    TMPDIR: env.TMPDIR,
+    GH_TOKEN: env.GH_TOKEN,
+    GITHUB_TOKEN: env.GITHUB_TOKEN,
+  };
+}
+
+function readPreviousInstallFailure(
+  resultPath: string,
+  dependencies: P3HomebrewUpdateTransportDependencies,
+): Effect.Effect<string | null> {
+  return Effect.tryPromise({
+    try: () => dependencies.readFile(resultPath),
+    catch: (cause) => new P3UpdateResultReadError({ cause }),
+  }).pipe(
+    Effect.option,
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(null),
+        onSome: (raw) =>
+          decodeInstallResult(raw).pipe(
+            Effect.option,
+            Effect.map(
+              Option.match({
+                onNone: () => null,
+                onSome: (result) => (result.status === "failed" ? result.message : null),
+              }),
+            ),
+          ),
+      }),
+    ),
+    Effect.ensuring(
+      Effect.tryPromise({
+        try: () => dependencies.removeFile(resultPath),
+        catch: () => undefined,
+      }).pipe(Effect.ignore),
+    ),
+  );
+}
+
+export function makeP3HomebrewUpdateTransport(input: {
+  readonly environment: DesktopEnvironment.DesktopEnvironment["Service"];
+  readonly electronApp: ElectronApp.ElectronApp["Service"];
+  readonly env?: NodeJS.ProcessEnv;
+  readonly processId?: number;
+  readonly dependencies?: Partial<P3HomebrewUpdateTransportDependencies>;
+}): DesktopUpdateTransport["Service"] {
+  const dependencies = { ...defaultDependencies, ...input.dependencies };
+  const env = input.env ?? process.env;
+  const processId = input.processId ?? process.pid;
+  const emitter = new NodeEvents.EventEmitter();
+  const installResultPath = NodePath.join(input.environment.stateDir, INSTALL_RESULT_FILE_NAME);
+  let releaseCache: ReleaseCache | null = null;
+  let availableVersion: string | null = null;
+
+  const emit = (eventName: UpdateEventName, payload?: unknown) => {
+    emitter.emit(eventName, payload);
+  };
+
+  const disabledReason = Effect.sync(() => {
+    if (input.environment.platform !== "darwin") {
+      return "P3 Code's one-click updater is currently available on macOS.";
+    }
+    if (input.environment.isDevelopment || !input.environment.isPackaged) {
+      return "Automatic updates are only available in packaged production builds.";
+    }
+    if (
+      !resolveExecutablePath({
+        name: "brew",
+        env,
+        executableExists: dependencies.executableExists,
+      })
+    ) {
+      return "Homebrew is required to update P3 Code.";
+    }
+    if (
+      !resolveExecutablePath({
+        name: "gh",
+        env,
+        executableExists: dependencies.executableExists,
+      })
+    ) {
+      return "GitHub CLI is required to access private P3 Code releases.";
+    }
+    return null;
+  });
+
+  return DesktopUpdateTransport.of({
+    disabledReason,
+    previousInstallFailure: readPreviousInstallFailure(installResultPath, dependencies),
+    setChannel: () => Effect.void,
+    checkForUpdates: ({ force }) =>
+      Effect.gen(function* () {
+        emit("checking-for-update");
+        const now = dependencies.now();
+        let releaseVersion =
+          !force && releaseCache && now - releaseCache.checkedAtMs < RELEASE_CACHE_TTL_MS
+            ? releaseCache.version
+            : null;
+
+        if (!releaseVersion) {
+          const ghPath = resolveExecutablePath({
+            name: "gh",
+            env,
+            executableExists: dependencies.executableExists,
+          });
+          if (!ghPath) {
+            return yield* new DesktopUpdateTransportCheckError({
+              cause: new Error("GitHub CLI was not found."),
+            });
+          }
+
+          const result = yield* Effect.tryPromise({
+            try: () =>
+              dependencies.execFile(
+                ghPath,
+                [
+                  "api",
+                  "--method",
+                  "GET",
+                  "-H",
+                  "Accept: application/vnd.github+json",
+                  `repos/${RELEASE_REPOSITORY}/releases/latest`,
+                  "--jq",
+                  ".tag_name",
+                ],
+                {
+                  env: { ...env, GH_PAGER: "cat" },
+                  timeout: 30_000,
+                },
+              ),
+            catch: (cause) => new DesktopUpdateTransportCheckError({ cause }),
+          });
+          releaseVersion = normalizeP3ReleaseVersion(result.stdout);
+          if (!releaseVersion) {
+            return yield* new DesktopUpdateTransportCheckError({
+              cause: new Error("The latest P3 Code release tag is not a valid version."),
+            });
+          }
+          releaseCache = { checkedAtMs: now, version: releaseVersion };
+        }
+
+        if (isP3ReleaseNewer(input.environment.appVersion, releaseVersion)) {
+          availableVersion = releaseVersion;
+          const updateInfo = { version: releaseVersion, releaseNotes: [] };
+          emit("update-available", updateInfo);
+          // Homebrew owns the package download, so there is no in-app payload to
+          // stage. Mark it ready immediately to preserve T3's install/restart UX.
+          emit("update-downloaded", updateInfo);
+        } else {
+          availableVersion = null;
+          emit("update-not-available");
+        }
+      }).pipe(
+        Effect.catchTag("DesktopUpdateTransportCheckError", (error) =>
+          Effect.sync(() => emit("error", error)).pipe(Effect.andThen(Effect.fail(error))),
+        ),
+      ),
+    downloadUpdate: Effect.suspend(() =>
+      availableVersion
+        ? Effect.void
+        : Effect.fail(
+            new DesktopUpdateTransportDownloadError({
+              cause: new Error("No P3 Code update is available."),
+            }),
+          ),
+    ),
+    quitAndInstall: Effect.gen(function* () {
+      const targetVersion = availableVersion;
+      if (!targetVersion) {
+        return yield* new DesktopUpdateTransportInstallError({
+          cause: new Error("No P3 Code update is available."),
+        });
+      }
+      const brewPath = resolveExecutablePath({
+        name: "brew",
+        env,
+        executableExists: dependencies.executableExists,
+      });
+      const ghPath = resolveExecutablePath({
+        name: "gh",
+        env,
+        executableExists: dependencies.executableExists,
+      });
+      const appBundlePath = resolveMacAppBundlePath(
+        input.environment.appPath,
+        input.environment.resourcesPath,
+      );
+      if (!brewPath || !ghPath || !appBundlePath) {
+        return yield* new DesktopUpdateTransportInstallError({
+          cause: new Error("P3 Code could not resolve the updater prerequisites."),
+        });
+      }
+
+      const helperPath = NodePath.join(
+        dependencies.temporaryDirectory,
+        `p3-code-updater-${dependencies.randomId()}.sh`,
+      );
+      yield* Effect.tryPromise({
+        try: async () => {
+          await dependencies.makeDirectory(input.environment.stateDir);
+          await dependencies.writeFile(helperPath, P3_HOMEBREW_UPDATE_HELPER, 0o700);
+          const helper = dependencies.spawnDetached(
+            "/bin/sh",
+            buildHelperArguments({
+              helperPath,
+              parentPid: processId,
+              brewPath,
+              ghPath,
+              appBundlePath,
+              resultPath: installResultPath,
+              targetVersion,
+            }),
+            { env: helperEnvironment(env) },
+          );
+          helper.unref();
+        },
+        catch: (cause) => new DesktopUpdateTransportInstallError({ cause }),
+      });
+      yield* input.electronApp.quit;
+    }),
+    on: (eventName, listener) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          emitter.on(eventName, listener);
+        }),
+        () =>
+          Effect.sync(() => {
+            emitter.removeListener(eventName, listener);
+          }),
+      ).pipe(Effect.asVoid),
+  });
+}
+
+export const layer = Layer.effect(
+  DesktopUpdateTransport,
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const electronApp = yield* ElectronApp.ElectronApp;
+    return makeP3HomebrewUpdateTransport({ environment, electronApp });
+  }),
+);
