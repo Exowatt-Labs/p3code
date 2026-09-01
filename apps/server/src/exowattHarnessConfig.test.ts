@@ -1,0 +1,144 @@
+// @effect-diagnostics nodeBuiltinImport:off - fixtures exercise the real filesystem parser boundary.
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  addMcpServerToContents,
+  parseJsonMcpConfig,
+  parseOpenCodeMcpConfig,
+  parseTomlMcpConfig,
+  resolveHarnessLocations,
+  toggleMcpServerInContents,
+} from "./exowattHarnessConfig.ts";
+
+const fixture = (name: string) =>
+  readFile(
+    fileURLToPath(new URL(`./test-fixtures/exowatt-harness/${name}`, import.meta.url)),
+    "utf8",
+  );
+
+describe("Exowatt harness MCP config", () => {
+  it("resolves all provider-registry harness paths", () => {
+    const locations = resolveHarnessLocations("/Users/example", {
+      CODEX_HOME: "/config/codex",
+      CLAUDE_CONFIG_DIR: "/config/claude",
+      GROK_HOME: "/config/grok",
+      XDG_CONFIG_HOME: "/config",
+    });
+
+    expect(Object.keys(locations)).toEqual([
+      "phi",
+      "codex",
+      "claude",
+      "cursor",
+      "grok",
+      "opencode",
+    ]);
+    expect(locations.phi.configPath).toBe("/Users/example/.pi/agent/mcp.json");
+    expect(locations.codex.configPath).toBe("/config/codex/config.toml");
+    expect(locations.claude.configPath).toBe("/config/claude/.claude.json");
+    expect(locations.cursor.configPath).toBe("/Users/example/.cursor/mcp.json");
+    expect(locations.grok.configPath).toBe("/config/grok/config.toml");
+    expect(locations.opencode.configPath).toBe("/config/opencode/opencode.json");
+  });
+
+  it.each([
+    ["phi-mcp.json", "Phi", "json"],
+    ["claude-mcp.json", "Claude Code", "json"],
+    ["cursor-mcp.json", "Cursor Agent", "json"],
+  ])("parses the %s fixture for %s", async (fileName, _label, _kind) => {
+    const raw = await fixture(fileName);
+    const parsed = parseJsonMcpConfig(raw, `/fixtures/${fileName}`);
+
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.servers).toHaveLength(1);
+    expect(parsed.servers[0]?.sourcePath).toBe(`/fixtures/${fileName}`);
+  });
+
+  it.each([
+    ["codex-config.toml", "Codex", 2],
+    ["grok-config.toml", "Grok", 2],
+  ])("parses the %s fixture for %s", async (fileName, _label, expectedCount) => {
+    const parsed = parseTomlMcpConfig(await fixture(fileName), `/fixtures/${fileName}`);
+
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.servers).toHaveLength(expectedCount);
+  });
+
+  it("parses the OpenCode JSONC fixture without exposing environment values", async () => {
+    const parsed = parseOpenCodeMcpConfig(
+      await fixture("opencode.jsonc"),
+      "/fixtures/opencode.jsonc",
+    );
+
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.servers).toHaveLength(2);
+    expect(parsed.servers[0]).toMatchObject({
+      name: "docs",
+      command: "npx",
+      args: ["-y", "@example/docs"],
+      envNames: ["DOCS_TOKEN"],
+      status: "enabled",
+    });
+    expect(JSON.stringify(parsed)).not.toContain("${DOCS_TOKEN}");
+    expect(parsed.servers[1]).toMatchObject({ name: "linear", status: "disabled" });
+  });
+
+  it("writes a valid JSON MCP server while preserving neighboring keys", async () => {
+    const raw = await fixture("phi-mcp.json");
+    const next = addMcpServerToContents("json-mcpServers", raw, {
+      harness: "phi",
+      name: "linear",
+      transport: "http",
+      url: "https://mcp.linear.example",
+      args: [],
+      env: [],
+    });
+    const parsed = parseJsonMcpConfig(next, "/tmp/mcp.json");
+
+    expect(parsed.servers.map((server) => server.name)).toEqual(["docs", "linear"]);
+    expect(JSON.parse(next).imports).toEqual(["cursor"]);
+  });
+
+  it("writes and toggles a valid TOML MCP server without replacing existing settings", async () => {
+    const raw = await fixture("codex-config.toml");
+    const added = addMcpServerToContents("toml-mcp-servers", raw, {
+      harness: "codex",
+      name: "search",
+      transport: "stdio",
+      command: "uvx",
+      args: ["example-server"],
+      env: [{ name: "API_KEY", value: "${API_KEY}" }],
+    });
+    const toggled = toggleMcpServerInContents("toml-mcp-servers", added, "search", false);
+    const parsed = parseTomlMcpConfig(toggled, "/tmp/config.toml");
+
+    expect(toggled).toContain('model = "gpt-5"');
+    expect(parsed.servers.find((server) => server.name === "search")).toMatchObject({
+      status: "disabled",
+      command: "uvx",
+      envNames: ["API_KEY"],
+    });
+  });
+
+  it("writes and toggles an OpenCode MCP server in JSONC", async () => {
+    const raw = await fixture("opencode.jsonc");
+    const added = addMcpServerToContents("opencode-json", raw, {
+      harness: "opencode",
+      name: "search",
+      transport: "stdio",
+      command: "uvx",
+      args: ["example-server"],
+      env: [],
+    });
+    const toggled = toggleMcpServerInContents("opencode-json", added, "search", false);
+    const parsed = parseOpenCodeMcpConfig(toggled, "/tmp/opencode.jsonc");
+
+    expect(parsed.servers.find((server) => server.name === "search")).toMatchObject({
+      status: "disabled",
+      command: "uvx",
+      args: ["example-server"],
+    });
+  });
+});

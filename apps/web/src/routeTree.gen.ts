@@ -33,6 +33,11 @@ import { Route as SettingsConnectionsRouteImport } from './routes/settings.conne
 import { Route as SettingsArchivedRouteImport } from './routes/settings.archived'
 import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
+import { Route as CustomizeSkillsRouteImport } from './routes/customize.skills'
+import { Route as CustomizePluginsRouteImport } from './routes/customize.plugins'
+import { Route as CustomizeMcpRouteImport } from './routes/customize.mcp'
+import { Route as CustomizeExtensionsRouteImport } from './routes/customize.extensions'
+import { Route as CustomizeAppearanceRouteImport } from './routes/customize.appearance'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
@@ -157,6 +162,31 @@ const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
   path: '/projects/$projectKey',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CustomizeSkillsRoute = CustomizeSkillsRouteImport.update({
+  id: '/skills',
+  path: '/skills',
+  getParentRoute: () => CustomizeRoute,
+} as any)
+const CustomizePluginsRoute = CustomizePluginsRouteImport.update({
+  id: '/plugins',
+  path: '/plugins',
+  getParentRoute: () => CustomizeRoute,
+} as any)
+const CustomizeMcpRoute = CustomizeMcpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => CustomizeRoute,
+} as any)
+const CustomizeExtensionsRoute = CustomizeExtensionsRouteImport.update({
+  id: '/extensions',
+  path: '/extensions',
+  getParentRoute: () => CustomizeRoute,
+} as any)
+const CustomizeAppearanceRoute = CustomizeAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
+  getParentRoute: () => CustomizeRoute,
+} as any)
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
   path: '/pull-requests',
@@ -178,12 +208,17 @@ export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
   '/agents': typeof AgentsRoute
   '/connect': typeof ConnectRoute
-  '/customize': typeof CustomizeRoute
+  '/customize': typeof CustomizeRouteWithChildren
   '/pair': typeof PairRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/customize/appearance': typeof CustomizeAppearanceRoute
+  '/customize/extensions': typeof CustomizeExtensionsRoute
+  '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/plugins': typeof CustomizePluginsRoute
+  '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -205,12 +240,17 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/agents': typeof AgentsRoute
   '/connect': typeof ConnectRoute
-  '/customize': typeof CustomizeRoute
+  '/customize': typeof CustomizeRouteWithChildren
   '/pair': typeof PairRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/customize/appearance': typeof CustomizeAppearanceRoute
+  '/customize/extensions': typeof CustomizeExtensionsRoute
+  '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/plugins': typeof CustomizePluginsRoute
+  '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -235,12 +275,17 @@ export interface FileRoutesById {
   '/_chat': typeof ChatRouteWithChildren
   '/agents': typeof AgentsRoute
   '/connect': typeof ConnectRoute
-  '/customize': typeof CustomizeRoute
+  '/customize': typeof CustomizeRouteWithChildren
   '/pair': typeof PairRoute
   '/settings': typeof SettingsRouteWithChildren
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
+  '/customize/appearance': typeof CustomizeAppearanceRoute
+  '/customize/extensions': typeof CustomizeExtensionsRoute
+  '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/plugins': typeof CustomizePluginsRoute
+  '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -272,6 +317,11 @@ export interface FileRouteTypes {
     | '/usage'
     | '/welcome'
     | '/pull-requests'
+    | '/customize/appearance'
+    | '/customize/extensions'
+    | '/customize/mcp'
+    | '/customize/plugins'
+    | '/customize/skills'
     | '/projects/$projectKey'
     | '/settings/appearance'
     | '/settings/archived'
@@ -299,6 +349,11 @@ export interface FileRouteTypes {
     | '/usage'
     | '/welcome'
     | '/pull-requests'
+    | '/customize/appearance'
+    | '/customize/extensions'
+    | '/customize/mcp'
+    | '/customize/plugins'
+    | '/customize/skills'
     | '/projects/$projectKey'
     | '/settings/appearance'
     | '/settings/archived'
@@ -328,6 +383,11 @@ export interface FileRouteTypes {
     | '/usage'
     | '/welcome'
     | '/_chat/pull-requests'
+    | '/customize/appearance'
+    | '/customize/extensions'
+    | '/customize/mcp'
+    | '/customize/plugins'
+    | '/customize/skills'
     | '/projects/$projectKey'
     | '/settings/appearance'
     | '/settings/archived'
@@ -352,7 +412,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
   AgentsRoute: typeof AgentsRoute
   ConnectRoute: typeof ConnectRoute
-  CustomizeRoute: typeof CustomizeRoute
+  CustomizeRoute: typeof CustomizeRouteWithChildren
   PairRoute: typeof PairRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   UsageRoute: typeof UsageRoute
@@ -530,6 +590,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/customize/skills': {
+      id: '/customize/skills'
+      path: '/skills'
+      fullPath: '/customize/skills'
+      preLoaderRoute: typeof CustomizeSkillsRouteImport
+      parentRoute: typeof CustomizeRoute
+    }
+    '/customize/plugins': {
+      id: '/customize/plugins'
+      path: '/plugins'
+      fullPath: '/customize/plugins'
+      preLoaderRoute: typeof CustomizePluginsRouteImport
+      parentRoute: typeof CustomizeRoute
+    }
+    '/customize/mcp': {
+      id: '/customize/mcp'
+      path: '/mcp'
+      fullPath: '/customize/mcp'
+      preLoaderRoute: typeof CustomizeMcpRouteImport
+      parentRoute: typeof CustomizeRoute
+    }
+    '/customize/extensions': {
+      id: '/customize/extensions'
+      path: '/extensions'
+      fullPath: '/customize/extensions'
+      preLoaderRoute: typeof CustomizeExtensionsRouteImport
+      parentRoute: typeof CustomizeRoute
+    }
+    '/customize/appearance': {
+      id: '/customize/appearance'
+      path: '/appearance'
+      fullPath: '/customize/appearance'
+      preLoaderRoute: typeof CustomizeAppearanceRouteImport
+      parentRoute: typeof CustomizeRoute
+    }
     '/_chat/pull-requests': {
       id: '/_chat/pull-requests'
       path: '/pull-requests'
@@ -569,6 +664,26 @@ const ChatRouteChildren: ChatRouteChildren = {
 }
 
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
+
+interface CustomizeRouteChildren {
+  CustomizeAppearanceRoute: typeof CustomizeAppearanceRoute
+  CustomizeExtensionsRoute: typeof CustomizeExtensionsRoute
+  CustomizeMcpRoute: typeof CustomizeMcpRoute
+  CustomizePluginsRoute: typeof CustomizePluginsRoute
+  CustomizeSkillsRoute: typeof CustomizeSkillsRoute
+}
+
+const CustomizeRouteChildren: CustomizeRouteChildren = {
+  CustomizeAppearanceRoute: CustomizeAppearanceRoute,
+  CustomizeExtensionsRoute: CustomizeExtensionsRoute,
+  CustomizeMcpRoute: CustomizeMcpRoute,
+  CustomizePluginsRoute: CustomizePluginsRoute,
+  CustomizeSkillsRoute: CustomizeSkillsRoute,
+}
+
+const CustomizeRouteWithChildren = CustomizeRoute._addFileChildren(
+  CustomizeRouteChildren,
+)
 
 interface SettingsRouteChildren {
   SettingsAppearanceRoute: typeof SettingsAppearanceRoute
@@ -612,7 +727,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   AgentsRoute: AgentsRoute,
   ConnectRoute: ConnectRoute,
-  CustomizeRoute: CustomizeRoute,
+  CustomizeRoute: CustomizeRouteWithChildren,
   PairRoute: PairRoute,
   SettingsRoute: SettingsRouteWithChildren,
   UsageRoute: UsageRoute,
