@@ -19,6 +19,7 @@ export const makePhiTextGeneration = (): TextGeneration.TextGeneration["Service"
     );
 
   return {
+    generateSubagentIcon: () => unsupported("generateSubagentIcon"),
     generateCommitMessage: () => unsupported("generateCommitMessage"),
     generatePrContent: () => unsupported("generatePrContent"),
     generateBranchName: () => unsupported("generateBranchName"),
