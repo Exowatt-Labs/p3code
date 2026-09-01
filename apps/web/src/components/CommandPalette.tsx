@@ -125,6 +125,11 @@ import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
+import { environmentCatalog } from "../connection/catalog";
+import {
+  EXOWATT_PUSH_DEV_SERVER_LABEL,
+  resolveExowattPushDevServerAction,
+} from "./chat/exowattRemoteServer";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useNewProject } from "../hooks/useNewProject";

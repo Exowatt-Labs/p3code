@@ -536,6 +536,11 @@ import {
   EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL,
   resolveExowattStockRemoteServerAction,
 } from "./chat/exowattStockRemoteServer";
+import {
+  EXOWATT_PUSH_DEV_SERVER_LABEL,
+  resolveExowattPushDevServerAction,
+  shouldOfferExowattPushDevServer,
+} from "./chat/exowattRemoteServer";
 import { assetEnvironment } from "../state/assets";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
