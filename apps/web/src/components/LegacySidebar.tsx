@@ -201,6 +201,8 @@ import {
 } from "./Sidebar.logic";
 import { sortThreads } from "../lib/threadSort";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { ExowattSidebarProductNav } from "./exowatt/ExowattSidebarProductNav";
+import { ExowattSidebarThreadIcon } from "./exowatt/ExowattSidebarThreadIcon";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
@@ -683,6 +685,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         onContextMenu={handleRowContextMenu}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+          <ExowattSidebarThreadIcon
+            thread={thread}
+            projectCwd={threadProjectCwd ?? props.projectCwd}
+            faviconPath={threadProject?.faviconPath}
+          />
           {prStatus && pr && (
             <Tooltip>
               <TooltipTrigger
@@ -2865,6 +2872,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
               </CommandDialogTrigger>
             </SidebarMenuItem>
           </SidebarMenu>
+          <ExowattSidebarProductNav />
         </SidebarGroup>
       }
     >
