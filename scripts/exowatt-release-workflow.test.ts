@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - this test validates a repository-owned YAML file synchronously at module load.
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 
