@@ -20,8 +20,8 @@ describe("DraftHeroBackdrop", () => {
     expect(html).toContain("<img");
     expect(html).toContain("srcSet=");
     expect(html).toContain("object-cover object-bottom");
-    expect(html).toContain("opacity-[0.14]");
-    expect(html).toContain("dark:opacity-[0.26]");
+    expect(html).toContain("opacity-[0.52]");
+    expect(html).toContain("dark:opacity-[0.64]");
     expect(html).toContain("radial-gradient");
     expect(html).toContain("linear-gradient");
     expect(html).not.toContain("<svg");
