@@ -18,6 +18,7 @@
  * metadata).
  */
 import {
+  fallbackSubagentIconName,
   isSubagentIconName,
   type OrchestrationThreadActivity,
   type SubagentIconName,
@@ -666,6 +667,12 @@ export function foldSubagentActivities(
         agent.completedAt = agent.completedAt ?? agent.updatedAt;
       }
     }
+  }
+
+  for (const agent of agents.values()) {
+    agent.icon ??= fallbackSubagentIconName(
+      [agent.title, agent.role, agent.progress].filter(Boolean).join("\n"),
+    );
   }
 
   let roster = Array.from(agents.values());
