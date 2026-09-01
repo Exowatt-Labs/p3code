@@ -229,6 +229,7 @@ export function applyThreadDetailEvent(
           ...(event.payload.linkedPullRequest !== undefined
             ? { linkedPullRequest: event.payload.linkedPullRequest }
             : {}),
+          ...(event.payload.icon !== undefined ? { icon: event.payload.icon } : {}),
           updatedAt: event.payload.updatedAt,
         },
       };

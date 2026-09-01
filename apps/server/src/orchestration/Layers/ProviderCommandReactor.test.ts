@@ -10,6 +10,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type OrchestrationThreadActivity,
+  type SubagentIconName,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import {
@@ -152,6 +153,10 @@ describe("ProviderCommandReactor", () => {
     readonly titleRegenerationCompletionDispatchFailures?: number;
     readonly titleRegenerationBeforeStart?: "one" | "two";
     readonly subagentActivityBeforeStart?: OrchestrationThreadActivity;
+    /** Exowatt: seed thread-1 with a first user prompt before the reactor starts. */
+    readonly userMessageBeforeStart?: string;
+    /** Exowatt: make Luna icon selection succeed with this icon from the first call. */
+    readonly iconSelectionResult?: SubagentIconName;
     readonly interruptTurnEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
     readonly stopSessionEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
     readonly startSessionEffect?: (
@@ -312,12 +317,14 @@ describe("ProviderCommandReactor", () => {
       ),
     );
     const generateSubagentIcon = vi.fn<TextGenerationShape["generateSubagentIcon"]>((_) =>
-      Effect.fail(
-        new TextGenerationError({
-          operation: "generateSubagentIcon",
-          detail: "disabled in test harness",
-        }),
-      ),
+      input?.iconSelectionResult !== undefined
+        ? Effect.succeed({ icon: input.iconSelectionResult })
+        : Effect.fail(
+            new TextGenerationError({
+              operation: "generateSubagentIcon",
+              detail: "disabled in test harness",
+            }),
+          ),
     );
     const providerSnapshots = [
       {
@@ -520,6 +527,24 @@ describe("ProviderCommandReactor", () => {
         }),
       );
     }
+    if (input?.userMessageBeforeStart !== undefined) {
+      await Effect.runPromise(
+        engine.dispatch({
+          type: "thread.turn.start",
+          commandId: CommandId.make("cmd-turn-start-before-reactor-start"),
+          threadId: ThreadId.make("thread-1"),
+          message: {
+            messageId: asMessageId("user-message-before-reactor-start"),
+            role: "user",
+            text: input.userMessageBeforeStart,
+            attachments: [],
+          },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "approval-required",
+          createdAt: now,
+        }),
+      );
+    }
 
     scope = await Effect.runPromise(Scope.make("sequential"));
     await Effect.runPromise(reactor.start().pipe(Scope.provide(scope)));
@@ -694,6 +719,152 @@ describe("ProviderCommandReactor", () => {
             (activity.payload as Record<string, unknown>).icon === "search",
         ) ?? false
       );
+    });
+  });
+
+  describe("exowatt thread icons", () => {
+    const readThread = async (harness: Awaited<ReturnType<typeof createHarness>>) =>
+      (await harness.readModel()).threads.find((entry) => entry.id === ThreadId.make("thread-1"));
+
+    const startFirstTurn = (
+      harness: Awaited<ReturnType<typeof createHarness>>,
+      text: string,
+      commandId = "cmd-thread-icon-turn-start",
+    ) =>
+      harness.runEffect(
+        harness.engine.dispatch({
+          type: "thread.turn.start",
+          commandId: CommandId.make(commandId),
+          threadId: ThreadId.make("thread-1"),
+          message: {
+            messageId: asMessageId(`${commandId}-message`),
+            role: "user",
+            text,
+            attachments: [],
+          },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "approval-required",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        }),
+      );
+
+    it("selects and persists a Luna icon when a thread gets its first user message", async () => {
+      const harness = await createHarness();
+      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "bug" }));
+      await Effect.runPromise(Effect.yieldNow);
+
+      await startFirstTurn(harness, "Fix the crash when opening settings\nIt throws on load.");
+
+      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
+      await waitFor(async () => (await readThread(harness))?.icon === "bug");
+
+      expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
+        cwd: "/tmp/provider-project",
+        parentContext: expect.stringContaining("Project: Provider Project"),
+        // The harness thread already carries a real title; untitled threads use the prompt's first line.
+        title: "Thread",
+        description: "Fix the crash when opening settings\nIt throws on load.",
+        modelSelection: { instanceId: "codex", model: "gpt-5.6-luna" },
+      });
+    });
+
+    it("keeps the icon unset when Luna is unavailable so the client shows the fallback", async () => {
+      const harness = await createHarness();
+      await Effect.runPromise(Effect.yieldNow);
+
+      await startFirstTurn(harness, "Review the database migration plan");
+
+      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
+      await harness.drain();
+
+      const thread = await readThread(harness);
+      expect(thread?.icon ?? null).toBeNull();
+      expect(harness.generateSubagentIcon.mock.calls.length).toBe(1);
+    });
+
+    it("ignores icons outside the allowlist", async () => {
+      const harness = await createHarness();
+      harness.generateSubagentIcon.mockReturnValue(
+        Effect.succeed({ icon: "rocket" as unknown as "bug" }),
+      );
+      await Effect.runPromise(Effect.yieldNow);
+
+      await startFirstTurn(harness, "Ship it");
+
+      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
+      await harness.drain();
+
+      expect((await readThread(harness))?.icon ?? null).toBeNull();
+    });
+
+    it("selects once: a later title change does not re-run Luna for an iconed thread", async () => {
+      const harness = await createHarness();
+      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "palette" }));
+      await Effect.runPromise(Effect.yieldNow);
+
+      await startFirstTurn(harness, "Refresh the sidebar styling");
+      await waitFor(async () => (await readThread(harness))?.icon === "palette");
+
+      await harness.runEffect(
+        harness.engine.dispatch({
+          type: "thread.meta.update",
+          commandId: CommandId.make("cmd-thread-icon-title-rename"),
+          threadId: ThreadId.make("thread-1"),
+          title: "Sidebar restyle",
+        }),
+      );
+      await harness.drain();
+
+      expect(harness.generateSubagentIcon.mock.calls.length).toBe(1);
+      expect((await readThread(harness))?.icon).toBe("palette");
+    });
+
+    it("a title arriving after a failed first attempt triggers one more selection", async () => {
+      const harness = await createHarness();
+      await Effect.runPromise(Effect.yieldNow);
+
+      await startFirstTurn(harness, "Investigate slow startup");
+      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
+      await harness.drain();
+
+      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "gauge" }));
+      await harness.runEffect(
+        harness.engine.dispatch({
+          type: "thread.meta.update",
+          commandId: CommandId.make("cmd-thread-icon-generated-title"),
+          threadId: ThreadId.make("thread-1"),
+          title: "Startup performance",
+        }),
+      );
+
+      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 2);
+      await waitFor(async () => (await readThread(harness))?.icon === "gauge");
+      expect(harness.generateSubagentIcon.mock.calls[1]?.[0]).toMatchObject({
+        title: "Startup performance",
+      });
+    });
+
+    it("backfills existing threads that have a prompt but no icon on startup", async () => {
+      const harness = await createHarness({
+        userMessageBeforeStart: "Audit the auth flow for session leaks",
+        iconSelectionResult: "shield-check",
+      });
+
+      await waitFor(() => harness.generateSubagentIcon.mock.calls.length >= 1);
+      await waitFor(async () => (await readThread(harness))?.icon === "shield-check");
+      expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
+        description: "Audit the auth flow for session leaks",
+      });
+    });
+
+    it("does not backfill threads that never received a user message", async () => {
+      const harness = await createHarness();
+      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "search" }));
+      await Effect.runPromise(Effect.yieldNow);
+      await harness.drain();
+
+      expect(harness.generateSubagentIcon.mock.calls.length).toBe(0);
+      expect((await readThread(harness))?.icon ?? null).toBeNull();
     });
   });
 
