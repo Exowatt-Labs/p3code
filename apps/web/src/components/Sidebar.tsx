@@ -31,7 +31,7 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef, ThreadId } from "@t3tools/contracts";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
+import type { ExowattSidebarThreadSortMode, TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
@@ -103,7 +103,7 @@ import { useThreadActions } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { openCommandPalette } from "../commandPaletteBus";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { useClientSettings, useUpdateClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -128,7 +128,6 @@ import {
   buildBulkTitleRegenerationContextMenuItem,
   filterSidebarProjectScopeItems,
   formatWorkingDurationLabel,
-  firstValidTimestampMs,
   hasUnseenCompletion,
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
@@ -143,8 +142,6 @@ import {
   resolveWorkingStartedAt,
   sortLogicalProjectsForSidebar,
   sortPinnedThreadsForSidebar,
-  sortSettledThreadsForSidebar,
-  sortThreadsForSidebar,
   useThreadJumpHintVisibility,
 } from "./Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "./BranchToolbar.logic";
@@ -192,6 +189,8 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
+import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import {
@@ -1745,6 +1744,11 @@ export default function Sidebar() {
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
+  const sidebarThreadSortMode = useClientSettings((s) => s.exowattSidebarThreadSortMode);
+  const sidebarThreadGroupByProject = useClientSettings(
+    (s) => s.exowattSidebarThreadGroupByProject,
+  );
+  const updateClientSettings = useUpdateClientSettings();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
@@ -1895,6 +1899,21 @@ export default function Sidebar() {
   const projectGroups = useMemo(
     () => sortLogicalProjectsForSidebar(unsortedProjectGroups, threads, sidebarProjectSortOrder),
     [sidebarProjectSortOrder, threads, unsortedProjectGroups],
+  );
+  const projectGroupSortKeyByPhysicalProject = useMemo(
+    () =>
+      new Map(
+        projectGroups.flatMap((group, index) =>
+          group.memberProjects.map(
+            (project) =>
+              [
+                `${project.environmentId}:${project.id}`,
+                index.toString().padStart(8, "0"),
+              ] as const,
+          ),
+        ),
+      ),
+    [projectGroups],
   );
   const serverConfigs = useAtomValue(environmentServerConfigsAtom);
   // Threads on non-primary environments (T3 Connect, hosted) resolve their
@@ -2098,6 +2117,14 @@ export default function Sidebar() {
     const active: EnvironmentThreadShell[] = [];
     const snoozed: EnvironmentThreadShell[] = [];
     const settled: EnvironmentThreadShell[] = [];
+    const compareThreads = (left: EnvironmentThreadShell, right: EnvironmentThreadShell) =>
+      compareExowattSidebarThreads(left, right, {
+        mode: sidebarThreadSortMode,
+        groupByProject: sidebarThreadGroupByProject,
+        getProjectGroupKey: (thread) =>
+          projectGroupSortKeyByPhysicalProject.get(`${thread.environmentId}:${thread.projectId}`) ??
+          "\uffff",
+      });
     for (const thread of visible) {
       // Threads on servers without the settlement capability (old server,
       // or descriptor not loaded yet) never classify as settled: the user
@@ -2153,14 +2180,9 @@ export default function Sidebar() {
           )
           .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
       ),
-      activeThreads: sortThreadsForSidebar(active),
-      // Soonest wake first: "what comes back next" is the shelf's question.
-      snoozedThreads: snoozed.toSorted(
-        (left, right) =>
-          firstValidTimestampMs(left.snoozedUntil ?? null) -
-          firstValidTimestampMs(right.snoozedUntil ?? null),
-      ),
-      settledThreads: sortSettledThreadsForSidebar(settled),
+      activeThreads: active.toSorted(compareThreads),
+      snoozedThreads: snoozed.toSorted(compareThreads),
+      settledThreads: settled.toSorted(compareThreads),
       snoozeNow: preciseNow,
     };
   }, [
@@ -2168,8 +2190,11 @@ export default function Sidebar() {
     autoSettleOnMerge,
     changeRequestSnapshotByKey,
     nowMinute,
+    projectGroupSortKeyByPhysicalProject,
     scopedProjectKeys,
     serverConfigs,
+    sidebarThreadGroupByProject,
+    sidebarThreadSortMode,
     snoozeWakeTick,
     threads,
   ]);
@@ -3544,6 +3569,16 @@ export default function Sidebar() {
                   </TooltipPopup>
                 </Tooltip>
               </div>
+              <ExowattSidebarThreadSortControl
+                mode={sidebarThreadSortMode}
+                groupByProject={sidebarThreadGroupByProject}
+                onModeChange={(mode: ExowattSidebarThreadSortMode) =>
+                  updateClientSettings({ exowattSidebarThreadSortMode: mode })
+                }
+                onGroupByProjectChange={(enabled) =>
+                  updateClientSettings({ exowattSidebarThreadGroupByProject: enabled })
+                }
+              />
             </div>
             {projectGroups.length > 0 ? (
               <div className="flex items-center gap-1">
