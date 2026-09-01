@@ -21,6 +21,10 @@ import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPrompt
 import { ProviderUpdateLaunchNotification } from "../components/ProviderUpdateLaunchNotification";
 import { SlowRpcRequestToastCoordinator } from "../components/SlowRpcRequestToastCoordinator";
 import { ExowattCustomizeSync } from "../components/exowatt-customize/ExowattCustomizeSync";
+import {
+  ExowattChunkLoadRecovery,
+  isChunkLoadError,
+} from "../components/exowatt/ExowattChunkLoadRecovery";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useDefaultThemeAdoption } from "../hooks/useDefaultTheme";
 import { useEnvironmentThemeSync } from "../hooks/useEnvironmentTheme";
@@ -266,6 +270,10 @@ function HostedStaticEnvironmentBootstrap() {
 }
 
 function RootRouteErrorView({ error, reset }: ErrorComponentProps) {
+  if (isChunkLoadError(error)) {
+    return <ExowattChunkLoadRecovery />;
+  }
+
   const message = errorMessage(error);
   const details = errorDetails(error);
 
