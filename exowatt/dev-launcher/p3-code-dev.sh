@@ -140,7 +140,7 @@ warn_schema_drift() {
 if [ "$UPDATE_ONLY" = "0" ]; then
   if runner_alive; then
     log "already running; relaunch = pull latest & restart"
-    notify "Restarting on the latest $BRANCH…"
+    notify "Restarting on the latest ${BRANCH}…"
   fi
   # Also sweeps a stale pidfile or a runner we lost track of, so nothing from
   # this checkout is still holding the ports before starting again.
