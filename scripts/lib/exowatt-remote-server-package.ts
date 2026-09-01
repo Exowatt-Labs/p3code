@@ -45,6 +45,8 @@ export interface ExowattRemoteServerPackageJson {
   readonly engines: Record<string, string>;
   readonly dependencies: Record<string, string>;
   readonly overrides: Record<string, string>;
+  /** Marks a P3 server build; see apps/server/src/cloud/exowattP3Server.ts. */
+  readonly exowattP3Server: true;
 }
 
 /**
@@ -68,6 +70,8 @@ export function buildExowattRemoteServerPackageJson(input: {
     engines: serverPackageJson.engines,
     dependencies: input.dependencies,
     overrides: selectNpmCompatibleOverrides(input.overrides),
+    // The server reads this at runtime to refuse stock `t3` npm self-updates.
+    exowattP3Server: true,
   };
 }
 

@@ -14,6 +14,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { EXOWATT_P3_SERVER_ENV } from "./exowattP3Server.ts";
 import {
   ensurePinnedRuntimeInstalled,
   pinnedRuntimeCommand,

@@ -67,6 +67,51 @@ one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
   `X-Pipeline-Secret` header. If unset, the relay fails and the pipeline is
   unaffected (all notify dispatches are `|| true`).
 
+## Remote hosts
+
+Upstream installs `t3@<version>` from the public npm registry on every SSH
+remote, which would leave the remote without the Phi adapter. P3 instead:
+
+- Ships its own server build as an npm tarball inside the DMG
+  (`Contents/Resources/p3-server/t3-<version>.tgz`, also attached to the
+  GitHub Release as `P3-Code-server-<relver>.tgz`) and streams it over the
+  existing SSH session on connect
+  ([`packages/ssh/src/exowattRemoteServer.ts`](../packages/ssh/src/exowattRemoteServer.ts)).
+  It lands in `~/.t3/p3-server/versions/<version>/` on the remote, pinned to
+  the desktop's own version, and the launcher's `run-t3.sh` points
+  `T3_NODE_SCRIPT_PATH` at it.
+- Requires `phi` on the remote `PATH` (the Phi adapter shells out to it) and
+  fails the connection with install guidance if it is missing.
+- Refuses to reuse a running **stock** T3 server on the remote. Linux remotes
+  provisioned before P3 often run upstream's systemd user unit; disable it once
+  and reconnect:
+
+  ```sh
+  systemctl --user disable --now t3code.service
+  ```
+
+  Do not run `t3 service install` from a P3 server: upstream's background
+  service pins and self-updates stock `t3` from npm into `~/.t3/runtime`. The
+  P3 server build carries an `exowattP3Server` marker in its `package.json`
+  ([`apps/server/src/cloud/exowattP3Server.ts`](../apps/server/src/cloud/exowattP3Server.ts))
+  and refuses both `t3 service install` and remote self-update with a one-line
+  reason, so the remote only ever runs the server the desktop installed.
+  `EXOWATT_P3_SERVER=1|0` overrides the marker for testing; dev builds and the
+  desktop-bundled local server are unaffected.
+
+Post-release verification (each release, from the installed DMG build):
+
+1. Connect to an SSH remote and open a thread there. Phi should be selectable
+   as a provider.
+2. On the remote: `ls ~/.t3/p3-server/versions/` shows the release's upstream
+   version, and `grep T3_NODE_SCRIPT_PATH ~/.t3/ssh-launch/*/run-t3.sh` points
+   into that directory.
+3. On the remote: `systemctl --user is-active t3code.service` reports
+   `inactive`, and `~/.t3/runtime/versions/` did not gain a new stock version.
+4. Optionally, from the remote server's log, confirm the guard by asking the
+   desktop to update the remote server: it must refuse with the
+   `P3 Code server` reason instead of downloading `t3@<version>`.
+
 ## Why auto-update is disabled
 
 In-app auto-update is patched off (`exowatt: disable in-app auto-update`):

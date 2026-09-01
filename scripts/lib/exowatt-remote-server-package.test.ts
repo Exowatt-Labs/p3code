@@ -46,6 +46,8 @@ describe("exowatt remote server package", () => {
     assert.deepStrictEqual(manifest.dependencies, { effect: "4.0.0-beta.103" });
     assert.deepStrictEqual(manifest.overrides, { "@ai-sdk/provider": "2.0.0" });
     assert.notInclude(Object.keys(manifest), "devDependencies");
+    // apps/server/src/cloud/exowattP3Server.ts keys off this exact field.
+    assert.strictEqual(manifest.exowattP3Server, true);
   });
 
   it.effect("packs the server dist with npm and records a matching sha256 sidecar", () =>
