@@ -19,6 +19,7 @@ import {
   setServerExposureMode,
   setTailscaleServeEnabled,
 } from "./methods/serverExposure.ts";
+import { exowattStopRemoteStockServer } from "./methods/exowattRemoteServer.ts";
 import {
   bootstrapSshBearerSession,
   disconnectSshEnvironment,
@@ -114,6 +115,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(bootstrapSshBearerSession);
   yield* ipc.handle(fetchSshSessionState);
   yield* ipc.handle(issueSshWebSocketTicket);
+  yield* ipc.handle(exowattStopRemoteStockServer);
   yield* ipc.handle(resolveSshPasswordPrompt);
 
   yield* ipc.handle(getServerExposureState);
