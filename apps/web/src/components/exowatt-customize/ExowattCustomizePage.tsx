@@ -3,7 +3,6 @@ import type {
   ExowattSidebarDensity,
   ExowattSidebarThreadSortMode,
   ExowattStatusLightBlink,
-  ExowattThemeMode,
 } from "@t3tools/contracts/settings";
 import { Link } from "@tanstack/react-router";
 import {
@@ -16,7 +15,9 @@ import {
 
 import { isElectron } from "../../env";
 import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
+import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
+import type { ThemePreferenceMode } from "../../themePalette";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -28,7 +29,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { EXOWATT_ACCENT_PRESETS, selectExowattCustomization } from "./exowattCustomize";
 
-const THEME_OPTIONS: ReadonlyArray<{ value: ExowattThemeMode; label: string }> = [
+const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreferenceMode; label: string }> = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "System" },
@@ -86,13 +87,16 @@ function AccentPicker({
 export function ExowattCustomizePage() {
   const settings = useClientSettings(selectExowattCustomization);
   const updateSettings = useUpdateClientSettings();
+  // Same preference Settings > Appearance edits; this page is just a second
+  // control for it, not a second store.
+  const { appearanceMode, setAppearanceMode } = useTheme();
   const blink = settings["exowatt.statusLightBlink"];
   const blinkEnabled = blink !== "off";
   const blinkIntensity = blinkEnabled ? blink : "standard";
 
   const updateTheme = (value: string) => {
     if (value === "light" || value === "dark" || value === "system") {
-      updateSettings({ "exowatt.theme": value });
+      setAppearanceMode(value);
     }
   };
   const updateBlinkIntensity = (value: string | null) => {
@@ -153,7 +157,7 @@ export function ExowattCustomizePage() {
                 control={
                   <ToggleGroup
                     aria-label="Theme"
-                    value={[settings["exowatt.theme"]]}
+                    value={[appearanceMode]}
                     variant="segmented"
                     onValueChange={(value) => {
                       const next = value[0];
