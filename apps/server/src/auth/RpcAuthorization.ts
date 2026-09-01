@@ -151,6 +151,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattHarnessMcpList]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattHarnessMcpAdd]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattHarnessMcpToggle]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattHarnessAssetList]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattHarnessAssetToggle]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeVcsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
