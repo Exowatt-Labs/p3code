@@ -60,7 +60,7 @@ export function ExowattSidebarSortFilterMenu({
   readonly visibleThreadsControl?: ReactNode;
   readonly triggerClassName?: string;
 }) {
-  const sortMode = useClientSettings((settings) => settings.exowattSidebarThreadSortMode);
+  const sortMode = useClientSettings((settings) => settings["exowatt.sidebarSort"]);
   const filter = useClientSettings((settings) => settings.exowattSidebarThreadFilter);
   const updateSettings = useUpdateClientSettings();
   const isFiltered = filter !== "all";
@@ -94,7 +94,7 @@ export function ExowattSidebarSortFilterMenu({
             value={sortMode}
             onValueChange={(value) =>
               updateSettings({
-                exowattSidebarThreadSortMode: value as ExowattSidebarThreadSortMode,
+                "exowatt.sidebarSort": value as ExowattSidebarThreadSortMode,
               })
             }
           >
