@@ -57,6 +57,23 @@ it("keeps the P3 release deterministic and desktop-only", () => {
   assert.equal(build.env?.T3CODE_DESKTOP_DMG_ONLY, "true");
 });
 
+it("never rewrites exowatt/main when the stack is already on the upstream tag", () => {
+  const rebase = stepNamed("Rebase patch stack onto upstream tag");
+  assert.equal(rebase.id, "rebase");
+  const script = rebase.run ?? "";
+  assert.include(script, 'echo "rebased=false" >> "${GITHUB_OUTPUT}"');
+  assert.include(script, 'echo "rebased=true" >> "${GITHUB_OUTPUT}"');
+  // The forced-rebuild branch must exit before any `git rebase` runs.
+  const forcedRebuild = script.indexOf('echo "rebased=false"');
+  const rebaseCall = script.indexOf("git rebase --onto");
+  assert.isAbove(forcedRebuild, -1);
+  assert.isAbove(rebaseCall, forcedRebuild);
+
+  const push = stepNamed("Push rebased patch branch") as WorkflowStep & { readonly if?: string };
+  assert.include(String(push.if), "steps.rebase.outputs.rebased == 'true'");
+  assert.include(String(push.run), "--force-with-lease");
+});
+
 it("keys reusable native downloads to their complete inputs", () => {
   const electron = stepNamed("Cache Electron downloads");
   assert.equal(electron.uses, "actions/cache@v6");

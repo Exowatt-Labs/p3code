@@ -75,9 +75,20 @@ jobs:
           git config user.email "software@exowatt.com"
           git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
           git fetch upstream "refs/tags/${TAG}:refs/tags/${TAG}" --no-tags
-          if git merge-base --is-ancestor "${TAG}" HEAD && [ "${FORCE}" != "true" ]; then
-            echo "Already based on ${TAG}; nothing to do."
-            echo "skip=true" >> "${GITHUB_OUTPUT}"
+          if git merge-base --is-ancestor "${TAG}" HEAD; then
+            if [ "${FORCE}" != "true" ]; then
+              echo "Already based on ${TAG}; nothing to do."
+              echo "skip=true" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            # Forced rebuild of a stack that is already on the tag: build HEAD
+            # exactly as merged. Re-rebasing here rewrote every SHA on
+            # exowatt/main (merge commits got linearized), which raced the
+            # force-push against concurrent merges and left duplicate
+            # lineages that later rebases could not replay.
+            echo "Already based on ${TAG}; forced rebuild of HEAD without rebasing."
+            echo "skip=false" >> "${GITHUB_OUTPUT}"
+            echo "rebased=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           BASE="$(git merge-base HEAD "${TAG}")"
@@ -98,6 +109,7 @@ jobs:
             exit 1
           fi
           echo "skip=false" >> "${GITHUB_OUTPUT}"
+          echo "rebased=true" >> "${GITHUB_OUTPUT}"
 
       - name: Notify build started
         if: steps.rebase.outputs.skip != 'true'
@@ -184,8 +196,10 @@ jobs:
           echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
           echo "sha256=${SHA}" >> "${GITHUB_OUTPUT}"
 
+      # Only after a real rebase onto a new upstream tag; forced rebuilds of an
+      # already-based stack ship HEAD as-is and leave exowatt/main untouched.
       - name: Push rebased patch branch
-        if: steps.rebase.outputs.skip != 'true'
+        if: steps.rebase.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true'
         run: git push --force-with-lease origin HEAD:exowatt/main
 
       - name: Bump Homebrew cask
