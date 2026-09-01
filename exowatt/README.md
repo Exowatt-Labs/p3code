@@ -83,8 +83,11 @@ remote, which would leave the remote without the Phi adapter. P3 instead:
 - Requires `phi` on the remote `PATH` (the Phi adapter shells out to it) and
   fails the connection with install guidance if it is missing.
 - Refuses to reuse a running **stock** T3 server on the remote. Linux remotes
-  provisioned before P3 often run upstream's systemd user unit; disable it once
-  and reconnect:
+  provisioned before P3 often run upstream's systemd user unit. The connection
+  banner in the app then offers **Stop the stock T3 service on this host**,
+  which disables the unit over SSH (stock runtime left on disk) and reconnects
+  ([`packages/ssh/src/exowattRemoteServer.ts`](../packages/ssh/src/exowattRemoteServer.ts),
+  `stopExowattRemoteStockServer`). The manual equivalent is:
 
   ```sh
   systemctl --user disable --now t3code.service

@@ -12,6 +12,11 @@ import * as Stream from "effect/Stream";
 import { afterAll } from "vite-plus/test";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
+import {
+  EXOWATT_STOCK_REMOTE_SERVER_CODE,
+  isExowattStockRemoteServerError,
+} from "@t3tools/contracts";
+
 import { SshLaunchError } from "./errors.ts";
 import {
   buildExowattRemoteInstallScript,
@@ -20,10 +25,12 @@ import {
   decideExowattRemotePreparation,
   EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL,
   EXOWATT_REMOTE_SERVER_ROOT,
+  EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT,
   type ExowattRemoteProbeResult,
   type ExowattRemoteServerPackageSource,
   isExowattServerCommand,
   makeExowattPrepareRemoteRunner,
+  stopExowattRemoteStockServer,
 } from "./exowattRemoteServer.ts";
 
 const TEST_NODE_ENGINE_RANGE = "^22.16 || ^23.11 || >=24.10";
@@ -96,6 +103,9 @@ describe("exowatt remote server decision", () => {
     assert.include(decision.message, "stock T3 Code server");
     assert.include(decision.message, "pid 4242, port 3773");
     assert.include(decision.message, "systemctl --user disable --now t3code.service");
+    // The renderer keys its one-click "stop the stock service" action off this token.
+    assert.isTrue(isExowattStockRemoteServerError(decision.message));
+    assert.include(decision.message, `[${EXOWATT_STOCK_REMOTE_SERVER_CODE}]`);
   });
 
   it("lets upstream restart a stock server that a desktop launched itself", () => {
@@ -384,5 +394,94 @@ describe("exowatt prepareRemoteRunner", () => {
       assert.instanceOf(error, SshLaunchError);
       assert.equal(spawner.spawned.length, 0);
     }).pipe(Effect.provide(spawner.layer));
+  });
+
+  it.effect("stops the stock server over a plain sh session and decodes the report", () => {
+    const spawner = makeSpawner(['{"service":"disabled","stoppedPids":[4242]}\n']);
+    return Effect.gen(function* () {
+      const result = yield* stopExowattRemoteStockServer(target, {});
+      assert.deepStrictEqual(result, { service: "disabled", stoppedPids: [4242] });
+      assert.equal(spawner.spawned.length, 1);
+      assert.deepEqual(spawner.spawned[0]?.slice(-2), ["sh", "-s"]);
+      const script = new TextDecoder().decode(yield* collectStdin(spawner.commands[0]));
+      assert.equal(script, EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT);
+    }).pipe(Effect.provide(spawner.layer));
+  });
+
+  it.effect("fails with the host named when the stop report is unreadable", () => {
+    const spawner = makeSpawner(["Failed to connect to bus\n"]);
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(stopExowattRemoteStockServer(target, {}));
+      assert.instanceOf(error, SshLaunchError);
+      assert.include(error.message, "stopping the stock T3 Code server");
+      assert.include(error.message, "julius@");
+    }).pipe(Effect.provide(spawner.layer));
+  });
+});
+
+describe("exowatt stop stock server script (executed)", () => {
+  const stopScript = EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT;
+
+  function makeStopHome(systemctlBody: string) {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "p3-stop-"));
+    const bin = NodePath.join(home, "bin");
+    NodeFS.mkdirSync(bin);
+    NodeFS.writeFileSync(NodePath.join(bin, "systemctl"), `#!/bin/sh\n${systemctlBody}\n`, {
+      mode: 0o755,
+    });
+    return { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` } };
+  }
+
+  it("disables the systemd unit when present and never touches the stock runtime on disk", () => {
+    const calls = NodePath.join(NodeOS.tmpdir(), `p3-stop-calls-${String(process.pid)}`);
+    NodeFS.rmSync(calls, { force: true });
+    // Fake systemctl: the unit exists; record every invocation.
+    const { home, env } = makeStopHome(`printf '%s\\n' "$*" >>${JSON.stringify(calls)}\nexit 0`);
+    const runtimeDir = NodePath.join(home, ".t3", "runtime", "versions", "0.0.36");
+    NodeFS.mkdirSync(runtimeDir, { recursive: true });
+    try {
+      const output = NodeChildProcess.execFileSync("sh", ["-s"], {
+        input: stopScript,
+        env,
+        encoding: "utf8",
+      });
+      assert.deepStrictEqual(JSON.parse(output.trim()), { service: "disabled", stoppedPids: [] });
+      assert.include(NodeFS.readFileSync(calls, "utf8"), "--user disable --now t3code.service");
+      assert.isTrue(NodeFS.existsSync(runtimeDir));
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+      NodeFS.rmSync(calls, { force: true });
+    }
+  });
+
+  it("reports an absent unit on a host without the service", () => {
+    // `systemctl --user cat` fails when the unit is not installed.
+    const { home, env } = makeStopHome("exit 1");
+    try {
+      const output = NodeChildProcess.execFileSync("sh", ["-s"], {
+        input: stopScript,
+        env,
+        encoding: "utf8",
+      });
+      assert.deepStrictEqual(JSON.parse(output.trim()), { service: "absent", stoppedPids: [] });
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("surfaces a failed disable instead of reporting success", () => {
+    const { home, env } = makeStopHome('case "$*" in *" cat "*) exit 0;; *) exit 1;; esac');
+    try {
+      assert.throws(() =>
+        NodeChildProcess.execFileSync("sh", ["-s"], {
+          input: stopScript,
+          env,
+          encoding: "utf8",
+          stdio: ["pipe", "pipe", "pipe"],
+        }),
+      );
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
   });
 });

@@ -63,6 +63,11 @@ export class DesktopSshEnvironment extends Context.Service<
     readonly disconnectEnvironment: (
       target: DesktopSshEnvironmentTarget,
     ) => Effect.Effect<void, DesktopSshEnvironmentOperationError>;
+    // Exowatt: one-off authenticated remote operation (see SshEnvironmentManagerShape).
+    readonly runRemoteOperation: <T>(
+      target: DesktopSshEnvironmentTarget,
+      operation: SshTunnel.SshRemoteOperation<T>,
+    ) => Effect.Effect<T, DesktopSshEnvironmentOperationError>;
   }
 >()("@t3tools/desktop/ssh/DesktopSshEnvironment") {}
 
