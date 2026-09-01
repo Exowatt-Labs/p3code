@@ -318,6 +318,7 @@ export default defineConfig(() => {
       ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
+      "import.meta.env.APP_GIT_SHA": JSON.stringify(configuredAppGitSha),
     },
     resolve: {
       tsconfigPaths: true,
