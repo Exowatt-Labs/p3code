@@ -65,7 +65,9 @@ it("never rewrites exowatt/main when the stack is already on the upstream tag", 
   assert.include(script, 'echo "rebased=true" >> "${GITHUB_OUTPUT}"');
   // The forced-rebuild branch must exit before any `git rebase` runs.
   const forcedRebuild = script.indexOf('echo "rebased=false"');
-  const rebaseCall = script.indexOf("git rebase --onto");
+  // exowatt/main carries merge commits and duplicate lineages; only a
+  // topology-preserving rebase replays it cleanly onto a new upstream tag.
+  const rebaseCall = script.indexOf("git rebase --rebase-merges --onto");
   assert.isAbove(forcedRebuild, -1);
   assert.isAbove(rebaseCall, forcedRebuild);
 

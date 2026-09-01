@@ -93,7 +93,10 @@ jobs:
           fi
           BASE="$(git merge-base HEAD "${TAG}")"
           echo "Rebasing patch stack from base ${BASE} onto ${TAG}"
-          if ! git rebase --onto "${TAG}" "${BASE}"; then
+          # --rebase-merges replays the branch topology as-is. A flat rebase
+          # linearizes merged PRs and re-applies the duplicate lineages already
+          # on exowatt/main, which conflicts with itself before reaching the tag.
+          if ! git rebase --rebase-merges --onto "${TAG}" "${BASE}"; then
             git rebase --abort || true
             ISSUE_URL="$(gh issue create \
               --title "Patch rebase conflict onto ${TAG}" \
