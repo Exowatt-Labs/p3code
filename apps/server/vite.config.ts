@@ -1,5 +1,6 @@
 import "vite-plus/test/config";
 import { defineConfig, mergeConfig } from "vite-plus";
+import * as NodeModule from "node:module";
 
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -94,6 +95,9 @@ export default mergeConfig(
             },
           }
         : {}),
+      alias: {
+        "jsonc-parser": jsoncParserEsmEntry,
+      },
       deps: {
         // alwaysBundle=false has no opinion; neverBundle must retain transitive native acceleration.
         alwaysBundle: shouldBundleCliDependency,
