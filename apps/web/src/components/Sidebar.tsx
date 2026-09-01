@@ -33,7 +33,6 @@ import type { ExowattSidebarThreadSortMode, TimestampFormat } from "@t3tools/con
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
-  BotIcon,
   CheckIcon,
   ChevronDownIcon,
   CircleAlertIcon,
@@ -44,7 +43,6 @@ import {
   FolderPlusIcon,
   GitBranchIcon,
   MessageSquareIcon,
-  PaintbrushIcon,
   PinIcon,
   PlusIcon,
   SearchIcon,
@@ -67,7 +65,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { useLocation, useParams, useRouter } from "@tanstack/react-router";
+import { useParams, useRouter } from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -195,7 +193,7 @@ import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebar } from "./u
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
-import { ExowattSidebarNavGroup } from "./exowatt/ExowattSidebarNavGroup";
+import { ExowattSidebarProductNav } from "./exowatt/ExowattSidebarProductNav";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import {
@@ -1746,7 +1744,6 @@ export default function Sidebar() {
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const threads = useThreadShells();
   const router = useRouter();
-  const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -3472,18 +3469,6 @@ export default function Sidebar() {
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (projectGroups.length <= 1 ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
-  const handleAgentsSelect = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void router.navigate({ to: "/agents" });
-  };
-  const handleCustomizeSelect = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void router.navigate({ to: "/customize" });
-  };
   return (
     <>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3594,24 +3579,7 @@ export default function Sidebar() {
                 }
               />
             </div>
-            <ExowattSidebarNavGroup
-              entries={[
-                {
-                  id: "agents",
-                  label: "Agents",
-                  icon: BotIcon,
-                  isActive: pathname === "/agents",
-                  onSelect: handleAgentsSelect,
-                },
-                {
-                  id: "customize",
-                  label: "Customize",
-                  icon: PaintbrushIcon,
-                  isActive: pathname === "/customize",
-                  onSelect: handleCustomizeSelect,
-                },
-              ]}
-            />
+            <ExowattSidebarProductNav />
             {projectGroups.length > 0 ? (
               <div className="flex items-center gap-1">
                 <Combobox
