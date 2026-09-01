@@ -41,7 +41,9 @@ function StatusDot({ status }: { status: RuntimeSubagent["status"] }) {
       role="img"
       aria-label={agentStatusAriaLabel(status)}
       className={cn(
-        "size-2.5 shrink-0 rounded-full ring-2 ring-background shadow-sm",
+        // `block`: an empty inline span ignores width/height, which collapses
+        // the dot to 0x0 when it sits in the absolutely-positioned icon badge.
+        "block size-2.5 shrink-0 rounded-full ring-2 ring-background shadow-sm",
         visuals.dotClass,
       )}
     />
