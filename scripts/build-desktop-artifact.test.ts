@@ -563,7 +563,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "!apps/desktop/prod-resources/wsl-runtime.tar.gz.sha256",
       "!apps/desktop/gnome-extension",
       "!apps/desktop/gnome-extension/**/*",
+      // Exowatt distro: the P3 remote server tarball ships only as a resource.
+      "!apps/desktop/prod-resources/p3-server",
+      "!apps/desktop/prod-resources/p3-server/**/*",
     ]);
+    assert.deepStrictEqual(DESKTOP_EXTRA_RESOURCES.at(-1), {
+      from: "apps/desktop/prod-resources/p3-server",
+      to: "p3-server",
+    });
     assert.equal(WINDOWS_SERVER_RESOURCE_SOURCE_DIR, "apps/desktop/prod-resources/windows-server");
     assert.deepStrictEqual(WINDOWS_SERVER_EXTRA_RESOURCES, [
       {
@@ -647,6 +654,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           from: "apps/desktop/prod-resources/resource-monitor",
           to: "resource-monitor",
         },
+        { from: "apps/desktop/prod-resources/p3-server", to: "p3-server" },
         ...WINDOWS_SERVER_EXTRA_RESOURCES,
         ...WSL_RUNTIME_EXTRA_RESOURCES,
       ]);
@@ -657,6 +665,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           from: "apps/desktop/prod-resources/resource-monitor",
           to: "resource-monitor",
         },
+        { from: "apps/desktop/prod-resources/p3-server", to: "p3-server" },
         ...WINDOWS_SERVER_EXTRA_RESOURCES,
       ]);
       assert.deepStrictEqual(win.nsis, { differentialPackage: true });
@@ -1937,6 +1946,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       {
         from: "apps/desktop/prod-resources/resource-monitor",
         to: "resource-monitor",
+      },
+      // Exowatt: the P3 server tarball ships beside the resource monitor.
+      {
+        from: "apps/desktop/prod-resources/p3-server",
+        to: "p3-server",
       },
     ]);
     assert.deepStrictEqual(resolveResourceMonitorRustTargets("mac", "universal"), [

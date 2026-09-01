@@ -85,13 +85,32 @@ export interface RemoteT3RunnerOptions {
   readonly releaseBaseUrl?: string | null;
 }
 
+/**
+ * Exowatt: runs on the remote (with the manager's SSH auth handling) before a
+ * server is launched, and may return an adjusted runner — e.g. one that points
+ * at a server build the hook just installed. Skipped while a live tunnel exists.
+ */
+export type SshPrepareRemoteRunner = (
+  target: DesktopSshEnvironmentTarget,
+  runner: RemoteT3RunnerOptions | undefined,
+  authOptions: SshAuthOptions,
+) => Effect.Effect<
+  RemoteT3RunnerOptions | undefined,
+  SshCommandError | SshInvalidTargetError | SshLaunchError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+>;
+
 export interface SshEnvironmentManagerOptions {
   readonly resolveCliRunner?: Effect.Effect<RemoteT3RunnerOptions>;
+  readonly prepareRemoteRunner?: SshPrepareRemoteRunner;
 }
 
 interface SshTunnelEntry {
   readonly key: string;
   readonly target: DesktopSshEnvironmentTarget;
+  // Runner the remote server was launched with; pairing must reuse it verbatim
+  // so the remote runner script does not change (which forces a relaunch).
+  readonly runner: RemoteT3RunnerOptions | undefined;
   readonly remotePort: number;
   readonly remoteServerKind: "external" | "managed" | null;
   readonly localPort: number;
@@ -1108,6 +1127,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   readonly wsBaseUrl: string;
   readonly authOptions: SshAuthOptions;
   readonly remoteServerKind: "external" | "managed" | null;
+  readonly runner?: RemoteT3RunnerOptions;
 }): Effect.fn.Return<
   SshTunnelEntry,
   SshCommandError | SshInvalidTargetError | SshReadinessError,
@@ -1209,6 +1229,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   const tunnelEntry: SshTunnelEntry = {
     key: input.key,
     target: input.resolvedTarget,
+    runner: input.runner,
     remotePort: input.remotePort,
     remoteServerKind: input.remoteServerKind,
     localPort: input.localPort,
@@ -1533,6 +1554,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           wsBaseUrl,
           authOptions,
           remoteServerKind: remoteLaunch.remoteServerKind,
+          ...(input.runner === undefined ? {} : { runner: input.runner }),
         }).pipe(Effect.provideService(Scope.Scope, entryScope)),
     }).pipe(
       Effect.onExit((exit) =>
@@ -1674,8 +1696,23 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       ...sshTargetLogFields(resolvedTarget),
       key,
     });
-    const runner =
+    const resolvedRunner =
       options.resolveCliRunner === undefined ? undefined : yield* options.resolveCliRunner;
+    // Exowatt: a live tunnel already launched with a prepared runner keeps it;
+    // otherwise let the hook prepare the remote (install/verify) first.
+    const liveRunner = tunnels.get(key)?.runner;
+    const prepareRemoteRunner = options.prepareRemoteRunner;
+    const runner =
+      prepareRemoteRunner === undefined
+        ? resolvedRunner
+        : liveRunner !== undefined
+          ? liveRunner
+          : yield* runWithSshAuth({
+              key,
+              target: resolvedTarget,
+              operation: (authOptions) =>
+                prepareRemoteRunner(resolvedTarget, resolvedRunner, authOptions),
+            });
     yield* Effect.logDebug("ssh.environment.runner.resolved", {
       ...sshTargetLogFields(resolvedTarget),
       ...sshRunnerLogFields(runner),
