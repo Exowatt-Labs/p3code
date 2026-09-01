@@ -197,6 +197,16 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
+import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
+import {
+  resolveExowattSidebarRowProjectPrefix,
+  resolveExowattSidebarRowVariant,
+} from "./exowatt/exowattSidebarDensity";
+import {
+  orderExowattSidebarSectionProjects,
+  partitionExowattSidebarSections,
+} from "./exowatt/exowattSidebarSections";
+import { useExowattSidebarCollapsedProjects } from "./exowatt/useExowattSidebarCollapsedProjects";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import {
@@ -744,6 +754,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   projectCwd: string | null;
   projectFaviconPath: string | null;
   projectTitle: string | null;
+  // P3 compact density: tiny muted project label before the title on slim
+  // rows (null when grouped by project or scoped to one project).
+  exowattProjectPrefix?: string | null | undefined;
   providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
@@ -1248,10 +1261,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   ) : null;
 
   if (variant === "slim") {
+    // P3 compact density renders pinned cards as slim rows too, so the
+    // sortable bag applies here exactly as on the card root below.
+    const slimSortable = props.sortable;
     return (
       <li
         data-thread-item
-        className="list-none [content-visibility:auto] [contain-intrinsic-size:auto_34px]"
+        ref={slimSortable?.setNodeRef}
+        style={
+          slimSortable
+            ? {
+                transform: CSS.Translate.toString(slimSortable.transform),
+                transition: slimSortable.transition,
+              }
+            : undefined
+        }
+        {...(slimSortable?.listeners ?? {})}
+        className={cn(
+          "list-none [content-visibility:auto] [contain-intrinsic-size:auto_34px]",
+          slimSortable?.isDragging && "z-20 opacity-80",
+        )}
       >
         <Tooltip>
           <TooltipTrigger
@@ -1260,6 +1289,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
                 role="button"
                 tabIndex={0}
                 data-testid="sidebar-row-slim"
+                data-exowatt-row-action={variantAction}
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(rowSurfaceClassName, "flex h-9 items-center gap-2.5 px-2.5")}
                 onClick={handleClick}
@@ -1275,10 +1305,21 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
               thread={thread}
               className={cn(
                 "transition-opacity",
+                // Only parked rows (settled / snoozed) recede; a slim row
+                // in the inbox (P3 compact density) stays full-strength.
                 !props.isActive &&
+                  variantAction !== "settle" &&
                   "opacity-40 grayscale group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
               )}
             />
+            {props.exowattProjectPrefix ? (
+              <span
+                className="max-w-[4.5rem] shrink-0 truncate text-[10px] font-medium text-sidebar-muted-foreground/60"
+                data-exowatt-project-prefix=""
+              >
+                {props.exowattProjectPrefix}
+              </span>
+            ) : null}
             {title}
             {pinIndicator}
             {terminalStatusIcon}
@@ -1738,6 +1779,9 @@ export default function Sidebar() {
   const sidebarProjectSortOrder = useClientSettings((s) => s.sidebarProjectSortOrder);
   const sidebarThreadSortMode = useClientSettings((s) => s["exowatt.sidebarSort"]);
   const sidebarThreadGroupByProject = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
+  const exowattProjectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
+  const exowattDensity = useClientSettings((s) => s["exowatt.sidebarDensity"]);
+  const { collapsedProjectKeys, toggleProjectCollapsed } = useExowattSidebarCollapsedProjects();
   const updateClientSettings = useUpdateClientSettings();
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -1941,6 +1985,20 @@ export default function Sidebar() {
         projectGroups.flatMap((group) =>
           group.memberProjects.map(
             (project) => [`${project.environmentId}:${project.id}`, group.displayName] as const,
+          ),
+        ),
+      ),
+    [projectGroups],
+  );
+  // Short project title (no environment label) for the compact-row prefix,
+  // where "MBX2 · Super Charles" would truncate to the shared environment
+  // part and say nothing.
+  const exowattProjectShortTitleByKey = useMemo(
+    () =>
+      new Map(
+        projectGroups.flatMap((group) =>
+          group.memberProjects.map(
+            (project) => [`${project.environmentId}:${project.id}`, group.title] as const,
           ),
         ),
       ),
@@ -2665,6 +2723,56 @@ export default function Sidebar() {
       getId: (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
     });
   }, [optimisticPinnedOrder, pinnedThreads]);
+  // P3 "Group by project": the stream is sliced into one section per logical
+  // project (own section order, collapsible), each keeping upstream's
+  // pinned → active → snoozed → settled shelves. Grouping off yields a single
+  // untitled section so the renderer below has one code path.
+  const exowattSectionProjects = useMemo(() => {
+    if (!sidebarThreadGroupByProject) return unsortedProjectGroups;
+    return orderExowattSidebarSectionProjects(
+      unsortedProjectGroups,
+      threads,
+      exowattProjectSort,
+      new Map(
+        orderedProjects.map((project, index) => [`${project.environmentId}:${project.id}`, index]),
+      ),
+    );
+  }, [
+    exowattProjectSort,
+    orderedProjects,
+    sidebarThreadGroupByProject,
+    threads,
+    unsortedProjectGroups,
+  ]);
+  const streamSections = useMemo(
+    () =>
+      partitionExowattSidebarSections(
+        {
+          pinned: orderedPinnedThreads,
+          active: activeThreads,
+          snoozed: snoozedThreads,
+          settled: settledThreads,
+          visibleSnoozed: visibleSnoozedThreads,
+          renderedSettled: renderedSettledThreads,
+        },
+        {
+          groupByProject: sidebarThreadGroupByProject,
+          projects: exowattSectionProjects,
+          collapsedProjectKeys,
+        },
+      ),
+    [
+      activeThreads,
+      collapsedProjectKeys,
+      exowattSectionProjects,
+      orderedPinnedThreads,
+      renderedSettledThreads,
+      settledThreads,
+      sidebarThreadGroupByProject,
+      snoozedThreads,
+      visibleSnoozedThreads,
+    ],
+  );
   useEffect(() => {
     if (optimisticPinnedOrder === null) return;
     const canonical = pinnedThreads.filter((thread) =>
@@ -3578,6 +3686,10 @@ export default function Sidebar() {
                 onGroupByProjectChange={(enabled) =>
                   updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
                 }
+                projectSort={exowattProjectSort}
+                onProjectSortChange={(sort) =>
+                  updateClientSettings({ "exowatt.sidebarProjectSort": sort })
+                }
               />
             </div>
             {projectGroups.length > 0 ? (
@@ -3799,8 +3911,9 @@ export default function Sidebar() {
                     // row: every other thread is a full card. Density comes
                     // from users (or the auto rules) actually parking work,
                     // not from the sidebar second-guessing what still matters.
-                    const isCard = section === "active" || section === "pinned";
-                    const rowVariant = isCard ? "card" : "slim";
+                    // P3 compact density: every row is the single-line slim
+                    // variant; comfortable keeps upstream's cards.
+                    const rowVariant = resolveExowattSidebarRowVariant(section, exowattDensity);
                     return (
                       <SidebarThreadRow
                         // Keyed per variant on purpose: when a thread settles,
@@ -3869,6 +3982,15 @@ export default function Sidebar() {
                             `${thread.environmentId}:${thread.projectId}`,
                           ) ?? null
                         }
+                        exowattProjectPrefix={resolveExowattSidebarRowProjectPrefix({
+                          density: exowattDensity,
+                          groupByProject: sidebarThreadGroupByProject,
+                          scopedToOneProject: scopedProjectKeys !== null,
+                          projectTitle:
+                            exowattProjectShortTitleByKey.get(
+                              `${thread.environmentId}:${thread.projectId}`,
+                            ) ?? null,
+                        })}
                         providerEntryByInstanceId={
                           providerEntriesByEnvironment.get(thread.environmentId) ??
                           EMPTY_PROVIDER_ENTRIES
@@ -3911,131 +4033,150 @@ export default function Sidebar() {
                       routeDraftId={routeDraftIdForRows}
                       onNavigateToDraft={navigateToDraft}
                     />,
-                    pinnedThreads.length > 0 ? (
-                      <li key="pinned-dnd" className="list-none">
-                        <DndContext
-                          sensors={pinnedDndSensors}
-                          collisionDetection={closestCenter}
-                          modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
-                          onDragEnd={handlePinnedDragEnd}
-                        >
-                          <SortableContext
-                            items={orderedPinnedThreads
-                              .map((thread) =>
-                                scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-                              )
-                              .filter((threadKey) => reorderablePinnedKeys.has(threadKey))}
-                            strategy={verticalListSortingStrategy}
-                          >
-                            <ul
-                              role="list"
-                              aria-label="Pinned threads"
-                              className="flex flex-col gap-px"
-                            >
-                              {orderedPinnedThreads.map((thread) => {
-                                const threadKey = scopedThreadKey(
-                                  scopeThreadRef(thread.environmentId, thread.id),
-                                );
-                                if (!reorderablePinnedKeys.has(threadKey)) {
-                                  return renderThreadRow(thread, "pinned");
-                                }
-                                return (
-                                  <SortablePinnedThreadRow key={threadKey} id={threadKey}>
-                                    {(bag) => renderThreadRow(thread, "pinned", bag)}
-                                  </SortablePinnedThreadRow>
-                                );
-                              })}
-                            </ul>
-                          </SortableContext>
-                        </DndContext>
-                      </li>
-                    ) : null,
                   ];
-                  if (pinnedThreads.length > 0) {
-                    items.push(
-                      <li
-                        key="pinned-divider"
-                        aria-hidden
-                        data-testid="sidebar-pinned-divider"
-                        className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
-                      />,
-                    );
-                  }
-                  for (const thread of activeThreads) {
-                    items.push(renderThreadRow(thread, "active"));
-                  }
-                  // Snoozed shelf: between the inbox and Settled — out of the
-                  // way, never gone. The header always renders while anything
-                  // is snoozed (the count is the whole footprint when
-                  // collapsed); rows only when expanded. Vanishes entirely at
-                  // count 0.
-                  if (snoozedThreads.length > 0) {
-                    items.push(
-                      <li
-                        key="snoozed-shelf-header"
-                        data-thread-selection-safe
-                        className="list-none"
-                      >
-                        <button
-                          type="button"
-                          onClick={toggleSnoozedShelf}
-                          aria-expanded={snoozedShelfExpanded}
-                          data-testid="sidebar-snoozed-shelf-toggle"
-                          className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
-                        >
-                          <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
-                            {snoozedShelfExpanded
-                              ? "Snoozed"
-                              : `Snoozed (${snoozedThreads.length})`}
-                          </span>
-                          <span className="h-px flex-1 bg-blue-500/20 dark:bg-blue-400/15" />
-                          <ChevronDownIcon
-                            aria-hidden
-                            className={cn(
-                              "size-3 text-blue-600 transition-transform dark:text-blue-400",
-                              snoozedShelfExpanded && "rotate-180",
-                            )}
-                          />
-                        </button>
-                      </li>,
-                    );
-                    for (const thread of visibleSnoozedThreads) {
-                      items.push(renderThreadRow(thread, "snoozed"));
+                  // P3: one pass per section (a single untitled one unless
+                  // grouped by project); shelves inside a section keep
+                  // upstream's order and chrome.
+                  for (const stream of streamSections) {
+                    const sectionKey = stream.projectKey ?? "all";
+                    if (stream.projectKey !== null && stream.title !== null) {
+                      items.push(
+                        <ExowattSidebarProjectSectionHeader
+                          key={`${sectionKey}:section-header`}
+                          projectKey={stream.projectKey}
+                          title={stream.title}
+                          threadCount={stream.threadCount}
+                          collapsed={stream.collapsed}
+                          onToggle={toggleProjectCollapsed}
+                        />,
+                      );
+                      if (stream.collapsed) continue;
                     }
-                  }
-                  if (settledThreads.length > 0) {
-                    items.push(
-                      <li
-                        key="settled-shelf-header"
-                        data-thread-selection-safe
-                        className="list-none"
-                      >
-                        <button
-                          type="button"
-                          onClick={toggleSettledShelf}
-                          aria-expanded={settledShelfExpanded}
-                          data-testid="sidebar-settled-shelf-toggle"
-                          className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
+                    if (stream.pinned.length > 0) {
+                      items.push(
+                        <li key={`${sectionKey}:pinned-dnd`} className="list-none">
+                          <DndContext
+                            sensors={pinnedDndSensors}
+                            collisionDetection={closestCenter}
+                            modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
+                            onDragEnd={handlePinnedDragEnd}
+                          >
+                            <SortableContext
+                              items={stream.pinned
+                                .map((thread) =>
+                                  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+                                )
+                                .filter((threadKey) => reorderablePinnedKeys.has(threadKey))}
+                              strategy={verticalListSortingStrategy}
+                            >
+                              <ul
+                                role="list"
+                                aria-label="Pinned threads"
+                                className="flex flex-col gap-px"
+                              >
+                                {stream.pinned.map((thread) => {
+                                  const threadKey = scopedThreadKey(
+                                    scopeThreadRef(thread.environmentId, thread.id),
+                                  );
+                                  if (!reorderablePinnedKeys.has(threadKey)) {
+                                    return renderThreadRow(thread, "pinned");
+                                  }
+                                  return (
+                                    <SortablePinnedThreadRow key={threadKey} id={threadKey}>
+                                      {(bag) => renderThreadRow(thread, "pinned", bag)}
+                                    </SortablePinnedThreadRow>
+                                  );
+                                })}
+                              </ul>
+                            </SortableContext>
+                          </DndContext>
+                        </li>,
+                      );
+                      items.push(
+                        <li
+                          key={`${sectionKey}:pinned-divider`}
+                          aria-hidden
+                          data-testid="sidebar-pinned-divider"
+                          className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
+                        />,
+                      );
+                    }
+                    for (const thread of stream.active) {
+                      items.push(renderThreadRow(thread, "active"));
+                    }
+                    // Snoozed shelf: between the inbox and Settled — out of the
+                    // way, never gone. The header always renders while anything
+                    // is snoozed (the count is the whole footprint when
+                    // collapsed); rows only when expanded. Vanishes entirely at
+                    // count 0.
+                    if (stream.snoozed.length > 0) {
+                      items.push(
+                        <li
+                          key={`${sectionKey}:snoozed-shelf-header`}
+                          data-thread-selection-safe
+                          className="list-none"
                         >
-                          <span className="text-xs font-medium text-muted-foreground/50">
-                            {settledShelfExpanded
-                              ? "Settled"
-                              : `Settled (${settledThreads.length})`}
-                          </span>
-                          <span className="h-px flex-1 bg-sidebar-border/60" />
-                          <ChevronDownIcon
-                            aria-hidden
-                            className={cn(
-                              "size-3 text-muted-foreground/50 transition-transform",
-                              settledShelfExpanded && "rotate-180",
-                            )}
-                          />
-                        </button>
-                      </li>,
-                    );
-                  }
-                  for (const thread of renderedSettledThreads) {
-                    items.push(renderThreadRow(thread, "settled"));
+                          <button
+                            type="button"
+                            onClick={toggleSnoozedShelf}
+                            aria-expanded={snoozedShelfExpanded}
+                            data-testid="sidebar-snoozed-shelf-toggle"
+                            className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
+                          >
+                            <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                              {snoozedShelfExpanded
+                                ? "Snoozed"
+                                : `Snoozed (${stream.snoozed.length})`}
+                            </span>
+                            <span className="h-px flex-1 bg-blue-500/20 dark:bg-blue-400/15" />
+                            <ChevronDownIcon
+                              aria-hidden
+                              className={cn(
+                                "size-3 text-blue-600 transition-transform dark:text-blue-400",
+                                snoozedShelfExpanded && "rotate-180",
+                              )}
+                            />
+                          </button>
+                        </li>,
+                      );
+                      for (const thread of stream.visibleSnoozed) {
+                        items.push(renderThreadRow(thread, "snoozed"));
+                      }
+                    }
+                    if (stream.settled.length > 0) {
+                      items.push(
+                        <li
+                          key={`${sectionKey}:settled-shelf-header`}
+                          data-thread-selection-safe
+                          className="list-none"
+                        >
+                          <button
+                            type="button"
+                            onClick={toggleSettledShelf}
+                            aria-expanded={settledShelfExpanded}
+                            data-testid="sidebar-settled-shelf-toggle"
+                            className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
+                          >
+                            <span className="text-xs font-medium text-muted-foreground/50">
+                              {settledShelfExpanded
+                                ? "Settled"
+                                : `Settled (${stream.settled.length})`}
+                            </span>
+                            <span className="h-px flex-1 bg-sidebar-border/60" />
+                            <ChevronDownIcon
+                              aria-hidden
+                              className={cn(
+                                "size-3 text-muted-foreground/50 transition-transform",
+                                settledShelfExpanded && "rotate-180",
+                              )}
+                            />
+                          </button>
+                        </li>,
+                      );
+                    }
+                    for (const thread of stream.renderedSettled) {
+                      items.push(renderThreadRow(thread, "settled"));
+                    }
                   }
                   return items;
                 })()}
