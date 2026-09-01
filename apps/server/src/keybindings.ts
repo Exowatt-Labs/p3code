@@ -36,6 +36,7 @@ import * as ServerConfig from "./config.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
+  DEFAULT_KEYBINDING_MIGRATIONS,
   DEFAULT_KEYBINDINGS,
   mergeWithDefaultKeybindings,
   compileResolvedKeybindingRule,
@@ -128,6 +129,25 @@ function hasSameShortcutContext(left: KeybindingRule, right: KeybindingRule): bo
   const rightContext = keybindingShortcutContext(right);
   if (!leftContext || !rightContext) return false;
   return leftContext === rightContext;
+}
+
+function migratePersistedDefaultKeybindings(config: readonly KeybindingRule[]): {
+  readonly config: readonly KeybindingRule[];
+  readonly changed: boolean;
+} {
+  let changed = false;
+  const migrated = config.flatMap((entry) => {
+    const migration = DEFAULT_KEYBINDING_MIGRATIONS.find(({ from }) =>
+      isSameKeybindingRule(entry, from),
+    );
+    if (!migration) return [entry];
+
+    changed = true;
+    return config.some((candidate) => isSameKeybindingRule(candidate, migration.to))
+      ? []
+      : [migration.to];
+  });
+  return { config: migrated, changed };
 }
 
 function keybindingRuleFromUpsertInput(input: ServerUpsertKeybindingInput): KeybindingRule {
@@ -489,7 +509,8 @@ const make = Effect.gen(function* () {
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
       }
-      const customConfig = runtimeConfig.keybindings;
+      const migration = migratePersistedDefaultKeybindings(runtimeConfig.keybindings);
+      const customConfig = migration.config;
       const existingCommands = new Set(customConfig.map((entry) => entry.command));
       const missingDefaults: KeybindingRule[] = [];
       const shortcutConflictWarnings: Array<{
