@@ -148,11 +148,6 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/settings" });
   }, [closeMobileSidebar, navigate]);
 
-  const handleCustomizeClick = useCallback(() => {
-    closeMobileSidebar();
-    void navigate({ to: "/customize" });
-  }, [closeMobileSidebar, navigate]);
-
   const handleUsageClick = useCallback(() => {
     if (isMobile) {
       setOpenMobile(false);
@@ -180,11 +175,6 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             icon={<SettingsIcon />}
             label="Settings"
             onClick={handleSettingsClick}
-          />
-          <SidebarUtilityItem
-            icon={<PaintbrushIcon />}
-            label="Customize"
-            onClick={handleCustomizeClick}
           />
           {pullRequestsSupported ? (
             <SidebarUtilityItem
