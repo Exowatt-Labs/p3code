@@ -123,8 +123,20 @@ export function makeDevelopmentLauncherScript({
     ["T3CODE_DEV_INSTANCE", environment.T3CODE_DEV_INSTANCE],
     ["T3CODE_DESKTOP_KEYCHAIN_APP_NAME", environment.T3CODE_DESKTOP_KEYCHAIN_APP_NAME],
   ].filter((entry) => typeof entry[1] === "string" && entry[1].trim().length > 0);
+  // exowatt: this bundle also has a Dock tile and a Spotlight entry. Started
+  // from either (no dev-runner environment) it would boot the last build
+  // without pulling, so when the P3 Code Dev launcher app is known, hand off
+  // to it instead — every launch path then goes through "pull latest & restart".
+  const relaunchApp = environment.T3CODE_DEV_RELAUNCH_APP?.trim();
+  const relaunchShim =
+    relaunchApp && relaunchApp.endsWith(".app")
+      ? [
+          `if [ -z "\${VITE_DEV_SERVER_URL:-}" ] && [ -d ${shellSingleQuote(relaunchApp)} ]; then exec /usr/bin/open -a ${shellSingleQuote(relaunchApp)}; fi`,
+        ]
+      : [];
   return [
     "#!/bin/sh",
+    ...relaunchShim,
     ...envEntries.map(
       ([name, value]) =>
         `if [ -z "\${${name}:-}" ]; then export ${name}=${shellSingleQuote(value)}; fi`,
