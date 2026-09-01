@@ -156,6 +156,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_PASSWORD_PROMPT_CHANNEL, { requestId, password }),
   exowattStopRemoteStockServer: (target) =>
     ipcRenderer.invoke(IpcChannels.EXOWATT_STOP_REMOTE_STOCK_SERVER_CHANNEL, target),
+  exowattOpenLogsDirectory: () =>
+    ipcRenderer.invoke(IpcChannels.EXOWATT_OPEN_LOGS_DIRECTORY_CHANNEL, undefined),
   getServerExposureState: () => ipcRenderer.invoke(IpcChannels.GET_SERVER_EXPOSURE_STATE_CHANNEL),
   setServerExposureMode: (mode) =>
     ipcRenderer.invoke(IpcChannels.SET_SERVER_EXPOSURE_MODE_CHANNEL, mode),
