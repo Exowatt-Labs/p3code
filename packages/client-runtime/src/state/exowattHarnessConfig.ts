@@ -34,5 +34,15 @@ export function createExowattHarnessConfigEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    assetInventory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:exowatt:harness-asset-list",
+      tag: WS_METHODS.exowattHarnessAssetList,
+    }),
+    toggleAsset: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exowatt:harness-asset-toggle",
+      tag: WS_METHODS.exowattHarnessAssetToggle,
+      scheduler,
+      concurrency,
+    }),
   };
 }
