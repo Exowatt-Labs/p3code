@@ -584,13 +584,26 @@ export const PhiSettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: "--thinking high", clearWhenEmpty: "omit" },
       }),
     ),
+    usagePriceOverrides: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Usage price overrides",
+        description:
+          'Optional JSON map of model slugs to per-million-token rates, for example {"exowatt/fable":{"input":10,"output":50,"cacheRead":1,"cacheWrite":12.5}}.',
+        providerSettingsForm: {
+          control: "textarea",
+          placeholder: '{"provider/model":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}',
+          clearWhenEmpty: "omit",
+        },
+      }),
+    ),
     customModels: Schema.Array(Schema.String).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["binaryPath", "launchArgs"],
+    order: ["binaryPath", "launchArgs", "usagePriceOverrides"],
   },
 );
 export type PhiSettings = typeof PhiSettings.Type;
@@ -950,6 +963,7 @@ const PhiSettingsPatch = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   binaryPath: Schema.optionalKey(TrimmedString),
   launchArgs: Schema.optionalKey(TrimmedString),
+  usagePriceOverrides: Schema.optionalKey(TrimmedString),
   customModels: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
