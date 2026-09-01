@@ -129,6 +129,7 @@ jobs:
           cp "${DMG}" "${OUT}"
           SHA="$(shasum -a 256 "${OUT}" | awk '{print $1}')"
           gh release create "v${RELVER}" "${OUT}" \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "P3 Code ${RELVER}" \
             --notes "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap."
           echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
