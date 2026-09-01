@@ -117,6 +117,11 @@ export function makeDevelopmentLauncherScript({
     ["T3CODE_OTLP_TRACES_URL", environment.T3CODE_OTLP_TRACES_URL],
     ["T3CODE_OTLP_EXPORT_INTERVAL_MS", environment.T3CODE_OTLP_EXPORT_INTERVAL_MS],
     ["T3CODE_DESKTOP_APP_USER_MODEL_ID", APP_BUNDLE_ID],
+    // exowatt: a Dock/Spotlight relaunch of the runtime bundle must keep the
+    // dev-launcher's Keychain + instance settings, or the connection catalog
+    // stops decrypting (exowatt/dev-launcher, apps/desktop/src/main.ts).
+    ["T3CODE_DEV_INSTANCE", environment.T3CODE_DEV_INSTANCE],
+    ["T3CODE_DESKTOP_KEYCHAIN_APP_NAME", environment.T3CODE_DESKTOP_KEYCHAIN_APP_NAME],
   ].filter((entry) => typeof entry[1] === "string" && entry[1].trim().length > 0);
   return [
     "#!/bin/sh",

@@ -93,6 +93,13 @@ if pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1; then
 fi
 
 # 2. Already running? Offer to bring it forward or pull & restart.
+# A runner whose Electron window was ⌘Q'd keeps its vite/server children alive
+# but has nothing to show; treat that (and a stray Electron relaunched from the
+# Dock tile, which bypasses this script) as a stale run and start fresh.
+if runner_alive && ! pgrep -f -- "--t3code-dev-root=$REPO/apps/desktop" >/dev/null; then
+  log "runner alive without an Electron window; restarting"
+  stop_runner
+fi
 if runner_alive; then
   choice="$(dialog "$APP_NAME is already running." "Cancel" "Show" "Pull latest & restart")"
   case "$choice" in
