@@ -780,6 +780,45 @@ describe("ClientSettings pull request merge methods", () => {
   });
 });
 
+describe("ClientSettings Exowatt customization", () => {
+  it("defaults to the P3 visual profile", () => {
+    const settings = decodeClientSettings({});
+
+    expect(settings["exowatt.theme"]).toBe("system");
+    expect(settings["exowatt.accent"]).toBe("sunrise");
+    expect(settings["exowatt.newThreadSunrise"]).toBe(true);
+    expect(settings["exowatt.statusLightBlink"]).toBe("standard");
+    expect(settings["exowatt.sidebarDensity"]).toBe("comfortable");
+    expect(settings["exowatt.sidebarSort"]).toBe("activity");
+  });
+
+  it("decodes every customization key through the persisted client schema", () => {
+    const patch = decodeClientSettingsPatch({
+      "exowatt.theme": "dark",
+      "exowatt.accent": "ocean",
+      "exowatt.newThreadSunrise": false,
+      "exowatt.statusLightBlink": "subtle",
+      "exowatt.sidebarDensity": "compact",
+      "exowatt.sidebarSort": "status",
+    });
+
+    expect(patch).toEqual({
+      "exowatt.theme": "dark",
+      "exowatt.accent": "ocean",
+      "exowatt.newThreadSunrise": false,
+      "exowatt.statusLightBlink": "subtle",
+      "exowatt.sidebarDensity": "compact",
+      "exowatt.sidebarSort": "status",
+    });
+  });
+
+  it("rejects unsupported Exowatt customization values", () => {
+    expect(() => decodeClientSettingsPatch({ "exowatt.theme": "sepia" })).toThrow();
+    expect(() => decodeClientSettingsPatch({ "exowatt.statusLightBlink": "maximum" })).toThrow();
+    expect(() => decodeClientSettingsPatch({ "exowatt.sidebarSort": "alphabetical" })).toThrow();
+  });
+});
+
 describe("ServerSettings.providerInstances (slice-2 invariant)", () => {
   it("defaults to an empty record so legacy configs without the key still decode", () => {
     expect(DEFAULT_SERVER_SETTINGS.providerInstances).toEqual({});
