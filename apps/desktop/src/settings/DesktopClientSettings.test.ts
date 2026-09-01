@@ -37,7 +37,6 @@ const clientSettings: ClientSettings = {
   "exowatt.sidebarDensity": "comfortable",
   "exowatt.sidebarSort": "activity",
   "exowatt.statusLightBlink": "standard",
-  "exowatt.theme": "system",
   favorites: [],
   fontFamilyCode: "",
   fontFamilyComposer: "",

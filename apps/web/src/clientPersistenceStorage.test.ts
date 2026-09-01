@@ -45,7 +45,6 @@ describe("clientPersistenceStorage", () => {
     const settings = {
       ...DEFAULT_CLIENT_SETTINGS,
       timestampFormat: "24-hour" as const,
-      "exowatt.theme": "dark" as const,
       "exowatt.accent": "orchid" as const,
       "exowatt.newThreadSunrise": false,
       "exowatt.statusLightBlink": "strong" as const,
@@ -58,7 +57,6 @@ describe("clientPersistenceStorage", () => {
     expect(readBrowserClientSettings()).toEqual(settings);
     expect(JSON.parse(window.localStorage.getItem("t3code:client-settings:v1") ?? "{}")).toEqual(
       expect.objectContaining({
-        "exowatt.theme": "dark",
         "exowatt.accent": "orchid",
         "exowatt.newThreadSunrise": false,
         "exowatt.statusLightBlink": "strong",
