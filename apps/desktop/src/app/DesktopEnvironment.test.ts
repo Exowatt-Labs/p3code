@@ -105,6 +105,7 @@ describe("DesktopEnvironment", () => {
       assert.equal(environment.displayName, "P3 Code (Alpha)");
       assert.equal(environment.userDataDirName, "t3code");
       assert.equal(environment.legacyUserDataDirName, "T3 Code (Alpha)");
+      assert.equal(environment.appUserModelId, "com.exowatt.p3code");
       assert.equal(environment.stateDir, "/tmp/t3/userdata");
       assert.equal(environment.logDir, "/tmp/t3/userdata/logs");
       assert.equal(environment.browserArtifactsDir, "/tmp/t3/userdata/browser-artifacts");
