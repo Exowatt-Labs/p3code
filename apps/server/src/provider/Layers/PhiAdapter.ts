@@ -1,0 +1,1148 @@
+import {
+  ApprovalRequestId,
+  EventId,
+  type ModelSelection,
+  type PhiSettings,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderRuntimeEvent,
+  type ProviderSession,
+  ProviderItemId,
+  RuntimeItemId,
+  RuntimeRequestId,
+  type ThreadId,
+  TurnId,
+} from "@t3tools/contracts";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/unstable/process";
+
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
+import { ServerConfig } from "../../config.ts";
+import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import {
+  ProviderAdapterProcessError,
+  ProviderAdapterRequestError,
+  ProviderAdapterSessionNotFoundError,
+  ProviderAdapterValidationError,
+} from "../Errors.ts";
+import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
+import { materializePhiP3Extension } from "../phi/PhiP3Extension.ts";
+import {
+  makePhiRpcConnection,
+  parsePhiModelSlug,
+  type PhiRpcConnection,
+  type PhiRpcRecord,
+  type PhiRpcSpawnOptions,
+  PhiRpcError,
+  phiRecordField,
+  phiRecordString,
+} from "../phi/PhiRpc.ts";
+import type { PhiAdapterShape } from "../Services/PhiAdapter.ts";
+
+const PROVIDER = ProviderDriverKind.make("phi");
+const PHI_RESUME_VERSION = 1 as const;
+const FILE_CHANGE_TOOLS = new Set(["edit", "write", "apply_patch"]);
+const BROWSER_TOOLS = new Set([
+  "preview_inspect",
+  "browser_open_path",
+  "browser_logs",
+  "browser_network_requests",
+  "browser_screenshot",
+]);
+
+interface PhiActiveTurn {
+  readonly turnId: TurnId;
+  interrupted: boolean;
+  assistantItemId: RuntimeItemId | undefined;
+  assistantText: string;
+  errorMessage: string | undefined;
+}
+
+interface PhiPendingUi {
+  readonly phiRequestId: string;
+  readonly method: "confirm" | "select" | "input" | "editor";
+}
+
+interface PhiSessionContext {
+  readonly threadId: ThreadId;
+  readonly scope: Scope.Closeable;
+  readonly rpc: PhiRpcConnection;
+  session: ProviderSession;
+  nativeDefaultModel: { readonly provider: string; readonly modelId: string } | undefined;
+  currentModel: string;
+  activeTurn: PhiActiveTurn | undefined;
+  drainingInterruptedTurn: boolean;
+  readonly pendingUi: Map<ApprovalRequestId, PhiPendingUi>;
+  readonly turns: Array<{ id: TurnId; items: Array<unknown> }>;
+  eventFiber: Fiber.Fiber<void, never> | undefined;
+  stopped: boolean;
+}
+
+export interface PhiAdapterOptions {
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly instanceId?: ProviderInstanceId;
+  readonly runtimeExtensionPath?: string;
+  readonly makeConnection?: (
+    options: PhiRpcSpawnOptions,
+  ) => Effect.Effect<
+    PhiRpcConnection,
+    PhiRpcError,
+    ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+  >;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readRecord(value: unknown, key: string): Record<string, unknown> | undefined {
+  const field = phiRecordField(value, key);
+  return isRecord(field) ? field : undefined;
+}
+
+function messageText(message: unknown): string {
+  const content = isRecord(message) ? message.content : undefined;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((part) =>
+      isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+    )
+    .join("");
+}
+
+function toolItemType(toolName: string) {
+  if (FILE_CHANGE_TOOLS.has(toolName)) return "file_change" as const;
+  if (BROWSER_TOOLS.has(toolName)) return "mcp_tool_call" as const;
+  if (toolName === "bash") return "command_execution" as const;
+  if (toolName === "read") return "dynamic_tool_call" as const;
+  return "dynamic_tool_call" as const;
+}
+
+function toolTitle(toolName: string, args: unknown): string {
+  if (isRecord(args)) {
+    const command = typeof args.command === "string" ? args.command.trim() : "";
+    const path = typeof args.path === "string" ? args.path.trim() : "";
+    if (command) return command;
+    if (path) return `${toolName} ${path}`;
+  }
+  return toolName;
+}
+
+function parseResumeCursor(value: unknown): { readonly sessionPath: string } | undefined {
+  if (!isRecord(value) || value.schemaVersion !== PHI_RESUME_VERSION) return undefined;
+  return typeof value.sessionPath === "string" && value.sessionPath.trim()
+    ? { sessionPath: value.sessionPath.trim() }
+    : undefined;
+}
+
+function modelFromState(value: unknown): { provider: string; modelId: string } | undefined {
+  const model = readRecord(value, "model");
+  const provider = model ? phiRecordString(model, "provider") : undefined;
+  const modelId = model ? phiRecordString(model, "id") : undefined;
+  return provider && modelId ? { provider, modelId } : undefined;
+}
+
+function stateResumeCursor(value: unknown): { schemaVersion: 1; sessionPath: string } | undefined {
+  const sessionPath = phiRecordString(value, "sessionFile");
+  return sessionPath ? { schemaVersion: PHI_RESUME_VERSION, sessionPath } : undefined;
+}
+
+export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions = {}) {
+  return Effect.gen(function* () {
+    const boundInstanceId = options.instanceId ?? ProviderInstanceId.make("phi");
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const crypto = yield* Crypto.Crypto;
+    const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const serverConfig = yield* ServerConfig;
+    const runtimeEvents = yield* PubSub.unbounded<ProviderRuntimeEvent>();
+    const sessions = new Map<ThreadId, PhiSessionContext>();
+    const environment = options.environment ?? process.env;
+    const connectionFactory = options.makeConnection ?? makePhiRpcConnection;
+    const resolvedLaunchArgs = resolvePhiLaunchArgs(settings.launchArgs);
+
+    const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+    const uuid = crypto.randomUUIDv4.pipe(Effect.orDie);
+    const runtimeExtensionPath =
+      options.runtimeExtensionPath ?? (yield* materializePhiP3Extension());
+    const eventBase = (ctx: PhiSessionContext, turnId?: TurnId) =>
+      Effect.all({
+        eventId: Effect.map(uuid, EventId.make),
+        createdAt: nowIso,
+      }).pipe(
+        Effect.map((stamp) => ({
+          ...stamp,
+          provider: PROVIDER,
+          providerInstanceId: boundInstanceId,
+          threadId: ctx.threadId,
+          ...(turnId ? { turnId } : {}),
+        })),
+      );
+    const emit = (event: ProviderRuntimeEvent) =>
+      PubSub.publish(runtimeEvents, event).pipe(Effect.asVoid);
+
+    const requireSession = (threadId: ThreadId) => {
+      const ctx = sessions.get(threadId);
+      return ctx && !ctx.stopped
+        ? Effect.succeed(ctx)
+        : Effect.fail(new ProviderAdapterSessionNotFoundError({ provider: PROVIDER, threadId }));
+    };
+
+    const stopContext = (ctx: PhiSessionContext) =>
+      Effect.gen(function* () {
+        if (ctx.stopped) return;
+        ctx.stopped = true;
+        sessions.delete(ctx.threadId);
+        for (const [requestId, pending] of ctx.pendingUi) {
+          ctx.pendingUi.delete(requestId);
+          yield* ctx.rpc
+            .send({
+              type: "extension_ui_response",
+              id: pending.phiRequestId,
+              cancelled: true,
+            })
+            .pipe(Effect.ignore);
+        }
+        yield* ctx.rpc.terminate;
+        yield* Scope.close(ctx.scope, Exit.void).pipe(Effect.ignore);
+      });
+
+    const failSession = (
+      ctx: PhiSessionContext,
+      message: string,
+      errorClass: "provider_error" | "transport_error" = "transport_error",
+    ) =>
+      Effect.gen(function* () {
+        if (ctx.stopped) return;
+        const active = ctx.activeTurn;
+        if (active) {
+          active.errorMessage = message;
+          yield* emit({
+            ...(yield* eventBase(ctx, active.turnId)),
+            type: "turn.completed",
+            payload: { state: "failed", errorMessage: message },
+          });
+          ctx.activeTurn = undefined;
+        }
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "runtime.error",
+          payload: { message, class: errorClass },
+        });
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "session.exited",
+          payload: { reason: message, recoverable: false, exitKind: "error" },
+        });
+        yield* stopContext(ctx);
+      });
+
+    const protocolDesync = (ctx: PhiSessionContext, detail: string) =>
+      failSession(ctx, `Phi RPC protocol desynchronized: ${detail}`, "transport_error");
+
+    const requireActiveTurn = (
+      ctx: PhiSessionContext,
+      eventType: string,
+    ): Effect.Effect<PhiActiveTurn | undefined, never> =>
+      ctx.activeTurn
+        ? Effect.succeed(ctx.activeTurn)
+        : ctx.drainingInterruptedTurn
+          ? Effect.succeed(undefined as PhiActiveTurn | undefined)
+          : protocolDesync(ctx, `${eventType} arrived without an active P3 turn`).pipe(
+              Effect.as(undefined),
+            );
+
+    const handleExtensionUiRequest = (
+      ctx: PhiSessionContext,
+      record: PhiRpcRecord,
+    ): Effect.Effect<void, never> =>
+      Effect.gen(function* () {
+        const phiRequestId = phiRecordString(record, "id");
+        const method = phiRecordString(record, "method");
+        if (!phiRequestId || !method) {
+          yield* protocolDesync(ctx, "malformed extension_ui_request");
+          return;
+        }
+        const turnId = ctx.activeTurn?.turnId;
+        if (["notify", "setStatus", "setWidget", "setTitle", "set_editor_text"].includes(method)) {
+          const message =
+            phiRecordString(record, "message") ??
+            phiRecordString(record, "statusText") ??
+            phiRecordString(record, "title");
+          if (message) {
+            yield* emit({
+              ...(yield* eventBase(ctx, turnId)),
+              type: "runtime.warning",
+              payload: { message },
+            });
+          }
+          return;
+        }
+        if (!["confirm", "select", "input", "editor"].includes(method)) {
+          yield* protocolDesync(ctx, `unsupported blocking extension UI method '${method}'`);
+          return;
+        }
+        const requestId = ApprovalRequestId.make(yield* uuid);
+        ctx.pendingUi.set(requestId, {
+          phiRequestId,
+          method: method as PhiPendingUi["method"],
+        });
+        if (method === "confirm") {
+          yield* emit({
+            ...(yield* eventBase(ctx, turnId)),
+            type: "request.opened",
+            requestId: RuntimeRequestId.make(requestId),
+            providerRefs: { providerRequestId: phiRequestId },
+            payload: {
+              requestType: "command_execution_approval",
+              detail:
+                [phiRecordString(record, "title"), phiRecordString(record, "message")]
+                  .filter(Boolean)
+                  .join("\n") || "Phi requests approval.",
+              options: [
+                { decision: "accept", label: "Allow once" },
+                { decision: "decline", label: "Decline" },
+              ],
+            },
+          });
+          return;
+        }
+        const optionsValue = phiRecordField(record, "options");
+        const options = Array.isArray(optionsValue)
+          ? optionsValue.filter((entry): entry is string => typeof entry === "string")
+          : [];
+        yield* emit({
+          ...(yield* eventBase(ctx, turnId)),
+          type: "user-input.requested",
+          requestId: RuntimeRequestId.make(requestId),
+          providerRefs: { providerRequestId: phiRequestId },
+          payload: {
+            questions: [
+              {
+                id: "value",
+                header: method === "select" ? "Select" : method === "editor" ? "Edit" : "Input",
+                question: phiRecordString(record, "title") ?? "Phi requests input.",
+                options: options.map((label) => ({
+                  label,
+                  description: label,
+                })),
+                multiSelect: false,
+              },
+            ],
+          },
+        });
+      });
+
+    const handleToolEvent = (
+      ctx: PhiSessionContext,
+      record: PhiRpcRecord,
+      phase: "start" | "update" | "end",
+    ): Effect.Effect<void, never> =>
+      Effect.gen(function* () {
+        const active = yield* requireActiveTurn(ctx, `tool_execution_${phase}`);
+        if (!active) return;
+        const toolCallId = phiRecordString(record, "toolCallId");
+        const toolName = phiRecordString(record, "toolName");
+        if (!toolCallId || !toolName) {
+          yield* protocolDesync(ctx, `malformed tool_execution_${phase}`);
+          return;
+        }
+        const itemId = RuntimeItemId.make(`phi-tool:${toolCallId}`);
+        const args = phiRecordField(record, "args");
+        const result =
+          phase === "update"
+            ? phiRecordField(record, "partialResult")
+            : phiRecordField(record, "result");
+        const payload = {
+          itemType: toolItemType(toolName),
+          status:
+            phase === "end"
+              ? record["isError"] === true
+                ? ("failed" as const)
+                : ("completed" as const)
+              : ("inProgress" as const),
+          title: toolTitle(toolName, args),
+          data: { toolName, args, ...(result === undefined ? {} : { result }) },
+        };
+        yield* emit({
+          ...(yield* eventBase(ctx, active.turnId)),
+          type:
+            phase === "start"
+              ? "item.started"
+              : phase === "update"
+                ? "item.updated"
+                : "item.completed",
+          itemId,
+          providerRefs: { providerItemId: ProviderItemId.make(toolCallId) },
+          payload,
+        } as ProviderRuntimeEvent);
+      });
+
+    const settleActiveTurn = (ctx: PhiSessionContext) =>
+      Effect.gen(function* () {
+        const active = ctx.activeTurn;
+        if (!active) {
+          if (ctx.drainingInterruptedTurn) {
+            ctx.drainingInterruptedTurn = false;
+            return;
+          }
+          yield* protocolDesync(ctx, "agent_settled arrived without an active P3 turn");
+          return;
+        }
+        const state = yield* ctx.rpc.request({ type: "get_state" }, 5_000).pipe(Effect.result);
+        if (Result.isFailure(state)) {
+          yield* failSession(ctx, state.failure.message);
+          return;
+        }
+        if (phiRecordField(state.success, "isStreaming") !== false) {
+          yield* protocolDesync(ctx, "agent_settled reported a non-idle state");
+          return;
+        }
+        ctx.activeTurn = undefined;
+        const updatedAt = yield* nowIso;
+        const { activeTurnId: _activeTurnId, ...session } = ctx.session;
+        ctx.session = { ...session, status: "ready", updatedAt };
+        ctx.turns.push({
+          id: active.turnId,
+          items: [{ role: "assistant", content: active.assistantText }],
+        });
+        yield* emit({
+          ...(yield* eventBase(ctx, active.turnId)),
+          type: "turn.completed",
+          payload: active.errorMessage
+            ? { state: "failed", errorMessage: active.errorMessage }
+            : { state: "completed", stopReason: "stop" },
+        });
+      });
+
+    const processRecord = (ctx: PhiSessionContext, record: PhiRpcRecord) =>
+      Effect.gen(function* () {
+        const type = phiRecordString(record, "type");
+        switch (type) {
+          case "agent_start":
+          case "turn_start": {
+            yield* requireActiveTurn(ctx, type);
+            return;
+          }
+          case "agent_settled": {
+            yield* settleActiveTurn(ctx);
+            return;
+          }
+          case "message_start": {
+            const active = yield* requireActiveTurn(ctx, type);
+            if (!active || readRecord(record, "message")?.role !== "assistant") return;
+            if (!active.assistantItemId) {
+              active.assistantItemId = RuntimeItemId.make(`phi-assistant:${active.turnId}`);
+              yield* emit({
+                ...(yield* eventBase(ctx, active.turnId)),
+                type: "item.started",
+                itemId: active.assistantItemId,
+                payload: { itemType: "assistant_message", status: "inProgress" },
+              });
+            }
+            return;
+          }
+          case "message_update": {
+            const active = yield* requireActiveTurn(ctx, type);
+            if (!active) return;
+            const delta = readRecord(record, "assistantMessageEvent");
+            const deltaType = delta ? phiRecordString(delta, "type") : undefined;
+            const text = delta ? phiRecordString(delta, "delta") : undefined;
+            if (!text || (deltaType !== "text_delta" && deltaType !== "thinking_delta")) return;
+            if (deltaType === "text_delta") active.assistantText += text;
+            yield* emit({
+              ...(yield* eventBase(ctx, active.turnId)),
+              type: "content.delta",
+              itemId:
+                active.assistantItemId ?? RuntimeItemId.make(`phi-assistant:${active.turnId}`),
+              payload: {
+                streamKind: deltaType === "text_delta" ? "assistant_text" : "reasoning_text",
+                delta: text,
+                ...(delta && typeof delta.contentIndex === "number"
+                  ? { contentIndex: delta.contentIndex }
+                  : {}),
+              },
+            });
+            return;
+          }
+          case "message_end": {
+            const active = yield* requireActiveTurn(ctx, type);
+            const message = readRecord(record, "message");
+            if (!active || message?.role !== "assistant") return;
+            const finalText = messageText(message);
+            if (finalText && !active.assistantText) active.assistantText = finalText;
+            const itemId =
+              active.assistantItemId ?? RuntimeItemId.make(`phi-assistant:${active.turnId}`);
+            active.assistantItemId = itemId;
+            yield* emit({
+              ...(yield* eventBase(ctx, active.turnId)),
+              type: "item.completed",
+              itemId,
+              payload: {
+                itemType: "assistant_message",
+                status: "completed",
+                ...(finalText ? { detail: finalText } : {}),
+              },
+            });
+            return;
+          }
+          case "tool_execution_start":
+            yield* handleToolEvent(ctx, record, "start");
+            return;
+          case "tool_execution_update":
+            yield* handleToolEvent(ctx, record, "update");
+            return;
+          case "tool_execution_end":
+            yield* handleToolEvent(ctx, record, "end");
+            return;
+          case "extension_ui_request":
+            yield* handleExtensionUiRequest(ctx, record);
+            return;
+          case "extension_error": {
+            const message = phiRecordString(record, "error") ?? "Phi extension failed.";
+            if (ctx.activeTurn) ctx.activeTurn.errorMessage = message;
+            yield* emit({
+              ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+              type: "runtime.error",
+              payload: { message, class: "provider_error" },
+            });
+            return;
+          }
+          case "response": {
+            if (record["success"] !== false) return;
+            yield* failSession(
+              ctx,
+              `Phi rejected ${phiRecordString(record, "command") ?? "a command"}: ${String(
+                phiRecordField(record, "error") ?? "unknown error",
+              )}`,
+              "provider_error",
+            );
+            return;
+          }
+          case "auto_retry_start":
+          case "summarization_retry_scheduled": {
+            const active = yield* requireActiveTurn(ctx, type);
+            if (!active) return;
+            yield* emit({
+              ...(yield* eventBase(ctx, active.turnId)),
+              type: "runtime.warning",
+              payload: {
+                message:
+                  phiRecordString(record, "errorMessage") ?? "Phi is retrying a transient error.",
+              },
+            });
+            return;
+          }
+          case "compaction_start": {
+            const active = yield* requireActiveTurn(ctx, type);
+            if (!active) return;
+            yield* emit({
+              ...(yield* eventBase(ctx, active.turnId)),
+              type: "item.started",
+              itemId: RuntimeItemId.make(`phi-compaction:${active.turnId}`),
+              payload: {
+                itemType: "context_compaction",
+                status: "inProgress",
+                title: "Compacting context",
+              },
+            });
+            return;
+          }
+          case "compaction_end": {
+            const active = yield* requireActiveTurn(ctx, type);
+            if (!active) return;
+            yield* emit({
+              ...(yield* eventBase(ctx, active.turnId)),
+              type: "item.completed",
+              itemId: RuntimeItemId.make(`phi-compaction:${active.turnId}`),
+              payload: {
+                itemType: "context_compaction",
+                status: record["aborted"] === true ? "failed" : "completed",
+                title: "Context compacted",
+              },
+            });
+            return;
+          }
+          case "agent_end":
+          case "turn_end":
+          case "queue_update":
+          case "auto_retry_end":
+          case "summarization_retry_attempt_start":
+          case "summarization_retry_finished":
+            return;
+          default:
+            yield* protocolDesync(ctx, `unknown record type '${type ?? "<missing>"}'`);
+        }
+      });
+
+    const runEventPump = (ctx: PhiSessionContext) =>
+      Queue.take(ctx.rpc.events).pipe(
+        Effect.flatMap((record) => processRecord(ctx, record)),
+        Effect.forever,
+        Effect.catch((error) => failSession(ctx, error.message)),
+      );
+
+    const applyModelSelection = (
+      ctx: PhiSessionContext,
+      selection: ModelSelection | undefined,
+    ): Effect.Effect<void, ProviderAdapterRequestError | ProviderAdapterValidationError> =>
+      Effect.gen(function* () {
+        if (!selection) return;
+        if (selection.instanceId !== boundInstanceId) {
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "setModel",
+            issue: `Phi model selection is bound to '${selection.instanceId}', expected '${boundInstanceId}'.`,
+          });
+        }
+        const target =
+          selection.model === "default"
+            ? ctx.nativeDefaultModel
+            : parsePhiModelSlug(selection.model);
+        if (!target) {
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "setModel",
+            issue: "Phi model selection must be 'default' or use the 'provider/model' format.",
+          });
+        }
+        const targetSlug = `${target.provider}/${target.modelId}`;
+        if (ctx.currentModel !== targetSlug) {
+          yield* ctx.rpc
+            .request({ type: "set_model", provider: target.provider, modelId: target.modelId })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapterRequestError({
+                    provider: PROVIDER,
+                    method: "set_model",
+                    detail: cause.message,
+                    cause,
+                  }),
+              ),
+            );
+          ctx.currentModel = targetSlug;
+        }
+        const thinkingLevel = getModelSelectionStringOptionValue(selection, "thinkingLevel");
+        if (thinkingLevel) {
+          yield* ctx.rpc.request({ type: "set_thinking_level", level: thinkingLevel }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "set_thinking_level",
+                  detail: cause.message,
+                  cause,
+                }),
+            ),
+          );
+        }
+      });
+
+    const startSession: PhiAdapterShape["startSession"] = (input) =>
+      Effect.gen(function* () {
+        if (input.provider !== undefined && input.provider !== PROVIDER) {
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "startSession",
+            issue: `Expected provider '${PROVIDER}' but received '${input.provider}'.`,
+          });
+        }
+        if (!input.cwd?.trim()) {
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "startSession",
+            issue: "cwd is required and must be non-empty.",
+          });
+        }
+        if (!resolvedLaunchArgs.ok) {
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "startSession",
+            issue: resolvedLaunchArgs.message,
+          });
+        }
+        const existing = sessions.get(input.threadId);
+        if (existing) yield* stopContext(existing);
+
+        const cwd = path.resolve(input.cwd.trim());
+        const sessionScope = yield* Scope.make("sequential");
+        let scopeTransferred = false;
+        yield* Effect.addFinalizer(() =>
+          scopeTransferred ? Effect.void : Scope.close(sessionScope, Exit.void),
+        );
+        const mcpSession = McpProviderSession.readMcpProviderSession(input.threadId);
+        const launch = buildPhiRpcLaunch({
+          binaryPath: settings.binaryPath,
+          launchArgs: resolvedLaunchArgs.args,
+          environment: {
+            ...environment,
+            P3_PHI_RUNTIME_MODE: input.runtimeMode,
+            ...(mcpSession
+              ? {
+                  P3_PHI_MCP_ENDPOINT: mcpSession.endpoint,
+                  P3_PHI_MCP_AUTHORIZATION: mcpSession.authorizationHeader,
+                }
+              : {}),
+          },
+          runtimeExtensionPath,
+        });
+        const rpc = yield* connectionFactory({ ...launch, cwd }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+          Effect.provideService(Scope.Scope, sessionScope),
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapterProcessError({
+                provider: PROVIDER,
+                threadId: input.threadId,
+                detail: cause.message,
+                cause,
+              }),
+          ),
+        );
+        const initialState = yield* rpc.request({ type: "get_state" }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapterProcessError({
+                provider: PROVIDER,
+                threadId: input.threadId,
+                detail: cause.message,
+                cause,
+              }),
+          ),
+        );
+        const stateModel = modelFromState(initialState);
+        const timestamp = yield* nowIso;
+        const ctx: PhiSessionContext = {
+          threadId: input.threadId,
+          scope: sessionScope,
+          rpc,
+          session: {
+            provider: PROVIDER,
+            providerInstanceId: boundInstanceId,
+            status: "connecting",
+            runtimeMode: input.runtimeMode,
+            cwd,
+            ...(stateModel ? { model: `${stateModel.provider}/${stateModel.modelId}` } : {}),
+            threadId: input.threadId,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          },
+          nativeDefaultModel: stateModel,
+          currentModel: stateModel ? `${stateModel.provider}/${stateModel.modelId}` : "",
+          activeTurn: undefined,
+          drainingInterruptedTurn: false,
+          pendingUi: new Map(),
+          turns: [],
+          eventFiber: undefined,
+          stopped: false,
+        };
+        sessions.set(input.threadId, ctx);
+        scopeTransferred = true;
+        ctx.eventFiber = yield* runEventPump(ctx).pipe(Effect.forkIn(sessionScope));
+        yield* rpc.exited.pipe(
+          Effect.flatMap((code) =>
+            ctx.stopped
+              ? Effect.void
+              : failSession(ctx, `Phi process exited unexpectedly with code ${code}.`),
+          ),
+          Effect.catch((error) => failSession(ctx, error.message)),
+          Effect.forkIn(sessionScope),
+        );
+
+        const resume = parseResumeCursor(input.resumeCursor);
+        if (resume) {
+          const switched = yield* rpc
+            .request({ type: "switch_session", sessionPath: resume.sessionPath })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapterRequestError({
+                    provider: PROVIDER,
+                    method: "switch_session",
+                    detail: cause.message,
+                    cause,
+                  }),
+              ),
+            );
+          if (isRecord(switched) && switched.cancelled === true) {
+            yield* stopContext(ctx);
+            return yield* new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "switch_session",
+              detail: "A Phi extension cancelled session resume.",
+            });
+          }
+          const resumedState = yield* rpc.request({ type: "get_state" }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "get_state",
+                  detail: cause.message,
+                  cause,
+                }),
+            ),
+          );
+          const resumedModel = modelFromState(resumedState);
+          ctx.nativeDefaultModel = resumedModel;
+          ctx.currentModel = resumedModel ? `${resumedModel.provider}/${resumedModel.modelId}` : "";
+        }
+        if (input.title?.trim()) {
+          yield* rpc
+            .request({ type: "set_session_name", name: input.title.trim() })
+            .pipe(Effect.ignore);
+        }
+        yield* applyModelSelection(ctx, input.modelSelection);
+        const readyState = yield* rpc.request({ type: "get_state" }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapterRequestError({
+                provider: PROVIDER,
+                method: "get_state",
+                detail: cause.message,
+                cause,
+              }),
+          ),
+        );
+        const readyModel = modelFromState(readyState);
+        ctx.session = {
+          ...ctx.session,
+          status: "ready",
+          ...(readyModel ? { model: `${readyModel.provider}/${readyModel.modelId}` } : {}),
+          ...(stateResumeCursor(readyState) ? { resumeCursor: stateResumeCursor(readyState) } : {}),
+          updatedAt: yield* nowIso,
+        };
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "session.started",
+          payload: { resume: ctx.session.resumeCursor },
+        });
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "thread.started",
+          payload: {
+            providerThreadId:
+              phiRecordString(readyState, "sessionId") ??
+              stateResumeCursor(readyState)?.sessionPath,
+          },
+        });
+        return ctx.session;
+      }).pipe(Effect.scoped);
+
+    const sendTurn: PhiAdapterShape["sendTurn"] = (input) =>
+      Effect.gen(function* () {
+        const ctx = yield* requireSession(input.threadId);
+        const text = input.input?.trim();
+        const attachments = input.attachments ?? [];
+        if (!text && attachments.length === 0) {
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "sendTurn",
+            issue: "Phi turns require text input or at least one attachment.",
+          });
+        }
+        yield* applyModelSelection(ctx, input.modelSelection);
+        const steering = ctx.activeTurn !== undefined;
+        const turnId = ctx.activeTurn?.turnId ?? TurnId.make(yield* uuid);
+        if (!ctx.activeTurn) {
+          ctx.activeTurn = {
+            turnId,
+            interrupted: false,
+            assistantItemId: undefined,
+            assistantText: "",
+            errorMessage: undefined,
+          };
+          ctx.session = {
+            ...ctx.session,
+            status: "running",
+            activeTurnId: turnId,
+            updatedAt: yield* nowIso,
+          };
+          yield* emit({
+            ...(yield* eventBase(ctx, turnId)),
+            type: "turn.started",
+            payload: {
+              ...(ctx.session.model ? { model: ctx.session.model } : {}),
+              ...(getModelSelectionStringOptionValue(input.modelSelection, "thinkingLevel")
+                ? {
+                    effort: getModelSelectionStringOptionValue(
+                      input.modelSelection,
+                      "thinkingLevel",
+                    ),
+                  }
+                : {}),
+            },
+          });
+        }
+        const images = [];
+        for (const attachment of attachments) {
+          if (attachment.type !== "image") continue;
+          const attachmentPath = resolveAttachmentPath({
+            attachmentsDir: serverConfig.attachmentsDir,
+            attachment,
+          });
+          if (!attachmentPath) {
+            return yield* new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "attachment/read",
+              detail: `Image attachment '${attachment.name}' is not available.`,
+            });
+          }
+          const data = yield* fileSystem.readFile(attachmentPath).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "attachment/read",
+                  detail: `Failed to read image attachment '${attachment.name}'.`,
+                  cause,
+                }),
+            ),
+          );
+          images.push({
+            type: "image",
+            data: Buffer.from(data).toString("base64"),
+            mimeType: attachment.mimeType,
+          });
+        }
+        yield* ctx.rpc
+          .send({
+            type: steering ? "steer" : "prompt",
+            message: text || "Please inspect the attached image.",
+            ...(images.length > 0 ? { images } : {}),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: steering ? "steer" : "prompt",
+                  detail: cause.message,
+                  cause,
+                }),
+            ),
+          );
+        return {
+          threadId: input.threadId,
+          turnId,
+          ...(ctx.session.resumeCursor ? { resumeCursor: ctx.session.resumeCursor } : {}),
+        };
+      });
+
+    const interruptTurn: PhiAdapterShape["interruptTurn"] = (threadId, turnId) =>
+      Effect.gen(function* () {
+        const ctx = yield* requireSession(threadId);
+        const active = ctx.activeTurn;
+        if (!active || (turnId !== undefined && active.turnId !== turnId)) return;
+        active.interrupted = true;
+        yield* ctx.rpc.request({ type: "abort" }, 10_000).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapterRequestError({
+                provider: PROVIDER,
+                method: "abort",
+                detail: cause.message,
+                cause,
+              }),
+          ),
+        );
+        ctx.activeTurn = undefined;
+        ctx.drainingInterruptedTurn = true;
+        const { activeTurnId: _activeTurnId, ...session } = ctx.session;
+        ctx.session = { ...session, status: "ready", updatedAt: yield* nowIso };
+        yield* emit({
+          ...(yield* eventBase(ctx, active.turnId)),
+          type: "turn.completed",
+          payload: { state: "interrupted", stopReason: "aborted" },
+        });
+      });
+
+    const respondToRequest: PhiAdapterShape["respondToRequest"] = (threadId, requestId, decision) =>
+      Effect.gen(function* () {
+        const ctx = yield* requireSession(threadId);
+        const pending = ctx.pendingUi.get(requestId);
+        if (!pending || pending.method !== "confirm") {
+          return yield* new ProviderAdapterRequestError({
+            provider: PROVIDER,
+            method: "extension_ui_response",
+            detail: `Unknown Phi approval request '${requestId}'.`,
+          });
+        }
+        ctx.pendingUi.delete(requestId);
+        yield* ctx.rpc
+          .send({
+            type: "extension_ui_response",
+            id: pending.phiRequestId,
+            ...(decision === "cancel"
+              ? { cancelled: true }
+              : { confirmed: decision === "accept" || decision === "acceptForSession" }),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "extension_ui_response",
+                  detail: cause.message,
+                  cause,
+                }),
+            ),
+          );
+        yield* emit({
+          ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+          type: "request.resolved",
+          requestId: RuntimeRequestId.make(requestId),
+          payload: {
+            requestType: "command_execution_approval",
+            decision,
+          },
+        });
+      });
+
+    const respondToUserInput: PhiAdapterShape["respondToUserInput"] = (
+      threadId,
+      requestId,
+      answers,
+    ) =>
+      Effect.gen(function* () {
+        const ctx = yield* requireSession(threadId);
+        const pending = ctx.pendingUi.get(requestId);
+        if (!pending || pending.method === "confirm") {
+          return yield* new ProviderAdapterRequestError({
+            provider: PROVIDER,
+            method: "extension_ui_response",
+            detail: `Unknown Phi user-input request '${requestId}'.`,
+          });
+        }
+        ctx.pendingUi.delete(requestId);
+        const answer = answers["value"];
+        yield* ctx.rpc
+          .send({
+            type: "extension_ui_response",
+            id: pending.phiRequestId,
+            ...(typeof answer === "string" ? { value: answer } : { cancelled: true }),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "extension_ui_response",
+                  detail: cause.message,
+                  cause,
+                }),
+            ),
+          );
+        yield* emit({
+          ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+          type: "user-input.resolved",
+          requestId: RuntimeRequestId.make(requestId),
+          payload: { answers },
+        });
+      });
+
+    const stopSession: PhiAdapterShape["stopSession"] = (threadId) =>
+      Effect.gen(function* () {
+        const ctx = yield* requireSession(threadId);
+        yield* stopContext(ctx);
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "session.exited",
+          payload: { reason: "Session stopped.", recoverable: false, exitKind: "graceful" },
+        });
+      });
+
+    const readThread: PhiAdapterShape["readThread"] = (threadId) =>
+      Effect.gen(function* () {
+        const ctx = yield* requireSession(threadId);
+        const messages = yield* ctx.rpc.request({ type: "get_messages" }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapterRequestError({
+                provider: PROVIDER,
+                method: "get_messages",
+                detail: cause.message,
+                cause,
+              }),
+          ),
+        );
+        return {
+          threadId,
+          turns:
+            ctx.turns.length > 0
+              ? ctx.turns
+              : [
+                  {
+                    id: TurnId.make(`phi-snapshot-${threadId}`),
+                    items: Array.isArray(phiRecordField(messages, "messages"))
+                      ? (phiRecordField(messages, "messages") as Array<unknown>)
+                      : [],
+                  },
+                ],
+        };
+      });
+
+    const rollbackThread: PhiAdapterShape["rollbackThread"] = (threadId, numTurns) =>
+      Effect.gen(function* () {
+        yield* requireSession(threadId);
+        if (!Number.isInteger(numTurns) || numTurns < 1) {
+          return yield* new ProviderAdapterValidationError({
+            provider: PROVIDER,
+            operation: "rollbackThread",
+            issue: "numTurns must be an integer >= 1.",
+          });
+        }
+        return yield* new ProviderAdapterRequestError({
+          provider: PROVIDER,
+          method: "rollbackThread",
+          detail:
+            "Provider-side rollback is unavailable in the temporary Phi stable adapter; use P3 checkpoints.",
+        });
+      });
+
+    const stopAll: PhiAdapterShape["stopAll"] = () =>
+      Effect.forEach([...sessions.values()], stopContext, {
+        concurrency: "unbounded",
+        discard: true,
+      });
+
+    yield* Effect.addFinalizer(() =>
+      stopAll().pipe(
+        Effect.ignore,
+        Effect.tap(() => PubSub.shutdown(runtimeEvents)),
+      ),
+    );
+
+    return {
+      provider: PROVIDER,
+      capabilities: { sessionModelSwitch: "in-session" },
+      startSession,
+      sendTurn,
+      interruptTurn,
+      respondToRequest,
+      respondToUserInput,
+      stopSession,
+      listSessions: () =>
+        Effect.sync(() => [...sessions.values()].map((ctx) => ({ ...ctx.session }))),
+      hasSession: (threadId) => Effect.sync(() => sessions.has(threadId)),
+      readThread,
+      rollbackThread,
+      stopAll,
+      streamEvents: Stream.fromPubSub(runtimeEvents),
+    } satisfies PhiAdapterShape;
+  });
+}
