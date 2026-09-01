@@ -63,6 +63,7 @@ export type ExowattCustomizationSettings = Pick<
   | "exowatt.accent"
   | "exowatt.newThreadSunrise"
   | "exowatt.sidebarDensity"
+  | "exowatt.sidebarGroupByProject"
   | "exowatt.sidebarSort"
   | "exowatt.statusLightBlink"
 >;
@@ -75,6 +76,7 @@ export function selectExowattCustomization(settings: ClientSettings): ExowattCus
     "exowatt.accent": settings["exowatt.accent"],
     "exowatt.newThreadSunrise": settings["exowatt.newThreadSunrise"],
     "exowatt.sidebarDensity": settings["exowatt.sidebarDensity"],
+    "exowatt.sidebarGroupByProject": settings["exowatt.sidebarGroupByProject"],
     "exowatt.sidebarSort": settings["exowatt.sidebarSort"],
     "exowatt.statusLightBlink": settings["exowatt.statusLightBlink"],
   };
@@ -165,5 +167,29 @@ html[data-exowatt-sidebar-density="compact"]
 
 html[data-exowatt-sidebar-density="compact"] [data-sidebar="menu"] {
   gap: 0.125rem;
+}
+
+/* Default-sidebar thread stream in compact density: single-line 28px rows
+   (Sidebar.tsx already switches every row to the slim variant), tighter
+   shelf headers and pinned divider. */
+html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid="sidebar-row-slim"] {
+  height: 1.75rem;
+  gap: 0.5rem;
+}
+
+html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-thread-item] {
+  contain-intrinsic-size: auto 1.75rem;
+}
+
+html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid$="-shelf-toggle"],
+html[data-exowatt-sidebar-density="compact"]
+  [data-app-sidebar]
+  [data-testid="exowatt-sidebar-project-section-toggle"] {
+  margin-top: 0.375rem;
+  margin-bottom: 0.125rem;
+}
+
+html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid="sidebar-pinned-divider"] {
+  margin-block: 0.25rem;
 }
 `;

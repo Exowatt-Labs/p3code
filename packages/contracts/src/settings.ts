@@ -66,7 +66,20 @@ export const DEFAULT_EXOWATT_STATUS_LIGHT_BLINK: ExowattStatusLightBlink = "stan
 
 export const ExowattSidebarDensity = Schema.Literals(["comfortable", "compact"]);
 export type ExowattSidebarDensity = typeof ExowattSidebarDensity.Type;
-export const DEFAULT_EXOWATT_SIDEBAR_DENSITY: ExowattSidebarDensity = "comfortable";
+// Compact is the P3 default: single-line thread rows in the default sidebar.
+export const DEFAULT_EXOWATT_SIDEBAR_DENSITY: ExowattSidebarDensity = "compact";
+
+// Order of the per-project sections when the default sidebar groups by
+// project. Separate from upstream's `sidebarProjectSortOrder` (which the
+// command palette and legacy tree still use) because it adds "name".
+export const ExowattSidebarProjectSort = Schema.Literals([
+  "activity",
+  "created_at",
+  "name",
+  "manual",
+]);
+export type ExowattSidebarProjectSort = typeof ExowattSidebarProjectSort.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT: ExowattSidebarProjectSort = "activity";
 
 export const SidebarProjectGroupingMode = Schema.Literals([
   "repository",
@@ -310,6 +323,9 @@ const ClientSettingsFields = Schema.Struct({
   // users whose layout was project-grouped.
   "exowatt.sidebarGroupByProject": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarProjectSort": ExowattSidebarProjectSort.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT)),
   ),
   exowattSidebarThreadFilter: ExowattSidebarThreadFilter.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER)),
@@ -1136,6 +1152,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   "exowatt.sidebarGroupByProject": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarProjectSort": Schema.optionalKey(ExowattSidebarProjectSort),
   exowattSidebarThreadFilter: Schema.optionalKey(ExowattSidebarThreadFilter),
   sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
   timestampFormat: Schema.optionalKey(TimestampFormat),
