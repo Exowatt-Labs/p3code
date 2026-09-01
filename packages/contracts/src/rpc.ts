@@ -257,6 +257,12 @@ import {
   ProjectCloneStartResult,
   ProjectCloneSubscribeInput,
 } from "./projectClone.ts";
+  ExowattHarnessConfigError,
+  ExowattHarnessMcpAddInput,
+  ExowattHarnessMcpInventoryResult,
+  ExowattHarnessMcpListInput,
+  ExowattHarnessMcpToggleInput,
+} from "./exowattHarnessConfig.ts";
 import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -379,6 +385,9 @@ export const WS_METHODS = {
   serverGetBackgroundPolicy: "server.getBackgroundPolicy",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  exowattHarnessMcpList: "exowatt.harnessMcp.list",
+  exowattHarnessMcpAdd: "exowatt.harnessMcp.add",
+  exowattHarnessMcpToggle: "exowatt.harnessMcp.toggle",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -576,6 +585,24 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   payload: Schema.Struct({ patch: ServerSettingsPatch }),
   success: ServerSettings,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattHarnessMcpListRpc = Rpc.make(WS_METHODS.exowattHarnessMcpList, {
+  payload: ExowattHarnessMcpListInput,
+  success: ExowattHarnessMcpInventoryResult,
+  error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattHarnessMcpAddRpc = Rpc.make(WS_METHODS.exowattHarnessMcpAdd, {
+  payload: ExowattHarnessMcpAddInput,
+  success: ExowattHarnessMcpInventoryResult,
+  error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattHarnessMcpToggleRpc = Rpc.make(WS_METHODS.exowattHarnessMcpToggle, {
+  payload: ExowattHarnessMcpToggleInput,
+  success: ExowattHarnessMcpInventoryResult,
+  error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -1379,6 +1406,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRemoveKeybindingRpc,
   WsServerGetSettingsRpc,
   WsServerUpdateSettingsRpc,
+  WsExowattHarnessMcpListRpc,
+  WsExowattHarnessMcpAddRpc,
+  WsExowattHarnessMcpToggleRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerGetTraceDiagnosticsRpc,
   WsServerGetProcessDiagnosticsRpc,
