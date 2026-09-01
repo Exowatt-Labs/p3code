@@ -45,6 +45,7 @@ import {
   FolderPlusIcon,
   GitBranchIcon,
   MessageSquareIcon,
+  PaintbrushIcon,
   PinIcon,
   PlusIcon,
   SearchIcon,
@@ -67,7 +68,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { useParams, useRouter } from "@tanstack/react-router";
+import { useLocation, useParams, useRouter } from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -195,6 +196,7 @@ import { SidebarContent, SidebarGroup, SidebarMenuButton, useSidebar } from "./u
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
+import { ExowattSidebarNavGroup } from "./exowatt/ExowattSidebarNavGroup";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import {
@@ -1749,6 +1751,7 @@ export default function Sidebar() {
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const threads = useThreadShells();
   const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const autoSettleAfterDays = useClientSettings((s) => s.sidebarAutoSettleAfterDays);
@@ -3482,6 +3485,12 @@ export default function Sidebar() {
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (projectGroups.length <= 1 ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const handleCustomizeSelect = () => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    void router.navigate({ to: "/customize" });
+  };
   return (
     <>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3592,6 +3601,17 @@ export default function Sidebar() {
                 }
               />
             </div>
+            <ExowattSidebarNavGroup
+              entries={[
+                {
+                  id: "customize",
+                  label: "Customize",
+                  icon: PaintbrushIcon,
+                  isActive: pathname === "/customize",
+                  onSelect: handleCustomizeSelect,
+                },
+              ]}
+            />
             {projectGroups.length > 0 ? (
               <div className="flex items-center gap-1">
                 <Combobox
