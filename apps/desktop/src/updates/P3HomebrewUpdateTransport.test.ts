@@ -9,8 +9,10 @@ import {
   makeP3HomebrewUpdateTransport,
   normalizeInstalledCaskVersion,
   normalizeP3ReleaseVersion,
+  P3_HOMEBREW_UPDATE_HELPER,
   resolveCurrentP3Version,
   resolveExecutablePath,
+  resolveGitHubAuthentication,
   resolveMacAppBundlePath,
   type P3HomebrewUpdateTransportDependencies,
 } from "./P3HomebrewUpdateTransport.ts";
@@ -40,6 +42,7 @@ function dependencies(
       if (args[0] === "api") return { stdout: "v1.2.3-exowatt.5\n" };
       if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
       if (args[0] === "auth") return { stdout: "test-token\n" };
+      if (args[0] === "--repo") return { stdout: "/opt/homebrew/tap\n" };
       return { stdout: "" };
     },
     writeFile: async () => undefined,
@@ -89,11 +92,92 @@ describe("P3HomebrewUpdateTransport version handling", () => {
     );
   });
 
+  it("finds gh outside a Finder-launched app PATH before falling back to PATH", () => {
+    assert.equal(
+      resolveExecutablePath({
+        name: "gh",
+        env: { PATH: "/usr/bin" },
+        executableExists: (path) => path === "/opt/homebrew/bin/gh",
+      }),
+      "/opt/homebrew/bin/gh",
+    );
+    assert.equal(
+      resolveExecutablePath({
+        name: "gh",
+        env: { PATH: "/custom/bin" },
+        executableExists: (path) => path === "/custom/bin/gh",
+      }),
+      "/custom/bin/gh",
+    );
+  });
+
   it("derives the app bundle without changing its user-data directory", () => {
     assert.equal(
       resolveMacAppBundlePath(environment.appPath, environment.resourcesPath),
       "/Applications/P3 Code.app",
     );
+  });
+});
+
+describe("P3HomebrewUpdateTransport GitHub authentication", () => {
+  it("uses a login-shell gh before reading credential stores", async () => {
+    let configRead = false;
+    const result = await resolveGitHubAuthentication({
+      env: { HOME: "/Users/test", PATH: "/usr/bin" },
+      dependencies: {
+        executableExists: (path) => path === "/custom/bin/gh",
+        execFile: async (executable) =>
+          executable === "/bin/zsh"
+            ? { stdout: "/custom/bin/gh\n" }
+            : { stdout: "login-shell-token\n" },
+        readFile: async () => {
+          configRead = true;
+          return "";
+        },
+      },
+    });
+
+    assert.deepEqual(result, { token: "login-shell-token", ghPath: "/custom/bin/gh" });
+    assert.isFalse(configRead);
+  });
+
+  it("uses hosts.yml after gh auth token is empty", async () => {
+    let securityCalled = false;
+    const result = await resolveGitHubAuthentication({
+      env: { HOME: "/Users/test", PATH: "/usr/bin" },
+      dependencies: {
+        executableExists: (path) => path === "/opt/homebrew/bin/gh",
+        execFile: async (executable) => {
+          if (executable === "/usr/bin/security") securityCalled = true;
+          return { stdout: "" };
+        },
+        readFile: async () => "github.com:\n    oauth_token: config-token\n",
+      },
+    });
+
+    assert.deepEqual(result, { token: "config-token", ghPath: "/opt/homebrew/bin/gh" });
+    assert.isFalse(securityCalled);
+  });
+
+  it("uses the gh Keychain entry last", async () => {
+    const calls: string[] = [];
+    const result = await resolveGitHubAuthentication({
+      env: { HOME: "/Users/test", PATH: "/usr/bin" },
+      dependencies: {
+        executableExists: (path) => path === "/opt/homebrew/bin/gh",
+        execFile: async (executable) => {
+          calls.push(executable);
+          return { stdout: executable === "/usr/bin/security" ? "keychain-token\n" : "" };
+        },
+        readFile: async () => {
+          calls.push("hosts.yml");
+          return "github.com:\n    user: test\n";
+        },
+      },
+    });
+
+    assert.deepEqual(result, { token: "keychain-token", ghPath: "/opt/homebrew/bin/gh" });
+    assert.deepEqual(calls, ["/opt/homebrew/bin/gh", "hosts.yml", "/usr/bin/security"]);
   });
 });
 
@@ -114,6 +198,7 @@ describe("P3HomebrewUpdateTransport checks", () => {
           }
           if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
           if (args[0] === "auth") return { stdout: "test-token\n" };
+          if (args[0] === "--repo") return { stdout: "/opt/homebrew/tap\n" };
           return { stdout: "" };
         },
       }),
@@ -129,7 +214,10 @@ describe("P3HomebrewUpdateTransport checks", () => {
         yield* transport.checkForUpdates({ force: true });
 
         assert.equal(releaseCalls, 2);
-        assert.include(commandArguments[0] ?? [], "repos/Exowatt-Labs/p3code/releases/latest");
+        assert.include(
+          commandArguments.find((args) => args[0] === "api") ?? [],
+          "repos/Exowatt-Labs/p3code/releases/latest",
+        );
         assert.notInclude(commandArguments.flat().join(" "), "pingdotgg/t3code");
         assert.deepEqual(events, ["available", "ready", "available", "available"]);
       }),
@@ -212,6 +300,7 @@ describe("P3HomebrewUpdateTransport checks", () => {
 describe("P3HomebrewUpdateTransport helper execution", () => {
   it.effect("quietly stages the cask before offering restart", () => {
     const commands: Array<{
+      executable: string;
       args: ReadonlyArray<string>;
       env: NodeJS.ProcessEnv;
     }> = [];
@@ -219,11 +308,12 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
       environment,
       electronApp,
       dependencies: dependencies({
-        execFile: async (_executable, args, options) => {
-          commands.push({ args, env: options.env });
+        execFile: async (executable, args, options) => {
+          commands.push({ executable, args, env: options.env });
           if (args[0] === "api") return { stdout: "v1.2.3-exowatt.5\n" };
           if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
           if (args[0] === "auth") return { stdout: "secret-test-token\n" };
+          if (args[0] === "--repo") return { stdout: "/opt/homebrew/tap\n" };
           return { stdout: "" };
         },
       }),
@@ -238,12 +328,15 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
 
         assert.deepInclude(
           commands.map(({ args }) => args),
-          [
-            "tap",
-            "--force-auto-update",
-            "exowatt-labs/exowatt",
-            "https://github.com/Exowatt-Labs/homebrew-exowatt.git",
-          ],
+          ["--repo", "exowatt-labs/exowatt"],
+        );
+        assert.notInclude(
+          commands.flatMap(({ args }) => args),
+          "--force-auto-update",
+        );
+        assert.deepInclude(
+          commands.map(({ args }) => args),
+          ["-C", "/opt/homebrew/tap", "pull", "--ff-only"],
         );
         assert.deepInclude(
           commands.map(({ args }) => args),
@@ -253,6 +346,22 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
         assert.equal(
           commands.find(({ args }) => args[0] === "fetch")?.env.HOMEBREW_GITHUB_API_TOKEN,
           "secret-test-token",
+        );
+        for (const command of commands.filter(({ executable }) => executable.endsWith("/brew"))) {
+          assert.equal(command.env.HOMEBREW_GITHUB_API_TOKEN, "secret-test-token");
+          assert.match(command.env.PATH ?? "", /^\/opt\/homebrew\/bin:\/usr\/local\/bin:/);
+          assert.equal(command.env.HOMEBREW_NO_AUTO_UPDATE, "1");
+          assert.equal(command.env.HOMEBREW_NO_INSTALL_CLEANUP, "1");
+          assert.equal(command.env.HOMEBREW_NO_ENV_HINTS, "1");
+        }
+        assert.isFalse(
+          commands.some(
+            ({ executable, args }) =>
+              executable.endsWith("/brew") &&
+              (args[0] === "update" ||
+                (args[0] === "upgrade" &&
+                  (args[1] !== "--cask" || args[2] !== "p3-code" || args.length !== 3))),
+          ),
         );
         assert.equal(events.at(-1), "ready");
       }),
@@ -268,6 +377,7 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
           if (args[0] === "api") return { stdout: "v1.2.3-exowatt.5\n" };
           if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
           if (args[0] === "auth") return { stdout: "test-token\n" };
+          if (args[0] === "--repo") return { stdout: "/opt/homebrew/tap\n" };
           if (args[0] === "fetch") throw new Error("network unavailable");
           return { stdout: "" };
         },
@@ -281,7 +391,34 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
           stagingError = error.message;
         });
         yield* transport.checkForUpdates({ force: true });
-        assert.include(stagingError, "brew fetch --cask p3-code");
+        assert.include(stagingError, "HOMEBREW_NO_AUTO_UPDATE=1");
+        assert.include(stagingError, "brew upgrade --cask p3-code");
+      }),
+    );
+  });
+
+  it.effect("gives an exact sign-in action when no private-repo token exists", () => {
+    const transport = makeP3HomebrewUpdateTransport({
+      environment,
+      electronApp,
+      dependencies: dependencies({
+        execFile: async (_executable, args) => {
+          if (args[0] === "api") return { stdout: "v1.2.3-exowatt.5\n" };
+          if (args[0] === "list") return { stdout: "p3-code 1.2.3-exowatt.4\n" };
+          if (args[0] === "auth") return { stdout: "" };
+          return { stdout: "" };
+        },
+      }),
+    });
+    let stagingError = "";
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* transport.on("error", (error: Error) => {
+          stagingError = error.message;
+        });
+        yield* transport.checkForUpdates({ force: true }).pipe(Effect.ignore);
+        assert.equal(stagingError, "Sign in with `gh auth login` so P3 can read the private tap");
       }),
     );
   });
@@ -313,6 +450,12 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
       "1.2.3-exowatt.5",
     ]);
     assert.notInclude(args.join(" "), "token");
+    assert.include(P3_HOMEBREW_UPDATE_HELPER, 'TOKEN="$("$GH" auth token 2>/dev/null)"');
+    assert.include(P3_HOMEBREW_UPDATE_HELPER, "export HOMEBREW_GITHUB_API_TOKEN");
+    assert.include(P3_HOMEBREW_UPDATE_HELPER, "export HOMEBREW_NO_AUTO_UPDATE");
+    assert.include(P3_HOMEBREW_UPDATE_HELPER, "export HOMEBREW_NO_INSTALL_CLEANUP");
+    assert.include(P3_HOMEBREW_UPDATE_HELPER, '"$BREW" upgrade --cask "p3-code"');
+    assert.notInclude(P3_HOMEBREW_UPDATE_HELPER, '"$BREW" update');
   });
 
   it.effect("launches a detached helper with the resolved updater prerequisites", () => {

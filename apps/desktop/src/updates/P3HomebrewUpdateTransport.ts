@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as NodeBuffer from "node:buffer";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
@@ -23,7 +24,6 @@ import {
 
 const RELEASE_REPOSITORY = "Exowatt-Labs/p3code";
 const TAP_NAME = "exowatt-labs/exowatt";
-const TAP_REPOSITORY_URL = "https://github.com/Exowatt-Labs/homebrew-exowatt.git";
 const CASK_NAME = "p3-code";
 const RELEASE_CACHE_TTL_MS = 6 * 60 * 60 * 1_000;
 const INSTALL_RESULT_FILE_NAME = "p3-update-result.json";
@@ -252,26 +252,35 @@ while kill -0 "$PARENT_PID" 2>/dev/null && [ "$wait_count" -lt 600 ]; do
   wait_count=$((wait_count + 1))
 done
 
-TOKEN="$("$GH" auth token 2>/dev/null)" || {
-  write_result failed github-auth "GitHub authentication is unavailable. Sign in with gh and try again."
-  finish 1
-}
+TOKEN="$("$GH" auth token 2>/dev/null)" || TOKEN=""
+if [ -z "$TOKEN" ] && [ -r "$HOME/.config/gh/hosts.yml" ]; then
+  TOKEN="$(/usr/bin/awk '$1 == "oauth_token:" { print $2; exit }' "$HOME/.config/gh/hosts.yml")"
+fi
 if [ -z "$TOKEN" ]; then
-  write_result failed github-auth "GitHub authentication is unavailable. Sign in with gh and try again."
+  TOKEN="$(/usr/bin/security find-generic-password -s "gh:github.com" -w 2>/dev/null)" || TOKEN=""
+fi
+if [ -z "$TOKEN" ]; then
+  write_result failed github-auth "Sign in with \`gh auth login\` so P3 can read the private tap"
   finish 1
 fi
 HOMEBREW_GITHUB_API_TOKEN="$TOKEN"
 export HOMEBREW_GITHUB_API_TOKEN
+HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_AUTO_UPDATE
+HOMEBREW_NO_INSTALL_CLEANUP=1
+export HOMEBREW_NO_INSTALL_CLEANUP
+HOMEBREW_NO_ENV_HINTS=1
+export HOMEBREW_NO_ENV_HINTS
 unset TOKEN
 
 if "$BREW" list --cask "${CASK_NAME}" >/dev/null 2>&1; then
   "$BREW" upgrade --cask "${CASK_NAME}" >/dev/null 2>&1 || {
-    write_result failed cask-upgrade "P3 Code could not apply the staged update. The previous app is still installed. Fallback: HOMEBREW_GITHUB_API_TOKEN=\\$(gh auth token) brew upgrade --cask p3-code"
+    write_result failed cask-upgrade "P3 Code could not apply the staged update. The previous app is still installed. Fallback: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GITHUB_API_TOKEN=\\$(gh auth token) brew upgrade --cask p3-code"
     finish 1
   }
 else
   "$BREW" install --cask "${CASK_NAME}" >/dev/null 2>&1 || {
-    write_result failed cask-install "P3 Code could not apply the staged update. The previous app is still installed. Fallback: HOMEBREW_GITHUB_API_TOKEN=\\$(gh auth token) brew install --cask p3-code"
+    write_result failed cask-install "P3 Code could not apply the staged update. The previous app is still installed. Fallback: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GITHUB_API_TOKEN=\\$(gh auth token) brew install --cask p3-code"
     finish 1
   }
 fi
@@ -281,15 +290,100 @@ finish 0
 `;
 
 function helperEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const path = [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    env.PATH,
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ]
+    .filter((entry): entry is string => Boolean(entry))
+    .join(NodePath.delimiter);
   return {
     HOME: env.HOME,
     LANG: env.LANG,
     LC_ALL: env.LC_ALL,
-    PATH: env.PATH,
+    PATH: path,
     TMPDIR: env.TMPDIR,
     GH_TOKEN: env.GH_TOKEN,
     GITHUB_TOKEN: env.GITHUB_TOKEN,
+    HOMEBREW_NO_AUTO_UPDATE: "1",
+    HOMEBREW_NO_ENV_HINTS: "1",
+    HOMEBREW_NO_INSTALL_CLEANUP: "1",
   };
+}
+
+function tokenFromGhHostsFile(contents: string): string | null {
+  const githubHost = contents.match(/(?:^|\n)github\.com:\s*\n((?:[ \t]+[^\n]*(?:\n|$))*)/)?.[1];
+  const rawToken = githubHost?.match(/^[ \t]+oauth_token:\s*(\S+)\s*$/m)?.[1];
+  return rawToken?.replace(/^(['"])(.*)\1$/, "$2") ?? null;
+}
+
+export async function resolveGitHubAuthentication(input: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly dependencies: Pick<
+    P3HomebrewUpdateTransportDependencies,
+    "execFile" | "executableExists" | "readFile"
+  >;
+}): Promise<{ readonly token: string; readonly ghPath: string | null } | null> {
+  const commandEnvironment = helperEnvironment(input.env);
+  let ghPath = resolveExecutablePath({
+    name: "gh",
+    env: input.env,
+    executableExists: input.dependencies.executableExists,
+  });
+
+  if (!ghPath) {
+    try {
+      const result = await input.dependencies.execFile("/bin/zsh", ["-lc", "command -v gh"], {
+        env: commandEnvironment,
+        timeout: 30_000,
+      });
+      const candidate = result.stdout.trim();
+      if (candidate && input.dependencies.executableExists(candidate)) ghPath = candidate;
+    } catch {
+      // Continue to credential stores.
+    }
+  }
+
+  if (ghPath) {
+    try {
+      const result = await input.dependencies.execFile(ghPath, ["auth", "token"], {
+        env: commandEnvironment,
+        timeout: 30_000,
+      });
+      const token = result.stdout.trim();
+      if (token) return { token, ghPath };
+    } catch {
+      // Continue to credential stores.
+    }
+  }
+
+  const home = input.env.HOME ?? NodeOS.homedir();
+  try {
+    const token = tokenFromGhHostsFile(
+      await input.dependencies.readFile(NodePath.join(home, ".config", "gh", "hosts.yml")),
+    );
+    if (token) return { token, ghPath };
+  } catch {
+    // Continue to Keychain.
+  }
+
+  try {
+    const result = await input.dependencies.execFile(
+      "/usr/bin/security",
+      ["find-generic-password", "-s", "gh:github.com", "-w"],
+      { env: commandEnvironment, timeout: 30_000 },
+    );
+    const token = result.stdout.trim();
+    if (token) return { token, ghPath };
+  } catch {
+    // No usable GitHub credential was found.
+  }
+
+  return null;
 }
 
 function readPreviousInstallFailure(
@@ -340,6 +434,7 @@ export function makeP3HomebrewUpdateTransport(input: {
   let releaseCache: ReleaseCache | null = null;
   let availableVersion: string | null = null;
   let stagedVersion: string | null = null;
+  let resolvedGhPath: string | null = null;
 
   const emit = (eventName: UpdateEventName, payload?: unknown) => {
     emitter.emit(eventName, payload);
@@ -361,15 +456,6 @@ export function makeP3HomebrewUpdateTransport(input: {
     ) {
       return "Homebrew is required to update P3 Code.";
     }
-    if (
-      !resolveExecutablePath({
-        name: "gh",
-        env,
-        executableExists: dependencies.executableExists,
-      })
-    ) {
-      return "GitHub CLI is required to access private P3 Code releases.";
-    }
     return null;
   });
 
@@ -387,71 +473,81 @@ export function makeP3HomebrewUpdateTransport(input: {
       env,
       executableExists: dependencies.executableExists,
     });
-    const ghPath = resolveExecutablePath({
-      name: "gh",
-      env,
-      executableExists: dependencies.executableExists,
-    });
-    if (!brewPath || !ghPath) {
+    if (!brewPath) {
       return yield* new DesktopUpdateTransportDownloadError({
         cause: new Error("P3 Code could not resolve update prerequisites."),
         detail:
-          "P3 Code could not stage the update. Fallback: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
+          "P3 Code could not stage the update. Fallback: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
       });
     }
 
-    const tokenResult = yield* Effect.tryPromise({
-      try: () =>
-        dependencies.execFile(ghPath, ["auth", "token"], {
-          env: helperEnvironment(env),
-          timeout: 30_000,
-        }),
-      catch: (cause) =>
-        new DesktopUpdateTransportDownloadError({
-          cause,
-          detail:
-            "GitHub authentication is unavailable. Sign in with gh, then retry or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
-        }),
-    });
-    const token = tokenResult.stdout.trim();
-    if (!token) {
+    const authentication = yield* Effect.promise(() =>
+      resolveGitHubAuthentication({ env, dependencies }),
+    );
+    if (!authentication) {
       return yield* new DesktopUpdateTransportDownloadError({
-        cause: new Error("GitHub CLI returned an empty token."),
-        detail:
-          "GitHub authentication is unavailable. Sign in with gh, then retry or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
+        cause: new Error("No GitHub authentication token was found."),
+        detail: "Sign in with `gh auth login` so P3 can read the private tap",
       });
     }
+    const { token } = authentication;
+    resolvedGhPath = authentication.ghPath;
 
     const stageEnvironment: NodeJS.ProcessEnv = {
       ...helperEnvironment(env),
       HOMEBREW_GITHUB_API_TOKEN: token,
+      HOMEBREW_NO_AUTO_UPDATE: "1",
       HOMEBREW_NO_ANALYTICS: "1",
       HOMEBREW_NO_ENV_HINTS: "1",
+      HOMEBREW_NO_INSTALL_CLEANUP: "1",
     };
-    const runBrew = (args: ReadonlyArray<string>, detail: string) =>
+    const runCommand = (
+      executable: string,
+      args: ReadonlyArray<string>,
+      commandEnvironment: NodeJS.ProcessEnv,
+      detail: string,
+    ) =>
       Effect.tryPromise({
         try: () =>
-          dependencies.execFile(brewPath, args, {
-            env: stageEnvironment,
+          dependencies.execFile(executable, args, {
+            env: commandEnvironment,
             timeout: 5 * 60_000,
           }),
         catch: (cause) => new DesktopUpdateTransportDownloadError({ cause, detail }),
       });
+    const runBrew = (args: ReadonlyArray<string>, detail: string) =>
+      runCommand(brewPath, args, stageEnvironment, detail);
 
     emit("download-progress", { percent: 5 });
-    yield* runBrew(
-      ["tap", "--force-auto-update", TAP_NAME, TAP_REPOSITORY_URL],
-      "The Exowatt Homebrew tap could not be refreshed. Retry, or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew update",
+    const tapRepository = yield* runBrew(
+      ["--repo", TAP_NAME],
+      "P3 Code could not locate the Exowatt tap. Fallback: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
     );
+    const tapRepositoryPath = tapRepository.stdout.trim();
+    if (!tapRepositoryPath) {
+      return yield* new DesktopUpdateTransportDownloadError({
+        cause: new Error("Homebrew returned an empty Exowatt tap path."),
+        detail:
+          "P3 Code could not locate the Exowatt tap. Fallback: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
+      });
+    }
     emit("download-progress", { percent: 20 });
-    yield* runBrew(
-      ["update", "--quiet"],
-      "Homebrew could not refresh P3 Code metadata. Retry, or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew update",
+    const basicAuthorization = NodeBuffer.Buffer.from(`x-access-token:${token}`).toString("base64");
+    yield* runCommand(
+      "/usr/bin/git",
+      ["-C", tapRepositoryPath, "pull", "--ff-only"],
+      {
+        ...stageEnvironment,
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+        GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basicAuthorization}`,
+      },
+      "P3 Code could not refresh the Exowatt tap. Fallback: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
     );
     emit("download-progress", { percent: 50 });
     yield* runBrew(
       ["fetch", "--cask", CASK_NAME],
-      "P3 Code could not download the update. Retry, or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew fetch --cask p3-code",
+      "P3 Code could not download the update. Fallback: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
     );
     stagedVersion = targetVersion;
     emit("download-progress", { percent: 100 });
@@ -465,6 +561,23 @@ export function makeP3HomebrewUpdateTransport(input: {
     checkForUpdates: ({ force }) =>
       Effect.gen(function* () {
         emit("checking-for-update");
+        const authentication = yield* Effect.promise(() =>
+          resolveGitHubAuthentication({ env, dependencies }),
+        );
+        if (!authentication?.ghPath) {
+          return yield* new DesktopUpdateTransportCheckError({
+            cause: new Error(
+              authentication
+                ? "GitHub CLI was not found."
+                : "Sign in with `gh auth login` so P3 can read the private tap",
+            ),
+            detail: authentication
+              ? undefined
+              : "Sign in with `gh auth login` so P3 can read the private tap",
+          });
+        }
+        const ghPath = authentication.ghPath;
+        resolvedGhPath = ghPath;
         const now = dependencies.now();
         let releaseVersion =
           !force && releaseCache && now - releaseCache.checkedAtMs < RELEASE_CACHE_TTL_MS
@@ -472,17 +585,6 @@ export function makeP3HomebrewUpdateTransport(input: {
             : null;
 
         if (!releaseVersion) {
-          const ghPath = resolveExecutablePath({
-            name: "gh",
-            env,
-            executableExists: dependencies.executableExists,
-          });
-          if (!ghPath) {
-            return yield* new DesktopUpdateTransportCheckError({
-              cause: new Error("GitHub CLI was not found."),
-            });
-          }
-
           const result = yield* Effect.tryPromise({
             try: () =>
               dependencies.execFile(
@@ -498,7 +600,11 @@ export function makeP3HomebrewUpdateTransport(input: {
                   ".tag_name",
                 ],
                 {
-                  env: { ...env, GH_PAGER: "cat" },
+                  env: {
+                    ...helperEnvironment(env),
+                    GH_PAGER: "cat",
+                    GH_TOKEN: authentication.token,
+                  },
                   timeout: 30_000,
                 },
               ),
@@ -522,7 +628,10 @@ export function makeP3HomebrewUpdateTransport(input: {
           ? yield* Effect.tryPromise({
               try: () =>
                 dependencies.execFile(brewPath, ["list", "--cask", "--versions", CASK_NAME], {
-                  env: helperEnvironment(env),
+                  env: {
+                    ...helperEnvironment(env),
+                    HOMEBREW_GITHUB_API_TOKEN: authentication.token,
+                  },
                   timeout: 30_000,
                 }),
               catch: () => undefined,
@@ -571,16 +680,19 @@ export function makeP3HomebrewUpdateTransport(input: {
         env,
         executableExists: dependencies.executableExists,
       });
-      const ghPath = resolveExecutablePath({
-        name: "gh",
-        env,
-        executableExists: dependencies.executableExists,
-      });
+      const ghPath =
+        resolvedGhPath ??
+        resolveExecutablePath({
+          name: "gh",
+          env,
+          executableExists: dependencies.executableExists,
+        }) ??
+        "/usr/bin/false";
       const appBundlePath = resolveMacAppBundlePath(
         input.environment.appPath,
         input.environment.resourcesPath,
       );
-      if (!brewPath || !ghPath || !appBundlePath) {
+      if (!brewPath || !appBundlePath) {
         return yield* new DesktopUpdateTransportInstallError({
           cause: new Error("P3 Code could not resolve the updater prerequisites."),
         });

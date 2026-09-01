@@ -11,10 +11,11 @@ export class DesktopUpdateTransportCheckError extends Schema.TaggedErrorClass<De
   "DesktopUpdateTransportCheckError",
   {
     cause: Schema.Defect(),
+    detail: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
-    return "P3 Code could not check the Exowatt release feed.";
+    return this.detail ?? "P3 Code could not check the Exowatt release feed.";
   }
 }
 
