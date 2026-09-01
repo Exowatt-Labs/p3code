@@ -13,6 +13,7 @@ import { afterAll } from "vite-plus/test";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 import {
+  EXOWATT_P3_SERVER_COMPAT,
   EXOWATT_STOCK_REMOTE_SERVER_CODE,
   isExowattStockRemoteServerError,
 } from "@t3tools/contracts";
@@ -22,10 +23,12 @@ import {
   buildExowattRemoteInstallScript,
   buildExowattRemoteProbeScript,
   buildExowattRemoteUploadScript,
+  compareExowattServerVersions,
   decideExowattRemotePreparation,
   EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL,
   EXOWATT_REMOTE_SERVER_ROOT,
   EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT,
+  type ExowattPrepareRemoteRunnerOptions,
   type ExowattRemoteProbeResult,
   type ExowattRemoteServerPackageSource,
   isExowattServerCommand,
@@ -55,30 +58,43 @@ const baseProbe: ExowattRemoteProbeResult = {
   externalServer: null,
 };
 
+const COMPAT = EXOWATT_P3_SERVER_COMPAT;
+const installedEntry = (version: string) =>
+  `/home/julius/${EXOWATT_REMOTE_SERVER_ROOT}/versions/${version}/node_modules/t3/dist/bin.mjs`;
+const installedServer = (version: string, compat: string | null = COMPAT, complete = true) => ({
+  version,
+  compat,
+  entryPath: installedEntry(version),
+  complete,
+});
+const releaseSource = { version: TEST_VERSION, compat: COMPAT } as const;
+const decide = (
+  probe: ExowattRemoteProbeResult,
+  overrides: Partial<Parameters<typeof decideExowattRemotePreparation>[0]> = {},
+) =>
+  decideExowattRemotePreparation({
+    target,
+    probe,
+    source: releaseSource,
+    compat: COMPAT,
+    isDevelopment: false,
+    ...overrides,
+  });
+
 describe("exowatt remote server decision", () => {
   it("passes through when the remote has no node so upstream reports it", () => {
-    const decision = decideExowattRemotePreparation({ target, probe: { node: false } });
-    assert.deepStrictEqual(decision, { kind: "passthrough", reason: "node-missing" });
-  });
-
-  it("installs when phi is present and the pinned build is missing", () => {
-    const decision = decideExowattRemotePreparation({ target, probe: baseProbe });
-    assert.equal(decision.kind, "install");
-  });
-
-  it("reuses the pinned build when its checksum sentinel matches", () => {
-    const decision = decideExowattRemotePreparation({
-      target,
-      probe: { ...baseProbe, installed: true },
+    assert.deepStrictEqual(decide({ node: false }), {
+      kind: "passthrough",
+      reason: "node-missing",
     });
-    assert.deepStrictEqual(decision, { kind: "ready", entryPath: baseProbe.entryPath ?? "" });
+  });
+
+  it("installs the bundled build when nothing compatible is installed", () => {
+    assert.deepStrictEqual(decide(baseProbe), { kind: "install", version: TEST_VERSION });
   });
 
   it("fails clearly when phi is missing from the remote login PATH", () => {
-    const decision = decideExowattRemotePreparation({
-      target,
-      probe: { ...baseProbe, phiPath: "" },
-    });
+    const decision = decide({ ...baseProbe, phiPath: "" });
     assert.equal(decision.kind, "fail");
     if (decision.kind !== "fail") return;
     assert.include(decision.message, "julius@devbox");
@@ -86,16 +102,14 @@ describe("exowatt remote server decision", () => {
     assert.include(decision.message, "pi-coding-agent");
   });
 
-  it("refuses to reuse a stock t3 service that already owns ~/.t3", () => {
-    const decision = decideExowattRemotePreparation({
-      target,
-      probe: {
-        ...baseProbe,
-        externalServer: {
-          pid: 4242,
-          port: 3773,
-          command: "node /home/julius/.npm/_npx/abc/node_modules/t3/dist/bin.mjs serve --port 3773",
-        },
+  it("refuses to reuse a stock t3 server that already owns ~/.t3 (npx-launched too)", () => {
+    const decision = decide({
+      ...baseProbe,
+      externalServer: {
+        pid: 4242,
+        port: 3773,
+        command:
+          "node /home/julius/.npm/_npx/dec0da79062bfff0/node_modules/.bin/t3 serve --host 127.0.0.1 --port 3773 --base-dir /home/julius/.t3",
       },
     });
     assert.equal(decision.kind, "fail");
@@ -103,39 +117,179 @@ describe("exowatt remote server decision", () => {
     assert.include(decision.message, "stock T3 Code server");
     assert.include(decision.message, "pid 4242, port 3773");
     assert.include(decision.message, "systemctl --user disable --now t3code.service");
-    // The renderer keys its one-click "stop the stock service" action off this token.
+    // The renderer keys its one-click "stop the stock server" action off this token.
     assert.isTrue(isExowattStockRemoteServerError(decision.message));
     assert.include(decision.message, `[${EXOWATT_STOCK_REMOTE_SERVER_CODE}]`);
   });
 
   it("lets upstream restart a stock server that a desktop launched itself", () => {
-    const decision = decideExowattRemotePreparation({
-      target,
-      probe: {
-        ...baseProbe,
-        externalServer: {
-          pid: 4242,
-          command: "node /home/julius/.npm/_npx/abc/node_modules/t3/dist/bin.mjs serve",
-          managed: true,
-        },
+    const decision = decide({
+      ...baseProbe,
+      externalServer: {
+        pid: 4242,
+        command: "node /home/julius/.npm/_npx/abc/node_modules/t3/dist/bin.mjs serve",
+        managed: true,
       },
     });
     assert.equal(decision.kind, "install");
   });
 
   it("accepts a running P3 server as the external server", () => {
-    const decision = decideExowattRemotePreparation({
-      target,
-      probe: {
-        ...baseProbe,
-        installed: true,
-        externalServer: { pid: 77, port: 3773, command: `node ${baseProbe.entryPath} serve` },
+    const decision = decide({
+      ...baseProbe,
+      installedServers: [installedServer(TEST_VERSION)],
+      externalServer: {
+        pid: 77,
+        port: 3773,
+        command: `node ${installedEntry(TEST_VERSION)} serve`,
       },
     });
     assert.equal(decision.kind, "ready");
-    assert.isTrue(isExowattServerCommand(`node ${baseProbe.entryPath} serve`));
+    assert.isTrue(isExowattServerCommand(`node ${installedEntry(TEST_VERSION)} serve`));
     assert.isTrue(isExowattServerCommand("t3 0.0.37-exowatt.12 serve"));
     assert.isFalse(isExowattServerCommand("node /usr/lib/node_modules/t3/dist/bin.mjs serve"));
+  });
+});
+
+describe("exowatt remote server compat matrix", () => {
+  it("same version: runs the exact install, no upgrade", () => {
+    const decision = decide({ ...baseProbe, installedServers: [installedServer(TEST_VERSION)] });
+    assert.deepStrictEqual(decision, {
+      kind: "ready",
+      entryPath: installedEntry(TEST_VERSION),
+      version: TEST_VERSION,
+      backgroundUpgrade: null,
+    });
+  });
+
+  it("older compatible remote: connects with it and stages the newer bundled build", () => {
+    const decision = decide(
+      { ...baseProbe, installedServers: [installedServer("0.0.37-exowatt.14")] },
+      { source: { version: "0.0.37-exowatt.15", compat: COMPAT } },
+    );
+    assert.deepStrictEqual(decision, {
+      kind: "ready",
+      entryPath: installedEntry("0.0.37-exowatt.14"),
+      version: "0.0.37-exowatt.14",
+      backgroundUpgrade: "0.0.37-exowatt.15",
+    });
+  });
+
+  it("newer compatible remote: keeps working on the newer server, nothing installed", () => {
+    const decision = decide(
+      { ...baseProbe, installedServers: [installedServer("0.0.37-exowatt.16")] },
+      { source: { version: "0.0.37-exowatt.15", compat: COMPAT } },
+    );
+    assert.deepStrictEqual(decision, {
+      kind: "ready",
+      entryPath: installedEntry("0.0.37-exowatt.16"),
+      version: "0.0.37-exowatt.16",
+      backgroundUpgrade: null,
+    });
+  });
+
+  it("picks the newest compatible release and ignores incomplete or pushed dev installs", () => {
+    const decision = decide(
+      {
+        ...baseProbe,
+        installedServers: [
+          installedServer("0.0.37-exowatt.9"),
+          installedServer("0.0.37-exowatt.15"),
+          installedServer("0.0.37-exowatt.20", COMPAT, false),
+          installedServer("0.0.0-dev.abc1234"),
+        ],
+      },
+      { source: null, isDevelopment: true },
+    );
+    assert.equal(decision.kind, "ready");
+    if (decision.kind !== "ready") return;
+    assert.equal(decision.version, "0.0.37-exowatt.15");
+    assert.equal(decision.backgroundUpgrade, null);
+  });
+
+  it("legacy P3 installs without a compat token count as the first revision", () => {
+    const decision = decide({
+      ...baseProbe,
+      installedServers: [installedServer("0.0.37-exowatt.14", "p3.1")],
+    });
+    assert.equal(decision.kind, "ready");
+  });
+
+  it("dev desktop without a packed tarball uses the installed compatible release", () => {
+    const decision = decide(
+      { ...baseProbe, installedServers: [installedServer("0.0.37-exowatt.15")] },
+      { source: null, isDevelopment: true },
+    );
+    assert.deepStrictEqual(decision, {
+      kind: "ready",
+      entryPath: installedEntry("0.0.37-exowatt.15"),
+      version: "0.0.37-exowatt.15",
+      backgroundUpgrade: null,
+    });
+  });
+
+  it("dev desktop with a pushed dev server prefers that exact build", () => {
+    const decision = decide(
+      {
+        ...baseProbe,
+        installedServers: [
+          installedServer("0.0.37-exowatt.15"),
+          installedServer("0.0.0-dev.abc1234"),
+        ],
+      },
+      { source: { version: "0.0.0-dev.abc1234", compat: COMPAT }, isDevelopment: true },
+    );
+    assert.equal(decision.kind, "ready");
+    if (decision.kind !== "ready") return;
+    assert.equal(decision.version, "0.0.0-dev.abc1234");
+    assert.equal(decision.backgroundUpgrade, null);
+  });
+
+  it("dev desktop never falls back to stock t3: fails with guidance when nothing is compatible", () => {
+    const decision = decide(
+      { ...baseProbe, installedServers: [installedServer("0.0.36", null)] },
+      { source: null, isDevelopment: true },
+    );
+    assert.equal(decision.kind, "fail");
+    if (decision.kind !== "fail") return;
+    assert.include(decision.message, "never runs the stock T3 server");
+    assert.include(decision.message, "0.0.36 (no compat token)");
+    assert.include(decision.message, "Push dev server");
+  });
+
+  it("incompatible remote: installs the bundled build side by side", () => {
+    const decision = decide(
+      { ...baseProbe, installedServers: [installedServer("0.0.38-exowatt.1", "p3.2")] },
+      { source: { version: "0.0.37-exowatt.15", compat: "p3.1" }, compat: "p3.1" },
+    );
+    assert.deepStrictEqual(decision, { kind: "install", version: "0.0.37-exowatt.15" });
+  });
+
+  it("incompatible remote and no tarball: fails instead of running stock or a mismatched server", () => {
+    const decision = decide(
+      { ...baseProbe, installedServers: [installedServer("0.0.38-exowatt.1", "p3.2")] },
+      { source: null, isDevelopment: false },
+    );
+    assert.equal(decision.kind, "fail");
+    if (decision.kind !== "fail") return;
+    assert.include(decision.message, "Update P3 Code");
+  });
+
+  it("orders versions numerically with dev builds lowest", () => {
+    const sorted = [
+      "0.0.37-exowatt.15",
+      "0.0.0-dev.abc",
+      "0.0.37-exowatt.9",
+      "0.0.38",
+      "0.0.37",
+    ].toSorted(compareExowattServerVersions);
+    assert.deepStrictEqual(sorted, [
+      "0.0.0-dev.abc",
+      "0.0.37-exowatt.9",
+      "0.0.37-exowatt.15",
+      "0.0.37",
+      "0.0.38",
+    ]);
   });
 });
 
@@ -271,17 +425,82 @@ describe("exowatt remote probe (executed)", () => {
     const probe = runProbe(home, NodePath.join(home, "empty-bin"));
     assert.equal(probe.installed, false);
   });
+
+  it("lists every installed P3 build with its compat token, backfilling legacy installs", () => {
+    const home = makeHome();
+    const install = (
+      version: string,
+      manifest: Record<string, unknown> | null,
+      complete: boolean,
+    ) => {
+      const dir = NodePath.join(home, EXOWATT_REMOTE_SERVER_ROOT, "versions", version);
+      NodeFS.mkdirSync(NodePath.join(dir, "node_modules/t3/dist"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(dir, "node_modules/t3/dist/bin.mjs"), "");
+      if (manifest !== null) {
+        NodeFS.writeFileSync(
+          NodePath.join(dir, "node_modules/t3/package.json"),
+          JSON.stringify({ name: "t3", version, ...manifest }),
+        );
+      }
+      if (complete) {
+        NodeFS.writeFileSync(NodePath.join(dir, EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL), "x\n");
+      }
+    };
+    install("0.0.36", {}, true); // stock-shaped manual install: no marker
+    install("0.0.37-exowatt.14", { exowattP3Server: true }, true); // pre-compat P3 release
+    install("0.0.37-exowatt.15", { exowattP3Server: true, exowattP3Compat: "p3.1" }, true);
+    install("0.0.0-dev.abc1234", { exowattP3Server: true, exowattP3Compat: "p3.2" }, false);
+    NodeFS.mkdirSync(NodePath.join(home, EXOWATT_REMOTE_SERVER_ROOT, "versions", ".staging-x.1"));
+
+    const probe = runProbe(home, NodePath.join(home, "empty-bin"));
+    const byVersion = Object.fromEntries(
+      (probe.installedServers ?? []).map((server) => [server.version, server]),
+    );
+    assert.deepStrictEqual(Object.keys(byVersion).toSorted(), [
+      "0.0.0-dev.abc1234",
+      "0.0.36",
+      "0.0.37-exowatt.14",
+      "0.0.37-exowatt.15",
+    ]);
+    assert.equal(byVersion["0.0.36"]?.compat, null);
+    assert.equal(byVersion["0.0.37-exowatt.14"]?.compat, "p3.1");
+    assert.equal(byVersion["0.0.37-exowatt.15"]?.compat, "p3.1");
+    assert.equal(byVersion["0.0.0-dev.abc1234"]?.compat, "p3.2");
+    assert.equal(byVersion["0.0.0-dev.abc1234"]?.complete, false);
+    assert.equal(
+      byVersion["0.0.37-exowatt.15"]?.entryPath,
+      NodePath.join(
+        home,
+        EXOWATT_REMOTE_SERVER_ROOT,
+        "versions/0.0.37-exowatt.15/node_modules/t3/dist/bin.mjs",
+      ),
+    );
+  });
 });
 
 describe("exowatt prepareRemoteRunner", () => {
   const source: ExowattRemoteServerPackageSource = {
     version: TEST_VERSION,
+    compat: COMPAT,
     sha256: TEST_SHA256,
     archiveName: `t3-${TEST_VERSION}.tgz`,
     read: Effect.succeed(new Uint8Array([1, 2, 3, 4])),
   };
   const runner = { packageSpec: "t3@0.0.37", nodeEngineRange: TEST_NODE_ENGINE_RANGE } as const;
   const entryPath = baseProbe.entryPath ?? "";
+  const prepare = (
+    overrides: Partial<Omit<ExowattPrepareRemoteRunnerOptions, "resolveSource">> & {
+      readonly source?: ExowattRemoteServerPackageSource | null;
+    } = {},
+  ) => {
+    const { source: sourceOverride, ...rest } = overrides;
+    return makeExowattPrepareRemoteRunner({
+      resolveSource: Effect.succeed(sourceOverride === undefined ? source : sourceOverride),
+      compat: COMPAT,
+      isDevelopment: false,
+      ...rest,
+    });
+  };
 
   const makeProcess = (stdout: string) => {
     const stdoutStream = Stream.make(new TextEncoder().encode(stdout));
@@ -337,9 +556,11 @@ describe("exowatt prepareRemoteRunner", () => {
   }
 
   it.effect("returns the installed entry as nodeScriptPath without uploading", () => {
-    const spawner = makeSpawner([`${JSON.stringify({ ...baseProbe, installed: true })}\n`]);
+    const spawner = makeSpawner([
+      `${JSON.stringify({ ...baseProbe, installedServers: [installedServer(TEST_VERSION)] })}\n`,
+    ]);
     return Effect.gen(function* () {
-      const prepared = yield* makeExowattPrepareRemoteRunner(source)(target, runner, {});
+      const prepared = yield* prepare()(target, runner, {});
       assert.deepStrictEqual(prepared, { ...runner, nodeScriptPath: entryPath });
       assert.equal(spawner.spawned.length, 1);
       assert.deepEqual(spawner.spawned[0]?.slice(-3), ["sh", "-l", "-s"]);
@@ -353,7 +574,7 @@ describe("exowatt prepareRemoteRunner", () => {
       `${JSON.stringify({ installed: true, entryPath })}\n`,
     ]);
     return Effect.gen(function* () {
-      const prepared = yield* makeExowattPrepareRemoteRunner(source)(target, runner, {});
+      const prepared = yield* prepare()(target, runner, {});
       assert.deepStrictEqual(prepared, { ...runner, nodeScriptPath: entryPath });
       assert.equal(spawner.spawned.length, 3);
       const uploadArgs = spawner.spawned[1] ?? [];
@@ -369,7 +590,7 @@ describe("exowatt prepareRemoteRunner", () => {
   it.effect("keeps upstream's runner when the remote has no node", () => {
     const spawner = makeSpawner(['{"node":false}\n']);
     return Effect.gen(function* () {
-      const prepared = yield* makeExowattPrepareRemoteRunner(source)(target, runner, {});
+      const prepared = yield* prepare()(target, runner, {});
       assert.deepStrictEqual(prepared, runner);
       assert.equal(spawner.spawned.length, 1);
     }).pipe(Effect.provide(spawner.layer));
@@ -378,21 +599,83 @@ describe("exowatt prepareRemoteRunner", () => {
   it.effect("fails before uploading when phi is missing", () => {
     const spawner = makeSpawner([`${JSON.stringify({ ...baseProbe, phiPath: "" })}\n`]);
     return Effect.gen(function* () {
-      const error = yield* Effect.flip(makeExowattPrepareRemoteRunner(source)(target, runner, {}));
+      const error = yield* Effect.flip(prepare()(target, runner, {}));
       assert.instanceOf(error, SshLaunchError);
       assert.include(error.message, "no 'phi' on PATH");
       assert.equal(spawner.spawned.length, 1);
     }).pipe(Effect.provide(spawner.layer));
   });
 
-  it.effect("rejects malformed package metadata before touching the remote", () => {
-    const spawner = makeSpawner([]);
+  it.effect("rejects malformed package metadata before uploading", () => {
+    const spawner = makeSpawner([`${JSON.stringify(baseProbe)}\n`]);
     return Effect.gen(function* () {
       const error = yield* Effect.flip(
-        makeExowattPrepareRemoteRunner({ ...source, sha256: "nope" })(target, runner, {}),
+        prepare({ source: { ...source, sha256: "nope" } })(target, runner, {}),
       );
       assert.instanceOf(error, SshLaunchError);
-      assert.equal(spawner.spawned.length, 0);
+      assert.include(error.message, "invalid server package metadata");
+      assert.equal(spawner.spawned.length, 1);
+    }).pipe(Effect.provide(spawner.layer));
+  });
+
+  it.effect("dev build without a tarball never uses upstream's npx runner", () => {
+    const spawner = makeSpawner([`${JSON.stringify(baseProbe)}\n`]);
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        prepare({ source: null, isDevelopment: true })(target, runner, {}),
+      );
+      assert.instanceOf(error, SshLaunchError);
+      assert.include(error.message, "never runs the stock T3 server");
+      assert.equal(spawner.spawned.length, 1);
+    }).pipe(Effect.provide(spawner.layer));
+  });
+
+  it.effect("dev build uses the installed compatible release without uploading", () => {
+    const spawner = makeSpawner([
+      `${JSON.stringify({ ...baseProbe, installedServers: [installedServer("0.0.37-exowatt.15")] })}\n`,
+    ]);
+    return Effect.gen(function* () {
+      const prepared = yield* prepare({ source: null, isDevelopment: true })(target, runner, {});
+      assert.deepStrictEqual(prepared, {
+        ...runner,
+        nodeScriptPath: installedEntry("0.0.37-exowatt.15"),
+      });
+      assert.equal(spawner.spawned.length, 1);
+    }).pipe(Effect.provide(spawner.layer));
+  });
+
+  it.live("connects on the older install and stages the newer build in the background", () => {
+    const newer = {
+      ...source,
+      version: "0.0.37-exowatt.15",
+      archiveName: "t3-0.0.37-exowatt.15.tgz",
+    };
+    const spawner = makeSpawner([
+      `${JSON.stringify({ ...baseProbe, installedServers: [installedServer("0.0.37-exowatt.14")] })}\n`,
+      "",
+      `${JSON.stringify({ installed: true, entryPath: installedEntry("0.0.37-exowatt.15") })}\n`,
+    ]);
+    const events: Array<unknown> = [];
+    return Effect.gen(function* () {
+      const prepared = yield* prepare({
+        source: newer,
+        onEvent: (event) => Effect.sync(() => void events.push(event)),
+      })(target, runner, {});
+      assert.deepStrictEqual(prepared, {
+        ...runner,
+        nodeScriptPath: installedEntry("0.0.37-exowatt.14"),
+      });
+      // Let the detached upgrade fiber run to completion (live clock).
+      yield* Effect.sleep("100 millis");
+      assert.equal(spawner.spawned.length, 3);
+      assert.deepStrictEqual(events, [
+        {
+          type: "upgraded",
+          host: "julius@devbox",
+          version: "0.0.37-exowatt.15",
+          previousVersion: "0.0.37-exowatt.14",
+        },
+      ]);
     }).pipe(Effect.provide(spawner.layer));
   });
 
@@ -421,6 +704,7 @@ describe("exowatt prepareRemoteRunner", () => {
 
 describe("exowatt stop stock server script (executed)", () => {
   const stopScript = EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT;
+  const parseStopReport = (output: string): unknown => JSON.parse(output.trim());
 
   function makeStopHome(systemctlBody: string) {
     const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "p3-stop-"));
@@ -468,6 +752,46 @@ describe("exowatt stop stock server script (executed)", () => {
       NodeFS.rmSync(home, { recursive: true, force: true });
     }
   });
+
+  it.live("kills a stray npx-launched stock server but never a P3 server", () =>
+    Effect.gen(function* () {
+      const { home, env } = makeStopHome("exit 1");
+      // Stand-ins whose argv looks like upstream's `npx --package t3@nightly t3 serve`
+      // and like a P3 server launched from ~/.t3/p3-server.
+      const stockBin = NodePath.join(home, ".npm/_npx/dec0da79062bfff0/node_modules/.bin/t3");
+      const p3Bin = NodePath.join(
+        home,
+        ".t3/p3-server/versions/0.0.37-exowatt.15/node_modules/t3/dist/bin.mjs",
+      );
+      for (const file of [stockBin, p3Bin]) {
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        NodeFS.writeFileSync(file, "#!/bin/sh\nsleep 30\n", { mode: 0o755 });
+      }
+      const serveArgs = ["serve", "--host", "127.0.0.1", "--port", "3774"];
+      const stock = NodeChildProcess.spawn("sh", [stockBin, ...serveArgs], { stdio: "ignore" });
+      const p3 = NodeChildProcess.spawn("sh", [p3Bin, ...serveArgs], { stdio: "ignore" });
+      const stockExit = new Promise<void>((resolve) => stock.once("exit", () => resolve()));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          stock.kill("SIGKILL");
+          p3.kill("SIGKILL");
+          NodeFS.rmSync(home, { recursive: true, force: true });
+        }),
+      );
+      yield* Effect.sleep("100 millis");
+      const output = NodeChildProcess.execFileSync("sh", ["-s"], {
+        input: stopScript,
+        env,
+        encoding: "utf8",
+      });
+      assert.deepStrictEqual(parseStopReport(output), {
+        service: "absent",
+        stoppedPids: [stock.pid],
+      });
+      yield* Effect.promise(() => stockExit);
+      assert.equal(p3.exitCode, null);
+    }).pipe(Effect.scoped),
+  );
 
   it("surfaces a failed disable instead of reporting success", () => {
     const { home, env } = makeStopHome('case "$*" in *" cat "*) exit 0;; *) exit 1;; esac');

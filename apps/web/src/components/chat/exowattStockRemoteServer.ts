@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 
-export const EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL = "Stop the stock T3 service on this host";
+export const EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL = "Stop the stock T3 server on this host";
 
 export interface ExowattStockRemoteServerAction {
   readonly target: DesktopSshEnvironmentTarget;
