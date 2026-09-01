@@ -97,6 +97,18 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.EXOWATT_STOP_REMOTE_STOCK_SERVER_CHANNEL, target),
   exowattOpenLogsDirectory: () =>
     ipcRenderer.invoke(IpcChannels.EXOWATT_OPEN_LOGS_DIRECTORY_CHANNEL, undefined),
+  onExowattRemoteServerEvent: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
+      if (typeof event !== "object" || event === null) return;
+      listener(event as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.EXOWATT_REMOTE_SERVER_EVENT_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.EXOWATT_REMOTE_SERVER_EVENT_CHANNEL, wrappedListener);
+    };
+  },
+  exowattPushDevServer: (target) =>
+    ipcRenderer.invoke(IpcChannels.EXOWATT_PUSH_DEV_SERVER_CHANNEL, target),
   getServerExposureState: () => ipcRenderer.invoke(IpcChannels.GET_SERVER_EXPOSURE_STATE_CHANNEL),
   setServerExposureMode: (mode) =>
     ipcRenderer.invoke(IpcChannels.SET_SERVER_EXPOSURE_MODE_CHANNEL, mode),
