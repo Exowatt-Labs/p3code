@@ -116,7 +116,7 @@ describe("ElectronWindow", () => {
         throw cause;
       });
       const options = {
-        title: "T3 Code",
+        title: "P3 Code",
         width: 1100,
         height: 780,
         minWidth: 840,
@@ -143,7 +143,7 @@ describe("ElectronWindow", () => {
 
       assert.instanceOf(error, ElectronWindow.ElectronWindowCreateError);
       assert.deepEqual(error.options, {
-        title: "T3 Code",
+        title: "P3 Code",
         width: 1100,
         height: 780,
         minWidth: 840,
@@ -166,7 +166,7 @@ describe("ElectronWindow", () => {
       assert.isFalse("icon" in error.options);
       assert.isFalse("spellcheck" in error.options.webPreferences);
       assert.strictEqual(error.cause, cause);
-      assert.equal(error.message, 'Failed to create Electron BrowserWindow "T3 Code" (1100x780).');
+      assert.equal(error.message, 'Failed to create Electron BrowserWindow "P3 Code" (1100x780).');
       assert.notInclude(error.message, cause.message);
       assert.deepEqual(browserWindowMock.mock.calls, [[options]]);
     }).pipe(Effect.provide(layerTest)),
