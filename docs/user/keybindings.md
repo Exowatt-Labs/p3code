@@ -37,6 +37,9 @@ Examples: `mod+j`, `mod+shift+d`, `ctrl+l`, `cmd+k`.
 Commands are IDs like `terminal.toggle`, `commandPalette.toggle`, `preview.refresh`, and
 `chat.new`. Project scripts are addressable as `script.{id}.run`, for example `script.test.run`.
 
+`settings.open` opens Settings and defaults to `mod+shift+p` (⌘⇧P on macOS).
+`commandPalette.toggle` opens the Command Palette and remains `mod+k` (⌘K on macOS).
+
 `filePicker.toggle` opens file search for the active project and defaults to `mod+p`.
 `projectSearch.toggle` searches inside the active project's files and defaults to `mod+shift+f`.
 Repeating either shortcut closes that search, and switching shortcuts replaces the open search.
@@ -56,8 +59,9 @@ so add one in **Settings** → **Keybindings** if you want to use it.
 shortcut is `mod+shift+s`, and it does not run while the terminal has focus.
 
 `thread.pin` pins the active thread to the pinned section of the sidebar, or unpins it when it is
-already pinned. Its default shortcut is `mod+shift+p`, and it does not run while the terminal has
-focus. See [Organizing threads](./thread-sidebar.md) for how pinned threads are ordered.
+already pinned. Its default shortcut is `mod+alt+shift+p`, and it does not run while the terminal
+has focus. Existing installations using the previous `mod+shift+p` default are migrated
+automatically. See [Organizing threads](./thread-sidebar.md) for how pinned threads are ordered.
 
 The command palette searches active thread titles, projects, branches, user messages, and final
 agent responses across connected environments. Message matches show one labeled excerpt while

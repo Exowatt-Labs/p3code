@@ -66,6 +66,12 @@ it.effect("parses keybinding rules", () =>
     });
     assert.strictEqual(parsedCommandPalette.command, "commandPalette.toggle");
 
+    const parsedSettings = yield* decode(KeybindingRule, {
+      key: "mod+shift+p",
+      command: "settings.open",
+    });
+    assert.strictEqual(parsedSettings.command, "settings.open");
+
     const parsedFilePicker = yield* decode(KeybindingRule, {
       key: "mod+p",
       command: "filePicker.toggle",
