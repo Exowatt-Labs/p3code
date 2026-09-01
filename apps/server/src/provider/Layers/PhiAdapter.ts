@@ -115,6 +115,7 @@ function readRecord(value: unknown, key: string): Record<string, unknown> | unde
 // Phi extensions render status/widget text for a terminal; strip CSI/OSC
 // sequences so the thread's work log shows plain text.
 function stripAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
   return text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
 }
 
