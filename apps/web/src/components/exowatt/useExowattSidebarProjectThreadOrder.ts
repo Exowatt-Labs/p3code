@@ -16,7 +16,7 @@ export function useExowattSidebarProjectThreadOrder(): <
 >(
   threads: readonly T[],
 ) => T[] {
-  const mode = useClientSettings((settings) => settings.exowattSidebarThreadSortMode);
+  const mode = useClientSettings((settings) => settings["exowatt.sidebarSort"]);
   const filter = useClientSettings((settings) => settings.exowattSidebarThreadFilter);
   return useCallback(
     <T extends ExowattSidebarSortableThread & { readonly archivedAt: string | null }>(

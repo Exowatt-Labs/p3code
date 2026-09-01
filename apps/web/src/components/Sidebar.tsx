@@ -2851,7 +2851,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   mode={sidebarThreadSortMode}
                   groupByProject={sidebarThreadGroupByProject}
                   onModeChange={(mode: ExowattSidebarThreadSortMode) =>
-                    updateClientSettings({ exowattSidebarThreadSortMode: mode })
+                    updateClientSettings({ "exowatt.sidebarSort": mode })
                   }
                   onGroupByProjectChange={(enabled) =>
                     updateClientSettings({ exowattSidebarThreadGroupByProject: enabled })
