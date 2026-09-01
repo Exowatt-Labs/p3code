@@ -29,3 +29,6 @@ export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
 // exowatt: short sha of the serving checkout (apps/web/vite.config.ts); empty in
 // packaged builds.
 export const APP_GIT_SHA = import.meta.env.APP_GIT_SHA || "";
+// exowatt: the same signal that selects the blueprint dev icon (an unpackaged
+// desktop build served from the Vite dev server, or a browser dev session).
+export const IS_DEV_BUILD = APP_STAGE_LABEL === "Dev";
