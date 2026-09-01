@@ -1,5 +1,6 @@
 import "vite-plus/test/config";
 import { defineConfig, mergeConfig } from "vite-plus";
+import * as NodeModule from "node:module";
 
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -58,6 +59,16 @@ const packExecutableTargets = packExecutableTarget
     ]
   : undefined;
 
+// Exowatt: jsonc-parser's `main` is a UMD build whose factory-scoped
+// `require("./impl/*")` calls survive bundling as runtime requires, so the
+// packed CLI died at startup with MODULE_NOT_FOUND. Its ESM build bundles
+// cleanly but cannot run unbundled (extensionless relative imports), so source
+// keeps importing the package root and only the bundle is pointed at the ESM
+// entry. Resolved to an absolute path so the alias cannot match itself.
+const jsoncParserEsmEntry = NodeModule.createRequire(import.meta.url).resolve(
+  "jsonc-parser/lib/esm/main.js",
+);
+
 export default mergeConfig(
   baseConfig,
   defineConfig({
@@ -89,6 +100,9 @@ export default mergeConfig(
             },
           }
         : {}),
+      alias: {
+        "jsonc-parser": jsoncParserEsmEntry,
+      },
       deps: {
         // `neverBundle` forces the native packages out: returning false from
         // `alwaysBundle` only means "no opinion", so a transitive dependency
