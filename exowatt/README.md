@@ -27,6 +27,40 @@ brew install --cask p3-code
 
 Updates: `brew upgrade --cask p3-code`.
 
+## Daily-driving the dev build
+
+To run every merge to `exowatt/main` without waiting for a release, install the
+**P3 Code Dev** launcher (blueprint icon) next to the production app:
+
+```sh
+bash exowatt/dev-launcher/install.sh   # --repo DIR --branch NAME to override
+```
+
+It creates `/Applications/P3 Code Dev.app` (bundle id `com.exowatt.p3code.dev`)
+around a dedicated checkout at `~/Developer/p3code-dev` tracking
+`origin/exowatt/main`. Each launch from Spotlight/Finder/Dock:
+
+1. asks to quit the production app if it is running (both open the same state);
+2. `git pull --ff-only` (a diverged or dirty checkout runs as-is and posts a
+   notification), `pnpm install --frozen-lockfile` only when `pnpm-lock.yaml`
+   changed;
+3. starts `dev:desktop` detached with `T3CODE_HOME=~/.t3`, so the dev build sees
+   exactly the production threads, projects, settings, providers and remote
+   hosts (`~/.t3/userdata`, Keychain item `t3code Safe Storage` via
+   `T3CODE_DESKTOP_KEYCHAIN_APP_NAME`), on its own ports
+   (`T3CODE_DEV_INSTANCE=p3code-dev`, 15231/7191) so it never collides with the
+   production server on 3773 or other worktrees' dev runners.
+
+Relaunching the app while it is running offers **Show** or **Pull latest &
+restart** — that is the refresh mechanism. Logs live in
+`~/Library/Logs/P3 Code Dev/` (`dev-latest.log`, `launcher.log`). The dev build
+is visually distinct everywhere (Dock, About, splash, favicon) through
+`assets/dev/blueprint-*`; production icons stay in `assets/prod/`.
+
+Do not run it alongside the production app: two servers on one SQLite state
+directory is unsupported (`P3_DEV_ALLOW_PRODUCTION=1` bypasses the check for
+debugging only).
+
 ## Patch stack rules
 
 - One commit per logical change, prefixed `exowatt:`.
