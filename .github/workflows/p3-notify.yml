@@ -1,0 +1,80 @@
+# Relays pipeline events to the p3-watch app (#p3-code Slack updates).
+#
+# exowatt-release runs on GitHub-hosted macOS runners, which have no route
+# into the Exowatt network — so it dispatches this workflow with the plain
+# GITHUB_TOKEN (workflow_dispatch is exempt from the no-recursive-runs rule;
+# no PATs or Slack tokens involved). This job runs on the self-hosted
+# app-deploy runners inside the network and POSTs the event to p3-watch,
+# authenticated with the shared P3_WATCH_EVENT_SECRET header. p3-watch
+# deduplicates events, so redelivery and retries are safe.
+name: p3-notify
+
+on:
+  workflow_dispatch:
+    inputs:
+      event:
+        description: "build_started | release_published | build_failed | rebase_conflict | test"
+        required: true
+      run_id:
+        description: "Originating exowatt-release run id (dedupe key)"
+        required: true
+      run_url:
+        required: false
+        default: ""
+      upstream_tag:
+        required: false
+        default: ""
+      version:
+        description: "P3 release tag, e.g. v0.0.38-exowatt.4"
+        required: false
+        default: ""
+      release_url:
+        required: false
+        default: ""
+      issue_url:
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  relay:
+    runs-on: [self-hosted, app-deploy]
+    timeout-minutes: 5
+    steps:
+      - name: POST event to p3-watch
+        env:
+          P3_WATCH_EVENT_SECRET: ${{ secrets.P3_WATCH_EVENT_SECRET }}
+          EVENT: ${{ inputs.event }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_URL: ${{ inputs.run_url }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+          VERSION: ${{ inputs.version }}
+          RELEASE_URL: ${{ inputs.release_url }}
+          ISSUE_URL: ${{ inputs.issue_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "${P3_WATCH_EVENT_SECRET:-}" ]; then
+            echo "::error::P3_WATCH_EVENT_SECRET secret not set on this repo." >&2
+            exit 1
+          fi
+          jq -n \
+            --arg event "${EVENT}" \
+            --arg run_id "${RUN_ID}" \
+            --arg run_url "${RUN_URL}" \
+            --arg upstream_tag "${UPSTREAM_TAG}" \
+            --arg version "${VERSION}" \
+            --arg release_url "${RELEASE_URL}" \
+            --arg issue_url "${ISSUE_URL}" \
+            '{event: $event, run_id: $run_id}
+             + (if $run_url != "" then {run_url: $run_url} else {} end)
+             + (if $upstream_tag != "" then {upstream_tag: $upstream_tag} else {} end)
+             + (if $version != "" then {version: $version} else {} end)
+             + (if $release_url != "" then {release_url: $release_url} else {} end)
+             + (if $issue_url != "" then {issue_url: $issue_url} else {} end)' \
+          | curl --fail-with-body -sS -X POST \
+              -H "X-Pipeline-Secret: ${P3_WATCH_EVENT_SECRET}" \
+              -H "Content-Type: application/json" \
+              --data-binary @- \
+              --max-time 30 \
+              "https://p3-watch.apps.exowatt.com/api/pipeline-event"
