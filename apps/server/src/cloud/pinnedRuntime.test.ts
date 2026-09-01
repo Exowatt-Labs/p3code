@@ -9,6 +9,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { EXOWATT_P3_SERVER_ENV } from "./exowattP3Server.ts";
 import {
   ensurePinnedRuntimeInstalled,
   pinnedRuntimePaths,
@@ -250,6 +251,65 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       yield* Fiber.interrupt(install);
       const versionsDir = path.join(baseDir, "runtime", "versions");
       assert.deepEqual(yield* fs.readDirectory(versionsDir), []);
+    }),
+  );
+
+  // Exowatt: a P3 server refuses stock `t3` installs even over an existing runtime.
+  it.effect("refuses to install or reuse stock t3 when running as the P3 server", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-runtime-p3-" });
+      const finalPaths = pinnedRuntimePaths(path, baseDir, "1.2.3");
+      yield* fs.makeDirectory(path.dirname(finalPaths.entryPath), { recursive: true });
+      yield* fs.writeFileString(finalPaths.entryPath, "export {};\n");
+      yield* fs.writeFileString(finalPaths.sentinelPath, "1.2.3\n");
+      let npmRuns = 0;
+      let validations = 0;
+      const runner = ProcessRunner.ProcessRunner.of({
+        run: () =>
+          Effect.sync(() => {
+            npmRuns += 1;
+            return {
+              stdout: "",
+              stderr: "",
+              code: ChildProcessSpawner.ExitCode(0),
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            };
+          }),
+      });
+
+      const previous = process.env[EXOWATT_P3_SERVER_ENV];
+      process.env[EXOWATT_P3_SERVER_ENV] = "1";
+      const error = yield* ensurePinnedRuntimeInstalled({
+        baseDir,
+        version: "1.2.3",
+        fs,
+        path,
+        runner,
+        validate: () =>
+          Effect.sync(() => {
+            validations += 1;
+          }),
+      }).pipe(
+        Effect.flip,
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (previous === undefined) delete process.env[EXOWATT_P3_SERVER_ENV];
+            else process.env[EXOWATT_P3_SERVER_ENV] = previous;
+          }),
+        ),
+      );
+
+      assert.equal(error._tag, "PinnedRuntimeInstallError");
+      assert.include(error.message, "P3 Code server");
+      assert.include(error.message, "t3@1.2.3");
+      assert.equal(npmRuns, 0);
+      assert.equal(validations, 0);
     }),
   );
 });
