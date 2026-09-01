@@ -264,7 +264,7 @@ describe("DesktopUpdates", () => {
           const state = yield* updates.getState;
           assert.equal(state.enabled, true);
           assert.equal(state.status, "idle");
-          assert.equal(harness.listenerCount(), 6);
+          assert.equal(harness.listenerCount(), 7);
           assert.equal(harness.checkCount(), 0);
 
           yield* TestClock.adjust(Duration.millis(15_000));
@@ -334,6 +334,32 @@ describe("DesktopUpdates", () => {
         assert.equal(state.availableVersion, "1.2.4");
         assert.isNotNull(state.checkedAt);
         assert.equal(harness.sentStates.at(-1)?.status, "available");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("keeps a failed background stage actionable with its fallback message", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+        harness.emit(
+          "update-staging-error",
+          new Error("P3 Code could not download the update. Fallback: brew fetch --cask p3-code"),
+        );
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "available");
+        assert.equal(state.availableVersion, "1.2.4");
+        assert.equal(state.errorContext, "download");
+        assert.include(state.message ?? "", "brew fetch --cask p3-code");
+        assert.isTrue(state.canRetry);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

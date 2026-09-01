@@ -33,6 +33,7 @@ type UpdateEventName =
   | "update-available"
   | "update-not-available"
   | "error"
+  | "update-staging-error"
   | "download-progress"
   | "update-downloaded";
 
@@ -159,6 +160,15 @@ export function normalizeP3ReleaseVersion(tag: string): string | null {
   return parseSemver(version) ? version : null;
 }
 
+export function normalizeInstalledCaskVersion(output: string): string | null {
+  const tokens = output.trim().split(/\s+/);
+  for (let index = tokens.length - 1; index >= 0; index -= 1) {
+    const version = tokens[index];
+    if (version && parseSemver(version)) return version;
+  }
+  return null;
+}
+
 export function isP3ReleaseNewer(currentVersion: string, releaseTag: string): boolean {
   const releaseVersion = normalizeP3ReleaseVersion(releaseTag);
   if (!releaseVersion || !parseSemver(currentVersion)) return false;
@@ -247,23 +257,14 @@ HOMEBREW_GITHUB_API_TOKEN="$TOKEN"
 export HOMEBREW_GITHUB_API_TOKEN
 unset TOKEN
 
-"$BREW" tap --force-auto-update "${TAP_NAME}" "${TAP_REPOSITORY_URL}" >/dev/null 2>&1 || {
-  write_result failed tap-update "The Exowatt Homebrew tap could not be updated."
-  finish 1
-}
-"$BREW" update --quiet >/dev/null 2>&1 || {
-  write_result failed brew-update "Homebrew could not refresh its package metadata."
-  finish 1
-}
-
 if "$BREW" list --cask "${CASK_NAME}" >/dev/null 2>&1; then
   "$BREW" upgrade --cask "${CASK_NAME}" >/dev/null 2>&1 || {
-    write_result failed cask-upgrade "Homebrew could not upgrade P3 Code. The previous app is still installed."
+    write_result failed cask-upgrade "P3 Code could not apply the staged update. The previous app is still installed. Fallback: HOMEBREW_GITHUB_API_TOKEN=\\$(gh auth token) brew upgrade --cask p3-code"
     finish 1
   }
 else
   "$BREW" install --cask "${CASK_NAME}" >/dev/null 2>&1 || {
-    write_result failed cask-install "Homebrew could not install the P3 Code cask. The previous app is still installed."
+    write_result failed cask-install "P3 Code could not apply the staged update. The previous app is still installed. Fallback: HOMEBREW_GITHUB_API_TOKEN=\\$(gh auth token) brew install --cask p3-code"
     finish 1
   }
 fi
@@ -331,6 +332,7 @@ export function makeP3HomebrewUpdateTransport(input: {
   const installResultPath = NodePath.join(input.environment.stateDir, INSTALL_RESULT_FILE_NAME);
   let releaseCache: ReleaseCache | null = null;
   let availableVersion: string | null = null;
+  let stagedVersion: string | null = null;
 
   const emit = (eventName: UpdateEventName, payload?: unknown) => {
     emitter.emit(eventName, payload);
@@ -362,6 +364,91 @@ export function makeP3HomebrewUpdateTransport(input: {
       return "GitHub CLI is required to access private P3 Code releases.";
     }
     return null;
+  });
+
+  const stageAvailableUpdate = Effect.gen(function* () {
+    const targetVersion = availableVersion;
+    if (!targetVersion) {
+      return yield* new DesktopUpdateTransportDownloadError({
+        cause: new Error("No P3 Code update is available."),
+      });
+    }
+    if (stagedVersion === targetVersion) return;
+
+    const brewPath = resolveExecutablePath({
+      name: "brew",
+      env,
+      executableExists: dependencies.executableExists,
+    });
+    const ghPath = resolveExecutablePath({
+      name: "gh",
+      env,
+      executableExists: dependencies.executableExists,
+    });
+    if (!brewPath || !ghPath) {
+      return yield* new DesktopUpdateTransportDownloadError({
+        cause: new Error("P3 Code could not resolve update prerequisites."),
+        detail:
+          "P3 Code could not stage the update. Fallback: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
+      });
+    }
+
+    const tokenResult = yield* Effect.tryPromise({
+      try: () =>
+        dependencies.execFile(ghPath, ["auth", "token"], {
+          env: helperEnvironment(env),
+          timeout: 30_000,
+        }),
+      catch: (cause) =>
+        new DesktopUpdateTransportDownloadError({
+          cause,
+          detail:
+            "GitHub authentication is unavailable. Sign in with gh, then retry or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
+        }),
+    });
+    const token = tokenResult.stdout.trim();
+    if (!token) {
+      return yield* new DesktopUpdateTransportDownloadError({
+        cause: new Error("GitHub CLI returned an empty token."),
+        detail:
+          "GitHub authentication is unavailable. Sign in with gh, then retry or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew upgrade --cask p3-code",
+      });
+    }
+
+    const stageEnvironment: NodeJS.ProcessEnv = {
+      ...helperEnvironment(env),
+      HOMEBREW_GITHUB_API_TOKEN: token,
+      HOMEBREW_NO_ANALYTICS: "1",
+      HOMEBREW_NO_ENV_HINTS: "1",
+    };
+    const runBrew = (args: ReadonlyArray<string>, detail: string) =>
+      Effect.tryPromise({
+        try: () =>
+          dependencies.execFile(brewPath, args, {
+            env: stageEnvironment,
+            timeout: 5 * 60_000,
+          }),
+        catch: (cause) => new DesktopUpdateTransportDownloadError({ cause, detail }),
+      });
+
+    emit("download-progress", { percent: 5 });
+    yield* runBrew(
+      ["tap", "--force-auto-update", TAP_NAME, TAP_REPOSITORY_URL],
+      "The Exowatt Homebrew tap could not be refreshed. Retry, or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew update",
+    );
+    emit("download-progress", { percent: 20 });
+    yield* runBrew(
+      ["update", "--quiet"],
+      "Homebrew could not refresh P3 Code metadata. Retry, or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew update",
+    );
+    emit("download-progress", { percent: 50 });
+    yield* runBrew(
+      ["fetch", "--cask", CASK_NAME],
+      "P3 Code could not download the update. Retry, or run: HOMEBREW_GITHUB_API_TOKEN=$(gh auth token) brew fetch --cask p3-code",
+    );
+    stagedVersion = targetVersion;
+    emit("download-progress", { percent: 100 });
+    emit("update-downloaded", { version: targetVersion, releaseNotes: [] });
   });
 
   return DesktopUpdateTransport.of({
@@ -419,15 +506,44 @@ export function makeP3HomebrewUpdateTransport(input: {
           releaseCache = { checkedAtMs: now, version: releaseVersion };
         }
 
-        if (isP3ReleaseNewer(input.environment.appVersion, releaseVersion)) {
+        const brewPath = resolveExecutablePath({
+          name: "brew",
+          env,
+          executableExists: dependencies.executableExists,
+        });
+        const installedVersion = brewPath
+          ? yield* Effect.tryPromise({
+              try: () =>
+                dependencies.execFile(brewPath, ["list", "--cask", "--versions", CASK_NAME], {
+                  env: helperEnvironment(env),
+                  timeout: 30_000,
+                }),
+              catch: () => undefined,
+            }).pipe(
+              Effect.option,
+              Effect.map(
+                Option.match({
+                  onNone: () => input.environment.appVersion,
+                  onSome: (result) =>
+                    normalizeInstalledCaskVersion(result.stdout) ?? input.environment.appVersion,
+                }),
+              ),
+            )
+          : input.environment.appVersion;
+
+        if (isP3ReleaseNewer(installedVersion, releaseVersion)) {
           availableVersion = releaseVersion;
           const updateInfo = { version: releaseVersion, releaseNotes: [] };
           emit("update-available", updateInfo);
-          // Homebrew owns the package download, so there is no in-app payload to
-          // stage. Mark it ready immediately to preserve T3's install/restart UX.
-          emit("update-downloaded", updateInfo);
+          emit("download-progress", { percent: 0 });
+          yield* stageAvailableUpdate.pipe(
+            Effect.catchTag("DesktopUpdateTransportDownloadError", (error) =>
+              Effect.sync(() => emit("update-staging-error", error)),
+            ),
+          );
         } else {
           availableVersion = null;
+          stagedVersion = null;
           emit("update-not-available");
         }
       }).pipe(
@@ -435,15 +551,7 @@ export function makeP3HomebrewUpdateTransport(input: {
           Effect.sync(() => emit("error", error)).pipe(Effect.andThen(Effect.fail(error))),
         ),
       ),
-    downloadUpdate: Effect.suspend(() =>
-      availableVersion
-        ? Effect.void
-        : Effect.fail(
-            new DesktopUpdateTransportDownloadError({
-              cause: new Error("No P3 Code update is available."),
-            }),
-          ),
-    ),
+    downloadUpdate: Effect.suspend(() => stageAvailableUpdate),
     quitAndInstall: Effect.gen(function* () {
       const targetVersion = availableVersion;
       if (!targetVersion) {
