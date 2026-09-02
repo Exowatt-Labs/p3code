@@ -602,13 +602,19 @@ export function migrateLegacyClientSettingsInput(input: unknown): unknown {
   }
   return rest;
 }
-export const ClientSettingsSchema = Schema.Unknown.pipe(
+// Accepts any persisted input at runtime (retired keys included), but is typed
+// as the fields' encoded shape so `Schema.encodeSync(ClientSettingsSchema)`
+// keeps returning a typed object instead of `unknown`.
+const ClientSettingsPersistedInput = Schema.Unknown as unknown as Schema.Codec<
+  typeof ClientSettingsFields.Encoded
+>;
+export const ClientSettingsSchema = ClientSettingsPersistedInput.pipe(
   Schema.decodeTo(
     ClientSettingsFields,
     SchemaTransformation.transform({
       decode: (input) =>
         migrateLegacyClientSettingsInput(input) as typeof ClientSettingsFields.Encoded,
-      encode: (settings): unknown => settings,
+      encode: (settings) => settings,
     }),
   ),
 );
