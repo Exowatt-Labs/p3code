@@ -32,7 +32,7 @@ describe("DraftHeroBackdrop", () => {
     expect(html).toContain('data-draft-hero-backdrop="true"');
   });
 
-  it("renders responsive bundled artwork with theme-aware contrast", () => {
+  it("renders responsive bundled vector artwork with theme-aware contrast", () => {
     const html = renderToStaticMarkup(<DraftHeroBackdrop visible />);
 
     expect(html).toContain('aria-hidden="true"');
@@ -43,8 +43,7 @@ describe("DraftHeroBackdrop", () => {
     expect(html).toContain("opacity-[0.72]");
     expect(html).toContain("dark:opacity-[0.78]");
     expect(html).not.toContain("srcSet=");
-    expect(html).toContain("lg:hidden");
-    expect(html).toContain("radial-gradient");
+    expect(html).not.toContain("radial-gradient");
     expect(html).not.toContain("mask-image");
     expect(html).not.toContain("<svg");
     expect(html).not.toContain("http://");
