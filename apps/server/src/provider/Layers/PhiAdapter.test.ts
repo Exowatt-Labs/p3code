@@ -293,4 +293,305 @@ describe("PhiAdapter", () => {
       assert.equal(warnings[0]?.payload.message, "● ponytail: ⚡ FULL");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("tracks background Phi subagents from launch through delivered results", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const superviewEvents = yield* Queue.unbounded<PhiRpcRecord>();
+      let launchEnv: NodeJS.ProcessEnv | undefined;
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: (options) => {
+          launchEnv = options.env;
+          return Effect.succeed(fake.connection);
+        },
+        makeSuperviewListener: () =>
+          Effect.succeed({ socketPath: "/tmp/p3-phi-sv-test.sock", events: superviewEvents }),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-subagent-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      assert.equal(launchEnv?.PI_SUPERVIEW_SOCKET_PATH, "/tmp/p3-phi-sv-test.sock");
+      assert.ok(launchEnv?.PI_SUPERVIEW_SPOOL_PATH?.endsWith("superview-spool.jsonl"));
+
+      // Turn 1: the parent launches a background subagent and settles.
+      yield* adapter.sendTurn({ threadId, input: "delegate this" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "tool_execution_start",
+        toolCallId: "call-1",
+        toolName: "subagent",
+        args: { task: "Audit the auth module", name: "auditor" },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "tool_execution_end",
+        toolCallId: "call-1",
+        toolName: "subagent",
+        isError: false,
+        result: {
+          content: [{ type: "text", text: "Launched 1 subagent in the background" }],
+          details: {
+            mode: "single",
+            background: true,
+            runs: [
+              {
+                runId: "run-1",
+                handle: "auditor-AB12",
+                name: "auditor",
+                task: "Audit the auth module",
+                model: "anthropic/claude-sonnet",
+                status: "pending",
+                usage: { input: 0, output: 0, turns: 0, toolCalls: 0, cost: 0 },
+                timeline: [],
+                finalText: "",
+              },
+            ],
+          },
+        },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "Delegated." }] },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      // Live progress arrives over the superview socket between turns.
+      yield* Queue.offer(superviewEvents, {
+        v: 1,
+        event: "subagent_update",
+        ts: 1,
+        agent: {
+          agentKey: "run-1",
+          runId: "run-1",
+          handle: "auditor-AB12",
+          displayName: "auditor",
+          kind: "subagent",
+          status: "working",
+          activity: { tool: "read src/auth.ts" },
+          safeActivity: { kind: "tool", name: "read" },
+          turns: 2,
+          tokens: { input: 1200, output: 300 },
+          costUsd: 0.01,
+          startedAt: 1_000,
+        },
+      });
+      yield* Queue.offer(superviewEvents, { v: 1, event: "heartbeat", ts: 2, agents: ["run-1"] });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      // Phi delivers the results as a follow-up that opens its own run.
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "message_start",
+        message: { role: "custom", customType: "subagent-results", content: "results" },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "custom",
+          customType: "subagent-results",
+          content: "[subagent results — single, 1 agent]\nAll good.",
+          details: {
+            mode: "single",
+            runs: [
+              {
+                runId: "run-1",
+                name: "auditor",
+                task: "Audit the auth module",
+                model: "anthropic/claude-sonnet",
+                status: "done",
+                usage: { input: 1500, output: 400, turns: 3, toolCalls: 4, cost: 0.02 },
+                timeline: [],
+                finalText: "Auth module looks solid.",
+                startedAt: 1_000,
+                endedAt: 9_000,
+              },
+            ],
+          },
+        },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "Summary: fine." }] },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      assert.deepStrictEqual(
+        events.map((event) => event.type),
+        [
+          "session.started",
+          "thread.started",
+          "turn.started",
+          "item.started",
+          "item.completed",
+          "task.started",
+          "task.progress",
+          "item.completed",
+          "turn.completed",
+          "task.progress",
+          "turn.started",
+          "task.completed",
+          "item.completed",
+          "turn.completed",
+        ],
+      );
+      const started = events.find((event) => event.type === "task.started");
+      assert.equal(started?.type, "task.started");
+      if (started?.type !== "task.started") return;
+      assert.equal(started.payload.taskId, "run-1");
+      assert.equal(started.payload.title, "auditor");
+      assert.equal(started.payload.description, "Audit the auth module");
+      assert.equal(started.payload.toolUseId, "call-1");
+      assert.equal(started.payload.model, "anthropic/claude-sonnet");
+
+      const progress = events.filter((event) => event.type === "task.progress");
+      assert.equal(progress[0]?.type, "task.progress");
+      if (progress[0]?.type === "task.progress") {
+        assert.equal(progress[0].payload.status, "pending");
+      }
+      assert.equal(progress[1]?.type, "task.progress");
+      if (progress[1]?.type === "task.progress") {
+        assert.equal(progress[1].payload.status, "running");
+        assert.equal(progress[1].payload.summary, "read src/auth.ts");
+        assert.equal(progress[1].payload.lastToolName, "read");
+        assert.equal(progress[1].payload.typedUsage?.totalTokens, 1500);
+        assert.equal(progress[1].turnId, undefined);
+      }
+
+      const completed = events.find((event) => event.type === "task.completed");
+      assert.equal(completed?.type, "task.completed");
+      if (completed?.type !== "task.completed") return;
+      assert.equal(completed.payload.status, "completed");
+      assert.equal(completed.payload.summary, "Auth module looks solid.");
+      assert.equal(completed.payload.typedUsage?.totalTokens, 1900);
+      assert.equal(completed.payload.typedUsage?.durationMs, 8_000);
+      assert.equal(fake.wasTerminated(), false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reports failed and lost Phi subagents as terminal tasks", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const superviewEvents = yield* Queue.unbounded<PhiRpcRecord>();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+        makeSuperviewListener: () =>
+          Effect.succeed({ socketPath: "/tmp/p3-phi-sv-test-2.sock", events: superviewEvents }),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-subagent-failure-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      // A resumed session announces children that died with the previous process.
+      yield* Queue.offer(fake.events, {
+        type: "message_start",
+        message: { role: "custom", customType: "subagent-lost", content: "lost" },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "custom",
+          customType: "subagent-lost",
+          content: "lost",
+          details: { runIds: ["unknown-run"], names: ["ghost"] },
+        },
+      });
+      yield* adapter.sendTurn({ threadId, input: "go" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "tool_execution_end",
+        toolCallId: "call-2",
+        toolName: "subagent",
+        result: {
+          content: [],
+          details: {
+            mode: "parallel",
+            background: true,
+            runs: [
+              { runId: "run-a", name: "alpha", task: "A", status: "running" },
+              { runId: "run-b", name: "beta", task: "B", status: "running" },
+            ],
+          },
+        },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Queue.offer(superviewEvents, {
+        v: 1,
+        event: "subagent_end",
+        ts: 3,
+        agent: {
+          agentKey: "run-a",
+          runId: "run-a",
+          displayName: "alpha",
+          kind: "subagent",
+          status: "failed",
+          activity: { tool: "killed: stalled" },
+          turns: 1,
+          tokens: { input: 10, output: 5 },
+          startedAt: 1_000,
+          endedAt: 2_000,
+        },
+      });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "custom",
+          customType: "subagent-lost",
+          content: "lost",
+          details: { runIds: ["run-b"], names: ["beta"] },
+        },
+      });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      const terminal = events.filter(
+        (event) => event.type === "task.updated" || event.type === "task.completed",
+      );
+      assert.deepStrictEqual(
+        terminal.map(
+          (event): ReadonlyArray<string | undefined> => [
+            event.type,
+            event.payload.taskId,
+            event.payload.status,
+          ],
+        ),
+        [
+          ["task.updated", "run-a", "failed"],
+          ["task.completed", "run-a", "failed"],
+          ["task.updated", "run-b", "interrupted"],
+          ["task.completed", "run-b", "stopped"],
+        ],
+      );
+      assert.equal(fake.wasTerminated(), false);
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
