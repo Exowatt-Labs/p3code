@@ -901,17 +901,48 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             });
             return;
           }
+          case "refusal_fallback":
+          case "refusal_fallback_exhausted":
+          case "refusal_fallback_restored":
+          case "error_fallback":
+          case "error_fallback_exhausted":
+          case "error_fallback_restored": {
+            // Model fallback is Phi-internal (`from`/`to` are `provider/id`
+            // refs); surface it without touching turn bookkeeping.
+            const target = phiRecordString(record, "to");
+            yield* emit({
+              ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+              type: "runtime.warning",
+              payload: {
+                message: target ? `Phi rerouted to ${target}` : `Phi fallback: ${type}`,
+              },
+            });
+            return;
+          }
           case "agent_end":
           case "turn_end":
           case "queue_update":
           // Session auto-naming (`{ type, name }`); P3 owns thread titles.
           case "session_info_changed":
+          // Extensions append custom entries (`pi.appendEntry`) at any time,
+          // e.g. plannotator on resume/compaction, pi-web-access per fetch.
+          case "entry_appended":
+          // `set_thinking_level`/`set_model` announce the effective level.
+          case "thinking_level_changed":
+          case "bash_execution_update":
           case "auto_retry_end":
           case "summarization_retry_attempt_start":
           case "summarization_retry_finished":
             return;
           default:
-            yield* protocolDesync(ctx, `unknown record type '${type ?? "<missing>"}'`);
+            // Phi's RPC mode forwards every internal session event, and that
+            // set grows with each Phi release and installed extension. An
+            // unrecognized type is not a desync; only the transport (handled
+            // in PhiRpc) and known events without a turn are fatal.
+            yield* Effect.logWarning("Phi RPC: ignoring unknown record type", {
+              threadId: ctx.threadId,
+              type: type ?? "<missing>",
+            });
         }
       });
 
