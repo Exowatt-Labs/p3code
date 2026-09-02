@@ -10,6 +10,7 @@ import {
   ProviderItemId,
   RuntimeItemId,
   RuntimeRequestId,
+  RuntimeTaskId,
   type ThreadId,
   TurnId,
 } from "@t3tools/contracts";
@@ -49,6 +50,28 @@ import {
   phiRecordField,
   phiRecordString,
 } from "../phi/PhiRpc.ts";
+import {
+  isTerminalPhiSubagentStatus,
+  PHI_SUBAGENT_LOST_MESSAGE,
+  PHI_SUBAGENT_RESULTS_MESSAGE,
+  PHI_SUBAGENT_STALL_MESSAGE,
+  PHI_SUBAGENT_TOOL,
+  phiLostSubagentRunIds,
+  phiSubagentCompletionStatus,
+  phiSubagentFromRun,
+  phiSubagentFromSuperviewAgent,
+  phiSubagentRunsFromToolResult,
+  phiSubagentSummary,
+  phiSubagentTaskStatus,
+  phiSubagentTypedUsage,
+  type PhiSubagentSnapshot,
+} from "../phi/PhiSubagents.ts";
+import {
+  makePhiSuperviewListener,
+  type PhiSuperviewError,
+  type PhiSuperviewListener,
+  type PhiSuperviewListenerOptions,
+} from "../phi/PhiSuperview.ts";
 import type { PhiAdapterShape } from "../Services/PhiAdapter.ts";
 
 const PROVIDER = ProviderDriverKind.make("phi");
@@ -75,16 +98,36 @@ interface PhiPendingUi {
   readonly method: "confirm" | "select" | "input" | "editor";
 }
 
+/**
+ * One Phi subagent run as P3 has announced it. Phi describes the same run from
+ * three sources (tool result roster, superview socket, results message); the
+ * track remembers what has already been emitted so each lifecycle edge fires
+ * once regardless of which source reports it first.
+ */
+interface PhiSubagentTrack {
+  readonly taskId: RuntimeTaskId;
+  toolCallId: string | undefined;
+  name: string;
+  task: string | undefined;
+  model: string | undefined;
+  agentName: string | undefined;
+  started: boolean;
+  completed: boolean;
+  lastProgressKey: string | undefined;
+}
+
 interface PhiSessionContext {
   readonly threadId: ThreadId;
   readonly scope: Scope.Closeable;
   readonly rpc: PhiRpcConnection;
+  readonly superview: PhiSuperviewListener | undefined;
   session: ProviderSession;
   nativeDefaultModel: { readonly provider: string; readonly modelId: string } | undefined;
   currentModel: string;
   activeTurn: PhiActiveTurn | undefined;
   drainingInterruptedTurn: boolean;
   readonly pendingUi: Map<ApprovalRequestId, PhiPendingUi>;
+  readonly subagents: Map<string, PhiSubagentTrack>;
   readonly turns: Array<{ id: TurnId; items: Array<unknown> }>;
   eventFiber: Fiber.Fiber<void, never> | undefined;
   stopped: boolean;
@@ -101,7 +144,16 @@ export interface PhiAdapterOptions {
     PhiRpcError,
     ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
   >;
+  readonly makeSuperviewListener?: (
+    options: PhiSuperviewListenerOptions,
+  ) => Effect.Effect<
+    PhiSuperviewListener,
+    PhiSuperviewError,
+    Scope.Scope | FileSystem.FileSystem | Path.Path
+  >;
 }
+
+const SUBAGENT_DESCRIPTION_MAX_CHARS = 1_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -185,6 +237,14 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     const uuid = crypto.randomUUIDv4.pipe(Effect.orDie);
     const runtimeExtensionPath =
       options.runtimeExtensionPath ?? (yield* materializePhiP3Extension());
+    const superviewFactory = options.makeSuperviewListener ?? makePhiSuperviewListener;
+    // Phi spools superview events here whenever the socket is unreachable, so
+    // P3-launched sessions never grow the user's global ~/.pi superview feed.
+    const superviewSpoolPath = path.join(
+      serverConfig.providerStatusCacheDir,
+      "phi-runtime",
+      "superview-spool.jsonl",
+    );
     const eventBase = (ctx: PhiSessionContext, turnId?: TurnId) =>
       Effect.all({
         eventId: Effect.map(uuid, EventId.make),
@@ -271,6 +331,246 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           : protocolDesync(ctx, `${eventType} arrived without an active P3 turn`).pipe(
               Effect.as(undefined),
             );
+
+    // Phi starts runs on its own when background subagents deliver their
+    // results (`subagent-results` is a follow-up with triggerTurn). Those runs
+    // have no P3 prompt behind them, so open a synthetic turn the same way the
+    // Claude adapter does for background agent responses between prompts.
+    const beginSyntheticTurn = (ctx: PhiSessionContext) =>
+      Effect.gen(function* () {
+        const turnId = TurnId.make(yield* uuid);
+        ctx.activeTurn = {
+          turnId,
+          interrupted: false,
+          assistantItemId: undefined,
+          assistantText: "",
+          errorMessage: undefined,
+        };
+        ctx.session = {
+          ...ctx.session,
+          status: "running",
+          activeTurnId: turnId,
+          updatedAt: yield* nowIso,
+        };
+        yield* emit({
+          ...(yield* eventBase(ctx, turnId)),
+          type: "turn.started",
+          payload: ctx.session.model ? { model: ctx.session.model } : {},
+        });
+      });
+
+    const subagentLinkage = (track: PhiSubagentTrack) => ({
+      taskType: "subagent",
+      title: track.name,
+      role: track.agentName ?? "subagent",
+      ...(track.model ? { model: track.model } : {}),
+      ...(track.toolCallId ? { toolUseId: track.toolCallId } : {}),
+    });
+
+    const subagentDescription = (track: PhiSubagentTrack) => {
+      const text = track.task ?? track.name;
+      return text.length > SUBAGENT_DESCRIPTION_MAX_CHARS
+        ? `${text.slice(0, SUBAGENT_DESCRIPTION_MAX_CHARS - 1)}…`
+        : text;
+    };
+
+    const syncSubagent = (
+      ctx: PhiSessionContext,
+      snapshot: PhiSubagentSnapshot,
+      toolCallId?: string,
+    ): Effect.Effect<void, never> =>
+      Effect.gen(function* () {
+        let track = ctx.subagents.get(snapshot.runId);
+        if (!track) {
+          track = {
+            taskId: RuntimeTaskId.make(snapshot.runId),
+            toolCallId: undefined,
+            name: snapshot.name,
+            task: undefined,
+            model: undefined,
+            agentName: undefined,
+            started: false,
+            completed: false,
+            lastProgressKey: undefined,
+          };
+          ctx.subagents.set(snapshot.runId, track);
+        }
+        if (toolCallId && !track.toolCallId) track.toolCallId = toolCallId;
+        if (snapshot.name !== snapshot.runId) track.name = snapshot.name;
+        if (snapshot.task) track.task = snapshot.task;
+        if (snapshot.model) track.model = snapshot.model;
+        if (snapshot.agentName) track.agentName = snapshot.agentName;
+
+        const turnId = ctx.activeTurn?.turnId;
+        const description = subagentDescription(track);
+        if (!track.started) {
+          track.started = true;
+          yield* emit({
+            ...(yield* eventBase(ctx, turnId)),
+            type: "task.started",
+            payload: { taskId: track.taskId, description, ...subagentLinkage(track) },
+          });
+        }
+        if (track.completed) return;
+
+        const typedUsage = phiSubagentTypedUsage(
+          snapshot.usage,
+          snapshot.startedAt,
+          snapshot.endedAt,
+        );
+        if (isTerminalPhiSubagentStatus(snapshot.status)) {
+          track.completed = true;
+          const summary = phiSubagentSummary(snapshot);
+          if (snapshot.status !== "done") {
+            yield* emit({
+              ...(yield* eventBase(ctx, turnId)),
+              type: "task.updated",
+              payload: {
+                taskId: track.taskId,
+                status: phiSubagentTaskStatus(snapshot.status),
+                ...(snapshot.errorMessage ? { error: snapshot.errorMessage } : {}),
+                ...(snapshot.endedAt !== undefined
+                  ? { endedAt: DateTime.formatIso(DateTime.makeUnsafe(snapshot.endedAt)) }
+                  : {}),
+                ...subagentLinkage(track),
+              },
+            });
+          }
+          yield* emit({
+            ...(yield* eventBase(ctx, turnId)),
+            type: "task.completed",
+            payload: {
+              taskId: track.taskId,
+              status: phiSubagentCompletionStatus(snapshot.status),
+              ...(summary ? { summary } : {}),
+              ...(typedUsage ? { typedUsage } : {}),
+              ...subagentLinkage(track),
+            },
+          });
+          return;
+        }
+
+        const status = phiSubagentTaskStatus(snapshot.status);
+        const progressKey = [
+          status ?? "",
+          snapshot.activity ?? "",
+          snapshot.lastToolName ?? "",
+          String(typedUsage?.totalTokens ?? ""),
+        ].join("\u0000");
+        if (progressKey === track.lastProgressKey) return;
+        track.lastProgressKey = progressKey;
+        yield* emit({
+          ...(yield* eventBase(ctx, turnId)),
+          type: "task.progress",
+          payload: {
+            taskId: track.taskId,
+            description,
+            ...(snapshot.activity ? { summary: snapshot.activity } : {}),
+            ...(snapshot.lastToolName ? { lastToolName: snapshot.lastToolName } : {}),
+            ...(typedUsage ? { typedUsage } : {}),
+            ...(status ? { status } : {}),
+            ...subagentLinkage(track),
+          },
+        });
+      });
+
+    const syncSubagentRuns = (
+      ctx: PhiSessionContext,
+      runs: ReadonlyArray<PhiSubagentSnapshot>,
+      toolCallId?: string,
+    ) => Effect.forEach(runs, (run) => syncSubagent(ctx, run, toolCallId), { discard: true });
+
+    const loseSubagents = (ctx: PhiSessionContext, runIds: ReadonlyArray<string>) =>
+      Effect.forEach(
+        runIds,
+        (runId) =>
+          Effect.gen(function* () {
+            const track = ctx.subagents.get(runId);
+            if (!track || track.completed) return;
+            track.completed = true;
+            const error = "Phi restarted before this subagent delivered its results.";
+            const turnId = ctx.activeTurn?.turnId;
+            yield* emit({
+              ...(yield* eventBase(ctx, turnId)),
+              type: "task.updated",
+              payload: {
+                taskId: track.taskId,
+                status: "interrupted",
+                error,
+                ...subagentLinkage(track),
+              },
+            });
+            yield* emit({
+              ...(yield* eventBase(ctx, turnId)),
+              type: "task.completed",
+              payload: {
+                taskId: track.taskId,
+                status: "stopped",
+                summary: error,
+                ...subagentLinkage(track),
+              },
+            });
+          }),
+        { discard: true },
+      );
+
+    const handleCustomMessage = (
+      ctx: PhiSessionContext,
+      message: Record<string, unknown>,
+    ): Effect.Effect<void, never> =>
+      Effect.gen(function* () {
+        const customType = phiRecordString(message, "customType");
+        const details = phiRecordField(message, "details");
+        switch (customType) {
+          case PHI_SUBAGENT_RESULTS_MESSAGE: {
+            const runs = phiRecordField(details, "runs");
+            if (!Array.isArray(runs)) return;
+            yield* syncSubagentRuns(
+              ctx,
+              runs.flatMap((run) => {
+                const snapshot = phiSubagentFromRun(run);
+                return snapshot ? [snapshot] : [];
+              }),
+            );
+            return;
+          }
+          case PHI_SUBAGENT_LOST_MESSAGE:
+            yield* loseSubagents(ctx, phiLostSubagentRunIds(details));
+            return;
+          case PHI_SUBAGENT_STALL_MESSAGE: {
+            const name = phiRecordString(details, "name");
+            const note = stripAnsi(messageText(message)).trim();
+            const track = name
+              ? [...ctx.subagents.values()].find(
+                  (candidate) => candidate.name === name && !candidate.completed,
+                )
+              : undefined;
+            if (!track || !note) return;
+            yield* emit({
+              ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+              type: "task.progress",
+              payload: {
+                taskId: track.taskId,
+                description: subagentDescription(track),
+                summary: note,
+                ...subagentLinkage(track),
+              },
+            });
+            return;
+          }
+          default:
+            return;
+        }
+      });
+
+    const processSuperviewRecord = (ctx: PhiSessionContext, record: PhiRpcRecord) =>
+      Effect.gen(function* () {
+        const event = phiRecordString(record, "event");
+        if (event !== "subagent_update" && event !== "subagent_end") return;
+        const snapshot = phiSubagentFromSuperviewAgent(phiRecordField(record, "agent"));
+        if (!snapshot) return;
+        yield* syncSubagent(ctx, snapshot);
+      });
 
     const handleExtensionUiRequest = (
       ctx: PhiSessionContext,
@@ -397,6 +697,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           providerRefs: { providerItemId: ProviderItemId.make(toolCallId) },
           payload,
         } as ProviderRuntimeEvent);
+        // The subagent tool's result/update carries the run roster (background
+        // launches return it immediately with status pending/running).
+        if (toolName === PHI_SUBAGENT_TOOL && phase !== "start") {
+          yield* syncSubagentRuns(ctx, phiSubagentRunsFromToolResult(result), toolCallId);
+        }
       });
 
     const settleActiveTurn = (ctx: PhiSessionContext) =>
@@ -440,7 +745,12 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
       Effect.gen(function* () {
         const type = phiRecordString(record, "type");
         switch (type) {
-          case "agent_start":
+          case "agent_start": {
+            if (!ctx.activeTurn && !ctx.drainingInterruptedTurn) {
+              yield* beginSyntheticTurn(ctx);
+            }
+            return;
+          }
           case "turn_start": {
             yield* requireActiveTurn(ctx, type);
             return;
@@ -450,6 +760,9 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             return;
           }
           case "message_start": {
+            // Extension messages (subagent results, lost/stall notes) are not
+            // turn-scoped: Phi can inject them at session start or between runs.
+            if (readRecord(record, "message")?.role === "custom") return;
             const active = yield* requireActiveTurn(ctx, type);
             if (!active || readRecord(record, "message")?.role !== "assistant") return;
             if (!active.assistantItemId) {
@@ -487,8 +800,12 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             return;
           }
           case "message_end": {
-            const active = yield* requireActiveTurn(ctx, type);
             const message = readRecord(record, "message");
+            if (message?.role === "custom") {
+              yield* handleCustomMessage(ctx, message);
+              return;
+            }
+            const active = yield* requireActiveTurn(ctx, type);
             if (!active || message?.role !== "assistant") return;
             const finalText = messageText(message);
             if (finalText && !active.assistantText) active.assistantText = finalText;
@@ -605,6 +922,12 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         Effect.catch((error) => failSession(ctx, error.message)),
       );
 
+    const runSuperviewPump = (ctx: PhiSessionContext, superview: PhiSuperviewListener) =>
+      Queue.take(superview.events).pipe(
+        Effect.flatMap((record) => processSuperviewRecord(ctx, record)),
+        Effect.forever,
+      );
+
     const applyModelSelection = (
       ctx: PhiSessionContext,
       selection: ModelSelection | undefined,
@@ -695,6 +1018,21 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           scopeTransferred ? Effect.void : Scope.close(sessionScope, Exit.void),
         );
         const mcpSession = McpProviderSession.readMcpProviderSession(input.threadId);
+        // Live subagent state rides Phi's superview transport; without a
+        // listener P3 still learns spawn/completion from the RPC stream.
+        const superview = yield* superviewFactory({ sessionKey: yield* uuid }).pipe(
+          Effect.provideService(Scope.Scope, sessionScope),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.tapError((error) =>
+            Effect.logWarning("Phi superview listener unavailable; subagent progress degraded", {
+              threadId: input.threadId,
+              detail: error.message,
+            }),
+          ),
+          Effect.option,
+          Effect.map((listener) => (listener._tag === "Some" ? listener.value : undefined)),
+        );
         const launch = buildPhiRpcLaunch({
           binaryPath: settings.binaryPath,
           launchArgs: resolvedLaunchArgs.args,
@@ -705,6 +1043,12 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               ? {
                   P3_PHI_MCP_ENDPOINT: mcpSession.endpoint,
                   P3_PHI_MCP_AUTHORIZATION: mcpSession.authorizationHeader,
+                }
+              : {}),
+            ...(superview
+              ? {
+                  PI_SUPERVIEW_SOCKET_PATH: superview.socketPath,
+                  PI_SUPERVIEW_SPOOL_PATH: superviewSpoolPath,
                 }
               : {}),
           },
@@ -740,6 +1084,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           threadId: input.threadId,
           scope: sessionScope,
           rpc,
+          superview,
           session: {
             provider: PROVIDER,
             providerInstanceId: boundInstanceId,
@@ -756,6 +1101,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           activeTurn: undefined,
           drainingInterruptedTurn: false,
           pendingUi: new Map(),
+          subagents: new Map(),
           turns: [],
           eventFiber: undefined,
           stopped: false,
@@ -763,6 +1109,9 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         sessions.set(input.threadId, ctx);
         scopeTransferred = true;
         ctx.eventFiber = yield* runEventPump(ctx).pipe(Effect.forkIn(sessionScope));
+        if (superview) {
+          yield* runSuperviewPump(ctx, superview).pipe(Effect.forkIn(sessionScope));
+        }
         yield* rpc.exited.pipe(
           Effect.flatMap((code) =>
             ctx.stopped
