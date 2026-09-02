@@ -56,7 +56,7 @@ import {
   PHI_SUBAGENT_RESULTS_MESSAGE,
   PHI_SUBAGENT_STALL_MESSAGE,
   PHI_SUBAGENT_TOOL,
-  phiLostSubagentRunIds,
+  phiLostSubagentRuns,
   phiSubagentCompletionStatus,
   phiSubagentFromRun,
   phiSubagentFromSuperviewAgent,
@@ -64,6 +64,7 @@ import {
   phiSubagentSummary,
   phiSubagentTaskStatus,
   phiSubagentTypedUsage,
+  type PhiLostSubagentRun,
   type PhiSubagentSnapshot,
 } from "../phi/PhiSubagents.ts";
 import {
@@ -113,6 +114,13 @@ interface PhiSubagentTrack {
   agentName: string | undefined;
   started: boolean;
   completed: boolean;
+  /**
+   * The completion already carried Phi's `finalText`. Superview `subagent_end`
+   * beats the `subagent-results` follow-up every time (the socket write happens
+   * before Phi queues the message), so the first completion is usually bare
+   * and the results message must be allowed to enrich it exactly once.
+   */
+  resultDelivered: boolean;
   lastProgressKey: string | undefined;
 }
 
@@ -391,6 +399,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             agentName: undefined,
             started: false,
             completed: false,
+            resultDelivered: false,
             lastProgressKey: undefined,
           };
           ctx.subagents.set(snapshot.runId, track);
@@ -411,15 +420,43 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             payload: { taskId: track.taskId, description, ...subagentLinkage(track) },
           });
         }
-        if (track.completed) return;
-
         const typedUsage = phiSubagentTypedUsage(
           snapshot.usage,
           snapshot.startedAt,
           snapshot.endedAt,
         );
+        if (track.completed) {
+          // Only the results message knows the final text, tool count and
+          // cost; superview reported the end without them. Re-emit the
+          // completion once so the client can fill the result in (its fold
+          // keeps the frozen status and enriches fill-if-missing). Without
+          // this the row keeps the last live activity ("thinking") forever.
+          if (
+            track.resultDelivered ||
+            !isTerminalPhiSubagentStatus(snapshot.status) ||
+            !snapshot.finalText
+          ) {
+            return;
+          }
+          track.resultDelivered = true;
+          const summary = phiSubagentSummary(snapshot);
+          yield* emit({
+            ...(yield* eventBase(ctx, turnId)),
+            type: "task.completed",
+            payload: {
+              taskId: track.taskId,
+              status: phiSubagentCompletionStatus(snapshot.status),
+              ...(summary ? { summary } : {}),
+              ...(typedUsage ? { typedUsage } : {}),
+              ...subagentLinkage(track),
+            },
+          });
+          return;
+        }
+
         if (isTerminalPhiSubagentStatus(snapshot.status)) {
           track.completed = true;
+          track.resultDelivered = snapshot.finalText !== undefined;
           const summary = phiSubagentSummary(snapshot);
           if (snapshot.status !== "done") {
             yield* emit({
@@ -480,14 +517,35 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
       toolCallId?: string,
     ) => Effect.forEach(runs, (run) => syncSubagent(ctx, run, toolCallId), { discard: true });
 
-    const loseSubagents = (ctx: PhiSessionContext, runIds: ReadonlyArray<string>) =>
+    const loseSubagents = (ctx: PhiSessionContext, runs: ReadonlyArray<PhiLostSubagentRun>) =>
       Effect.forEach(
-        runIds,
-        (runId) =>
+        runs,
+        ({ runId, name }) =>
           Effect.gen(function* () {
-            const track = ctx.subagents.get(runId);
-            if (!track || track.completed) return;
+            let track = ctx.subagents.get(runId);
+            if (track?.completed) return;
+            if (!track) {
+              // Phi announces lost runs on session start, i.e. after P3 (or
+              // Phi) restarted and this adapter never saw them launch. The
+              // client still holds them as running from the previous
+              // process, so close them by run id anyway: the run id is the
+              // task id P3 announced for that launch.
+              track = {
+                taskId: RuntimeTaskId.make(runId),
+                toolCallId: undefined,
+                name,
+                task: undefined,
+                model: undefined,
+                agentName: undefined,
+                started: true,
+                completed: false,
+                resultDelivered: false,
+                lastProgressKey: undefined,
+              };
+              ctx.subagents.set(runId, track);
+            }
             track.completed = true;
+            track.resultDelivered = true;
             const error = "Phi restarted before this subagent delivered its results.";
             const turnId = ctx.activeTurn?.turnId;
             yield* emit({
@@ -535,7 +593,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             return;
           }
           case PHI_SUBAGENT_LOST_MESSAGE:
-            yield* loseSubagents(ctx, phiLostSubagentRunIds(details));
+            yield* loseSubagents(ctx, phiLostSubagentRuns(details));
             return;
           case PHI_SUBAGENT_STALL_MESSAGE: {
             const name = phiRecordString(details, "name");
