@@ -166,6 +166,110 @@ describe("PhiAdapter", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("tolerates benign and unknown Phi record types without killing the session", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-unknown-events-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      // Outside a turn: extensions append entries on resume, and
+      // set_thinking_level announces the effective level during startup.
+      yield* Queue.offer(fake.events, {
+        type: "entry_appended",
+        entry: { type: "custom", customType: "plannotator" },
+      });
+      yield* Queue.offer(fake.events, { type: "thinking_level_changed", thinkingLevel: "high" });
+      yield* Queue.offer(fake.events, { type: "some_future_event" });
+
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      // During a turn: same events again, plus a novel one.
+      yield* Queue.offer(fake.events, {
+        type: "entry_appended",
+        entry: { type: "custom", customType: "pi-web-access" },
+      });
+      yield* Queue.offer(fake.events, { type: "thinking_level_changed", thinkingLevel: "high" });
+      yield* Queue.offer(fake.events, { type: "bash_execution_update" });
+      yield* Queue.offer(fake.events, { type: "some_future_event" });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "still alive" }] },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+      assert.deepStrictEqual(
+        events.map((event) => event.type),
+        ["session.started", "thread.started", "turn.started", "item.completed", "turn.completed"],
+      );
+      assert.equal(
+        events.some((event) => event.type === "runtime.error" || event.type === "session.exited"),
+        false,
+      );
+      assert.equal(fake.wasTerminated(), false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("surfaces Phi model fallback as a single runtime warning", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-fallback-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "refusal_fallback",
+        category: "safety",
+        from: "anthropic/claude-sonnet",
+        to: "openai/gpt-5",
+        rung: 1,
+        chainLength: 2,
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+      const warnings = events.filter((event) => event.type === "runtime.warning");
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0]?.payload.message, "Phi rerouted to openai/gpt-5");
+      assert.equal(
+        events.some((event) => event.type === "runtime.error" || event.type === "session.exited"),
+        false,
+      );
+      assert.equal(fake.wasTerminated(), false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("kills Phi when tool execution arrives outside a P3 turn", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
