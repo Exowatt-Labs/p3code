@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isPhiSubagentLaunch,
-  phiLostSubagentRunIds,
+  phiLostSubagentRuns,
   phiSubagentCompletionStatus,
   phiSubagentFromRun,
   phiSubagentFromSuperviewAgent,
@@ -148,9 +148,15 @@ describe("Phi subagent normalization", () => {
     expect(summary.endsWith("…")).toBe(true);
   });
 
-  it("extracts lost run ids and recognizes launch calls", () => {
-    expect(phiLostSubagentRunIds({ runIds: ["a", "", 3, " b "] })).toEqual(["a", "b"]);
-    expect(phiLostSubagentRunIds({})).toEqual([]);
+  it("extracts lost runs and recognizes launch calls", () => {
+    expect(
+      phiLostSubagentRuns({ runIds: ["a", "", 3, " b "], names: ["alpha", "", "", " "] }),
+    ).toEqual([
+      { runId: "a", name: "alpha" },
+      { runId: "b", name: "b" },
+    ]);
+    expect(phiLostSubagentRuns({ runIds: ["a"] })).toEqual([{ runId: "a", name: "a" }]);
+    expect(phiLostSubagentRuns({})).toEqual([]);
     expect(isPhiSubagentLaunch({ task: "do it" })).toBe(true);
     expect(isPhiSubagentLaunch({ action: "run", tasks: [] })).toBe(true);
     expect(isPhiSubagentLaunch({ chain: [] })).toBe(true);

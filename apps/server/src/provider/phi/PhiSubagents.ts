@@ -270,12 +270,26 @@ export function phiSubagentFromSuperviewAgent(value: unknown): PhiSubagentSnapsh
 }
 
 /** Run ids named by a `subagent-lost` custom message (`details.runIds`). */
-export function phiLostSubagentRunIds(details: unknown): ReadonlyArray<string> {
+export interface PhiLostSubagentRun {
+  readonly runId: string;
+  readonly name: string;
+}
+
+/**
+ * `subagent-lost` details carry parallel `runIds` / `names` arrays. The name
+ * falls back to the run id so a run the adapter never tracked still gets a
+ * usable title.
+ */
+export function phiLostSubagentRuns(details: unknown): ReadonlyArray<PhiLostSubagentRun> {
   const runIds = phiRecordField(details, "runIds");
   if (!Array.isArray(runIds)) return [];
-  return runIds.flatMap((id) => {
-    const text = nonEmpty(typeof id === "string" ? id : undefined);
-    return text ? [text] : [];
+  const namesField = phiRecordField(details, "names");
+  const names = Array.isArray(namesField) ? namesField : [];
+  return runIds.flatMap((id, index) => {
+    const runId = nonEmpty(typeof id === "string" ? id : undefined);
+    if (!runId) return [];
+    const name = names[index];
+    return [{ runId, name: nonEmpty(typeof name === "string" ? name : undefined) ?? runId }];
   });
 }
 
