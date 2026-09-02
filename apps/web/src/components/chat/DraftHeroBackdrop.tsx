@@ -1,13 +1,8 @@
-import cloudsL from "../../assets/p3-new-thread-clouds-l.png";
+import cloudsL from "../../assets/p3-new-thread-clouds-l.svg";
 
 interface DraftHeroBackdropProps {
   readonly visible: boolean;
 }
-
-const NARROW_LIGHT_COMPOSER_FIELD =
-  "radial-gradient(ellipse 66% 28% at 50% 48%, rgb(255 255 255 / 0.88) 0%, rgb(255 255 255 / 0.88) 42%, rgb(255 255 255 / 0.55) 60%, transparent 78%)";
-const NARROW_DARK_COMPOSER_FIELD =
-  "radial-gradient(ellipse 66% 28% at 50% 48%, rgb(0 0 0 / 0.82) 0%, rgb(0 0 0 / 0.82) 42%, rgb(0 0 0 / 0.5) 60%, transparent 78%)";
 
 export function DraftHeroBackdrop({ visible }: DraftHeroBackdropProps) {
   if (!visible) {
@@ -28,14 +23,6 @@ export function DraftHeroBackdrop({ visible }: DraftHeroBackdropProps) {
         draggable={false}
         sizes="100vw"
         src={cloudsL}
-      />
-      <div
-        className="absolute inset-0 lg:hidden dark:hidden"
-        style={{ background: NARROW_LIGHT_COMPOSER_FIELD }}
-      />
-      <div
-        className="absolute inset-0 hidden dark:block lg:dark:hidden"
-        style={{ background: NARROW_DARK_COMPOSER_FIELD }}
       />
     </div>
   );
