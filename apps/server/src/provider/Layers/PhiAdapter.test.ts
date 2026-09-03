@@ -458,6 +458,8 @@ describe("PhiAdapter", () => {
                 usage: { input: 0, output: 0, turns: 0, toolCalls: 0, cost: 0 },
                 timeline: [],
                 finalText: "",
+                // Exowatt: a Command Center listener names the thread it watches.
+                monitorTarget: { threadId: "thread-watched" },
               },
             ],
           },
@@ -564,6 +566,7 @@ describe("PhiAdapter", () => {
       assert.equal(started.payload.description, "Audit the auth module");
       assert.equal(started.payload.toolUseId, "call-1");
       assert.equal(started.payload.model, "anthropic/claude-sonnet");
+      assert.deepStrictEqual(started.payload.monitorTarget, { threadId: "thread-watched" });
 
       const progress = events.filter((event) => event.type === "task.progress");
       assert.equal(progress[0]?.type, "task.progress");
@@ -577,6 +580,9 @@ describe("PhiAdapter", () => {
         assert.equal(progress[1].payload.lastToolName, "read");
         assert.equal(progress[1].payload.typedUsage?.totalTokens, 1500);
         assert.equal(progress[1].turnId, undefined);
+        // The superview row did not repeat the target; the adapter remembers it
+        // so every row of the task stays self-describing.
+        assert.deepStrictEqual(progress[1].payload.monitorTarget, { threadId: "thread-watched" });
       }
 
       const completed = events.find((event) => event.type === "task.completed");
@@ -585,6 +591,7 @@ describe("PhiAdapter", () => {
       assert.equal(completed.payload.status, "completed");
       assert.equal(completed.payload.summary, "Auth module looks solid.");
       assert.equal(completed.payload.resultOrigin, "subagent-results");
+      assert.deepStrictEqual(completed.payload.monitorTarget, { threadId: "thread-watched" });
       assert.equal(completed.payload.typedUsage?.totalTokens, 1900);
       assert.equal(completed.payload.typedUsage?.durationMs, 8_000);
       assert.equal(fake.wasTerminated(), false);
