@@ -39,7 +39,12 @@ import {
   ProviderAdapterValidationError,
 } from "../Errors.ts";
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
-import { materializePhiP3Extension } from "../phi/PhiP3Extension.ts";
+import { materializePhiP3Extension, materializePhiRelayMcpConfig } from "../phi/PhiP3Extension.ts";
+import {
+  isExowattRelayModelSelection,
+  P3_PHI_AGENT_PROFILE_ENV,
+  PHI_MCP_CONFIG_ENV,
+} from "../phi/PhiRelayProfile.ts";
 import {
   makePhiRpcConnection,
   parsePhiModelSlug,
@@ -174,6 +179,8 @@ export interface PhiAdapterOptions {
   readonly environment?: NodeJS.ProcessEnv;
   readonly instanceId?: ProviderInstanceId;
   readonly runtimeExtensionPath?: string;
+  /** Exowatt: path of the Phi MCP config handed to Command Center relay sessions. */
+  readonly relayMcpConfigPath?: string;
   readonly makeConnection?: (
     options: PhiRpcSpawnOptions,
   ) => Effect.Effect<
@@ -291,6 +298,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     const uuid = crypto.randomUUIDv4.pipe(Effect.orDie);
     const runtimeExtensionPath =
       options.runtimeExtensionPath ?? (yield* materializePhiP3Extension());
+    const relayMcpConfigPath =
+      options.relayMcpConfigPath ?? (yield* materializePhiRelayMcpConfig());
     const superviewFactory = options.makeSuperviewListener ?? makePhiSuperviewListener;
     // Phi spools superview events here whenever the socket is unreachable, so
     // P3-launched sessions never grow the user's global ~/.pi superview feed.
@@ -1256,7 +1265,10 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             });
           }
         }
-        const thinkingLevel = getModelSelectionStringOptionValue(selection, "thinkingLevel");
+        // Exowatt: the Command Center relay never thinks, whatever the picker says.
+        const thinkingLevel = isExowattRelayModelSelection(selection)
+          ? "off"
+          : getModelSelectionStringOptionValue(selection, "thinkingLevel");
         if (thinkingLevel) {
           yield* ctx.rpc.request({ type: "set_thinking_level", level: thinkingLevel }).pipe(
             Effect.mapError(
@@ -1305,6 +1317,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           scopeTransferred ? Effect.void : Scope.close(sessionScope, Exit.void),
         );
         const mcpSession = McpProviderSession.readMcpProviderSession(input.threadId);
+        // Exowatt: a relay session gets the P3 MCP server as a native Phi MCP
+        // client (so its inherited-env listener subagents get the thread_*
+        // tools too) and tells the P3 extension to install the relay profile.
+        const relay =
+          isExowattRelayModelSelection(input.modelSelection) && mcpSession !== undefined;
         // Live subagent state rides Phi's superview transport; without a
         // listener P3 still learns spawn/completion from the RPC stream.
         const superview = yield* superviewFactory({ sessionKey: yield* uuid }).pipe(
@@ -1330,6 +1347,12 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               ? {
                   P3_PHI_MCP_ENDPOINT: mcpSession.endpoint,
                   P3_PHI_MCP_AUTHORIZATION: mcpSession.authorizationHeader,
+                }
+              : {}),
+            ...(relay
+              ? {
+                  [P3_PHI_AGENT_PROFILE_ENV]: "relay",
+                  [PHI_MCP_CONFIG_ENV]: relayMcpConfigPath,
                 }
               : {}),
             ...(superview
