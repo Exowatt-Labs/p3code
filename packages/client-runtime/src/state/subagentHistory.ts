@@ -129,10 +129,21 @@ function compareSources(a: SubagentHistorySource, b: SubagentHistorySource): num
   );
 }
 
+/**
+ * A usage row is worth a line only when the token picture moved. Claude sends
+ * a usage frame after every tool call with just `toolUses` bumped; the tool
+ * row already says that, and the telemetry grid still merges every frame.
+ */
 function usageChanged(previous: SubagentUsage | null, next: SubagentUsage | null): boolean {
   if (next === null) return false;
   if (previous === null) return true;
-  return JSON.stringify(previous) !== JSON.stringify(next);
+  return (
+    previous.totalTokens !== next.totalTokens ||
+    previous.inputTokens !== next.inputTokens ||
+    previous.outputTokens !== next.outputTokens ||
+    previous.cachedInputTokens !== next.cachedInputTokens ||
+    previous.reasoningOutputTokens !== next.reasoningOutputTokens
+  );
 }
 
 export function deriveSubagentHistory(
@@ -148,6 +159,7 @@ export function deriveSubagentHistory(
   let status: RuntimeSubagentStatus | null = null;
   let usage: SubagentUsage | null = null;
   let lastBodyKey: string | null = null;
+  let lastUsageIndex = -1;
 
   const push = (
     source: SubagentHistorySource,
@@ -178,8 +190,16 @@ export function deriveSubagentHistory(
   };
   const usageTick = (source: SubagentHistorySource, payload: Record<string, unknown>) => {
     const merged = mergeSubagentUsageMax(usage, asSubagentUsage(payload.typedUsage));
-    if (!usageChanged(usage, merged)) return;
+    const changed = usageChanged(usage, merged);
     usage = merged;
+    if (!changed) {
+      // Keep the last usage row cumulative (toolUses/duration) without a new line.
+      if (lastUsageIndex !== -1 && merged) {
+        entries[lastUsageIndex] = { ...entries[lastUsageIndex]!, usage: merged };
+      }
+      return;
+    }
+    lastUsageIndex = entries.length;
     push(source, entries.length, {
       kind: "usage",
       title: "Usage",

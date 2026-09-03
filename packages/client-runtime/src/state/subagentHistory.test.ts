@@ -173,6 +173,23 @@ describe("deriveSubagentTelemetry", () => {
     expect(telemetry.reasoningSummaryCount).toBe(2);
   });
 
+  it("folds tool-count-only usage frames into the previous usage row (Claude per-tool frames)", () => {
+    const history = deriveSubagentHistory(
+      [
+        row("task.progress", { taskId: "a", typedUsage: { totalTokens: 100, toolUses: 1 } }),
+        row("task.progress", { taskId: "a", lastToolName: "Read" }),
+        row("task.progress", { taskId: "a", typedUsage: { totalTokens: 100, toolUses: 2 } }),
+        row("task.progress", { taskId: "a", lastToolName: "Bash" }),
+        row("task.progress", { taskId: "a", typedUsage: { totalTokens: 100, toolUses: 3 } }),
+        row("task.progress", { taskId: "a", typedUsage: { totalTokens: 140, toolUses: 3 } }),
+      ],
+      "a",
+    );
+    expect(history.map((entry) => entry.kind)).toEqual(["usage", "tool", "tool", "usage"]);
+    expect(history[0]!.usage).toEqual({ totalTokens: 100, toolUses: 3 });
+    expect(deriveSubagentTelemetry(history).usage).toEqual({ totalTokens: 140, toolUses: 3 });
+  });
+
   it("is empty for an agent with no rows", () => {
     const telemetry = deriveSubagentTelemetry(deriveSubagentHistory([], "a"));
     expect(telemetry.usage).toBeNull();
