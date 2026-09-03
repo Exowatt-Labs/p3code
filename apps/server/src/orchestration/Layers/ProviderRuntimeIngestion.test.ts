@@ -4185,21 +4185,21 @@ describe("ProviderRuntimeIngestion", () => {
     harness.emit({
       type: "task.started",
       eventId: asEventId("evt-named-task-started"),
-      provider: ProviderDriverKind.make("claudeAgent"),
+      provider: ProviderDriverKind.make("phi"),
       createdAt: now,
       threadId: asThreadId("thread-1"),
       turnId: asTurnId("turn-named-task"),
       payload: {
         taskId: "named-task-1",
         description: "Typecheck mobile app",
-        taskType: "local_bash",
+        taskType: "subagent",
       },
     });
 
     harness.emit({
       type: "task.progress",
       eventId: asEventId("evt-named-task-progress"),
-      provider: ProviderDriverKind.make("claudeAgent"),
+      provider: ProviderDriverKind.make("phi"),
       createdAt: now,
       threadId: asThreadId("thread-1"),
       turnId: asTurnId("turn-named-task"),
@@ -4213,7 +4213,7 @@ describe("ProviderRuntimeIngestion", () => {
     harness.emit({
       type: "task.completed",
       eventId: asEventId("evt-named-task-completed"),
-      provider: ProviderDriverKind.make("claudeAgent"),
+      provider: ProviderDriverKind.make("phi"),
       createdAt: now,
       threadId: asThreadId("thread-1"),
       turnId: asTurnId("turn-named-task"),
@@ -4221,6 +4221,7 @@ describe("ProviderRuntimeIngestion", () => {
         taskId: "named-task-1",
         status: "completed",
         summary: "Typecheck finished without errors.",
+        resultOrigin: "subagent-results",
       },
     });
 
@@ -4253,6 +4254,7 @@ describe("ProviderRuntimeIngestion", () => {
     expect(completedPayload?.title).toBe("Typecheck mobile app");
     expect(completedPayload?.summary).toBe("Typecheck finished without errors.");
     expect(completedPayload?.detail).toBe("Typecheck finished without errors.");
+    expect(completedPayload?.resultOrigin).toBe("subagent-results");
   });
 
   it("titles task completion from task.started when no progress event carried the name", async () => {

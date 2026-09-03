@@ -27,6 +27,7 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
+import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import { type MessageId, type OrchestrationLatestTurn, type TurnId } from "@t3tools/contracts";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
@@ -325,6 +326,12 @@ export type MessagesTimelineRow =
       id: string;
       createdAt: string;
       label: string;
+    }
+  | {
+      kind: "agent-digest";
+      id: string;
+      createdAt: string;
+      digest: ExowattCommandCenterDigest;
     }
   | {
       kind: "message";
@@ -826,6 +833,7 @@ export function deriveMessagesTimelineRows(input: {
   activeTurnStartedAt: string | null;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   supportsConversationRollback: boolean;
+  commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
 }): MessagesTimelineRow[] {
   const turnDiffSummaryByAssistantMessageId = new Map<MessageId, TurnDiffSummary>();
   for (const summary of input.turnDiffSummaries) {
@@ -1208,6 +1216,20 @@ export function deriveMessagesTimelineRows(input: {
     });
   }
 
+  for (const digest of input.commandCenterDigests ?? []) {
+    const row: MessagesTimelineRow = {
+      kind: "agent-digest",
+      id: digest.id,
+      createdAt: digest.createdAt,
+      digest,
+    };
+    const insertAt = nextRows.findIndex(
+      (existing) => existing.createdAt === null || existing.createdAt > digest.createdAt,
+    );
+    if (insertAt === -1) nextRows.push(row);
+    else nextRows.splice(insertAt, 0, row);
+  }
+
   return attachTrailingToolGroupsToAssistant(nextRows);
 }
 
@@ -1336,6 +1358,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "proposed-plan":
       return a.proposedPlan === (b as typeof a).proposedPlan;
+
+    case "agent-digest":
+      return a.digest === (b as typeof a).digest;
 
     case "work": {
       const bw = b as typeof a;
