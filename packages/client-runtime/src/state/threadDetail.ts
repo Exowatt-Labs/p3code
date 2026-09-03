@@ -64,6 +64,7 @@ export function mergeEnvironmentThread(
     pinnedAt: shell.pinnedAt,
     pinOrderKey: shell.pinOrderKey,
     icon: shell.icon,
+    origin: shell.origin,
     session: shell.session,
   };
 }
