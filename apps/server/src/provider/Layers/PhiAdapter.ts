@@ -414,6 +414,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
       ctx: PhiSessionContext,
       snapshot: PhiSubagentSnapshot,
       toolCallId?: string,
+      resultOrigin?: typeof PHI_SUBAGENT_RESULTS_MESSAGE,
     ): Effect.Effect<void, never> =>
       Effect.gen(function* () {
         let track = ctx.subagents.get(snapshot.runId);
@@ -475,6 +476,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               taskId: track.taskId,
               status: phiSubagentCompletionStatus(snapshot.status),
               ...(summary ? { summary } : {}),
+              ...(resultOrigin ? { resultOrigin } : {}),
               ...(typedUsage ? { typedUsage } : {}),
               ...subagentLinkage(track),
             },
@@ -508,6 +510,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               taskId: track.taskId,
               status: phiSubagentCompletionStatus(snapshot.status),
               ...(summary ? { summary } : {}),
+              ...(resultOrigin ? { resultOrigin } : {}),
               ...(typedUsage ? { typedUsage } : {}),
               ...subagentLinkage(track),
             },
@@ -543,7 +546,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
       ctx: PhiSessionContext,
       runs: ReadonlyArray<PhiSubagentSnapshot>,
       toolCallId?: string,
-    ) => Effect.forEach(runs, (run) => syncSubagent(ctx, run, toolCallId), { discard: true });
+      resultOrigin?: typeof PHI_SUBAGENT_RESULTS_MESSAGE,
+    ) =>
+      Effect.forEach(runs, (run) => syncSubagent(ctx, run, toolCallId, resultOrigin), {
+        discard: true,
+      });
 
     const loseSubagents = (ctx: PhiSessionContext, runs: ReadonlyArray<PhiLostSubagentRun>) =>
       Effect.forEach(
@@ -617,6 +624,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 const snapshot = phiSubagentFromRun(run);
                 return snapshot ? [snapshot] : [];
               }),
+              undefined,
+              PHI_SUBAGENT_RESULTS_MESSAGE,
             );
             return;
           }

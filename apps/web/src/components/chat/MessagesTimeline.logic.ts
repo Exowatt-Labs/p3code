@@ -33,6 +33,7 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
+import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import {
   type MessageId,
@@ -550,6 +551,12 @@ type MessagesTimelineRowContent =
       createdAt: string;
       label: string;
       active: boolean;
+    }
+  | {
+      kind: "agent-digest";
+      id: string;
+      createdAt: string;
+      digest: ExowattCommandCenterDigest;
     }
   | {
       kind: "message";
