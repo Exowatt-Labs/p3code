@@ -564,6 +564,16 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
       ? stripTrailingExitCode(payload.detail).output
       : null
     : extractToolDetail(payload, title ?? activity.summary);
+  // Runtime warnings/errors: the row label is the (possibly shortened)
+  // summary; the adapter's full message is the expandable body so gateway
+  // errors and model downgrade notices are readable in full.
+  const runtimeMessage =
+    (activity.kind === "runtime.warning" || activity.kind === "runtime.error") &&
+    typeof payload?.message === "string" &&
+    payload.message.trim().length > 0 &&
+    payload.message.trim() !== activity.summary.trim()
+      ? payload.message.trim()
+      : null;
   const toolCallId = isTaskActivity ? null : extractToolCallId(payload);
   const entry: DerivedWorkLogEntry = {
     id: activity.id,
@@ -581,7 +591,9 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
   const itemType = extractWorkLogItemType(payload);
   const requestKind = extractWorkLogRequestKind(payload);
   const viewedImagePath = asTrimmedString(asRecord(payload?.data)?.imagePath);
-  if (detail) {
+  if (runtimeMessage) {
+    entry.detail = runtimeMessage;
+  } else if (detail) {
     entry.detail = detail;
   } else if (activity.kind === "runtime.error" || activity.kind === "runtime.warning") {
     const message = asTrimmedString(payload?.message);

@@ -580,6 +580,49 @@ describe("deriveWorkLogEntries", () => {
     ]);
   });
 
+  it("exposes the full runtime message as the expandable detail when the summary was shortened", () => {
+    const gatewayError =
+      `Phi model request failed (exowatt/fable): 400: ${"tools.0.custom.strict: Extra inputs are not permitted. ".repeat(8)}`.trim();
+    const entries = deriveWorkLogEntries([
+      makeActivity({
+        id: "runtime-error",
+        kind: "runtime.error",
+        summary: "Runtime error",
+        tone: "error",
+        payload: { message: gatewayError },
+        sequence: 1,
+      }),
+      makeActivity({
+        id: "downgrade",
+        kind: "runtime.warning",
+        summary: "Model downgraded: requested exowatt/fable, gateway served opus",
+        tone: "info",
+        payload: { message: "Model downgraded: requested exowatt/fable, gateway served opus" },
+        sequence: 2,
+      }),
+      makeActivity({
+        id: "shortened",
+        kind: "runtime.warning",
+        summary: "Phi rerouted to openai/gpt-5 because the primary...",
+        tone: "info",
+        payload: {
+          message: "Phi rerouted to openai/gpt-5 because the primary model refused the request",
+        },
+        sequence: 3,
+      }),
+    ]);
+
+    expect(entries).toMatchObject([
+      { id: "runtime-error", label: "Runtime error", detail: gatewayError },
+      { id: "downgrade", label: "Model downgraded: requested exowatt/fable, gateway served opus" },
+      {
+        id: "shortened",
+        detail: "Phi rerouted to openai/gpt-5 because the primary model refused the request",
+      },
+    ]);
+    expect(entries[1]?.detail).toBeUndefined();
+  });
+
   it("drops runtime warnings with no displayable content, keeps ones with a preview", () => {
     const activities: OrchestrationThreadActivity[] = [
       makeActivity({
