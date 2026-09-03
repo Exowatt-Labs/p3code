@@ -32,6 +32,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       "This page. The sidebar footer's Pull Requests and Logs buttons are replaced by What's new, which lists what each P3 Code release changed. Pull requests are still on the /pull-requests page and via the command palette; the log folder is still one palette command (\"Logs\") or Settings → Diagnostics away.",
       "When Phi ends a turn waiting on your decision, the thread shows that question as pending input and is flagged as needing you; your answer goes to Phi as the next message, and any other message clears it. Needs a Phi build that records its end-of-turn state.",
+      "The Agents panel modal is now a full history: every recorded step, tool event, status change and usage frame for that subagent in order with timestamps, kept across restarts, streaming while it runs, with Load earlier for long runs. Token telemetry includes reasoning tokens and provider-written reasoning summaries where the provider reports them (Codex); anything a provider does not report is labelled as such rather than shown as 0.",
     ],
   },
   {
