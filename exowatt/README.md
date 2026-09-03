@@ -112,6 +112,21 @@ changed since the installed production release (`/Applications/P3 Code.app`
 version → tag `v<version>`), the dev server will migrate the shared state
 forward while production is still on it.
 
+## Changelog (What's new)
+
+The sidebar footer's **What's new** button (and the palette command) opens
+`/changelog`, a scrollable feed of every P3 Code release rendered from
+[`apps/web/src/components/exowatt/exowattChangelog.ts`](../apps/web/src/components/exowatt/exowattChangelog.ts).
+
+- A user-visible `exowatt:` PR adds one plain-language bullet (what changed for
+  the person using the app) to the top entry, whose `version` is `next`.
+- Nobody renames `next` after a release: the page labels it with the running
+  build's version as soon as that build is newer than the latest numbered
+  entry, and marks the entry describing the installed build **Installed**.
+- When a release ships, the next PR that touches the feed turns the resolved
+  `next` entry into a numbered one (`version`, `date`) and starts a fresh
+  `next` above it. Internal-only changes (CI, pipeline) need no bullet.
+
 ## Patch stack rules
 
 - One commit per logical change, prefixed `exowatt:`.

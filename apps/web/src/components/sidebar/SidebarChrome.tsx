@@ -14,7 +14,7 @@ import {
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
-import { ExowattLogsButton } from "../exowatt/ExowattLogsButton";
+import { EXOWATT_CHANGELOG_ROUTE, ExowattChangelogButton } from "../exowatt/ExowattChangelogButton";
 import { ExowattVersionLabel } from "../exowatt/ExowattVersionLabel";
 import { Badge } from "../ui/badge";
 import {
@@ -138,13 +138,6 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       setOpenMobile(false);
     }
   }, [isMobile, setOpenMobile]);
-  const handlePullRequestsClick = useCallback(() => {
-    closeMobileSidebar();
-    void navigate({
-      to: "/pull-requests",
-      search: readPullRequestListPreferences(),
-    });
-  }, [closeMobileSidebar, navigate]);
   const handleSettingsClick = useCallback(() => {
     closeMobileSidebar();
     void navigate({ to: "/settings" });
@@ -190,7 +183,10 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label="Usage"
             onClick={handleUsageClick}
           />
-          <ExowattLogsButton />
+          {/* Pull Requests and Logs left this row: the PR page stays reachable from
+              the command palette and /pull-requests, the log folder from the palette
+              ("Logs") and Settings → Diagnostics. What's new took their spot. */}
+          <ExowattChangelogButton />
           <ExowattVersionLabel />
         </>
       )}
