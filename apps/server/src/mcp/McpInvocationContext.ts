@@ -8,7 +8,9 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-export type McpCapability = "preview" | "device" | "pull-requests";
+// Exowatt: "command-center" is granted only to Command Center relay sessions
+// (see toolkits/commandCenter); ordinary provider sessions never carry it.
+export type McpCapability = "preview" | "device" | "pull-requests" | "command-center";
 
 export interface McpInvocationScope {
   readonly environmentId: EnvironmentId;
