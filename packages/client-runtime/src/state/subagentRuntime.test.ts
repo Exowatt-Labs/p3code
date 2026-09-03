@@ -275,18 +275,18 @@ describe("foldSubagentActivities", () => {
     expect(agents[0]!.title).toBe("Good");
   });
 
-  it("bounds repeated strings at 180 chars and the activity ring at 6 deduped entries", () => {
-    const long = "x".repeat(500);
+  it("bounds repeated strings at 4000 chars and the activity ring at 200 deduped entries", () => {
+    const long = "x".repeat(5000);
     const rows = [activity("task.started", { taskId: "task-8", taskType: "local_agent" })];
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 250; i += 1) {
       rows.push(activity("task.progress", { taskId: "task-8", summary: `${long}-${i}` }));
     }
     rows.push(activity("task.progress", { taskId: "task-8", summary: `${long}-9` }));
     const agents = fold(rows);
     const agent = agents[0]!;
-    expect(agent.recentActivity.length).toBeLessThanOrEqual(6);
+    expect(agent.recentActivity.length).toBeLessThanOrEqual(200);
     for (const entry of agent.recentActivity) {
-      expect(entry.summary.length).toBeLessThanOrEqual(180);
+      expect(entry.summary.length).toBeLessThanOrEqual(4000);
     }
     // Consecutive identical summaries dedupe (truncation makes them equal).
     const summaries = agent.recentActivity.map((entry) => entry.summary);
