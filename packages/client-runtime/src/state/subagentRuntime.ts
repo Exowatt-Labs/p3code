@@ -160,7 +160,7 @@ function asCount(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-function asUsage(value: unknown): SubagentUsage | undefined {
+export function asSubagentUsage(value: unknown): SubagentUsage | undefined {
   if (typeof value !== "object" || value === null) {
     return undefined;
   }
@@ -203,7 +203,7 @@ function asUsage(value: unknown): SubagentUsage | undefined {
  * Field-wise: a terminal payload carrying only totalTokens must not wipe a
  * known breakdown.
  */
-function mergeUsageMax(
+export function mergeSubagentUsageMax(
   current: SubagentUsage | null,
   incoming: SubagentUsage | undefined,
 ): SubagentUsage | null {
@@ -556,7 +556,7 @@ export function foldSubagentActivities(
         }
         const error = asString(payload.error);
         if (error) agent.error = bounded(error);
-        agent.usage = mergeUsageMax(agent.usage, asUsage(payload.typedUsage));
+        agent.usage = mergeSubagentUsageMax(agent.usage, asSubagentUsage(payload.typedUsage));
         agent.updatedAt = at;
         break;
       }
@@ -614,7 +614,7 @@ export function foldSubagentActivities(
               agent.result = agent.result ?? bounded(summary);
             }
           }
-          agent.usage = mergeUsageMax(agent.usage, asUsage(payload.typedUsage));
+          agent.usage = mergeSubagentUsageMax(agent.usage, asSubagentUsage(payload.typedUsage));
           break;
         }
         const status = TASK_COMPLETED_STATUS.get(asString(payload.status) ?? "") ?? "completed";
@@ -626,7 +626,7 @@ export function foldSubagentActivities(
             agent.result = bounded(summary);
           }
         }
-        agent.usage = mergeUsageMax(agent.usage, asUsage(payload.typedUsage));
+        agent.usage = mergeSubagentUsageMax(agent.usage, asSubagentUsage(payload.typedUsage));
         agent.updatedAt = at;
         break;
       }

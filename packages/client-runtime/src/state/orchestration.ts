@@ -33,5 +33,13 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:archived-shell-snapshot",
       tag: ORCHESTRATION_WS_METHODS.getArchivedShellSnapshot,
     }),
+    // exowatt: one page of a subagent's event-log trail. Pages are immutable
+    // once served (append-only log); live rows arrive over the thread stream.
+    subagentHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:subagent-history",
+      tag: ORCHESTRATION_WS_METHODS.getSubagentHistory,
+      staleTimeMs: 300_000,
+      idleTtlMs: 120_000,
+    }),
   };
 }
