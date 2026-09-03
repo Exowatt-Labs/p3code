@@ -1,4 +1,4 @@
-import { ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -8,8 +8,10 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite.ts";
 import { ProjectionProjectRepositoryLive } from "../../persistence/Layers/ProjectionProjects.ts";
+import { ProjectionThreadMessageRepositoryLive } from "../../persistence/Layers/ProjectionThreadMessages.ts";
 import { ProjectionThreadRepositoryLive } from "../../persistence/Layers/ProjectionThreads.ts";
 import { ProjectionProjectRepository } from "../../persistence/Services/ProjectionProjects.ts";
+import { ProjectionThreadMessageRepository } from "../../persistence/Services/ProjectionThreadMessages.ts";
 import {
   ProjectionThreadRepository,
   type ProjectionThread,
@@ -36,8 +38,17 @@ const layer = it.layer(
     ),
     ProjectionProjectRepositoryLive,
     ProjectionThreadRepositoryLive,
+    ProjectionThreadMessageRepositoryLive,
   ).pipe(Layer.provideMerge(SqlitePersistenceMemory), Layer.provideMerge(NodeServices.layer)),
 );
+
+const resetTables = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM projection_state`;
+  yield* sql`DELETE FROM projection_thread_messages`;
+  yield* sql`DELETE FROM projection_threads`;
+  yield* sql`DELETE FROM projection_projects`;
+});
 
 function threadRow(
   threadId: ThreadId,
@@ -79,6 +90,7 @@ layer("ProjectionSnapshotQuery: Exowatt thread origin", (it) => {
       const threads = yield* ProjectionThreadRepository;
       const snapshotQuery = yield* ProjectionSnapshotQuery;
 
+      yield* resetTables;
       yield* projects.upsert({
         projectId,
         title: "Origin project",
@@ -111,6 +123,97 @@ layer("ProjectionSnapshotQuery: Exowatt thread origin", (it) => {
 
       const threadShell = yield* snapshotQuery.getThreadShellById(dispatchedId);
       assert.deepStrictEqual(Option.getOrNull(threadShell)?.origin, origin);
+    }),
+  );
+
+  it.effect("projects a forwarded message's origin and keeps it across later upserts", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projects = yield* ProjectionProjectRepository;
+      const threads = yield* ProjectionThreadRepository;
+      const messages = yield* ProjectionThreadMessageRepository;
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+
+      yield* resetTables;
+      yield* projects.upsert({
+        projectId,
+        title: "Origin project",
+        workspaceRoot: "/tmp/project-origin",
+        defaultModelSelection: null,
+        defaultThreadEnvMode: null,
+        scripts: [],
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      });
+      yield* threads.upsert(threadRow(dispatcherId));
+      yield* threads.upsert(threadRow(dispatchedId, { origin }));
+      const forwardedId = MessageId.make("message-forwarded");
+      const typedId = MessageId.make("message-typed");
+      yield* messages.upsert({
+        messageId: forwardedId,
+        threadId: dispatchedId,
+        turnId: null,
+        role: "user",
+        text: "Ship the release notes too.",
+        isStreaming: false,
+        origin,
+        createdAt: now,
+        updatedAt: now,
+      });
+      yield* messages.upsert({
+        messageId: typedId,
+        threadId: dispatchedId,
+        turnId: null,
+        role: "user",
+        text: "Typed here.",
+        isStreaming: false,
+        createdAt: "2026-09-03T00:00:01.000Z",
+        updatedAt: "2026-09-03T00:00:01.000Z",
+      });
+      // A later re-upsert without origin (e.g. turn binding) must not erase it.
+      yield* messages.upsert({
+        messageId: forwardedId,
+        threadId: dispatchedId,
+        turnId: null,
+        role: "user",
+        text: "Ship the release notes too.",
+        isStreaming: false,
+        createdAt: now,
+        updatedAt: "2026-09-03T00:00:02.000Z",
+      });
+      for (const projector of Object.values(ORCHESTRATION_PROJECTOR_NAMES)) {
+        yield* sql`
+          INSERT INTO projection_state (projector, last_applied_sequence, updated_at)
+          VALUES (${projector}, 4, ${now})
+        `;
+      }
+
+      const stored = yield* messages.listByThreadId({ threadId: dispatchedId });
+      assert.deepStrictEqual(
+        stored.map((message) => [message.messageId, message.origin]),
+        [
+          [forwardedId, origin],
+          [typedId, undefined],
+        ],
+      );
+
+      const snapshot = yield* snapshotQuery.getSnapshot();
+      const thread = snapshot.threads.find((entry) => entry.id === dispatchedId);
+      assert.deepStrictEqual(
+        thread?.messages.map((message) => [message.id, message.origin]),
+        [
+          [forwardedId, origin],
+          [typedId, undefined],
+        ],
+      );
+      assert.ok(thread?.messages[1] !== undefined && !("origin" in thread.messages[1]));
+
+      const detail = yield* snapshotQuery.getThreadDetailById(dispatchedId);
+      assert.deepStrictEqual(
+        Option.getOrNull(detail)?.messages.map((message) => message.origin),
+        [origin, undefined],
+      );
     }),
   );
 });

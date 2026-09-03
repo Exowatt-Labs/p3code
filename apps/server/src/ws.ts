@@ -1396,6 +1396,9 @@ const makeWsRpcLayer = (
                 interactionMode: bootstrap.createThread.interactionMode,
                 branch: bootstrap.createThread.branch,
                 worktreePath: bootstrap.createThread.worktreePath,
+                // Exowatt: a relay that dispatches a fresh thread with its first
+                // turn stamps the same origin on the thread as on the message.
+                ...(command.origin !== undefined ? { origin: command.origin } : {}),
                 createdAt: bootstrap.createThread.createdAt,
               });
               // The successful create is a fence in the engine command queue:

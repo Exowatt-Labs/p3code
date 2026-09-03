@@ -771,6 +771,7 @@ export function projectEvent(
             ...(payload.context !== undefined ? { context: payload.context } : {}),
             turnId: payload.turnId,
             streaming: payload.streaming,
+            ...(payload.origin !== undefined ? { origin: payload.origin } : {}),
             createdAt: payload.createdAt,
             updatedAt: payload.updatedAt,
           },
@@ -796,6 +797,7 @@ export function projectEvent(
                       ? { attachments: message.attachments }
                       : {}),
                     ...(message.context !== undefined ? { context: message.context } : {}),
+                    ...(message.origin !== undefined ? { origin: message.origin } : {}),
                   }
                 : entry,
             )

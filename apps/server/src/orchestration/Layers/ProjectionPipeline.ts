@@ -1178,6 +1178,7 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
               ? { context: event.payload.context ?? previousMessage?.context }
               : {}),
             isStreaming: false,
+            ...(event.payload.origin !== undefined ? { origin: event.payload.origin } : {}),
             createdAt: previousMessage?.createdAt ?? event.payload.createdAt,
             updatedAt: event.payload.updatedAt,
           });
