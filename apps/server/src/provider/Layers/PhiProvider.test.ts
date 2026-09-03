@@ -28,7 +28,31 @@ describe("PhiProvider", () => {
     ]);
     expect(models[0]?.isDefault).toBe(true);
     expect(models[1]?.capabilities?.optionDescriptors?.[0]?.id).toBe("thinkingLevel");
-    expect(models[2]?.capabilities?.optionDescriptors ?? []).toEqual([]);
+    expect(models[2]?.capabilities?.optionDescriptors?.map((option) => option.id)).toEqual([
+      "agentProfile",
+    ]);
+  });
+
+  it("offers the Command Center relay role on every model (Exowatt)", () => {
+    const models = phiModelsFromRpc(
+      { models: [{ provider: "openai", id: "luna", name: "Luna", reasoning: true }] },
+      ["openrouter/custom"],
+    );
+    for (const model of models) {
+      const role = model.capabilities?.optionDescriptors?.find(
+        (option) => option.id === "agentProfile",
+      );
+      expect(role?.type).toBe("select");
+      expect(role?.type === "select" ? role.options.map((choice) => choice.id) : []).toEqual([
+        "standard",
+        "relay",
+      ]);
+    }
+    // Thinking stays first so the picker order is unchanged for reasoning models.
+    expect(models[1]?.capabilities?.optionDescriptors?.map((option) => option.id)).toEqual([
+      "thinkingLevel",
+      "agentProfile",
+    ]);
   });
 
   it("deduplicates RPC models and appends custom model slugs", () => {

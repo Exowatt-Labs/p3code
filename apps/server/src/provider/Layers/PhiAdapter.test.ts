@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
+import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { type PhiRpcConnection, PhiRpcError, type PhiRpcRecord } from "../phi/PhiRpc.ts";
 import { makePhiAdapter } from "./PhiAdapter.ts";
 
@@ -25,6 +26,7 @@ function makeFakePhiConnection() {
   return Effect.gen(function* () {
     const events = yield* Queue.unbounded<PhiRpcRecord, PhiRpcError>();
     const sent: PhiRpcRecord[] = [];
+    const requested: PhiRpcRecord[] = [];
     let terminated = false;
     const state = {
       model: { provider: "anthropic", id: "claude-sonnet" },
@@ -36,13 +38,14 @@ function makeFakePhiConnection() {
       events,
       send: (record) => Effect.sync(() => void sent.push(record)),
       request: (record) =>
-        Effect.succeed(
-          record.type === "get_messages"
+        Effect.sync(() => {
+          requested.push(record);
+          return record.type === "get_messages"
             ? { messages: [] }
             : record.type === "switch_session"
               ? { cancelled: false }
-              : state,
-        ),
+              : state;
+        }),
       exited: Effect.never,
       terminate: Effect.sync(() => {
         terminated = true;
@@ -52,6 +55,7 @@ function makeFakePhiConnection() {
       connection,
       events,
       sent,
+      requested,
       wasTerminated: () => terminated,
     };
   });
@@ -1602,4 +1606,105 @@ describe("PhiAdapter", () => {
       assert.equal(Result.isFailure(again), true);
     }).pipe(Effect.provide(testLayer)),
   );
+
+  // Exowatt: the Command Center relay profile is applied at launch.
+  describe("Command Center relay profile", () => {
+    const relaySelection = {
+      instanceId: ProviderInstanceId.make("phi"),
+      model: "openai/luna",
+      options: [
+        { id: "thinkingLevel", value: "high" },
+        { id: "agentProfile", value: "relay" },
+      ],
+    };
+
+    const startWith = (
+      modelSelection: typeof relaySelection | undefined,
+      threadId: ThreadId,
+      mcp: boolean,
+    ) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePhiConnection();
+        let launchEnv: NodeJS.ProcessEnv | undefined;
+        const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+          runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+          relayMcpConfigPath: "/tmp/p3-phi-relay-mcp.json",
+          makeConnection: (options) => {
+            launchEnv = options.env;
+            return Effect.succeed(fake.connection);
+          },
+        });
+        if (mcp) {
+          McpProviderSession.setMcpProviderSession({
+            environmentId: "env-1" as never,
+            threadId,
+            providerSessionId: "phi-session",
+            providerInstanceId: ProviderInstanceId.make("phi"),
+            endpoint: "http://127.0.0.1:1/mcp",
+            authorizationHeader: "Bearer test",
+          });
+        } else {
+          McpProviderSession.clearMcpProviderSession(threadId);
+        }
+        yield* adapter.startSession({
+          threadId,
+          provider: ProviderDriverKind.make("phi"),
+          cwd: process.cwd(),
+          runtimeMode: "approval-required",
+          ...(modelSelection ? { modelSelection } : {}),
+        });
+        McpProviderSession.clearMcpProviderSession(threadId);
+        const thinking = fake.requested
+          .filter((record) => record.type === "set_thinking_level")
+          .map((record) => (record as { level?: unknown }).level);
+        return { launchEnv, thinking };
+      });
+
+    it.effect("launches a relay session with thinking off and the relay env", () =>
+      Effect.gen(function* () {
+        const { launchEnv, thinking } = yield* startWith(
+          relaySelection,
+          ThreadId.make("phi-relay-on"),
+          true,
+        );
+        assert.equal(launchEnv?.P3_PHI_AGENT_PROFILE, "relay");
+        assert.equal(launchEnv?.PHI_MCP_CONFIG, "/tmp/p3-phi-relay-mcp.json");
+        assert.equal(launchEnv?.P3_PHI_MCP_ENDPOINT, "http://127.0.0.1:1/mcp");
+        // The picker asked for "high"; the relay never thinks.
+        assert.deepEqual(thinking, ["off"]);
+      }).pipe(Effect.provide(testLayer)),
+    );
+
+    it.effect("keeps a standard session untouched", () =>
+      Effect.gen(function* () {
+        const { launchEnv, thinking } = yield* startWith(
+          {
+            ...relaySelection,
+            options: [{ id: "thinkingLevel", value: "high" }],
+          },
+          ThreadId.make("phi-relay-standard"),
+          true,
+        );
+        assert.equal(launchEnv?.P3_PHI_AGENT_PROFILE, undefined);
+        assert.equal(launchEnv?.PHI_MCP_CONFIG, undefined);
+        assert.deepEqual(thinking, ["high"]);
+      }).pipe(Effect.provide(testLayer)),
+    );
+
+    it.effect("does not point Phi at an MCP server the thread has no credential for", () =>
+      Effect.gen(function* () {
+        // No MCP session was issued (the relay tools would be unreachable), so
+        // the launch degrades to a plain no-thinking session instead of a
+        // relay that cannot reach its own tools.
+        const { launchEnv, thinking } = yield* startWith(
+          relaySelection,
+          ThreadId.make("phi-relay-no-mcp"),
+          false,
+        );
+        assert.equal(launchEnv?.P3_PHI_AGENT_PROFILE, undefined);
+        assert.equal(launchEnv?.PHI_MCP_CONFIG, undefined);
+        assert.deepEqual(thinking, ["off"]);
+      }).pipe(Effect.provide(testLayer)),
+    );
+  });
 });
