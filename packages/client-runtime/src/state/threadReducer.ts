@@ -304,6 +304,7 @@ export function applyThreadDetailEvent(
           : {}),
         turnId: event.payload.turnId,
         streaming: event.payload.streaming,
+        ...(event.payload.origin !== undefined ? { origin: event.payload.origin } : {}),
         createdAt: event.payload.createdAt,
         updatedAt: event.payload.updatedAt,
       };
@@ -326,6 +327,7 @@ export function applyThreadDetailEvent(
                   ...(message.attachments !== undefined
                     ? { attachments: message.attachments }
                     : {}),
+                  ...(message.origin !== undefined ? { origin: message.origin } : {}),
                 },
           )
         : Arr.append(thread.messages, message);

@@ -936,6 +936,20 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           detail: `Proposed plan '${sourceProposedPlan?.planId}' belongs to thread '${sourceThread.id}' in a different project.`,
         });
       }
+      if (command.origin !== undefined) {
+        // Exowatt: a forwarded turn is attributed to the live thread that relayed it.
+        if (command.origin.threadId === command.threadId) {
+          return yield* new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail: `Thread '${command.threadId}' cannot forward a turn to itself.`,
+          });
+        }
+        yield* requireThread({
+          readModel,
+          command,
+          threadId: command.origin.threadId,
+        });
+      }
       const userMessageEvent: Omit<OrchestrationEvent, "sequence"> = {
         ...(yield* withEventBase({
           aggregateKind: "thread",
@@ -952,6 +966,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           attachments: command.message.attachments,
           turnId: null,
           streaming: false,
+          ...(command.origin !== undefined ? { origin: command.origin } : {}),
           createdAt: command.createdAt,
           updatedAt: command.createdAt,
         },

@@ -332,6 +332,9 @@ export const OrchestrationMessage = Schema.Struct({
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
+  // Exowatt: set when another thread's agent forwarded this user message
+  // verbatim (Command Center relay). Absent for messages typed here.
+  origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -944,6 +947,9 @@ export const ThreadTurnStartCommand = Schema.Struct({
   ),
   bootstrap: Schema.optional(ThreadTurnStartBootstrap),
   sourceProposedPlan: Schema.optional(SourceProposedPlanReference),
+  // Exowatt: the thread/agent forwarding this turn. Stamped on the user
+  // message and, when `bootstrap.createThread` is set, on the new thread.
+  origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
 });
 
@@ -963,6 +969,7 @@ const ClientThreadTurnStartCommand = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   bootstrap: Schema.optional(ThreadTurnStartBootstrap),
   sourceProposedPlan: Schema.optional(SourceProposedPlanReference),
+  origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
 });
 
@@ -1348,6 +1355,7 @@ export const ThreadMessageSentPayload = Schema.Struct({
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
+  origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
