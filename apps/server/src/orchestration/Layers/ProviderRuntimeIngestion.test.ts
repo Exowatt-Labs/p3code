@@ -4047,6 +4047,76 @@ describe("ProviderRuntimeIngestion", () => {
     expect(thread.session?.lastError).toBeNull();
   });
 
+  it("keeps the full runtime error and warning text on the activity row and the session", async () => {
+    const harness = await createHarness();
+    const now = "2026-01-01T00:00:00.000Z";
+    const gatewayError = `Phi model request failed (exowatt/fable): 400: {"message":"litellm.BadRequestError: BedrockException - tools.0.custom.strict: Extra inputs are not permitted. ${"Available Model Group Fallbacks=['opus'] ".repeat(12)}"}`;
+    expect(gatewayError.length).toBeGreaterThan(400);
+    const downgrade = `Model downgraded: requested exowatt/fable, gateway served opus ${"(every response this turn) ".repeat(6)}`;
+    expect(downgrade.length).toBeGreaterThan(180);
+
+    harness.emit({
+      type: "session.started",
+      eventId: asEventId("evt-session-started-long-error"),
+      provider: ProviderDriverKind.make("phi"),
+      createdAt: now,
+      threadId: asThreadId("thread-1"),
+      message: "session started",
+    });
+    harness.emit({
+      type: "thread.started",
+      eventId: asEventId("evt-thread-started-long-error"),
+      provider: ProviderDriverKind.make("phi"),
+      createdAt: now,
+      threadId: asThreadId("thread-1"),
+    });
+    harness.emit({
+      type: "runtime.warning",
+      eventId: asEventId("evt-runtime-warning-long"),
+      provider: ProviderDriverKind.make("phi"),
+      createdAt: now,
+      threadId: asThreadId("thread-1"),
+      turnId: asTurnId("turn-long"),
+      payload: { message: downgrade },
+    });
+    harness.emit({
+      type: "runtime.error",
+      eventId: asEventId("evt-runtime-error-long"),
+      provider: ProviderDriverKind.make("phi"),
+      createdAt: now,
+      threadId: asThreadId("thread-1"),
+      turnId: asTurnId("turn-long"),
+      payload: { message: gatewayError, class: "provider_error" },
+    });
+
+    const thread = await waitForThread(
+      harness.readModel,
+      (entry) =>
+        entry.session?.status === "error" &&
+        entry.activities.some(
+          (activity: ProviderRuntimeTestActivity) => activity.id === "evt-runtime-error-long",
+        ) &&
+        entry.activities.some(
+          (activity: ProviderRuntimeTestActivity) => activity.id === "evt-runtime-warning-long",
+        ),
+    );
+
+    expect(thread.session?.lastError).toBe(gatewayError);
+    const errorActivity = thread.activities.find(
+      (activity: ProviderRuntimeTestActivity) => activity.id === "evt-runtime-error-long",
+    );
+    expect((errorActivity?.payload as Record<string, unknown> | undefined)?.message).toBe(
+      gatewayError,
+    );
+    const warningActivity = thread.activities.find(
+      (activity: ProviderRuntimeTestActivity) => activity.id === "evt-runtime-warning-long",
+    );
+    expect((warningActivity?.payload as Record<string, unknown> | undefined)?.message).toBe(
+      downgrade,
+    );
+    expect(warningActivity?.summary.length).toBeLessThanOrEqual(120);
+  });
+
   it("maps session/thread lifecycle and item.started into session/activity projections", async () => {
     const harness = await createHarness();
     const now = "2026-01-01T00:00:00.000Z";

@@ -1,10 +1,18 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { CircleAlertIcon, XIcon } from "lucide-react";
+import { cn } from "~/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
+
+/** Errors past this length (or spanning lines) get a "Show full error" toggle. */
+export const THREAD_ERROR_EXPAND_THRESHOLD = 240;
+
+export function threadErrorNeedsExpansion(error: string): boolean {
+  return error.length > THREAD_ERROR_EXPAND_THRESHOLD || error.includes("\n");
+}
 
 export function getThreadErrorBannerKey(threadKey: string, error: string | null): string | null {
   return error === null ? null : `${threadKey}\u0000${error}`;
@@ -44,7 +52,11 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   onDismiss?: () => void;
   chatGptUsageLimit?: boolean;
 }) {
+  // Gateway/model errors arrive as full upstream bodies (hundreds of chars).
+  // The clamp keeps the banner compact; expanding shows every word, selectable.
+  const [expanded, setExpanded] = useState(false);
   if (!error) return null;
+  const canExpand = threadErrorNeedsExpansion(error);
   return (
     <div className="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">
       <Alert variant="error" surface="glass" controlAlignment="first-line">
