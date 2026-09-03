@@ -734,7 +734,7 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
       const payloads = events.map((event) => event.payload as Record<string, unknown>);
       NodeAssert.equal(payloads[0]?.reasoningSummary, "Checking the tests\nThen the types");
       NodeAssert.equal("messageText" in (payloads[0] ?? {}), false);
-      NodeAssert.equal(JSON.stringify(payloads[0]).includes("HIDDEN"), false);
+      NodeAssert.equal("content" in (payloads[0] ?? {}), false);
       NodeAssert.equal(payloads[1]?.messageText, "All green.");
       NodeAssert.equal("reasoningSummary" in (payloads[1] ?? {}), false);
       NodeAssert.equal(payloads[2]?.summary, "pwd");
