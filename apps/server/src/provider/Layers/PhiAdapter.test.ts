@@ -909,4 +909,230 @@ describe("PhiAdapter", () => {
       assert.equal(fake.wasTerminated(), false);
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect(
+    "surfaces an errored Phi assistant message as a full runtime error and fails the turn",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePhiConnection();
+        const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+          runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+          makeConnection: () => Effect.succeed(fake.connection),
+        });
+        const events: ProviderRuntimeEvent[] = [];
+        yield* Stream.runForEach(adapter.streamEvents, (event) =>
+          Effect.sync(() => void events.push(event)),
+        ).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        const threadId = ThreadId.make("phi-model-error-test");
+        yield* adapter.startSession({
+          threadId,
+          provider: ProviderDriverKind.make("phi"),
+          cwd: process.cwd(),
+          runtimeMode: "full-access",
+        });
+        const gatewayError = `400: {"message":"litellm.BadRequestError: BedrockException - tools.0.custom.strict: Extra inputs are not permitted. Received Model Group=fable Available Model Group Fallbacks=['opus'] Error doing the fallback: litellm.RateLimitError: Too many tokens per day, please wait before trying again. ${"x".repeat(400)}","code":"400"}`;
+        yield* adapter.sendTurn({ threadId, input: "hello" });
+        yield* Queue.offer(fake.events, { type: "agent_start" });
+        yield* Queue.offer(fake.events, {
+          type: "message_start",
+          message: { role: "assistant", content: [] },
+        });
+        yield* Queue.offer(fake.events, {
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [],
+            provider: "exowatt",
+            model: "fable",
+            stopReason: "error",
+            errorMessage: gatewayError,
+          },
+        });
+        yield* Queue.offer(fake.events, { type: "agent_settled" });
+        yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+          discard: true,
+        });
+
+        const errors = events.filter((event) => event.type === "runtime.error");
+        assert.equal(errors.length, 1);
+        assert.equal(
+          errors[0]?.payload.message,
+          `Phi model request failed (exowatt/fable): ${gatewayError}`,
+        );
+        const completed = events.find((event) => event.type === "turn.completed");
+        assert.deepStrictEqual(completed?.payload, {
+          state: "failed",
+          errorMessage: `Phi model request failed (exowatt/fable): ${gatewayError}`,
+        });
+        assert.equal(fake.wasTerminated(), false);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps the turn completed when Phi recovers after a model error", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-model-error-recovery-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          content: [],
+          provider: "exowatt",
+          model: "fable",
+          stopReason: "error",
+          errorMessage: "429: rate limited",
+        },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Recovered." }],
+          provider: "exowatt",
+          model: "fable",
+          responseModel: "fable",
+          stopReason: "stop",
+        },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      assert.equal(events.filter((event) => event.type === "runtime.error").length, 1);
+      const completed = events.find((event) => event.type === "turn.completed");
+      assert.deepStrictEqual(completed?.payload, { state: "completed", stopReason: "stop" });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("warns once per turn when the gateway serves a different model than requested", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-model-downgrade-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      const served = (responseModel: string, text: string) =>
+        Queue.offer(fake.events, {
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text }],
+            provider: "exowatt",
+            model: "fable",
+            responseModel,
+            stopReason: "toolUse",
+          },
+        });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* served("opus", "one");
+      yield* served("opus", "two");
+      // Same family under its full id is not a downgrade.
+      yield* served("claude-fable-5-1", "three");
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      const warnings = events.filter((event) => event.type === "runtime.warning");
+      assert.deepStrictEqual(
+        warnings.map((event) => event.payload.message),
+        ["Model downgraded: requested exowatt/fable, gateway served opus"],
+      );
+      assert.deepStrictEqual(warnings[0]?.payload.detail, {
+        requested: "exowatt/fable",
+        served: "opus",
+      });
+      assert.equal(
+        events.some((event) => event.type === "runtime.error"),
+        false,
+      );
+
+      // A new turn announces the downgrade again.
+      yield* adapter.sendTurn({ threadId, input: "again" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* served("opus", "four");
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+      assert.equal(events.filter((event) => event.type === "runtime.warning").length, 2);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reports the model P3 actually set and announces the switch in chat", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-model-switch-test");
+      const session = yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      assert.equal(session.model, "anthropic/claude-sonnet");
+      assert.equal(
+        events.some((event) => event.type === "runtime.warning"),
+        false,
+      );
+
+      yield* adapter.sendTurn({
+        threadId,
+        input: "hello",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-fable-5-1",
+        },
+      });
+      yield* Effect.yieldNow;
+
+      const started = events.find((event) => event.type === "turn.started");
+      assert.equal(started?.payload.model, "anthropic/claude-fable-5-1");
+      const warnings = events.filter((event) => event.type === "runtime.warning");
+      assert.deepStrictEqual(
+        warnings.map((event) => event.payload.message),
+        ["Phi model changed: anthropic/claude-sonnet → anthropic/claude-fable-5-1"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
