@@ -43,11 +43,12 @@ const RELAY_ID = ThreadId.make("thread-command-center");
 const WORKER_ID = ThreadId.make("thread-worker");
 const NOW = "2026-09-03T12:00:00.000Z";
 
+const PROJECT_MODEL = { instanceId: ProviderInstanceId.make("phi"), model: "opus" };
 const PROJECT: OrchestrationProjectShell = {
   id: PROJECT_ID,
   title: "Exowatt",
   workspaceRoot: "/workspace/exowatt",
-  defaultModelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "opus" },
+  defaultModelSelection: PROJECT_MODEL,
   scripts: [],
   createdAt: NOW,
   updatedAt: NOW,
@@ -348,7 +349,7 @@ describe("Command Center toolkit handlers", () => {
         projectId: PROJECT_ID,
         title: "Add a retry to the uploader",
         // The relay runs Luna; workers get the project default, never the relay's model.
-        modelSelection: PROJECT.defaultModelSelection,
+        modelSelection: PROJECT_MODEL,
         runtimeMode: "full-access",
         interactionMode: "default",
         branch: null,
@@ -423,9 +424,11 @@ describe("Command Center toolkit handlers", () => {
         .thread_supervise({ threadId: WORKER_ID, policy: { idleThresholdMs: 60_000 } })
         .pipe(Effect.provide(harness.layer));
       const [command] = yield* recorded(harness.commands);
+      assert.strictEqual(command?.type, "thread.supervision.set");
+      if (command?.type !== "thread.supervision.set") return;
       assert.deepStrictEqual(command, {
         type: "thread.supervision.set",
-        commandId: command?.commandId,
+        commandId: command.commandId,
         threadId: WORKER_ID,
         supervisorThreadId: RELAY_ID,
         policy: { idleThresholdMs: 60_000 },
