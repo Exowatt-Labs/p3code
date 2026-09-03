@@ -172,6 +172,13 @@ function maxCheckpointTurnCount(
   return maxTurnCount;
 }
 
+/**
+ * Runtime warnings/errors carry the provider's own words (gateway error
+ * bodies, model fallback notices). A 180-char cap hid the part that mattered,
+ * so they keep the full text with only a safety bound on the persisted row.
+ */
+const RUNTIME_MESSAGE_CHAR_LIMIT = 12_000;
+
 function truncateDetail(value: string, limit = 180): string {
   return value.length > limit ? `${value.slice(0, limit - 3)}...` : value;
 }
@@ -515,7 +522,7 @@ export function runtimeEventToActivities(
           kind: "runtime.error",
           summary: "Runtime error",
           payload: {
-            message: truncateDetail(event.payload.message),
+            message: truncateDetail(event.payload.message, RUNTIME_MESSAGE_CHAR_LIMIT),
           },
           turnId: toTurnId(event.turnId) ?? null,
           ...maybeSequence,
@@ -554,7 +561,7 @@ export function runtimeEventToActivities(
           // shows what the warning was about, not a generic "Runtime warning".
           summary: truncateDetail(event.payload.message, 120),
           payload: {
-            message: truncateDetail(event.payload.message),
+            message: truncateDetail(event.payload.message, RUNTIME_MESSAGE_CHAR_LIMIT),
             ...(event.payload.detail !== undefined ? { detail: event.payload.detail } : {}),
           },
           turnId: toTurnId(event.turnId) ?? null,
