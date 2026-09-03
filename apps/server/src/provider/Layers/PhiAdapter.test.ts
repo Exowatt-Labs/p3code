@@ -1425,4 +1425,171 @@ describe("PhiAdapter", () => {
       );
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("resolves an open awaiting-human ask when the Phi session stops or dies", () =>
+    Effect.gen(function* () {
+      const run = (stop: "stopSession" | "protocolDesync") =>
+        Effect.gen(function* () {
+          const fake = yield* makeFakePhiConnection();
+          const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+            runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+            makeConnection: () => Effect.succeed(fake.connection),
+          });
+          const events: ProviderRuntimeEvent[] = [];
+          yield* Stream.runForEach(adapter.streamEvents, (event) =>
+            Effect.sync(() => void events.push(event)),
+          ).pipe(Effect.forkChild);
+          yield* Effect.yieldNow;
+          const threadId = ThreadId.make(`phi-workspace-state-${stop}-test`);
+          yield* adapter.startSession({
+            threadId,
+            provider: ProviderDriverKind.make("phi"),
+            cwd: process.cwd(),
+            runtimeMode: "approval-required",
+          });
+          yield* adapter.sendTurn({ threadId, input: "go" });
+          yield* Queue.offer(fake.events, { type: "agent_start" });
+          yield* Queue.offer(fake.events, {
+            type: "entry_appended",
+            entry: {
+              type: "custom",
+              customType: "workspace-state",
+              data: { end_state: "awaiting-human", question: "Merge?", source: "tool" },
+            },
+          });
+          yield* Queue.offer(fake.events, { type: "agent_settled" });
+          yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+            discard: true,
+          });
+          const requested = events.at(-1);
+          assert.equal(requested?.type, "user-input.requested");
+          const before = events.length;
+
+          if (stop === "stopSession") {
+            yield* adapter.stopSession(threadId);
+          } else {
+            // A known event outside a turn is a desync and kills the session.
+            yield* Queue.offer(fake.events, {
+              type: "tool_execution_start",
+              toolCallId: "t1",
+              toolName: "bash",
+            });
+          }
+          yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+            discard: true,
+          });
+
+          const tail = events.slice(before);
+          const resolvedAt = tail.findIndex((event) => event.type === "user-input.resolved");
+          const exitedAt = tail.findIndex((event) => event.type === "session.exited");
+          assert.notEqual(resolvedAt, -1, `${stop}: ask resolved`);
+          assert.notEqual(exitedAt, -1, `${stop}: session exited`);
+          // Resolved before the exit lands, so the projection never sees a
+          // dead session with an open ask.
+          assert.equal(resolvedAt < exitedAt, true, `${stop}: resolved before exit`);
+          const resolved = tail[resolvedAt];
+          if (resolved?.type !== "user-input.resolved") return;
+          assert.equal(resolved.requestId, requested!.requestId);
+          assert.deepStrictEqual(resolved.payload.answers, {});
+          assert.equal(fake.wasTerminated(), true);
+        });
+      yield* run("stopSession");
+      yield* run("protocolDesync");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reports stale pending requests in the form the reactor recognises", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const threadId = ThreadId.make("phi-stale-request-detail-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      const requestId = ApprovalRequestId.make("00000000-0000-4000-8000-000000000001");
+      const approval = yield* adapter
+        .respondToRequest(threadId, requestId, "accept")
+        .pipe(Effect.result);
+      assert.equal(Result.isFailure(approval), true);
+      if (Result.isFailure(approval)) {
+        assert.equal(
+          "detail" in approval.failure ? approval.failure.detail : undefined,
+          `Unknown pending approval request: ${requestId}`,
+        );
+      }
+      const userInput = yield* adapter
+        .respondToUserInput(threadId, requestId, { value: "x" })
+        .pipe(Effect.result);
+      assert.equal(Result.isFailure(userInput), true);
+      if (Result.isFailure(userInput)) {
+        assert.equal(
+          "detail" in userInput.failure ? userInput.failure.detail : undefined,
+          `Unknown pending user-input request: ${requestId}`,
+        );
+      }
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("resolves an awaiting-human ask answered with whitespace without starting a turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-workspace-state-empty-answer-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.sendTurn({ threadId, input: "go" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "entry_appended",
+        entry: {
+          type: "custom",
+          customType: "workspace-state",
+          data: { end_state: "awaiting-human", question: "Merge?", source: "tool" },
+        },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+      const requested = events.at(-1);
+      assert.equal(requested?.type, "user-input.requested");
+      const sentBefore = fake.sent.length;
+      const before = events.length;
+
+      yield* adapter.respondToUserInput(threadId, ApprovalRequestId.make(requested!.requestId!), {
+        value: "   ",
+      });
+      yield* Effect.yieldNow;
+      assert.deepStrictEqual(
+        events.slice(before).map((event) => event.type),
+        ["user-input.resolved"],
+      );
+      assert.equal(fake.sent.length, sentBefore);
+      // The ask is gone for good: a second answer is the stale-request error.
+      const again = yield* adapter
+        .respondToUserInput(threadId, ApprovalRequestId.make(requested!.requestId!), {
+          value: "now for real",
+        })
+        .pipe(Effect.result);
+      assert.equal(Result.isFailure(again), true);
+    }).pipe(Effect.provide(testLayer)),
+  );
 });

@@ -320,11 +320,28 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         : Effect.fail(new ProviderAdapterSessionNotFoundError({ provider: PROVIDER, threadId }));
     };
 
+    // The workspace-state ask has no Phi request behind it, so nothing else
+    // resolves it. A request nobody can answer any more must not stay open,
+    // or the thread can never be settled (same rule as the Claude adapter).
+    const clearAwaitingHuman = (ctx: PhiSessionContext, answers: Record<string, unknown>) =>
+      Effect.gen(function* () {
+        const awaiting = ctx.awaitingHuman;
+        if (!awaiting) return;
+        ctx.awaitingHuman = undefined;
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "user-input.resolved",
+          requestId: RuntimeRequestId.make(awaiting.requestId),
+          payload: { answers },
+        });
+      });
+
     const stopContext = (ctx: PhiSessionContext) =>
       Effect.gen(function* () {
         if (ctx.stopped) return;
         ctx.stopped = true;
         sessions.delete(ctx.threadId);
+        yield* clearAwaitingHuman(ctx, {});
         for (const [requestId, pending] of ctx.pendingUi) {
           ctx.pendingUi.delete(requestId);
           yield* ctx.rpc
@@ -346,6 +363,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     ) =>
       Effect.gen(function* () {
         if (ctx.stopped) return;
+        yield* clearAwaitingHuman(ctx, {});
         const active = ctx.activeTurn;
         if (active) {
           active.errorMessage = message;
@@ -383,19 +401,6 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           : protocolDesync(ctx, `${eventType} arrived without an active P3 turn`).pipe(
               Effect.as(undefined),
             );
-
-    const clearAwaitingHuman = (ctx: PhiSessionContext, answers: Record<string, unknown>) =>
-      Effect.gen(function* () {
-        const awaiting = ctx.awaitingHuman;
-        if (!awaiting) return;
-        ctx.awaitingHuman = undefined;
-        yield* emit({
-          ...(yield* eventBase(ctx)),
-          type: "user-input.resolved",
-          requestId: RuntimeRequestId.make(awaiting.requestId),
-          payload: { answers },
-        });
-      });
 
     // Supersession (workspace-state contract): a record stops applying the
     // moment a new turn starts in the session, however that turn began. A
@@ -1606,7 +1611,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           return yield* new ProviderAdapterRequestError({
             provider: PROVIDER,
             method: "extension_ui_response",
-            detail: `Unknown Phi approval request '${requestId}'.`,
+            detail: `Unknown pending approval request: ${requestId}`,
           });
         }
         ctx.pendingUi.delete(requestId);
@@ -1662,7 +1667,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           return yield* new ProviderAdapterRequestError({
             provider: PROVIDER,
             method: "extension_ui_response",
-            detail: `Unknown Phi user-input request '${requestId}'.`,
+            detail: `Unknown pending user-input request: ${requestId}`,
           });
         }
         ctx.pendingUi.delete(requestId);
