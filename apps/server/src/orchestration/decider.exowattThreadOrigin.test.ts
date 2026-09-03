@@ -2,6 +2,7 @@ import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   EventId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -148,6 +149,119 @@ it.layer(NodeServices.layer)("decider: Exowatt thread origin", (it) => {
         }),
       );
       expect(error.message).toContain("cannot be its own origin");
+    }),
+  );
+});
+
+const workerId = ThreadId.make("thread-worker");
+
+const seedWithWorker = Effect.gen(function* () {
+  const readModel = yield* seedReadModel;
+  return yield* projectEvent(readModel, {
+    sequence: 3,
+    eventId: EventId.make("evt-worker"),
+    aggregateKind: "thread",
+    aggregateId: workerId,
+    type: "thread.created",
+    occurredAt: now,
+    commandId: CommandId.make("cmd-worker"),
+    causationEventId: null,
+    correlationId: CommandId.make("cmd-worker"),
+    metadata: {},
+    payload: {
+      threadId: workerId,
+      projectId,
+      title: "Worker",
+      modelSelection,
+      interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+      runtimeMode: "full-access",
+      branch: null,
+      worktreePath: null,
+      origin: { threadId: dispatcherId },
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+});
+
+function turnStartCommand(
+  origin: Extract<OrchestrationCommand, { type: "thread.turn.start" }>["origin"],
+): Extract<OrchestrationCommand, { type: "thread.turn.start" }> {
+  return {
+    type: "thread.turn.start",
+    commandId: CommandId.make("cmd-forward"),
+    threadId: workerId,
+    message: {
+      messageId: MessageId.make("message-forwarded"),
+      role: "user",
+      text: "Ship the release notes too.",
+      attachments: [],
+    },
+    runtimeMode: "full-access",
+    interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+    ...(origin === undefined ? {} : { origin }),
+    createdAt: now,
+  };
+}
+
+it.layer(NodeServices.layer)("decider: Exowatt forwarded-turn origin", (it) => {
+  it.effect("stamps the relaying thread on the user message and nothing else", () =>
+    Effect.gen(function* () {
+      const readModel = yield* seedWithWorker;
+      const origin = { threadId: dispatcherId, agentId: "relay" };
+      const decided = yield* decideOrchestrationCommand({
+        command: turnStartCommand(origin),
+        readModel,
+      });
+      const events = Array.isArray(decided) ? decided : [decided];
+      const messageSent = events.find((event) => event.type === "thread.message-sent");
+      expect(messageSent?.type).toBe("thread.message-sent");
+      if (messageSent?.type !== "thread.message-sent") return;
+      expect(messageSent.payload.origin).toEqual(origin);
+      const turnRequested = events.find((event) => event.type === "thread.turn-start-requested");
+      expect(turnRequested && "origin" in turnRequested.payload).toBe(false);
+
+      let projected = readModel;
+      let sequence = readModel.snapshotSequence;
+      for (const event of events) {
+        sequence += 1;
+        projected = yield* projectEvent(projected, { ...event, sequence });
+      }
+      const worker = projected.threads.find((entry) => entry.id === workerId);
+      expect(worker?.messages.map((message) => message.origin)).toEqual([origin]);
+    }),
+  );
+
+  it.effect("leaves origin off a turn typed directly into the thread", () =>
+    Effect.gen(function* () {
+      const readModel = yield* seedWithWorker;
+      const decided = yield* decideOrchestrationCommand({
+        command: turnStartCommand(undefined),
+        readModel,
+      });
+      const events = Array.isArray(decided) ? decided : [decided];
+      const messageSent = events.find((event) => event.type === "thread.message-sent");
+      expect(messageSent && "origin" in messageSent.payload).toBe(false);
+    }),
+  );
+
+  it.effect("rejects forwarding from a missing thread or from the thread itself", () =>
+    Effect.gen(function* () {
+      const readModel = yield* seedWithWorker;
+      const missing = yield* Effect.flip(
+        decideOrchestrationCommand({
+          command: turnStartCommand({ threadId: ThreadId.make("thread-missing") }),
+          readModel,
+        }),
+      );
+      expect(missing.message).toContain("thread-missing");
+      const self = yield* Effect.flip(
+        decideOrchestrationCommand({
+          command: turnStartCommand({ threadId: workerId }),
+          readModel,
+        }),
+      );
+      expect(self.message).toContain("cannot forward a turn to itself");
     }),
   );
 });
