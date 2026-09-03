@@ -109,6 +109,7 @@ describe("CheckpointDiffQuery.layer", () => {
             getThreadDetailById: () => Effect.succeed(Option.none()),
             getThreadDetailSnapshot: () => Effect.succeed(Option.none()),
             searchThreads: () => Effect.succeed({ matches: [] }),
+            getSubagentHistory: () => Effect.succeed({ entries: [], nextBefore: null }),
           }),
         ),
       );
@@ -203,6 +204,7 @@ describe("CheckpointDiffQuery.layer", () => {
             getThreadDetailById: () => Effect.succeed(Option.none()),
             getThreadDetailSnapshot: () => Effect.succeed(Option.none()),
             searchThreads: () => Effect.succeed({ matches: [] }),
+            getSubagentHistory: () => Effect.succeed({ entries: [], nextBefore: null }),
           }),
         ),
       );
@@ -287,6 +289,7 @@ describe("CheckpointDiffQuery.layer", () => {
             getThreadDetailById: () => Effect.succeed(Option.none()),
             getThreadDetailSnapshot: () => Effect.succeed(Option.none()),
             searchThreads: () => Effect.succeed({ matches: [] }),
+            getSubagentHistory: () => Effect.succeed({ entries: [], nextBefore: null }),
           }),
         ),
       );
@@ -356,6 +359,7 @@ describe("CheckpointDiffQuery.layer", () => {
             getThreadDetailById: () => Effect.succeed(Option.none()),
             getThreadDetailSnapshot: () => Effect.succeed(Option.none()),
             searchThreads: () => Effect.succeed({ matches: [] }),
+            getSubagentHistory: () => Effect.succeed({ entries: [], nextBefore: null }),
           }),
         ),
       );
@@ -410,6 +414,7 @@ describe("CheckpointDiffQuery.layer", () => {
             getThreadDetailById: () => Effect.succeed(Option.none()),
             getThreadDetailSnapshot: () => Effect.succeed(Option.none()),
             searchThreads: () => Effect.succeed({ matches: [] }),
+            getSubagentHistory: () => Effect.succeed({ entries: [], nextBefore: null }),
           }),
         ),
       );

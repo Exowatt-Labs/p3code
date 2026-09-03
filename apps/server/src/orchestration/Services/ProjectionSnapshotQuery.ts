@@ -11,6 +11,8 @@ import type {
   OrchestrationCheckpointSummary,
   OrchestrationProject,
   OrchestrationProjectShell,
+  OrchestrationGetSubagentHistoryInput,
+  OrchestrationGetSubagentHistoryResult,
   OrchestrationReadModel,
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -113,6 +115,15 @@ export interface ProjectionSnapshotQueryShape {
   readonly searchThreads: (
     input: OrchestrationSearchThreadsInput,
   ) => Effect.Effect<OrchestrationSearchThreadsResult, ProjectionRepositoryError>;
+
+  /**
+   * exowatt: page one subagent's full activity trail out of the append-only
+   * event log (the projection keeps only the latest progress row per task).
+   * Newest page first; entries within a page are chronological.
+   */
+  readonly getSubagentHistory: (
+    input: OrchestrationGetSubagentHistoryInput,
+  ) => Effect.Effect<OrchestrationGetSubagentHistoryResult, ProjectionRepositoryError>;
 
   /**
    * Read the latest projection snapshot sequence without hydrating read-model

@@ -22,6 +22,7 @@ import {
   type OrchestrationSession,
   type OrchestrationThreadActivity,
   type OrchestrationThreadShell,
+  ThreadActivityAppendedPayload,
   ModelSelection,
   ProjectId,
   ThreadLinkedPullRequest,
@@ -2483,6 +2484,75 @@ pending_approval_requests AS (
       ),
     );
 
+  // exowatt: subagent drill-down history. json_extract on payload_json is a
+  // scan over the thread's stream (served by the (aggregate_kind, stream_id,
+  // sequence) index, so it is bounded to one thread's events).
+  // ponytail: full-thread scan per page; add a (stream_id, taskId) expression
+  // index if threads with tens of thousands of events make this feel slow.
+  const listSubagentHistoryRows = SqlSchema.findAll({
+    Request: Schema.Struct({
+      threadId: ThreadId,
+      taskId: Schema.String,
+      before: Schema.Number,
+      limit: Schema.Number,
+    }),
+    Result: Schema.Struct({ sequence: Schema.Number, payloadJson: Schema.String }),
+    execute: ({ threadId, taskId, before, limit }) =>
+      sql`
+        SELECT sequence, payload_json AS "payloadJson"
+        FROM orchestration_events
+        WHERE aggregate_kind = 'thread'
+          AND stream_id = ${threadId}
+          AND event_type = 'thread.activity-appended'
+          AND sequence < ${before}
+          AND (
+            json_extract(payload_json, '$.activity.payload.taskId') = ${taskId}
+            OR json_extract(payload_json, '$.activity.payload.agentId') = ${taskId}
+          )
+        ORDER BY sequence DESC
+        LIMIT ${limit}
+      `,
+  });
+  const decodeActivityAppended = Schema.decodeUnknownEffect(
+    Schema.fromJsonString(ThreadActivityAppendedPayload),
+  );
+
+  const getSubagentHistory: ProjectionSnapshotQueryShape["getSubagentHistory"] = Effect.fn(
+    "ProjectionSnapshotQuery.getSubagentHistory",
+  )(function* (input) {
+    const limit = input.limit ?? 200;
+    const rows = yield* listSubagentHistoryRows({
+      threadId: input.threadId,
+      taskId: input.taskId,
+      before: input.before ?? Number.MAX_SAFE_INTEGER,
+      limit,
+    }).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "ProjectionSnapshotQuery.getSubagentHistory:query",
+          "ProjectionSnapshotQuery.getSubagentHistory:decodeRows",
+        ),
+      ),
+    );
+    const entries = yield* Effect.forEach(rows, (row) =>
+      decodeActivityAppended(row.payloadJson).pipe(
+        Effect.map((payload) => ({
+          sequence: row.sequence,
+          activity: projectActivityPayload(payload.activity),
+        })),
+        Effect.mapError(
+          toPersistenceDecodeError("ProjectionSnapshotQuery.getSubagentHistory:decodePayload"),
+        ),
+      ),
+    );
+    entries.reverse();
+    const oldest = entries[0];
+    return {
+      entries,
+      nextBefore: rows.length === limit && oldest !== undefined ? oldest.sequence : null,
+    };
+  });
+
   const searchThreads: ProjectionSnapshotQueryShape["searchThreads"] = Effect.fn(
     "ProjectionSnapshotQuery.searchThreads",
   )(function* (input) {
@@ -3147,6 +3217,7 @@ pending_approval_requests AS (
     getShellSnapshot,
     getArchivedShellSnapshot,
     searchThreads,
+    getSubagentHistory,
     getSnapshotSequence,
     getCounts,
     getActiveProjectByWorkspaceRoot,

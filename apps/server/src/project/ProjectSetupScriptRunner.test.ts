@@ -45,6 +45,7 @@ const makeProjectionSnapshotQueryLayer = (project: OrchestrationProject) =>
     getThreadDetailById: () => Effect.die("unused"),
     getThreadDetailSnapshot: () => Effect.die("unused"),
     searchThreads: () => Effect.succeed({ matches: [] }),
+    getSubagentHistory: () => Effect.succeed({ entries: [], nextBefore: null }),
   });
 
 const makeTerminalManagerLayer = (

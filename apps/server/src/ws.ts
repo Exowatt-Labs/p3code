@@ -36,6 +36,7 @@ import {
   type OrchestrationThreadStreamItem,
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetSnapshotError,
+  OrchestrationGetSubagentHistoryError,
   OrchestrationSearchThreadsError,
   OrchestrationGetTurnDiffError,
   ORCHESTRATION_WS_METHODS,
@@ -1470,6 +1471,20 @@ const makeWsRpcLayer = (
                 (cause) =>
                   new OrchestrationGetSnapshotError({
                     message: "Failed to load archived orchestration shell snapshot",
+                    cause,
+                  }),
+              ),
+            ),
+            { "rpc.aggregate": "orchestration" },
+          ),
+        [ORCHESTRATION_WS_METHODS.getSubagentHistory]: (input) =>
+          observeRpcEffect(
+            ORCHESTRATION_WS_METHODS.getSubagentHistory,
+            projectionSnapshotQuery.getSubagentHistory(input).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationGetSubagentHistoryError({
+                    message: "Failed to load subagent history",
                     cause,
                   }),
               ),
