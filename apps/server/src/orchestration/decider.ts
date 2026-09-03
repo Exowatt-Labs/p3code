@@ -5,6 +5,7 @@ import {
   type OrchestrationEvent,
   type OrchestrationReadModel,
   type OrchestrationThread,
+  type ThreadSupervision,
   type ThreadSupervisionPolicy,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -700,6 +701,73 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
             lastActionAt: null,
             updatedAt: occurredAt,
           },
+          updatedAt: occurredAt,
+        },
+      };
+    }
+
+    case "thread.supervision.record": {
+      // Exowatt: the server-side supervisor acted (resume / restart) or gave
+      // up (hold). Counters are scoped to the observed step; a new step means
+      // the thread made progress, so the slate is wiped before counting.
+      const thread = yield* requireThreadNotArchived({
+        readModel,
+        command,
+        threadId: command.threadId,
+      });
+      const current = thread.supervision;
+      if (current == null) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' is not under supervision.`,
+        });
+      }
+      if (current.hold !== null) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' supervision is already on hold.`,
+        });
+      }
+      if (command.action === "hold" && command.reason === undefined) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' supervision hold requires a reason.`,
+        });
+      }
+      const occurredAt = yield* nowIso;
+      const sameStep = command.step === current.step;
+      const failureCount = sameStep ? current.failureCount : 0;
+      const restartCount = sameStep ? current.restartCount : 0;
+      const supervision: ThreadSupervision =
+        command.action === "hold"
+          ? {
+              ...current,
+              step: command.step,
+              failureCount,
+              restartCount,
+              hold: { reason: command.reason!, step: command.step, heldAt: occurredAt },
+              updatedAt: occurredAt,
+            }
+          : {
+              ...current,
+              step: command.step,
+              failureCount: failureCount + 1,
+              restartCount: command.action === "restart" ? restartCount + 1 : restartCount,
+              hold: null,
+              lastActionAt: occurredAt,
+              updatedAt: occurredAt,
+            };
+      return {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        })),
+        type: "thread.supervision.set",
+        payload: {
+          threadId: command.threadId,
+          supervision,
           updatedAt: occurredAt,
         },
       };
