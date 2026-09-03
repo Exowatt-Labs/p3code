@@ -47,3 +47,4 @@ export * from "./rpc.ts";
 export * from "./worktreeSetup.ts";
 export * from "./exowatt.ts";
 export * from "./exowattHarnessConfig.ts";
+export * from "./exowattCommandCenterTools.ts";
