@@ -238,6 +238,33 @@ function buildAssistantTimelineEntry(text: string) {
 }
 
 describe("MessagesTimeline", () => {
+  it("renders an explicitly supplied listener report as a calm digest row", () => {
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        timelineEntries={[]}
+        commandCenterDigests={[
+          {
+            id: "command-center-digest:release-listener",
+            taskId: "release-listener",
+            title: "release-listener",
+            role: "listener",
+            model: "gpt-5.6-luna-medium",
+            text: "The release checks passed.",
+            tone: "info",
+            turnId: null,
+            createdAt: MESSAGE_CREATED_AT,
+          },
+        ]}
+      />,
+    );
+
+    expect(markup).toContain('data-command-center-digest-tone="info"');
+    expect(markup).toContain("release-listener");
+    expect(markup).toContain("Luna");
+    expect(markup).toContain("The release checks passed.");
+  });
+
   it("renders a feedback command and its pending response as normal thread messages", () => {
     const submission = {
       id: MessageId.make("feedback-command"),

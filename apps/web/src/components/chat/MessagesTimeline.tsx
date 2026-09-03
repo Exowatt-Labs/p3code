@@ -16,6 +16,7 @@ import {
 import type { AgentPanelModel } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   emptyAgentPanelModel,
+  formatSubagentModelLabel,
   formatSubagentTokenCount,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 
@@ -47,6 +48,7 @@ import {
   workEntrySignalsSevereFailure,
   workLogEntryIsToolLike,
 } from "../../session-logic";
+import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
 import {
   type ChatImageAttachment,
   isFileAttachment,
@@ -217,6 +219,7 @@ function TimelineLoadEarlierHeader({
 }
 const TIMELINE_LIST_FOOTER = <div className="h-3 sm:h-4" />;
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
+const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
   on: {
@@ -272,6 +275,8 @@ interface MessagesTimelineProps {
   topFadeEnabled?: boolean;
   /** Non-null when older turns exist beyond the loaded window. */
   loadEarlier?: { readonly loading: boolean; readonly onLoadEarlier: () => void } | null;
+  /** Completed agent reports shown only by the Command Center embedding. */
+  commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
 }
 
 // ---------------------------------------------------------------------------
@@ -313,6 +318,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   hideEmptyPlaceholder = false,
   topFadeEnabled = false,
   loadEarlier = null,
+  commandCenterDigests = EMPTY_COMMAND_CENTER_DIGESTS,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -449,6 +455,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         activeTurnStartedAt,
         turnDiffSummaryByAssistantMessageId,
         revertTurnCountByUserMessageId,
+        commandCenterDigests,
       }),
     [
       timelineEntries,
@@ -460,6 +467,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       activeTurnStartedAt,
       turnDiffSummaryByAssistantMessageId,
       revertTurnCountByUserMessageId,
+      commandCenterDigests,
     ],
   );
   const rows = useStableRows(rawRows);
@@ -1012,6 +1020,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
       {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow row={row} /> : null}
+      {row.kind === "agent-digest" ? <AgentDigestTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />
@@ -1296,6 +1305,46 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
         ) : null}
       </div>
     </>
+  );
+}
+
+function AgentDigestTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-digest" }> }) {
+  const ctx = use(TimelineRowCtx);
+  const { digest } = row;
+  const model =
+    digest.model && /luna/i.test(digest.model)
+      ? "Luna"
+      : formatSubagentModelLabel(digest.model, null);
+  return (
+    <div
+      className={cn(
+        "min-w-0 border-l-2 py-0.5 pl-3",
+        digest.tone === "error"
+          ? "border-red-500"
+          : digest.tone === "muted"
+            ? "border-border"
+            : "border-blue-500/50",
+      )}
+      data-command-center-digest-tone={digest.tone}
+    >
+      <div className="mb-1 flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
+        <span className="truncate font-medium text-foreground">{digest.title}</span>
+        <span className="shrink-0">reports</span>
+        {model ? <span className="shrink-0">{model}</span> : null}
+        <span className="ms-auto shrink-0 tabular-nums text-muted-foreground/70">
+          {formatDayAwareTimestamp(digest.createdAt, ctx.timestampFormat)}
+        </span>
+      </div>
+      <ChatMarkdown
+        text={digest.text}
+        cwd={ctx.markdownCwd}
+        threadRef={ctx.threadRef ?? undefined}
+        lineBreaks={shouldPreserveAssistantLineBreaks(digest.text)}
+        skills={ctx.skills}
+        onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+        onImageExpand={ctx.onImageExpand}
+      />
+    </div>
   );
 }
 
