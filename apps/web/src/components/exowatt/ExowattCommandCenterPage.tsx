@@ -1,0 +1,149 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { BotIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo } from "react";
+
+import { isElectron } from "../../env";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { useRightPanelStore } from "../../rightPanelStore";
+import {
+  useProjects,
+  useThreadDetail,
+  useThreadShell,
+  useThreadStatus,
+} from "../../state/entities";
+import { useExowattCommandCenterSources } from "../../state/exowattCommandCenter";
+import {
+  buildCommandCenterAgentCards,
+  buildCommandCenterInbox,
+  sameThread,
+  selectDefaultFocusedThread,
+  summarizeCommandCenter,
+  threadKey,
+} from "../../state/exowattCommandCenter.logic";
+import { resolveThreadSyncPhase } from "../../threadSync";
+import ChatView from "../ChatView";
+import { SidebarInset } from "../ui/sidebar";
+import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ExowattCommandCenterRail } from "./ExowattCommandCenterRail";
+import { useExowattCommandCenterFocus } from "./useExowattAgentsView";
+
+/**
+ * The Command Center: the focused thread's chat in the center — the ordinary
+ * ChatView, embedded — and a calm rail on the right with what needs a human
+ * and every tracked thread as an agent with its subagents nested beneath.
+ *
+ * Every thread is the same kind of thing; the focused one is simply the one
+ * whose chat is open. Focus is device local and survives reloads.
+ */
+export function ExowattCommandCenterPage() {
+  const navigate = useNavigate();
+  const sources = useExowattCommandCenterSources();
+  const projects = useProjects();
+  const nowMinute = useNowMinute();
+  // Minute-granular clock: ages only need to move that often.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const now = useMemo(() => Date.now(), [nowMinute]);
+
+  const [storedFocus, setStoredFocus] = useExowattCommandCenterFocus();
+  const storedShell = useThreadShell(storedFocus);
+  const defaultFocus = useMemo(() => selectDefaultFocusedThread(sources), [sources]);
+  const focused = storedShell !== null ? storedFocus : defaultFocus;
+
+  // A remembered thread that no longer exists must not pin the page to nothing.
+  useEffect(() => {
+    if (storedFocus !== null && storedShell === null && sources.length > 0) setStoredFocus(null);
+  }, [setStoredFocus, sources.length, storedFocus, storedShell]);
+
+  const cards = useMemo(
+    () => buildCommandCenterAgentCards({ sources, projects, focused, now }),
+    [focused, now, projects, sources],
+  );
+  const inbox = useMemo(() => buildCommandCenterInbox({ sources, now }), [now, sources]);
+  const pulse = useMemo(() => summarizeCommandCenter(cards, inbox), [cards, inbox]);
+
+  const focusThread = useCallback(
+    (ref: ScopedThreadRef) => {
+      if (!sameThread(ref, focused)) setStoredFocus(ref);
+    },
+    [focused, setStoredFocus],
+  );
+  const openThread = useCallback(
+    (ref: ScopedThreadRef) => {
+      useRightPanelStore.getState().open(ref, "agents");
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: ref.environmentId, threadId: ref.threadId },
+      });
+    },
+    [navigate],
+  );
+
+  return (
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {focused ? (
+            <FocusedThreadChat key={threadKey(focused)} threadRef={focused} />
+          ) : (
+            <EmptyCenter />
+          )}
+        </div>
+        <ExowattCommandCenterRail
+          pulse={pulse}
+          inbox={inbox}
+          cards={cards}
+          focused={focused}
+          onFocus={focusThread}
+          onOpen={openThread}
+          className="w-[400px] shrink-0"
+        />
+      </div>
+    </SidebarInset>
+  );
+}
+
+/** Mirrors the thread route: the same sync-phase plumbing, nothing else. */
+function FocusedThreadChat({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const shell = useThreadShell(threadRef);
+  const detail = useThreadDetail(threadRef);
+  const status = useThreadStatus(threadRef);
+  const threadSyncPhase = resolveThreadSyncPhase({
+    detailExists: detail !== null,
+    shellExists: shell !== null,
+    status,
+  });
+  if (shell === null) return null;
+  return (
+    <ChatView
+      environmentId={threadRef.environmentId}
+      threadId={threadRef.threadId}
+      routeKind="server"
+      threadSyncPhase={threadSyncPhase}
+    />
+  );
+}
+
+function EmptyCenter() {
+  return (
+    <>
+      <WorkspacePageHeader electron={isElectron}>
+        <div className="flex w-full min-w-0 items-center gap-3">
+          <WorkspaceBreadcrumb ariaLabel="Command center breadcrumb" className="min-w-0">
+            <WorkspaceBreadcrumbItem current>
+              <h1>Command center</h1>
+            </WorkspaceBreadcrumbItem>
+          </WorkspaceBreadcrumb>
+        </div>
+      </WorkspacePageHeader>
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+        <BotIcon className="size-6 text-muted-foreground/60" />
+        <p className="text-sm font-medium">No thread in view</p>
+        <p className="max-w-sm text-xs text-muted-foreground">
+          Start a thread, or pick one from the rail once something is running.
+        </p>
+      </div>
+    </>
+  );
+}
