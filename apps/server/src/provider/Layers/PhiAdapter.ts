@@ -11,7 +11,7 @@ import {
   RuntimeItemId,
   RuntimeRequestId,
   RuntimeTaskId,
-  type ThreadId,
+  ThreadId,
   TurnId,
 } from "@t3tools/contracts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
@@ -136,6 +136,8 @@ interface PhiSubagentTrack {
   task: string | undefined;
   model: string | undefined;
   agentName: string | undefined;
+  /** Exowatt: the P3 thread this run listens to (Command Center relay). */
+  monitorTargetThreadId: string | undefined;
   started: boolean;
   completed: boolean;
   /**
@@ -476,6 +478,9 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
       role: track.agentName ?? "subagent",
       ...(track.model ? { model: track.model } : {}),
       ...(track.toolCallId ? { toolUseId: track.toolCallId } : {}),
+      ...(track.monitorTargetThreadId
+        ? { monitorTarget: { threadId: ThreadId.make(track.monitorTargetThreadId) } }
+        : {}),
     });
 
     const subagentDescription = (track: PhiSubagentTrack) => {
@@ -501,6 +506,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             task: undefined,
             model: undefined,
             agentName: undefined,
+            monitorTargetThreadId: undefined,
             started: false,
             completed: false,
             resultDelivered: false,
@@ -513,6 +519,9 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         if (snapshot.task) track.task = snapshot.task;
         if (snapshot.model) track.model = snapshot.model;
         if (snapshot.agentName) track.agentName = snapshot.agentName;
+        if (snapshot.monitorTargetThreadId) {
+          track.monitorTargetThreadId = snapshot.monitorTargetThreadId;
+        }
 
         const turnId = ctx.activeTurn?.turnId;
         const description = subagentDescription(track);
@@ -647,6 +656,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 task: undefined,
                 model: undefined,
                 agentName: undefined,
+                monitorTargetThreadId: undefined,
                 started: true,
                 completed: false,
                 resultDelivered: false,

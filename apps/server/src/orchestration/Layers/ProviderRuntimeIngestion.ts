@@ -346,6 +346,7 @@ function taskLinkageActivityFields(payload: Record<string, unknown>): Record<str
     "outputFile",
     "agentPath",
     "timelineBypass",
+    "monitorTarget",
     "typedUsage",
     "status",
     "error",
