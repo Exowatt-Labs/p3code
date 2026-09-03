@@ -202,7 +202,6 @@ describe("deriveCommandCenterProgress", () => {
         id: "a",
         planProgress: { step: "Wire fleet rows", completedSteps: 2, totalSteps: 5 },
       }),
-      "working",
     );
     expect(progress.fraction).toBeCloseTo(0.4);
     expect(progress.label).toBe("Step 3 of 5 · Wire fleet rows");
@@ -211,21 +210,21 @@ describe("deriveCommandCenterProgress", () => {
   it("never labels a step past the last one", () => {
     const progress = deriveCommandCenterProgress(
       shell({ id: "a", planProgress: { step: "Verify", completedSteps: 5, totalSteps: 5 } }),
-      "working",
     );
     expect(progress.fraction).toBe(1);
     expect(progress.label).toBe("Step 5 of 5 · Verify");
   });
 
-  it("reads a done thread with no plan as full, and anything else as no bar", () => {
-    expect(deriveCommandCenterProgress(shell({ id: "a" }), "done")).toEqual({
-      fraction: 1,
-      label: null,
-    });
-    expect(deriveCommandCenterProgress(shell({ id: "a" }), "working")).toEqual({
+  it("has no bar without a plan, finished or not", () => {
+    expect(deriveCommandCenterProgress(shell({ id: "a" }))).toEqual({
       fraction: null,
       label: null,
     });
+    expect(
+      deriveCommandCenterProgress(
+        shell({ id: "a", planProgress: { step: "x", completedSteps: 0, totalSteps: 0 } }),
+      ),
+    ).toEqual({ fraction: null, label: null });
   });
 });
 

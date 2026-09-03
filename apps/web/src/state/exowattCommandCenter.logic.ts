@@ -127,12 +127,12 @@ export interface ExowattCommandCenterProgress {
 }
 
 /**
- * Turns the shell's transient `planProgress` into a bar. A finished thread
- * with no plan reads as full; anything else without a plan has no bar.
+ * Turns the shell's transient `planProgress` into a bar. A thread without a
+ * plan has no bar — a row of full green bars on finished threads is noise,
+ * and the status word already says "Done".
  */
 export function deriveCommandCenterProgress(
-  shell: Pick<EnvironmentThreadShell, "planProgress" | "latestTurn">,
-  status: ExowattCommandCenterThreadStatus,
+  shell: Pick<EnvironmentThreadShell, "planProgress">,
 ): ExowattCommandCenterProgress {
   const plan = shell.planProgress;
   if (plan && plan.totalSteps > 0) {
@@ -143,7 +143,6 @@ export function deriveCommandCenterProgress(
       label: `Step ${current} of ${plan.totalSteps} · ${plan.step}`,
     };
   }
-  if (status === "done") return { fraction: 1, label: null };
   return { fraction: null, label: null };
 }
 
@@ -326,7 +325,7 @@ export function buildCommandCenterAgentCards(input: {
       harnessLabel: formatHarnessLabel(shell.modelSelection.instanceId),
       status,
       statusLabel: EXOWATT_COMMAND_CENTER_STATUS_LABELS[status],
-      progress: deriveCommandCenterProgress(shell, status),
+      progress: deriveCommandCenterProgress(shell),
       liveSubagents: rows.filter(isSubagentRowLive),
       settledSubagents: rows.filter((row) => !isSubagentRowLive(row)),
       relation: sameThread(input.focused, threadRef) ? "focused" : null,
