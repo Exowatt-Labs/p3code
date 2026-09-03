@@ -28,7 +28,7 @@ import {
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import type { ServerProviderDraft } from "../providerSnapshot.ts";
 import {
-  makeManualOnlyProviderMaintenanceCapabilities,
+  makeProviderMaintenanceCapabilities,
   makeStaticProviderMaintenanceResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
 } from "../providerMaintenance.ts";
@@ -37,14 +37,20 @@ import {
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
 } from "../providerUpdateSettings.ts";
-import { PHI_NPM_PACKAGE } from "../phi/PhiRpc.ts";
+import { PHI_VERSIONS_MANIFEST_URL } from "../phi/PhiRpc.ts";
 
 const decodePhiSettings = Schema.decodeSync(PhiSettings);
 const DRIVER_KIND = ProviderDriverKind.make("phi");
+// exowatt: latest version comes from the Forca versions feed (URL package
+// name → manifest lookup in providerMaintenance) and the update is phi's own
+// self-updater, which runs the Forca phi-install.sh for the newest release.
 const UPDATE = makeStaticProviderMaintenanceResolver(
-  makeManualOnlyProviderMaintenanceCapabilities({
+  makeProviderMaintenanceCapabilities({
     provider: DRIVER_KIND,
-    packageName: PHI_NPM_PACKAGE,
+    packageName: PHI_VERSIONS_MANIFEST_URL,
+    updateExecutable: "phi",
+    updateArgs: ["update", "--self"],
+    updateLockKey: "phi",
   }),
 );
 
