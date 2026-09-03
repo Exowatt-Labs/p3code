@@ -708,6 +708,13 @@ export const DeviceToolkitRegistrationLive = Layer.mergeAll(
   DeviceScreenshotRegistrationLive,
 );
 
+// Exowatt: Command Center relay tools. Registered for every session; each
+// handler checks the "command-center" capability on the credential, so an
+// ordinary provider session that lists them gets a clear refusal, not access.
+export const CommandCenterToolkitRegistrationLive = McpServer.toolkit(CommandCenterToolkit).pipe(
+  Layer.provide(CommandCenterToolkitHandlersLive),
+);
+
 const McpTransportLive = McpServer.layerHttp({
   name: "T3 Code",
   version: packageJson.version,
@@ -726,4 +733,5 @@ export const layer = Layer.mergeAll(
   WorktreeToolkitRegistrationLive,
   PullRequestsToolkitRegistrationLive,
   DeviceToolkitRegistrationLive,
+  CommandCenterToolkitRegistrationLive,
 ).pipe(Layer.provideMerge(McpTransportLive));
