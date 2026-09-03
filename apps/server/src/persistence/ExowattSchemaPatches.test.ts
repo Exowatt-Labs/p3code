@@ -10,7 +10,7 @@ import * as NodeSqliteClient from "./NodeSqliteClient.ts";
 const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
 
 layer("ExowattSchemaPatches", (it) => {
-  it.effect("adds the thread icon and origin columns after upstream migrations, idempotently", () =>
+  it.effect("adds the Exowatt thread/message columns after upstream migrations, idempotently", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
@@ -21,6 +21,7 @@ layer("ExowattSchemaPatches", (it) => {
       `;
       assert.ok(columns.some((column) => column.name === "exowatt_icon"));
       assert.ok(columns.some((column) => column.name === "exowatt_origin_json"));
+      assert.ok(columns.some((column) => column.name === "exowatt_supervision_json"));
       const messageColumns = yield* sql<{ readonly name: string }>`
         PRAGMA table_info(projection_thread_messages)
       `;

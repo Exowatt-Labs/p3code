@@ -216,4 +216,62 @@ layer("ProjectionSnapshotQuery: Exowatt thread origin", (it) => {
       );
     }),
   );
+
+  it.effect("projects a persisted supervision record onto thread, shell and detail reads", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projects = yield* ProjectionProjectRepository;
+      const threads = yield* ProjectionThreadRepository;
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const supervision = {
+        supervisorThreadId: dispatcherId,
+        policy: { idleThresholdMs: 600_000, maxSessionRestarts: 1, maxFailuresPerStep: 3 },
+        step: "2/5 Wire the API",
+        failureCount: 1,
+        restartCount: 0,
+        hold: null,
+        lastActionAt: now,
+        updatedAt: now,
+      };
+
+      yield* resetTables;
+      yield* projects.upsert({
+        projectId,
+        title: "Origin project",
+        workspaceRoot: "/tmp/project-origin",
+        defaultModelSelection: null,
+        defaultThreadEnvMode: null,
+        scripts: [],
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      });
+      yield* threads.upsert(threadRow(dispatcherId));
+      yield* threads.upsert(threadRow(dispatchedId, { origin, supervision }));
+      for (const projector of Object.values(ORCHESTRATION_PROJECTOR_NAMES)) {
+        yield* sql`
+          INSERT INTO projection_state (projector, last_applied_sequence, updated_at)
+          VALUES (${projector}, 2, ${now})
+        `;
+      }
+
+      const snapshot = yield* snapshotQuery.getSnapshot();
+      const byId = new Map(snapshot.threads.map((thread) => [thread.id, thread]));
+      assert.deepStrictEqual(byId.get(dispatchedId)?.supervision, supervision);
+      assert.ok(
+        !("supervision" in (byId.get(dispatcherId) ?? {})),
+        "unsupervised thread omits supervision",
+      );
+
+      const shell = yield* snapshotQuery.getShellSnapshot();
+      const shellById = new Map(shell.threads.map((thread) => [thread.id, thread]));
+      assert.deepStrictEqual(shellById.get(dispatchedId)?.supervision, supervision);
+      assert.ok(!("supervision" in (shellById.get(dispatcherId) ?? {})));
+
+      const threadShell = yield* snapshotQuery.getThreadShellById(dispatchedId);
+      assert.deepStrictEqual(Option.getOrNull(threadShell)?.supervision, supervision);
+      const detail = yield* snapshotQuery.getThreadDetailById(dispatchedId);
+      assert.deepStrictEqual(Option.getOrNull(detail)?.supervision, supervision);
+    }),
+  );
 });
