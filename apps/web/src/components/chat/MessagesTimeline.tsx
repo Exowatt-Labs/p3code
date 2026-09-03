@@ -418,6 +418,7 @@ function TimelineListFooter({
 }
 
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
+const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
   on: {
@@ -2785,6 +2786,46 @@ function AssistantMessageMeta({
           </TooltipPopup>
         </Tooltip>
       )}
+    </div>
+  );
+}
+
+function AgentDigestTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-digest" }> }) {
+  const ctx = use(TimelineRowCtx);
+  const { digest } = row;
+  const model =
+    digest.model && /luna/i.test(digest.model)
+      ? "Luna"
+      : formatSubagentModelLabel(digest.model, null);
+  return (
+    <div
+      className={cn(
+        "min-w-0 border-l-2 py-0.5 pl-3",
+        digest.tone === "error"
+          ? "border-red-500"
+          : digest.tone === "muted"
+            ? "border-border"
+            : "border-blue-500/50",
+      )}
+      data-command-center-digest-tone={digest.tone}
+    >
+      <div className="mb-1 flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
+        <span className="truncate font-medium text-foreground">{digest.title}</span>
+        <span className="shrink-0">reports</span>
+        {model ? <span className="shrink-0">{model}</span> : null}
+        <span className="ms-auto shrink-0 tabular-nums text-muted-foreground/70">
+          {formatDayAwareTimestamp(digest.createdAt, ctx.timestampFormat)}
+        </span>
+      </div>
+      <ChatMarkdown
+        text={digest.text}
+        cwd={ctx.markdownCwd}
+        threadRef={ctx.threadRef ?? undefined}
+        lineBreaks={shouldPreserveAssistantLineBreaks(digest.text)}
+        skills={ctx.skills}
+        onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+        onImageExpand={ctx.onImageExpand}
+      />
     </div>
   );
 }

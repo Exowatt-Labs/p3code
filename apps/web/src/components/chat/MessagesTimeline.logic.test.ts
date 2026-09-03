@@ -1165,6 +1165,68 @@ describe("deriveMessagesTimelineRows", () => {
     expect(computeStableMessagesTimelineRows(settledRows, stable).result).toEqual(settledRows);
   });
 
+  it("inserts explicit Command Center digests into timeline order", () => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "user-entry",
+          kind: "message",
+          createdAt: "2026-01-01T00:00:00Z",
+          message: {
+            id: "user-1" as never,
+            role: "user",
+            text: "Check release status",
+            turnId: null,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "assistant-entry",
+          kind: "message",
+          createdAt: "2026-01-01T00:00:20Z",
+          message: {
+            id: "assistant-1" as never,
+            role: "assistant",
+            text: "Relayed.",
+            turnId: null,
+            createdAt: "2026-01-01T00:00:20Z",
+            updatedAt: "2026-01-01T00:00:20Z",
+            streaming: false,
+          },
+        },
+      ],
+      commandCenterDigests: [
+        {
+          id: "command-center-digest:listener",
+          taskId: "listener",
+          title: "release-listener",
+          role: "listener",
+          model: "luna",
+          text: "The checks passed.",
+          tone: "info",
+          turnId: null,
+          createdAt: "2026-01-01T00:00:10Z",
+        },
+      ],
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    });
+
+    expect(rows.map((row) => row.id)).toEqual([
+      "user-entry",
+      "command-center-digest:listener",
+      "assistant-entry",
+    ]);
+    expect(rows[1]).toMatchObject({
+      kind: "agent-digest",
+      digest: { taskId: "listener", text: "The checks passed." },
+    });
+  });
+
   it("only enables assistant copy for the terminal assistant message in a turn", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [

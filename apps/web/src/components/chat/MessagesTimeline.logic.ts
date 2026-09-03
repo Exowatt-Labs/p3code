@@ -559,6 +559,12 @@ type MessagesTimelineRowContent =
       active: boolean;
     }
   | {
+      kind: "agent-digest";
+      id: string;
+      createdAt: string;
+      digest: ExowattCommandCenterDigest;
+    }
+  | {
       kind: "message";
       id: string;
       createdAt: string;
