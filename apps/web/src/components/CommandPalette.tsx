@@ -49,6 +49,7 @@ import {
   MessageSquareIcon,
   PaletteIcon,
   ScrollTextIcon,
+  SparklesIcon,
   ServerIcon,
   SettingsIcon,
   SquarePenIcon,
@@ -177,6 +178,7 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
+import { EXOWATT_CHANGELOG_LABEL, EXOWATT_CHANGELOG_ROUTE } from "./exowatt/ExowattChangelogButton";
 import { useExowattOpenLogs } from "./exowatt/ExowattLogsButton";
 import { getProjectOrderKey, selectProjectGroupingSettings } from "../logicalProject";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
@@ -1782,6 +1784,17 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "settings.open",
     run: async () => {
       await navigate({ to: "/settings" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:exowatt-changelog",
+    searchTerms: ["what's new", "whats new", "changelog", "release notes", "version", "update"],
+    title: EXOWATT_CHANGELOG_LABEL,
+    icon: <SparklesIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: EXOWATT_CHANGELOG_ROUTE });
     },
   });
 
