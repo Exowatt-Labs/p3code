@@ -53,6 +53,7 @@ export const ORCHESTRATION_WS_METHODS = {
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
+  getSubagentHistory: "orchestration.getSubagentHistory",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
 } as const;
@@ -1744,6 +1745,43 @@ export const OrchestrationSearchThreadsResult = Schema.Struct({
 });
 export type OrchestrationSearchThreadsResult = typeof OrchestrationSearchThreadsResult.Type;
 
+// exowatt: subagent drill-down. The projection keeps only the LATEST
+// task.progress / tool.progress row per task (stable ids), so the full
+// per-agent trail lives in the append-only event log. This pages that log
+// newest-first by event sequence; the client reverses into chronological order.
+export const OrchestrationGetSubagentHistoryInput = Schema.Struct({
+  threadId: ThreadId,
+  taskId: TrimmedNonEmptyString,
+  /** Exclusive upper bound on event sequence: pass `nextBefore` to page older. */
+  before: Schema.optionalKey(Schema.Int),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
+});
+export type OrchestrationGetSubagentHistoryInput = typeof OrchestrationGetSubagentHistoryInput.Type;
+
+export const OrchestrationSubagentHistoryEntry = Schema.Struct({
+  /** Event-log sequence: a total order and the paging cursor. */
+  sequence: Schema.Int,
+  activity: OrchestrationThreadActivity,
+});
+export type OrchestrationSubagentHistoryEntry = typeof OrchestrationSubagentHistoryEntry.Type;
+
+export const OrchestrationGetSubagentHistoryResult = Schema.Struct({
+  /** Chronological (ascending sequence). */
+  entries: Schema.Array(OrchestrationSubagentHistoryEntry),
+  /** Cursor for the next older page, or null when this page reached the start. */
+  nextBefore: Schema.NullOr(Schema.Int),
+});
+export type OrchestrationGetSubagentHistoryResult =
+  typeof OrchestrationGetSubagentHistoryResult.Type;
+
+export class OrchestrationGetSubagentHistoryError extends Schema.TaggedErrorClass<OrchestrationGetSubagentHistoryError>()(
+  "OrchestrationGetSubagentHistoryError",
+  {
+    message: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
 export const OrchestrationGetWorkflowScriptInput = Schema.Struct({
   threadId: ThreadId,
   /** Absolute path from the workflow's runHandles.scriptPath. The server
@@ -1816,6 +1854,10 @@ export const OrchestrationRpcSchemas = {
   getArchivedShellSnapshot: {
     input: Schema.Struct({}),
     output: OrchestrationShellSnapshot,
+  },
+  getSubagentHistory: {
+    input: OrchestrationGetSubagentHistoryInput,
+    output: OrchestrationGetSubagentHistoryResult,
   },
   subscribeThread: {
     input: OrchestrationSubscribeThreadInput,
