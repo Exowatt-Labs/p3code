@@ -18,6 +18,7 @@ import {
   ThreadTitleState,
   ThreadId,
   ThreadOrigin,
+  ThreadSupervision,
   TurnId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -43,6 +44,8 @@ export const ProjectionThread = Schema.Struct({
   icon: Schema.optional(Schema.NullOr(Schema.String)),
   // Exowatt: who dispatched the thread; immutable after creation.
   origin: Schema.optional(Schema.NullOr(ThreadOrigin)),
+  // Exowatt: keep-alive policy + supervisor bookkeeping; null = not supervised.
+  supervision: Schema.optional(Schema.NullOr(ThreadSupervision)),
   latestTurnId: Schema.NullOr(TurnId),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

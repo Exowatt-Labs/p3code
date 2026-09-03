@@ -39,6 +39,8 @@ export type SettleThreadInput = CommandInput<"thread.settle">;
 export type UnsettleThreadInput = CommandInput<"thread.unsettle">;
 export type SnoozeThreadInput = CommandInput<"thread.snooze">;
 export type UnsnoozeThreadInput = CommandInput<"thread.unsnooze">;
+export type SetThreadSupervisionInput = CommandInput<"thread.supervision.set">;
+export type ClearThreadSupervisionInput = CommandInput<"thread.supervision.clear">;
 export type PinThreadInput = CommandInput<"thread.pin">;
 export type UnpinThreadInput = CommandInput<"thread.unpin">;
 export type ReorderPinnedThreadInput = CommandInput<"thread.pin.reorder">;
@@ -205,6 +207,25 @@ export const unsnoozeThread: (input: UnsnoozeThreadInput) => CommandEffect = Eff
     commandId: yield* commandId(input),
   });
 });
+
+export const setThreadSupervision: (input: SetThreadSupervisionInput) => CommandEffect = Effect.fn(
+  "EnvironmentCommands.setThreadSupervision",
+)(function* (input) {
+  return yield* dispatch({
+    ...input,
+    type: "thread.supervision.set",
+    commandId: yield* commandId(input),
+  });
+});
+
+export const clearThreadSupervision: (input: ClearThreadSupervisionInput) => CommandEffect =
+  Effect.fn("EnvironmentCommands.clearThreadSupervision")(function* (input) {
+    return yield* dispatch({
+      ...input,
+      type: "thread.supervision.clear",
+      commandId: yield* commandId(input),
+    });
+  });
 
 export const pinThread: (input: PinThreadInput) => CommandEffect = Effect.fn(
   "EnvironmentCommands.pinThread",

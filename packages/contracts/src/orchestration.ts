@@ -54,6 +54,53 @@ export type ThreadOrigin = typeof ThreadOrigin.Type;
 /** Optional so payloads from pre-origin servers still decode; null means "created by hand". */
 export const ExowattThreadOrigin = Schema.optional(Schema.NullOr(ThreadOrigin));
 
+/**
+ * Exowatt: keep-alive / crash-guard policy for one thread. The server-side
+ * supervisor is a quiet backstop: it acts only when the thread goes silent
+ * or its session dies, and it speaks only when it acted or gave up.
+ */
+export const ThreadSupervisionPolicy = Schema.Struct({
+  /** Resume a thread whose last plan is incomplete after this much silence. */
+  idleThresholdMs: PositiveInt,
+  /** Restart a crashed session at most this many times on the same step. */
+  maxSessionRestarts: NonNegativeInt,
+  /** Stop intervening and surface to the user after this many interventions
+   * on the same step without progress. */
+  maxFailuresPerStep: PositiveInt,
+});
+export type ThreadSupervisionPolicy = typeof ThreadSupervisionPolicy.Type;
+
+export const DEFAULT_THREAD_SUPERVISION_POLICY: ThreadSupervisionPolicy = {
+  idleThresholdMs: 10 * 60 * 1_000,
+  maxSessionRestarts: 1,
+  maxFailuresPerStep: 3,
+};
+
+/** Why the supervisor stopped intervening. Cleared by thread.supervision.set. */
+export const ThreadSupervisionHold = Schema.Struct({
+  reason: TrimmedNonEmptyString,
+  step: Schema.NullOr(TrimmedNonEmptyString),
+  heldAt: IsoDateTime,
+});
+export type ThreadSupervisionHold = typeof ThreadSupervisionHold.Type;
+
+export const ThreadSupervision = Schema.Struct({
+  /** The thread whose relay asked for supervision; null when set by hand. */
+  supervisorThreadId: Schema.NullOr(ThreadId),
+  policy: ThreadSupervisionPolicy,
+  /** Progress signature the counters are scoped to; a new step resets them. */
+  step: Schema.NullOr(TrimmedNonEmptyString),
+  failureCount: NonNegativeInt,
+  restartCount: NonNegativeInt,
+  hold: Schema.NullOr(ThreadSupervisionHold),
+  /** Last resume/restart the supervisor issued; silence is measured from here too. */
+  lastActionAt: Schema.NullOr(IsoDateTime),
+  updatedAt: IsoDateTime,
+});
+export type ThreadSupervision = typeof ThreadSupervision.Type;
+/** Optional so payloads from pre-supervision servers still decode; null means "not supervised". */
+export const ExowattThreadSupervision = Schema.optional(Schema.NullOr(ThreadSupervision));
+
 export const ORCHESTRATION_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
   getWorkflowScript: "orchestration.getWorkflowScript",
@@ -769,6 +816,7 @@ export const OrchestrationThread = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   icon: ExowattThreadIcon,
   origin: ExowattThreadOrigin,
+  supervision: ExowattThreadSupervision,
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -857,6 +905,7 @@ export const OrchestrationThreadShell = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   icon: ExowattThreadIcon,
   origin: ExowattThreadOrigin,
+  supervision: ExowattThreadSupervision,
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -1143,6 +1192,30 @@ const ThreadSnoozeCommand = Schema.Struct({
   snoozedUntil: IsoDateTime,
 });
 
+// Exowatt: put a thread under (or refresh) supervision. Omitted policy fields
+// keep the thread's current values, else the defaults. Always clears any
+// hold and resets the per-step counters — this is also how a hold is released.
+const ThreadSupervisionSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.supervision.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  /** The relay thread asking; absent/null when the user set it by hand. */
+  supervisorThreadId: Schema.optional(Schema.NullOr(ThreadId)),
+  policy: Schema.optional(
+    Schema.Struct({
+      idleThresholdMs: Schema.optional(PositiveInt),
+      maxSessionRestarts: Schema.optional(NonNegativeInt),
+      maxFailuresPerStep: Schema.optional(PositiveInt),
+    }),
+  ),
+});
+
+const ThreadSupervisionClearCommand = Schema.Struct({
+  type: Schema.Literal("thread.supervision.clear"),
+  commandId: CommandId,
+  threadId: ThreadId,
+});
+
 const ThreadUnsnoozeCommand = Schema.Struct({
   type: Schema.Literal("thread.unsnooze"),
   commandId: CommandId,
@@ -1390,6 +1463,8 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ThreadUnsettleCommand,
   ThreadSnoozeCommand,
   ThreadUnsnoozeCommand,
+  ThreadSupervisionSetCommand,
+  ThreadSupervisionClearCommand,
   ThreadPinCommand,
   ThreadUnpinCommand,
   ThreadPinReorderCommand,
@@ -1423,6 +1498,8 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadUnsettleCommand,
   ThreadSnoozeCommand,
   ThreadUnsnoozeCommand,
+  ThreadSupervisionSetCommand,
+  ThreadSupervisionClearCommand,
   ThreadPinCommand,
   ThreadUnpinCommand,
   ThreadPinReorderCommand,
@@ -1630,6 +1707,8 @@ export const OrchestrationEventType = Schema.Literals([
   "thread.unsettled",
   "thread.snoozed",
   "thread.unsnoozed",
+  "thread.supervision.set",
+  "thread.supervision.cleared",
   "thread.pinned",
   "thread.unpinned",
   "thread.pin-reordered",
@@ -1749,6 +1828,19 @@ export const ThreadUnsnoozedPayload = Schema.Struct({
   // thread.unsettled's activity resets. Timer wakes emit no event: clients
   // derive them from snoozedUntil passing.
   reason: Schema.Literals(["user", "activity"]),
+  updatedAt: IsoDateTime,
+});
+
+// Exowatt: the full supervision record after a set (policy refresh, hold
+// release) — clients replace, never merge.
+export const ThreadSupervisionSetPayload = Schema.Struct({
+  threadId: ThreadId,
+  supervision: ThreadSupervision,
+  updatedAt: IsoDateTime,
+});
+
+export const ThreadSupervisionClearedPayload = Schema.Struct({
+  threadId: ThreadId,
   updatedAt: IsoDateTime,
 });
 
@@ -2021,6 +2113,16 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.unsnoozed"),
     payload: ThreadUnsnoozedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.supervision.set"),
+    payload: ThreadSupervisionSetPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.supervision.cleared"),
+    payload: ThreadSupervisionClearedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,
