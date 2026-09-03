@@ -42,6 +42,7 @@ import { Toggle } from "../ui/toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ExowattAgentsViewToggle } from "./ExowattAgentsViewToggle";
 
 const STATUS_FILTERS: ReadonlyArray<{ value: ExowattFleetStatusFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -382,6 +383,7 @@ export function ExowattAgentsFleetPage() {
         {summary.total} {summary.total === 1 ? "agent" : "agents"} · {summary.threads}{" "}
         {summary.threads === 1 ? "thread" : "threads"}
       </span>
+      <ExowattAgentsViewToggle />
     </div>
   );
 
