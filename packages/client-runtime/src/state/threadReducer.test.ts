@@ -136,6 +136,60 @@ describe("applyThreadDetailEvent", () => {
     });
   });
 
+  describe("thread.supervision.set / cleared (Exowatt)", () => {
+    const supervision = {
+      supervisorThreadId: ThreadId.make("thread-command-center"),
+      policy: { idleThresholdMs: 600_000, maxSessionRestarts: 1, maxFailuresPerStep: 3 },
+      step: null,
+      failureCount: 0,
+      restartCount: 0,
+      hold: null,
+      lastActionAt: null,
+      updatedAt: "2026-04-01T01:00:00.000Z",
+    };
+
+    it("replaces the supervision record and bumps updatedAt", () => {
+      const result = applyThreadDetailEvent(baseThread, {
+        ...baseEventFields,
+        sequence: 1,
+        occurredAt: "2026-04-01T01:00:00.000Z",
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-1"),
+        type: "thread.supervision.set",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          supervision,
+          updatedAt: "2026-04-01T01:00:00.000Z",
+        },
+      });
+      expect(result.kind).toBe("updated");
+      if (result.kind === "updated") {
+        expect(result.thread.supervision).toEqual(supervision);
+        expect(result.thread.updatedAt).toBe("2026-04-01T01:00:00.000Z");
+      }
+    });
+
+    it("clears the supervision record", () => {
+      const result = applyThreadDetailEvent(
+        { ...baseThread, supervision },
+        {
+          ...baseEventFields,
+          sequence: 2,
+          occurredAt: "2026-04-01T02:00:00.000Z",
+          aggregateKind: "thread",
+          aggregateId: ThreadId.make("thread-1"),
+          type: "thread.supervision.cleared",
+          payload: { threadId: ThreadId.make("thread-1"), updatedAt: "2026-04-01T02:00:00.000Z" },
+        },
+      );
+      expect(result.kind).toBe("updated");
+      if (result.kind === "updated") {
+        expect(result.thread.supervision).toBeNull();
+        expect(result.thread.updatedAt).toBe("2026-04-01T02:00:00.000Z");
+      }
+    });
+  });
+
   describe("thread.deleted", () => {
     it("returns deleted signal", () => {
       const result = applyThreadDetailEvent(baseThread, {

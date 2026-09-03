@@ -1,4 +1,5 @@
 import {
+  DEFAULT_THREAD_SUPERVISION_POLICY,
   EventId,
   MAX_SCRIPT_ID_LENGTH,
   SCRIPT_RUN_COMMAND_PATTERN,
@@ -11,6 +12,7 @@ import {
   type OrchestrationReadModel,
   type OrchestrationThread,
   type OrchestrationThreadActivity,
+  type ThreadSupervisionPolicy,
 } from "@t3tools/contracts";
 import { compareDateTimeStrings } from "@t3tools/shared/dateTime";
 import * as DateTime from "effect/DateTime";
@@ -711,6 +713,86 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           threadId: command.threadId,
           reason: command.reason,
           updatedAt: alreadyAwake ? thread.updatedAt : occurredAt,
+        },
+      };
+    }
+
+    case "thread.supervision.set": {
+      // Exowatt: put a thread under supervision / refresh its policy /
+      // release a hold. Counters and hold always reset: the caller is
+      // asserting "watch this from here".
+      const thread = yield* requireThreadNotArchived({
+        readModel,
+        command,
+        threadId: command.threadId,
+      });
+      const supervisorThreadId =
+        command.supervisorThreadId === undefined
+          ? (thread.supervision?.supervisorThreadId ?? null)
+          : command.supervisorThreadId;
+      if (supervisorThreadId !== null) {
+        if (supervisorThreadId === command.threadId) {
+          return yield* new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail: `Thread '${command.threadId}' cannot supervise itself.`,
+          });
+        }
+        yield* requireThread({ readModel, command, threadId: supervisorThreadId });
+      }
+      const basePolicy = thread.supervision?.policy ?? DEFAULT_THREAD_SUPERVISION_POLICY;
+      const policy: ThreadSupervisionPolicy = {
+        idleThresholdMs: command.policy?.idleThresholdMs ?? basePolicy.idleThresholdMs,
+        maxSessionRestarts: command.policy?.maxSessionRestarts ?? basePolicy.maxSessionRestarts,
+        maxFailuresPerStep: command.policy?.maxFailuresPerStep ?? basePolicy.maxFailuresPerStep,
+      };
+      const occurredAt = yield* nowIso;
+      return {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        })),
+        type: "thread.supervision.set",
+        payload: {
+          threadId: command.threadId,
+          supervision: {
+            supervisorThreadId,
+            policy,
+            step: null,
+            failureCount: 0,
+            restartCount: 0,
+            hold: null,
+            lastActionAt: null,
+            updatedAt: occurredAt,
+          },
+          updatedAt: occurredAt,
+        },
+      };
+    }
+
+    case "thread.supervision.clear": {
+      const thread = yield* requireThread({
+        readModel,
+        command,
+        threadId: command.threadId,
+      });
+      // Idempotent by re-emission (see thread.unsnooze): clearing an
+      // unsupervised thread lands on the same null state without churning
+      // updatedAt.
+      const alreadyClear = thread.supervision == null;
+      const occurredAt = yield* nowIso;
+      return {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        })),
+        type: "thread.supervision.cleared",
+        payload: {
+          threadId: command.threadId,
+          updatedAt: alreadyClear ? thread.updatedAt : occurredAt,
         },
       };
     }

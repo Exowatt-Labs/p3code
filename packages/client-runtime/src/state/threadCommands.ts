@@ -28,6 +28,8 @@ import {
   type UnarchiveThreadInput,
   type UnpinThreadInput,
   type UnsettleThreadInput,
+  type SetThreadSupervisionInput,
+  type ClearThreadSupervisionInput,
   type UnsnoozeThreadInput,
   type UpdateThreadMetadataInput,
   archiveThread,
@@ -51,6 +53,8 @@ import {
   unpinThread,
   unsettleThread,
   unsnoozeThread,
+  setThreadSupervision,
+  clearThreadSupervision,
   updateThreadMetadata,
 } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -77,6 +81,8 @@ export type {
   UnpinThreadInput,
   UnsettleThreadInput,
   UnsnoozeThreadInput,
+  SetThreadSupervisionInput,
+  ClearThreadSupervisionInput,
   UpdateThreadMetadataInput,
 } from "../operations/commands.ts";
 
@@ -135,6 +141,19 @@ export function createThreadEnvironmentAtoms<R, E>(
     unsnooze: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unsnooze",
       execute: (input: UnsnoozeThreadInput) => unsnoozeThread(input),
+      scheduler,
+      concurrency,
+    }),
+    // Exowatt: keep-alive / crash-guard supervision (Command Center duties).
+    setSupervision: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:supervision-set",
+      execute: (input: SetThreadSupervisionInput) => setThreadSupervision(input),
+      scheduler,
+      concurrency,
+    }),
+    clearSupervision: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:supervision-clear",
+      execute: (input: ClearThreadSupervisionInput) => clearThreadSupervision(input),
       scheduler,
       concurrency,
     }),

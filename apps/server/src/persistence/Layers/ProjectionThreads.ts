@@ -14,7 +14,12 @@ import {
   ProjectionThreadRepository,
   type ProjectionThreadRepositoryShape,
 } from "../Services/ProjectionThreads.ts";
-import { ModelSelection, ThreadLinkedPullRequest, ThreadOrigin } from "@t3tools/contracts";
+import {
+  ModelSelection,
+  ThreadLinkedPullRequest,
+  ThreadOrigin,
+  ThreadSupervision,
+} from "@t3tools/contracts";
 
 const ProjectionThreadDbRow = ProjectionThread.mapFields(
   Struct.assign({
@@ -22,6 +27,7 @@ const ProjectionThreadDbRow = ProjectionThread.mapFields(
     linkedPullRequest: Schema.NullOr(Schema.fromJsonString(ThreadLinkedPullRequest)),
     branchPullRequest: Schema.NullOr(Schema.fromJsonString(ThreadLinkedPullRequest)),
     origin: Schema.NullOr(Schema.fromJsonString(ThreadOrigin)),
+    supervision: Schema.NullOr(Schema.fromJsonString(ThreadSupervision)),
   }),
 );
 type ProjectionThreadDbRow = typeof ProjectionThreadDbRow.Type;
@@ -46,6 +52,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           branch_pull_request_json,
           exowatt_icon,
           exowatt_origin_json,
+          exowatt_supervision_json,
           latest_turn_id,
           created_at,
           updated_at,
@@ -79,6 +86,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           ${row.branchPullRequest === undefined || row.branchPullRequest === null ? null : JSON.stringify(row.branchPullRequest)},
           ${row.icon ?? null},
           ${row.origin === undefined || row.origin === null ? null : JSON.stringify(row.origin)},
+          ${row.supervision === undefined || row.supervision === null ? null : JSON.stringify(row.supervision)},
           ${row.latestTurnId},
           ${row.createdAt},
           ${row.updatedAt},
@@ -112,6 +120,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           branch_pull_request_json = excluded.branch_pull_request_json,
           exowatt_icon = excluded.exowatt_icon,
           exowatt_origin_json = excluded.exowatt_origin_json,
+          exowatt_supervision_json = excluded.exowatt_supervision_json,
           latest_turn_id = excluded.latest_turn_id,
           created_at = excluded.created_at,
           updated_at = excluded.updated_at,
@@ -152,6 +161,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           branch_pull_request_json AS "branchPullRequest",
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
+          exowatt_supervision_json AS "supervision",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -194,6 +204,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           branch_pull_request_json AS "branchPullRequest",
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
+          exowatt_supervision_json AS "supervision",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
