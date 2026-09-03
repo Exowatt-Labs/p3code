@@ -8,7 +8,7 @@ import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
-import { HttpClient } from "effect/unstable/http";
+import { HttpClient, HttpClientResponse } from "effect/unstable/http";
 import {
   createProviderVersionAdvisory,
   enrichProviderSnapshotWithVersionAdvisory,
@@ -83,6 +83,42 @@ const installedPackageToolProvider: ServerProvider = {
 };
 
 it.layer(NodeServices.layer)("providerMaintenance", (it) => {
+  it.effect("exowatt: reads latest from a versions manifest when the package name is a URL", () =>
+    resolveLatestProviderVersion(
+      makeProviderMaintenanceCapabilities({
+        provider: driver("phi"),
+        packageName: "https://forca.example/downloads/versions.json",
+        updateExecutable: "phi",
+        updateArgs: ["update", "--self"],
+        updateLockKey: "phi",
+      }),
+    ).pipe(
+      Effect.provideService(ProviderVersionCache, new Map()),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          expect(request.url).toBe("https://forca.example/downloads/versions.json");
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({ latest: { version: "0.83.0-exo.29", releaseId: "x" } }),
+            ),
+          );
+        }),
+      ),
+      Effect.map((version) => {
+        expect(version).toBe("0.83.0-exo.29");
+        expect(
+          createProviderVersionAdvisory({
+            driver: driver("phi"),
+            currentVersion: "0.83.0-exo.26",
+            latestVersion: version,
+          }).status,
+        ).toBe("behind_latest");
+      }),
+    ),
+  );
+
   it.effect("reads cached versions through the injectable cache reference", () =>
     resolveLatestProviderVersion(packageToolUpdate.resolve()).pipe(
       Effect.provideService(
