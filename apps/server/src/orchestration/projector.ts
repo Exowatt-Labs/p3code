@@ -26,6 +26,8 @@ import {
   ThreadPinnedPayload,
   ThreadPinReorderedPayload,
   ThreadSnoozedPayload,
+  ThreadSupervisionClearedPayload,
+  ThreadSupervisionSetPayload,
   ThreadUnpinnedPayload,
   ThreadUnarchivedPayload,
   ThreadUnsettledPayload,
@@ -413,6 +415,33 @@ export function projectEvent(
           threads: updateThread(nextBase.threads, payload.threadId, {
             snoozedUntil: null,
             snoozedAt: null,
+            updatedAt: payload.updatedAt,
+          }),
+        })),
+      );
+
+    case "thread.supervision.set":
+      return decodeForEvent(ThreadSupervisionSetPayload, event.payload, event.type, "payload").pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThread(nextBase.threads, payload.threadId, {
+            supervision: payload.supervision,
+            updatedAt: payload.updatedAt,
+          }),
+        })),
+      );
+
+    case "thread.supervision.cleared":
+      return decodeForEvent(
+        ThreadSupervisionClearedPayload,
+        event.payload,
+        event.type,
+        "payload",
+      ).pipe(
+        Effect.map((payload) => ({
+          ...nextBase,
+          threads: updateThread(nextBase.threads, payload.threadId, {
+            supervision: null,
             updatedAt: payload.updatedAt,
           }),
         })),
