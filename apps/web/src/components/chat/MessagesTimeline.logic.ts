@@ -29,6 +29,7 @@ import {
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
+import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import type { QueuedComposerMessage } from "../../queuedMessageStore";
 import {
@@ -404,6 +405,12 @@ export type MessagesTimelineRow =
       id: string;
       createdAt: string;
       label: string;
+    }
+  | {
+      kind: "agent-digest";
+      id: string;
+      createdAt: string;
+      digest: ExowattCommandCenterDigest;
     }
   | {
       kind: "message";
@@ -975,6 +982,7 @@ export function deriveMessagesTimelineRows(input: {
   worktreeSetup?: WorktreeSetupSnapshot | null;
   /** Messages sent during the running turn, rendered after the live rows. */
   queuedMessages?: ReadonlyArray<QueuedComposerMessage>;
+  commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
 }): MessagesTimelineRow[] {
   const turnDiffSummaryByAssistantMessageId = new Map<MessageId, TurnDiffSummary>();
   for (const summary of input.turnDiffSummaries) {
@@ -1483,6 +1491,19 @@ export function deriveMessagesTimelineRows(input: {
       isNext: index === 0,
     });
   });
+  for (const digest of input.commandCenterDigests ?? []) {
+    const row: MessagesTimelineRow = {
+      kind: "agent-digest",
+      id: digest.id,
+      createdAt: digest.createdAt,
+      digest,
+    };
+    const insertAt = rows.findIndex(
+      (existing) => existing.createdAt === null || existing.createdAt > digest.createdAt,
+    );
+    if (insertAt === -1) rows.push(row);
+    else rows.splice(insertAt, 0, row);
+  }
   return rows;
 }
 
@@ -1642,6 +1663,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bq = b as typeof a;
       return a.queuedMessage === bq.queuedMessage && a.isNext === bq.isNext;
     }
+    case "agent-digest":
+      return a.digest === (b as typeof a).digest;
 
     case "work": {
       const bw = b as typeof a;

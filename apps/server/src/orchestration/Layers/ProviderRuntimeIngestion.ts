@@ -489,6 +489,7 @@ function taskLinkageActivityFields(payload: Record<string, unknown>): Record<str
     "typedUsage",
     "status",
     "error",
+    "resultOrigin",
   ] as const) {
     if (payload[key] !== undefined) {
       fields[key] = payload[key];
