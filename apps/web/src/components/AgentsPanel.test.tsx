@@ -32,6 +32,7 @@ function directAgent(overrides: Partial<RuntimeSubagent>): RuntimeSubagent {
     workflowName: null,
     phases: [],
     runHandles: null,
+    monitorTargetThreadId: null,
     recentActivity: [],
     firstSeenAt: "2026-09-01T18:00:00.000Z",
     startedAt: "2026-09-01T18:00:00.000Z",

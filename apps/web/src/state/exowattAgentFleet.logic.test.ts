@@ -89,6 +89,7 @@ function agent(overrides: {
     workflowName: null,
     phases: [],
     runHandles: null,
+    monitorTargetThreadId: null,
     recentActivity: [],
     firstSeenAt: overrides.startedAt ?? iso(-120_000),
     startedAt: overrides.startedAt === undefined ? iso(-120_000) : overrides.startedAt,

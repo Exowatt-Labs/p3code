@@ -53,6 +53,12 @@ export interface PhiSubagentSnapshot {
   readonly usage: PhiSubagentUsage | undefined;
   readonly startedAt: number | undefined;
   readonly endedAt: number | undefined;
+  /**
+   * Exowatt: the P3 thread this run is listening to, when the run declared
+   * one (`monitorTarget: { threadId }` on the run / superview agent record).
+   * Set by Command Center relay listeners; absent for ordinary subagents.
+   */
+  readonly monitorTargetThreadId: string | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -70,6 +76,16 @@ function nonEmpty(value: string | undefined): string | undefined {
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/**
+ * Exowatt: `monitorTarget` as a `{ threadId }` record or a bare thread-id
+ * string; anything else is treated as "no target".
+ */
+export function phiSubagentMonitorTargetThreadId(value: unknown): string | undefined {
+  const target = phiRecordField(value, "monitorTarget");
+  if (typeof target === "string") return nonEmpty(target);
+  return isRecord(target) ? nonEmpty(phiRecordString(target, "threadId")) : undefined;
 }
 
 function normalizeStatus(value: unknown): PhiSubagentRunStatus {
@@ -206,6 +222,7 @@ export function phiSubagentFromRun(value: unknown): PhiSubagentSnapshot | undefi
     usage,
     startedAt: readNumber(value.startedAt),
     endedAt: readNumber(value.endedAt),
+    monitorTargetThreadId: phiSubagentMonitorTargetThreadId(value),
   };
 }
 
@@ -266,6 +283,7 @@ export function phiSubagentFromSuperviewAgent(value: unknown): PhiSubagentSnapsh
     usage,
     startedAt: readNumber(value.startedAt),
     endedAt: readNumber(value.endedAt),
+    monitorTargetThreadId: phiSubagentMonitorTargetThreadId(value),
   };
 }
 

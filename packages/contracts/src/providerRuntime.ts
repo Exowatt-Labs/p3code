@@ -545,6 +545,8 @@ const taskAgentLinkageFields = {
   agentPath: Schema.optional(TrimmedNonEmptyStringSchema),
   /** Provider-synthesized child events belong in Agents, never the parent timeline. */
   timelineBypass: Schema.optional(Schema.Boolean),
+  /** Exowatt: set on listener tasks; the thread this task is watching. */
+  monitorTarget: Schema.optional(TaskMonitorTarget),
 } as const;
 
 export const TaskAgentLinkage = Schema.Struct(taskAgentLinkageFields);

@@ -45,7 +45,31 @@ describe("Phi subagent normalization", () => {
       usage: { input: 10, output: 5, turns: 2, toolCalls: 3, costUsd: 0.5 },
       startedAt: 100,
       endedAt: undefined,
+      monitorTargetThreadId: undefined,
     });
+  });
+
+  it("reads the Exowatt monitor target from run and superview records", () => {
+    expect(
+      phiSubagentFromRun({ runId: "r", monitorTarget: { threadId: " thread-9 " } })
+        ?.monitorTargetThreadId,
+    ).toBe("thread-9");
+    expect(
+      phiSubagentFromRun({ runId: "r", monitorTarget: "thread-9" })?.monitorTargetThreadId,
+    ).toBe("thread-9");
+    expect(
+      phiSubagentFromRun({ runId: "r", monitorTarget: { threadId: "" } })?.monitorTargetThreadId,
+    ).toBeUndefined();
+    expect(
+      phiSubagentFromRun({ runId: "r", monitorTarget: 7 })?.monitorTargetThreadId,
+    ).toBeUndefined();
+    expect(
+      phiSubagentFromSuperviewAgent({
+        agentKey: "run-1",
+        kind: "subagent",
+        monitorTarget: { threadId: "thread-9" },
+      })?.monitorTargetThreadId,
+    ).toBe("thread-9");
   });
 
   it("falls back to handle then runId for the display name and ignores unknown runs", () => {
