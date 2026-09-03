@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import type {
+  ModelSelection,
   ProviderApprovalDecision,
   ProviderRuntimeEvent,
   ProviderSendTurnInput,
@@ -2211,9 +2212,14 @@ validation.layer("ProviderServiceLive validation", (it) => {
 describe("agent browser access", () => {
   const revokedThreads: Array<ThreadId> = [];
 
-  const startSessionWith = (enableAgentBrowserAccess: boolean, threadId: ThreadId) =>
+  const startSessionWith = (
+    enableAgentBrowserAccess: boolean,
+    threadId: ThreadId,
+    modelSelection?: ModelSelection,
+  ) =>
     Effect.gen(function* () {
       const issued: Array<ThreadId> = [];
+      const grantedCapabilities: Array<ReadonlyArray<string> | undefined> = [];
       const codex = makeFakeCodexAdapter();
       const providerAdapterLayer = Layer.succeed(
         ProviderAdapterRegistry.ProviderAdapterRegistry,
@@ -2229,6 +2235,7 @@ describe("agent browser access", () => {
         issueMcpCredential: (request) =>
           Effect.sync(() => {
             issued.push(request.threadId);
+            grantedCapabilities.push(request.capabilities);
             return undefined;
           }),
         revokeMcpCredential: (revoked) => Effect.sync(() => void revokedThreads.push(revoked)),
@@ -2253,11 +2260,18 @@ describe("agent browser access", () => {
           providerInstanceId: codexInstanceId,
           threadId,
           runtimeMode: "full-access",
+          ...(modelSelection ? { modelSelection } : {}),
         });
       }).pipe(Effect.provide(providerLayer));
 
-      return issued;
+      return Object.assign(issued, { grantedCapabilities });
     });
+
+  const relaySelection: ModelSelection = {
+    instanceId: codexInstanceId,
+    model: "luna",
+    options: [{ id: "agentProfile", value: "relay" }],
+  };
 
   // Credential issuance is the observable that matters: it is the only place a
   // credential is minted, and `/mcp` accepts nothing else, so withholding it is
@@ -2266,7 +2280,7 @@ describe("agent browser access", () => {
     Effect.gen(function* () {
       const issued = yield* startSessionWith(false, asThreadId("thread-browser-off"));
 
-      assert.deepEqual(issued, []);
+      assert.deepEqual([...issued], []);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2290,7 +2304,45 @@ describe("agent browser access", () => {
 
       const issued = yield* startSessionWith(true, threadId);
 
-      assert.deepEqual(issued, [threadId]);
+      assert.deepEqual([...issued], [threadId]);
+      assert.deepEqual(issued.grantedCapabilities, [["preview"]]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  // Exowatt: the Command Center relay needs its thread_* tools even when the
+  // user has switched agent browser access off, and only relay sessions may
+  // carry the capability that unlocks them.
+  it.effect("grants command-center to a relay session even with browser access off", () =>
+    Effect.gen(function* () {
+      const threadId = asThreadId("thread-relay-browser-off");
+
+      const issued = yield* startSessionWith(false, threadId, relaySelection);
+
+      assert.deepEqual([...issued], [threadId]);
+      assert.deepEqual(issued.grantedCapabilities, [["command-center"]]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("grants both capabilities to a relay session with browser access on", () =>
+    Effect.gen(function* () {
+      const issued = yield* startSessionWith(
+        true,
+        asThreadId("thread-relay-browser-on"),
+        relaySelection,
+      );
+
+      assert.deepEqual(issued.grantedCapabilities, [["preview", "command-center"]]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("never grants command-center to a standard session", () =>
+    Effect.gen(function* () {
+      const issued = yield* startSessionWith(true, asThreadId("thread-standard"), {
+        ...relaySelection,
+        options: [{ id: "agentProfile", value: "standard" }],
+      });
+
+      assert.deepEqual(issued.grantedCapabilities, [["preview"]]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
