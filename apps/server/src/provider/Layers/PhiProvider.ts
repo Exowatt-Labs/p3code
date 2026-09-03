@@ -19,6 +19,7 @@ import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import {
   makePhiRpcConnection,
   MINIMUM_PHI_VERSION,
+  parsePhiCliVersion,
   parsePhiModelSlug,
   PhiRpcError,
   phiRecordField,
@@ -27,7 +28,6 @@ import {
 import {
   buildServerProvider,
   isCommandMissingCause,
-  parseGenericCliVersion,
   providerModelsFromSettings,
   spawnAndCollect,
   type ServerProviderDraft,
@@ -241,7 +241,7 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
     });
   }
   const output = versionResult.success.value;
-  const version = parseGenericCliVersion(`${output.stdout}\n${output.stderr}`);
+  const version = parsePhiCliVersion(`${output.stdout}\n${output.stderr}`);
   if (output.code !== 0) {
     return buildServerProvider({
       presentation: PHI_PRESENTATION,
@@ -272,7 +272,8 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
       },
     });
   }
-  if (compareSemverVersions(version, MINIMUM_PHI_VERSION) < 0) {
+  // Prerelease builds (0.83.0-exo.26) satisfy the 0.83.0 floor.
+  if (compareSemverVersions(version.split("-")[0] ?? version, MINIMUM_PHI_VERSION) < 0) {
     return buildServerProvider({
       presentation: PHI_PRESENTATION,
       enabled: true,
