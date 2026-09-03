@@ -1,0 +1,478 @@
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
+import type {
+  RuntimeSubagent,
+  RuntimeSubagentStatus,
+} from "@t3tools/client-runtime/state/subagentRuntime";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { PendingApproval, PendingUserInput } from "../session-logic";
+import {
+  buildCommandCenterAgentCards,
+  buildCommandCenterInbox,
+  buildCommandCenterSubagentRows,
+  commandCenterStatusToLight,
+  deriveCommandCenterProgress,
+  formatAge,
+  formatCompactDuration,
+  isLunaModel,
+  resolveCommandCenterThreadStatus,
+  selectDefaultFocusedThread,
+  subagentDetailText,
+  summarizeCommandCenter,
+  type ExowattCommandCenterThreadSource,
+} from "./exowattCommandCenter.logic";
+
+const NOW = Date.parse("2026-09-03T18:00:00.000Z");
+const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
+
+function shell(overrides: {
+  id: string;
+  title?: string;
+  projectId?: string;
+  instanceId?: string;
+  updatedAt?: string;
+  hasPendingApprovals?: boolean;
+  hasPendingUserInput?: boolean;
+  sessionStatus?: "idle" | "starting" | "running" | "error" | null;
+  lastError?: string | null;
+  backgroundLiveness?: "working" | "monitoring" | null;
+  turnState?: "running" | "completed" | "error" | "interrupted" | null;
+  planProgress?: { step: string; completedSteps: number; totalSteps: number } | null;
+}): EnvironmentThreadShell {
+  return {
+    id: overrides.id,
+    environmentId: "env-1",
+    projectId: overrides.projectId ?? "proj-1",
+    title: overrides.title ?? `Thread ${overrides.id}`,
+    updatedAt: overrides.updatedAt ?? iso(-60_000),
+    archivedAt: null,
+    hasPendingApprovals: overrides.hasPendingApprovals ?? false,
+    hasPendingUserInput: overrides.hasPendingUserInput ?? false,
+    backgroundLiveness: overrides.backgroundLiveness ?? null,
+    planProgress: overrides.planProgress ?? null,
+    session:
+      overrides.sessionStatus == null
+        ? null
+        : {
+            status: overrides.sessionStatus,
+            lastError: overrides.lastError ?? null,
+            updatedAt: iso(-31 * 60_000),
+          },
+    latestTurn: overrides.turnState == null ? null : { state: overrides.turnState },
+    modelSelection: { instanceId: overrides.instanceId ?? "phi" },
+  } as unknown as EnvironmentThreadShell;
+}
+
+function agent(overrides: {
+  id: string;
+  status: RuntimeSubagentStatus;
+  title?: string;
+  kind?: RuntimeSubagent["kind"];
+  parentAgentId?: string | null;
+  model?: string | null;
+  progress?: string | null;
+  lastToolName?: string | null;
+  result?: string | null;
+  error?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+}): RuntimeSubagent {
+  return {
+    id: overrides.id,
+    kind: overrides.kind ?? "subagent",
+    icon: null,
+    title: overrides.title ?? overrides.id,
+    role: null,
+    model: overrides.model ?? null,
+    effort: null,
+    status: overrides.status,
+    activationCount: 1,
+    usage: null,
+    progress: overrides.progress ?? null,
+    lastToolName: overrides.lastToolName ?? null,
+    result: overrides.result ?? null,
+    error: overrides.error ?? null,
+    outputFile: null,
+    parentAgentId: overrides.parentAgentId ?? null,
+    agentIndex: null,
+    phaseIndex: null,
+    phaseTitle: null,
+    attempt: null,
+    workflowName: null,
+    phases: [],
+    runHandles: null,
+    recentActivity: [],
+    firstSeenAt: iso(-14 * 60_000),
+    startedAt: overrides.startedAt === undefined ? iso(-14 * 60_000) : overrides.startedAt,
+    completedAt: overrides.completedAt ?? null,
+    updatedAt: iso(-30_000),
+  };
+}
+
+const PROJECTS = [
+  { id: "proj-1", environmentId: "env-1", title: "p3code" },
+] as unknown as ReadonlyArray<EnvironmentProject>;
+
+function source(
+  s: EnvironmentThreadShell,
+  agents: ReadonlyArray<RuntimeSubagent> = [],
+  extra?: {
+    pendingApprovals?: ReadonlyArray<PendingApproval>;
+    pendingUserInputs?: ReadonlyArray<PendingUserInput>;
+  },
+): ExowattCommandCenterThreadSource {
+  return {
+    shell: s,
+    agents,
+    pendingApprovals: extra?.pendingApprovals ?? [],
+    pendingUserInputs: extra?.pendingUserInputs ?? [],
+  };
+}
+
+describe("resolveCommandCenterThreadStatus", () => {
+  it("ranks approval over input over a running session", () => {
+    expect(
+      resolveCommandCenterThreadStatus(
+        shell({
+          id: "a",
+          hasPendingApprovals: true,
+          hasPendingUserInput: true,
+          sessionStatus: "running",
+        }),
+      ),
+    ).toBe("approval");
+    expect(
+      resolveCommandCenterThreadStatus(
+        shell({ id: "a", hasPendingUserInput: true, sessionStatus: "running" }),
+      ),
+    ).toBe("input");
+    expect(resolveCommandCenterThreadStatus(shell({ id: "a", sessionStatus: "starting" }))).toBe(
+      "working",
+    );
+  });
+
+  it("shows a failed session over stale background liveness", () => {
+    expect(
+      resolveCommandCenterThreadStatus(
+        shell({ id: "a", sessionStatus: "error", backgroundLiveness: "working" }),
+      ),
+    ).toBe("failed");
+  });
+
+  it("reads monitoring-only background work as listening", () => {
+    expect(
+      resolveCommandCenterThreadStatus(
+        shell({ id: "a", sessionStatus: "idle", backgroundLiveness: "monitoring" }),
+      ),
+    ).toBe("listening");
+  });
+
+  it("splits resting threads into done and idle by the last turn", () => {
+    expect(resolveCommandCenterThreadStatus(shell({ id: "a", turnState: "completed" }))).toBe(
+      "done",
+    );
+    expect(resolveCommandCenterThreadStatus(shell({ id: "a", turnState: "error" }))).toBe("failed");
+    expect(resolveCommandCenterThreadStatus(shell({ id: "a", turnState: "interrupted" }))).toBe(
+      "idle",
+    );
+    expect(resolveCommandCenterThreadStatus(shell({ id: "a" }))).toBe("idle");
+  });
+});
+
+describe("commandCenterStatusToLight", () => {
+  it("lights working and listening as running; needs-you states stay idle (the word carries it)", () => {
+    expect(commandCenterStatusToLight("working")).toBe("running");
+    expect(commandCenterStatusToLight("listening")).toBe("running");
+    expect(commandCenterStatusToLight("failed")).toBe("failed");
+    expect(commandCenterStatusToLight("done")).toBe("completed");
+    expect(commandCenterStatusToLight("approval")).toBe("idle");
+    expect(commandCenterStatusToLight("input")).toBe("idle");
+    expect(commandCenterStatusToLight("idle")).toBe("idle");
+  });
+});
+
+describe("deriveCommandCenterProgress", () => {
+  it("builds a fraction and a step label from planProgress", () => {
+    const progress = deriveCommandCenterProgress(
+      shell({
+        id: "a",
+        planProgress: { step: "Wire fleet rows", completedSteps: 2, totalSteps: 5 },
+      }),
+      "working",
+    );
+    expect(progress.fraction).toBeCloseTo(0.4);
+    expect(progress.label).toBe("Step 3 of 5 · Wire fleet rows");
+  });
+
+  it("never labels a step past the last one", () => {
+    const progress = deriveCommandCenterProgress(
+      shell({ id: "a", planProgress: { step: "Verify", completedSteps: 5, totalSteps: 5 } }),
+      "working",
+    );
+    expect(progress.fraction).toBe(1);
+    expect(progress.label).toBe("Step 5 of 5 · Verify");
+  });
+
+  it("reads a done thread with no plan as full, and anything else as no bar", () => {
+    expect(deriveCommandCenterProgress(shell({ id: "a" }), "done")).toEqual({
+      fraction: 1,
+      label: null,
+    });
+    expect(deriveCommandCenterProgress(shell({ id: "a" }), "working")).toEqual({
+      fraction: null,
+      label: null,
+    });
+  });
+});
+
+describe("subagent rows", () => {
+  it("detects Luna from the model id", () => {
+    expect(isLunaModel("luna")).toBe(true);
+    expect(isLunaModel("gpt-5.6-luna-medium")).toBe(true);
+    expect(isLunaModel("claude-sonnet-4-5")).toBe(false);
+    expect(isLunaModel(null)).toBe(false);
+  });
+
+  it("prefers progress while live and the result or error once settled", () => {
+    expect(
+      subagentDetailText(
+        agent({ id: "a", status: "running", progress: "Polling the feed\nmore", result: "old" }),
+      ),
+    ).toBe("Polling the feed");
+    expect(subagentDetailText(agent({ id: "a", status: "running", lastToolName: "Bash" }))).toBe(
+      "▸ Bash",
+    );
+    expect(
+      subagentDetailText(
+        agent({ id: "a", status: "failed", error: "invalid signature", progress: "x" }),
+      ),
+    ).toBe("invalid signature");
+    expect(subagentDetailText(agent({ id: "a", status: "completed" }))).toBeNull();
+  });
+
+  it("drops workflow containers, joins model and elapsed into meta, and marks done rows", () => {
+    const rows = buildCommandCenterSubagentRows(
+      "env-1:t1",
+      [
+        agent({ id: "wf", kind: "workflow", status: "running" }),
+        agent({
+          id: "m1",
+          kind: "workflow_agent",
+          parentAgentId: "wf",
+          status: "running",
+          model: "luna",
+        }),
+        agent({
+          id: "done",
+          status: "completed",
+          model: "claude-sonnet-4-5",
+          completedAt: iso(-60_000),
+        }),
+      ],
+      NOW,
+    );
+    expect(rows.map((row) => row.id)).toEqual(["m1", "done"]);
+    expect(rows[0]).toMatchObject({ isLuna: true, meta: "Luna · 14m", light: "running" });
+    expect(rows[1]).toMatchObject({ isLuna: false, meta: "sonnet-4-5 · done", light: "completed" });
+  });
+});
+
+describe("buildCommandCenterAgentCards", () => {
+  const focused = shell({ id: "cc", title: "Command center", backgroundLiveness: "monitoring" });
+  const approval = shell({
+    id: "ship",
+    title: "Ship",
+    hasPendingApprovals: true,
+    updatedAt: iso(-5_000),
+  });
+  const working = shell({
+    id: "modal",
+    title: "Modal",
+    sessionStatus: "running",
+    planProgress: { step: "Wire rows", completedSteps: 2, totalSteps: 5 },
+    updatedAt: iso(-1_000),
+  });
+  const done = shell({
+    id: "log",
+    title: "Changelog",
+    turnState: "completed",
+    updatedAt: iso(-2_000),
+  });
+
+  it("puts the focused thread first, then needs-you, then live, then resting", () => {
+    const cards = buildCommandCenterAgentCards({
+      sources: [source(done), source(working), source(approval), source(focused)],
+      projects: PROJECTS,
+      focused: { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make("cc") },
+      now: NOW,
+    });
+    expect(cards.map((card) => card.title)).toEqual([
+      "Command center",
+      "Ship",
+      "Modal",
+      "Changelog",
+    ]);
+    expect(cards[0]?.relation).toBe("focused");
+    expect(cards[1]?.relation).toBeNull();
+    expect(cards[0]?.status).toBe("listening");
+    expect(cards[2]?.progress).toEqual({ fraction: 0.4, label: "Step 3 of 5 · Wire rows" });
+    expect(cards[2]?.projectTitle).toBe("p3code");
+    expect(cards[2]?.harnessLabel).toBe("Phi");
+  });
+
+  it("splits subagents into live rows and a settled group", () => {
+    const [card] = buildCommandCenterAgentCards({
+      sources: [
+        source(working, [
+          agent({ id: "explorer", status: "running" }),
+          agent({ id: "spawner", status: "completed", completedAt: iso(-60_000) }),
+          agent({ id: "asker", status: "waiting" }),
+        ]),
+      ],
+      projects: PROJECTS,
+      focused: null,
+      now: NOW,
+    });
+    expect(card?.liveSubagents.map((row) => row.id)).toEqual(["explorer", "asker"]);
+    expect(card?.settledSubagents.map((row) => row.id)).toEqual(["spawner"]);
+  });
+});
+
+describe("buildCommandCenterInbox", () => {
+  const approval: PendingApproval = {
+    requestId: "req-1" as PendingApproval["requestId"],
+    requestKind: "command" as PendingApproval["requestKind"],
+    createdAt: iso(-2 * 60_000),
+    detail: "gh pr merge 72 --squash\n--delete-branch",
+  };
+  const olderApproval: PendingApproval = {
+    requestId: "req-0" as PendingApproval["requestId"],
+    requestKind: "command" as PendingApproval["requestKind"],
+    createdAt: iso(-9 * 60_000),
+    appName: "Forca",
+  };
+  const question: PendingUserInput = {
+    requestId: "q-1" as PendingUserInput["requestId"],
+    createdAt: iso(-20 * 60_000),
+    questions: [
+      {
+        id: "1",
+        header: "Feed",
+        question: "Wait for the feed, or point at staging?",
+        options: [],
+        multiSelect: false,
+      } as unknown as PendingUserInput["questions"][number],
+    ],
+  };
+
+  it("lists approvals, then questions, then failures, oldest first within each", () => {
+    const items = buildCommandCenterInbox({
+      sources: [
+        source(
+          shell({
+            id: "rel",
+            title: "Release",
+            sessionStatus: "error",
+            lastError: "notarize: invalid signature\nstack",
+          }),
+        ),
+        source(shell({ id: "forca", title: "Forca", hasPendingUserInput: true }), [], {
+          pendingUserInputs: [question],
+        }),
+        source(shell({ id: "ship", title: "Ship", hasPendingApprovals: true }), [], {
+          pendingApprovals: [approval, olderApproval],
+        }),
+      ],
+      now: NOW,
+    });
+    expect(items.map((item) => [item.kind, item.detail])).toEqual([
+      ["approval", "Forca · command"],
+      ["approval", "gh pr merge 72 --squash"],
+      ["question", "Wait for the feed, or point at staging?"],
+      ["failed", "notarize: invalid signature"],
+    ]);
+    expect(items[1]?.ageMs).toBe(2 * 60_000);
+    expect(items[1]?.approval).toBe(approval);
+    expect(items[2]?.userInput).toBe(question);
+    expect(items[3]?.threadTitle).toBe("Release");
+  });
+
+  it("is empty when nothing is waiting", () => {
+    expect(
+      buildCommandCenterInbox({
+        sources: [source(shell({ id: "a", sessionStatus: "running" }))],
+        now: NOW,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("summarizeCommandCenter", () => {
+  it("counts threads by status and takes needs-you from the inbox", () => {
+    const cards = buildCommandCenterAgentCards({
+      sources: [
+        source(shell({ id: "a", sessionStatus: "running" })),
+        source(shell({ id: "b", backgroundLiveness: "monitoring" })),
+        source(shell({ id: "c", turnState: "completed" })),
+        source(shell({ id: "d", sessionStatus: "error" })),
+        source(shell({ id: "e", hasPendingApprovals: true })),
+      ],
+      projects: PROJECTS,
+      focused: null,
+      now: NOW,
+    });
+    const inbox = buildCommandCenterInbox({
+      sources: [source(shell({ id: "d", sessionStatus: "error" }))],
+      now: NOW,
+    });
+    expect(summarizeCommandCenter(cards, inbox)).toEqual({
+      needsYou: 1,
+      working: 1,
+      listening: 1,
+      done: 1,
+      failed: 1,
+    });
+  });
+});
+
+describe("selectDefaultFocusedThread", () => {
+  it("prefers the live thread with the most live subagents, then recency", () => {
+    const quiet = shell({ id: "quiet", turnState: "completed", updatedAt: iso(0) });
+    const busy = shell({ id: "busy", backgroundLiveness: "working", updatedAt: iso(-60_000) });
+    const busier = shell({ id: "busier", backgroundLiveness: "working", updatedAt: iso(-120_000) });
+    expect(
+      selectDefaultFocusedThread([
+        source(quiet, [
+          agent({ id: "x", status: "running" }),
+          agent({ id: "y", status: "running" }),
+        ]),
+        source(busy, [agent({ id: "a", status: "running" })]),
+        source(busier, [
+          agent({ id: "b", status: "running" }),
+          agent({ id: "c", status: "waiting" }),
+        ]),
+      ]),
+    ).toEqual({ environmentId: "env-1", threadId: "busier" });
+    expect(selectDefaultFocusedThread([source(quiet), source(busy)])).toEqual({
+      environmentId: "env-1",
+      threadId: "busy",
+    });
+    expect(selectDefaultFocusedThread([])).toBeNull();
+  });
+});
+
+describe("formatting", () => {
+  it("formats compact durations and ages", () => {
+    expect(formatCompactDuration(42_000)).toBe("42s");
+    expect(formatCompactDuration(3 * 60_000)).toBe("3m");
+    expect(formatCompactDuration(72 * 60_000)).toBe("1h 12m");
+    expect(formatCompactDuration(2 * 3_600_000)).toBe("2h");
+    expect(formatCompactDuration(3 * 86_400_000)).toBe("3d");
+    expect(formatAge(10_000)).toBe("just now");
+    expect(formatAge(31 * 60_000)).toBe("31m");
+  });
+});
