@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import type {
+  ModelSelection,
   ProviderApprovalDecision,
   ProviderRuntimeEvent,
   ProviderSendTurnInput,
@@ -5067,12 +5068,16 @@ describe("agent browser access", () => {
     access: boolean | { readonly browser: boolean; readonly device: boolean },
     threadId: ThreadId,
     projectOverride?: boolean | { readonly browser?: boolean; readonly device?: boolean },
-    options?: { readonly withoutOrchestration?: boolean },
+    options?: {
+      readonly withoutOrchestration?: boolean;
+      readonly modelSelection?: ModelSelection;
+    },
   ) =>
     Effect.gen(function* () {
       const enableAgentBrowserAccess = typeof access === "boolean" ? access : access.browser;
       const enableAgentDeviceAccess = typeof access === "boolean" ? access : access.device;
       const issued: Array<{ threadId: ThreadId; capabilities: ReadonlyArray<string> }> = [];
+      const modelSelection = options?.modelSelection;
       const codex = makeFakeCodexAdapter();
       const providerAdapterLayer = Layer.succeed(
         ProviderAdapterRegistry.ProviderAdapterRegistry,
@@ -5183,11 +5188,18 @@ describe("agent browser access", () => {
           providerInstanceId: codexInstanceId,
           threadId,
           runtimeMode: "full-access",
+          ...(modelSelection ? { modelSelection } : {}),
         });
       }).pipe(Effect.provide(providerLayer));
 
       return issued;
     });
+
+  const relaySelection: ModelSelection = {
+    instanceId: codexInstanceId,
+    model: "luna",
+    options: [{ id: "agentProfile", value: "relay" }],
+  };
 
   // The capability on the credential is the observable that matters: a session
   // always gets a credential (the pull request toolkit is never withheld), and
@@ -5211,6 +5223,47 @@ describe("agent browser access", () => {
       assert.deepEqual(issued, [
         { threadId, capabilities: ["device", "preview", "pull-requests"] },
       ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  // Exowatt: the Command Center relay needs its thread_* tools even when the
+  // user has switched agent browser access off, and only relay sessions may
+  // carry the capability that unlocks them.
+  it.effect("grants command-center to a relay session even with browser access off", () =>
+    Effect.gen(function* () {
+      const threadId = asThreadId("thread-relay-browser-off");
+
+      const issued = yield* startSessionWith(false, threadId, undefined, {
+        modelSelection: relaySelection,
+      });
+
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "pull-requests"] }]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("grants every capability to a relay session with browser access on", () =>
+    Effect.gen(function* () {
+      const threadId = asThreadId("thread-relay-browser-on");
+
+      const issued = yield* startSessionWith(true, threadId, undefined, {
+        modelSelection: relaySelection,
+      });
+
+      assert.deepEqual(issued, [
+        { threadId, capabilities: ["command-center", "device", "preview", "pull-requests"] },
+      ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("never grants command-center to a standard session", () =>
+    Effect.gen(function* () {
+      const threadId = asThreadId("thread-standard");
+
+      const issued = yield* startSessionWith(true, threadId, undefined, {
+        modelSelection: { ...relaySelection, options: [{ id: "agentProfile", value: "standard" }] },
+      });
+
+      assert.deepEqual(issued, [{ threadId, capabilities: ["device", "preview", "pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
