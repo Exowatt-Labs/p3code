@@ -231,6 +231,128 @@ it.layer(NodeServices.layer)("decider: Exowatt thread supervision", (it) => {
     }),
   );
 
+  it.effect("records supervisor interventions against per-step counters", () =>
+    Effect.gen(function* () {
+      const readModel = yield* seedReadModel;
+      const set = yield* decideOne(setCommand({ supervisorThreadId: supervisorId }), readModel);
+      if (set?.type !== "thread.supervision.set") return;
+      let model = yield* projectEvent(readModel, { ...set, sequence: 4 });
+      let sequence = 5;
+      const record = (
+        overrides: Partial<Extract<OrchestrationCommand, { type: "thread.supervision.record" }>>,
+      ) =>
+        Effect.gen(function* () {
+          const event = yield* decideOne(
+            {
+              type: "thread.supervision.record",
+              commandId: CommandId.make(`cmd-record-${sequence}`),
+              threadId: workerId,
+              snapshotSequence: sequence - 1,
+              action: "resume",
+              step: "2/5 Wire the API",
+              ...overrides,
+            },
+            model,
+          );
+          expect(event?.type).toBe("thread.supervision.set");
+          if (event?.type !== "thread.supervision.set") return null;
+          model = yield* projectEvent(model, { ...event, sequence: sequence++ });
+          return event.payload.supervision;
+        });
+
+      // A resume on a step counts one failure and stamps lastActionAt.
+      const resumed = yield* record({ action: "resume" });
+      expect(resumed).toMatchObject({
+        supervisorThreadId: supervisorId,
+        step: "2/5 Wire the API",
+        failureCount: 1,
+        restartCount: 0,
+        hold: null,
+      });
+      expect(resumed?.lastActionAt).not.toBeNull();
+
+      // A restart on the same step counts both counters.
+      const restarted = yield* record({ action: "restart" });
+      expect(restarted).toMatchObject({ failureCount: 2, restartCount: 1 });
+
+      // Progress to a new step wipes the slate before counting.
+      const progressed = yield* record({ action: "resume", step: "3/5 Ship it" });
+      expect(progressed).toMatchObject({
+        step: "3/5 Ship it",
+        failureCount: 1,
+        restartCount: 0,
+      });
+
+      // A hold keeps the counters, records why, and does not count as an action.
+      const held = yield* record({ action: "hold", step: "3/5 Ship it", reason: "failure-limit" });
+      expect(held).toMatchObject({
+        step: "3/5 Ship it",
+        failureCount: 1,
+        restartCount: 0,
+        hold: { reason: "failure-limit", step: "3/5 Ship it" },
+      });
+      expect(held?.lastActionAt).toBe(progressed?.lastActionAt);
+      expect(held?.policy).toEqual(DEFAULT_THREAD_SUPERVISION_POLICY);
+
+      // Once held, further records are rejected until thread.supervision.set releases it.
+      const rejected = yield* Effect.flip(
+        decideOrchestrationCommand({
+          command: {
+            type: "thread.supervision.record",
+            commandId: CommandId.make("cmd-record-held"),
+            threadId: workerId,
+            snapshotSequence: sequence - 1,
+            action: "resume",
+            step: "3/5 Ship it",
+          },
+          readModel: model,
+        }),
+      );
+      expect(rejected._tag).toBe("OrchestrationCommandInvariantError");
+      expect(rejected.message).toContain("already on hold");
+    }),
+  );
+
+  it.effect("rejects records for unsupervised threads and holds without a reason", () =>
+    Effect.gen(function* () {
+      const readModel = yield* seedReadModel;
+      const unsupervised = yield* Effect.flip(
+        decideOrchestrationCommand({
+          command: {
+            type: "thread.supervision.record",
+            commandId: CommandId.make("cmd-record-none"),
+            threadId: workerId,
+            snapshotSequence: 3,
+            action: "resume",
+            step: null,
+          },
+          readModel,
+        }),
+      );
+      expect(unsupervised._tag).toBe("OrchestrationCommandInvariantError");
+      expect(unsupervised.message).toContain("not under supervision");
+
+      const set = yield* decideOne(setCommand(), readModel);
+      if (set?.type !== "thread.supervision.set") return;
+      const supervised = yield* projectEvent(readModel, { ...set, sequence: 4 });
+      const noReason = yield* Effect.flip(
+        decideOrchestrationCommand({
+          command: {
+            type: "thread.supervision.record",
+            commandId: CommandId.make("cmd-record-hold"),
+            threadId: workerId,
+            snapshotSequence: 4,
+            action: "hold",
+            step: null,
+          },
+          readModel: supervised,
+        }),
+      );
+      expect(noReason._tag).toBe("OrchestrationCommandInvariantError");
+      expect(noReason.message).toContain("requires a reason");
+    }),
+  );
+
   it.effect("clears supervision and is a silent no-op when already clear", () =>
     Effect.gen(function* () {
       const readModel = yield* seedReadModel;
