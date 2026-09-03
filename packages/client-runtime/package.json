@@ -163,6 +163,10 @@
       "types": "./src/state/subagentRuntime.ts",
       "default": "./src/state/subagentRuntime.ts"
     },
+    "./state/subagentHistory": {
+      "types": "./src/state/subagentHistory.ts",
+      "default": "./src/state/subagentHistory.ts"
+    },
     "./state/thread-sort": {
       "types": "./src/state/threadSort.ts",
       "default": "./src/state/threadSort.ts"
