@@ -69,6 +69,18 @@ describe("ThreadErrorBanner", () => {
   it("never shows a null error", () => {
     expect(shouldShowThreadErrorBanner("env:thread-e", null, false)).toBe(false);
   });
+  it("offers to expand long errors instead of clamping them for good", () => {
+    const longError = `Phi model request failed (exowatt/fable): 400: ${"tools.0.custom.strict: Extra inputs are not permitted. ".repeat(6)}`;
+    const markup = renderToStaticMarkup(<ThreadErrorBanner error={longError} />);
+
+    expect(markup).toContain("line-clamp-3");
+    expect(markup).toContain("Show full error");
+    expect(markup).toContain('aria-expanded="false"');
+    expect(renderToStaticMarkup(<ThreadErrorBanner error="Aborted" />)).not.toContain(
+      "Show full error",
+    );
+  });
+
   it("aligns the warning and dismiss icons with the first line of a multi-line error", () => {
     const markup = renderToStaticMarkup(
       <ThreadErrorBanner
