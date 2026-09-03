@@ -148,6 +148,10 @@ import {
 } from "../pendingUserInput";
 import { useUiStateStore } from "../uiStateStore";
 import {
+  deriveExowattCommandCenterDigests,
+  type ExowattCommandCenterDigest,
+} from "../state/exowattCommandCenterDigests.logic";
+import {
   latestWorkspaceMutationId,
   useWorkspaceMutationRefresh,
 } from "../hooks/useWorkspaceMutationRefresh";
@@ -532,6 +536,7 @@ import {
 
 const EMPTY_ACTIVITIES: OrchestrationThreadActivity[] = [];
 const EMPTY_QUEUED_MESSAGES: QueuedComposerMessage[] = [];
+const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -734,6 +739,7 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      surface?: "default" | "command-center";
       threadSyncPhase?: ThreadSyncPhase | null;
       routeKind: "server";
       draftId?: never;
@@ -744,6 +750,7 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      surface?: "default" | "command-center";
       threadSyncPhase?: never;
       routeKind: "draft";
       draftId: DraftId;
@@ -1460,6 +1467,7 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
+    surface = "default",
   } = props;
   const draftId = routeKind === "draft" ? props.draftId : null;
   const threadSyncPhase = routeKind === "server" ? (props.threadSyncPhase ?? null) : null;
@@ -3697,6 +3705,13 @@ export default function ChatView(props: ChatViewProps) {
       storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
     };
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
+  const commandCenterDigests = useMemo(
+    () =>
+      surface === "command-center"
+        ? deriveExowattCommandCenterDigests(threadActivities)
+        : EMPTY_COMMAND_CENTER_DIGESTS,
+    [surface, threadActivities],
+  );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
@@ -9615,6 +9630,8 @@ export default function ChatView(props: ChatViewProps) {
                   paintOnlyDisplayedTimeline ? noopHeldRevert : onRevertTimelineTurn
                 }
                 isRevertingCheckpoint={!paintOnlyDisplayedTimeline && isRevertingCheckpoint}
+                commandCenterDigests={commandCenterDigests}
+                onUseArtifactTemplate={useArtifactTemplate}
                 onImageExpand={onExpandTimelineImage}
                 onFileOpen={paintOnlyDisplayedTimeline ? noopHeldAttachment : openFileAttachment}
                 onFileDownload={
