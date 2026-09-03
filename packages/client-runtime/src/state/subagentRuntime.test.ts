@@ -406,6 +406,23 @@ describe("foldSubagentActivities", () => {
     expect(agents[0]!.runHandles?.sessionUrl).toBeUndefined();
     expect(agents[0]!.runHandles?.runId).toBe("run-1");
   });
+
+  it("keeps the Exowatt monitor target of a listener and leaves it null otherwise", () => {
+    const agents = fold([
+      activity("task.started", { taskId: "plain", taskType: "subagent", title: "worker" }),
+      activity("task.started", { taskId: "listener", taskType: "subagent", title: "listen" }),
+      activity("task.progress", {
+        taskId: "listener",
+        title: "listen",
+        status: "running",
+        monitorTarget: { threadId: "thread-watched" },
+      }),
+      activity("task.progress", { taskId: "listener", title: "listen", monitorTarget: {} }),
+    ]);
+    const byId = new Map(agents.map((agent) => [agent.id, agent]));
+    expect(byId.get("plain")?.monitorTargetThreadId).toBeNull();
+    expect(byId.get("listener")?.monitorTargetThreadId).toBe("thread-watched");
+  });
 });
 
 describe("deriveAgentPanelModel", () => {

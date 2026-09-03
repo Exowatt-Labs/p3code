@@ -4910,6 +4910,8 @@ describe("ProviderRuntimeIngestion", () => {
         taskId: "named-task-1",
         description: "Typecheck mobile app",
         taskType: "subagent",
+        // Exowatt: listener tasks name the thread they watch.
+        monitorTarget: { threadId: asThreadId("thread-watched") },
       },
     });
 
@@ -4948,6 +4950,12 @@ describe("ProviderRuntimeIngestion", () => {
       ),
     );
 
+    const started = thread.activities.find(
+      (activity: ProviderRuntimeTestActivity) => activity.id === "evt-named-task-started",
+    );
+    expect((started?.payload as Record<string, unknown> | undefined)?.monitorTarget).toEqual({
+      threadId: "thread-watched",
+    });
     const progress = thread.activities.find(
       (activity: ProviderRuntimeTestActivity) =>
         activity.id === "task-progress:thread-1:named-task-1",

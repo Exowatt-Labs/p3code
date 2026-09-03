@@ -572,6 +572,17 @@ export function classifyTaskAgentKind(input: {
 }
 
 /**
+ * Exowatt: the P3 thread a listener task is attached to. A Command Center
+ * relay's Luna listener names the thread it watches so the board can draw
+ * "watched by" without inferring it from titles. Same-environment by
+ * construction (the emitting server owns both threads).
+ */
+export const TaskMonitorTarget = Schema.Struct({
+  threadId: ThreadId,
+});
+export type TaskMonitorTarget = typeof TaskMonitorTarget.Type;
+
+/**
  * Optional agent-identity linkage carried on every task lifecycle payload.
  * Repeated on progress and terminal rows (not just start) so client folds can
  * reconstruct an agent even when its start row aged out of activity retention.
@@ -615,6 +626,8 @@ const taskAgentLinkageFields = {
    * belongs in the Agents surface, never the parent timeline.
    */
   timelineBypass: Schema.optional(Schema.Boolean),
+  /** Exowatt: set on listener tasks; the thread this task is watching. */
+  monitorTarget: Schema.optional(TaskMonitorTarget),
 } as const;
 
 export const TaskAgentLinkage = Schema.Struct(taskAgentLinkageFields);
