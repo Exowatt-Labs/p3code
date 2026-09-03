@@ -399,6 +399,7 @@ export function applyThreadDetailEvent(
         ...(event.payload.context !== undefined ? { context: event.payload.context } : {}),
         turnId: event.payload.turnId,
         streaming: event.payload.streaming,
+        ...(event.payload.origin !== undefined ? { origin: event.payload.origin } : {}),
         createdAt: event.payload.createdAt,
         updatedAt: event.payload.updatedAt,
       };
@@ -419,6 +420,7 @@ export function applyThreadDetailEvent(
           ...(message.streaming ? {} : { updatedAt: message.updatedAt }),
           ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
           ...(message.context !== undefined ? { context: message.context } : {}),
+          ...(message.origin !== undefined ? { origin: message.origin } : {}),
         };
       });
       if (!found) messages.push(message);

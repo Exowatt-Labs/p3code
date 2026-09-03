@@ -12,6 +12,7 @@ import {
   OrchestrationMessageContext,
   OrchestrationMessageRole,
   ThreadId,
+  ThreadOrigin,
   TurnId,
   IsoDateTime,
 } from "@t3tools/contracts";
@@ -32,13 +33,15 @@ export const ProjectionThreadMessage = Schema.Struct({
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   context: Schema.optional(OrchestrationMessageContext),
   isStreaming: Schema.Boolean,
+  // Exowatt: forwarding thread/agent; set once on the user message, never streamed.
+  origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
 export type ProjectionThreadMessage = typeof ProjectionThreadMessage.Type;
 
 export const AppendStreamingProjectionThreadMessage = Schema.Struct(
-  Struct.omit(ProjectionThreadMessage.fields, ["isStreaming"]),
+  Struct.omit(ProjectionThreadMessage.fields, ["isStreaming", "origin"]),
 );
 export type AppendStreamingProjectionThreadMessage =
   typeof AppendStreamingProjectionThreadMessage.Type;

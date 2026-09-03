@@ -707,6 +707,35 @@ describe("applyThreadDetailEvent", () => {
       if (result.kind === "updated") {
         expect(result.thread.messages).toHaveLength(1);
         expect(result.thread.messages[0]?.text).toBe("Hello, world!");
+        expect(result.thread.messages[0] && "origin" in result.thread.messages[0]).toBe(false);
+      }
+    });
+
+    it("keeps the Exowatt origin of a forwarded user message", () => {
+      const origin = { threadId: ThreadId.make("thread-command-center"), agentId: "relay" };
+      const result = applyThreadDetailEvent(baseThread, {
+        ...baseEventFields,
+        sequence: 6,
+        occurredAt: "2026-04-01T06:00:00.000Z",
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-1"),
+        type: "thread.message-sent",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-forwarded"),
+          role: "user",
+          text: "Ship the release notes too.",
+          turnId: null,
+          streaming: false,
+          origin,
+          createdAt: "2026-04-01T06:00:00.000Z",
+          updatedAt: "2026-04-01T06:00:00.000Z",
+        },
+      });
+
+      expect(result.kind).toBe("updated");
+      if (result.kind === "updated") {
+        expect(result.thread.messages[0]?.origin).toEqual(origin);
       }
     });
 
