@@ -85,6 +85,11 @@ export interface RuntimeSubagent {
   readonly workflowName: string | null;
   readonly phases: ReadonlyArray<SubagentWorkflowPhase>;
   readonly runHandles: SubagentRunHandles | null;
+  /**
+   * Exowatt: the thread this agent is listening to (Command Center relay
+   * listeners). Null for ordinary subagents.
+   */
+  readonly monitorTargetThreadId: string | null;
   readonly recentActivity: ReadonlyArray<SubagentActivityEntry>;
   /** First retained observation, used as the roster's stable display order. */
   readonly firstSeenAt: string;
@@ -258,6 +263,7 @@ interface MutableAgent {
   workflowName: string | null;
   phases: ReadonlyArray<SubagentWorkflowPhase>;
   runHandles: SubagentRunHandles | null;
+  monitorTargetThreadId: string | null;
   recentActivity: ReadonlyArray<SubagentActivityEntry>;
   firstSeenAt: string;
   startedAt: string | null;
@@ -316,6 +322,7 @@ function getOrCreate(
     workflowName: asString(payload.workflowName) ?? null,
     phases: [],
     runHandles: null,
+    monitorTargetThreadId: null,
     recentActivity: [],
     firstSeenAt: at,
     startedAt: null,
@@ -382,6 +389,10 @@ function fillMetadata(agent: MutableAgent, payload: Record<string, unknown>): vo
     if (phases.length > 0) {
       agent.phases = phases.slice().sort((a, b) => a.index - b.index);
     }
+  }
+  if (typeof payload.monitorTarget === "object" && payload.monitorTarget !== null) {
+    const target = asString((payload.monitorTarget as Record<string, unknown>).threadId);
+    if (target) agent.monitorTargetThreadId = target;
   }
   if (typeof payload.runHandles === "object" && payload.runHandles !== null) {
     const record = payload.runHandles as Record<string, unknown>;
