@@ -595,6 +595,12 @@ type MessagesTimelineRowContent =
       failure?: string;
     }
   | {
+      kind: "agent-digest";
+      id: string;
+      createdAt: string;
+      digest: ExowattCommandCenterDigest;
+    }
+  | {
       kind: "message";
       id: string;
       createdAt: string;
