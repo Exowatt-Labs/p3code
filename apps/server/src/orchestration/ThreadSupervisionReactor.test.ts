@@ -196,7 +196,13 @@ const makeHarness = Effect.fn("makeThreadSupervisionHarness")(function* (options
   };
 });
 
-const runSweep = (fixture: Effect.Effect.Success<ReturnType<typeof makeHarness>>) =>
+interface Harness {
+  readonly commands: Ref.Ref<ReadonlyArray<OrchestrationCommand>>;
+  readonly detailReads: Ref.Ref<ReadonlyArray<ThreadId>>;
+  readonly layer: Layer.Layer<ThreadSupervisionReactor.ThreadSupervisionReactor>;
+}
+
+const runSweep = (fixture: Harness) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(NOW));
     const reactor = yield* ThreadSupervisionReactor.ThreadSupervisionReactor;
