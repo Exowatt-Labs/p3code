@@ -743,4 +743,61 @@ projectionRepositoriesLayer("Projection repositories", (it) => {
       assert.strictEqual(Option.getOrNull(cleared)?.origin, null);
     }),
   );
+
+  it.effect("round-trips the Exowatt thread supervision record through the thread row", () =>
+    Effect.gen(function* () {
+      const threads = yield* ProjectionThreadRepository;
+      const threadId = ThreadId.make("thread-supervised");
+      const supervision = {
+        supervisorThreadId: ThreadId.make("thread-command-center"),
+        policy: { idleThresholdMs: 600_000, maxSessionRestarts: 1, maxFailuresPerStep: 3 },
+        step: "2/5 Wire the API",
+        failureCount: 2,
+        restartCount: 1,
+        hold: {
+          reason: "3 failures on the same step",
+          step: "2/5 Wire the API",
+          heldAt: "2026-09-03T00:10:00.000Z",
+        },
+        lastActionAt: "2026-09-03T00:09:00.000Z",
+        updatedAt: "2026-09-03T00:10:00.000Z",
+      };
+
+      yield* threads.upsert({
+        threadId,
+        projectId: ProjectId.make("project-origin"),
+        title: "Release watcher",
+        modelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "luna" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        supervision,
+        latestTurnId: null,
+        createdAt: "2026-09-03T00:00:00.000Z",
+        updatedAt: "2026-09-03T00:00:00.000Z",
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        unsettledAt: null,
+        snoozedUntil: null,
+        snoozedAt: null,
+        pinnedAt: null,
+        latestUserMessageAt: null,
+        pendingApprovalCount: 0,
+        pendingUserInputCount: 0,
+        hasActionableProposedPlan: 0,
+        deletedAt: null,
+      });
+
+      const persisted = yield* threads.getById({ threadId });
+      assert.deepStrictEqual(Option.getOrNull(persisted)?.supervision, supervision);
+
+      const row = Option.getOrNull(persisted);
+      if (row === null) return yield* Effect.die("Expected supervised thread row to exist.");
+      yield* threads.upsert({ ...row, supervision: null });
+      const cleared = yield* threads.getById({ threadId });
+      assert.strictEqual(Option.getOrNull(cleared)?.supervision, null);
+    }),
+  );
 });

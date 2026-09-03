@@ -16,6 +16,8 @@ export const EXOWATT_PROJECTION_THREAD_ICON_COLUMN = "exowatt_icon";
 export const EXOWATT_PROJECTION_THREAD_ORIGIN_COLUMN = "exowatt_origin_json";
 /** JSON `ThreadOrigin` on a user message — which thread/agent forwarded it. NULL = typed here. */
 export const EXOWATT_PROJECTION_MESSAGE_ORIGIN_COLUMN = "exowatt_origin_json";
+/** JSON `ThreadSupervision` — keep-alive policy + supervisor bookkeeping. NULL = not supervised. */
+export const EXOWATT_PROJECTION_THREAD_SUPERVISION_COLUMN = "exowatt_supervision_json";
 
 const tableExists = (table: string) =>
   Effect.gen(function* () {
@@ -47,6 +49,11 @@ export const applyExowattSchemaPatches = Effect.fn("applyExowattSchemaPatches")(
   }
   if (yield* ensureColumn("projection_threads", EXOWATT_PROJECTION_THREAD_ORIGIN_COLUMN, "TEXT")) {
     added.push(`projection_threads.${EXOWATT_PROJECTION_THREAD_ORIGIN_COLUMN}`);
+  }
+  if (
+    yield* ensureColumn("projection_threads", EXOWATT_PROJECTION_THREAD_SUPERVISION_COLUMN, "TEXT")
+  ) {
+    added.push(`projection_threads.${EXOWATT_PROJECTION_THREAD_SUPERVISION_COLUMN}`);
   }
   if (
     (yield* tableExists("projection_thread_messages")) &&

@@ -217,6 +217,26 @@ export function applyThreadDetailEvent(
         },
       };
 
+    case "thread.supervision.set":
+      return {
+        kind: "updated",
+        thread: {
+          ...thread,
+          supervision: event.payload.supervision,
+          updatedAt: event.payload.updatedAt,
+        },
+      };
+
+    case "thread.supervision.cleared":
+      return {
+        kind: "updated",
+        thread: {
+          ...thread,
+          supervision: null,
+          updatedAt: event.payload.updatedAt,
+        },
+      };
+
     case "thread.pinned":
       return {
         kind: "updated",
