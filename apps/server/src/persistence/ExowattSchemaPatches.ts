@@ -12,6 +12,8 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
  * rebase cleanly because no upstream file gains a new entry.
  */
 export const EXOWATT_PROJECTION_THREAD_ICON_COLUMN = "exowatt_icon";
+/** JSON `ThreadOrigin` — which thread/agent dispatched this thread. NULL = created by hand. */
+export const EXOWATT_PROJECTION_THREAD_ORIGIN_COLUMN = "exowatt_origin_json";
 
 const tableExists = (table: string) =>
   Effect.gen(function* () {
@@ -40,6 +42,9 @@ export const applyExowattSchemaPatches = Effect.fn("applyExowattSchemaPatches")(
   const added: Array<string> = [];
   if (yield* ensureColumn("projection_threads", EXOWATT_PROJECTION_THREAD_ICON_COLUMN, "TEXT")) {
     added.push(`projection_threads.${EXOWATT_PROJECTION_THREAD_ICON_COLUMN}`);
+  }
+  if (yield* ensureColumn("projection_threads", EXOWATT_PROJECTION_THREAD_ORIGIN_COLUMN, "TEXT")) {
+    added.push(`projection_threads.${EXOWATT_PROJECTION_THREAD_ORIGIN_COLUMN}`);
   }
   if (added.length > 0) {
     yield* Effect.log("Exowatt schema patches applied").pipe(

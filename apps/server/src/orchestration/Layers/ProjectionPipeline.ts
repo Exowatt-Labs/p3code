@@ -622,6 +622,7 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
             linkedPullRequest: null,
             branchPullRequest: null,
             icon: null,
+            origin: event.payload.origin ?? null,
             latestTurnId: null,
             createdAt: event.payload.createdAt,
             updatedAt: event.payload.updatedAt,

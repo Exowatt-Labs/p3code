@@ -123,6 +123,7 @@ export function applyThreadDetailEvent(
           branch: event.payload.branch,
           worktreePath: event.payload.worktreePath,
           branchPullRequest: null,
+          ...(event.payload.origin !== undefined ? { origin: event.payload.origin } : {}),
           latestTurn: null,
           createdAt: event.payload.createdAt,
           updatedAt: event.payload.updatedAt,
