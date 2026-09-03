@@ -54,6 +54,28 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
   }),
 );
 
+// Exowatt: relay sessions carry the command-center capability; everything
+// else keeps upstream's preview-only default.
+it.effect("grants the requested capabilities and defaults to preview", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const plain = yield* registry.issue({
+      threadId: ThreadId.make("thread-plain"),
+      providerInstanceId: ProviderInstanceId.make("phi"),
+    });
+    const relay = yield* registry.issue({
+      threadId: ThreadId.make("thread-relay"),
+      providerInstanceId: ProviderInstanceId.make("phi"),
+      capabilities: ["command-center"],
+    });
+    const bearer = (header: string) => header.replace(/^Bearer\s+/, "");
+    const plainScope = yield* registry.resolve(bearer(plain.config.authorizationHeader));
+    const relayScope = yield* registry.resolve(bearer(relay.config.authorizationHeader));
+    expect([...(plainScope?.capabilities ?? [])]).toEqual(["preview"]);
+    expect([...(relayScope?.capabilities ?? [])]).toEqual(["command-center"]);
+  }),
+);
+
 it.effect("builds MCP endpoints from the bound server host", () =>
   Effect.gen(function* () {
     const cases = [
