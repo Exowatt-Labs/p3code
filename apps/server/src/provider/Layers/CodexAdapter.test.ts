@@ -701,6 +701,47 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
     }),
   );
 
+  // exowatt: provider-supplied reasoning summaries and child prose ride on
+  // task.progress so the Agents drill-down can show them.
+  it.effect("forwards child reasoning summaries and agent message text", () =>
+    Effect.gen(function* () {
+      const { adapter, runtime } = yield* startLifecycleRuntime();
+      const eventsFiber = yield* Stream.runCollect(Stream.take(adapter.streamEvents, 3)).pipe(
+        Effect.forkChild,
+      );
+      const childItem = (id: string, item: Record<string, unknown>) => ({
+        id: asEventId(id),
+        kind: "notification" as const,
+        provider: ProviderDriverKind.make("codex"),
+        createdAt: "2026-01-01T00:00:00.000Z",
+        method: "collabAgent/item",
+        threadId: asThreadId("thread-1"),
+        turnId: asTurnId("turn-1"),
+        payload: { agentThreadId: "child-r", agentPath: "/root/reason", item },
+      });
+
+      yield* runtime.emit(
+        childItem("evt-r1", {
+          type: "reasoning",
+          summary: ["Checking the tests", " ", "Then the types"],
+          content: ["HIDDEN RAW REASONING"],
+        }),
+      );
+      yield* runtime.emit(childItem("evt-r2", { type: "agentMessage", text: "  All green.  " }));
+      yield* runtime.emit(childItem("evt-r3", { type: "commandExecution", command: "pwd" }));
+
+      const events = Array.from(yield* Fiber.join(eventsFiber));
+      const payloads = events.map((event) => event.payload as Record<string, unknown>);
+      NodeAssert.equal(payloads[0]?.reasoningSummary, "Checking the tests\nThen the types");
+      NodeAssert.equal("messageText" in (payloads[0] ?? {}), false);
+      NodeAssert.equal(JSON.stringify(payloads[0]).includes("HIDDEN"), false);
+      NodeAssert.equal(payloads[1]?.messageText, "All green.");
+      NodeAssert.equal("reasoningSummary" in (payloads[1] ?? {}), false);
+      NodeAssert.equal(payloads[2]?.summary, "pwd");
+      NodeAssert.equal("reasoningSummary" in (payloads[2] ?? {}), false);
+    }),
+  );
+
   it.effect("maps completed agent message items to canonical item.completed events", () =>
     Effect.gen(function* () {
       const { adapter, runtime } = yield* startLifecycleRuntime();

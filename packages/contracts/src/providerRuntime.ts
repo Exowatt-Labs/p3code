@@ -630,6 +630,11 @@ const TaskProgressPayload = Schema.Struct({
   usage: Schema.optional(Schema.Unknown),
   typedUsage: Schema.optional(RuntimeTaskUsage),
   lastToolName: Schema.optional(TrimmedNonEmptyStringSchema),
+  // exowatt: provider-SUPPLIED reasoning summary / assistant text for a child
+  // agent (Codex collab items carry both). Absent when the provider does not
+  // return them; clients label that as unavailable, never reconstruct it.
+  reasoningSummary: Schema.optional(TrimmedNonEmptyStringSchema),
+  messageText: Schema.optional(TrimmedNonEmptyStringSchema),
   /** Present on synthesized member/child progress rows that carry state. */
   status: Schema.optional(RuntimeTaskStatus),
   error: Schema.optional(TrimmedNonEmptyStringSchema),

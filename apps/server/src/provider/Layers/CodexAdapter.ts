@@ -741,6 +741,19 @@ function mapCollabAgentEvent(
         (typeof item?.query === "string" ? item.query : undefined);
       const canonical = toCanonicalItemType(itemTypeRaw);
       const summary = looseSummary ?? canonical.replaceAll("_", " ");
+      // exowatt: Codex returns provider-written reasoning summaries on
+      // `reasoning` items (`summary: string[]`) and the child's prose on
+      // `agentMessage.text`. Carry both so the drill-down can show them; the
+      // raw `content` (hidden reasoning) is never forwarded.
+      const reasoningSummary =
+        canonical === "reasoning" && Array.isArray(item?.summary)
+          ? item.summary
+              .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+              .join("\n")
+              .trim()
+          : "";
+      const messageText =
+        canonical === "assistant_message" && typeof item?.text === "string" ? item.text.trim() : "";
       return [
         {
           ...base,
@@ -750,6 +763,8 @@ function mapCollabAgentEvent(
             description: title,
             ...linkage,
             summary,
+            ...(reasoningSummary ? { reasoningSummary } : {}),
+            ...(messageText ? { messageText } : {}),
           },
         },
       ];

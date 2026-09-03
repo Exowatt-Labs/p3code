@@ -646,6 +646,12 @@ export function runtimeEventToActivities(
                   ...(event.payload.lastToolName
                     ? { lastToolName: event.payload.lastToolName }
                     : {}),
+                  ...(event.payload.reasoningSummary
+                    ? { reasoningSummary: truncateDetail(event.payload.reasoningSummary, 4_000) }
+                    : {}),
+                  ...(event.payload.messageText
+                    ? { messageText: truncateDetail(event.payload.messageText, 4_000) }
+                    : {}),
                   ...(event.payload.status ? { status: event.payload.status } : {}),
                   ...(event.payload.error ? { error: event.payload.error } : {}),
                   ...(event.payload.usage !== undefined ? { usage: event.payload.usage } : {}),
