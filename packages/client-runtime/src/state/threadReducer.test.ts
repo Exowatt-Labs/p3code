@@ -101,6 +101,37 @@ describe("applyThreadDetailEvent", () => {
         expect(result.thread.branch).toBe("main");
         expect(result.thread.messages).toEqual([]);
         expect(result.thread.session).toBeNull();
+        expect("origin" in result.thread).toBe(false);
+      }
+    });
+
+    it("keeps the Exowatt origin of a dispatched thread", () => {
+      const origin = { threadId: ThreadId.make("thread-1"), agentId: "luna-1" };
+      const result = applyThreadDetailEvent(baseThread, {
+        ...baseEventFields,
+        sequence: 1,
+        occurredAt: "2026-04-01T01:00:00.000Z",
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-2"),
+        type: "thread.created",
+        payload: {
+          threadId: ThreadId.make("thread-2"),
+          projectId: ProjectId.make("project-1"),
+          title: "Dispatched thread",
+          modelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "luna" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          origin,
+          createdAt: "2026-04-01T01:00:00.000Z",
+          updatedAt: "2026-04-01T01:00:00.000Z",
+        },
+      });
+
+      expect(result.kind).toBe("updated");
+      if (result.kind === "updated") {
+        expect(result.thread.origin).toEqual(origin);
       }
     });
   });

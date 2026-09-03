@@ -16,6 +16,7 @@ import {
   RuntimeMode,
   ThreadLinkedPullRequest,
   ThreadId,
+  ThreadOrigin,
   TurnId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -38,6 +39,8 @@ export const ProjectionThread = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   // Exowatt: stored as free text; validated against the icon allowlist on read.
   icon: Schema.optional(Schema.NullOr(Schema.String)),
+  // Exowatt: who dispatched the thread; immutable after creation.
+  origin: Schema.optional(Schema.NullOr(ThreadOrigin)),
   latestTurnId: Schema.NullOr(TurnId),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

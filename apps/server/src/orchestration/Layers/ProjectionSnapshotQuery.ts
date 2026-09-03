@@ -29,6 +29,7 @@ import {
   ProjectId,
   ThreadLinkedPullRequest,
   ThreadId,
+  ThreadOrigin,
   isSubagentIconName,
   type SubagentIconName,
 } from "@t3tools/contracts";
@@ -119,11 +120,17 @@ const ProjectionThreadProposedPlanDbRowSchema = ProjectionThreadProposedPlan;
 const exowattThreadIconFields = (
   icon: string | null | undefined,
 ): { readonly icon?: SubagentIconName } => (isSubagentIconName(icon) ? { icon } : {});
+// Exowatt: NULL origin (hand-made or pre-origin thread) omits the key so
+// upstream deep-equality fixtures stay untouched.
+const exowattThreadOriginFields = (
+  origin: ThreadOrigin | null | undefined,
+): { readonly origin?: ThreadOrigin } => (origin == null ? {} : { origin });
 const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
   Struct.assign({
     modelSelection: Schema.fromJsonString(ModelSelection),
     linkedPullRequest: Schema.NullOr(Schema.fromJsonString(ThreadLinkedPullRequest)),
     branchPullRequest: Schema.NullOr(Schema.fromJsonString(ThreadLinkedPullRequest)),
+    origin: Schema.NullOr(Schema.fromJsonString(ThreadOrigin)),
   }),
 );
 const ProjectionThreadActivityDbRowSchema = ProjectionThreadActivity.mapFields(
@@ -510,6 +517,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           linked_pull_request_json AS "linkedPullRequest",
           branch_pull_request_json AS "branchPullRequest",
           exowatt_icon AS "icon",
+          exowatt_origin_json AS "origin",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -551,6 +559,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           linked_pull_request_json AS "linkedPullRequest",
           branch_pull_request_json AS "branchPullRequest",
           exowatt_icon AS "icon",
+          exowatt_origin_json AS "origin",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -594,6 +603,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           linked_pull_request_json AS "linkedPullRequest",
           branch_pull_request_json AS "branchPullRequest",
           exowatt_icon AS "icon",
+          exowatt_origin_json AS "origin",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -1086,6 +1096,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           linked_pull_request_json AS "linkedPullRequest",
           branch_pull_request_json AS "branchPullRequest",
           exowatt_icon AS "icon",
+          exowatt_origin_json AS "origin",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -2087,6 +2098,7 @@ pending_approval_requests AS (
                   ? {}
                   : { linkedPullRequest: row.linkedPullRequest }),
                 ...exowattThreadIconFields(row.icon),
+                ...exowattThreadOriginFields(row.origin),
                 latestTurn: latestTurnByThread.get(row.threadId) ?? null,
                 createdAt: row.createdAt,
                 updatedAt: row.updatedAt,
@@ -2303,6 +2315,7 @@ pending_approval_requests AS (
                     ? {}
                     : { linkedPullRequest: row.linkedPullRequest }),
                   ...exowattThreadIconFields(row.icon),
+                  ...exowattThreadOriginFields(row.origin),
                   latestTurn: latestTurnByThread.get(row.threadId) ?? null,
                   createdAt: row.createdAt,
                   updatedAt: row.updatedAt,
@@ -2446,6 +2459,7 @@ pending_approval_requests AS (
                         ? {}
                         : { linkedPullRequest: row.linkedPullRequest }),
                       ...exowattThreadIconFields(row.icon),
+                      ...exowattThreadOriginFields(row.origin),
                       latestTurn: latestTurnByThread.get(row.threadId) ?? null,
                       createdAt: row.createdAt,
                       updatedAt: row.updatedAt,
@@ -2597,6 +2611,7 @@ pending_approval_requests AS (
                   ? {}
                   : { linkedPullRequest: row.linkedPullRequest }),
                 ...exowattThreadIconFields(row.icon),
+                ...exowattThreadOriginFields(row.origin),
                 latestTurn: latestTurnByThread.get(row.threadId) ?? null,
                 createdAt: row.createdAt,
                 updatedAt: row.updatedAt,
@@ -2921,6 +2936,7 @@ pending_approval_requests AS (
           ? {}
           : { linkedPullRequest: threadRow.value.linkedPullRequest }),
         ...exowattThreadIconFields(threadRow.value.icon),
+        ...exowattThreadOriginFields(threadRow.value.origin),
         latestTurn: Option.isSome(latestTurnRow) ? mapLatestTurn(latestTurnRow.value) : null,
         createdAt: threadRow.value.createdAt,
         updatedAt: threadRow.value.updatedAt,
@@ -3205,6 +3221,7 @@ pending_approval_requests AS (
           ? {}
           : { linkedPullRequest: threadRow.value.linkedPullRequest }),
         ...exowattThreadIconFields(threadRow.value.icon),
+        ...exowattThreadOriginFields(threadRow.value.origin),
         latestTurn: Option.isSome(latestTurnRow) ? mapLatestTurn(latestTurnRow.value) : null,
         createdAt: threadRow.value.createdAt,
         updatedAt: threadRow.value.updatedAt,
