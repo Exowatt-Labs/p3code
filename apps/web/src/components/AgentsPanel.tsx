@@ -22,11 +22,19 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Bot, Braces, Check, ChevronDown, ChevronRight, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import { Button } from "~/components/ui/button";
 import { SubagentIcon } from "~/components/SubagentIcon";
 import {
@@ -114,8 +122,103 @@ function agentActivityText(agent: RuntimeSubagent): string | null {
   );
 }
 
-/** Flat, non-interactive agent status line. No unfold. */
+/** exowatt: clicking a row opens the agent's transcript modal. */
+const OpenAgentContext = createContext<(agent: RuntimeSubagent) => void>(() => {});
+
+function formatActivityTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour12: false });
+}
+
+/** Cursor-style per-agent view: task, every retained step, result, usage. */
+function AgentTranscriptDialog({
+  agent,
+  onClose,
+}: {
+  agent: RuntimeSubagent | null;
+  onClose: () => void;
+}) {
+  const modelLabel = agent ? formatSubagentModelLabel(agent.model, agent.effort) : null;
+  return (
+    <Dialog open={agent !== null} onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogPopup className="flex max-h-[85vh] w-[min(56rem,calc(100vw-2rem))] max-w-none flex-col overflow-hidden">
+        {agent ? (
+          <>
+            <DialogHeader className="border-b border-border/70">
+              <DialogTitle className="flex items-center gap-2 text-base">
+                <StatusDot status={agent.status} />
+                <span className="truncate">{agent.title}</span>
+              </DialogTitle>
+              <DialogDescription className="font-mono text-[.7rem]">
+                {[
+                  EXOWATT_SUBAGENT_STATUS_LABELS[agent.status],
+                  agent.role,
+                  modelLabel,
+                  agent.usage ? `${formatSubagentTokenCount(agent.usage.totalTokens)} tok` : null,
+                  agent.usage?.toolUses !== undefined ? `${agent.usage.toolUses} tools` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogPanel className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+              <div className="flex flex-col gap-4 text-xs">
+                <section>
+                  <div className="mb-1 text-[.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+                    Steps ({agent.recentActivity.length})
+                  </div>
+                  {agent.recentActivity.length === 0 ? (
+                    <p className="text-muted-foreground">No activity reported yet.</p>
+                  ) : (
+                    <ol className="flex flex-col gap-1.5">
+                      {agent.recentActivity.map((entry) => (
+                        <li key={`${entry.at}\u0000${entry.summary}`} className="flex gap-3">
+                          <span className="shrink-0 font-mono text-[.65rem] tabular-nums text-muted-foreground/70">
+                            {formatActivityTime(entry.at)}
+                          </span>
+                          <span className="min-w-0 whitespace-pre-wrap break-words">
+                            {entry.summary}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+                {agent.error ? (
+                  <section>
+                    <div className="mb-1 text-[.65rem] font-medium uppercase tracking-wider text-destructive-foreground">
+                      Error
+                    </div>
+                    <pre className="whitespace-pre-wrap break-words font-sans text-destructive-foreground">
+                      {agent.error}
+                    </pre>
+                  </section>
+                ) : null}
+                {agent.result ? (
+                  <section>
+                    <div className="mb-1 text-[.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+                      Result
+                    </div>
+                    <pre className="whitespace-pre-wrap break-words font-sans">{agent.result}</pre>
+                  </section>
+                ) : null}
+                {agent.runHandles?.transcriptDir || agent.runHandles?.sessionUrl ? (
+                  <section className="font-mono text-[.65rem] text-muted-foreground">
+                    {agent.runHandles.sessionUrl ?? agent.runHandles.transcriptDir}
+                  </section>
+                ) : null}
+              </div>
+            </DialogPanel>
+          </>
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+/** Flat agent status line; click opens the transcript modal. */
 function AgentRow({ agent }: { agent: RuntimeSubagent }) {
+  const openAgent = useContext(OpenAgentContext);
   const statusLabel = EXOWATT_SUBAGENT_STATUS_LABELS[agent.status];
   const activity = agentActivityText(agent);
   const modelLabel = formatSubagentModelLabel(agent.model, agent.effort);
@@ -131,7 +234,12 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
   ].filter((value): value is string => value !== null);
 
   return (
-    <div className="grid h-[3.875rem] grid-cols-[1.25rem_minmax(0,1fr)_auto] grid-rows-[1.25rem_1.125rem_1rem] items-center gap-x-2 rounded-md px-1.5 py-1">
+    <button
+      type="button"
+      onClick={() => openAgent(agent)}
+      aria-label={`Open ${agent.title} transcript`}
+      className="grid h-[3.875rem] w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] grid-rows-[1.25rem_1.125rem_1rem] items-center gap-x-2 rounded-md px-1.5 py-1 text-left hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+    >
       <ExowattIconStatusIndicator
         status={resolveExowattSubagentStatus(agent.status)}
         label={statusLabel}
@@ -167,7 +275,7 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
         {metadata.join(" · ")}
       </span>
       <span className="sr-only">{statusLabel}</span>
-    </div>
+    </button>
   );
 }
 
@@ -510,6 +618,17 @@ export function AgentsPanel({
   environmentId?: EnvironmentId | null;
   threadId?: ThreadId | null;
 }) {
+  const [openAgentId, setOpenAgentId] = useState<string | null>(null);
+  const openAgentRow = useCallback((agent: RuntimeSubagent) => setOpenAgentId(agent.id), []);
+  // Resolve from the live model so the modal keeps streaming while open.
+  const openAgent =
+    openAgentId === null
+      ? null
+      : (model.directAgents.find((agent) => agent.id === openAgentId) ??
+        model.workflows
+          .flatMap((group) => [group.workflow, ...workflowMembers(group)])
+          .find((agent) => agent.id === openAgentId) ??
+        null);
   if (!model.hasAgents) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">

@@ -110,8 +110,11 @@ export function isActiveSubagentStatus(status: RuntimeSubagentStatus): boolean {
   return status === "pending" || status === "running" || status === "waiting";
 }
 
-const RECENT_ACTIVITY_LIMIT = 6;
-const SUMMARY_CHAR_LIMIT = 180;
+// exowatt: the Agents panel opens a per-agent transcript modal, so the ring
+// keeps a real step trail and the caps match the server's 4k result summary.
+// Rows CSS-truncate, so longer strings never change row height.
+const RECENT_ACTIVITY_LIMIT = 200;
+const SUMMARY_CHAR_LIMIT = 4_000;
 const ROSTER_LIMIT = 100;
 
 /**
