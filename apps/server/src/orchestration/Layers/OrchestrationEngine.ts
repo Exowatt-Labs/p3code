@@ -172,7 +172,10 @@ const makeOrchestrationEngine = Effect.gen(function* () {
         }
 
         if (
-          envelope.command.type === "thread.auto-settle" &&
+          // Exowatt: supervision records are sweep decisions too; a thread
+          // that moved since the sweep read it is left alone.
+          (envelope.command.type === "thread.auto-settle" ||
+            envelope.command.type === "thread.supervision.record") &&
           (yield* eventStore.hasEventAfter({
             aggregateKind: "thread",
             aggregateId: envelope.command.threadId,
@@ -181,7 +184,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
         ) {
           return yield* new OrchestrationCommandInvariantError({
             commandType: envelope.command.type,
-            detail: `thread ${envelope.command.threadId} changed before automatic settlement`,
+            detail: `thread ${envelope.command.threadId} changed before the sweep decision was applied`,
           });
         }
 
@@ -203,7 +206,8 @@ const makeOrchestrationEngine = Effect.gen(function* () {
         }
 
         if (
-          envelope.command.type === "thread.auto-settle" &&
+          (envelope.command.type === "thread.auto-settle" ||
+            envelope.command.type === "thread.supervision.record") &&
           threadBackgroundLiveness.getThreadBackgroundLiveness(envelope.command.threadId) !== null
         ) {
           return yield* new OrchestrationCommandInvariantError({
