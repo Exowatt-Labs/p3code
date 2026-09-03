@@ -31,6 +31,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     title: "What's new, in the app",
     items: [
       "This page. The sidebar footer's Pull Requests and Logs buttons are replaced by What's new, which lists what each P3 Code release changed. Pull requests are still on the /pull-requests page and via the command palette; the log folder is still one palette command (\"Logs\") or Settings → Diagnostics away.",
+      "When Phi ends a turn waiting on your decision, the thread shows that question as pending input and is flagged as needing you; your answer goes to Phi as the next message, and any other message clears it. Needs a Phi build that records its end-of-turn state.",
     ],
   },
   {

@@ -27,6 +27,10 @@ configuration and data remain in their existing locations.
   approval
 - P3 preview/browser tools through a session-scoped extension
 - hard failure and process termination on malformed or desynchronized RPC traffic
+- Phi's end-of-turn hand-back: when Phi records that it is waiting on your decision, the thread
+  shows that question as pending input and the thread is flagged as needing you. Your answer is
+  sent to Phi as the next message; sending any other message clears the question. Phi builds
+  without this record behave as before.
 
 ## Temporary stable-adapter limits
 
