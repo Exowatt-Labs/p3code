@@ -1,0 +1,299 @@
+/**
+ * The in-app "What's new" feed. One entry per P3 Code release
+ * (`v<upstream>-exowatt.<n>`), newest first, written for the person using the
+ * app rather than for git: what changed for them, not which files moved.
+ *
+ * Convention (see exowatt/README.md → "Changelog"): a user-visible `exowatt:`
+ * PR adds its bullet to the top entry. That entry has `version: "next"` until a
+ * release ships; the page labels it with the running build's version as soon
+ * as that build is newer than the latest numbered entry below it, so nobody
+ * has to come back and rename it.
+ */
+
+export const EXOWATT_CHANGELOG_NEXT_VERSION = "next";
+
+export interface ExowattChangelogRelease {
+  /** `0.0.38-exowatt.23`, or `next` for the entry the next release will carry. */
+  readonly version: string;
+  /** ISO date the release was published (`YYYY-MM-DD`); omitted for `next`. */
+  readonly date?: string;
+  /** Upstream T3 Code version the build is based on. */
+  readonly upstream: string;
+  /** Optional one-line theme for the release. */
+  readonly title?: string;
+  readonly items: ReadonlyArray<string>;
+}
+
+export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
+  {
+    version: EXOWATT_CHANGELOG_NEXT_VERSION,
+    upstream: "0.0.38",
+    title: "What's new, in the app",
+    items: [
+      "This page. The sidebar footer's Pull Requests and Logs buttons are replaced by What's new, which lists what each P3 Code release changed. Pull requests are still on the /pull-requests page and via the command palette; the log folder is still one palette command (\"Logs\") or Settings → Diagnostics away.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.23",
+    date: "2026-09-03",
+    upstream: "0.0.38",
+    title: "Know which model you are really on",
+    items: [
+      "Phi model errors show up in chat with the gateway's full message instead of an empty bubble, and a turn that dies on one is marked failed rather than completed.",
+      '"Model downgraded" notice whenever the gateway serves a different model than the one you picked (once per turn), plus a notice when the model changes between turns.',
+      "Runtime warnings and errors are no longer cut at 180 characters: rows expand to the full text and the thread error banner has a Show full error toggle.",
+      "Click any row in the Agents panel to open a transcript modal with the subagent's status, model, usage and every step, updating live.",
+      "The Phi update check reads the Forca internal versions feed and upgrades with phi update --self; exo.N builds compare correctly, so you see the update toast when Forca has a newer phi.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.21",
+    date: "2026-09-02",
+    upstream: "0.0.38",
+    items: [
+      "Rebased on T3 Code 0.0.38.",
+      'Phi subagent rows finish when their results message (or a lost notice) lands instead of staying on "thinking" forever.',
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.20",
+    date: "2026-09-02",
+    upstream: "0.0.37",
+    items: [
+      "Unknown Phi RPC record types are ignored instead of killing the session, so new phi releases and extensions cannot desync a thread.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.19",
+    date: "2026-09-02",
+    upstream: "0.0.37",
+    items: ["The new-thread screen's clouds are a designed vector instead of a raster image."],
+  },
+  {
+    version: "0.0.37-exowatt.18",
+    date: "2026-09-02",
+    upstream: "0.0.37",
+    title: "Cursor-style sidebar and the Dev launcher",
+    items: [
+      "Cursor-style sidebar top navigation with a sort and filter header; the default sidebar is the only sidebar.",
+      "Threads group by project, with a compact density option, and every thread gets its own Luna-selected icon.",
+      "Customize rail: manage MCP servers, skills, plugins and extensions for your harnesses in one place.",
+      "Phi subagents appear as P3 tasks, so the Agents panel shows them alongside other harnesses.",
+      "Sidebar Logs button that reveals the app log directory.",
+      "P3 Code Dev: a launcher that runs the live worktree with hot reload alongside the production app, in a distinct blueprint theme.",
+      "Appearance mode is the only theme setting; upstream's thread pin shortcut is back.",
+      "The app recovers from stale renderer chunks after an update instead of showing a blank window.",
+      "Remote P3 servers are loosely coupled to the desktop version, so a slightly older server on an SSH host still connects.",
+      "New-thread artwork runs edge to edge, with a softer sunrise and clouds anchored in the lower corner.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.15",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: [
+      "The Agents fleet page uses the same status light as the sidebar.",
+      "One-click stop of the stock T3 service on SSH remotes when installing the P3 server.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.14",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    title: "Agents fleet and Phi usage",
+    items: [
+      "Agents fleet page: every subagent across every thread, filterable by status, project and harness.",
+      "Phi usage reporting on the Usage page.",
+      "Build versions (T3 and P3) in the sidebar footer; click to copy.",
+      "Fixed navigation sits above the project list.",
+      "Homebrew updater operations are scoped to the P3 cask, and P3 server builds refuse the stock t3 self-update.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.13",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: [
+      "Run the P3 server, with Phi, on SSH remote hosts.",
+      "Customize workspace.",
+      "Live icon status lights on sidebar threads.",
+      "Release versions are stamped into desktop builds.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.12",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: [
+      "Open Settings keyboard shortcut.",
+      "Updates stage in the background and apply with a one-click restart.",
+      "Agent status lights render in the Agents panel, and Phi status text is stripped of terminal escape codes.",
+      "Sidebar thread sorting is persisted.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.10",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: ["Native one-click P3 updater."],
+  },
+  {
+    version: "0.0.37-exowatt.8",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: ["Faster desktop release pipeline (DMG-only packaging)."],
+  },
+  {
+    version: "0.0.37-exowatt.7",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: [
+      "Sunrise treatment on new threads.",
+      "Visible agent status indicators, and semantic icon selection for direct subagents.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.6",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    title: "Phi becomes the default harness",
+    items: [
+      "Phi is the default P3 harness, through a native provider adapter with a hardened RPC boundary; thread titles and other text generation also run on Phi.",
+      "P3 has its own app identity, separate from T3 Code.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.4",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: [
+      "P3 Code UI branding throughout the app.",
+      "Native Phi JSONL transport.",
+      "Direct subagents pick an icon from an allowlist, and the choice is persisted.",
+    ],
+  },
+  {
+    version: "0.0.37-exowatt.3",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: ["The P3 sunrise app icon."],
+  },
+  {
+    version: "0.0.37-exowatt.1",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    items: ["Rebranded to P3 Code, with a Flora-generated macOS icon."],
+  },
+  {
+    version: "0.0.37-exowatt.0",
+    date: "2026-09-01",
+    upstream: "0.0.37",
+    title: "First P3 Code release",
+    items: [
+      "Exowatt's internal distribution of T3 Code: upstream stable plus an ordered patch stack, built and released by the exowatt-release pipeline and installed through the Exowatt Homebrew tap.",
+      "In-app auto-update is disabled; updates ship through the tap.",
+    ],
+  },
+];
+
+export interface ExowattChangelogEntryView {
+  readonly release: ExowattChangelogRelease;
+  /** `next` resolved to a version label, or `Unreleased` while no build carries it. */
+  readonly versionLabel: string;
+  /** `exowatt.23` style short label for the heading. */
+  readonly buildLabel: string;
+  /** This entry describes the running build. */
+  readonly current: boolean;
+  /** The `next` entry while no released build carries it. */
+  readonly unreleased: boolean;
+  /** First entry on a new upstream base, relative to the (older) entry below it. */
+  readonly upstreamBump: boolean;
+}
+
+export function normalizeExowattVersion(version: string): string {
+  return version.trim().replace(/^v/u, "");
+}
+
+/** `0.0.38-exowatt.23` → `[0, 0, 38, 23]`; a version without the suffix sorts before every exowatt build of that upstream. */
+export function parseExowattVersion(version: string): ReadonlyArray<number> | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-exowatt\.(\d+))?/u.exec(normalizeExowattVersion(version));
+  if (!match) return null;
+  return [
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+    match[4] === undefined ? -1 : Number(match[4]),
+  ];
+}
+
+export function compareExowattVersions(a: string, b: string): number {
+  const left = parseExowattVersion(a);
+  const right = parseExowattVersion(b);
+  if (!left || !right) return 0;
+  for (let index = 0; index < 4; index += 1) {
+    const delta = (left[index] ?? 0) - (right[index] ?? 0);
+    if (delta !== 0) return delta;
+  }
+  return 0;
+}
+
+export function exowattBuildLabel(version: string): string {
+  const normalized = normalizeExowattVersion(version);
+  const suffix = /-exowatt\.(\d+)$/u.exec(normalized)?.[1];
+  return suffix === undefined ? normalized : `exowatt.${suffix}`;
+}
+
+export function formatExowattChangelogDate(date: string | undefined): string | null {
+  if (!date) return null;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return parsed.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/**
+ * Resolve the feed for the running build: which entry is current, and what the
+ * `next` entry should be called. A dev build never claims a numbered release.
+ */
+export function resolveExowattChangelogView(
+  releases: ReadonlyArray<ExowattChangelogRelease>,
+  appVersion: string,
+  isDevBuild: boolean,
+): ReadonlyArray<ExowattChangelogEntryView> {
+  const runningVersion = isDevBuild ? null : normalizeExowattVersion(appVersion);
+  const latestNumbered = releases.find(
+    (release) => release.version !== EXOWATT_CHANGELOG_NEXT_VERSION,
+  );
+  const runningIsNewerThanLatest =
+    runningVersion !== null &&
+    parseExowattVersion(runningVersion) !== null &&
+    (latestNumbered === undefined ||
+      compareExowattVersions(runningVersion, latestNumbered.version) > 0);
+
+  return releases.map((release, index) => {
+    const isNext = release.version === EXOWATT_CHANGELOG_NEXT_VERSION;
+    const resolvedVersion =
+      isNext && runningIsNewerThanLatest && runningVersion !== null ? runningVersion : null;
+    const versionLabel = isNext
+      ? (resolvedVersion ?? "Unreleased")
+      : normalizeExowattVersion(release.version);
+    const current =
+      runningVersion !== null &&
+      (isNext
+        ? resolvedVersion !== null
+        : compareExowattVersions(release.version, runningVersion) === 0);
+    const previous = releases[index + 1];
+    return {
+      release,
+      versionLabel,
+      buildLabel: isNext && resolvedVersion === null ? "Next" : exowattBuildLabel(versionLabel),
+      current,
+      unreleased: isNext && resolvedVersion === null,
+      upstreamBump: previous !== undefined && previous.upstream !== release.upstream,
+    };
+  });
+}
