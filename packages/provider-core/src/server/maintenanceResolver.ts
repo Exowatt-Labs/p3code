@@ -92,6 +92,10 @@ export interface PackageManagedProviderMaintenanceDefinition {
 const NpmLatestVersionResponse = Schema.Struct({
   version: Schema.optional(Schema.String),
 });
+// exowatt: Forca `versions.json` feed shape ({ latest: { version } }).
+const VersionsManifestResponse = Schema.Struct({
+  latest: Schema.optional(Schema.Struct({ version: Schema.optional(Schema.String) })),
+});
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
@@ -741,8 +745,11 @@ export function createProviderVersionAdvisory(input: {
 
 const fetchNpmLatestVersion = Effect.fn("fetchNpmLatestVersion")(function* (packageName: string) {
   const client = yield* HttpClient.HttpClient;
+  // exowatt: a package "name" that is a URL is a versions manifest (phi ships
+  // from the Forca registry, not npm).
+  const manifestUrl = /^https?:\/\//.test(packageName) ? packageName : null;
   const request = HttpClientRequest.get(
-    `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`,
+    manifestUrl ?? `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`,
   ).pipe(HttpClientRequest.setHeader("accept", "application/json"));
   const response = yield* client.execute(request).pipe(
     Effect.timeoutOption(LATEST_VERSION_TIMEOUT_MS),
@@ -754,6 +761,13 @@ const fetchNpmLatestVersion = Effect.fn("fetchNpmLatestVersion")(function* (pack
   const httpResponse = response.value;
   if (httpResponse.status < 200 || httpResponse.status >= 300) {
     return null;
+  }
+  if (manifestUrl) {
+    const manifest = yield* httpResponse.json.pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(VersionsManifestResponse)),
+      Effect.orElseSucceed(() => null),
+    );
+    return manifest ? nonEmptyString(manifest.latest?.version) : null;
   }
   const payload = yield* httpResponse.json.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(NpmLatestVersionResponse)),
