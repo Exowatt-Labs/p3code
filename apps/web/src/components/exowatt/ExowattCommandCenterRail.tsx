@@ -1,8 +1,10 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ProviderApprovalDecision, ScopedThreadRef } from "@t3tools/contracts";
 import { memo, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import {
+  commandCenterApprovalOptions,
+  commandCenterInlineQuestion,
   formatAge,
   isNeedsYouStatus,
   type ExowattCommandCenterAgentCard,
@@ -115,20 +117,24 @@ function TextButton({
   onClick,
   quiet = false,
   ariaLabel,
+  disabled = false,
 }: {
   children: ReactNode;
   onClick: () => void;
   quiet?: boolean;
   ariaLabel?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={ariaLabel}
+      disabled={disabled}
       className={cn(
         "text-xs hover:underline focus-visible:underline focus-visible:outline-none",
         quiet ? "text-muted-foreground" : "text-blue-600 dark:text-blue-400",
+        disabled && "pointer-events-none opacity-50",
       )}
     >
       {children}
@@ -167,20 +173,36 @@ export function CommandCenterPulse({ pulse }: { readonly pulse: ExowattCommandCe
 const InboxRow = memo(function InboxRow({
   item,
   focused,
+  responding,
+  onRespondToApproval,
+  onRespondToQuestion,
   onFocus,
   onOpen,
 }: {
   readonly item: ExowattCommandCenterInboxItem;
   readonly focused: boolean;
+  readonly responding: boolean;
+  readonly onRespondToApproval: (
+    item: ExowattCommandCenterInboxItem,
+    decision: ProviderApprovalDecision,
+  ) => Promise<void>;
+  readonly onRespondToQuestion: (
+    item: ExowattCommandCenterInboxItem,
+    questionId: string,
+    answer: string,
+  ) => Promise<void>;
   readonly onFocus: (ref: ScopedThreadRef) => void;
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }) {
   const tone: DotTone = item.kind === "failed" ? "failed" : "attention";
   const kindLabel =
     item.kind === "approval" ? "wants to run" : item.kind === "question" ? "asks" : "failed";
+  const approvalOptions = commandCenterApprovalOptions(item);
+  const inlineQuestion = commandCenterInlineQuestion(item);
   return (
     <li
       data-inbox-kind={item.kind}
+      aria-busy={responding || undefined}
       className="grid grid-cols-[0.5rem_minmax(0,1fr)] gap-x-3 border-t border-border/60 py-2.5 first:border-t-0 first:pt-0"
     >
       <CommandCenterDot tone={tone} className="mt-[7px]" />
@@ -201,10 +223,36 @@ const InboxRow = memo(function InboxRow({
           {item.detail}
         </p>
         <div className="mt-1.5 flex gap-4">
+          {responding ? <span className="text-xs text-muted-foreground/70">Sending…</span> : null}
+          {!responding
+            ? approvalOptions.map((option) => (
+                <TextButton
+                  key={option.decision}
+                  quiet={option.decision === "decline" || option.decision === "cancel"}
+                  onClick={() => void onRespondToApproval(item, option.decision)}
+                >
+                  {option.label}
+                </TextButton>
+              ))
+            : null}
+          {!responding
+            ? inlineQuestion?.options.map((option) => (
+                <TextButton
+                  key={option.label}
+                  onClick={() =>
+                    void onRespondToQuestion(item, inlineQuestion.questionId, option.label)
+                  }
+                >
+                  {option.label}
+                </TextButton>
+              ))
+            : null}
           {focused ? (
             <span className="text-xs text-muted-foreground/70">In view</span>
           ) : (
-            <TextButton onClick={() => onFocus(item.threadRef)}>Focus</TextButton>
+            <TextButton quiet onClick={() => onFocus(item.threadRef)}>
+              {item.kind === "question" && inlineQuestion === null ? "Answer" : "Focus"}
+            </TextButton>
           )}
           <TextButton quiet onClick={() => onOpen(item.threadRef)}>
             Open
@@ -218,11 +266,24 @@ const InboxRow = memo(function InboxRow({
 export function CommandCenterInbox({
   items,
   focused,
+  respondingKeys,
+  onRespondToApproval,
+  onRespondToQuestion,
   onFocus,
   onOpen,
 }: {
   readonly items: ReadonlyArray<ExowattCommandCenterInboxItem>;
   readonly focused: ScopedThreadRef | null;
+  readonly respondingKeys: ReadonlySet<string>;
+  readonly onRespondToApproval: (
+    item: ExowattCommandCenterInboxItem,
+    decision: ProviderApprovalDecision,
+  ) => Promise<void>;
+  readonly onRespondToQuestion: (
+    item: ExowattCommandCenterInboxItem,
+    questionId: string,
+    answer: string,
+  ) => Promise<void>;
   readonly onFocus: (ref: ScopedThreadRef) => void;
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }) {
@@ -236,6 +297,9 @@ export function CommandCenterInbox({
             <InboxRow
               key={item.key}
               item={item}
+              responding={respondingKeys.has(item.key)}
+              onRespondToApproval={onRespondToApproval}
+              onRespondToQuestion={onRespondToQuestion}
               focused={
                 focused !== null &&
                 focused.environmentId === item.threadRef.environmentId &&
@@ -374,6 +438,9 @@ export function ExowattCommandCenterRail({
   inbox,
   cards,
   focused,
+  respondingInboxKeys,
+  onRespondToApproval,
+  onRespondToQuestion,
   onFocus,
   onOpen,
   className,
@@ -382,6 +449,16 @@ export function ExowattCommandCenterRail({
   readonly inbox: ReadonlyArray<ExowattCommandCenterInboxItem>;
   readonly cards: ReadonlyArray<ExowattCommandCenterAgentCard>;
   readonly focused: ScopedThreadRef | null;
+  readonly respondingInboxKeys: ReadonlySet<string>;
+  readonly onRespondToApproval: (
+    item: ExowattCommandCenterInboxItem,
+    decision: ProviderApprovalDecision,
+  ) => Promise<void>;
+  readonly onRespondToQuestion: (
+    item: ExowattCommandCenterInboxItem,
+    questionId: string,
+    answer: string,
+  ) => Promise<void>;
   readonly onFocus: (ref: ScopedThreadRef) => void;
   readonly onOpen: (ref: ScopedThreadRef) => void;
   readonly className?: string;
@@ -398,7 +475,15 @@ export function ExowattCommandCenterRail({
         <ExowattAgentsViewToggle />
       </div>
       <CommandCenterPulse pulse={pulse} />
-      <CommandCenterInbox items={inbox} focused={focused} onFocus={onFocus} onOpen={onOpen} />
+      <CommandCenterInbox
+        items={inbox}
+        focused={focused}
+        respondingKeys={respondingInboxKeys}
+        onRespondToApproval={onRespondToApproval}
+        onRespondToQuestion={onRespondToQuestion}
+        onFocus={onFocus}
+        onOpen={onOpen}
+      />
       <CommandCenterAgents cards={cards} onFocus={onFocus} onOpen={onOpen} />
       {cards.some((card) => isNeedsYouStatus(card.status)) && inbox.length === 0 ? (
         <p className="text-[11px] text-muted-foreground/60">

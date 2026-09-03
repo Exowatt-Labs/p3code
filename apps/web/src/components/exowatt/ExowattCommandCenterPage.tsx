@@ -1,7 +1,12 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
+import type { ProviderApprovalDecision, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { BotIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -20,9 +25,13 @@ import {
   selectDefaultFocusedThread,
   summarizeCommandCenter,
   threadKey,
+  type ExowattCommandCenterInboxItem,
 } from "../../state/exowattCommandCenter.logic";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { resolveThreadSyncPhase } from "../../threadSync";
 import ChatView from "../ChatView";
+import { toastManager } from "../ui/toast";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -45,6 +54,18 @@ export function ExowattCommandCenterPage() {
   // Minute-granular clock: ages only need to move that often.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const now = useMemo(() => Date.now(), [nowMinute]);
+  const respondToApproval = useAtomCommand(threadEnvironment.respondToApproval, {
+    reportFailure: false,
+  });
+  const respondToUserInput = useAtomCommand(threadEnvironment.respondToUserInput, {
+    reportFailure: false,
+  });
+  const [respondingInboxKeys, setRespondingInboxKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [optimisticallyResolvedInboxKeys, setOptimisticallyResolvedInboxKeys] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
 
   const [storedFocus, setStoredFocus] = useExowattCommandCenterFocus();
   const storedShell = useThreadShell(storedFocus);
@@ -61,7 +82,11 @@ export function ExowattCommandCenterPage() {
     [focused, now, projects, sources],
   );
   const inbox = useMemo(() => buildCommandCenterInbox({ sources, now }), [now, sources]);
-  const pulse = useMemo(() => summarizeCommandCenter(cards, inbox), [cards, inbox]);
+  const visibleInbox = useMemo(
+    () => inbox.filter((item) => !optimisticallyResolvedInboxKeys.has(item.key)),
+    [inbox, optimisticallyResolvedInboxKeys],
+  );
+  const pulse = useMemo(() => summarizeCommandCenter(cards, visibleInbox), [cards, visibleInbox]);
 
   const focusThread = useCallback(
     (ref: ScopedThreadRef) => {
@@ -80,6 +105,87 @@ export function ExowattCommandCenterPage() {
     [navigate],
   );
 
+  const beginInboxResponse = useCallback((key: string) => {
+    setRespondingInboxKeys((current) => new Set(current).add(key));
+    setOptimisticallyResolvedInboxKeys((current) => new Set(current).add(key));
+  }, []);
+  const finishInboxResponse = useCallback((key: string, succeeded: boolean) => {
+    setRespondingInboxKeys((current) => {
+      const next = new Set(current);
+      next.delete(key);
+      return next;
+    });
+    if (!succeeded) {
+      setOptimisticallyResolvedInboxKeys((current) => {
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    }
+  }, []);
+  const reportResponseFailure = useCallback(
+    (result: AtomCommandResult<unknown, unknown>, fallback: string) => {
+      if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: fallback,
+        description: error instanceof Error ? error.message : fallback,
+      });
+    },
+    [],
+  );
+
+  const respondToInboxApproval = useCallback(
+    async (item: ExowattCommandCenterInboxItem, decision: ProviderApprovalDecision) => {
+      if (item.approval === null || respondingInboxKeys.has(item.key)) return;
+      beginInboxResponse(item.key);
+      const result = await respondToApproval({
+        environmentId: item.threadRef.environmentId,
+        input: {
+          threadId: item.threadRef.threadId,
+          requestId: item.approval.requestId,
+          decision,
+        },
+      });
+      const succeeded = result._tag === "Success";
+      finishInboxResponse(item.key, succeeded);
+      if (!succeeded) reportResponseFailure(result, "Could not submit approval decision");
+    },
+    [
+      beginInboxResponse,
+      finishInboxResponse,
+      reportResponseFailure,
+      respondToApproval,
+      respondingInboxKeys,
+    ],
+  );
+
+  const respondToInboxQuestion = useCallback(
+    async (item: ExowattCommandCenterInboxItem, questionId: string, answer: string) => {
+      if (item.userInput === null || respondingInboxKeys.has(item.key)) return;
+      beginInboxResponse(item.key);
+      const result = await respondToUserInput({
+        environmentId: item.threadRef.environmentId,
+        input: {
+          threadId: item.threadRef.threadId,
+          requestId: item.userInput.requestId,
+          answers: { [questionId]: answer },
+        },
+      });
+      const succeeded = result._tag === "Success";
+      finishInboxResponse(item.key, succeeded);
+      if (!succeeded) reportResponseFailure(result, "Could not answer thread question");
+    },
+    [
+      beginInboxResponse,
+      finishInboxResponse,
+      reportResponseFailure,
+      respondToUserInput,
+      respondingInboxKeys,
+    ],
+  );
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
       <div className="flex min-h-0 min-w-0 flex-1">
@@ -92,9 +198,12 @@ export function ExowattCommandCenterPage() {
         </div>
         <ExowattCommandCenterRail
           pulse={pulse}
-          inbox={inbox}
+          inbox={visibleInbox}
           cards={cards}
           focused={focused}
+          respondingInboxKeys={respondingInboxKeys}
+          onRespondToApproval={respondToInboxApproval}
+          onRespondToQuestion={respondToInboxQuestion}
           onFocus={focusThread}
           onOpen={openThread}
           className="w-[400px] shrink-0"

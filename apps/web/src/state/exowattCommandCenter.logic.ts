@@ -22,7 +22,7 @@ import {
   isActiveSubagentStatus,
   type RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ProviderApprovalOption, ScopedThreadRef } from "@t3tools/contracts";
 
 import type { ExowattStatusLightState } from "~/components/ExowattIconStatusIndicator";
 import type { PendingApproval, PendingUserInput } from "../session-logic";
@@ -363,6 +363,39 @@ export interface ExowattCommandCenterInboxItem {
   readonly ageMs: number;
   readonly approval: PendingApproval | null;
   readonly userInput: PendingUserInput | null;
+}
+
+const DEFAULT_COMMAND_CENTER_APPROVAL_OPTIONS = [
+  { decision: "accept", label: "Allow" },
+  { decision: "decline", label: "Deny" },
+] satisfies ReadonlyArray<ProviderApprovalOption>;
+
+/** Keep provider-specific choices when present; otherwise offer the safe common pair. */
+export function commandCenterApprovalOptions(
+  item: ExowattCommandCenterInboxItem,
+): ReadonlyArray<ProviderApprovalOption> {
+  if (item.kind !== "approval" || item.approval === null) return [];
+  return item.approval.options?.length
+    ? item.approval.options
+    : DEFAULT_COMMAND_CENTER_APPROVAL_OPTIONS;
+}
+
+export interface ExowattCommandCenterInlineQuestion {
+  readonly questionId: string;
+  readonly options: PendingUserInput["questions"][number]["options"];
+}
+
+/**
+ * A single-select, one-question prompt is safe to answer in one click.
+ * Multi-question and multi-select prompts stay in the full thread composer.
+ */
+export function commandCenterInlineQuestion(
+  item: ExowattCommandCenterInboxItem,
+): ExowattCommandCenterInlineQuestion | null {
+  if (item.kind !== "question" || item.userInput?.questions.length !== 1) return null;
+  const question = item.userInput.questions[0];
+  if (!question || question.multiSelect || question.options.length === 0) return null;
+  return { questionId: question.id, options: question.options };
 }
 
 const INBOX_KIND_RANK: Record<ExowattCommandCenterInboxKind, number> = {

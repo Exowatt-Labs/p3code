@@ -14,6 +14,8 @@ import {
   buildCommandCenterAgentCards,
   buildCommandCenterInbox,
   buildCommandCenterSubagentRows,
+  commandCenterApprovalOptions,
+  commandCenterInlineQuestion,
   commandCenterStatusToLight,
   deriveCommandCenterProgress,
   formatAge,
@@ -407,6 +409,95 @@ describe("buildCommandCenterInbox", () => {
         now: NOW,
       }),
     ).toEqual([]);
+  });
+
+  it("offers allow and deny when an approval has no provider-specific options", () => {
+    const [item] = buildCommandCenterInbox({
+      sources: [
+        source(shell({ id: "ship", hasPendingApprovals: true }), [], {
+          pendingApprovals: [approval],
+        }),
+      ],
+      now: NOW,
+    });
+    expect(item && commandCenterApprovalOptions(item)).toEqual([
+      { decision: "accept", label: "Allow" },
+      { decision: "decline", label: "Deny" },
+    ]);
+  });
+
+  it("keeps provider-specific approval options", () => {
+    const providerApproval: PendingApproval = {
+      ...approval,
+      options: [
+        { decision: "acceptForSession", label: "Always allow" },
+        { decision: "cancel", label: "Cancel" },
+      ],
+    };
+    const [item] = buildCommandCenterInbox({
+      sources: [
+        source(shell({ id: "ship", hasPendingApprovals: true }), [], {
+          pendingApprovals: [providerApproval],
+        }),
+      ],
+      now: NOW,
+    });
+    expect(item && commandCenterApprovalOptions(item)).toEqual(providerApproval.options);
+  });
+
+  it("only exposes one-click answers for one single-select question", () => {
+    const [item] = buildCommandCenterInbox({
+      sources: [
+        source(shell({ id: "forca", hasPendingUserInput: true }), [], {
+          pendingUserInputs: [question],
+        }),
+      ],
+      now: NOW,
+    });
+    expect(item && commandCenterInlineQuestion(item)).toBeNull();
+
+    const answerable: PendingUserInput = {
+      ...question,
+      questions: [
+        {
+          ...question.questions[0]!,
+          options: [
+            { label: "Wait for feed", description: "Use production" },
+            { label: "Use staging", description: "Ship now" },
+          ],
+        },
+      ],
+    };
+    const [answerableItem] = buildCommandCenterInbox({
+      sources: [
+        source(shell({ id: "forca", hasPendingUserInput: true }), [], {
+          pendingUserInputs: [answerable],
+        }),
+      ],
+      now: NOW,
+    });
+    expect(answerableItem && commandCenterInlineQuestion(answerableItem)).toEqual({
+      questionId: "1",
+      options: answerable.questions[0]?.options,
+    });
+
+    const multiSelect = {
+      ...answerableItem!,
+      userInput: {
+        ...answerable,
+        questions: [{ ...answerable.questions[0]!, multiSelect: true }],
+      },
+    };
+    expect(commandCenterInlineQuestion(multiSelect)).toBeNull();
+    expect(
+      commandCenterInlineQuestion({
+        ...answerableItem!,
+        userInput: {
+          ...answerable,
+          questions: [...answerable.questions, ...answerable.questions],
+        },
+      }),
+    ).toBeNull();
   });
 });
 
