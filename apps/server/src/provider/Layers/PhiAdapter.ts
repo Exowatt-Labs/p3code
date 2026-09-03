@@ -92,6 +92,15 @@ interface PhiActiveTurn {
   assistantItemId: RuntimeItemId | undefined;
   assistantText: string;
   errorMessage: string | undefined;
+  /**
+   * Full error text of the most recent assistant message that ended with
+   * `stopReason: "error"` (gateway 400s, rate limits, exhausted fallbacks).
+   * A later successful assistant message clears it; if the turn settles while
+   * it is still set, the turn failed on that error.
+   */
+  lastModelError: string | undefined;
+  /** `requested->served` model pairs already announced this turn. */
+  servedModelNotices: Set<string>;
 }
 
 interface PhiPendingUi {
@@ -220,6 +229,23 @@ function modelFromState(value: unknown): { provider: string; modelId: string } |
   const provider = model ? phiRecordString(model, "provider") : undefined;
   const modelId = model ? phiRecordString(model, "id") : undefined;
   return provider && modelId ? { provider, modelId } : undefined;
+}
+
+function normalizeModelId(value: string): string {
+  const trimmed = value.trim().toLowerCase();
+  const slash = trimmed.lastIndexOf("/");
+  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+}
+
+/**
+ * The gateway echoes the model it actually served (`responseModel`). Aliases
+ * and dated ids of the same family count as a match (`fable` vs
+ * `claude-fable-5-1`); a different family (`fable` vs `opus`) is a downgrade.
+ */
+function phiModelsMatch(requested: string, served: string): boolean {
+  const a = normalizeModelId(requested);
+  const b = normalizeModelId(served);
+  return a === b || a.includes(b) || b.includes(a);
 }
 
 function stateResumeCursor(value: unknown): { schemaVersion: 1; sessionPath: string } | undefined {
@@ -353,6 +379,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           assistantItemId: undefined,
           assistantText: "",
           errorMessage: undefined,
+          lastModelError: undefined,
+          servedModelNotices: new Set(),
         };
         ctx.session = {
           ...ctx.session,
@@ -793,9 +821,13 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         yield* emit({
           ...(yield* eventBase(ctx, active.turnId)),
           type: "turn.completed",
-          payload: active.errorMessage
-            ? { state: "failed", errorMessage: active.errorMessage }
-            : { state: "completed", stopReason: "stop" },
+          payload:
+            active.errorMessage || active.lastModelError
+              ? {
+                  state: "failed",
+                  errorMessage: (active.errorMessage ?? active.lastModelError) as string,
+                }
+              : { state: "completed", stopReason: "stop" },
         });
       });
 
@@ -870,6 +902,44 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             const itemId =
               active.assistantItemId ?? RuntimeItemId.make(`phi-assistant:${active.turnId}`);
             active.assistantItemId = itemId;
+            const requestedModel = phiRecordString(message, "model");
+            const requestedProvider = phiRecordString(message, "provider");
+            const requestedRef = requestedModel
+              ? `${requestedProvider ? `${requestedProvider}/` : ""}${requestedModel}`
+              : undefined;
+            if (phiRecordString(message, "stopReason") === "error") {
+              // Phi records the gateway's full error body on the message and
+              // keeps going (auto-retry, ponytail). Without this the error
+              // was an empty assistant bubble and the turn reported success.
+              const errorText =
+                phiRecordString(message, "errorMessage")?.trim() || "Phi model request failed.";
+              const fullMessage = `Phi model request failed${
+                requestedRef ? ` (${requestedRef})` : ""
+              }: ${errorText}`;
+              active.lastModelError = fullMessage;
+              yield* emit({
+                ...(yield* eventBase(ctx, active.turnId)),
+                type: "runtime.error",
+                payload: { message: fullMessage, class: "provider_error" },
+              });
+            } else {
+              active.lastModelError = undefined;
+              const servedModel = phiRecordString(message, "responseModel");
+              if (requestedModel && servedModel && !phiModelsMatch(requestedModel, servedModel)) {
+                const noticeKey = `${requestedModel}->${servedModel}`;
+                if (!active.servedModelNotices.has(noticeKey)) {
+                  active.servedModelNotices.add(noticeKey);
+                  yield* emit({
+                    ...(yield* eventBase(ctx, active.turnId)),
+                    type: "runtime.warning",
+                    payload: {
+                      message: `Model downgraded: requested ${requestedRef}, gateway served ${servedModel}`,
+                      detail: { requested: requestedRef, served: servedModel },
+                    },
+                  });
+                }
+              }
+            }
             yield* emit({
               ...(yield* eventBase(ctx, active.turnId)),
               type: "item.completed",
@@ -1056,7 +1126,27 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                   }),
               ),
             );
+          const previousModel = ctx.currentModel;
           ctx.currentModel = targetSlug;
+          // `turn.started` reports `session.model`; keep it in step with what
+          // was just set so the chat never claims one model while Phi runs
+          // another. Announce the switch once the session is live (start-up
+          // selection is not a change the user needs told about).
+          ctx.session = { ...ctx.session, model: targetSlug, updatedAt: yield* nowIso };
+          if (
+            previousModel &&
+            previousModel !== targetSlug &&
+            ctx.session.status !== "connecting"
+          ) {
+            yield* emit({
+              ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+              type: "runtime.warning",
+              payload: {
+                message: `Phi model changed: ${previousModel} → ${targetSlug}`,
+                detail: { from: previousModel, to: targetSlug },
+              },
+            });
+          }
         }
         const thinkingLevel = getModelSelectionStringOptionValue(selection, "thinkingLevel");
         if (thinkingLevel) {
@@ -1313,6 +1403,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             assistantItemId: undefined,
             assistantText: "",
             errorMessage: undefined,
+            lastModelError: undefined,
+            servedModelNotices: new Set(),
           };
           ctx.session = {
             ...ctx.session,
