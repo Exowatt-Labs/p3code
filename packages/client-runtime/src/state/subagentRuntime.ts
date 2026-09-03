@@ -67,6 +67,11 @@ export interface RuntimeSubagent {
   readonly workflowName: string | null;
   readonly phases: ReadonlyArray<SubagentWorkflowPhase>;
   readonly runHandles: SubagentRunHandles | null;
+  /**
+   * Exowatt: the thread this agent is listening to (Command Center relay
+   * listeners). Null for ordinary subagents.
+   */
+  readonly monitorTargetThreadId: string | null;
   readonly recentActivity: ReadonlyArray<SubagentActivityEntry>;
   /** First retained observation, used as the roster's stable display order. */
   readonly firstSeenAt: string;
