@@ -7,6 +7,13 @@ import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { ExpandableText } from "../settings/ExpandableText";
 
+/** Errors past this length (or spanning lines) get a "Show full error" toggle. */
+export const THREAD_ERROR_EXPAND_THRESHOLD = 240;
+
+export function threadErrorNeedsExpansion(error: string): boolean {
+  return error.length > THREAD_ERROR_EXPAND_THRESHOLD || error.includes("\n");
+}
+
 export function getThreadErrorBannerKey(threadKey: string, error: string | null): string | null {
   return error === null ? null : `${threadKey}\u0000${error}`;
 }
@@ -42,6 +49,9 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   onDismiss?: () => void;
   chatGptUsageLimit?: boolean;
 }) {
+  // Gateway/model errors arrive as full upstream bodies (hundreds of chars).
+  // The clamp keeps the banner compact; expanding shows every word, selectable.
+  const [expanded, setExpanded] = useState(false);
   if (!error) return null;
   const variant = errorClass === "usage_limit" ? "warning" : "error";
   return (
