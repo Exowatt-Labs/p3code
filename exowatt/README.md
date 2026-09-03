@@ -127,6 +127,36 @@ The sidebar footer's **What's new** button (and the palette command) opens
   `next` entry into a numbered one (`version`, `date`) and starts a fresh
   `next` above it. Internal-only changes (CI, pipeline) need no bullet.
 
+## Agents panel drill-down
+
+Clicking (or Enter/Space on) a row in the Agents panel opens that subagent's
+full recorded trail: start, status changes, progress steps, tool events,
+provider-supplied messages and reasoning summaries, usage frames, and the
+result or error — each with its timestamp.
+
+- **Source of truth is the event log**, not the projection. The projection
+  keeps one `task.progress` row per task (replaced in place every tick), so the
+  server RPC `orchestration.getSubagentHistory` pages
+  `orchestration_events` newest-first by `sequence`, matching
+  `activity.payload.taskId` / `agentId`. It survives restarts and reloads.
+  Client merges the live thread stream on top (identity = row id + createdAt).
+  "Load earlier" pulls the next 200-event page; a full 800-tick agent pages in
+  ~100 ms on a 370 MB production DB.
+- **Telemetry is what the provider reported.** Fields a provider never
+  returned render as _not reported by \<provider\>_, never as 0. Codex reports
+  `reasoningOutputTokens` and reasoning summaries (`collabAgent/item` →
+  `reasoningSummary` / `messageText` on `task.progress`); Claude and Phi
+  subagents report neither. Hidden chain-of-thought is never exposed or
+  reconstructed.
+- No mobile Agents panel exists (mobile only has activity helpers), so the
+  drill-down is web/desktop only; the dialog itself is touch-friendly and
+  full-width below `sm`.
+
+Code: `apps/web/src/components/SubagentHistoryDialog.tsx`,
+`packages/client-runtime/src/state/subagentHistory.ts`,
+`apps/server/src/orchestration/Layers/ProjectionSnapshotQuery.ts`
+(`getSubagentHistory`).
+
 ## Patch stack rules
 
 - One commit per logical change, prefixed `exowatt:`.
