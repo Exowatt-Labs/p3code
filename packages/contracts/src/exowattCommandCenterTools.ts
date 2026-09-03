@@ -29,6 +29,17 @@ import {
 export const EXOWATT_COMMAND_CENTER_MCP_CAPABILITY = "command-center";
 
 /**
+ * Phi model option that turns a thread into the Command Center relay. It rides
+ * `ModelSelection.options` so it persists with the thread, shows up in the
+ * composer's traits picker with no extra UI, and reaches the provider adapter
+ * on every session start.
+ */
+export const EXOWATT_AGENT_PROFILE_OPTION_ID = "agentProfile";
+export const ExowattAgentProfile = Schema.Literals(["standard", "relay"]);
+export type ExowattAgentProfile = typeof ExowattAgentProfile.Type;
+export const EXOWATT_RELAY_AGENT_PROFILE: ExowattAgentProfile = "relay";
+
+/**
  * Where a thread stands from a relay's point of view.
  *
  * - `running`: a turn is in flight (or the session is starting).

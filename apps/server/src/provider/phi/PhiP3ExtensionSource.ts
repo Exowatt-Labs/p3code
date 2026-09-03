@@ -1,14 +1,31 @@
+import {
+  P3_PHI_AGENT_PROFILE_ENV,
+  PHI_RELAY_ALLOWED_TOOLS,
+  PHI_RELAY_SYSTEM_PROMPT,
+  PHI_RELAY_TOOL_PREFIX,
+} from "./PhiRelayProfile.ts";
+
 /**
  * Source materialized beside P3's runtime data and loaded explicitly by Phi.
  *
  * It keeps Phi's own ~/.pi/agent discovery enabled while adding two P3-owned
  * boundaries: runtime-mode approval enforcement and scoped P3 browser tools.
+ *
+ * Exowatt: when the session is a Command Center relay (P3_PHI_AGENT_PROFILE
+ * is "relay") it also installs the relay system prompt and narrows the active
+ * tools to the P3 MCP thread tools plus subagents. The relay values are baked
+ * in at materialization time so the extension needs nothing at runtime beyond
+ * the env the adapter already sets.
  */
 export const PHI_P3_EXTENSION_SOURCE = String.raw`
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 const runtimeMode = process.env.P3_PHI_RUNTIME_MODE ?? "approval-required";
+const agentProfile = process.env[${JSON.stringify(P3_PHI_AGENT_PROFILE_ENV)}];
+const RELAY_SYSTEM_PROMPT = ${JSON.stringify(PHI_RELAY_SYSTEM_PROMPT)};
+const RELAY_TOOL_PREFIX = ${JSON.stringify(PHI_RELAY_TOOL_PREFIX)};
+const RELAY_ALLOWED_TOOLS = new Set(${JSON.stringify(PHI_RELAY_ALLOWED_TOOLS)});
 const endpoint = process.env.P3_PHI_MCP_ENDPOINT;
 const authorization = process.env.P3_PHI_MCP_AUTHORIZATION;
 const autoApprovedTools = new Set(
@@ -62,7 +79,29 @@ function toolResult(value: unknown) {
   };
 }
 
+function relayToolNames(phi: ExtensionAPI): string[] {
+  return phi
+    .getAllTools()
+    .map((tool) => tool.name)
+    .filter((name) => name.startsWith(RELAY_TOOL_PREFIX) || RELAY_ALLOWED_TOOLS.has(name));
+}
+
+function installRelayProfile(phi: ExtensionAPI) {
+  // Re-apply on every turn: bridged MCP tools register after session start,
+  // and nothing else may widen the relay's tool list.
+  const restrict = () => {
+    phi.setActiveTools(relayToolNames(phi));
+  };
+  phi.on("session_start", restrict);
+  phi.on("before_agent_start", async () => {
+    restrict();
+    return { systemPrompt: RELAY_SYSTEM_PROMPT };
+  });
+}
+
 export default function (phi: ExtensionAPI) {
+  if (agentProfile === "relay") installRelayProfile(phi);
+
   phi.on("tool_call", async (event, ctx) => {
     if (autoApprovedTools.has("*") || autoApprovedTools.has(event.toolName)) {
       return undefined;
