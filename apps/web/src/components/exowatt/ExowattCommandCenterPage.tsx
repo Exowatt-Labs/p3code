@@ -229,6 +229,7 @@ function FocusedThreadChat({ threadRef }: { readonly threadRef: ScopedThreadRef 
       environmentId={threadRef.environmentId}
       threadId={threadRef.threadId}
       routeKind="server"
+      surface="command-center"
       threadSyncPhase={threadSyncPhase}
     />
   );

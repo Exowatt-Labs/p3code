@@ -583,6 +583,7 @@ describe("PhiAdapter", () => {
       if (completed?.type !== "task.completed") return;
       assert.equal(completed.payload.status, "completed");
       assert.equal(completed.payload.summary, "Auth module looks solid.");
+      assert.equal(completed.payload.resultOrigin, "subagent-results");
       assert.equal(completed.payload.typedUsage?.totalTokens, 1900);
       assert.equal(completed.payload.typedUsage?.durationMs, 8_000);
       assert.equal(fake.wasTerminated(), false);
@@ -768,9 +769,11 @@ describe("PhiAdapter", () => {
       assert.equal(bare.payload.taskId, runId);
       assert.equal(bare.payload.status, "completed");
       assert.equal(bare.payload.summary, undefined);
+      assert.equal(bare.payload.resultOrigin, undefined);
       assert.equal(enriched.payload.taskId, runId);
       assert.equal(enriched.payload.status, "completed");
       assert.equal(enriched.payload.summary, "pong");
+      assert.equal(enriched.payload.resultOrigin, "subagent-results");
       assert.equal(enriched.payload.typedUsage?.toolUses, 0);
       assert.equal(enriched.payload.typedUsage?.totalTokens, 22933);
       assert.equal(enriched.payload.typedUsage?.durationMs, 2_688);
