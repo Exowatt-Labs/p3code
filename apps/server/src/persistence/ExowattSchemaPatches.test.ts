@@ -21,6 +21,10 @@ layer("ExowattSchemaPatches", (it) => {
       `;
       assert.ok(columns.some((column) => column.name === "exowatt_icon"));
       assert.ok(columns.some((column) => column.name === "exowatt_origin_json"));
+      const messageColumns = yield* sql<{ readonly name: string }>`
+        PRAGMA table_info(projection_thread_messages)
+      `;
+      assert.ok(messageColumns.some((column) => column.name === "exowatt_origin_json"));
 
       const secondRun = yield* applyExowattSchemaPatches();
       assert.deepStrictEqual(secondRun, []);
