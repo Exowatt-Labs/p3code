@@ -20,6 +20,16 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 export const PHI_NPM_PACKAGE = "@earendil-works/pi-coding-agent";
+/**
+ * exowatt: phi ships from the internal Forca registry, not npm. This feed is
+ * the same one phi's own `/upgrade` reads; `latest.version` carries the full
+ * `0.83.0-exo.N` prerelease so P3 can tell exo.26 from exo.29.
+ */
+export const PHI_VERSIONS_MANIFEST_URL = "https://forca.apps.exowatt.com/downloads/versions.json";
+/** Parses `phi --version`, keeping the `-exo.N` prerelease npm-style parsers drop. */
+export function parsePhiCliVersion(output: string): string | null {
+  return output.match(/\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/)?.[1] ?? null;
+}
 export const DEFAULT_PHI_BINARY = "phi";
 export const MINIMUM_PHI_VERSION = "0.83.0";
 

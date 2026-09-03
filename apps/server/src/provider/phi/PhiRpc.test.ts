@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  parsePhiCliVersion,
   parsePhiModelSlug,
   phiRecordNumber,
   phiRecordString,
@@ -8,6 +9,12 @@ import {
 } from "./PhiRpc.ts";
 
 describe("PhiRpc", () => {
+  it("exowatt: keeps the Forca prerelease tag when parsing phi --version", () => {
+    expect(parsePhiCliVersion("0.83.0-exo.26\n")).toBe("0.83.0-exo.26");
+    expect(parsePhiCliVersion("phi 0.83.0")).toBe("0.83.0");
+    expect(parsePhiCliVersion("nope")).toBeNull();
+  });
+
   it("parses provider-qualified Phi model slugs", () => {
     expect(parsePhiModelSlug("anthropic/claude-sonnet")).toEqual({
       provider: "anthropic",
