@@ -73,6 +73,11 @@ import {
   type PhiSuperviewListener,
   type PhiSuperviewListenerOptions,
 } from "../phi/PhiSuperview.ts";
+import {
+  type PhiWorkspaceStateRecord,
+  phiWorkspaceStateFromEntryAppended,
+  phiWorkspaceStateQuestion,
+} from "../phi/PhiWorkspaceState.ts";
 import type { PhiAdapterShape } from "../Services/PhiAdapter.ts";
 
 const PROVIDER = ProviderDriverKind.make("phi");
@@ -106,6 +111,16 @@ interface PhiActiveTurn {
 interface PhiPendingUi {
   readonly phiRequestId: string;
   readonly method: "confirm" | "select" | "input" | "editor";
+}
+
+/**
+ * The workspace-state contract's `awaiting-human` hand-back, surfaced as a P3
+ * pending user-input request once the turn has settled. Unlike `pendingUi`
+ * there is no Phi request behind it: answering it starts the next turn with
+ * the answer as the prompt, and any other new turn supersedes it.
+ */
+interface PhiAwaitingHuman {
+  readonly requestId: ApprovalRequestId;
 }
 
 /**
@@ -144,6 +159,9 @@ interface PhiSessionContext {
   activeTurn: PhiActiveTurn | undefined;
   drainingInterruptedTurn: boolean;
   readonly pendingUi: Map<ApprovalRequestId, PhiPendingUi>;
+  /** Latest `workspace-state` record of the active turn, applied at settle. */
+  workspaceState: PhiWorkspaceStateRecord | undefined;
+  awaitingHuman: PhiAwaitingHuman | undefined;
   readonly subagents: Map<string, PhiSubagentTrack>;
   readonly turns: Array<{ id: TurnId; items: Array<unknown> }>;
   eventFiber: Fiber.Fiber<void, never> | undefined;
@@ -302,11 +320,28 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         : Effect.fail(new ProviderAdapterSessionNotFoundError({ provider: PROVIDER, threadId }));
     };
 
+    // The workspace-state ask has no Phi request behind it, so nothing else
+    // resolves it. A request nobody can answer any more must not stay open,
+    // or the thread can never be settled (same rule as the Claude adapter).
+    const clearAwaitingHuman = (ctx: PhiSessionContext, answers: Record<string, unknown>) =>
+      Effect.gen(function* () {
+        const awaiting = ctx.awaitingHuman;
+        if (!awaiting) return;
+        ctx.awaitingHuman = undefined;
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "user-input.resolved",
+          requestId: RuntimeRequestId.make(awaiting.requestId),
+          payload: { answers },
+        });
+      });
+
     const stopContext = (ctx: PhiSessionContext) =>
       Effect.gen(function* () {
         if (ctx.stopped) return;
         ctx.stopped = true;
         sessions.delete(ctx.threadId);
+        yield* clearAwaitingHuman(ctx, {});
         for (const [requestId, pending] of ctx.pendingUi) {
           ctx.pendingUi.delete(requestId);
           yield* ctx.rpc
@@ -328,6 +363,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     ) =>
       Effect.gen(function* () {
         if (ctx.stopped) return;
+        yield* clearAwaitingHuman(ctx, {});
         const active = ctx.activeTurn;
         if (active) {
           active.errorMessage = message;
@@ -366,12 +402,51 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               Effect.as(undefined),
             );
 
+    // Supersession (workspace-state contract): a record stops applying the
+    // moment a new turn starts in the session, however that turn began. A
+    // record stashed by a turn that never settled (interrupted) is dropped too.
+    const supersedeWorkspaceState = (ctx: PhiSessionContext) =>
+      Effect.gen(function* () {
+        ctx.workspaceState = undefined;
+        yield* clearAwaitingHuman(ctx, {});
+      });
+
+    // Maps the settled turn's `workspace-state` record onto the thread: only
+    // `awaiting-human` is actionable, and it becomes a pending user-input
+    // request with the contract's `question` as the prompt. Emitted after
+    // `turn.completed`, without a turn id, so the ask outlives the turn.
+    const surfaceWorkspaceState = (ctx: PhiSessionContext) =>
+      Effect.gen(function* () {
+        const record = ctx.workspaceState;
+        ctx.workspaceState = undefined;
+        if (!record || record.endState !== "awaiting-human" || ctx.awaitingHuman) return;
+        const requestId = ApprovalRequestId.make(yield* uuid);
+        ctx.awaitingHuman = { requestId };
+        yield* emit({
+          ...(yield* eventBase(ctx)),
+          type: "user-input.requested",
+          requestId: RuntimeRequestId.make(requestId),
+          payload: {
+            questions: [
+              {
+                id: "value",
+                header: "Decision",
+                question: phiWorkspaceStateQuestion(record),
+                options: [],
+                multiSelect: false,
+              },
+            ],
+          },
+        });
+      });
+
     // Phi starts runs on its own when background subagents deliver their
     // results (`subagent-results` is a follow-up with triggerTurn). Those runs
     // have no P3 prompt behind them, so open a synthetic turn the same way the
     // Claude adapter does for background agent responses between prompts.
     const beginSyntheticTurn = (ctx: PhiSessionContext) =>
       Effect.gen(function* () {
+        yield* supersedeWorkspaceState(ctx);
         const turnId = TurnId.make(yield* uuid);
         ctx.activeTurn = {
           turnId,
@@ -838,6 +913,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 }
               : { state: "completed", stopReason: "stop" },
         });
+        yield* surfaceWorkspaceState(ctx);
       });
 
     const processRecord = (ctx: PhiSessionContext, record: PhiRpcRecord) =>
@@ -1063,7 +1139,20 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           case "session_info_changed":
           // Extensions append custom entries (`pi.appendEntry`) at any time,
           // e.g. plannotator on resume/compaction, pi-web-access per fetch.
-          case "entry_appended":
+          // The one P3 reads is Phi's `workspace-state` record: its emitter
+          // runs inside Phi's awaited `agent_settled` hook, so it lands here
+          // just before `agent_settled` and is applied when the turn settles.
+          case "entry_appended": {
+            const workspaceState = phiWorkspaceStateFromEntryAppended(record);
+            // An interrupted turn is not a hand-back; Phi still classifies
+            // its partial output when the abort drains.
+            if (!workspaceState || ctx.drainingInterruptedTurn) return;
+            ctx.workspaceState = workspaceState;
+            // Tolerate an emitter that writes after the settle: apply at once
+            // rather than letting the record leak into the next turn.
+            if (!ctx.activeTurn) yield* surfaceWorkspaceState(ctx);
+            return;
+          }
           // `set_thinking_level`/`set_model` announce the effective level.
           case "thinking_level_changed":
           case "bash_execution_update":
@@ -1289,6 +1378,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           activeTurn: undefined,
           drainingInterruptedTurn: false,
           pendingUi: new Map(),
+          workspaceState: undefined,
+          awaitingHuman: undefined,
           subagents: new Map(),
           turns: [],
           eventFiber: undefined,
@@ -1406,6 +1497,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         const steering = ctx.activeTurn !== undefined;
         const turnId = ctx.activeTurn?.turnId ?? TurnId.make(yield* uuid);
         if (!ctx.activeTurn) {
+          yield* supersedeWorkspaceState(ctx);
           ctx.activeTurn = {
             turnId,
             interrupted: false,
@@ -1528,7 +1620,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           return yield* new ProviderAdapterRequestError({
             provider: PROVIDER,
             method: "extension_ui_response",
-            detail: `Unknown Phi approval request '${requestId}'.`,
+            detail: `Unknown pending approval request: ${requestId}`,
           });
         }
         ctx.pendingUi.delete(requestId);
@@ -1569,12 +1661,22 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     ) =>
       Effect.gen(function* () {
         const ctx = yield* requireSession(threadId);
+        if (ctx.awaitingHuman?.requestId === requestId) {
+          // The human answered the workspace-state question: the answer is
+          // the next prompt, so the resolve is followed by a normal turn.
+          yield* clearAwaitingHuman(ctx, answers);
+          const answer = answers["value"];
+          const text = typeof answer === "string" ? answer.trim() : "";
+          if (text.length === 0) return;
+          yield* sendTurn({ threadId, input: text });
+          return;
+        }
         const pending = ctx.pendingUi.get(requestId);
         if (!pending || pending.method === "confirm") {
           return yield* new ProviderAdapterRequestError({
             provider: PROVIDER,
             method: "extension_ui_response",
-            detail: `Unknown Phi user-input request '${requestId}'.`,
+            detail: `Unknown pending user-input request: ${requestId}`,
           });
         }
         ctx.pendingUi.delete(requestId);
