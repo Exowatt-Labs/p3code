@@ -1288,6 +1288,26 @@ const ThreadSupervisionClearCommand = Schema.Struct({
   threadId: ThreadId,
 });
 
+/** What the server-side supervisor decided to do about a supervised thread. */
+export const ThreadSupervisionAction = Schema.Literals(["resume", "restart", "hold"]);
+export type ThreadSupervisionAction = typeof ThreadSupervisionAction.Type;
+
+// Exowatt: internal. The supervisor records an intervention (or that it gave
+// up) against the thread's supervision counters. `step` is the progress
+// signature observed at decision time; a changed step resets the counters.
+// Guarded by `snapshotSequence` like thread.auto-settle so a thread that moved
+// on since the sweep read it is left alone.
+const ThreadSupervisionRecordCommand = Schema.Struct({
+  type: Schema.Literal("thread.supervision.record"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  snapshotSequence: NonNegativeInt,
+  action: ThreadSupervisionAction,
+  step: Schema.NullOr(TrimmedNonEmptyString),
+  /** Required when `action` is "hold". */
+  reason: Schema.optional(TrimmedNonEmptyString),
+});
+
 const ThreadUnsnoozeCommand = Schema.Struct({
   type: Schema.Literal("thread.unsnooze"),
   commandId: CommandId,
@@ -1774,6 +1794,7 @@ const InternalOrchestrationCommand = Schema.Union([
   ThreadAutoSettleCommand,
   ThreadPullRequestSyncCommand,
   ThreadPullRequestLinkSyncCommand,
+  ThreadSupervisionRecordCommand,
   ThreadSessionSetCommand,
   ThreadMessageAssistantDeltaCommand,
   ThreadMessageAssistantCompleteCommand,
