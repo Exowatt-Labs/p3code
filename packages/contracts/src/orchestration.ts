@@ -40,6 +40,20 @@ import { SubagentIconName } from "./subagentIcons.ts";
  */
 export const ExowattThreadIcon = Schema.optional(Schema.NullOr(SubagentIconName));
 
+/**
+ * Exowatt: who dispatched a thread. `threadId` is the thread whose agent (or
+ * whose subagent, when `agentId` is set) created this one; `dispatchId` is the
+ * dispatcher's own correlation handle. Recorded at creation and immutable.
+ */
+export const ThreadOrigin = Schema.Struct({
+  threadId: ThreadId,
+  agentId: Schema.optional(TrimmedNonEmptyString),
+  dispatchId: Schema.optional(TrimmedNonEmptyString),
+});
+export type ThreadOrigin = typeof ThreadOrigin.Type;
+/** Optional so payloads from pre-origin servers still decode; null means "created by hand". */
+export const ExowattThreadOrigin = Schema.optional(Schema.NullOr(ThreadOrigin));
+
 export const ORCHESTRATION_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
   getWorkflowScript: "orchestration.getWorkflowScript",
@@ -751,6 +765,7 @@ export const OrchestrationThread = Schema.Struct({
   ),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   icon: ExowattThreadIcon,
+  origin: ExowattThreadOrigin,
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -838,6 +853,7 @@ export const OrchestrationThreadShell = Schema.Struct({
   ),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   icon: ExowattThreadIcon,
+  origin: ExowattThreadOrigin,
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -1067,6 +1083,7 @@ const ThreadCreateCommand = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
   historyImport: Schema.optional(Schema.Literal(true)),
 });
@@ -1678,6 +1695,7 @@ export const ThreadCreatedPayload = Schema.Struct({
   ),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

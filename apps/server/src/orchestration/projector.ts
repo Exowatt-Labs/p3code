@@ -432,6 +432,7 @@ export function projectEvent(
             worktreePath: payload.worktreePath,
             pullRequests: [],
             branchPullRequest: null,
+            ...(payload.origin !== undefined ? { origin: payload.origin } : {}),
             latestTurn: null,
             createdAt: payload.createdAt,
             updatedAt: payload.updatedAt,

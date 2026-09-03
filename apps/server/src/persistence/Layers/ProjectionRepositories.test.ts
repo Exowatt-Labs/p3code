@@ -695,4 +695,55 @@ projectionRepositoriesLayer("Projection repositories", (it) => {
       assert.deepStrictEqual(yield* pullRequests.listByThreadId({ threadId: otherThreadId }), []);
     }),
   );
+
+  it.effect("round-trips the Exowatt thread origin through the thread row", () =>
+    Effect.gen(function* () {
+      const threads = yield* ProjectionThreadRepository;
+      const origin = {
+        threadId: ThreadId.make("thread-command-center"),
+        agentId: "luna-1",
+        dispatchId: "dispatch-7",
+      };
+
+      yield* threads.upsert({
+        threadId: ThreadId.make("thread-dispatched"),
+        projectId: ProjectId.make("project-origin"),
+        title: "Release watcher",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "luna",
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        origin,
+        latestTurnId: null,
+        createdAt: "2026-09-03T00:00:00.000Z",
+        updatedAt: "2026-09-03T00:00:00.000Z",
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        unsettledAt: null,
+        snoozedUntil: null,
+        snoozedAt: null,
+        pinnedAt: null,
+        latestUserMessageAt: null,
+        pendingApprovalCount: 0,
+        pendingUserInputCount: 0,
+        hasActionableProposedPlan: 0,
+        deletedAt: null,
+      });
+
+      const persisted = yield* threads.getById({ threadId: ThreadId.make("thread-dispatched") });
+      assert.deepStrictEqual(Option.getOrNull(persisted)?.origin, origin);
+
+      const row = Option.getOrNull(persisted);
+      if (row === null) return yield* Effect.die("Expected dispatched thread row to exist.");
+      yield* threads.upsert({ ...row, origin: null });
+
+      const cleared = yield* threads.getById({ threadId: ThreadId.make("thread-dispatched") });
+      assert.strictEqual(Option.getOrNull(cleared)?.origin, null);
+    }),
+  );
 });

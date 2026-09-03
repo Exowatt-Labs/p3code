@@ -375,6 +375,21 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
         command,
         threadId: command.threadId,
       });
+      if (command.origin !== undefined) {
+        // Exowatt: a dispatched thread points at the live thread that made it.
+        // Self-origin would make the dispatch graph cyclic.
+        if (command.origin.threadId === command.threadId) {
+          return yield* new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail: `Thread '${command.threadId}' cannot be its own origin.`,
+          });
+        }
+        yield* requireThread({
+          readModel,
+          command,
+          threadId: command.origin.threadId,
+        });
+      }
       return {
         ...(yield* withEventBase({
           aggregateKind: "thread",
@@ -393,6 +408,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           interactionMode: command.interactionMode,
           branch: command.branch,
           worktreePath: command.worktreePath,
+          ...(command.origin !== undefined ? { origin: command.origin } : {}),
           createdAt: command.createdAt,
           updatedAt: command.createdAt,
         },
