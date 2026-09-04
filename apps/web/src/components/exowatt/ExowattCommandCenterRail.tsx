@@ -6,13 +6,23 @@ import {
   commandCenterApprovalOptions,
   commandCenterInlineQuestion,
   formatAge,
+  formatSettledSubagentNames,
   isNeedsYouStatus,
+  threadKey,
   type ExowattCommandCenterAgentCard,
   type ExowattCommandCenterInboxItem,
   type ExowattCommandCenterPulse,
   type ExowattCommandCenterSubagentRow,
+  type ExowattCommandCenterSupervisionState,
+  type ExowattCommandCenterSupervisionView,
+  type ExowattCommandCenterThreadLink,
   type ExowattCommandCenterThreadStatus,
 } from "../../state/exowattCommandCenter.logic";
+
+/** "7:21 PM" — the hour is enough on a rail that only shows the last day. */
+function formatClockTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
 import { ExowattAgentsViewToggle } from "./ExowattAgentsViewToggle";
 
 // Calm by construction: hairlines and whitespace instead of borders and
@@ -332,6 +342,92 @@ function SubagentRow({ row }: { readonly row: ExowattCommandCenterSubagentRow })
   );
 }
 
+function ThreadLinkButton({
+  link,
+  fallback,
+  onFocus,
+}: {
+  readonly link: ExowattCommandCenterThreadLink;
+  readonly fallback: string;
+  readonly onFocus: (ref: ScopedThreadRef) => void;
+}) {
+  if (link.title === null) return <span>{fallback}</span>;
+  return (
+    <button
+      type="button"
+      onClick={() => onFocus(link.threadRef)}
+      className="truncate hover:underline focus-visible:underline focus-visible:outline-none"
+    >
+      {link.title}
+    </button>
+  );
+}
+
+/**
+ * One quiet line of who this thread is connected to: "dispatched by
+ * Command Center · watched by Command Center · forwarded 7:21 PM". Every part
+ * comes from the data model; nothing is inferred. Absent when the thread
+ * stands alone.
+ */
+function RelationLine({
+  card,
+  onFocus,
+}: {
+  readonly card: ExowattCommandCenterAgentCard;
+  readonly onFocus: (ref: ScopedThreadRef) => void;
+}) {
+  const parts: ReactNode[] = [];
+  if (card.dispatchedBy) {
+    parts.push(
+      <span key="dispatched" className="inline-flex min-w-0 gap-1">
+        dispatched by
+        <ThreadLinkButton link={card.dispatchedBy} fallback="a relay" onFocus={onFocus} />
+      </span>,
+    );
+  }
+  if (card.watchedBy.length > 0) {
+    parts.push(
+      <span key="watched" className="inline-flex min-w-0 items-center gap-1">
+        <CommandCenterDot tone="listening" />
+        watched by
+        {card.watchedBy.map((link) => (
+          <ThreadLinkButton
+            key={threadKey(link.threadRef)}
+            link={link}
+            fallback="a relay"
+            onFocus={onFocus}
+          />
+        ))}
+      </span>,
+    );
+  }
+  if (card.listeningTo.length > 0) {
+    parts.push(
+      <span key="listening" className="inline-flex min-w-0 items-center gap-1">
+        <CommandCenterDot tone="listening" />
+        listening to {card.listeningTo.length}{" "}
+        {card.listeningTo.length === 1 ? "thread" : "threads"}
+      </span>,
+    );
+  }
+  if (card.forwardedAt) {
+    parts.push(
+      <span key="forwarded" className="tabular-nums">
+        forwarded {formatClockTime(card.forwardedAt)}
+      </span>,
+    );
+  }
+  if (parts.length === 0) return null;
+  return (
+    <p
+      data-relations
+      className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground"
+    >
+      {parts}
+    </p>
+  );
+}
+
 const AgentCard = memo(function AgentCard({
   card,
   onFocus,
@@ -343,7 +439,7 @@ const AgentCard = memo(function AgentCard({
 }) {
   const tone = statusTone(card.status);
   const focused = card.relation === "focused";
-  const settledNames = card.settledSubagents.map((row) => row.title).join(", ");
+  const settledNames = formatSettledSubagentNames(card.settledSubagents);
   return (
     <li
       data-thread-status={card.status}
@@ -389,8 +485,12 @@ const AgentCard = memo(function AgentCard({
       ) : null}
       <p className="mt-1 flex gap-3 text-[11px] text-muted-foreground/70">
         <span className="truncate">{card.projectTitle}</span>
-        <span className="ms-auto shrink-0">{card.harnessLabel}</span>
+        <span className="ms-auto shrink-0">
+          {card.isRelay ? "Relay · " : ""}
+          {card.harnessLabel}
+        </span>
       </p>
+      <RelationLine card={card} onFocus={onFocus} />
       {card.liveSubagents.length > 0 || settledNames ? (
         <ul className="ms-3.5 mt-2 flex flex-col gap-1.5 border-l border-border/60 ps-3">
           {card.liveSubagents.map((row) => (
@@ -433,14 +533,101 @@ export function CommandCenterAgents({
   );
 }
 
+function supervisionTone(state: ExowattCommandCenterSupervisionState): DotTone {
+  switch (state) {
+    case "held":
+      return "failed";
+    case "resumed":
+    case "restarted":
+      return "working";
+    case "healthy":
+      return "done";
+  }
+}
+
+/**
+ * Threads the quiet server-side supervisor is keeping alive. Healthy rows
+ * say so in one word; a hold is the only thing here that asks for a click.
+ */
+export function CommandCenterSupervision({
+  cards,
+  releasingKeys,
+  onReleaseHold,
+  onFocus,
+}: {
+  readonly cards: ReadonlyArray<ExowattCommandCenterAgentCard>;
+  readonly releasingKeys: ReadonlySet<string>;
+  readonly onReleaseHold: (card: ExowattCommandCenterAgentCard) => Promise<void>;
+  readonly onFocus: (ref: ScopedThreadRef) => void;
+}) {
+  const supervised = cards.filter(
+    (
+      card,
+    ): card is ExowattCommandCenterAgentCard & {
+      supervision: ExowattCommandCenterSupervisionView;
+    } => card.supervision !== null,
+  );
+  if (supervised.length === 0) return null;
+  const held = supervised.filter((card) => card.supervision.state === "held").length;
+  return (
+    <Section title="Kept alive" aside={held > 0 ? `${held} held` : `${supervised.length}`}>
+      <ul className="flex flex-col gap-1.5">
+        {supervised.map((card) => {
+          const tone = supervisionTone(card.supervision.state);
+          const releasing = releasingKeys.has(card.key);
+          return (
+            <li
+              key={card.key}
+              data-supervision-state={card.supervision.state}
+              className="grid grid-cols-[0.5rem_minmax(0,1fr)] gap-x-3 text-xs"
+            >
+              <CommandCenterDot tone={tone} className="mt-[5px]" />
+              <div className="min-w-0">
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onFocus(card.threadRef)}
+                    className="min-w-0 truncate font-medium hover:underline focus-visible:underline focus-visible:outline-none"
+                  >
+                    {card.title}
+                  </button>
+                  <span className={cn("truncate text-muted-foreground", TEXT_CLASS[tone])}>
+                    {card.supervision.label}
+                  </span>
+                  {card.supervision.supervisor?.title ? (
+                    <span className="ms-auto shrink-0 text-[11px] text-muted-foreground/70">
+                      by {card.supervision.supervisor.title}
+                    </span>
+                  ) : null}
+                </div>
+                {card.supervision.state === "held" ? (
+                  <div className="mt-1 flex gap-4">
+                    {releasing ? (
+                      <span className="text-muted-foreground/70">Releasing…</span>
+                    ) : (
+                      <TextButton onClick={() => void onReleaseHold(card)}>Release hold</TextButton>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+}
+
 export function ExowattCommandCenterRail({
   pulse,
   inbox,
   cards,
   focused,
   respondingInboxKeys,
+  releasingHoldKeys,
   onRespondToApproval,
   onRespondToQuestion,
+  onReleaseHold,
   onFocus,
   onOpen,
   className,
@@ -450,6 +637,7 @@ export function ExowattCommandCenterRail({
   readonly cards: ReadonlyArray<ExowattCommandCenterAgentCard>;
   readonly focused: ScopedThreadRef | null;
   readonly respondingInboxKeys: ReadonlySet<string>;
+  readonly releasingHoldKeys: ReadonlySet<string>;
   readonly onRespondToApproval: (
     item: ExowattCommandCenterInboxItem,
     decision: ProviderApprovalDecision,
@@ -459,6 +647,7 @@ export function ExowattCommandCenterRail({
     questionId: string,
     answer: string,
   ) => Promise<void>;
+  readonly onReleaseHold: (card: ExowattCommandCenterAgentCard) => Promise<void>;
   readonly onFocus: (ref: ScopedThreadRef) => void;
   readonly onOpen: (ref: ScopedThreadRef) => void;
   readonly className?: string;
@@ -483,6 +672,12 @@ export function ExowattCommandCenterRail({
         onRespondToQuestion={onRespondToQuestion}
         onFocus={onFocus}
         onOpen={onOpen}
+      />
+      <CommandCenterSupervision
+        cards={cards}
+        releasingKeys={releasingHoldKeys}
+        onReleaseHold={onReleaseHold}
+        onFocus={onFocus}
       />
       <CommandCenterAgents cards={cards} onFocus={onFocus} onOpen={onOpen} />
       {cards.some((card) => isNeedsYouStatus(card.status)) && inbox.length === 0 ? (

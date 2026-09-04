@@ -1,9 +1,10 @@
 /**
  * Exowatt Command Center: the fleet sources plus each thread's open
- * approvals and questions, so the rail can show what is waiting on a human
- * without another subscription. Reads the same activities atom the chat view
- * and the fleet already read; the pending derivations only run for threads
- * whose shell says something is pending.
+ * approvals and questions and its relay work log, so the rail can show what
+ * is waiting on a human and who is watching whom without another
+ * subscription. Reads the same activities atom the chat view and the fleet
+ * already read; the pending derivations only run for threads whose shell
+ * says something is pending.
  */
 import { useAtomValue } from "@effect/atom-react";
 import type { OrchestrationThreadActivity } from "@t3tools/contracts";
@@ -17,10 +18,15 @@ import {
 } from "../session-logic";
 import { exowattAgentFleetSourcesAtom } from "./exowattAgentFleet";
 import type { ExowattCommandCenterThreadSource } from "./exowattCommandCenter.logic";
+import {
+  deriveCommandCenterWorkLog,
+  type ExowattCommandCenterWorkLogEntry,
+} from "./exowattCommandCenterWorkLog.logic";
 import { environmentThreadDetails } from "./threads";
 
 const NO_APPROVALS: ReadonlyArray<PendingApproval> = Object.freeze([]);
 const NO_USER_INPUTS: ReadonlyArray<PendingUserInput> = Object.freeze([]);
+const NO_WORK_LOG: ReadonlyArray<ExowattCommandCenterWorkLogEntry> = Object.freeze([]);
 
 const approvalsCache = new WeakMap<
   ReadonlyArray<OrchestrationThreadActivity>,
@@ -47,14 +53,27 @@ function userInputsCached(activities: ReadonlyArray<OrchestrationThreadActivity>
   return derived;
 }
 
+const workLogCache = new WeakMap<
+  ReadonlyArray<OrchestrationThreadActivity>,
+  ReadonlyArray<ExowattCommandCenterWorkLogEntry>
+>();
+
+function workLogCached(activities: ReadonlyArray<OrchestrationThreadActivity>) {
+  if (activities.length === 0) return NO_WORK_LOG;
+  const cached = workLogCache.get(activities);
+  if (cached) return cached;
+  const derived = deriveCommandCenterWorkLog(activities);
+  workLogCache.set(activities, derived);
+  return derived;
+}
+
 export const exowattCommandCenterSourcesAtom = Atom.make(
   (get): ReadonlyArray<ExowattCommandCenterThreadSource> => {
     const sources = get(exowattAgentFleetSourcesAtom);
     return sources.map((source) => {
       const { shell } = source;
-      if (!shell.hasPendingApprovals && !shell.hasPendingUserInput) {
-        return { ...source, pendingApprovals: NO_APPROVALS, pendingUserInputs: NO_USER_INPUTS };
-      }
+      // The fleet already subscribed to these activities for the subagent
+      // fold; reading them again is a cache hit, not another RPC.
       const activities = get(
         environmentThreadDetails.activitiesAtom({
           environmentId: shell.environmentId,
@@ -63,6 +82,7 @@ export const exowattCommandCenterSourcesAtom = Atom.make(
       );
       return {
         ...source,
+        workLog: workLogCached(activities),
         pendingApprovals: shell.hasPendingApprovals ? approvalsCached(activities) : NO_APPROVALS,
         pendingUserInputs: shell.hasPendingUserInput
           ? userInputsCached(activities)

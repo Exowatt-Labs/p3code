@@ -25,6 +25,7 @@ import {
   selectDefaultFocusedThread,
   summarizeCommandCenter,
   threadKey,
+  type ExowattCommandCenterAgentCard,
   type ExowattCommandCenterInboxItem,
 } from "../../state/exowattCommandCenter.logic";
 import { threadEnvironment } from "../../state/threads";
@@ -52,12 +53,14 @@ export function ExowattCommandCenterPage() {
   const projects = useProjects();
   const nowMinute = useNowMinute();
   // Minute-granular clock: ages only need to move that often.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const now = useMemo(() => Date.now(), [nowMinute]);
   const respondToApproval = useAtomCommand(threadEnvironment.respondToApproval, {
     reportFailure: false,
   });
   const respondToUserInput = useAtomCommand(threadEnvironment.respondToUserInput, {
+    reportFailure: false,
+  });
+  const setSupervision = useAtomCommand(threadEnvironment.setSupervision, {
     reportFailure: false,
   });
   const [respondingInboxKeys, setRespondingInboxKeys] = useState<ReadonlySet<string>>(
@@ -76,6 +79,11 @@ export function ExowattCommandCenterPage() {
   useEffect(() => {
     if (storedFocus !== null && storedShell === null && sources.length > 0) setStoredFocus(null);
   }, [setStoredFocus, sources.length, storedFocus, storedShell]);
+  // The default is chosen once and then remembered: without this, a relay
+  // dispatching a new thread would pull the chat over to that thread.
+  useEffect(() => {
+    if (storedFocus === null && defaultFocus !== null) setStoredFocus(defaultFocus);
+  }, [defaultFocus, setStoredFocus, storedFocus]);
 
   const cards = useMemo(
     () => buildCommandCenterAgentCards({ sources, projects, focused, now }),
@@ -186,6 +194,31 @@ export function ExowattCommandCenterPage() {
     ],
   );
 
+  const [releasingHoldKeys, setReleasingHoldKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const releaseHold = useCallback(
+    async (card: ExowattCommandCenterAgentCard) => {
+      if (card.supervision === null || releasingHoldKeys.has(card.key)) return;
+      setReleasingHoldKeys((current) => new Set(current).add(card.key));
+      // Re-sending the current policy clears the hold and resets the
+      // per-step counters; the supervisor picks the thread back up.
+      const result = await setSupervision({
+        environmentId: card.threadRef.environmentId,
+        input: {
+          threadId: card.threadRef.threadId,
+          supervisorThreadId: card.supervision.supervisor?.threadRef.threadId ?? null,
+          policy: card.supervision.policy,
+        },
+      });
+      setReleasingHoldKeys((current) => {
+        const next = new Set(current);
+        next.delete(card.key);
+        return next;
+      });
+      if (result._tag !== "Success") reportResponseFailure(result, "Could not release the hold");
+    },
+    [releasingHoldKeys, reportResponseFailure, setSupervision],
+  );
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
       <div className="flex min-h-0 min-w-0 flex-1">
@@ -202,8 +235,10 @@ export function ExowattCommandCenterPage() {
           cards={cards}
           focused={focused}
           respondingInboxKeys={respondingInboxKeys}
+          releasingHoldKeys={releasingHoldKeys}
           onRespondToApproval={respondToInboxApproval}
           onRespondToQuestion={respondToInboxQuestion}
+          onReleaseHold={releaseHold}
           onFocus={focusThread}
           onOpen={openThread}
           className="w-[400px] shrink-0"

@@ -7,9 +7,10 @@
  * first — with its live subagents nested beneath, plus a "needs you" inbox
  * of approvals, questions, and failures across all of them.
  *
- * Relationships between threads (dispatched by / listens to) are not in the
- * data model yet; `relation` on a card is reserved for them and is only ever
- * "focused" today. Nothing here infers relationships from titles.
+ * Relationships between threads come from the data, never from titles: a
+ * thread's `origin` says who dispatched it; a relay's work log says which
+ * threads it is listening to and when it last forwarded to each; a thread's
+ * `supervision` says who is keeping it alive and whether that gave up.
  *
  * No RPC, no clocks other than the `now` a caller passes in.
  */
@@ -22,7 +23,15 @@ import {
   isActiveSubagentStatus,
   type RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import type { ProviderApprovalOption, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EXOWATT_AGENT_PROFILE_OPTION_ID,
+  EXOWATT_RELAY_AGENT_PROFILE,
+  type ProviderApprovalOption,
+  type ScopedThreadRef,
+  type ThreadId,
+  type ThreadSupervision,
+} from "@t3tools/contracts";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
 import type { ExowattStatusLightState } from "~/components/ExowattIconStatusIndicator";
 import type { PendingApproval, PendingUserInput } from "../session-logic";
@@ -35,6 +44,11 @@ import {
   type ExowattFleetStatus,
   type ExowattFleetThreadSource,
 } from "./exowattAgentFleet.logic";
+import {
+  selectLastForwardedAt,
+  selectOpenListens,
+  type ExowattCommandCenterWorkLogEntry,
+} from "./exowattCommandCenterWorkLog.logic";
 
 // ── Thread status ────────────────────────────────────────────────────
 
@@ -258,6 +272,75 @@ export function isSubagentRowLive(row: ExowattCommandCenterSubagentRow): boolean
   return row.status === "running" || row.status === "waiting";
 }
 
+/**
+ * "thread-spawner, pr-triage ×2" — settled subagent names, each once. A relay
+ * re-dispatches a listener with the same name after every timeout, and a
+ * list that reads "wait, wait, wait" says nothing.
+ */
+export function formatSettledSubagentNames(
+  rows: ReadonlyArray<ExowattCommandCenterSubagentRow>,
+): string {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.title, (counts.get(row.title) ?? 0) + 1);
+  return [...counts].map(([title, count]) => (count > 1 ? `${title} ×${count}` : title)).join(", ");
+}
+
+// ── Relationships ────────────────────────────────────────────────────
+
+/** Another thread, named. `title` is null when it is not tracked any more. */
+export interface ExowattCommandCenterThreadLink {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string | null;
+}
+
+export type ExowattCommandCenterSupervisionState = "healthy" | "resumed" | "restarted" | "held";
+
+export interface ExowattCommandCenterSupervisionView {
+  readonly state: ExowattCommandCenterSupervisionState;
+  /** "kept alive", "resumed once", "restarted ×2", "held: <reason>" */
+  readonly label: string;
+  readonly supervisor: ExowattCommandCenterThreadLink | null;
+  readonly hold: ThreadSupervision["hold"];
+  readonly policy: ThreadSupervision["policy"];
+}
+
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? one : `${many} ×${count}`;
+}
+
+export function deriveSupervisionView(
+  supervision: ThreadSupervision,
+  supervisor: ExowattCommandCenterThreadLink | null,
+): ExowattCommandCenterSupervisionView {
+  const base = { supervisor, hold: supervision.hold, policy: supervision.policy };
+  if (supervision.hold !== null) {
+    return { ...base, state: "held", label: `held: ${supervision.hold.reason}` };
+  }
+  if (supervision.restartCount > 0) {
+    return {
+      ...base,
+      state: "restarted",
+      label: plural(supervision.restartCount, "restarted once", "restarted"),
+    };
+  }
+  if (supervision.failureCount > 0) {
+    return {
+      ...base,
+      state: "resumed",
+      label: plural(supervision.failureCount, "resumed once", "resumed"),
+    };
+  }
+  return { ...base, state: "healthy", label: "kept alive" };
+}
+
+/** Whether a thread's model selection carries the Command Center relay role. */
+export function isRelayThread(shell: Pick<EnvironmentThreadShell, "modelSelection">): boolean {
+  return (
+    getModelSelectionStringOptionValue(shell.modelSelection, EXOWATT_AGENT_PROFILE_OPTION_ID) ===
+    EXOWATT_RELAY_AGENT_PROFILE
+  );
+}
+
 // ── Agent cards ──────────────────────────────────────────────────────
 
 export type ExowattCommandCenterRelation = "focused";
@@ -269,6 +352,7 @@ export interface ExowattCommandCenterAgentCard {
   readonly projectKey: string;
   readonly projectTitle: string;
   readonly harnessLabel: string;
+  readonly isRelay: boolean;
   readonly status: ExowattCommandCenterThreadStatus;
   readonly statusLabel: string;
   readonly progress: ExowattCommandCenterProgress;
@@ -277,6 +361,15 @@ export interface ExowattCommandCenterAgentCard {
   /** Settled subagents, collapsed to one muted line ("thread-spawner, pr-triage · done"). */
   readonly settledSubagents: ReadonlyArray<ExowattCommandCenterSubagentRow>;
   readonly relation: ExowattCommandCenterRelation | null;
+  /** The relay that created this thread (`origin`), if any. */
+  readonly dispatchedBy: ExowattCommandCenterThreadLink | null;
+  /** Relays with a listener attached to this thread right now. */
+  readonly watchedBy: ReadonlyArray<ExowattCommandCenterThreadLink>;
+  /** Threads this thread is listening to right now (it is a relay). */
+  readonly listeningTo: ReadonlyArray<ExowattCommandCenterThreadLink>;
+  /** When a relay last forwarded the user's words here. */
+  readonly forwardedAt: string | null;
+  readonly supervision: ExowattCommandCenterSupervisionView | null;
   readonly lastActivityAt: string;
 }
 
@@ -293,10 +386,29 @@ export function sameThread(a: ScopedThreadRef | null, b: ScopedThreadRef | null)
 export interface ExowattCommandCenterThreadSource extends ExowattFleetThreadSource {
   readonly pendingApprovals: ReadonlyArray<PendingApproval>;
   readonly pendingUserInputs: ReadonlyArray<PendingUserInput>;
+  /** This thread's own relay work log (empty for threads that are not relays). */
+  readonly workLog: ReadonlyArray<ExowattCommandCenterWorkLogEntry>;
+}
+
+/** Sources with no work log yet — the fleet shape, before the Command Center atom fills it in. */
+type CardSource = ExowattFleetThreadSource & {
+  readonly workLog?: ReadonlyArray<ExowattCommandCenterWorkLogEntry>;
+};
+
+/**
+ * A relay's open listens count only while the relay can still be listening:
+ * its session is live or a subagent of it is. A relay whose process died
+ * mid-listen leaves a started row behind, and that must not read as watched.
+ */
+function relayCanBeListening(source: CardSource): boolean {
+  return (
+    isThreadLive(source.shell) ||
+    source.agents.some((agent) => isActiveSubagentStatus(agent.status))
+  );
 }
 
 export function buildCommandCenterAgentCards(input: {
-  readonly sources: ReadonlyArray<ExowattFleetThreadSource>;
+  readonly sources: ReadonlyArray<CardSource>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly focused: ScopedThreadRef | null;
   readonly now: number;
@@ -305,6 +417,45 @@ export function buildCommandCenterAgentCards(input: {
   for (const project of input.projects) {
     projectTitles.set(fleetProjectKey(project.environmentId, project.id), project.title);
   }
+  const byThread = new Map<string, CardSource>();
+  for (const source of input.sources) {
+    byThread.set(
+      threadKey({ environmentId: source.shell.environmentId, threadId: source.shell.id }),
+      source,
+    );
+  }
+  const link = (environmentId: ScopedThreadRef["environmentId"], threadId: ThreadId) => {
+    const threadRef: ScopedThreadRef = { environmentId, threadId };
+    return { threadRef, title: byThread.get(threadKey(threadRef))?.shell.title ?? null };
+  };
+
+  // Edges out of every relay's work log, keyed by the target thread.
+  const watchedBy = new Map<string, ExowattCommandCenterThreadLink[]>();
+  const listeningTo = new Map<string, ExowattCommandCenterThreadLink[]>();
+  const forwardedAt = new Map<string, string>();
+  for (const source of input.sources) {
+    const workLog = source.workLog ?? [];
+    if (workLog.length === 0) continue;
+    const { environmentId } = source.shell;
+    const relayRef: ScopedThreadRef = { environmentId, threadId: source.shell.id };
+    const relayLink = { threadRef: relayRef, title: source.shell.title };
+    if (relayCanBeListening(source)) {
+      for (const listen of selectOpenListens(workLog)) {
+        const targetKey = threadKey({ environmentId, threadId: listen.targetThreadId });
+        watchedBy.set(targetKey, [...(watchedBy.get(targetKey) ?? []), relayLink]);
+        listeningTo.set(threadKey(relayRef), [
+          ...(listeningTo.get(threadKey(relayRef)) ?? []),
+          link(environmentId, listen.targetThreadId),
+        ]);
+      }
+    }
+    for (const [targetThreadId, at] of selectLastForwardedAt(workLog)) {
+      const targetKey = threadKey({ environmentId, threadId: targetThreadId });
+      const previous = forwardedAt.get(targetKey);
+      if (previous === undefined || previous < at) forwardedAt.set(targetKey, at);
+    }
+  }
+
   const cards: ExowattCommandCenterAgentCard[] = [];
   for (const { shell, agents } of input.sources) {
     const threadRef: ScopedThreadRef = { environmentId: shell.environmentId, threadId: shell.id };
@@ -316,6 +467,7 @@ export function buildCommandCenterAgentCards(input: {
       (latest, row) => (row.startedAt && row.startedAt > latest ? row.startedAt : latest),
       shell.updatedAt,
     );
+    const supervision = shell.supervision ?? null;
     cards.push({
       key,
       threadRef,
@@ -323,12 +475,26 @@ export function buildCommandCenterAgentCards(input: {
       projectKey,
       projectTitle: projectTitles.get(projectKey) ?? "Unknown project",
       harnessLabel: formatHarnessLabel(shell.modelSelection.instanceId),
+      isRelay: isRelayThread(shell),
       status,
       statusLabel: EXOWATT_COMMAND_CENTER_STATUS_LABELS[status],
       progress: deriveCommandCenterProgress(shell),
       liveSubagents: rows.filter(isSubagentRowLive),
       settledSubagents: rows.filter((row) => !isSubagentRowLive(row)),
       relation: sameThread(input.focused, threadRef) ? "focused" : null,
+      dispatchedBy: shell.origin ? link(shell.environmentId, shell.origin.threadId) : null,
+      watchedBy: watchedBy.get(key) ?? [],
+      listeningTo: listeningTo.get(key) ?? [],
+      forwardedAt: forwardedAt.get(key) ?? null,
+      supervision:
+        supervision === null
+          ? null
+          : deriveSupervisionView(
+              supervision,
+              supervision.supervisorThreadId === null
+                ? null
+                : link(shell.environmentId, supervision.supervisorThreadId),
+            ),
       lastActivityAt,
     });
   }
@@ -498,7 +664,11 @@ export interface ExowattCommandCenterPulse {
   readonly failed: number;
 }
 
-/** Thread-level counts for the one-line pulse above the inbox. */
+/**
+ * Thread-level counts for the one-line pulse above the inbox. "Listening"
+ * is the number of threads a relay currently has a listener on, plus any
+ * thread whose own background work is a watch loop.
+ */
 export function summarizeCommandCenter(
   cards: ReadonlyArray<ExowattCommandCenterAgentCard>,
   inbox: ReadonlyArray<ExowattCommandCenterInboxItem>,
@@ -508,8 +678,8 @@ export function summarizeCommandCenter(
   let done = 0;
   let failed = 0;
   for (const card of cards) {
+    if (card.status === "listening" || card.watchedBy.length > 0) listening += 1;
     if (card.status === "working") working += 1;
-    else if (card.status === "listening") listening += 1;
     else if (card.status === "done") done += 1;
     else if (card.status === "failed") failed += 1;
   }
@@ -518,27 +688,48 @@ export function summarizeCommandCenter(
 
 // ── Focus ────────────────────────────────────────────────────────────
 
+/** Lexicographic; positive when `left` ranks higher. */
+function compareRanks(
+  left: ReadonlyArray<number | string>,
+  right: ReadonlyArray<number | string>,
+): number {
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index];
+    const b = right[index];
+    if (a === b || a === undefined || b === undefined) continue;
+    return a > b ? 1 : -1;
+  }
+  return 0;
+}
+
 /**
- * Which thread the page opens on when nothing was chosen: the live thread
- * with the most live subagents (the one most likely to be coordinating),
- * then the most recently updated live thread, then the most recent thread.
+ * Which thread the page opens on when nothing was chosen: a relay if there is
+ * one (the Command Center's own chat), then the live thread with the most
+ * live subagents, then the most recently updated live thread, then the most
+ * recent thread. The page stores the answer, so this runs once per visit and
+ * focus never jumps to a newer thread on its own.
  */
 export function selectDefaultFocusedThread(
   sources: ReadonlyArray<ExowattFleetThreadSource>,
 ): ScopedThreadRef | null {
-  let best: { source: ExowattFleetThreadSource; live: boolean; liveAgents: number } | null = null;
+  let best: {
+    source: ExowattFleetThreadSource;
+    relay: boolean;
+    live: boolean;
+    liveAgents: number;
+  } | null = null;
   for (const source of sources) {
+    const relay = isRelayThread(source.shell);
     const live = isThreadLive(source.shell);
     const liveAgents = source.agents.filter((agent) => isActiveSubagentStatus(agent.status)).length;
     if (
       best === null ||
-      Number(live) > Number(best.live) ||
-      (live === best.live && liveAgents > best.liveAgents) ||
-      (live === best.live &&
-        liveAgents === best.liveAgents &&
-        source.shell.updatedAt > best.source.shell.updatedAt)
+      compareRanks(
+        [Number(relay), Number(live), liveAgents, source.shell.updatedAt],
+        [Number(best.relay), Number(best.live), best.liveAgents, best.source.shell.updatedAt],
+      ) > 0
     ) {
-      best = { source, live, liveAgents };
+      best = { source, relay, live, liveAgents };
     }
   }
   return best

@@ -6,7 +6,12 @@ import type {
   RuntimeSubagent,
   RuntimeSubagentStatus,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_THREAD_SUPERVISION_POLICY,
+  EnvironmentId,
+  ThreadId,
+  type ThreadSupervision,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { PendingApproval, PendingUserInput } from "../session-logic";
@@ -18,8 +23,10 @@ import {
   commandCenterInlineQuestion,
   commandCenterStatusToLight,
   deriveCommandCenterProgress,
+  deriveSupervisionView,
   formatAge,
   formatCompactDuration,
+  formatSettledSubagentNames,
   isLunaModel,
   resolveCommandCenterThreadStatus,
   selectDefaultFocusedThread,
@@ -27,6 +34,7 @@ import {
   summarizeCommandCenter,
   type ExowattCommandCenterThreadSource,
 } from "./exowattCommandCenter.logic";
+import type { ExowattCommandCenterWorkLogEntry } from "./exowattCommandCenterWorkLog.logic";
 
 const NOW = Date.parse("2026-09-03T18:00:00.000Z");
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
@@ -44,6 +52,9 @@ function shell(overrides: {
   backgroundLiveness?: "working" | "monitoring" | null;
   turnState?: "running" | "completed" | "error" | "interrupted" | null;
   planProgress?: { step: string; completedSteps: number; totalSteps: number } | null;
+  origin?: { threadId: string } | null;
+  supervision?: Partial<ThreadSupervision> | null;
+  relay?: boolean;
 }): EnvironmentThreadShell {
   return {
     id: overrides.id,
@@ -65,7 +76,25 @@ function shell(overrides: {
             updatedAt: iso(-31 * 60_000),
           },
     latestTurn: overrides.turnState == null ? null : { state: overrides.turnState },
-    modelSelection: { instanceId: overrides.instanceId ?? "phi" },
+    origin: overrides.origin ?? null,
+    supervision:
+      overrides.supervision == null
+        ? null
+        : {
+            supervisorThreadId: null,
+            policy: DEFAULT_THREAD_SUPERVISION_POLICY,
+            step: null,
+            failureCount: 0,
+            restartCount: 0,
+            hold: null,
+            lastActionAt: null,
+            updatedAt: iso(-60_000),
+            ...overrides.supervision,
+          },
+    modelSelection: {
+      instanceId: overrides.instanceId ?? "phi",
+      ...(overrides.relay ? { options: [{ id: "agentProfile", value: "relay" }] } : {}),
+    },
   } as unknown as EnvironmentThreadShell;
 }
 
@@ -126,6 +155,7 @@ function source(
   extra?: {
     pendingApprovals?: ReadonlyArray<PendingApproval>;
     pendingUserInputs?: ReadonlyArray<PendingUserInput>;
+    workLog?: ReadonlyArray<ExowattCommandCenterWorkLogEntry>;
   },
 ): ExowattCommandCenterThreadSource {
   return {
@@ -133,6 +163,27 @@ function source(
     agents,
     pendingApprovals: extra?.pendingApprovals ?? [],
     pendingUserInputs: extra?.pendingUserInputs ?? [],
+    workLog: extra?.workLog ?? [],
+  };
+}
+
+function workLogEntry(
+  kind: ExowattCommandCenterWorkLogEntry["kind"],
+  targetThreadId: string,
+  extra: Partial<ExowattCommandCenterWorkLogEntry["payload"]> & { createdAt?: string } = {},
+): ExowattCommandCenterWorkLogEntry {
+  const { createdAt, ...payload } = extra;
+  return {
+    id: `${kind}:${targetThreadId}:${createdAt ?? ""}`,
+    kind,
+    summary: kind,
+    tone: "info",
+    payload: {
+      targetThreadId: ThreadId.make(targetThreadId),
+      targetTitle: `Thread ${targetThreadId}`,
+      ...payload,
+    },
+    createdAt: createdAt ?? iso(-30_000),
   };
 }
 
@@ -342,6 +393,152 @@ describe("buildCommandCenterAgentCards", () => {
     expect(card?.liveSubagents.map((row) => row.id)).toEqual(["explorer", "asker"]);
     expect(card?.settledSubagents.map((row) => row.id)).toEqual(["spawner"]);
   });
+
+  it("names settled subagents once each", () => {
+    const rows = buildCommandCenterSubagentRows(
+      "k",
+      [
+        agent({ id: "1", title: "wait-for-readme", status: "completed" }),
+        agent({ id: "2", title: "wait-for-readme", status: "completed" }),
+        agent({ id: "3", title: "pr-triage", status: "completed" }),
+      ],
+      NOW,
+    );
+    expect(formatSettledSubagentNames(rows)).toBe("wait-for-readme ×2, pr-triage");
+  });
+
+  it("links dispatched-by from origin, watched-by from open listens, and the last forward", () => {
+    const relay = shell({
+      id: "cc",
+      title: "Command center",
+      relay: true,
+      backgroundLiveness: "monitoring",
+    });
+    const worker = shell({ id: "readme", title: "Update README", origin: { threadId: "cc" } });
+    const cards = buildCommandCenterAgentCards({
+      sources: [
+        source(worker),
+        source(relay, [agent({ id: "listener", status: "running" })], {
+          workLog: [
+            workLogEntry("command-center.dispatched", "readme", { createdAt: iso(-90_000) }),
+            workLogEntry("command-center.listen.started", "readme", {
+              listenId: "l1",
+              createdAt: iso(-80_000),
+            }),
+            workLogEntry("command-center.listen.ended", "readme", {
+              listenId: "l1",
+              outcome: "timeout",
+              createdAt: iso(-70_000),
+            }),
+            workLogEntry("command-center.listen.started", "readme", {
+              listenId: "l2",
+              createdAt: iso(-60_000),
+            }),
+            workLogEntry("command-center.forwarded", "readme", { createdAt: iso(-50_000) }),
+            workLogEntry("command-center.forwarded", "readme", { createdAt: iso(-20_000) }),
+          ],
+        }),
+      ],
+      projects: PROJECTS,
+      focused: null,
+      now: NOW,
+    });
+    const workerCard = cards.find((card) => card.title === "Update README");
+    const relayCard = cards.find((card) => card.title === "Command center");
+    expect(workerCard?.dispatchedBy).toEqual({
+      threadRef: { environmentId: "env-1", threadId: "cc" },
+      title: "Command center",
+    });
+    expect(workerCard?.watchedBy.map((link) => link.title)).toEqual(["Command center"]);
+    expect(workerCard?.forwardedAt).toBe(iso(-20_000));
+    expect(relayCard?.isRelay).toBe(true);
+    expect(relayCard?.listeningTo.map((link) => link.title)).toEqual(["Update README"]);
+    expect(relayCard?.dispatchedBy).toBeNull();
+  });
+
+  it("does not show a dead relay's leftover listen as watching", () => {
+    const relay = shell({ id: "cc", title: "Command center", relay: true, turnState: "error" });
+    const worker = shell({ id: "readme", title: "Update README" });
+    const cards = buildCommandCenterAgentCards({
+      sources: [
+        source(worker),
+        source(relay, [], {
+          workLog: [workLogEntry("command-center.listen.started", "readme", { listenId: "l1" })],
+        }),
+      ],
+      projects: PROJECTS,
+      focused: null,
+      now: NOW,
+    });
+    expect(cards.find((card) => card.title === "Update README")?.watchedBy).toEqual([]);
+  });
+
+  it("names an origin that is no longer tracked without a title", () => {
+    const [card] = buildCommandCenterAgentCards({
+      sources: [source(shell({ id: "w", origin: { threadId: "gone" } }))],
+      projects: PROJECTS,
+      focused: null,
+      now: NOW,
+    });
+    expect(card?.dispatchedBy).toEqual({
+      threadRef: { environmentId: "env-1", threadId: "gone" },
+      title: null,
+    });
+  });
+
+  it("derives the supervision view from the shell and names the supervisor", () => {
+    const relay = shell({ id: "cc", title: "Command center", relay: true });
+    const kept = shell({ id: "a", supervision: { supervisorThreadId: ThreadId.make("cc") } });
+    const resumed = shell({ id: "b", supervision: { failureCount: 2 } });
+    const restarted = shell({ id: "c", supervision: { restartCount: 1, failureCount: 1 } });
+    const held = shell({
+      id: "d",
+      supervision: {
+        failureCount: 3,
+        hold: { reason: "3 failures on the same step", step: "2/5", heldAt: iso(-1_000) },
+      },
+    });
+    const cards = buildCommandCenterAgentCards({
+      sources: [source(relay), source(kept), source(resumed), source(restarted), source(held)],
+      projects: PROJECTS,
+      focused: null,
+      now: NOW,
+    });
+    const view = (id: string) => cards.find((card) => card.threadRef.threadId === id)?.supervision;
+    expect(view("cc")).toBeNull();
+    expect(view("a")).toMatchObject({
+      state: "healthy",
+      label: "kept alive",
+      supervisor: { title: "Command center" },
+    });
+    expect(view("b")).toMatchObject({ state: "resumed", label: "resumed ×2", supervisor: null });
+    expect(view("c")).toMatchObject({ state: "restarted", label: "restarted once" });
+    expect(view("d")).toMatchObject({
+      state: "held",
+      label: "held: 3 failures on the same step",
+    });
+    expect(view("d")?.policy).toEqual(DEFAULT_THREAD_SUPERVISION_POLICY);
+  });
+});
+
+describe("deriveSupervisionView", () => {
+  it("ranks a hold above restarts above resumes", () => {
+    const base: ThreadSupervision = {
+      supervisorThreadId: null,
+      policy: DEFAULT_THREAD_SUPERVISION_POLICY,
+      step: null,
+      failureCount: 1,
+      restartCount: 1,
+      hold: { reason: "gave up", step: null, heldAt: iso(0) },
+      lastActionAt: null,
+      updatedAt: iso(0),
+    };
+    expect(deriveSupervisionView(base, null).state).toBe("held");
+    expect(deriveSupervisionView({ ...base, hold: null }, null).state).toBe("restarted");
+    expect(deriveSupervisionView({ ...base, hold: null, restartCount: 0 }, null).state).toBe(
+      "resumed",
+    );
+  });
 });
 
 describe("buildCommandCenterInbox", () => {
@@ -528,6 +725,21 @@ describe("summarizeCommandCenter", () => {
       failed: 1,
     });
   });
+
+  it("counts a thread a live relay is listening to as listening", () => {
+    const cards = buildCommandCenterAgentCards({
+      sources: [
+        source(shell({ id: "worker", sessionStatus: "running" })),
+        source(shell({ id: "cc", relay: true }), [agent({ id: "l", status: "running" })], {
+          workLog: [workLogEntry("command-center.listen.started", "worker", { listenId: "l1" })],
+        }),
+      ],
+      projects: PROJECTS,
+      focused: null,
+      now: NOW,
+    });
+    expect(summarizeCommandCenter(cards, [])).toMatchObject({ working: 1, listening: 1 });
+  });
 });
 
 describe("selectDefaultFocusedThread", () => {
@@ -553,6 +765,22 @@ describe("selectDefaultFocusedThread", () => {
       threadId: "busy",
     });
     expect(selectDefaultFocusedThread([])).toBeNull();
+  });
+
+  it("prefers a relay over any other thread", () => {
+    const relay = shell({
+      id: "cc",
+      relay: true,
+      turnState: "completed",
+      updatedAt: iso(-3_600_000),
+    });
+    const busy = shell({ id: "busy", backgroundLiveness: "working", updatedAt: iso(0) });
+    expect(
+      selectDefaultFocusedThread([
+        source(busy, [agent({ id: "a", status: "running" })]),
+        source(relay),
+      ]),
+    ).toEqual({ environmentId: "env-1", threadId: "cc" });
   });
 });
 
