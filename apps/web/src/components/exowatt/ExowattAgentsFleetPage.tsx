@@ -44,6 +44,7 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadc
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ExowattAgentsSectionHeader } from "./ExowattAgentsSectionHeader";
 import { ExowattAgentwatchPanel } from "./ExowattAgentwatchPanel";
+import { ExowattMyBoardPanel } from "./ExowattMyBoardPanel";
 import { useExowattAgentsSections } from "./useExowattAgentsSections";
 
 const STATUS_FILTERS: ReadonlyArray<{ value: ExowattFleetStatusFilter; label: string }> = [
@@ -395,11 +396,15 @@ export function ExowattAgentsFleetPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
         <WorkspacePageHeader electron={isElectron}>{topbarContent}</WorkspacePageHeader>
 
-        {/* Exowatt: stacked sections. feads Agentwatch first; P3's own fleet
-            list (unchanged inside) is the last one. Each folds and remembers it. */}
+        {/* Exowatt: stacked sections. feads Agentwatch, then My board, then P3's
+            own fleet list (unchanged inside). Each folds and remembers it. */}
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-1 px-3 pt-3 sm:px-4">
           <ExowattAgentwatchPanel
             collapsed={sections.isCollapsed("agentwatch")}
+            onToggle={sections.toggle}
+          />
+          <ExowattMyBoardPanel
+            collapsed={sections.isCollapsed("my-board")}
             onToggle={sections.toggle}
           />
           <ExowattAgentsSectionHeader
