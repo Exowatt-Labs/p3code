@@ -1,7 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - fixtures exercise the real filesystem parser boundary.
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vite-plus/test";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeURL from "node:url";
 
 import {
   applyCodexPluginEnabled,
@@ -11,8 +13,10 @@ import {
   disabledNames,
   parseJsonMcpConfig,
   parseOpenCodeMcpConfig,
+  parsePhiMcpStatusOutput,
   parseTomlMcpConfig,
   formatSupportsHttpHeaders,
+  getHarnessMcpRuntimeStatus,
   resolveHarnessLocations,
   toggleMcpServerInContents,
 } from "./exowattHarnessConfig.ts";
@@ -28,8 +32,8 @@ const addFailureReason = (run: () => string): string => {
 };
 
 const fixture = (name: string) =>
-  readFile(
-    fileURLToPath(new URL(`./test-fixtures/exowatt-harness/${name}`, import.meta.url)),
+  NodeFSP.readFile(
+    NodeURL.fileURLToPath(new URL(`./test-fixtures/exowatt-harness/${name}`, import.meta.url)),
     "utf8",
   );
 
@@ -57,6 +61,67 @@ describe("Exowatt harness MCP config", () => {
     expect(locations.grok.configPath).toBe("/config/grok/config.toml");
     expect(locations.opencode.configPath).toBe("/config/opencode/opencode.json");
   });
+
+  it("maps Phi MCP runtime status without conflating it with config status", () => {
+    expect(
+      parsePhiMcpStatusOutput(
+        JSON.stringify({
+          schema: 1,
+          servers: [
+            {
+              name: "atlassian",
+              transport: "http",
+              enabled: true,
+              authMode: "oauth",
+              credential: "valid",
+              expiresAt: "2026-09-05T04:19:24.738Z",
+              needsLogin: false,
+              loginInProgress: false,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({
+      available: true,
+      servers: [
+        {
+          name: "atlassian",
+          transport: "http",
+          enabled: true,
+          authMode: "oauth",
+          credential: "valid",
+          expiresAt: "2026-09-05T04:19:24.738Z",
+          needsLogin: false,
+          loginInProgress: false,
+        },
+      ],
+    });
+  });
+
+  it.each(["not json", '{"error":"Unknown command: mcp"}', '{"schema":2,"servers":[]}'])(
+    "degrades unsupported or malformed Phi MCP status output to unavailable: %s",
+    (output) => {
+      expect(parsePhiMcpStatusOutput(output)).toEqual({ available: false, servers: [] });
+    },
+  );
+
+  it.effect("returns no runtime status for non-Phi harnesses", () =>
+    Effect.gen(function* () {
+      expect(yield* getHarnessMcpRuntimeStatus({ harness: "codex" }, "/does/not/exist")).toEqual({
+        available: false,
+        servers: [],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("degrades a missing Phi binary to unavailable", () =>
+    Effect.gen(function* () {
+      expect(yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, "/does/not/exist/phi")).toEqual({
+        available: false,
+        servers: [],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it.each([
     ["phi-mcp.json", "Phi", "json"],
