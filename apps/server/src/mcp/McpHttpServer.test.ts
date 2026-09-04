@@ -1,7 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId, PreviewTabId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  EnvironmentId,
+  PreviewTabId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -17,6 +25,7 @@ const threadId = ThreadId.make("thread-mcp-test");
 const tabId = PreviewTabId.make("tab-mcp-test");
 const alternateTabId = PreviewTabId.make("tab-mcp-alternate");
 const invocation = {
+  principal: "provider-session" as const,
   environmentId,
   threadId,
   providerSessionId: "provider-session-mcp-test",
@@ -49,6 +58,33 @@ it("normalizes empty successful notification responses to accepted", () => {
     HttpServerResponse.jsonUnsafe({ jsonrpc: "2.0", id: 1, result: {} }),
   );
   expect(resultResponse.status).toBe(200);
+});
+
+it("grants the command-center capability to bearer sessions that may operate", () => {
+  const session = {
+    sessionId: AuthSessionId.make("session-agent"),
+    subject: "claude-code",
+    method: "bearer-access-token" as const,
+    scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+  };
+  const scope = McpHttpServer.environmentSessionMcpScope({ environmentId, session, issuedAt: 7 });
+  expect(scope).toEqual({
+    principal: "environment-session",
+    environmentId,
+    threadId: null,
+    sessionId: session.sessionId,
+    subject: "claude-code",
+    capabilities: new Set(["command-center"]),
+    issuedAt: 7,
+  });
+  // Read-only sessions can watch over the WebSocket; the tools dispatch, so they need operate.
+  expect(
+    McpHttpServer.environmentSessionMcpScope({
+      environmentId,
+      session: { ...session, scopes: [AuthOrchestrationReadScope] },
+      issuedAt: 7,
+    }),
+  ).toBe("insufficient_scope");
 });
 
 it.effect("returns bounded structural preview snapshot failures", () =>
