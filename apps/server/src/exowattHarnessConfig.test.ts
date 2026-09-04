@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import {
@@ -121,6 +123,39 @@ describe("Exowatt harness MCP config", () => {
         servers: [],
       });
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  // Regression: interrupting the scope only sends SIGTERM, so without a force-kill grace
+  // a phi that traps it keeps the RPC pending for as long as the child chooses to live —
+  // the 10s status / 10min login timeouts become unenforceable. The fake binary below
+  // ignores SIGTERM and outlives the status timeout, so this fails if the grace is dropped.
+  // it.live, not it.effect: the TestClock in it.effect never advances real time, so the
+  // production 10s timeout would never fire and the test would just hang.
+  it.live(
+    "bounds the status timeout even when Phi ignores SIGTERM",
+    () =>
+      Effect.gen(function* () {
+        const directory = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "phi-stubborn-")),
+        );
+        const fakePhi = NodePath.join(directory, "phi");
+        yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            NodeFSP.writeFile(fakePhi, `#!/bin/sh\ntrap '' TERM\nsleep 60\n`, { mode: 0o755 }),
+          ),
+          () => Effect.promise(() => NodeFSP.rm(directory, { force: true, recursive: true })),
+        );
+
+        const startedAt = performance.now();
+        const result = yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, fakePhi);
+        const elapsedMs = performance.now() - startedAt;
+
+        expect(result).toEqual({ available: false, servers: [] });
+        // Status timeout is 10s; allow the force-kill grace plus scheduling slack, while
+        // still failing well before the child's own 60s lifetime.
+        expect(elapsedMs).toBeLessThan(20_000);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { timeout: 40_000 },
   );
 
   it.each([

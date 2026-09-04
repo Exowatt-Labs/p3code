@@ -97,6 +97,8 @@ const decodePhiMcpErrorJson = Schema.decodeUnknownOption(
 const MCP_STATUS_UNAVAILABLE: ExowattHarnessMcpStatusResult = { available: false, servers: [] };
 const MCP_STATUS_TIMEOUT_MS = 10_000;
 const MCP_LOGIN_TIMEOUT_MS = 10 * 60_000;
+/** Grace period between SIGTERM and SIGKILL when a phi MCP command is interrupted. */
+const PHI_MCP_FORCE_KILL_GRACE = "2 seconds";
 
 function error(operation: string, reason: string, path?: string): ExowattHarnessConfigError {
   return new ExowattHarnessConfigError({
@@ -615,6 +617,11 @@ const runPhiMcpCommand = Effect.fn("runPhiMcpCommand")(function* (
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         env: environment,
         shell: spawnCommand.shell,
+        // Without a force-kill grace, interrupting this scope only sends SIGTERM and
+        // then waits for the child forever, so a phi process that ignores or traps it
+        // makes `timeoutMs` unenforceable and can wedge the login RPC indefinitely.
+        killSignal: "SIGTERM",
+        forceKillAfter: PHI_MCP_FORCE_KILL_GRACE,
       }),
     );
   });

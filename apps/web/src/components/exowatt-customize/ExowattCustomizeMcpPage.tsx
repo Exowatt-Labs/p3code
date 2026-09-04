@@ -15,7 +15,7 @@ import {
   RefreshCwIcon,
   ServerIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useOpenInPreferredEditor } from "../../editorPreferences";
 import { cn } from "../../lib/utils";
@@ -121,6 +121,7 @@ function HarnessMcpSection({
   busyName,
   connectBusyName,
   connectError,
+  runtimeRefreshing,
   onAdd,
   onToggle,
   onConnect,
@@ -133,6 +134,7 @@ function HarnessMcpSection({
   readonly busyName: string | null;
   readonly connectBusyName: string | null;
   readonly connectError: { readonly operationName: string; readonly message: string } | null;
+  readonly runtimeRefreshing: boolean;
   readonly onAdd: (harness: ExowattHarnessId) => void;
   readonly onToggle: (harness: ExowattHarnessId, name: string, enabled: boolean) => void;
   readonly onConnect: (harness: ExowattHarnessId, name: string) => void;
@@ -223,7 +225,7 @@ function HarnessMcpSection({
                     <Button
                       size="xs"
                       variant="outline"
-                      disabled={connecting || runtimeStatus.loginInProgress}
+                      disabled={connecting || runtimeRefreshing || runtimeStatus.loginInProgress}
                       onClick={() => onConnect(inventory.harness, server.name)}
                     >
                       {connecting ? <LoaderIcon className="size-3.5 animate-spin" /> : null}
@@ -437,6 +439,14 @@ export function ExowattCustomizeMcpPage() {
     readonly message: string;
   } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // Read inside async completions so a resolved login only touches state when the user is
+  // still looking at the environment it was started in.
+  const environmentIdRef = useRef(environmentId);
+  useEffect(() => {
+    environmentIdRef.current = environmentId;
+    setConnectBusyName(null);
+    setConnectError(null);
+  }, [environmentId]);
 
   useEffect(() => {
     if (query.data) setInventory(query.data);
@@ -477,14 +487,19 @@ export function ExowattCustomizeMcpPage() {
   };
   const connect = (harness: ExowattHarnessId, name: string) => {
     if (environmentId === null) return;
+    // A login can block for minutes, so capture the environment it belongs to: without
+    // this, switching environments mid-login shows this spinner (or its failure) against
+    // a same-named server in the new environment.
+    const startedInEnvironmentId = environmentId;
     const operationName = `${harness}:${name}`;
     setConnectBusyName(operationName);
     setConnectError(null);
     void (async () => {
       const result = await connectMcpServer({
-        environmentId,
+        environmentId: startedInEnvironmentId,
         input: { harness, name },
       });
+      if (environmentIdRef.current !== startedInEnvironmentId) return;
       setConnectBusyName(null);
       if (result._tag === "Success" && result.value.connected) {
         runtimeQuery.refresh();
@@ -607,6 +622,7 @@ export function ExowattCustomizeMcpPage() {
                 runtimeStatuses={item.harness === "phi" ? runtimeStatuses : EMPTY_RUNTIME_STATUSES}
                 busyName={busyName}
                 connectBusyName={connectBusyName}
+                runtimeRefreshing={runtimeQuery.isPending}
                 connectError={connectError}
                 onAdd={(harness) => {
                   setFormError(null);
