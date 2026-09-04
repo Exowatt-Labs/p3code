@@ -54,7 +54,12 @@ export function isConnectorInInventory(
 export type ExowattConnectorHarnessState =
   | { readonly kind: "add" }
   | { readonly kind: "added" }
+  /** `reason` is a bare phrase; `connectorUnavailableSummary` supplies the subject. */
   | { readonly kind: "unavailable"; readonly reason: string };
+
+export const CONNECTOR_NO_HEADER_REASON =
+  "nowhere to keep the token for an HTTP server, so add it there by hand";
+export const CONNECTOR_NO_ORIGIN_REASON = "P3 does not know this server's own address yet";
 
 export interface ExowattConnectorHarnessAction {
   readonly harness: ExowattHarnessId;
@@ -79,26 +84,37 @@ export function connectorHarnessActions(input: {
       if (input.url === null) {
         return {
           ...base,
-          state: {
-            kind: "unavailable",
-            reason: "P3 could not work out this server's own address yet.",
-          },
+          state: { kind: "unavailable", reason: CONNECTOR_NO_ORIGIN_REASON },
         };
       }
       if (isConnectorInInventory(inventory, input.url)) {
         return { ...base, state: { kind: "added" } };
       }
       if (connectorNeedsToken(input.entry) && !inventory.supportsHttpHeaders) {
-        return {
-          ...base,
-          state: {
-            kind: "unavailable",
-            reason: `${inventory.label} has nowhere to keep the token for an HTTP server, so it has to be added by hand.`,
-          },
-        };
+        return { ...base, state: { kind: "unavailable", reason: CONNECTOR_NO_HEADER_REASON } };
       }
       return { ...base, state: { kind: "add" } };
     });
+}
+
+/**
+ * One sentence naming every harness that cannot take this connector, grouped
+ * by why — so two blocked harnesses do not turn into one harness's excuse.
+ */
+export function connectorUnavailableSummary(
+  actions: ReadonlyArray<ExowattConnectorHarnessAction>,
+): string | null {
+  const byReason = new Map<string, Array<string>>();
+  for (const action of actions) {
+    if (action.state.kind !== "unavailable") continue;
+    const labels = byReason.get(action.state.reason);
+    if (labels) labels.push(action.label);
+    else byReason.set(action.state.reason, [action.label]);
+  }
+  if (byReason.size === 0) return null;
+  return [...byReason.entries()]
+    .map(([reason, labels]) => `${labels.join(", ")}: ${reason}.`)
+    .join(" ");
 }
 
 /** The `harnessMcp.add` payload for a catalog entry. */

@@ -28,6 +28,7 @@ import { Input } from "../ui/input";
 import {
   buildConnectorAddInput,
   connectorHarnessActions,
+  connectorUnavailableSummary,
   preferredServerOrigin,
   resolveConnectorUrl,
 } from "./exowattConnectors.logic";
@@ -254,11 +255,7 @@ export function ExowattConnectorsSection({
         {EXOWATT_CONNECTOR_CATALOG.map((entry) => {
           const url = resolveConnectorUrl(entry, serverOrigin);
           const actions = connectorHarnessActions({ entry, url, inventories });
-          const unavailable = actions.flatMap((action) =>
-            action.state.kind === "unavailable"
-              ? [{ label: action.label, reason: action.state.reason }]
-              : [],
-          );
+          const unavailable = connectorUnavailableSummary(actions);
           const error = errors[entry.id];
           return (
             <SettingsRow
@@ -275,8 +272,8 @@ export function ExowattConnectorsSection({
               status={
                 error ? (
                   <span className="text-destructive">{error}</span>
-                ) : unavailable.length > 0 ? (
-                  <span>{unavailable[0]?.reason}</span>
+                ) : unavailable ? (
+                  <span>{unavailable}</span>
                 ) : null
               }
               control={

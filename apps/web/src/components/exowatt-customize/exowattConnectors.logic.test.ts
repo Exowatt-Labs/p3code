@@ -10,6 +10,7 @@ import { assert, describe, it } from "vite-plus/test";
 import {
   buildConnectorAddInput,
   connectorHarnessActions,
+  connectorUnavailableSummary,
   isConnectorInInventory,
   normalizeMcpUrl,
   preferredServerOrigin,
@@ -165,6 +166,37 @@ describe("connectorHarnessActions", () => {
     const state = actions[0]?.state;
     assert.equal(state?.kind, "unavailable");
     assert.match(state?.kind === "unavailable" ? state.reason : "", /by hand/);
+  });
+
+  it("names every blocked harness in one sentence", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
+      inventories: [
+        inventory("codex", { label: "Codex", supportsHttpHeaders: false }),
+        inventory("grok", { label: "Grok", supportsHttpHeaders: false }),
+        inventory("phi"),
+      ],
+    });
+
+    const summary = connectorUnavailableSummary(actions);
+    assert.equal(
+      summary,
+      "Codex, Grok: nowhere to keep the token for an HTTP server, so add it there by hand.",
+    );
+  });
+
+  it("has no summary when every harness can take the connector", () => {
+    assert.equal(
+      connectorUnavailableSummary(
+        connectorHarnessActions({
+          entry: entry("team-activity"),
+          url: "https://team-activity.mcp.exowatt.com/mcp",
+          inventories: [inventory("phi")],
+        }),
+      ),
+      null,
+    );
   });
 
   it("still offers a tokenless connector on a harness without headers", () => {
