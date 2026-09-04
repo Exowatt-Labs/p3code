@@ -13,7 +13,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import { McpProtocol, McpSchema, McpServer, Tool } from "effect/unstable/ai";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
+import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -71,6 +71,76 @@ export const normalizeMcpHttpResponse = (
   return response.status === 200 && bodyIsEmpty
     ? HttpServerResponse.setStatus(response, 202)
     : response;
+};
+
+/**
+ * Exowatt: tools an environment-auth bearer session can never call. The
+ * preview toolkit needs a provider session bound to a browser tab, so a coding
+ * agent holding a `t3 agent token` credential only ever gets a refusal from it.
+ * The Effect McpServer answers `tools/list` for every client from one shared
+ * registry (its `EnabledWhen` annotation sees the client's initialize payload,
+ * not our credential), so the filtering happens here, on the response, for
+ * environment sessions only. Provider sessions are untouched.
+ */
+const PROVIDER_ONLY_TOOL_PREFIXES: ReadonlyArray<string> = ["preview_"];
+
+export const isMcpToolVisibleToScope = (
+  scope: McpInvocationContext.McpInvocationScope,
+  toolName: string,
+): boolean =>
+  scope.principal === "provider-session" ||
+  !PROVIDER_ONLY_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix));
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Rewrites the JSON text of a JSON-RPC `tools/list` result so it lists only
+ * the tools the scope may call. Returns `null` when the text is not a
+ * `tools/list` result or nothing would change, so callers can keep the
+ * original response bytes.
+ */
+export const filterMcpToolsListJson = (
+  scope: McpInvocationContext.McpInvocationScope,
+  text: string,
+): string | null => {
+  if (!text.includes('"tools"')) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.result) || !Array.isArray(parsed.result.tools)) {
+    return null;
+  }
+  const tools = parsed.result.tools;
+  const visible = tools.filter(
+    (tool) =>
+      !isRecord(tool) || typeof tool.name !== "string" || isMcpToolVisibleToScope(scope, tool.name),
+  );
+  if (visible.length === tools.length) return null;
+  return JSON.stringify({ ...parsed, result: { ...parsed.result, tools: visible } });
+};
+
+/**
+ * Applies {@link filterMcpToolsListJson} to a complete JSON response body. The
+ * McpServer HTTP transport answers `tools/list` with a fully materialised
+ * `application/json` body (the handler is synchronous), which is the only shape
+ * rewritten here; anything else passes through unchanged.
+ */
+export const filterMcpToolsListResponse = (
+  scope: McpInvocationContext.McpInvocationScope,
+  response: HttpServerResponse.HttpServerResponse,
+): HttpServerResponse.HttpServerResponse => {
+  if (scope.principal === "provider-session") return response;
+  const body = response.body;
+  if (body._tag !== "Uint8Array" || !body.contentType.startsWith("application/json")) {
+    return response;
+  }
+  const rewritten = filterMcpToolsListJson(scope, new TextDecoder().decode(body.body));
+  if (rewritten === null) return response;
+  return HttpServerResponse.setBody(response, HttpBody.text(rewritten, body.contentType));
 };
 
 const insufficientScope = HttpServerResponse.jsonUnsafe(
@@ -170,9 +240,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         });
         return unauthorized;
       }
+      const scope = invocation;
       return yield* httpEffect.pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-        Effect.map(normalizeMcpHttpResponse),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.map((response) =>
+          normalizeMcpHttpResponse(filterMcpToolsListResponse(scope, response)),
+        ),
       );
     },
   );
