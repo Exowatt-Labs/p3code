@@ -62,5 +62,8 @@ describe("PhiRelayProfile", () => {
     // Relay, not planner.
     expect(PHI_RELAY_SYSTEM_PROMPT).toMatch(/do not plan, think, summarize, or decide/i);
     expect(PHI_RELAY_SYSTEM_PROMPT).toMatch(/verbatim/);
+    // The composer's Route-to choice rides on the message as a <route_to> block.
+    expect(PHI_RELAY_SYSTEM_PROMPT).toContain("<route_to>");
+    expect(PHI_RELAY_SYSTEM_PROMPT).toMatch(/never include the block itself/i);
   });
 });
