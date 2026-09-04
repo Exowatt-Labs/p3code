@@ -289,8 +289,13 @@ import {
   ExowattConnectorIssueAgentTokenResult,
 } from "./exowattConnectorCatalog.ts";
 import {
+  ExowattFeadsAckInput,
+  ExowattFeadsAckResult,
+  ExowattFeadsAgentwatchSnapshot,
   ExowattFeadsConfigureInput,
   ExowattFeadsError,
+  ExowattFeadsInboxSnapshot,
+  ExowattFeadsMyIssuesSnapshot,
   ExowattFeadsStatus,
   ExowattFeadsTestResult,
 } from "./exowattFeads.ts";
@@ -433,6 +438,10 @@ export const WS_METHODS = {
   exowattFeadsConfigure: "exowatt.feads.configure",
   exowattFeadsClear: "exowatt.feads.clear",
   exowattFeadsTest: "exowatt.feads.test",
+  exowattFeadsAgentwatch: "exowatt.feads.agentwatch",
+  exowattFeadsMyIssues: "exowatt.feads.myIssues",
+  exowattFeadsInbox: "exowatt.feads.inbox",
+  exowattFeadsAckNotifications: "exowatt.feads.ackNotifications",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -733,6 +742,35 @@ export const WsExowattFeadsClearRpc = Rpc.make(WS_METHODS.exowattFeadsClear, {
 export const WsExowattFeadsTestRpc = Rpc.make(WS_METHODS.exowattFeadsTest, {
   payload: Schema.Struct({}),
   success: ExowattFeadsTestResult,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+// The three feeds the server-side poller republishes: current snapshot on
+// subscribe, then one message per poll that changed something.
+export const WsExowattFeadsAgentwatchRpc = Rpc.make(WS_METHODS.exowattFeadsAgentwatch, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsAgentwatchSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsMyIssuesRpc = Rpc.make(WS_METHODS.exowattFeadsMyIssues, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsMyIssuesSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsInboxRpc = Rpc.make(WS_METHODS.exowattFeadsInbox, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsInboxSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsAckNotificationsRpc = Rpc.make(WS_METHODS.exowattFeadsAckNotifications, {
+  payload: ExowattFeadsAckInput,
+  success: ExowattFeadsAckResult,
   error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
 });
 
@@ -1584,6 +1622,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattFeadsConfigureRpc,
   WsExowattFeadsClearRpc,
   WsExowattFeadsTestRpc,
+  WsExowattFeadsAgentwatchRpc,
+  WsExowattFeadsMyIssuesRpc,
+  WsExowattFeadsInboxRpc,
+  WsExowattFeadsAckNotificationsRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerGetTraceDiagnosticsRpc,
   WsServerGetProcessDiagnosticsRpc,
