@@ -1346,6 +1346,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           environment: {
             ...environment,
             P3_PHI_RUNTIME_MODE: input.runtimeMode,
+            PHI_MCP_BROWSER_AUTH: "1",
             ...(mcpSession
               ? {
                   P3_PHI_MCP_ENDPOINT: mcpSession.endpoint,

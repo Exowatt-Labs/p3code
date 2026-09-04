@@ -1694,6 +1694,7 @@ describe("PhiAdapter", () => {
         );
         assert.equal(launchEnv?.P3_PHI_AGENT_PROFILE, undefined);
         assert.equal(launchEnv?.PHI_MCP_CONFIG, undefined);
+        assert.equal(launchEnv?.PHI_MCP_BROWSER_AUTH, "1");
         assert.deepEqual(thinking, ["high"]);
       }).pipe(Effect.provide(testLayer)),
     );
