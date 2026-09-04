@@ -34,6 +34,7 @@ import {
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
 import type { ExowattStatusLightState } from "~/components/ExowattIconStatusIndicator";
+import type { ExowattRouteTarget } from "~/lib/exowattRouteDirective";
 import type { PendingApproval, PendingUserInput } from "../session-logic";
 import {
   fleetDurationMs,
@@ -375,6 +376,42 @@ export interface ExowattCommandCenterAgentCard {
 
 export function threadKey(ref: ScopedThreadRef): string {
   return `${ref.environmentId}:${ref.threadId}`;
+}
+
+/**
+ * The threads a relay's composer can route to: everything the relay has
+ * dispatched, forwarded to, or is listening to (from its own work log or the
+ * cards' derived edges), most recently active first. Empty for a non-relay.
+ */
+export function selectRouteTargets(input: {
+  readonly cards: ReadonlyArray<ExowattCommandCenterAgentCard>;
+  readonly sources: ReadonlyArray<ExowattCommandCenterThreadSource>;
+  readonly focused: ScopedThreadRef | null;
+}): ReadonlyArray<ExowattRouteTarget> {
+  const { focused } = input;
+  if (focused === null) return [];
+  const focusedCard = input.cards.find((card) => sameThread(card.threadRef, focused));
+  if (!focusedCard?.isRelay) return [];
+  const touched = new Set<string>();
+  const focusedSource = input.sources.find(
+    (source) =>
+      source.shell.environmentId === focused.environmentId && source.shell.id === focused.threadId,
+  );
+  for (const entry of focusedSource?.workLog ?? []) {
+    touched.add(
+      threadKey({ environmentId: focused.environmentId, threadId: entry.payload.targetThreadId }),
+    );
+  }
+  return input.cards
+    .filter(
+      (card) =>
+        !sameThread(card.threadRef, focused) &&
+        (touched.has(card.key) ||
+          (card.dispatchedBy !== null && sameThread(card.dispatchedBy.threadRef, focused)) ||
+          card.watchedBy.some((link) => sameThread(link.threadRef, focused))),
+    )
+    .sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
+    .map((card) => ({ threadId: card.threadRef.threadId, title: card.title }));
 }
 
 export function sameThread(a: ScopedThreadRef | null, b: ScopedThreadRef | null): boolean {

@@ -214,6 +214,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
+import { extractTrailingRouteDirective, formatRouteCaption } from "~/lib/exowattRouteDirective";
 import {
   ContextChipPopover as UserMessageContextPopover,
   ContextChipShell,
@@ -2086,6 +2087,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     ],
   );
 
+  // Exowatt Command Center: a trailing <route_to> block is the routing
+  // directive, not something the user typed; show it as a caption instead.
+  const routed = extractTrailingRouteDirective(resolvedContext.text);
   return (
     <div className="group flex flex-col items-end gap-1">
       {userMessage.isAutomation ? (
@@ -2232,7 +2236,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
         <div onCopyCapture={onBodyCopyCapture}>
           <CollapsibleUserMessageBody
-            text={resolvedContext.text}
+            text={routed.promptText}
             renderContextReference={renderContextReference}
             skills={ctx.skills}
             markdownCwd={ctx.markdownCwd}
