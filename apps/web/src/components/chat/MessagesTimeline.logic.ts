@@ -21,6 +21,7 @@ import {
   type WorkLogEntry,
 } from "../../session-logic";
 import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
+import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import { type MessageId, type OrchestrationLatestTurn, type TurnId } from "@t3tools/contracts";
 
@@ -232,6 +233,12 @@ export type MessagesTimelineRow =
       id: string;
       createdAt: string;
       digest: ExowattCommandCenterDigest;
+    }
+  | {
+      kind: "agent-note";
+      id: string;
+      createdAt: string;
+      note: ExowattCommandCenterNote;
     }
   | {
       kind: "message";
@@ -537,6 +544,7 @@ export function deriveMessagesTimelineRows(input: {
   turnDiffSummaryByAssistantMessageId: ReadonlyMap<MessageId, TurnDiffSummary>;
   revertTurnCountByUserMessageId: ReadonlyMap<MessageId, number>;
   commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
+  commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
 }): MessagesTimelineRow[] {
   const nextRows: MessagesTimelineRow[] = [];
   const durationStartByMessageId = computeMessageDurationStart(
@@ -848,18 +856,20 @@ export function deriveMessagesTimelineRows(input: {
     });
   }
 
-  for (const digest of input.commandCenterDigests ?? []) {
-    const row: MessagesTimelineRow = {
-      kind: "agent-digest",
-      id: digest.id,
-      createdAt: digest.createdAt,
-      digest,
-    };
+  // Command Center rows are interleaved by time: a listener's report card and
+  // the relay's one-line notes land between the turns they happened during.
+  const insertByTime = (row: MessagesTimelineRow & { createdAt: string }) => {
     const insertAt = nextRows.findIndex(
-      (existing) => existing.createdAt === null || existing.createdAt > digest.createdAt,
+      (existing) => existing.createdAt === null || existing.createdAt > row.createdAt,
     );
     if (insertAt === -1) nextRows.push(row);
     else nextRows.splice(insertAt, 0, row);
+  };
+  for (const digest of input.commandCenterDigests ?? []) {
+    insertByTime({ kind: "agent-digest", id: digest.id, createdAt: digest.createdAt, digest });
+  }
+  for (const note of input.commandCenterNotes ?? []) {
+    insertByTime({ kind: "agent-note", id: note.id, createdAt: note.createdAt, note });
   }
 
   return nextRows;
@@ -904,6 +914,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "agent-digest":
       return a.digest === (b as typeof a).digest;
+
+    case "agent-note":
+      return a.note === (b as typeof a).note;
 
     case "work": {
       const bw = b as typeof a;
