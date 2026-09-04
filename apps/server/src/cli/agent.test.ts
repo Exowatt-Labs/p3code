@@ -1,5 +1,5 @@
+import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vitest";
 
 import {
   AGENT_TOKEN_ORIGIN_PLACEHOLDER,
@@ -19,17 +19,17 @@ describe("t3 agent token output", () => {
       origin: "http://127.0.0.1:3773",
       client: "cursor",
     });
-    expect(output).toContain('Issued agent token "cursor" (session sess_1)');
-    expect(output).toContain("t3 auth session revoke sess_1");
-    expect(output).toContain("Add to .cursor/mcp.json");
-    expect(output).toContain('"url": "http://127.0.0.1:3773/mcp"');
-    expect(output).toContain('"Authorization": "Bearer tok_abc"');
-    expect(output).not.toContain('"type"');
+    assert.include(output, 'Issued agent token "cursor" (session sess_1)');
+    assert.include(output, "t3 auth session revoke sess_1");
+    assert.include(output, "Add to .cursor/mcp.json");
+    assert.include(output, '"url": "http://127.0.0.1:3773/mcp"');
+    assert.include(output, '"Authorization": "Bearer tok_abc"');
+    assert.notInclude(output, '"type"');
   });
 
   it("spells out the http transport for Claude Code and flags a missing server", () => {
     const entry = agentMcpServerEntry({ origin: null, token: "tok", client: "claude-code" });
-    expect(entry).toEqual({
+    assert.deepStrictEqual(entry, {
       type: "http",
       url: `${AGENT_TOKEN_ORIGIN_PLACEHOLDER}/mcp`,
       headers: { Authorization: "Bearer tok" },
@@ -42,8 +42,8 @@ describe("t3 agent token output", () => {
       origin: null,
       client: "claude-code",
     });
-    expect(output).toContain("Add to .mcp.json");
-    expect(output).toContain("No running P3 Code server was found");
+    assert.include(output, "Add to .mcp.json");
+    assert.include(output, "No running P3 Code server was found");
   });
 
   it("emits machine-readable json for scripts", () => {
@@ -56,14 +56,19 @@ describe("t3 agent token output", () => {
         origin: "http://127.0.0.1:3773",
         client: "json",
       }),
-    ) as Record<string, unknown>;
-    expect(parsed).toMatchObject({
-      sessionId: "sess_3",
-      token: "tok",
-      label: "script",
-      expiresAt: "2026-10-04T15:00:00.000Z",
-      origin: "http://127.0.0.1:3773",
-      mcpServers: { p3: { url: "http://127.0.0.1:3773/mcp" } },
-    });
+    ) as {
+      readonly sessionId: string;
+      readonly token: string;
+      readonly label: string;
+      readonly expiresAt: string;
+      readonly origin: string;
+      readonly mcpServers: { readonly p3: { readonly url: string } };
+    };
+    assert.strictEqual(parsed.sessionId, "sess_3");
+    assert.strictEqual(parsed.token, "tok");
+    assert.strictEqual(parsed.label, "script");
+    assert.strictEqual(parsed.expiresAt, "2026-10-04T15:00:00.000Z");
+    assert.strictEqual(parsed.origin, "http://127.0.0.1:3773");
+    assert.strictEqual(parsed.mcpServers.p3.url, "http://127.0.0.1:3773/mcp");
   });
 });
