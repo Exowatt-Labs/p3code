@@ -30,6 +30,7 @@ import {
   isLunaModel,
   resolveCommandCenterThreadStatus,
   selectDefaultFocusedThread,
+  selectRouteTargets,
   subagentDetailText,
   summarizeCommandCenter,
   type ExowattCommandCenterThreadSource,
@@ -739,6 +740,46 @@ describe("summarizeCommandCenter", () => {
       now: NOW,
     });
     expect(summarizeCommandCenter(cards, [])).toMatchObject({ working: 1, listening: 1 });
+  });
+});
+
+describe("selectRouteTargets", () => {
+  const relay = shell({ id: "cc", title: "Command center", relay: true, updatedAt: iso(-5_000) });
+  const dispatched = shell({
+    id: "readme",
+    title: "Update README",
+    origin: { threadId: "cc" },
+    updatedAt: iso(-60_000),
+  });
+  const forwarded = shell({ id: "colour", title: "Colour", updatedAt: iso(-10_000) });
+  const stranger = shell({ id: "other", title: "Unrelated", updatedAt: iso(-1_000) });
+  const sources = [
+    source(stranger),
+    source(dispatched),
+    source(forwarded),
+    source(relay, [], {
+      workLog: [workLogEntry("command-center.forwarded", "colour", { createdAt: iso(-10_000) })],
+    }),
+  ];
+  const focused = { environmentId: EnvironmentId.make("env-1"), threadId: ThreadId.make("cc") };
+  const cards = buildCommandCenterAgentCards({ sources, projects: PROJECTS, focused, now: NOW });
+
+  it("lists the relay's connected threads, most recently active first, never itself", () => {
+    expect(selectRouteTargets({ cards, sources, focused })).toEqual([
+      { threadId: "colour", title: "Colour" },
+      { threadId: "readme", title: "Update README" },
+    ]);
+  });
+
+  it("offers nothing when the focused thread is not a relay, or nothing is focused", () => {
+    expect(
+      selectRouteTargets({
+        cards,
+        sources,
+        focused: { ...focused, threadId: ThreadId.make("readme") },
+      }),
+    ).toEqual([]);
+    expect(selectRouteTargets({ cards, sources, focused: null })).toEqual([]);
   });
 });
 

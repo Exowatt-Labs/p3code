@@ -21,8 +21,10 @@ import { useExowattCommandCenterSources } from "../../state/exowattCommandCenter
 import {
   buildCommandCenterAgentCards,
   buildCommandCenterInbox,
+  isRelayThread,
   sameThread,
   selectDefaultFocusedThread,
+  selectRouteTargets,
   summarizeCommandCenter,
   threadKey,
   type ExowattCommandCenterAgentCard,
@@ -31,12 +33,19 @@ import {
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { resolveThreadSyncPhase } from "../../threadSync";
-import ChatView from "../ChatView";
+import {
+  resolveRouteTargets,
+  ROUTE_ALL,
+  type ExowattRouteSelection,
+  type ExowattRouteTarget,
+} from "../../lib/exowattRouteDirective";
+import ChatView, { type ChatViewCommandCenterProps } from "../ChatView";
 import { toastManager } from "../ui/toast";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ExowattCommandCenterRail } from "./ExowattCommandCenterRail";
+import { ExowattCommandCenterRouteControl } from "./ExowattCommandCenterRouteControl";
 import { useExowattCommandCenterFocus } from "./useExowattAgentsView";
 
 /**
@@ -95,6 +104,11 @@ export function ExowattCommandCenterPage() {
     [inbox, optimisticallyResolvedInboxKeys],
   );
   const pulse = useMemo(() => summarizeCommandCenter(cards, visibleInbox), [cards, visibleInbox]);
+  // Empty unless the focused thread is a relay; the chat then grows a Route-to line.
+  const routeTargets = useMemo(
+    () => selectRouteTargets({ cards, sources, focused }),
+    [cards, focused, sources],
+  );
 
   const focusThread = useCallback(
     (ref: ScopedThreadRef) => {
@@ -224,7 +238,11 @@ export function ExowattCommandCenterPage() {
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {focused ? (
-            <FocusedThreadChat key={threadKey(focused)} threadRef={focused} />
+            <FocusedThreadChat
+              key={threadKey(focused)}
+              threadRef={focused}
+              routeTargets={routeTargets}
+            />
           ) : (
             <EmptyCenter />
           )}
@@ -248,8 +266,18 @@ export function ExowattCommandCenterPage() {
   );
 }
 
-/** Mirrors the thread route: the same sync-phase plumbing, nothing else. */
-function FocusedThreadChat({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+/**
+ * Mirrors the thread route: the same sync-phase plumbing, plus — for a relay —
+ * the Route-to line that decides where the next message is forwarded. The
+ * choice is per relay and defaults to every connected thread.
+ */
+function FocusedThreadChat({
+  threadRef,
+  routeTargets,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly routeTargets: ReadonlyArray<ExowattRouteTarget>;
+}) {
   const shell = useThreadShell(threadRef);
   const detail = useThreadDetail(threadRef);
   const status = useThreadStatus(threadRef);
@@ -258,6 +286,24 @@ function FocusedThreadChat({ threadRef }: { readonly threadRef: ScopedThreadRef 
     shellExists: shell !== null,
     status,
   });
+  const [route, setRoute] = useState<ExowattRouteSelection>(ROUTE_ALL);
+  const isRelay = shell !== null && isRelayThread(shell);
+  const commandCenter = useMemo<ChatViewCommandCenterProps | null>(
+    () =>
+      isRelay
+        ? {
+            routeTargets: resolveRouteTargets(route, routeTargets),
+            composerAccessory: (
+              <ExowattCommandCenterRouteControl
+                connected={routeTargets}
+                selection={route}
+                onSelectionChange={setRoute}
+              />
+            ),
+          }
+        : null,
+    [isRelay, route, routeTargets],
+  );
   if (shell === null) return null;
   return (
     <ChatView
@@ -265,6 +311,7 @@ function FocusedThreadChat({ threadRef }: { readonly threadRef: ScopedThreadRef 
       threadId={threadRef.threadId}
       routeKind="server"
       surface="command-center"
+      commandCenter={commandCenter}
       threadSyncPhase={threadSyncPhase}
     />
   );
