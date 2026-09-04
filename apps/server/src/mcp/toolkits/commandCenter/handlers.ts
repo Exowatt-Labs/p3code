@@ -24,8 +24,11 @@ import {
   type CommandCenterThreadTargetInput,
   CommandCenterToolError,
   type CommandCenterToolName,
+  type CommandCenterWorkLogPayload,
   CommandId,
+  EventId,
   EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+  type ExowattCommandCenterActivityKind,
   MessageId,
   type OrchestrationCommand,
   type OrchestrationEvent,
@@ -39,6 +42,7 @@ import * as NodeCrypto from "node:crypto";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -372,6 +376,73 @@ const newId = <A>(make: (uuid: string) => A) => Effect.sync(() => make(NodeCrypt
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
+/** The one-line summary of a work-log row, as the chat shows it. */
+export function commandCenterWorkLogSummary(
+  kind: ExowattCommandCenterActivityKind,
+  payload: CommandCenterWorkLogPayload,
+): string {
+  const title = `"${payload.targetTitle}"`;
+  switch (kind) {
+    case "command-center.dispatched":
+      return `Dispatched ${title}`;
+    case "command-center.forwarded":
+      return `Forwarded to ${title}`;
+    case "command-center.responded":
+      return payload.requestKind === "approval"
+        ? `Relayed an approval decision to ${title}`
+        : `Relayed an answer to ${title}`;
+    case "command-center.supervising":
+      return `Keeping ${title} alive`;
+    case "command-center.released":
+      return `Released the hold on ${title}`;
+    case "command-center.unsupervised":
+      return `Stopped keeping ${title} alive`;
+    case "command-center.listen.started":
+      return `Listening to ${title}`;
+    case "command-center.listen.ended":
+      return payload.outcome === "timeout"
+        ? `Still listening to ${title}`
+        : payload.outcome === "interrupted"
+          ? `Stopped listening to ${title}`
+          : `${title} reached ${payload.outcome ?? "a milestone"}`;
+  }
+}
+
+/**
+ * Leave a work-log activity on the relay thread. Best effort: the tool's own
+ * command already succeeded, so a failure here is logged and swallowed rather
+ * than reported back to the relay as if its request had failed.
+ */
+const logWork = (
+  kind: ExowattCommandCenterActivityKind,
+  payload: CommandCenterWorkLogPayload,
+  options: { readonly tone?: "info" | "error" } = {},
+) =>
+  Effect.gen(function* () {
+    const invocation = yield* McpInvocationContext.McpInvocationContext;
+    const engine = yield* OrchestrationEngine.OrchestrationEngineService;
+    const createdAt = yield* nowIso;
+    yield* engine.dispatch({
+      type: "thread.activity.append",
+      commandId: yield* newCommandId("log"),
+      threadId: invocation.threadId,
+      activity: {
+        id: yield* newId(EventId.make),
+        tone: options.tone ?? "info",
+        kind,
+        summary: commandCenterWorkLogSummary(kind, payload),
+        payload,
+        turnId: null,
+        createdAt,
+      },
+      createdAt,
+    });
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("command center work log append failed", { kind, cause }),
+    ),
+  );
+
 const threadStatus = Effect.fn("CommandCenterToolkit.thread_status")(function* (
   input: CommandCenterThreadTargetInput,
 ): Effect.fn.Return<CommandCenterThreadStatus, CommandCenterToolError, Deps> {
@@ -401,6 +472,11 @@ const threadForward = Effect.fn("CommandCenterToolkit.thread_forward")(function*
     interactionMode: target.interactionMode,
     origin: { threadId: invocation.threadId },
     createdAt: yield* nowIso,
+  });
+  yield* logWork("command-center.forwarded", {
+    targetThreadId: input.threadId,
+    targetTitle: target.title,
+    messageId,
   });
   return { threadId: input.threadId, messageId, sequence };
 });
@@ -455,6 +531,7 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
     origin,
     createdAt,
   });
+  yield* logWork("command-center.dispatched", { targetThreadId: threadId, targetTitle: title });
   return { threadId, title, messageId, sequence };
 });
 
@@ -522,6 +599,11 @@ const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function*
     );
   }
   const { sequence } = yield* dispatch("thread_respond", input.threadId, command);
+  yield* logWork("command-center.responded", {
+    targetThreadId: input.threadId,
+    targetTitle: status.title,
+    requestKind: wanted,
+  });
   return { threadId: input.threadId, sequence };
 });
 
@@ -532,13 +614,17 @@ const threadSupervise = Effect.fn("CommandCenterToolkit.thread_supervise")(funct
   if (input.threadId === invocation.threadId) {
     return yield* toolError("thread_supervise", input.threadId, "a thread cannot supervise itself");
   }
-  yield* readShell("thread_supervise", input.threadId);
+  const target = yield* readShell("thread_supervise", input.threadId);
   const { sequence } = yield* dispatch("thread_supervise", input.threadId, {
     type: "thread.supervision.set",
     commandId: yield* newCommandId("supervise"),
     threadId: input.threadId,
     supervisorThreadId: invocation.threadId,
     ...(input.policy === undefined ? {} : { policy: input.policy }),
+  });
+  yield* logWork("command-center.supervising", {
+    targetThreadId: input.threadId,
+    targetTitle: target.title,
   });
   return { threadId: input.threadId, sequence };
 });
@@ -560,6 +646,10 @@ const threadRelease = Effect.fn("CommandCenterToolkit.thread_release")(function*
     supervisorThreadId: shell.supervision.supervisorThreadId ?? invocation.threadId,
     policy: shell.supervision.policy,
   });
+  yield* logWork("command-center.released", {
+    targetThreadId: input.threadId,
+    targetTitle: shell.title,
+  });
   return { threadId: input.threadId, sequence };
 });
 
@@ -567,11 +657,15 @@ const threadUnsupervise = Effect.fn("CommandCenterToolkit.thread_unsupervise")(f
   input: CommandCenterThreadTargetInput,
 ): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
   yield* requireCapability("thread_unsupervise");
-  yield* readShell("thread_unsupervise", input.threadId);
+  const target = yield* readShell("thread_unsupervise", input.threadId);
   const { sequence } = yield* dispatch("thread_unsupervise", input.threadId, {
     type: "thread.supervision.clear",
     commandId: yield* newCommandId("unsupervise"),
     threadId: input.threadId,
+  });
+  yield* logWork("command-center.unsupervised", {
+    targetThreadId: input.threadId,
+    targetTitle: target.title,
   });
   return { threadId: input.threadId, sequence };
 });
@@ -603,6 +697,18 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
   );
   const startedAt = yield* Clock.currentTimeMillis;
   const deadline = startedAt + timeoutMs;
+
+  // Work log: "listening" when the listener attaches, and how it let go when
+  // it returns — including being cut off, so the UI never shows a stale
+  // "watched by" for a listener that is gone.
+  const target = yield* readShell("thread_listen", input.threadId);
+  const listenId = NodeCrypto.randomUUID();
+  const logPayload: CommandCenterWorkLogPayload = {
+    targetThreadId: input.threadId,
+    targetTitle: target.title,
+    listenId,
+  };
+  yield* logWork("command-center.listen.started", logPayload);
 
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -649,6 +755,18 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
         }
       }
     }),
+  ).pipe(
+    Effect.onExit((exit) =>
+      Exit.isSuccess(exit)
+        ? logWork(
+            "command-center.listen.ended",
+            { ...logPayload, outcome: exit.value.milestone },
+            { tone: exit.value.milestone === "failed" ? "error" : "info" },
+          )
+        : Exit.hasInterrupts(exit)
+          ? logWork("command-center.listen.ended", { ...logPayload, outcome: "interrupted" })
+          : Effect.void,
+    ),
   );
 });
 
