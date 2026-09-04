@@ -15,12 +15,20 @@ const FocusSchema = Schema.NullOr(
   Schema.Struct({ environmentId: Schema.String, threadId: Schema.String }),
 );
 
+/** What `/agents` opens to when nothing has been chosen on this device. */
+export const EXOWATT_DEFAULT_AGENTS_VIEW: ExowattAgentsView = "command";
+
 /**
- * Device-local viewing preference. The fleet list stays the default until the
- * Command Center is the finished surface; then this flips.
+ * Device-local viewing preference. The Command Center is the Agents page;
+ * the flat fleet list stays one click away behind the toggle, and a device
+ * that picked it keeps it.
  */
 export function useExowattAgentsView(): [ExowattAgentsView, (view: ExowattAgentsView) => void] {
-  const [view, setView] = useLocalStorage<ExowattAgentsView, string>(VIEW_KEY, "fleet", ViewSchema);
+  const [view, setView] = useLocalStorage<ExowattAgentsView, string>(
+    VIEW_KEY,
+    EXOWATT_DEFAULT_AGENTS_VIEW,
+    ViewSchema,
+  );
   return [view, setView];
 }
 
