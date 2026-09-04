@@ -90,6 +90,41 @@ export const ExowattHarnessMcpToggleInput = Schema.Struct({
 });
 export type ExowattHarnessMcpToggleInput = typeof ExowattHarnessMcpToggleInput.Type;
 
+export const ExowattMcpRuntimeStatus = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  transport: ExowattMcpTransport,
+  enabled: Schema.Boolean,
+  authMode: Schema.Literals(["oauth", "none", "static"]),
+  credential: Schema.Literals(["valid", "expired", "absent", "n/a"]),
+  expiresAt: Schema.optionalKey(Schema.String),
+  needsLogin: Schema.Boolean,
+  loginInProgress: Schema.Boolean,
+});
+export type ExowattMcpRuntimeStatus = typeof ExowattMcpRuntimeStatus.Type;
+
+export const ExowattHarnessMcpStatusInput = Schema.Struct({
+  harness: ExowattHarnessId,
+});
+export type ExowattHarnessMcpStatusInput = typeof ExowattHarnessMcpStatusInput.Type;
+
+export const ExowattHarnessMcpStatusResult = Schema.Struct({
+  available: Schema.Boolean,
+  servers: Schema.Array(ExowattMcpRuntimeStatus),
+});
+export type ExowattHarnessMcpStatusResult = typeof ExowattHarnessMcpStatusResult.Type;
+
+export const ExowattHarnessMcpConnectInput = Schema.Struct({
+  harness: ExowattHarnessId,
+  name: TrimmedNonEmptyString,
+});
+export type ExowattHarnessMcpConnectInput = typeof ExowattHarnessMcpConnectInput.Type;
+
+export const ExowattHarnessMcpConnectResult = Schema.Struct({
+  connected: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+});
+export type ExowattHarnessMcpConnectResult = typeof ExowattHarnessMcpConnectResult.Type;
+
 export const ExowattHarnessAssetKind = Schema.Literals(["skills", "plugins", "extensions"]);
 export type ExowattHarnessAssetKind = typeof ExowattHarnessAssetKind.Type;
 

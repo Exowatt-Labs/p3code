@@ -3,6 +3,7 @@ import type {
   ExowattHarnessId,
   ExowattHarnessMcpInventory,
   ExowattHarnessMcpInventoryResult,
+  ExowattMcpRuntimeStatus,
   ExowattMcpTransport,
 } from "@t3tools/contracts";
 import {
@@ -14,7 +15,7 @@ import {
   RefreshCwIcon,
   ServerIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useOpenInPreferredEditor } from "../../editorPreferences";
 import { cn } from "../../lib/utils";
@@ -45,6 +46,7 @@ import { Textarea } from "../ui/textarea";
 import { ExowattConnectorsSection } from "./ExowattConnectorsSection";
 
 const EMPTY_INVENTORY: ExowattHarnessMcpInventoryResult = { harnesses: [] };
+const EMPTY_RUNTIME_STATUSES: ReadonlyMap<string, ExowattMcpRuntimeStatus> = new Map();
 
 function splitLines(value: string): ReadonlyArray<string> {
   return value
@@ -60,6 +62,32 @@ function parseEnvironment(value: string): ReadonlyArray<{ name: string; value: s
       ? { name: line, value: "" }
       : { name: line.slice(0, separator).trim(), value: line.slice(separator + 1) };
   });
+}
+
+function McpRuntimeStatusBadge({
+  status,
+}: {
+  readonly status: ExowattMcpRuntimeStatus | undefined;
+}) {
+  if (!status) return null;
+
+  const { label, variant } = status.loginInProgress
+    ? { label: "login in progress", variant: "info" as const }
+    : status.needsLogin
+      ? { label: "login required", variant: "warning" as const }
+      : status.credential === "valid"
+        ? { label: "authenticated", variant: "success" as const }
+        : status.credential === "expired"
+          ? { label: "credential expired", variant: "warning" as const }
+          : status.credential === "absent"
+            ? { label: "not authenticated", variant: "secondary" as const }
+            : { label: "no login required", variant: "info" as const };
+
+  return (
+    <Badge variant={variant} title={status.expiresAt ? `Expires ${status.expiresAt}` : undefined}>
+      {label}
+    </Badge>
+  );
 }
 
 function HarnessSourceActions({
@@ -89,17 +117,27 @@ function HarnessSourceActions({
 
 function HarnessMcpSection({
   inventory,
+  runtimeStatuses,
   busyName,
+  connectBusyName,
+  connectError,
+  runtimeRefreshing,
   onAdd,
   onToggle,
+  onConnect,
   onOpen,
   onReveal,
   revealLabel,
 }: {
   readonly inventory: ExowattHarnessMcpInventory;
+  readonly runtimeStatuses: ReadonlyMap<string, ExowattMcpRuntimeStatus>;
   readonly busyName: string | null;
+  readonly connectBusyName: string | null;
+  readonly connectError: { readonly operationName: string; readonly message: string } | null;
+  readonly runtimeRefreshing: boolean;
   readonly onAdd: (harness: ExowattHarnessId) => void;
   readonly onToggle: (harness: ExowattHarnessId, name: string, enabled: boolean) => void;
+  readonly onConnect: (harness: ExowattHarnessId, name: string) => void;
   readonly onOpen: (path: string) => void;
   readonly onReveal: (path: string) => void;
   readonly revealLabel: string;
@@ -145,57 +183,79 @@ function HarnessMcpSection({
           </Empty>
         </div>
       ) : (
-        inventory.servers.map((server) => (
-          <SettingsRow
-            key={server.id}
-            title={
-              <span className="flex items-center gap-2">
-                {server.name}
-                <Badge variant={server.status === "enabled" ? "success" : "secondary"}>
-                  {server.status}
-                </Badge>
-              </span>
-            }
-            description={
-              <span className="space-y-1">
-                <span className="block">
-                  {server.transport === "http"
-                    ? server.url
-                    : [server.command, ...server.args].filter(Boolean).join(" ")}
+        inventory.servers.map((server) => {
+          const operationName = `${inventory.harness}:${server.name}`;
+          const runtimeStatus = runtimeStatuses.get(server.name);
+          const connecting = connectBusyName === operationName;
+          return (
+            <SettingsRow
+              key={server.id}
+              title={
+                <span className="flex flex-wrap items-center gap-2">
+                  {server.name}
+                  <Badge variant={server.status === "enabled" ? "success" : "secondary"}>
+                    {server.status}
+                  </Badge>
+                  <McpRuntimeStatusBadge status={runtimeStatus} />
                 </span>
-                <span className="block break-all font-mono text-[11px]">{server.sourcePath}</span>
-                {server.envNames.length > 0 ? (
-                  <span className="block text-[11px]">
-                    Environment: {server.envNames.join(", ")}
+              }
+              description={
+                <span className="space-y-1">
+                  <span className="block">
+                    {server.transport === "http"
+                      ? server.url
+                      : [server.command, ...server.args].filter(Boolean).join(" ")}
                   </span>
-                ) : null}
-              </span>
-            }
-            control={
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                <HarnessSourceActions
-                  path={server.sourcePath}
-                  onOpen={onOpen}
-                  onReveal={onReveal}
-                  revealLabel={revealLabel}
-                />
-                {inventory.supportsToggle ? (
-                  busyName === `${inventory.harness}:${server.name}` ? (
-                    <LoaderIcon className="mx-2 size-4 animate-spin text-muted-foreground" />
-                  ) : (
-                    <Switch
-                      aria-label={`${server.status === "enabled" ? "Disable" : "Enable"} ${server.name}`}
-                      checked={server.status === "enabled"}
-                      onCheckedChange={(enabled) =>
-                        onToggle(inventory.harness, server.name, enabled)
-                      }
-                    />
-                  )
-                ) : null}
-              </div>
-            }
-          />
-        ))
+                  <span className="block break-all font-mono text-[11px]">{server.sourcePath}</span>
+                  {server.envNames.length > 0 ? (
+                    <span className="block text-[11px]">
+                      Environment: {server.envNames.join(", ")}
+                    </span>
+                  ) : null}
+                  {connectError?.operationName === operationName ? (
+                    <span className="block text-[11px] text-destructive">
+                      {connectError.message}
+                    </span>
+                  ) : null}
+                </span>
+              }
+              control={
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  {runtimeStatus?.needsLogin ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={connecting || runtimeRefreshing || runtimeStatus.loginInProgress}
+                      onClick={() => onConnect(inventory.harness, server.name)}
+                    >
+                      {connecting ? <LoaderIcon className="size-3.5 animate-spin" /> : null}
+                      {connecting ? "Connecting…" : "Connect"}
+                    </Button>
+                  ) : null}
+                  <HarnessSourceActions
+                    path={server.sourcePath}
+                    onOpen={onOpen}
+                    onReveal={onReveal}
+                    revealLabel={revealLabel}
+                  />
+                  {inventory.supportsToggle ? (
+                    busyName === operationName ? (
+                      <LoaderIcon className="mx-2 size-4 animate-spin text-muted-foreground" />
+                    ) : (
+                      <Switch
+                        aria-label={`${server.status === "enabled" ? "Disable" : "Enable"} ${server.name}`}
+                        checked={server.status === "enabled"}
+                        onCheckedChange={(enabled) =>
+                          onToggle(inventory.harness, server.name, enabled)
+                        }
+                      />
+                    )
+                  ) : null}
+                </div>
+              }
+            />
+          );
+        })
       )}
     </SettingsSection>
   );
@@ -350,10 +410,21 @@ export function ExowattCustomizeMcpPage() {
       ? null
       : exowattHarnessConfigEnvironment.mcpInventory({ environmentId, input: {} }),
   );
+  const runtimeQuery = useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : exowattHarnessConfigEnvironment.mcpStatus({
+          environmentId,
+          input: { harness: "phi" },
+        }),
+  );
   const addMcpServer = useAtomCommand(exowattHarnessConfigEnvironment.addMcpServer, {
     reportFailure: false,
   });
   const toggleMcpServer = useAtomCommand(exowattHarnessConfigEnvironment.toggleMcpServer, {
+    reportFailure: false,
+  });
+  const connectMcpServer = useAtomCommand(exowattHarnessConfigEnvironment.connectMcpServer, {
     reportFailure: false,
   });
   const revealPath = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
@@ -362,7 +433,20 @@ export function ExowattCustomizeMcpPage() {
   const [addingHarness, setAddingHarness] = useState<ExowattHarnessId | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyName, setBusyName] = useState<string | null>(null);
+  const [connectBusyName, setConnectBusyName] = useState<string | null>(null);
+  const [connectError, setConnectError] = useState<{
+    readonly operationName: string;
+    readonly message: string;
+  } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // Read inside async completions so a resolved login only touches state when the user is
+  // still looking at the environment it was started in.
+  const environmentIdRef = useRef(environmentId);
+  useEffect(() => {
+    environmentIdRef.current = environmentId;
+    setConnectBusyName(null);
+    setConnectError(null);
+  }, [environmentId]);
 
   useEffect(() => {
     if (query.data) setInventory(query.data);
@@ -371,6 +455,13 @@ export function ExowattCustomizeMcpPage() {
   const selectedHarness = useMemo(
     () => inventory.harnesses.find((item) => item.harness === addingHarness) ?? null,
     [addingHarness, inventory.harnesses],
+  );
+  const runtimeStatuses = useMemo(
+    () =>
+      runtimeQuery.data?.available
+        ? new Map(runtimeQuery.data.servers.map((status) => [status.name, status]))
+        : EMPTY_RUNTIME_STATUSES,
+    [runtimeQuery.data],
   );
   const os = primaryEnvironment?.serverConfig?.environment.platform.os ?? "unknown";
   const revealLabel = revealInFileExplorerLabelForOs(os);
@@ -392,6 +483,35 @@ export function ExowattCustomizeMcpPage() {
       });
       setBusyName(null);
       if (result._tag === "Success") setInventory(result.value);
+    })();
+  };
+  const connect = (harness: ExowattHarnessId, name: string) => {
+    if (environmentId === null) return;
+    // A login can block for minutes, so capture the environment it belongs to: without
+    // this, switching environments mid-login shows this spinner (or its failure) against
+    // a same-named server in the new environment.
+    const startedInEnvironmentId = environmentId;
+    const operationName = `${harness}:${name}`;
+    setConnectBusyName(operationName);
+    setConnectError(null);
+    void (async () => {
+      const result = await connectMcpServer({
+        environmentId: startedInEnvironmentId,
+        input: { harness, name },
+      });
+      if (environmentIdRef.current !== startedInEnvironmentId) return;
+      setConnectBusyName(null);
+      if (result._tag === "Success" && result.value.connected) {
+        runtimeQuery.refresh();
+        return;
+      }
+      setConnectError({
+        operationName,
+        message:
+          result._tag === "Success"
+            ? (result.value.error ?? "Phi MCP login did not complete.")
+            : "P3 could not start Phi MCP login.",
+      });
     })();
   };
   const save = (form: {
@@ -442,8 +562,21 @@ export function ExowattCustomizeMcpPage() {
               environment values are never returned to the browser.
             </p>
           </div>
-          <Button size="sm" variant="outline" disabled={query.isPending} onClick={query.refresh}>
-            <RefreshCwIcon className={cn("size-4", query.isPending && "animate-spin")} />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={query.isPending || runtimeQuery.isPending}
+            onClick={() => {
+              query.refresh();
+              runtimeQuery.refresh();
+            }}
+          >
+            <RefreshCwIcon
+              className={cn(
+                "size-4",
+                (query.isPending || runtimeQuery.isPending) && "animate-spin",
+              )}
+            />
             Refresh
           </Button>
         </section>
@@ -486,12 +619,17 @@ export function ExowattCustomizeMcpPage() {
               <HarnessMcpSection
                 key={item.harness}
                 inventory={item}
+                runtimeStatuses={item.harness === "phi" ? runtimeStatuses : EMPTY_RUNTIME_STATUSES}
                 busyName={busyName}
+                connectBusyName={connectBusyName}
+                runtimeRefreshing={runtimeQuery.isPending}
+                connectError={connectError}
                 onAdd={(harness) => {
                   setFormError(null);
                   setAddingHarness(harness);
                 }}
                 onToggle={toggle}
+                onConnect={connect}
                 onOpen={open}
                 onReveal={reveal}
                 revealLabel={revealLabel}

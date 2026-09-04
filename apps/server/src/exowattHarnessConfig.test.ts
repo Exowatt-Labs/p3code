@@ -1,7 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - fixtures exercise the real filesystem parser boundary.
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vite-plus/test";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 import {
   applyCodexPluginEnabled,
@@ -11,8 +15,10 @@ import {
   disabledNames,
   parseJsonMcpConfig,
   parseOpenCodeMcpConfig,
+  parsePhiMcpStatusOutput,
   parseTomlMcpConfig,
   formatSupportsHttpHeaders,
+  getHarnessMcpRuntimeStatus,
   resolveHarnessLocations,
   toggleMcpServerInContents,
 } from "./exowattHarnessConfig.ts";
@@ -28,8 +34,8 @@ const addFailureReason = (run: () => string): string => {
 };
 
 const fixture = (name: string) =>
-  readFile(
-    fileURLToPath(new URL(`./test-fixtures/exowatt-harness/${name}`, import.meta.url)),
+  NodeFSP.readFile(
+    NodeURL.fileURLToPath(new URL(`./test-fixtures/exowatt-harness/${name}`, import.meta.url)),
     "utf8",
   );
 
@@ -57,6 +63,100 @@ describe("Exowatt harness MCP config", () => {
     expect(locations.grok.configPath).toBe("/config/grok/config.toml");
     expect(locations.opencode.configPath).toBe("/config/opencode/opencode.json");
   });
+
+  it("maps Phi MCP runtime status without conflating it with config status", () => {
+    expect(
+      parsePhiMcpStatusOutput(
+        JSON.stringify({
+          schema: 1,
+          servers: [
+            {
+              name: "atlassian",
+              transport: "http",
+              enabled: true,
+              authMode: "oauth",
+              credential: "valid",
+              expiresAt: "2026-09-05T04:19:24.738Z",
+              needsLogin: false,
+              loginInProgress: false,
+            },
+          ],
+        }),
+      ),
+    ).toEqual({
+      available: true,
+      servers: [
+        {
+          name: "atlassian",
+          transport: "http",
+          enabled: true,
+          authMode: "oauth",
+          credential: "valid",
+          expiresAt: "2026-09-05T04:19:24.738Z",
+          needsLogin: false,
+          loginInProgress: false,
+        },
+      ],
+    });
+  });
+
+  it.each(["not json", '{"error":"Unknown command: mcp"}', '{"schema":2,"servers":[]}'])(
+    "degrades unsupported or malformed Phi MCP status output to unavailable: %s",
+    (output) => {
+      expect(parsePhiMcpStatusOutput(output)).toEqual({ available: false, servers: [] });
+    },
+  );
+
+  it.effect("returns no runtime status for non-Phi harnesses", () =>
+    Effect.gen(function* () {
+      expect(yield* getHarnessMcpRuntimeStatus({ harness: "codex" }, "/does/not/exist")).toEqual({
+        available: false,
+        servers: [],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("degrades a missing Phi binary to unavailable", () =>
+    Effect.gen(function* () {
+      expect(yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, "/does/not/exist/phi")).toEqual({
+        available: false,
+        servers: [],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  // Regression: interrupting the scope only sends SIGTERM, so without a force-kill grace
+  // a phi that traps it keeps the RPC pending for as long as the child chooses to live —
+  // the 10s status / 10min login timeouts become unenforceable. The fake binary below
+  // ignores SIGTERM and outlives the status timeout, so this fails if the grace is dropped.
+  // it.live, not it.effect: the TestClock in it.effect never advances real time, so the
+  // production 10s timeout would never fire and the test would just hang.
+  it.live(
+    "bounds the status timeout even when Phi ignores SIGTERM",
+    () =>
+      Effect.gen(function* () {
+        const directory = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "phi-stubborn-")),
+        );
+        const fakePhi = NodePath.join(directory, "phi");
+        yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            NodeFSP.writeFile(fakePhi, `#!/bin/sh\ntrap '' TERM\nsleep 60\n`, { mode: 0o755 }),
+          ),
+          () => Effect.promise(() => NodeFSP.rm(directory, { force: true, recursive: true })),
+        );
+
+        const startedAt = performance.now();
+        const result = yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, fakePhi);
+        const elapsedMs = performance.now() - startedAt;
+
+        expect(result).toEqual({ available: false, servers: [] });
+        // Status timeout is 10s; allow the force-kill grace plus scheduling slack, while
+        // still failing well before the child's own 60s lifetime.
+        expect(elapsedMs).toBeLessThan(20_000);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    { timeout: 40_000 },
+  );
 
   it.each([
     ["phi-mcp.json", "Phi", "json"],

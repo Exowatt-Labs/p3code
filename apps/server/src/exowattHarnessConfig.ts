@@ -9,14 +9,21 @@ import {
   type ExowattHarnessAssetListInput,
   type ExowattHarnessAssetToggleInput,
   type ExowattHarnessMcpAddInput,
+  type ExowattHarnessMcpConnectInput,
   type ExowattHarnessMcpInventory,
   type ExowattHarnessMcpInventoryResult,
+  type ExowattHarnessMcpStatusInput,
+  type ExowattHarnessMcpStatusResult,
   type ExowattHarnessMcpToggleInput,
   ExowattHarnessConfigError,
+  ExowattMcpRuntimeStatus,
   type ExowattMcpServer,
 } from "@t3tools/contracts";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { ChildProcess } from "effect/unstable/process";
 // Import the package root: under plain Node (`node src/bin.ts`, the dev runner)
 // that is the UMD build, which loads through CJS `require`. Its ESM build cannot
 // run unbundled (extensionless `./impl/*` imports) and its UMD build cannot be
@@ -25,9 +32,12 @@ import * as Schema from "effect/Schema";
 // bundle only (apps/server/vite.config.ts).
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
-import * as NodeFs from "node:fs/promises";
-import * as NodeOs from "node:os";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+
+import { DEFAULT_PHI_BINARY } from "./provider/phi/PhiRpc.ts";
+import { spawnAndCollect } from "./provider/providerSnapshot.ts";
 
 export type HarnessFormat = "json-mcpServers" | "toml-mcp-servers" | "opencode-json";
 
@@ -73,6 +83,22 @@ export function formatSupportsHttpHeaders(format: HarnessFormat): boolean {
   return format !== "toml-mcp-servers";
 }
 const isHarnessConfigError = Schema.is(ExowattHarnessConfigError);
+const PhiMcpStatusEnvelope = Schema.Struct({
+  schema: Schema.Literal(1),
+  servers: Schema.Array(ExowattMcpRuntimeStatus),
+});
+const PhiMcpErrorEnvelope = Schema.Struct({ error: Schema.String });
+const decodePhiMcpStatusJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(PhiMcpStatusEnvelope),
+);
+const decodePhiMcpErrorJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(PhiMcpErrorEnvelope),
+);
+const MCP_STATUS_UNAVAILABLE: ExowattHarnessMcpStatusResult = { available: false, servers: [] };
+const MCP_STATUS_TIMEOUT_MS = 10_000;
+const MCP_LOGIN_TIMEOUT_MS = 10 * 60_000;
+/** Grace period between SIGTERM and SIGKILL when a phi MCP command is interrupted. */
+const PHI_MCP_FORCE_KILL_GRACE = "2 seconds";
 
 function error(operation: string, reason: string, path?: string): ExowattHarnessConfigError {
   return new ExowattHarnessConfigError({
@@ -83,7 +109,7 @@ function error(operation: string, reason: string, path?: string): ExowattHarness
 }
 
 export function resolveHarnessLocations(
-  home = NodeOs.homedir(),
+  home = NodeOS.homedir(),
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Readonly<Record<ExowattHarnessId, HarnessLocation>> {
   const phiRoot = env.PI_CODING_AGENT_DIR || NodePath.join(home, ".pi", "agent");
@@ -452,11 +478,11 @@ export function toggleMcpServerInContents(
 async function existingConfigPath(location: HarnessLocation): Promise<string> {
   if (!location.alternateConfigPath) return location.configPath;
   try {
-    await NodeFs.access(location.configPath);
+    await NodeFSP.access(location.configPath);
     return location.configPath;
   } catch {
     try {
-      await NodeFs.access(location.alternateConfigPath);
+      await NodeFSP.access(location.alternateConfigPath);
       return location.alternateConfigPath;
     } catch {
       return location.configPath;
@@ -466,7 +492,7 @@ async function existingConfigPath(location: HarnessLocation): Promise<string> {
 
 async function readOptional(path: string): Promise<string> {
   try {
-    return await NodeFs.readFile(path, "utf8");
+    return await NodeFSP.readFile(path, "utf8");
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code === "ENOENT") return "";
     throw cause;
@@ -474,19 +500,19 @@ async function readOptional(path: string): Promise<string> {
 }
 
 async function atomicWrite(path: string, contents: string): Promise<void> {
-  await NodeFs.mkdir(NodePath.dirname(path), { recursive: true });
+  await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
   const temporaryPath = `${path}.p3-${process.pid}-${Date.now()}.tmp`;
-  await NodeFs.writeFile(temporaryPath, contents.endsWith("\n") ? contents : `${contents}\n`, {
+  await NodeFSP.writeFile(temporaryPath, contents.endsWith("\n") ? contents : `${contents}\n`, {
     encoding: "utf8",
     mode: 0o600,
   });
   try {
-    const existing = await NodeFs.stat(path);
-    await NodeFs.chmod(temporaryPath, existing.mode);
+    const existing = await NodeFSP.stat(path);
+    await NodeFSP.chmod(temporaryPath, existing.mode);
   } catch {
     // A new config intentionally keeps the restrictive mode supplied above.
   }
-  await NodeFs.rename(temporaryPath, path);
+  await NodeFSP.rename(temporaryPath, path);
 }
 
 async function inventoryFor(location: HarnessLocation): Promise<ExowattHarnessMcpInventory> {
@@ -561,9 +587,89 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(
     }),
 );
 
+export function parsePhiMcpStatusOutput(output: string): ExowattHarnessMcpStatusResult {
+  return Option.match(decodePhiMcpStatusJson(output.trim()), {
+    onNone: () => MCP_STATUS_UNAVAILABLE,
+    onSome: ({ servers }) => ({ available: true, servers: [...servers] }),
+  });
+}
+
+function phiMcpError(output: string): string | undefined {
+  return Option.getOrUndefined(
+    Option.map(decodePhiMcpErrorJson(output.trim()), ({ error: reason }) => reason),
+  );
+}
+
+const runPhiMcpCommand = Effect.fn("runPhiMcpCommand")(function* (
+  binaryPath: string | undefined,
+  args: ReadonlyArray<string>,
+  timeoutMs: number,
+) {
+  const command = binaryPath?.trim() || DEFAULT_PHI_BINARY;
+  const environment = {
+    ...process.env,
+    ...(args[0] === "login" ? { PHI_MCP_BROWSER_AUTH: "1" } : {}),
+  };
+  const attempt = Effect.gen(function* () {
+    const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
+    return yield* spawnAndCollect(
+      command,
+      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+        env: environment,
+        shell: spawnCommand.shell,
+        // Without a force-kill grace, interrupting this scope only sends SIGTERM and
+        // then waits for the child forever, so a phi process that ignores or traps it
+        // makes `timeoutMs` unenforceable and can wedge the login RPC indefinitely.
+        killSignal: "SIGTERM",
+        forceKillAfter: PHI_MCP_FORCE_KILL_GRACE,
+      }),
+    );
+  });
+
+  return yield* attempt.pipe(
+    Effect.timeoutOption(timeoutMs),
+    Effect.catchCause(() => Effect.succeed(Option.none())),
+    Effect.map(Option.getOrUndefined),
+  );
+});
+
+export const getHarnessMcpRuntimeStatus = Effect.fn("getHarnessMcpRuntimeStatus")(function* (
+  input: ExowattHarnessMcpStatusInput,
+  binaryPath?: string,
+) {
+  if (input.harness !== "phi") return MCP_STATUS_UNAVAILABLE;
+
+  const result = yield* runPhiMcpCommand(
+    binaryPath,
+    ["mcp", "status", "--json"],
+    MCP_STATUS_TIMEOUT_MS,
+  );
+  if (result === undefined || result.code !== 0) return MCP_STATUS_UNAVAILABLE;
+  return parsePhiMcpStatusOutput(result.stdout);
+});
+
+export const connectHarnessMcpServer = Effect.fn("connectHarnessMcpServer")(function* (
+  input: ExowattHarnessMcpConnectInput,
+  binaryPath?: string,
+) {
+  if (input.harness !== "phi") return { connected: false, error: null };
+
+  const result = yield* runPhiMcpCommand(
+    binaryPath,
+    ["mcp", "login", input.name, "--json"],
+    MCP_LOGIN_TIMEOUT_MS,
+  );
+  if (result?.code === 0) return { connected: true, error: null };
+
+  const reason =
+    (result && (phiMcpError(result.stdout) ?? phiMcpError(result.stderr))) ??
+    "Phi MCP login did not complete.";
+  return { connected: false, error: reason };
+});
+
 async function directoryNames(path: string): Promise<ReadonlyArray<string>> {
   try {
-    return (await NodeFs.readdir(path, { withFileTypes: true }))
+    return (await NodeFSP.readdir(path, { withFileTypes: true }))
       .filter(
         (entry) => !entry.name.startsWith(".") && (entry.isDirectory() || entry.isSymbolicLink()),
       )
@@ -577,7 +683,7 @@ async function directoryNames(path: string): Promise<ReadonlyArray<string>> {
 
 async function directoryAssets(path: string): Promise<ReadonlyArray<ExowattHarnessAsset>> {
   try {
-    return (await NodeFs.readdir(path, { withFileTypes: true }))
+    return (await NodeFSP.readdir(path, { withFileTypes: true }))
       .filter((entry) => !entry.name.startsWith("."))
       .map((entry) => ({
         id: NodePath.join(path, entry.name),
@@ -598,7 +704,7 @@ async function skillAssets(path: string): Promise<ReadonlyArray<ExowattHarnessAs
     names.map(async (name): Promise<ExowattHarnessAsset | null> => {
       const skillPath = NodePath.join(path, name, "SKILL.md");
       try {
-        await NodeFs.access(skillPath);
+        await NodeFSP.access(skillPath);
         return { id: skillPath, name, status: "enabled", sourcePath: skillPath };
       } catch {
         return null;

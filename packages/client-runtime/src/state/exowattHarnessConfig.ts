@@ -34,6 +34,16 @@ export function createExowattHarnessConfigEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    mcpStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:exowatt:harness-mcp-status",
+      tag: WS_METHODS.exowattHarnessMcpStatus,
+    }),
+    connectMcpServer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exowatt:harness-mcp-connect",
+      tag: WS_METHODS.exowattHarnessMcpConnect,
+      scheduler,
+      concurrency,
+    }),
     assetInventory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:exowatt:harness-asset-list",
       tag: WS_METHODS.exowattHarnessAssetList,
