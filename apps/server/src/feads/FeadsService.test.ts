@@ -6,7 +6,11 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { FEADS_CONFIG_SECRET } from "./FeadsConfig.ts";
+import {
+  decodeFeadsStoredConfig,
+  encodeFeadsStoredConfig,
+  FEADS_CONFIG_SECRET,
+} from "./FeadsConfig.ts";
 import * as FeadsHttp from "./FeadsHttp.ts";
 import * as FeadsService from "./FeadsService.ts";
 
@@ -115,7 +119,7 @@ describe("FeadsService", () => {
 
       const persisted = store.values.get(FEADS_CONFIG_SECRET);
       expect(persisted).toBeDefined();
-      expect(JSON.parse(decode(persisted!))).toEqual({
+      expect(Option.getOrThrow(decodeFeadsStoredConfig(decode(persisted!)))).toEqual({
         token: "fdsa_secret",
         baseUrl: "https://feads.example",
         defaultBoard: "forca",
@@ -134,7 +138,7 @@ describe("FeadsService", () => {
       Effect.provide(
         makeLayer({
           secrets: {
-            [FEADS_CONFIG_SECRET]: JSON.stringify({
+            [FEADS_CONFIG_SECRET]: encodeFeadsStoredConfig({
               token: "fdsa_old",
               baseUrl: "https://feads.stored",
               defaultBoard: "ia",
