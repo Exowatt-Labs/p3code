@@ -373,6 +373,12 @@ import {
   ExowattConnectorIssueAgentTokenResult,
 } from "./exowattConnectorCatalog.ts";
 import {
+  ExowattFeadsConfigureInput,
+  ExowattFeadsError,
+  ExowattFeadsStatus,
+  ExowattFeadsTestResult,
+} from "./exowattFeads.ts";
+import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
   SourceControlDiscoveryResult,
@@ -521,6 +527,10 @@ export const WS_METHODS = {
   exowattHarnessAssetList: "exowatt.harnessAsset.list",
   exowattHarnessAssetToggle: "exowatt.harnessAsset.toggle",
   exowattConnectorsIssueAgentToken: "exowatt.connectors.issueAgentToken",
+  exowattFeadsStatus: "exowatt.feads.status",
+  exowattFeadsConfigure: "exowatt.feads.configure",
+  exowattFeadsClear: "exowatt.feads.clear",
+  exowattFeadsTest: "exowatt.feads.test",
 
   scheduledTasksList: "scheduledTasks.list",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
@@ -819,6 +829,35 @@ export const WsExowattConnectorsIssueAgentTokenRpc = Rpc.make(
     error: Schema.Union([ExowattConnectorError, EnvironmentAuthorizationError]),
   },
 );
+
+// feads integration: the status stream emits the current snapshot on subscribe
+// and again whenever the configuration, the resolved actor, or the poller's
+// last result changes. Commands return the resulting status so the settings
+// card never has to guess.
+export const WsExowattFeadsStatusRpc = Rpc.make(WS_METHODS.exowattFeadsStatus, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsStatus,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsConfigureRpc = Rpc.make(WS_METHODS.exowattFeadsConfigure, {
+  payload: ExowattFeadsConfigureInput,
+  success: ExowattFeadsStatus,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattFeadsClearRpc = Rpc.make(WS_METHODS.exowattFeadsClear, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsStatus,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattFeadsTestRpc = Rpc.make(WS_METHODS.exowattFeadsTest, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsTestResult,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
 
 export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
   payload: Schema.Struct({}),
@@ -1947,6 +1986,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattHarnessAssetListRpc,
   WsExowattHarnessAssetToggleRpc,
   WsExowattConnectorsIssueAgentTokenRpc,
+  WsExowattFeadsStatusRpc,
+  WsExowattFeadsConfigureRpc,
+  WsExowattFeadsClearRpc,
+  WsExowattFeadsTestRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
