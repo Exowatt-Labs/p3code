@@ -12,6 +12,7 @@ import {
   ProviderDriverKind,
   type ProjectId,
   type OrchestrationSession,
+  type ProviderSessionAdoption,
   type SubagentIconName,
   ThreadId,
   type ProviderSession,
@@ -52,6 +53,10 @@ import { ProviderAuthService } from "../../provider/Services/ProviderAuthService
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { relayProfileChanged } from "../../provider/phi/PhiRelayProfile.ts";
+import {
+  phiSessionPathFromResumeCursor,
+  validatePhiSessionAdoption,
+} from "../../provider/phi/PhiSessionAdoption.ts";
 import { OrchestrationEngineService } from "../Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../Services/ProjectionSnapshotQuery.ts";
 import {
@@ -958,6 +963,7 @@ const make = Effect.gen(function* () {
     createdAt: string,
     options?: {
       readonly modelSelection?: ModelSelection;
+      readonly adoptProviderSession?: ProviderSessionAdoption;
       readonly pendingTurnStart?: boolean;
       // First-turn prompt seed. A manual title that still equals this seed was
       // written by the client's auto-title, not a user rename.
@@ -971,12 +977,8 @@ const make = Effect.gen(function* () {
 
     const desiredRuntimeMode = thread.runtimeMode;
     const requestedModelSelection = options?.modelSelection;
-    const resolveActiveSession = (threadId: ThreadId) =>
-      providerService
-        .listSessions()
-        .pipe(Effect.map((sessions) => sessions.find((session) => session.threadId === threadId)));
-
-    const activeSession = yield* resolveActiveSession(threadId);
+    const activeSessions = yield* providerService.listSessions();
+    const activeSession = activeSessions.find((session) => session.threadId === threadId);
     const activeThreadSession =
       thread.session !== null && thread.session.status !== "stopped" && activeSession
         ? thread.session
@@ -1036,21 +1038,21 @@ const make = Effect.gen(function* () {
       });
     }
     const preferredProvider: ProviderDriverKind = desiredDriverKind;
-    if (options?.pendingTurnStart === true && thread.session?.status !== "running") {
-      yield* setThreadSession({
-        threadId,
-        session: {
-          threadId,
-          status: "starting",
-          providerName: activeSession?.provider ?? preferredProvider,
-          providerInstanceId: activeSession?.providerInstanceId ?? desiredInstanceId,
-          runtimeMode: desiredRuntimeMode,
-          activeTurnId: null,
-          lastError: null,
-          updatedAt: createdAt,
-        },
-        createdAt,
-      });
+    if (options?.adoptProviderSession !== undefined) {
+      if (preferredProvider !== options.adoptProviderSession.driver) {
+        return yield* new ProviderAdapterRequestError({
+          provider: preferredProvider,
+          method: "adopt_session",
+          detail: `Session adoption for '${options.adoptProviderSession.driver}' cannot start provider '${preferredProvider}'.`,
+        });
+      }
+      if (thread.session !== null || activeSession !== undefined) {
+        return yield* new ProviderAdapterRequestError({
+          provider: preferredProvider,
+          method: "adopt_session",
+          detail: `Thread '${threadId}' has already started a provider session; adoption is only valid on its first turn.`,
+        });
+      }
     }
     if (thread.session !== null) {
       yield* rejectStartedThreadModelChangeIfRequired({
@@ -1233,7 +1235,9 @@ const make = Effect.gen(function* () {
       return restartedSession.threadId;
     }
 
-    const startedSession = yield* startProviderSession(undefined);
+    const startedSession = yield* startProviderSession(
+      adoptionResumeCursor !== undefined ? { resumeCursor: adoptionResumeCursor } : undefined,
+    );
     yield* bindSessionToThread(startedSession);
     return startedSession.threadId;
   });
@@ -1243,6 +1247,7 @@ const make = Effect.gen(function* () {
     readonly messageText: string;
     readonly attachments?: ReadonlyArray<ChatAttachment>;
     readonly modelSelection?: ModelSelection;
+    readonly adoptProviderSession?: ProviderSessionAdoption;
     readonly interactionMode?: "default" | "plan";
     readonly createdAt: string;
     readonly titleSeed?: string;
@@ -1905,6 +1910,9 @@ const make = Effect.gen(function* () {
       ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
       ...(event.payload.modelSelection !== undefined
         ? { modelSelection: event.payload.modelSelection }
+        : {}),
+      ...(event.payload.adoptProviderSession !== undefined
+        ? { adoptProviderSession: event.payload.adoptProviderSession }
         : {}),
       interactionMode: event.payload.interactionMode,
       createdAt: event.payload.createdAt,
