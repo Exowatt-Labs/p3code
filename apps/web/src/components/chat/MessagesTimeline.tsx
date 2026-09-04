@@ -280,7 +280,7 @@ interface MessagesTimelineProps {
   topFadeEnabled?: boolean;
   /** Non-null when older turns exist beyond the loaded window. */
   loadEarlier?: { readonly loading: boolean; readonly onLoadEarlier: () => void } | null;
-  /** Completed agent reports shown only by the Command Center embedding. */
+  /** Exowatt: listener digests and work-log notes; only a relay thread's chat passes them. */
   commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
   commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
 }
