@@ -42,6 +42,9 @@ import { Toggle } from "../ui/toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ExowattAgentsSectionHeader } from "./ExowattAgentsSectionHeader";
+import { ExowattAgentwatchPanel } from "./ExowattAgentwatchPanel";
+import { useExowattAgentsSections } from "./useExowattAgentsSections";
 
 const STATUS_FILTERS: ReadonlyArray<{ value: ExowattFleetStatusFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -319,6 +322,8 @@ export function ExowattAgentsFleetPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const now = useMemo(() => Date.now(), [nowMinute]);
 
+  const sections = useExowattAgentsSections();
+  const fleetCollapsed = sections.isCollapsed("p3-agents");
   const [filters, setFilters] = useState<ExowattFleetFilters>(EXOWATT_FLEET_DEFAULT_FILTERS);
   const [sort, setSort] = useState<ExowattFleetSort>("activity");
   const [grouped, setGrouped] = useState(true);
@@ -390,144 +395,171 @@ export function ExowattAgentsFleetPage() {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
         <WorkspacePageHeader electron={isElectron}>{topbarContent}</WorkspacePageHeader>
 
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-5 pt-5 sm:px-6">
-          <section aria-label="Fleet summary" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <SummaryStat label="Running" value={summary.running} tone="running" />
-            <SummaryStat label="Waiting" value={summary.waiting} tone="waiting" />
-            <SummaryStat label="Done today" value={summary.doneToday} tone="done" />
-            <SummaryStat label="Errors today" value={summary.failedToday} tone="failed" />
-          </section>
+        {/* Exowatt: stacked sections. feads Agentwatch first; P3's own fleet
+            list (unchanged inside) is the last one. Each folds and remembers it. */}
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-1 px-3 pt-3 sm:px-4">
+          <ExowattAgentwatchPanel
+            collapsed={sections.isCollapsed("agentwatch")}
+            onToggle={sections.toggle}
+          />
+          <ExowattAgentsSectionHeader
+            id="p3-agents"
+            title="P3 agents"
+            aside={`${summary.total} ${summary.total === 1 ? "agent" : "agents"} · ${summary.threads} ${summary.threads === 1 ? "thread" : "threads"}`}
+            collapsed={fleetCollapsed}
+            onToggle={sections.toggle}
+          />
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleGroup
-              aria-label="Filter by status"
-              variant="segmented"
-              value={[filters.status]}
-              onValueChange={(next) => {
-                const value = next[0];
-                if (typeof value === "string" && STATUS_FILTERS.some((o) => o.value === value)) {
-                  setFilters((f) => ({ ...f, status: value as ExowattFleetStatusFilter }));
-                }
-              }}
-            >
-              {STATUS_FILTERS.map((option) => (
-                <GroupToggle key={option.value} value={option.value}>
-                  {option.label}
-                </GroupToggle>
-              ))}
-            </ToggleGroup>
+        {fleetCollapsed ? null : (
+          <div
+            id="exowatt-agents-section-p3-agents"
+            className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-5 pt-2 sm:px-6"
+          >
+            <section aria-label="Fleet summary" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <SummaryStat label="Running" value={summary.running} tone="running" />
+              <SummaryStat label="Waiting" value={summary.waiting} tone="waiting" />
+              <SummaryStat label="Done today" value={summary.doneToday} tone="done" />
+              <SummaryStat label="Errors today" value={summary.failedToday} tone="failed" />
+            </section>
 
-            <Select
-              value={filters.project}
-              onValueChange={(value) => {
-                if (typeof value === "string") setFilters((f) => ({ ...f, project: value }));
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter by project"
-                size="compact"
-                variant="ghost"
-                className="w-auto min-w-0 max-w-48"
+            <div className="flex flex-wrap items-center gap-2">
+              <ToggleGroup
+                aria-label="Filter by status"
+                variant="segmented"
+                value={[filters.status]}
+                onValueChange={(next) => {
+                  const value = next[0];
+                  if (typeof value === "string" && STATUS_FILTERS.some((o) => o.value === value)) {
+                    setFilters((f) => ({ ...f, status: value as ExowattFleetStatusFilter }));
+                  }
+                }}
               >
-                <SelectValue>
-                  {filters.project === "all"
-                    ? "All projects"
-                    : (projectOptions.find((o) => o.value === filters.project)?.label ?? "Project")}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                <SelectItem value="all">All projects</SelectItem>
-                {projectOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
+                {STATUS_FILTERS.map((option) => (
+                  <GroupToggle key={option.value} value={option.value}>
                     {option.label}
-                  </SelectItem>
+                  </GroupToggle>
                 ))}
-              </SelectPopup>
-            </Select>
+              </ToggleGroup>
 
-            <Select
-              value={filters.harness}
-              onValueChange={(value) => {
-                if (typeof value === "string") setFilters((f) => ({ ...f, harness: value }));
-              }}
-            >
-              <SelectTrigger
-                aria-label="Filter by harness"
-                size="compact"
-                variant="ghost"
-                className="w-auto min-w-0 max-w-48"
-              >
-                <SelectValue>
-                  {filters.harness === "all"
-                    ? "All harnesses"
-                    : (harnessOptions.find((o) => o.value === filters.harness)?.label ?? "Harness")}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                <SelectItem value="all">All harnesses</SelectItem>
-                {harnessOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-
-            <div className="ms-auto flex items-center gap-1">
               <Select
-                value={sort}
+                value={filters.project}
                 onValueChange={(value) => {
-                  if (value === "activity" || value === "status") setSort(value);
+                  if (typeof value === "string") setFilters((f) => ({ ...f, project: value }));
                 }}
               >
                 <SelectTrigger
-                  aria-label="Sort agents"
+                  aria-label="Filter by project"
                   size="compact"
                   variant="ghost"
-                  className="w-auto min-w-0"
+                  className="w-auto min-w-0 max-w-48"
                 >
                   <SelectValue>
-                    Sort: {SORT_OPTIONS.find((o) => o.value === sort)?.label}
+                    {filters.project === "all"
+                      ? "All projects"
+                      : (projectOptions.find((o) => o.value === filters.project)?.label ??
+                        "Project")}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  {SORT_OPTIONS.map((option) => (
+                <SelectPopup alignItemWithTrigger={false}>
+                  <SelectItem value="all">All projects</SelectItem>
+                  {projectOptions.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}
                     </SelectItem>
                   ))}
                 </SelectPopup>
               </Select>
-              <Toggle
-                aria-label="Group by thread"
-                pressed={grouped}
-                onPressedChange={setGrouped}
-                variant="outline"
-                size="sm"
-                className="gap-1.5 text-xs"
+
+              <Select
+                value={filters.harness}
+                onValueChange={(value) => {
+                  if (typeof value === "string") setFilters((f) => ({ ...f, harness: value }));
+                }}
               >
-                <LayersIcon className="size-3.5" />
-                <span className="hidden sm:inline">Group by thread</span>
-              </Toggle>
+                <SelectTrigger
+                  aria-label="Filter by harness"
+                  size="compact"
+                  variant="ghost"
+                  className="w-auto min-w-0 max-w-48"
+                >
+                  <SelectValue>
+                    {filters.harness === "all"
+                      ? "All harnesses"
+                      : (harnessOptions.find((o) => o.value === filters.harness)?.label ??
+                        "Harness")}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  <SelectItem value="all">All harnesses</SelectItem>
+                  {harnessOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+
+              <div className="ms-auto flex items-center gap-1">
+                <Select
+                  value={sort}
+                  onValueChange={(value) => {
+                    if (value === "activity" || value === "status") setSort(value);
+                  }}
+                >
+                  <SelectTrigger
+                    aria-label="Sort agents"
+                    size="compact"
+                    variant="ghost"
+                    className="w-auto min-w-0"
+                  >
+                    <SelectValue>
+                      Sort: {SORT_OPTIONS.find((o) => o.value === sort)?.label}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {SORT_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+                <Toggle
+                  aria-label="Group by thread"
+                  pressed={grouped}
+                  onPressedChange={setGrouped}
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 text-xs"
+                >
+                  <LayersIcon className="size-3.5" />
+                  <span className="hidden sm:inline">Group by thread</span>
+                </Toggle>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        <div className="min-h-0 flex-1 pt-2">
-          {items.length === 0 ? (
-            <EmptyState filtered={filtersActive && rows.length > 0} onClear={clearFilters} />
-          ) : (
-            <LegendList<FleetListItem>
-              data={items}
-              keyExtractor={keyExtractor}
-              getItemType={getItemType}
-              renderItem={renderItem}
-              estimatedItemSize={64}
-              className="h-full min-h-0 overflow-x-hidden overscroll-y-contain"
-              ListFooterComponent={LIST_FOOTER}
-            />
-          )}
-        </div>
+        {fleetCollapsed ? (
+          <div className="min-h-0 flex-1" />
+        ) : (
+          <div className="min-h-0 flex-1 pt-2">
+            {items.length === 0 ? (
+              <EmptyState filtered={filtersActive && rows.length > 0} onClear={clearFilters} />
+            ) : (
+              <LegendList<FleetListItem>
+                data={items}
+                keyExtractor={keyExtractor}
+                getItemType={getItemType}
+                renderItem={renderItem}
+                estimatedItemSize={64}
+                className="h-full min-h-0 overflow-x-hidden overscroll-y-contain"
+                ListFooterComponent={LIST_FOOTER}
+              />
+            )}
+          </div>
+        )}
       </div>
     </SidebarInset>
   );
