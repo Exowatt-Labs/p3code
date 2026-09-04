@@ -44,7 +44,10 @@ import { toastManager } from "../ui/toast";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { ExowattCommandCenterRail } from "./ExowattCommandCenterRail";
+import {
+  ExowattCommandCenterRail,
+  type ExowattCommandCenterDutyActions,
+} from "./ExowattCommandCenterRail";
 import { ExowattCommandCenterRouteControl } from "./ExowattCommandCenterRouteControl";
 import { useExowattCommandCenterFocus } from "./useExowattAgentsView";
 
@@ -70,6 +73,9 @@ export function ExowattCommandCenterPage() {
     reportFailure: false,
   });
   const setSupervision = useAtomCommand(threadEnvironment.setSupervision, {
+    reportFailure: false,
+  });
+  const clearSupervision = useAtomCommand(threadEnvironment.clearSupervision, {
     reportFailure: false,
   });
   const [respondingInboxKeys, setRespondingInboxKeys] = useState<ReadonlySet<string>>(
@@ -233,6 +239,77 @@ export function ExowattCommandCenterPage() {
     [releasingHoldKeys, reportResponseFailure, setSupervision],
   );
 
+  // Duties: keep-alive on/off and the policy knobs. A policy change goes
+  // through the same set command, which also clears any hold — the user
+  // touched the rule, so the supervisor gets another go.
+  const [dutyBusyKeys, setDutyBusyKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const runDuty = useCallback(
+    async (
+      card: ExowattCommandCenterAgentCard,
+      run: () => Promise<AtomCommandResult<unknown, unknown>>,
+      failure: string,
+    ) => {
+      if (dutyBusyKeys.has(card.key)) return;
+      setDutyBusyKeys((current) => new Set(current).add(card.key));
+      const result = await run();
+      setDutyBusyKeys((current) => {
+        const next = new Set(current);
+        next.delete(card.key);
+        return next;
+      });
+      if (result._tag !== "Success") reportResponseFailure(result, failure);
+    },
+    [dutyBusyKeys, reportResponseFailure],
+  );
+  const focusedIsRelay = useMemo(
+    () => cards.some((card) => card.relation === "focused" && card.isRelay),
+    [cards],
+  );
+  const duties = useMemo<ExowattCommandCenterDutyActions>(
+    () => ({
+      busyKeys: dutyBusyKeys,
+      onKeepAlive: (card) =>
+        runDuty(
+          card,
+          () =>
+            setSupervision({
+              environmentId: card.threadRef.environmentId,
+              input: {
+                threadId: card.threadRef.threadId,
+                // Attributed to the relay in view when there is one; by hand otherwise.
+                supervisorThreadId: focusedIsRelay ? (focused?.threadId ?? null) : null,
+              },
+            }),
+          "Could not keep the thread alive",
+        ),
+      onStopKeepAlive: (card) =>
+        runDuty(
+          card,
+          () =>
+            clearSupervision({
+              environmentId: card.threadRef.environmentId,
+              input: { threadId: card.threadRef.threadId },
+            }),
+          "Could not stop keeping the thread alive",
+        ),
+      onChangePolicy: (card, patch) =>
+        runDuty(
+          card,
+          () =>
+            setSupervision({
+              environmentId: card.threadRef.environmentId,
+              input: {
+                threadId: card.threadRef.threadId,
+                supervisorThreadId: card.supervision?.supervisor?.threadRef.threadId ?? null,
+                policy: patch,
+              },
+            }),
+          "Could not change the duty",
+        ),
+    }),
+    [clearSupervision, dutyBusyKeys, focused, focusedIsRelay, runDuty, setSupervision],
+  );
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
       <div className="flex min-h-0 min-w-0 flex-1">
@@ -257,6 +334,7 @@ export function ExowattCommandCenterPage() {
           onRespondToApproval={respondToInboxApproval}
           onRespondToQuestion={respondToInboxQuestion}
           onReleaseHold={releaseHold}
+          duties={duties}
           onFocus={focusThread}
           onOpen={openThread}
           className="w-[400px] shrink-0"
