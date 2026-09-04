@@ -1,0 +1,109 @@
+# Agent Access (MCP)
+
+Use this when you want a coding agent — Claude Code, a Cursor agent, or a script — to drive P3 Code: open threads, send them messages, read what they said, settle them, and pull the Phi-based summaries. The server exposes this as an MCP endpoint at `<origin>/mcp`, authenticated with an ordinary bearer session you can revoke at any time.
+
+## 1. Find the running server
+
+The desktop app and `t3 serve` both record where they are listening:
+
+```bash
+cat ~/.t3/userdata/server-runtime.json
+# {"version":1,"pid":…,"port":3773,"origin":"http://127.0.0.1:3773",…}
+```
+
+`origin` is what the agent connects to. `t3 agent token` reads this file for you; you only need it by hand for the curl fallback below. A dev server inside a worktree writes the same file under that worktree's data directory (pass `--base-dir` to point the CLI at it).
+
+## 2. Mint a token
+
+```bash
+npx t3 agent token --label claude-code
+```
+
+This issues a 30-day bearer session with the standard client scopes (read and operate threads; no access-management rights) and prints a paste-ready config:
+
+```json
+{
+  "mcpServers": {
+    "p3": {
+      "url": "http://127.0.0.1:3773/mcp",
+      "headers": { "Authorization": "Bearer eyJ…" }
+    }
+  }
+}
+```
+
+Flags:
+
+- `--label <name>`: what shows up in Settings › Authorized Clients (default `coding-agent`).
+- `--ttl 7d`: shorter or longer lifetime.
+- `--client cursor|claude-code|json`: shape of the printed snippet (default `cursor`; `claude-code` adds `"type": "http"`, `json` is for scripts).
+- `--origin http://…`: override the server origin instead of reading `server-runtime.json`.
+- `--base-dir <dir>`: target a non-default data directory.
+
+The token is shown once. Treat it like a password: keep it out of git (Cursor's `.cursor/mcp.json` and Claude Code's `.mcp.json` are usually ignored; check your repo's `.gitignore`).
+
+## 3. Connect the agent
+
+**Cursor**: merge the snippet into `.cursor/mcp.json` in the workspace (or `~/.cursor/mcp.json` for every workspace), then reload MCP servers from Cursor Settings › MCP. The server appears as `p3` with the tools below.
+
+**Claude Code**: merge the `--client claude-code` snippet into `.mcp.json` at the repo root, or run:
+
+```bash
+claude mcp add --transport http p3 http://127.0.0.1:3773/mcp \
+  --header "Authorization: Bearer eyJ…"
+```
+
+## 4. What the agent can do
+
+| Tool                | What it does                                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `project_list`      | Projects on this server (needed for `thread_create`).                                                                        |
+| `thread_list`       | Threads, filtered by state (`needs-you`, `running`, `idle`, `archived`, …) or project.                                       |
+| `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                 |
+| `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, relay work-log entries, and the latest assistant turn. |
+| `thread_create`     | Start a thread in a project with a first message (model, permission mode optional).                                          |
+| `thread_forward`    | Send a message to an existing thread.                                                                                        |
+| `thread_respond`    | Answer a pending approval or question.                                                                                       |
+| `thread_listen`     | Block until a thread finishes its current turn (or times out).                                                               |
+| `thread_supervise`  | Watch a thread for a period and report what happened.                                                                        |
+| `thread_update`     | Rename, change model, change permission mode, settle/unsettle, archive/unarchive.                                            |
+
+Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` → `thread_transcript` or `thread_summaries` → `thread_update` with `settled: true` when done.
+
+## 5. Revoke
+
+```bash
+npx t3 auth session list
+npx t3 auth session revoke <session-id>
+```
+
+or remove the client from Settings › Authorized Clients. Either takes effect immediately for the MCP endpoint.
+
+## 6. curl fallback
+
+The endpoint speaks MCP over streamable HTTP (JSON-RPC 2.0). Without an MCP client you can still call tools directly:
+
+```bash
+ORIGIN=$(python3 -c 'import json;print(json.load(open("'"$HOME"'/.t3/userdata/server-runtime.json"))["origin"])')
+TOKEN=$(npx t3 agent token --label curl --client json | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+
+mcp() {
+  curl -sS "$ORIGIN/mcp" \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/json" \
+    -H "Accept: application/json, text/event-stream" \
+    -d "$1"
+}
+
+mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"thread_list","arguments":{"state":["needs-you"]}}}'
+mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"thread_transcript","arguments":{"threadId":"<thread-id>","turnLimit":5}}}'
+```
+
+Responses come back as JSON (or a short `text/event-stream` with one `data:` line, depending on the request). A `401` means the token is missing, expired, or revoked; a `403` means the session lacks `orchestration:operate`.
+
+## Troubleshooting
+
+- **`401 Unauthorized` right after minting**: the agent is pointed at a different server than the one whose data directory issued the token. Compare `server-runtime.json` against the `url` in your config.
+- **`thread_create` fails with "projectId is required"**: agents connected this way are not themselves threads, so they must name a project. Call `project_list` first.
+- **Tools missing after an app update**: reload the MCP server in your agent; the tool list is fetched once at connect time.
