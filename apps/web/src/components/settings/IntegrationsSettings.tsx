@@ -48,6 +48,7 @@ import {
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 
+import { ExowattFeadsSettingsSection } from "./ExowattFeadsSettings";
 import {
   SettingResetButton,
   SettingsPageContainer,
@@ -525,6 +526,8 @@ export function IntegrationsSettingsPanel() {
           previewDefaults
         )}
       </SettingsSection>
+      {/* Exowatt: the feads work board. Server-authoritative like agent browser access. */}
+      <ExowattFeadsSettingsSection />
     </SettingsPageContainer>
   );
 }

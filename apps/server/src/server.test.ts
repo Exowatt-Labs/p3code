@@ -105,6 +105,8 @@ const collectQueueUntil = Effect.fn("TransferBudget.collectQueueUntil")(function
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ServerConfig from "./config.ts";
+import * as FeadsHttp from "./feads/FeadsHttp.ts";
+import * as FeadsService from "./feads/FeadsService.ts";
 import { HTTP_ROUTER_CONFIG, makeRoutesLayer } from "./server.ts";
 import {
   isThreadDetailEvent,
@@ -946,6 +948,14 @@ const buildAppUnderTest = (options?: {
           enqueueCommand: (effect) => effect,
           ...options?.layers?.serverRuntimeStartup,
         }),
+      ),
+      // Real service over the test secret store; `env: {}` so a developer's own
+      // P3_FEADS_TOKEN never reaches the suite.
+      Layer.provide(
+        FeadsService.layer({ env: {} }).pipe(
+          Layer.provide(FeadsHttp.layerFetch),
+          Layer.provide(ServerSecretStore.layer),
+        ),
       ),
       Layer.provide(
         Layer.mock(BackgroundPolicy.BackgroundPolicy)({
