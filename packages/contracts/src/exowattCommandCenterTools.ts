@@ -222,6 +222,47 @@ export const CommandCenterListenResult = Schema.Struct({
 });
 export type CommandCenterListenResult = typeof CommandCenterListenResult.Type;
 
+/**
+ * Work log the Command Center tools leave on the *relay* thread: one activity
+ * per thing the relay did to another thread. The UI derives "dispatched by",
+ * "watched by", "forwarded" and the chat's quiet work-log rows from these, so
+ * neither side polls. `listen.started`/`listen.ended` pair up by `listenId`;
+ * a started row with no ended row is a listener still attached.
+ */
+export const EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS = {
+  dispatched: "command-center.dispatched",
+  forwarded: "command-center.forwarded",
+  responded: "command-center.responded",
+  supervising: "command-center.supervising",
+  released: "command-center.released",
+  unsupervised: "command-center.unsupervised",
+  listenStarted: "command-center.listen.started",
+  listenEnded: "command-center.listen.ended",
+} as const;
+export type ExowattCommandCenterActivityKind =
+  (typeof EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS)[keyof typeof EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS];
+
+/** How a `thread_listen` call ended: a milestone, or the call was cut off. */
+export const CommandCenterListenOutcome = Schema.Union([
+  CommandCenterMilestone,
+  Schema.Literal("interrupted"),
+]);
+export type CommandCenterListenOutcome = typeof CommandCenterListenOutcome.Type;
+
+export const CommandCenterWorkLogPayload = Schema.Struct({
+  targetThreadId: ThreadId,
+  targetTitle: TrimmedNonEmptyString,
+  /** `forwarded`: the message that landed on the target. */
+  messageId: Schema.optional(MessageId),
+  /** `responded`: what kind of request was answered. */
+  requestKind: Schema.optional(Schema.Literals(["approval", "question"])),
+  /** `listen.*`: pairs a started row with its ended row. */
+  listenId: Schema.optional(TrimmedNonEmptyString),
+  /** `listen.ended`: why the listener let go. */
+  outcome: Schema.optional(CommandCenterListenOutcome),
+});
+export type CommandCenterWorkLogPayload = typeof CommandCenterWorkLogPayload.Type;
+
 export const CommandCenterToolName = Schema.Literals([
   "thread_status",
   "thread_forward",
