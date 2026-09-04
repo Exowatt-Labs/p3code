@@ -34,6 +34,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "Nothing underneath is lost. The relay role on Phi models, the thread_* tools it uses, listeners, the keep-alive watchdog, who-dispatched-what, and the one-line digest and work-log rows in a relay thread's chat all stay; only the page around them is gone.",
       "Automation can create a real sidebar thread with `t3 thread start`, select its model and thinking level, and safely resume an exact existing Phi session without editing P3's database.",
       "Coding agents connected with a `t3 agent token` credential now see only the tools they can actually call. The browser-preview tools that need an in-app agent session no longer appear in their tool list, so Cursor and Claude Code stop trying them.",
+      "Customize \u203a MCP opens with Exowatt connectors: P3 itself, the feads board, and daily team activity, each with an Add to Phi / Claude Code / Cursor button. Adding P3 mints its own agent token for you, feads asks for yours once, and both are written as an Authorization header next to the URL. Codex and Grok keep their MCP servers in a file with nowhere to put that header, so P3 says so there instead of leaving a connector that cannot sign in.",
     ],
   },
   {

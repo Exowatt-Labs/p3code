@@ -42,6 +42,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
+import { ExowattConnectorsSection } from "./ExowattConnectorsSection";
 
 const EMPTY_INVENTORY: ExowattHarnessMcpInventoryResult = { harnesses: [] };
 
@@ -475,21 +476,28 @@ export function ExowattCustomizeMcpPage() {
             </EmptyHeader>
           </Empty>
         ) : (
-          inventory.harnesses.map((item) => (
-            <HarnessMcpSection
-              key={item.harness}
-              inventory={item}
-              busyName={busyName}
-              onAdd={(harness) => {
-                setFormError(null);
-                setAddingHarness(harness);
-              }}
-              onToggle={toggle}
-              onOpen={open}
-              onReveal={reveal}
-              revealLabel={revealLabel}
+          <>
+            <ExowattConnectorsSection
+              environmentId={environmentId}
+              inventories={inventory.harnesses}
+              onInventoryChange={setInventory}
             />
-          ))
+            {inventory.harnesses.map((item) => (
+              <HarnessMcpSection
+                key={item.harness}
+                inventory={item}
+                busyName={busyName}
+                onAdd={(harness) => {
+                  setFormError(null);
+                  setAddingHarness(harness);
+                }}
+                onToggle={toggle}
+                onOpen={open}
+                onReveal={reveal}
+                revealLabel={revealLabel}
+              />
+            ))}
+          </>
         )}
       </SettingsPageContainer>
 

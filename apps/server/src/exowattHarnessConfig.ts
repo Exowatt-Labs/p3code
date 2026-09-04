@@ -61,6 +61,17 @@ const LABELS: Readonly<Record<ExowattHarnessId, string>> = {
 
 const CONFIG_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+
+/**
+ * Phi, Claude Code, Cursor and OpenCode all take a `headers` object beside an
+ * HTTP server's `url`, which is how a bearer token reaches the server. Codex
+ * and Grok's `config.toml` has no equivalent, so P3 refuses to write a
+ * token-bearing HTTP entry there rather than leave a config that 401s.
+ */
+export function formatSupportsHttpHeaders(format: HarnessFormat): boolean {
+  return format !== "toml-mcp-servers";
+}
 const isHarnessConfigError = Schema.is(ExowattHarnessConfigError);
 
 function error(operation: string, reason: string, path?: string): ExowattHarnessConfigError {
@@ -281,6 +292,18 @@ function validateAddInput(input: ExowattHarnessMcpAddInput): void {
       throw error("add", `Invalid environment variable name '${variable.name}'.`);
     }
   }
+  for (const header of input.headers ?? []) {
+    if (!HEADER_NAME_PATTERN.test(header.name)) {
+      throw error("add", `Invalid HTTP header name '${header.name}'.`);
+    }
+  }
+}
+
+function headerRecord(input: ExowattHarnessMcpAddInput): Record<string, unknown> {
+  const headers = input.headers ?? [];
+  return headers.length > 0
+    ? { headers: Object.fromEntries(headers.map((header) => [header.name, header.value])) }
+    : {};
 }
 
 function jsonFormatting(raw: string) {
@@ -293,7 +316,9 @@ function jsonFormatting(raw: string) {
 
 function jsonServer(input: ExowattHarnessMcpAddInput): Record<string, unknown> {
   return input.transport === "http"
-    ? { url: input.url }
+    ? // Claude Code's `.mcp.json` needs the transport spelled out; Cursor and
+      // Phi accept it and infer the same thing from `url` when it is absent.
+      { type: "http", url: input.url, ...headerRecord(input) }
     : {
         command: input.command,
         args: [...input.args],
@@ -307,7 +332,7 @@ function jsonServer(input: ExowattHarnessMcpAddInput): Record<string, unknown> {
 
 function openCodeServer(input: ExowattHarnessMcpAddInput): Record<string, unknown> {
   return input.transport === "http"
-    ? { type: "remote", url: input.url, enabled: true }
+    ? { type: "remote", url: input.url, enabled: true, ...headerRecord(input) }
     : {
         type: "local",
         command: [input.command, ...input.args],
@@ -329,6 +354,12 @@ function tomlString(value: string): string {
 function tomlServerBlock(input: ExowattHarnessMcpAddInput): string {
   const lines = [`[mcp_servers.${input.name}]`, "enabled = true"];
   if (input.transport === "http") {
+    if ((input.headers ?? []).length > 0) {
+      throw error(
+        "add",
+        "This harness's config cannot store HTTP headers, so P3 cannot add a connector that needs a token.",
+      );
+    }
     lines.push(`url = ${tomlString(input.url ?? "")}`);
   } else {
     lines.push(`command = ${tomlString(input.command ?? "")}`);
@@ -474,6 +505,7 @@ async function inventoryFor(location: HarnessLocation): Promise<ExowattHarnessMc
     sourcePaths: [configPath],
     supportsToggle: location.supportsToggle,
     supportsAdd: true,
+    supportsHttpHeaders: formatSupportsHttpHeaders(location.format),
     servers: [...parsed.servers],
     warnings: [...parsed.warnings],
   };

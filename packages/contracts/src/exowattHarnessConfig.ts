@@ -38,6 +38,13 @@ export const ExowattHarnessMcpInventory = Schema.Struct({
   sourcePaths: Schema.Array(Schema.String),
   supportsToggle: Schema.Boolean,
   supportsAdd: Schema.Boolean,
+  /**
+   * Whether an HTTP server written here can carry a credential. The JSON
+   * harnesses take a `headers` object next to `url`; the TOML ones (Codex,
+   * Grok) have no place for one, so a token-bearing connector cannot be added
+   * to them from P3.
+   */
+  supportsHttpHeaders: Schema.Boolean,
   servers: Schema.Array(ExowattMcpServer),
   warnings: Schema.Array(Schema.String),
 });
@@ -57,6 +64,12 @@ export const ExowattMcpEnvironmentVariable = Schema.Struct({
 });
 export type ExowattMcpEnvironmentVariable = typeof ExowattMcpEnvironmentVariable.Type;
 
+export const ExowattMcpHeader = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  value: Schema.String,
+});
+export type ExowattMcpHeader = typeof ExowattMcpHeader.Type;
+
 export const ExowattHarnessMcpAddInput = Schema.Struct({
   harness: ExowattHarnessId,
   name: TrimmedNonEmptyString,
@@ -65,6 +78,8 @@ export const ExowattHarnessMcpAddInput = Schema.Struct({
   url: Schema.optionalKey(TrimmedNonEmptyString),
   args: Schema.Array(Schema.String),
   env: Schema.Array(ExowattMcpEnvironmentVariable),
+  /** HTTP-transport only; ignored for stdio, which uses `env` instead. */
+  headers: Schema.optionalKey(Schema.Array(ExowattMcpHeader)),
 });
 export type ExowattHarnessMcpAddInput = typeof ExowattHarnessMcpAddInput.Type;
 
