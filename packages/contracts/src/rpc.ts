@@ -200,8 +200,12 @@ import {
   ExowattHarnessAssetListInput,
   ExowattHarnessAssetToggleInput,
   ExowattHarnessMcpAddInput,
+  ExowattHarnessMcpConnectInput,
+  ExowattHarnessMcpConnectResult,
   ExowattHarnessMcpInventoryResult,
   ExowattHarnessMcpListInput,
+  ExowattHarnessMcpStatusInput,
+  ExowattHarnessMcpStatusResult,
   ExowattHarnessMcpToggleInput,
 } from "./exowattHarnessConfig.ts";
 import {
@@ -320,6 +324,8 @@ export const WS_METHODS = {
   exowattHarnessMcpList: "exowatt.harnessMcp.list",
   exowattHarnessMcpAdd: "exowatt.harnessMcp.add",
   exowattHarnessMcpToggle: "exowatt.harnessMcp.toggle",
+  exowattHarnessMcpStatus: "exowatt.harnessMcp.status",
+  exowattHarnessMcpConnect: "exowatt.harnessMcp.connect",
   exowattHarnessAssetList: "exowatt.harnessAsset.list",
   exowattHarnessAssetToggle: "exowatt.harnessAsset.toggle",
   exowattConnectorsIssueAgentToken: "exowatt.connectors.issueAgentToken",
@@ -461,6 +467,18 @@ export const WsExowattHarnessMcpToggleRpc = Rpc.make(WS_METHODS.exowattHarnessMc
   payload: ExowattHarnessMcpToggleInput,
   success: ExowattHarnessMcpInventoryResult,
   error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattHarnessMcpStatusRpc = Rpc.make(WS_METHODS.exowattHarnessMcpStatus, {
+  payload: ExowattHarnessMcpStatusInput,
+  success: ExowattHarnessMcpStatusResult,
+  error: EnvironmentAuthorizationError,
+});
+
+export const WsExowattHarnessMcpConnectRpc = Rpc.make(WS_METHODS.exowattHarnessMcpConnect, {
+  payload: ExowattHarnessMcpConnectInput,
+  success: ExowattHarnessMcpConnectResult,
+  error: EnvironmentAuthorizationError,
 });
 
 export const WsExowattHarnessAssetListRpc = Rpc.make(WS_METHODS.exowattHarnessAssetList, {
@@ -1177,6 +1195,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattHarnessMcpListRpc,
   WsExowattHarnessMcpAddRpc,
   WsExowattHarnessMcpToggleRpc,
+  WsExowattHarnessMcpStatusRpc,
+  WsExowattHarnessMcpConnectRpc,
   WsExowattHarnessAssetListRpc,
   WsExowattHarnessAssetToggleRpc,
   WsExowattConnectorsIssueAgentTokenRpc,
