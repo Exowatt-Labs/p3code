@@ -357,7 +357,7 @@ interface MessagesTimelineProps {
   topFadeEnabled?: boolean;
   /** Non-null when older turns exist beyond the loaded window. */
   loadEarlier?: CitationHistoryPage | null;
-  /** Completed agent reports shown only by the Command Center embedding. */
+  /** Listener digests and work-log notes; only a relay thread's chat passes them. */
   commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
   commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
 }
