@@ -15,6 +15,8 @@ cat ~/.t3/userdata/server-runtime.json
 
 ## 2. Mint a token
 
+In the app, Customize › MCP › **Exowatt connectors** does this for you: **Add to** a harness on the `p3` row mints a token and writes the server entry with its `Authorization` header (Phi, Claude Code, Cursor, OpenCode; Codex and Grok have no place for a header, so add those by hand). The CLI route below is for scripts and for machines without the app.
+
 ```bash
 npx t3 agent token --label claude-code
 ```
