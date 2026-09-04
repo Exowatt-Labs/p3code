@@ -351,7 +351,6 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../composerDraftStore";
-import { appendRouteDirective, type ExowattRouteTarget } from "../lib/exowattRouteDirective";
 import {
   formatTerminalContextLabel,
   type TerminalContextDraft,
@@ -815,17 +814,6 @@ type ChatViewProps =
       routeKind: "draft";
       draftId: DraftId;
     };
-
-/**
- * Exowatt Command Center: what the relay's composer needs beyond a plain chat.
- * `routeTargets` is appended to every outgoing message as a `<route_to>` block
- * so the relay forwards the user's words rather than deciding where they go;
- * `composerAccessory` is the Route-to control rendered above the composer.
- */
-export interface ChatViewCommandCenterProps {
-  readonly routeTargets: ReadonlyArray<ExowattRouteTarget> | "new" | null;
-  readonly composerAccessory: React.ReactNode;
-}
 
 interface TerminalLaunchContext {
   threadId: ThreadId;
@@ -1530,8 +1518,6 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
-    surface = "default",
-    commandCenter = null,
   } = props;
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
@@ -3991,17 +3977,13 @@ export default function ChatView(props: ChatViewProps) {
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
   const commandCenterDigests = useMemo(
     () =>
-      surface === "command-center"
-        ? deriveExowattCommandCenterDigests(threadActivities)
-        : EMPTY_COMMAND_CENTER_DIGESTS,
-    [surface, threadActivities],
+      isRelay ? deriveExowattCommandCenterDigests(threadActivities) : EMPTY_COMMAND_CENTER_DIGESTS,
+    [isRelay, threadActivities],
   );
   const commandCenterNotes = useMemo(
     () =>
-      surface === "command-center"
-        ? deriveExowattCommandCenterNotes(threadActivities)
-        : EMPTY_COMMAND_CENTER_NOTES,
-    [surface, threadActivities],
+      isRelay ? deriveExowattCommandCenterNotes(threadActivities) : EMPTY_COMMAND_CENTER_NOTES,
+    [isRelay, threadActivities],
   );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
@@ -8679,7 +8661,7 @@ export default function ChatView(props: ChatViewProps) {
     const composerReviewCommentsSnapshot: ReviewCommentContext[] = [...composerReviewComments];
     const composerThreadContextsSnapshot = [...composerThreadContexts];
     // Expired terminal excerpts are not sent; their chips leave the text with them.
-    const messageTextWithoutRoute = composerTerminalContexts
+    const messageTextForSend = composerTerminalContexts
       .filter((context) => !composerTerminalContextsSnapshot.includes(context))
       .reduce(
         (text, context) =>
@@ -8687,12 +8669,6 @@ export default function ChatView(props: ChatViewProps) {
         promptForSend,
       )
       .trim();
-    // Exowatt Command Center: the route rides on the message as a trailing
-    // <route_to> block so the relay forwards the user's words as written.
-    const messageTextForSend = appendRouteDirective(
-      messageTextWithoutRoute,
-      commandCenter?.routeTargets ?? null,
-    );
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.

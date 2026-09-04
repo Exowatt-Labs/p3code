@@ -3,16 +3,14 @@
  *
  * The server leaves one `command-center.*` activity on the relay thread for
  * each thing it did to another thread (see `EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS`
- * in contracts). This module decodes those rows and answers the two questions
- * the rail asks about them: which threads is this relay listening to right
- * now, and when did it last forward something to each. Pure; no RPC.
+ * in contracts). This module decodes those rows for the dashed notes the
+ * relay's chat shows. Pure; no RPC.
  */
 import {
   CommandCenterWorkLogPayload,
   EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS,
   type ExowattCommandCenterActivityKind,
   type OrchestrationThreadActivity,
-  type ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -68,57 +66,4 @@ export function deriveCommandCenterWorkLog(
     });
   }
   return entries;
-}
-
-export interface ExowattCommandCenterOpenListen {
-  readonly targetThreadId: ThreadId;
-  readonly listenId: string;
-  readonly since: string;
-}
-
-/**
- * Listeners still attached: a `listen.started` with no matching `listen.ended`.
- * One per target thread (the latest), since a relay re-attaches after each
- * timeout and only the newest listener is the live one.
- */
-export function selectOpenListens(
-  workLog: ReadonlyArray<ExowattCommandCenterWorkLogEntry>,
-): ReadonlyArray<ExowattCommandCenterOpenListen> {
-  const open = new Map<string, ExowattCommandCenterOpenListen>();
-  for (const entry of workLog) {
-    const listenId = entry.payload.listenId;
-    if (listenId === undefined) continue;
-    if (entry.kind === "command-center.listen.started") {
-      open.set(listenId, {
-        targetThreadId: entry.payload.targetThreadId,
-        listenId,
-        since: entry.createdAt,
-      });
-    } else if (entry.kind === "command-center.listen.ended") {
-      open.delete(listenId);
-    }
-  }
-  const byTarget = new Map<ThreadId, ExowattCommandCenterOpenListen>();
-  for (const listen of open.values()) {
-    const existing = byTarget.get(listen.targetThreadId);
-    if (existing === undefined || existing.since < listen.since) {
-      byTarget.set(listen.targetThreadId, listen);
-    }
-  }
-  return [...byTarget.values()];
-}
-
-/** When the relay last forwarded a message to each thread. */
-export function selectLastForwardedAt(
-  workLog: ReadonlyArray<ExowattCommandCenterWorkLogEntry>,
-): ReadonlyMap<ThreadId, string> {
-  const last = new Map<ThreadId, string>();
-  for (const entry of workLog) {
-    if (entry.kind !== "command-center.forwarded") continue;
-    const previous = last.get(entry.payload.targetThreadId);
-    if (previous === undefined || previous < entry.createdAt) {
-      last.set(entry.payload.targetThreadId, entry.createdAt);
-    }
-  }
-  return last;
 }
