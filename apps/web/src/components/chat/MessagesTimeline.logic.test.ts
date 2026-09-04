@@ -1182,6 +1182,68 @@ describe("deriveMessagesTimelineRows", () => {
     });
   });
 
+  it("interleaves Command Center notes with digests by time", () => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "user-entry",
+          kind: "message",
+          createdAt: "2026-01-01T00:00:00Z",
+          message: {
+            id: "user-1" as never,
+            role: "user",
+            text: "Update the README",
+            turnId: null,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            streaming: false,
+          },
+        },
+      ],
+      commandCenterDigests: [
+        {
+          id: "command-center-digest:listener",
+          taskId: "listener",
+          title: "wait-for-readme",
+          role: null,
+          model: "luna",
+          text: 'finished — "Update README"',
+          tone: "info",
+          turnId: null,
+          createdAt: "2026-01-01T00:00:30Z",
+        },
+      ],
+      commandCenterNotes: [
+        {
+          id: "command-center-note:dispatched",
+          kind: "work",
+          text: 'Dispatched "Update README"',
+          tone: "info",
+          createdAt: "2026-01-01T00:00:05Z",
+        },
+        {
+          id: "command-center-note:hold",
+          kind: "supervision",
+          text: "Gave up on Update README",
+          tone: "error",
+          createdAt: "2026-01-01T00:00:40Z",
+        },
+      ],
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    });
+
+    expect(rows.map((row) => row.id)).toEqual([
+      "user-entry",
+      "command-center-note:dispatched",
+      "command-center-digest:listener",
+      "command-center-note:hold",
+    ]);
+    expect(rows[3]).toMatchObject({ kind: "agent-note", note: { tone: "error" } });
+  });
+
   it("only enables assistant copy for the terminal assistant message in a turn", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [

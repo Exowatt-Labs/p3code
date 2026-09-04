@@ -62,7 +62,9 @@ import {
   workEntrySignalsSevereFailure,
   workLogEntryIsToolLike,
 } from "../../session-logic";
+import { useThreadShell } from "../../state/entities";
 import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
+import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
 import {
   type ChatMessage,
   type ChatFileAttachment,
@@ -281,6 +283,7 @@ function TimelineListFooter({ composerInset }: { readonly composerInset: number 
 }
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
 const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
+const EMPTY_COMMAND_CENTER_NOTES: ReadonlyArray<ExowattCommandCenterNote> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
   on: {
@@ -355,6 +358,7 @@ interface MessagesTimelineProps {
   loadEarlier?: CitationHistoryPage | null;
   /** Completed agent reports shown only by the Command Center embedding. */
   commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
+  commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
 }
 
 // ---------------------------------------------------------------------------
@@ -403,6 +407,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   topFadeEnabled = false,
   loadEarlier = null,
   commandCenterDigests = EMPTY_COMMAND_CENTER_DIGESTS,
+  commandCenterNotes = EMPTY_COMMAND_CENTER_NOTES,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const citationThreadRef = useMemo(() => parseScopedThreadKey(routeThreadKey), [routeThreadKey]);
@@ -553,6 +558,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         turnDiffSummaries,
         supportsConversationRollback,
         commandCenterDigests,
+        commandCenterNotes,
       },
       previous?.threadKey === routeThreadKey && previous.workspaceRoot === workspaceRoot
         ? previous.projection
@@ -574,6 +580,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     turnDiffSummaries,
     supportsConversationRollback,
     commandCenterDigests,
+    commandCenterNotes,
   ]);
   const rows = useStableRows(rawRows);
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
@@ -1231,6 +1238,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow row={row} /> : null}
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
       {row.kind === "agent-digest" ? <AgentDigestTimelineRow row={row} /> : null}
+      {row.kind === "agent-note" ? <AgentNoteTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />
@@ -1497,6 +1505,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           markdownCwd={ctx.markdownCwd}
         />
       </div>
+      {row.message.origin ? <ForwardedViaCaption origin={row.message.origin} /> : null}
       <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100">
         <div className="flex shrink-0 items-center gap-2">
           <Tooltip>
@@ -1709,6 +1718,45 @@ function AgentDigestTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "ag
         onImageExpand={ctx.onImageExpand}
       />
     </div>
+  );
+}
+
+function AgentNoteTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-note" }> }) {
+  const ctx = use(TimelineRowCtx);
+  const { note } = row;
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 items-baseline gap-2 border-l-2 border-dashed py-0.5 pl-3 text-xs",
+        note.tone === "error"
+          ? "border-red-500/60 text-red-600 dark:text-red-400"
+          : "border-border text-muted-foreground",
+      )}
+      data-command-center-note-kind={note.kind}
+      data-command-center-note-tone={note.tone}
+    >
+      <span className="min-w-0 truncate">{note.text}</span>
+      <span className="ms-auto shrink-0 tabular-nums text-muted-foreground/70">
+        {formatDayAwareTimestamp(note.createdAt, ctx.timestampFormat)}
+      </span>
+    </div>
+  );
+}
+
+/** "via Command Center" under a user message another thread's relay forwarded here. */
+function ForwardedViaCaption({ origin }: { origin: NonNullable<ChatMessage["origin"]> }) {
+  const ctx = use(TimelineRowCtx);
+  const relay = useThreadShell({
+    environmentId: ctx.activeThreadEnvironmentId,
+    threadId: origin.threadId,
+  });
+  return (
+    <p
+      data-forwarded-via
+      className="max-w-[80%] truncate pe-1 text-[11px] text-muted-foreground/70"
+    >
+      via {relay?.title ?? "another thread"}
+    </p>
   );
 }
 
