@@ -27,6 +27,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
+import { OrchestrationCommandInvariantError } from "../../../orchestration/Errors.ts";
 import {
   OrchestrationEngineService,
   type OrchestrationEngineShape,
@@ -132,6 +133,8 @@ interface HarnessOptions {
   /** Request activities per thread, served by the detail read. */
   readonly activities?: Readonly<Record<string, ReadonlyArray<OrchestrationThreadActivity>>>;
   readonly invocation?: McpInvocationScope;
+  /** Commands the fake engine rejects instead of recording. */
+  readonly dispatchFailure?: (command: OrchestrationCommand) => boolean;
 }
 
 function requestActivity(
@@ -160,7 +163,16 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
   const projectedSequence = yield* Ref.make(41);
 
   const dispatch: OrchestrationEngineShape["dispatch"] = (command) =>
-    Ref.update(commands, (recorded) => [...recorded, command]).pipe(Effect.as({ sequence: 42 }));
+    options.dispatchFailure?.(command)
+      ? Effect.fail(
+          new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail: "rejected by the test harness",
+          }),
+        )
+      : Ref.update(commands, (recorded) => [...recorded, command]).pipe(
+          Effect.as({ sequence: 42 }),
+        );
 
   const layer = Layer.mergeAll(
     Layer.mock(ProjectionSnapshotQuery)({
@@ -574,7 +586,9 @@ describe("Command Center toolkit handlers", () => {
         .thread_respond({ threadId: WORKER_ID, requestId, answers: { q1: "blue" } })
         .pipe(Effect.provide(harness.layer));
 
-      const commands = yield* recorded(harness.commands);
+      const commands = (yield* recorded(harness.commands)).filter(
+        (command) => command.type !== "thread.activity.append",
+      );
       assert.deepStrictEqual(
         commands.map((command) => command.type),
         ["thread.approval.respond", "thread.user-input.respond"],
@@ -820,6 +834,137 @@ describe("Command Center toolkit handlers", () => {
         .thread_listen({ threadId: WORKER_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(error.tool, "thread_listen");
+    }),
+  );
+});
+
+describe("Command Center work log", () => {
+  const workLog = (commands: ReadonlyArray<OrchestrationCommand>) =>
+    commands.flatMap((command) =>
+      command.type === "thread.activity.append"
+        ? [{ threadId: command.threadId, activity: command.activity }]
+        : [],
+    );
+
+  it.effect("every mutation leaves one row on the relay thread naming the target", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const requestId = ApprovalRequestId.make("request-1");
+      const created = yield* commandCenterHandlers
+        .thread_create({ text: "Update the README" })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_forward({ threadId: WORKER_ID, text: "ship it" })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_respond({ threadId: WORKER_ID, requestId, decision: "accept" })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_supervise({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_unsupervise({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+
+      const rows = workLog(yield* recorded(harness.commands));
+      assert.deepStrictEqual(
+        rows.map((row) => row.threadId),
+        [RELAY_ID, RELAY_ID, RELAY_ID, RELAY_ID, RELAY_ID],
+      );
+      assert.deepStrictEqual(
+        rows.map((row) => [row.activity.kind, row.activity.summary]),
+        [
+          ["command-center.dispatched", 'Dispatched "Update the README"'],
+          ["command-center.forwarded", 'Forwarded to "Release watcher"'],
+          ["command-center.responded", 'Relayed an approval decision to "Release watcher"'],
+          ["command-center.supervising", 'Keeping "Release watcher" alive'],
+          ["command-center.unsupervised", 'Stopped keeping "Release watcher" alive'],
+        ],
+      );
+      const [dispatched, forwarded] = rows;
+      assert.deepStrictEqual(dispatched?.activity.payload, {
+        targetThreadId: created.threadId,
+        targetTitle: "Update the README",
+      });
+      const forwardedPayload = forwarded?.activity.payload as Record<string, unknown>;
+      assert.strictEqual(forwardedPayload.targetThreadId, WORKER_ID);
+      assert.isString(forwardedPayload.messageId);
+      for (const row of rows) {
+        assert.strictEqual(row.activity.tone, "info");
+        assert.isNull(row.activity.turnId);
+      }
+    }),
+  );
+
+  it.effect("a listener logs when it attaches and how it let go, paired by listenId", () =>
+    Effect.gen(function* () {
+      const running = makeThread(WORKER_ID, {
+        latestTurn: latestTurn({ state: "running", completedAt: null }),
+      });
+      const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID), running] });
+
+      const fiber = yield* commandCenterHandlers
+        .thread_listen({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer), Effect.forkChild);
+      yield* TestClock.adjust(1_000);
+      const attached = workLog(yield* recorded(harness.commands));
+      assert.deepStrictEqual(
+        attached.map((row) => row.activity.kind),
+        ["command-center.listen.started"],
+      );
+
+      yield* Ref.set(harness.threads, [makeThread(RELAY_ID), makeThread(WORKER_ID)]);
+      yield* Ref.set(harness.projectedSequence, 43);
+      yield* Queue.offer(harness.events, threadEvent(43));
+      yield* Fiber.join(fiber);
+
+      const rows = workLog(yield* recorded(harness.commands));
+      assert.deepStrictEqual(
+        rows.map((row) => row.activity.kind),
+        ["command-center.listen.started", "command-center.listen.ended"],
+      );
+      const [started, ended] = rows.map((row) => row.activity.payload as Record<string, unknown>);
+      assert.isString(started?.listenId);
+      assert.strictEqual(ended?.listenId, started?.listenId);
+      assert.strictEqual(ended?.outcome, "finished");
+      assert.strictEqual(rows[1]?.activity.summary, '"Release watcher" reached finished');
+    }),
+  );
+
+  it.effect("a listener that is cut off logs `interrupted` so nothing looks watched forever", () =>
+    Effect.gen(function* () {
+      const running = makeThread(WORKER_ID, {
+        latestTurn: latestTurn({ state: "running", completedAt: null }),
+      });
+      const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID), running] });
+      const fiber = yield* commandCenterHandlers
+        .thread_listen({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer), Effect.forkChild);
+      yield* TestClock.adjust(1_000);
+      yield* Fiber.interrupt(fiber);
+
+      const rows = workLog(yield* recorded(harness.commands));
+      assert.deepStrictEqual(
+        rows.map((row) => [row.activity.kind, row.activity.summary]),
+        [
+          ["command-center.listen.started", 'Listening to "Release watcher"'],
+          ["command-center.listen.ended", 'Stopped listening to "Release watcher"'],
+        ],
+      );
+      const ended = rows[1]?.activity.payload as Record<string, unknown> | undefined;
+      assert.strictEqual(ended?.outcome, "interrupted");
+    }),
+  );
+
+  it.effect("a work-log failure never fails the relay's own request", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        dispatchFailure: (command) => command.type === "thread.activity.append",
+      });
+      const result = yield* commandCenterHandlers
+        .thread_forward({ threadId: WORKER_ID, text: "ship it" })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(result.threadId, WORKER_ID);
     }),
   );
 });
