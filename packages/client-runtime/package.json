@@ -131,6 +131,10 @@
       "types": "./src/state/entities.ts",
       "default": "./src/state/entities.ts"
     },
+    "./state/exowatt-connectors": {
+      "types": "./src/state/exowattConnectors.ts",
+      "default": "./src/state/exowattConnectors.ts"
+    },
     "./state/exowatt-harness-config": {
       "types": "./src/state/exowattHarnessConfig.ts",
       "default": "./src/state/exowattHarnessConfig.ts"
