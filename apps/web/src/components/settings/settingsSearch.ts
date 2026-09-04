@@ -677,6 +677,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["pull request merge squash rebase last selected"],
   },
   {
+    id: "feads-token",
+    title: "feads token",
+    to: "/settings/integrations",
+    searchTerms: ["feads agent token bearer fdsa board beads agentwatch tracker connect secret"],
+  },
+  {
+    id: "feads-server",
+    title: "feads server",
+    to: "/settings/integrations",
+    searchTerms: ["feads url dashboard address host self-hosted"],
+  },
+  {
+    id: "feads-default-board",
+    title: "feads default board",
+    to: "/settings/integrations",
+    searchTerms: ["feads board id forca route file beads"],
+  },
+  {
+    id: "feads-connection",
+    title: "feads connection",
+    to: "/settings/integrations",
+    searchTerms: ["feads test token actor who am i verify identity"],
+  },
+  {
     id: "source-control",
     title: "Source control",
     to: "/settings/source-control",

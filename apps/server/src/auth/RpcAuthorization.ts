@@ -133,6 +133,12 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattHarnessAssetToggle]: AuthOrchestrationOperateScope,
   // Minting a bearer session is access management, not orchestration.
   [WS_METHODS.exowattConnectorsIssueAgentToken]: AuthAccessWriteScope,
+  [WS_METHODS.exowattFeadsStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFeadsConfigure]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFeadsClear]: AuthOrchestrationOperateScope,
+  // Reaches out to feads with the stored token; a read-only client should not be able to make
+  // the server talk to the network on its behalf.
+  [WS_METHODS.exowattFeadsTest]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeVcsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,

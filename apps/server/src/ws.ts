@@ -93,6 +93,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
+import * as FeadsService from "./feads/FeadsService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import {
@@ -637,6 +638,7 @@ const makeWsRpcLayer = (
       const agentSessionScanner = yield* AgentSessionScanner.AgentSessionScanner;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+      const feads = yield* FeadsService.FeadsService;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -2947,6 +2949,28 @@ const makeWsRpcLayer = (
             }),
             { "rpc.aggregate": "server" },
           ),
+        [WS_METHODS.exowattFeadsStatus]: (_input) =>
+          observeRpcStream(
+            WS_METHODS.exowattFeadsStatus,
+            Stream.unwrap(
+              Effect.map(feads.subscribeStatus, ({ latest, changes }) =>
+                Stream.concat(Stream.make(latest), changes),
+              ),
+            ),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattFeadsConfigure]: (input) =>
+          observeRpcEffect(WS_METHODS.exowattFeadsConfigure, feads.configure(input), {
+            "rpc.aggregate": "server",
+          }),
+        [WS_METHODS.exowattFeadsClear]: (_input) =>
+          observeRpcEffect(WS_METHODS.exowattFeadsClear, feads.clear(), {
+            "rpc.aggregate": "server",
+          }),
+        [WS_METHODS.exowattFeadsTest]: (_input) =>
+          observeRpcEffect(WS_METHODS.exowattFeadsTest, feads.test(), {
+            "rpc.aggregate": "server",
+          }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,

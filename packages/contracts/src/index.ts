@@ -48,4 +48,5 @@ export * from "./worktreeSetup.ts";
 export * from "./exowatt.ts";
 export * from "./exowattConnectorCatalog.ts";
 export * from "./exowattHarnessConfig.ts";
+export * from "./exowattFeads.ts";
 export * from "./exowattCommandCenterTools.ts";
