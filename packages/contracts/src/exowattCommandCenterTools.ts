@@ -22,6 +22,7 @@ import {
   OrchestrationLatestTurn,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
+  RuntimeMode,
   ThreadSupervision,
 } from "./orchestration.ts";
 
@@ -131,7 +132,14 @@ export const CommandCenterCreateThreadInput = Schema.Struct({
   ),
   projectId: Schema.optional(
     ProjectId.annotate({
-      description: "Project to create the thread in. Defaults to the calling thread's project.",
+      description:
+        "Project to create the thread in. Defaults to the calling thread's project; required when the caller is not a thread (see project_list).",
+    }),
+  ),
+  runtimeMode: Schema.optional(
+    RuntimeMode.annotate({
+      description:
+        "Permission mode for the new thread. Defaults to the calling thread's mode, or the server default when the caller is not a thread.",
     }),
   ),
 });

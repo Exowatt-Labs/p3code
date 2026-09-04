@@ -1,5 +1,6 @@
 import {
   ApprovalRequestId,
+  AuthSessionId,
   DEFAULT_THREAD_SUPERVISION_POLICY,
   EnvironmentId,
   EventId,
@@ -33,7 +34,11 @@ import {
   type OrchestrationEngineShape,
 } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
+import {
+  McpInvocationContext,
+  type McpInvocationScope,
+  type McpProviderSessionScope,
+} from "../../McpInvocationContext.ts";
 import {
   COMMAND_CENTER_LISTEN_MAX_MS,
   commandCenterHandlers,
@@ -100,8 +105,9 @@ function makeThread(
   };
 }
 
-function scope(overrides: Partial<McpInvocationScope> = {}): McpInvocationScope {
+function scope(overrides: Partial<McpProviderSessionScope> = {}): McpInvocationScope {
   return {
+    principal: "provider-session",
     environmentId: EnvironmentId.make("environment-1"),
     threadId: RELAY_ID,
     providerSessionId: "session-1",
@@ -109,6 +115,19 @@ function scope(overrides: Partial<McpInvocationScope> = {}): McpInvocationScope 
     capabilities: new Set(["command-center"]),
     issuedAt: 0,
     ...overrides,
+  };
+}
+
+/** An outside agent holding a `t3 agent token` bearer session: no calling thread. */
+function environmentSessionScope(): McpInvocationScope {
+  return {
+    principal: "environment-session",
+    environmentId: EnvironmentId.make("environment-1"),
+    threadId: null,
+    sessionId: AuthSessionId.make("session-agent"),
+    subject: "claude-code",
+    capabilities: new Set(["command-center"]),
+    issuedAt: 0,
   };
 }
 
@@ -572,6 +591,65 @@ describe("Command Center toolkit handlers", () => {
         .thread_create({ text: "do the thing", projectId: ProjectId.make("project-missing") })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(error.detail, "project-missing");
+    }),
+  );
+
+  it.effect("an environment session creates threads without an origin or a work log", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      // No calling thread to borrow a project from.
+      const missing = yield* commandCenterHandlers
+        .thread_create({ text: "do the thing" })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(missing.detail, "projectId is required");
+      assert.deepStrictEqual(yield* recorded(harness.commands), []);
+
+      const result = yield* commandCenterHandlers
+        .thread_create({
+          text: "do the thing",
+          projectId: PROJECT_ID,
+          runtimeMode: "approval-required",
+        })
+        .pipe(Effect.provide(harness.layer));
+      const commands = yield* recorded(harness.commands);
+      // thread.create + thread.turn.start, and no thread.activity.append: an
+      // outside agent has no relay thread to log work on.
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        ["thread.create", "thread.turn.start"],
+      );
+      const [create, turn] = commands;
+      if (create?.type !== "thread.create" || turn?.type !== "thread.turn.start") {
+        assert.fail("expected thread.create then thread.turn.start");
+      }
+      assert.strictEqual(create.threadId, result.threadId);
+      assert.deepStrictEqual(create.modelSelection, PROJECT_MODEL);
+      assert.strictEqual(create.runtimeMode, "approval-required");
+      assert.isUndefined(create.origin);
+      assert.isUndefined(turn.origin);
+    }),
+  );
+
+  it.effect("an environment session forwards and supervises without a relay thread", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      yield* commandCenterHandlers
+        .thread_forward({ threadId: WORKER_ID, text: "ship it" })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_supervise({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      const commands = yield* recorded(harness.commands);
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        ["thread.turn.start", "thread.supervision.set"],
+      );
+      const [turn, supervise] = commands;
+      if (turn?.type !== "thread.turn.start" || supervise?.type !== "thread.supervision.set") {
+        assert.fail("expected thread.turn.start then thread.supervision.set");
+      }
+      assert.isUndefined(turn.origin);
+      assert.isNull(supervise.supervisorThreadId);
     }),
   );
 
