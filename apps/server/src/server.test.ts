@@ -97,8 +97,16 @@ const encodeTestJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unk
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ServerConfig from "./config.ts";
+import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
+
+// Real feads services over the test secret store; `env: {}` so a developer's own
+// P3_FEADS_TOKEN never reaches the suite and the poller idles unconfigured.
+const feadsServiceTestLayer = FeadsService.layer({ env: {} }).pipe(
+  Layer.provide(FeadsHttp.layerFetch),
+  Layer.provide(ServerSecretStore.layer),
+);
 import { HTTP_ROUTER_CONFIG, makeRoutesLayer } from "./server.ts";
 import {
   isThreadDetailEvent,
@@ -1053,12 +1061,13 @@ const buildAppUnderTest = (options?: {
           ...options?.layers?.serverRuntimeStartup,
         }),
       ),
-      // Real service over the test secret store; `env: {}` so a developer's own
-      // P3_FEADS_TOKEN never reaches the suite.
       Layer.provide(
-        FeadsService.layer({ env: {} }).pipe(
-          Layer.provide(FeadsHttp.layerFetch),
-          Layer.provide(ServerSecretStore.layer),
+        Layer.mergeAll(
+          feadsServiceTestLayer,
+          FeadsBridge.layer().pipe(
+            Layer.provide(FeadsHttp.layerFetch),
+            Layer.provide(feadsServiceTestLayer),
+          ),
         ),
       ),
       Layer.provide(
