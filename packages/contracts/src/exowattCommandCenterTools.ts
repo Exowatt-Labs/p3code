@@ -17,9 +17,12 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
+  TurnId,
 } from "./baseSchemas.ts";
 import {
+  ModelSelection,
   OrchestrationLatestTurn,
+  OrchestrationMessageRole,
   ProviderApprovalDecision,
   ProviderUserInputAnswers,
   RuntimeMode,
@@ -88,12 +91,11 @@ export const CommandCenterPendingRequest = Schema.Struct({
 });
 export type CommandCenterPendingRequest = typeof CommandCenterPendingRequest.Type;
 
-export const CommandCenterThreadStatus = Schema.Struct({
+const commandCenterThreadSummaryFields = {
   threadId: ThreadId,
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   state: CommandCenterThreadState,
-  pendingRequests: Schema.Array(CommandCenterPendingRequest),
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   sessionStatus: Schema.NullOr(TrimmedNonEmptyString),
   sessionError: Schema.NullOr(TrimmedNonEmptyString),
@@ -102,11 +104,162 @@ export const CommandCenterThreadStatus = Schema.Struct({
   hasActionableProposedPlan: Schema.Boolean,
   supervision: Schema.NullOr(ThreadSupervision),
   updatedAt: IsoDateTime,
+} as const;
+
+/** One row of `thread_list`: the status without the (per-thread) pending requests. */
+export const CommandCenterThreadSummary = Schema.Struct(commandCenterThreadSummaryFields);
+export type CommandCenterThreadSummary = typeof CommandCenterThreadSummary.Type;
+
+export const CommandCenterThreadStatus = Schema.Struct({
+  ...commandCenterThreadSummaryFields,
+  pendingRequests: Schema.Array(CommandCenterPendingRequest),
 }).annotate({
   description:
     "A compact view of one thread: where it stands and whether it is waiting on the user.",
 });
 export type CommandCenterThreadStatus = typeof CommandCenterThreadStatus.Type;
+
+export const CommandCenterProject = Schema.Struct({
+  projectId: ProjectId,
+  title: TrimmedNonEmptyString,
+  workspaceRoot: TrimmedNonEmptyString,
+  defaultModelSelection: Schema.NullOr(ModelSelection),
+  updatedAt: IsoDateTime,
+});
+export type CommandCenterProject = typeof CommandCenterProject.Type;
+
+export const CommandCenterProjectListResult = Schema.Struct({
+  projects: Schema.Array(CommandCenterProject),
+});
+export type CommandCenterProjectListResult = typeof CommandCenterProjectListResult.Type;
+
+export const CommandCenterThreadListInput = Schema.Struct({
+  projectId: Schema.optional(
+    ProjectId.annotate({ description: "Only threads in this project. Defaults to every project." }),
+  ),
+  state: Schema.optional(
+    Schema.Array(CommandCenterThreadState).annotate({
+      description:
+        'Only threads in these states, e.g. ["needs-you"]. Defaults to every active state; include `archived` to see archived threads.',
+    }),
+  ),
+  limit: Schema.optional(
+    PositiveInt.annotate({
+      description: "Most recently updated threads to return. Defaults to 50.",
+    }),
+  ),
+});
+export type CommandCenterThreadListInput = typeof CommandCenterThreadListInput.Type;
+
+export const CommandCenterThreadListResult = Schema.Struct({
+  threads: Schema.Array(CommandCenterThreadSummary),
+  /** Threads that matched before `limit` was applied. */
+  total: NonNegativeInt,
+});
+export type CommandCenterThreadListResult = typeof CommandCenterThreadListResult.Type;
+
+export const CommandCenterTranscriptInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to read." }),
+  turnLimit: Schema.optional(
+    PositiveInt.annotate({
+      description: "Turns per page, newest first. Defaults to 10.",
+    }),
+  ),
+  beforeCursor: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description: "Opaque `page.beforeCursor` from a previous page, to read older turns.",
+    }),
+  ),
+  maxChars: Schema.optional(
+    PositiveInt.annotate({
+      description: "Truncate each message to this many characters. Defaults to 4000.",
+    }),
+  ),
+});
+export type CommandCenterTranscriptInput = typeof CommandCenterTranscriptInput.Type;
+
+export const CommandCenterTranscriptMessage = Schema.Struct({
+  messageId: MessageId,
+  role: OrchestrationMessageRole,
+  text: Schema.String,
+  truncated: Schema.Boolean,
+  turnId: Schema.NullOr(TurnId),
+  streaming: Schema.Boolean,
+  /** The thread that forwarded this message, when another agent did. */
+  originThreadId: Schema.NullOr(ThreadId),
+  createdAt: IsoDateTime,
+});
+export type CommandCenterTranscriptMessage = typeof CommandCenterTranscriptMessage.Type;
+
+export const CommandCenterTranscriptResult = Schema.Struct({
+  threadId: ThreadId,
+  title: TrimmedNonEmptyString,
+  state: CommandCenterThreadState,
+  /** Oldest first within the page. */
+  messages: Schema.Array(CommandCenterTranscriptMessage),
+  page: Schema.Struct({
+    /** Pass back as `beforeCursor` for the next older page; null when fully read. */
+    beforeCursor: Schema.NullOr(TrimmedNonEmptyString),
+    hasMore: Schema.Boolean,
+  }),
+});
+export type CommandCenterTranscriptResult = typeof CommandCenterTranscriptResult.Type;
+
+export const CommandCenterSummariesInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to summarize." }),
+  limit: Schema.optional(
+    PositiveInt.annotate({
+      description: "Most recent entries to return per section. Defaults to 20.",
+    }),
+  ),
+  maxChars: Schema.optional(
+    PositiveInt.annotate({
+      description:
+        "Truncate each summary and the latest assistant message to this many characters. Defaults to 4000.",
+    }),
+  ),
+});
+export type CommandCenterSummariesInput = typeof CommandCenterSummariesInput.Type;
+
+/** A subagent / workflow task that finished, with the digest it reported. */
+export const CommandCenterTaskCompletion = Schema.Struct({
+  taskId: TrimmedNonEmptyString,
+  status: Schema.Literals(["completed", "failed", "stopped"]),
+  title: Schema.NullOr(TrimmedNonEmptyString),
+  summary: Schema.NullOr(Schema.String),
+  /** `subagent-results` when the digest is the provider's own subagent result report. */
+  resultOrigin: Schema.NullOr(Schema.Literal("subagent-results")),
+  agentKind: Schema.NullOr(TrimmedNonEmptyString),
+  turnId: Schema.NullOr(TurnId),
+  createdAt: IsoDateTime,
+});
+export type CommandCenterTaskCompletion = typeof CommandCenterTaskCompletion.Type;
+
+/** One relay work-log row: what this thread did to another thread. */
+export const CommandCenterWorkLogEntry = Schema.Struct({
+  kind: TrimmedNonEmptyString,
+  summary: TrimmedNonEmptyString,
+  targetThreadId: Schema.NullOr(ThreadId),
+  targetTitle: Schema.NullOr(TrimmedNonEmptyString),
+  outcome: Schema.NullOr(TrimmedNonEmptyString),
+  createdAt: IsoDateTime,
+});
+export type CommandCenterWorkLogEntry = typeof CommandCenterWorkLogEntry.Type;
+
+export const CommandCenterSummariesResult = Schema.Struct({
+  threadId: ThreadId,
+  title: TrimmedNonEmptyString,
+  state: CommandCenterThreadState,
+  latestTurn: Schema.NullOr(OrchestrationLatestTurn),
+  /** The assistant's final message of the latest turn, when it has one. */
+  latestAssistantText: Schema.NullOr(Schema.String),
+  latestAssistantTruncated: Schema.Boolean,
+  /** Newest first. */
+  taskCompletions: Schema.Array(CommandCenterTaskCompletion),
+  /** Newest first. */
+  workLog: Schema.Array(CommandCenterWorkLogEntry),
+});
+export type CommandCenterSummariesResult = typeof CommandCenterSummariesResult.Type;
 
 export const CommandCenterThreadTargetInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to act on." }),
@@ -272,7 +425,11 @@ export const CommandCenterWorkLogPayload = Schema.Struct({
 export type CommandCenterWorkLogPayload = typeof CommandCenterWorkLogPayload.Type;
 
 export const CommandCenterToolName = Schema.Literals([
+  "project_list",
+  "thread_list",
   "thread_status",
+  "thread_transcript",
+  "thread_summaries",
   "thread_forward",
   "thread_create",
   "thread_respond",

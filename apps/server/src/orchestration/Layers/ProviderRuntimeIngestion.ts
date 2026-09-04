@@ -900,6 +900,11 @@ export function runtimeEventToActivities(
                 }
               : {}),
             ...(event.payload.usage !== undefined ? { usage: event.payload.usage } : {}),
+            // Exowatt: kept so readers (MCP thread_summaries) can tell a
+            // provider's own subagent result report from a progress line.
+            ...(event.payload.resultOrigin !== undefined
+              ? { resultOrigin: event.payload.resultOrigin }
+              : {}),
             ...taskLinkageActivityFields(event.payload as Record<string, unknown>),
           },
           turnId: toTurnId(event.turnId) ?? null,
