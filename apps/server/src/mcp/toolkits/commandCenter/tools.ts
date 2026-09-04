@@ -1,9 +1,11 @@
-// Exowatt distro: the Command Center relay's MCP toolkit.
+// Exowatt distro: the thread MCP toolkit (born as the Command Center relay's).
 //
-// These tools exist so a relay agent can act on other threads without
-// planning. Their descriptions are written for that agent: pass the user's
-// words through, wait on threads, surface what needs the user. Nothing here
-// summarizes, decides, or thinks on the user's behalf.
+// Two kinds of caller share it: a relay agent acting on other threads without
+// planning, and an outside coding agent holding a `t3 agent token` session.
+// Descriptions are written for the relay — pass the user's words through,
+// wait on threads, surface what needs the user — and the read tools return
+// what the server already knows. Nothing here runs a model on the user's
+// behalf. Tool names are a wire contract; keep them stable.
 import {
   CommandCenterCreateThreadInput,
   CommandCenterCreateThreadResult,
@@ -12,12 +14,20 @@ import {
   CommandCenterListenInput,
   CommandCenterListenResult,
   CommandCenterMutationResult,
+  CommandCenterProjectListResult,
   CommandCenterRespondInput,
+  CommandCenterSummariesInput,
+  CommandCenterSummariesResult,
   CommandCenterSuperviseInput,
+  CommandCenterThreadListInput,
+  CommandCenterThreadListResult,
   CommandCenterThreadStatus,
   CommandCenterThreadTargetInput,
   CommandCenterToolError,
+  CommandCenterTranscriptInput,
+  CommandCenterTranscriptResult,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -29,6 +39,58 @@ const dependencies = [
   OrchestrationEngine.OrchestrationEngineService,
   ProjectionSnapshotQuery.ProjectionSnapshotQuery,
 ];
+
+export const ProjectListTool = Tool.make("project_list", {
+  description:
+    "List the projects on this server with their ids and default models. Use the id for thread_create.projectId. Read-only.",
+  parameters: Schema.Struct({}),
+  success: CommandCenterProjectListResult,
+  failure: CommandCenterToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "List projects")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const ThreadListTool = Tool.make("thread_list", {
+  description:
+    'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"]` is what the user must look at. Read-only.',
+  parameters: CommandCenterThreadListInput,
+  success: CommandCenterThreadListResult,
+  failure: CommandCenterToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "List threads")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const ThreadTranscriptTool = Tool.make("thread_transcript", {
+  description:
+    "Read a thread's messages, one page of turns at a time, newest turns first. Pass `page.beforeCursor` back to read older turns. Read-only.",
+  parameters: CommandCenterTranscriptInput,
+  success: CommandCenterTranscriptResult,
+  failure: CommandCenterToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Read thread transcript")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const ThreadSummariesTool = Tool.make("thread_summaries", {
+  description:
+    "The summaries a thread already produced, without running a model: the assistant's final message of the latest turn, the digests its subagents and workflows reported when they finished, and the relay work log of what it did to other threads. Read-only.",
+  parameters: CommandCenterSummariesInput,
+  success: CommandCenterSummariesResult,
+  failure: CommandCenterToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Get thread summaries")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 
 export const ThreadStatusTool = Tool.make("thread_status", {
   description:
@@ -124,7 +186,11 @@ export const ThreadListenTool = Tool.make("thread_listen", {
   .annotate(Tool.Destructive, false);
 
 export const CommandCenterToolkit = Toolkit.make(
+  ProjectListTool,
+  ThreadListTool,
   ThreadStatusTool,
+  ThreadTranscriptTool,
+  ThreadSummariesTool,
   ThreadForwardTool,
   ThreadCreateTool,
   ThreadRespondTool,
