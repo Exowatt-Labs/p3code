@@ -28,10 +28,25 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.38",
+    title: "The Command Center",
+    items: [
+      "Agents now opens to the Command Center: one relay thread you talk to, with every connected agent and its subagents in a quiet rail on the right. The flat fleet list is still one click away behind the view toggle.",
+      "The relay passes your words on; it does not plan, think, or answer for you. Pick Command Center relay under the model's Role to start one (thinking is forced off), then tell it what to hand to which thread or what new work to start.",
+      "Route-to, next to the composer: send a message to every connected thread, one of them, or a new thread. The route travels with the message and shows under your bubble as a caption; the receiving thread's message says which relay it came via.",
+      "Listeners that wake you: after forwarding or starting work, the relay attaches a listener to each thread that stays put until that thread finishes, needs you, or fails, then reports one line back into your chat. No more asking how it is going.",
+      "Needs-you inbox: threads waiting on an approval or a question surface at the top of the rail with exactly what they asked; answer there or through the relay and it goes straight to the thread.",
+      "Keep alive: a quiet server-side watchdog on any thread you ask for. It resumes a thread idle more than 10 minutes with an unfinished plan, restarts a crashed session once, and holds after three failures on the same step, telling you only when something is wrong. Per-thread duties (idle threshold, crash restart, hold-after, release a hold) are in the rail.",
+      "Every agent card says who dispatched it, who is watching it, and when it was last handed a message; the relay's chat shows its own work as dashed one-line notes.",
+      "When Phi ends a turn waiting on your decision, the thread shows that question as pending input and is flagged as needing you; your answer goes to Phi as the next message, and any other message clears it. Needs a Phi build that records its end-of-turn state.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.24",
+    date: "2026-09-03",
+    upstream: "0.0.38",
     title: "What's new, in the app",
     items: [
       "This page. The sidebar footer's Pull Requests and Logs buttons are replaced by What's new, which lists what each P3 Code release changed. Pull requests are still on the /pull-requests page and via the command palette; the log folder is still one palette command (\"Logs\") or Settings → Diagnostics away.",
-      "When Phi ends a turn waiting on your decision, the thread shows that question as pending input and is flagged as needing you; your answer goes to Phi as the next message, and any other message clears it. Needs a Phi build that records its end-of-turn state.",
     ],
   },
   {
