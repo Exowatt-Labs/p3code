@@ -1,4 +1,9 @@
 import * as NodeCrypto from "node:crypto";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -18,6 +23,8 @@ import { PreviewAutomationError } from "@t3tools/contracts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -99,16 +106,94 @@ export const normalizeMcpHttpResponse = (
     : response;
 };
 
-const makeMcpAuthMiddleware = McpSessionRegistry.McpSessionRegistry.pipe(
-  Effect.map((registry): McpAuthMiddleware =>
-    Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
+const insufficientScope = HttpServerResponse.jsonUnsafe(
+  {
+    error: "insufficient_scope",
+    message: `The bearer session must hold the ${AuthOrchestrationOperateScope} scope to use the MCP tools.`,
+  },
+  {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "www-authenticate": `Bearer scope="${AuthOrchestrationOperateScope}"`,
+    },
+  },
+);
+
+/**
+ * Exowatt: resolve an ordinary environment-auth bearer session into an MCP
+ * scope. This is how a coding agent outside P3 (Claude Code, Cursor, a
+ * script) gets the thread tools: `t3 agent token` issues a session, the agent
+ * presents it at `/mcp`, and the same session is listed and revocable in the
+ * Authorized Clients UI. `orchestration:operate` is the bar — it is what the
+ * WebSocket requires to dispatch the same commands these tools wrap.
+ */
+export const environmentSessionMcpScope = (input: {
+  readonly environmentId: EnvironmentId;
+  readonly session: EnvironmentAuth.AuthenticatedSession;
+  readonly issuedAt: number;
+}): McpInvocationContext.McpEnvironmentSessionScope | "insufficient_scope" =>
+  input.session.scopes.includes(AuthOrchestrationOperateScope)
+    ? {
+        principal: "environment-session",
+        environmentId: input.environmentId,
+        threadId: null,
+        sessionId: input.session.sessionId,
+        subject: input.session.subject,
+        capabilities: new Set<McpInvocationContext.McpCapability>([
+          EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+        ]),
+        issuedAt: input.issuedAt,
+      }
+    : "insufficient_scope";
+
+const makeMcpAuthMiddleware = Effect.gen(function* () {
+  const registry = yield* McpSessionRegistry.McpSessionRegistry;
+  const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+
+  const resolveEnvironmentSession = (request: HttpServerRequest.HttpServerRequest) =>
+    environmentAuth.authenticateHttpRequest(request).pipe(
+      Effect.map((session) => ({ _tag: "session" as const, session })),
+      Effect.catch((error) =>
+        Effect.succeed({
+          _tag: "rejected" as const,
+          reason: EnvironmentAuth.isServerAuthCredentialError(error)
+            ? EnvironmentAuth.serverAuthCredentialReason(error)
+            : "internal_error",
+        }),
+      ),
+    );
+
+  const middleware: McpAuthMiddleware = Effect.fn("McpHttpServer.authenticateRequest")(
+    function* (httpEffect) {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const authorization = request.headers.authorization;
       const token =
         authorization?.startsWith("Bearer ") === true
           ? authorization.slice("Bearer ".length).trim()
           : "";
-      const invocation = yield* registry.resolve(token);
+      let invocation: McpInvocationContext.McpInvocationScope | undefined =
+        yield* registry.resolve(token);
+      if (!invocation && token.length > 0) {
+        // Not a provider-session credential: try it as an environment session.
+        const resolved = yield* resolveEnvironmentSession(request);
+        if (resolved._tag === "session") {
+          const scope = environmentSessionMcpScope({
+            environmentId,
+            session: resolved.session,
+            issuedAt: yield* Clock.currentTimeMillis,
+          });
+          if (scope === "insufficient_scope") {
+            yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
+              sessionId: resolved.session.sessionId,
+              subject: resolved.session.subject,
+            });
+            return insufficientScope;
+          }
+          invocation = scope;
+        }
+      }
       if (!invocation) {
         // Without this the only symptom of a dead credential is the agent
         // quietly losing the whole `t3-code` toolkit for the rest of its
@@ -122,10 +207,10 @@ const makeMcpAuthMiddleware = McpSessionRegistry.McpSessionRegistry.pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
         Effect.map(normalizeMcpHttpResponse),
       );
-    }),
-  ),
-  Effect.withSpan("McpHttpServer.makeAuthMiddleware"),
-);
+    },
+  );
+  return middleware;
+}).pipe(Effect.withSpan("McpHttpServer.makeAuthMiddleware"));
 
 const McpAuthMiddlewareLive = HttpRouter.middleware<{
   provides: McpInvocationContext.McpInvocationContext;
