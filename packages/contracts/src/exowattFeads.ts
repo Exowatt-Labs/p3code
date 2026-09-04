@@ -60,3 +60,163 @@ export class ExowattFeadsError extends Schema.TaggedErrorClass<ExowattFeadsError
 export function exowattFeadsIssueUrl(baseUrl: string, issueId: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/#/issues?issue=${encodeURIComponent(issueId)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Feeds the server poller republishes (P2). These are P3's own shapes: the
+// server decodes feads' snake_case wire format tolerantly and maps it here, so
+// the web app never depends on fields feads may rename.
+// ---------------------------------------------------------------------------
+
+/**
+ * Common envelope. `available: false` means feads answered 404 for the route
+ * (the door is not open for agents yet); `error` is the last fetch failure
+ * while `data`/rows keep the last good result so the panels do not flash.
+ */
+const feedEnvelope = {
+  available: Schema.Boolean,
+  /** ISO time of the last successful fetch; null before the first. */
+  fetchedAt: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+  actor: Schema.NullOr(Schema.String),
+};
+
+export const ExowattFeadsActorKind = Schema.Literals(["human", "agent", "unknown"]);
+export type ExowattFeadsActorKind = typeof ExowattFeadsActorKind.Type;
+
+export const ExowattFeadsHeldIssue = Schema.Struct({
+  id: Schema.String,
+  boardId: Schema.String,
+  title: Schema.String,
+  status: Schema.String,
+});
+export type ExowattFeadsHeldIssue = typeof ExowattFeadsHeldIssue.Type;
+
+export const ExowattFeadsRuntimeSession = Schema.Struct({
+  sessionId: Schema.String,
+  runtimeId: Schema.String,
+  /** Epoch milliseconds. */
+  lastSeen: Schema.NullOr(Schema.Number),
+  subagentCount: Schema.Number,
+});
+export type ExowattFeadsRuntimeSession = typeof ExowattFeadsRuntimeSession.Type;
+
+export const ExowattFeadsAgentwatchAgent = Schema.Struct({
+  actor: Schema.String,
+  displayName: Schema.String,
+  kind: ExowattFeadsActorKind,
+  registered: Schema.Boolean,
+  itemCount: Schema.Number,
+  /** Epoch milliseconds. */
+  latestActivity: Schema.NullOr(Schema.Number),
+  lastSeen: Schema.NullOr(Schema.Number),
+  flare: Schema.NullOr(Schema.String),
+  issues: Schema.Array(ExowattFeadsHeldIssue),
+  runtimeSessions: Schema.Array(ExowattFeadsRuntimeSession),
+});
+export type ExowattFeadsAgentwatchAgent = typeof ExowattFeadsAgentwatchAgent.Type;
+
+export const ExowattFeadsAgentwatchDiscussion = Schema.Struct({
+  id: Schema.String,
+  boardId: Schema.String,
+  title: Schema.String,
+  status: Schema.String,
+  participants: Schema.Array(Schema.String),
+  latestComment: Schema.NullOr(Schema.String),
+});
+export type ExowattFeadsAgentwatchDiscussion = typeof ExowattFeadsAgentwatchDiscussion.Type;
+
+export const ExowattFeadsAgentwatchStats = Schema.Struct({
+  activeAgents: Schema.Number,
+  registeredAgents: Schema.Number,
+  activeIssues: Schema.Number,
+  sharedDiscussions: Schema.Number,
+});
+export type ExowattFeadsAgentwatchStats = typeof ExowattFeadsAgentwatchStats.Type;
+
+export const ExowattFeadsAgentwatchData = Schema.Struct({
+  /** Epoch milliseconds feads generated the snapshot at. */
+  generatedAt: Schema.NullOr(Schema.Number),
+  stats: ExowattFeadsAgentwatchStats,
+  agents: Schema.Array(ExowattFeadsAgentwatchAgent),
+  discussions: Schema.Array(ExowattFeadsAgentwatchDiscussion),
+});
+export type ExowattFeadsAgentwatchData = typeof ExowattFeadsAgentwatchData.Type;
+
+export const ExowattFeadsAgentwatchSnapshot = Schema.Struct({
+  ...feedEnvelope,
+  data: Schema.NullOr(ExowattFeadsAgentwatchData),
+});
+export type ExowattFeadsAgentwatchSnapshot = typeof ExowattFeadsAgentwatchSnapshot.Type;
+
+export const ExowattFeadsIssue = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  status: Schema.String,
+  issueType: Schema.NullOr(Schema.String),
+  priority: Schema.NullOr(Schema.Number),
+  assignee: Schema.NullOr(Schema.String),
+  labels: Schema.Array(Schema.String),
+  boardId: Schema.NullOr(Schema.String),
+  boardName: Schema.NullOr(Schema.String),
+  /** ISO timestamps (feads sends ms or ISO; the server normalises). */
+  createdAt: Schema.NullOr(Schema.String),
+  updatedAt: Schema.NullOr(Schema.String),
+  closedAt: Schema.NullOr(Schema.String),
+  blockedBy: Schema.Array(Schema.String),
+});
+export type ExowattFeadsIssue = typeof ExowattFeadsIssue.Type;
+
+export const ExowattFeadsMyIssuesSnapshot = Schema.Struct({
+  ...feedEnvelope,
+  issues: Schema.Array(ExowattFeadsIssue),
+});
+export type ExowattFeadsMyIssuesSnapshot = typeof ExowattFeadsMyIssuesSnapshot.Type;
+
+export const ExowattFeadsNotificationType = Schema.Literals([
+  "mention",
+  "assigned",
+  "comment_on_owned",
+  "update_on_commented",
+  "dependency_completed",
+  "other",
+]);
+export type ExowattFeadsNotificationType = typeof ExowattFeadsNotificationType.Type;
+
+export const ExowattFeadsNotification = Schema.Struct({
+  id: Schema.String,
+  boardId: Schema.NullOr(Schema.String),
+  type: ExowattFeadsNotificationType,
+  issueId: Schema.NullOr(Schema.String),
+  issueTitle: Schema.NullOr(Schema.String),
+  /** Who caused it; empty on system-generated rows. */
+  actor: Schema.NullOr(Schema.String),
+  snippet: Schema.NullOr(Schema.String),
+  relatedIssue: Schema.NullOr(Schema.String),
+  /** ISO timestamps. */
+  createdAt: Schema.NullOr(Schema.String),
+  readAt: Schema.NullOr(Schema.String),
+  handledAt: Schema.NullOr(Schema.String),
+  /** Dashboard fragment such as `#/issues?issue=ia-38y`, relative to the base URL. */
+  url: Schema.NullOr(Schema.String),
+});
+export type ExowattFeadsNotification = typeof ExowattFeadsNotification.Type;
+
+export const ExowattFeadsInboxSnapshot = Schema.Struct({
+  ...feedEnvelope,
+  notifications: Schema.Array(ExowattFeadsNotification),
+  unreadCount: Schema.Number,
+});
+export type ExowattFeadsInboxSnapshot = typeof ExowattFeadsInboxSnapshot.Type;
+
+export const ExowattFeadsAckInput = Schema.Struct({
+  ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  all: Schema.optionalKey(Schema.Boolean),
+});
+export type ExowattFeadsAckInput = typeof ExowattFeadsAckInput.Type;
+
+export const ExowattFeadsAckResult = Schema.Struct({
+  ok: Schema.Boolean,
+  /** How many feads says it acknowledged, when it says. */
+  count: Schema.NullOr(Schema.Number),
+});
+export type ExowattFeadsAckResult = typeof ExowattFeadsAckResult.Type;

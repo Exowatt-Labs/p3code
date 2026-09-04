@@ -29,6 +29,29 @@ export function createExowattFeadsEnvironmentAtoms<R, E>(
       // Settings and /agents both read it; keep the stream warm between pages.
       idleTtlMs: 60_000,
     }),
+    // Feed snapshots for the /agents panels. Closed as soon as nobody looks so an
+    // idle server keeps only the poller, not three dangling streams per client.
+    agentwatch: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:exowatt:feads-agentwatch",
+      tag: WS_METHODS.exowattFeadsAgentwatch,
+      idleTtlMs: 0,
+    }),
+    myIssues: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:exowatt:feads-my-issues",
+      tag: WS_METHODS.exowattFeadsMyIssues,
+      idleTtlMs: 0,
+    }),
+    inbox: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:exowatt:feads-inbox",
+      tag: WS_METHODS.exowattFeadsInbox,
+      idleTtlMs: 0,
+    }),
+    ackNotifications: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exowatt:feads-ack-notifications",
+      tag: WS_METHODS.exowattFeadsAckNotifications,
+      scheduler,
+      concurrency,
+    }),
     configure: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exowatt:feads-configure",
       tag: WS_METHODS.exowattFeadsConfigure,
