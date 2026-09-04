@@ -121,6 +121,7 @@ import {
 } from "./MessagesTimeline.logic";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { formatRouteCaption } from "~/lib/exowattRouteDirective";
 import {
   deriveDisplayedUserMessageState,
   type ParsedTerminalContextEntry,
@@ -1206,6 +1207,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         />
       </div>
       {row.message.origin ? <ForwardedViaCaption origin={row.message.origin} /> : null}
+      {displayedUserMessage.routeTargets.length > 0 ? (
+        <p
+          data-routed-to
+          className="max-w-[80%] truncate pe-1 text-[11px] text-muted-foreground/70"
+        >
+          {formatRouteCaption(displayedUserMessage.routeTargets)}
+        </p>
+      ) : null}
       <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100">
         <div className="flex shrink-0 items-center gap-2">
           <Tooltip>
