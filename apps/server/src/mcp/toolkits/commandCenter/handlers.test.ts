@@ -325,7 +325,7 @@ describe("Command Center toolkit handlers", () => {
     }),
   );
 
-  it.effect("thread_create bootstraps a new thread on the project's default model", () =>
+  it.effect("thread_create creates the thread, then starts its first turn", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       const result = yield* commandCenterHandlers
@@ -334,28 +334,31 @@ describe("Command Center toolkit handlers", () => {
       assert.strictEqual(result.title, "Add a retry to the uploader");
       assert.notStrictEqual(result.threadId, RELAY_ID);
 
-      const [command] = yield* recorded(harness.commands);
-      assert.isDefined(command);
-      if (command?.type !== "thread.turn.start") {
-        assert.fail("expected a thread.turn.start command");
+      // The engine does not expand `bootstrap` (the WebSocket layer does), so
+      // the handler must issue thread.create itself before the turn.
+      const [create, turn] = yield* recorded(harness.commands);
+      if (create?.type !== "thread.create") {
+        assert.fail("expected a thread.create command first");
       }
-      assert.strictEqual(command.threadId, result.threadId);
+      if (turn?.type !== "thread.turn.start") {
+        assert.fail("expected a thread.turn.start command second");
+      }
+      assert.strictEqual(create.threadId, result.threadId);
+      assert.strictEqual(create.projectId, PROJECT_ID);
+      assert.strictEqual(create.title, "Add a retry to the uploader");
+      // The relay runs Luna; workers get the project default, never the relay's model.
+      assert.deepStrictEqual(create.modelSelection, PROJECT_MODEL);
+      assert.strictEqual(create.runtimeMode, "full-access");
+      assert.deepStrictEqual(create.origin, { threadId: RELAY_ID });
+
+      assert.strictEqual(turn.threadId, result.threadId);
       assert.strictEqual(
-        command.message.text,
+        turn.message.text,
         "Add a retry to the uploader\n\nIt drops files on flaky wifi.",
       );
-      assert.deepStrictEqual(command.origin, { threadId: RELAY_ID });
-      assert.deepStrictEqual(command.bootstrap?.createThread, {
-        projectId: PROJECT_ID,
-        title: "Add a retry to the uploader",
-        // The relay runs Luna; workers get the project default, never the relay's model.
-        modelSelection: PROJECT_MODEL,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdAt: command.createdAt,
-      });
+      assert.deepStrictEqual(turn.modelSelection, PROJECT_MODEL);
+      assert.deepStrictEqual(turn.origin, { threadId: RELAY_ID });
+      assert.isUndefined(turn.bootstrap);
     }),
   );
 

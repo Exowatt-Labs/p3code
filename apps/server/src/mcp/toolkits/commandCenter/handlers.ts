@@ -231,26 +231,34 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   const messageId = yield* newId(MessageId.make);
   const title = input.title ?? deriveThreadTitle(input.text);
   const createdAt = yield* nowIso;
-  const { sequence } = yield* dispatch("thread_create", threadId, {
-    type: "thread.turn.start",
-    commandId: yield* newCommandId("create"),
+  // `thread.turn.start.bootstrap` is expanded by the WebSocket layer, not the
+  // engine, so a direct engine dispatch has to issue the two commands itself:
+  // create the thread (stamped with the relay as origin), then start its
+  // first turn. The id is fresh, so there is no prior incarnation to drain.
+  const origin = { threadId: invocation.threadId };
+  yield* dispatch("thread_create", threadId, {
+    type: "thread.create",
+    commandId: yield* newCommandId("create-thread"),
     threadId,
-    message: { messageId, role: "user", text: input.text, attachments: [] },
+    projectId,
+    title,
+    modelSelection,
     runtimeMode: caller.runtimeMode,
     interactionMode: "default",
-    bootstrap: {
-      createThread: {
-        projectId,
-        title,
-        modelSelection,
-        runtimeMode: caller.runtimeMode,
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdAt,
-      },
-    },
-    origin: { threadId: invocation.threadId },
+    branch: null,
+    worktreePath: null,
+    origin,
+    createdAt,
+  });
+  const { sequence } = yield* dispatch("thread_create", threadId, {
+    type: "thread.turn.start",
+    commandId: yield* newCommandId("create-turn"),
+    threadId,
+    message: { messageId, role: "user", text: input.text, attachments: [] },
+    modelSelection,
+    runtimeMode: caller.runtimeMode,
+    interactionMode: "default",
+    origin,
     createdAt,
   });
   return { threadId, title, messageId, sequence };
