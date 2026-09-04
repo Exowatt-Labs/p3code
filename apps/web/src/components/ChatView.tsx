@@ -121,6 +121,10 @@ import {
   type ExowattCommandCenterDigest,
 } from "../state/exowattCommandCenterDigests.logic";
 import {
+  deriveExowattCommandCenterNotes,
+  type ExowattCommandCenterNote,
+} from "../state/exowattCommandCenterNotes.logic";
+import {
   latestWorkspaceMutationId,
   useWorkspaceMutationRefresh,
 } from "../hooks/useWorkspaceMutationRefresh";
@@ -445,6 +449,7 @@ const ATTACHMENT_ONLY_BOOTSTRAP_PROMPT =
   "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
 const EMPTY_ACTIVITIES: OrchestrationThreadActivity[] = [];
 const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
+const EMPTY_COMMAND_CENTER_NOTES: ReadonlyArray<ExowattCommandCenterNote> = [];
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const EMPTY_PENDING_USER_INPUT_ANSWERS: Record<string, PendingUserInputDraftAnswer> = {};
@@ -2978,6 +2983,13 @@ function ChatViewContent(props: ChatViewProps) {
       surface === "command-center"
         ? deriveExowattCommandCenterDigests(threadActivities)
         : EMPTY_COMMAND_CENTER_DIGESTS,
+    [surface, threadActivities],
+  );
+  const commandCenterNotes = useMemo(
+    () =>
+      surface === "command-center"
+        ? deriveExowattCommandCenterNotes(threadActivities)
+        : EMPTY_COMMAND_CENTER_NOTES,
     [surface, threadActivities],
   );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
@@ -7442,6 +7454,7 @@ function ChatViewContent(props: ChatViewProps) {
                 listRef={legendListRef}
                 timelineEntries={timelineEntries}
                 commandCenterDigests={commandCenterDigests}
+                commandCenterNotes={commandCenterNotes}
                 latestTurn={activeLatestTurn}
                 runningTurnId={activeRunningTurnId}
                 turnDiffSummaryByAssistantMessageId={turnDiffSummaryByAssistantMessageId}
