@@ -26,6 +26,7 @@ import {
   CommandCenterToolError,
   CommandCenterTranscriptInput,
   CommandCenterTranscriptResult,
+  CommandCenterUpdateInput,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
@@ -127,6 +128,18 @@ export const ThreadCreateTool = Tool.make("thread_create", {
   .annotate(Tool.Title, "Create thread")
   .annotate(Tool.Destructive, false);
 
+export const ThreadUpdateTool = Tool.make("thread_update", {
+  description:
+    "Change a thread without sending it a message: rename it, switch its model or permission mode for the next turn, settle or unsettle it, archive or restore it. Pass only the fields to change. Does not interrupt a running turn.",
+  parameters: CommandCenterUpdateInput,
+  success: CommandCenterMutationResult,
+  failure: CommandCenterToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Update thread")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 export const ThreadRespondTool = Tool.make("thread_respond", {
   description:
     "Pass the user's answer to a thread that is waiting on them. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Only relay what the user actually said; never decide for them.",
@@ -193,6 +206,7 @@ export const CommandCenterToolkit = Toolkit.make(
   ThreadSummariesTool,
   ThreadForwardTool,
   ThreadCreateTool,
+  ThreadUpdateTool,
   ThreadRespondTool,
   ThreadSuperviseTool,
   ThreadReleaseTool,

@@ -898,6 +898,48 @@ describe("Command Center toolkit handlers", () => {
     }),
   );
 
+  it.effect("thread_update maps each field onto its own orchestration command", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const nothing = yield* commandCenterHandlers
+        .thread_update({ threadId: WORKER_ID })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(nothing.detail, "at least one");
+
+      const result = yield* commandCenterHandlers
+        .thread_update({
+          threadId: WORKER_ID,
+          title: "Release watcher v2",
+          modelSelection: PROJECT_MODEL,
+          runtimeMode: "approval-required",
+          settled: true,
+          archived: true,
+        })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(result.sequence, 42);
+      const commands = yield* recorded(harness.commands);
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        ["thread.meta.update", "thread.runtime-mode.set", "thread.settle", "thread.archive"],
+      );
+      const [meta, runtime] = commands;
+      if (meta?.type !== "thread.meta.update" || runtime?.type !== "thread.runtime-mode.set") {
+        assert.fail("expected thread.meta.update then thread.runtime-mode.set");
+      }
+      assert.strictEqual(meta.title, "Release watcher v2");
+      assert.deepStrictEqual(meta.modelSelection, PROJECT_MODEL);
+      assert.isUndefined(meta.regenerateTitle);
+      assert.strictEqual(runtime.runtimeMode, "approval-required");
+
+      yield* commandCenterHandlers
+        .thread_update({ threadId: WORKER_ID, settled: false, archived: false })
+        .pipe(Effect.provide(harness.layer));
+      const [unsettle, unarchive] = (yield* recorded(harness.commands)).slice(4);
+      assert.strictEqual(unsettle?.type, "thread.unsettle");
+      assert.strictEqual(unarchive?.type, "thread.unarchive");
+    }),
+  );
+
   it.effect("thread_respond relays an approval decision or user-input answers", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();

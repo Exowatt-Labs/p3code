@@ -33,6 +33,7 @@ import {
   type CommandCenterToolName,
   type CommandCenterTranscriptInput,
   type CommandCenterTranscriptResult,
+  type CommandCenterUpdateInput,
   type CommandCenterWorkLogEntry,
   type CommandCenterWorkLogPayload,
   CommandId,
@@ -808,6 +809,71 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   return { threadId, title, messageId, sequence };
 });
 
+const threadUpdate = Effect.fn("CommandCenterToolkit.thread_update")(function* (
+  input: CommandCenterUpdateInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_update");
+  const { threadId } = input;
+  const wantsMeta = input.title !== undefined || input.modelSelection !== undefined;
+  if (
+    !wantsMeta &&
+    input.runtimeMode === undefined &&
+    input.settled === undefined &&
+    input.archived === undefined
+  ) {
+    return yield* toolError(
+      "thread_update",
+      threadId,
+      "pass at least one of title, modelSelection, runtimeMode, settled, archived",
+    );
+  }
+  // Each field is its own orchestration command; the engine enforces the
+  // lifecycle rules (e.g. only an archived thread can be unarchived), so a
+  // bad combination fails on the command that breaks it. Reported sequence
+  // is the last event produced.
+  let sequence = 0;
+  if (wantsMeta) {
+    ({ sequence } = yield* dispatch("thread_update", threadId, {
+      type: "thread.meta.update",
+      commandId: yield* newCommandId("update-meta"),
+      threadId,
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+    }));
+  }
+  if (input.runtimeMode !== undefined) {
+    ({ sequence } = yield* dispatch("thread_update", threadId, {
+      type: "thread.runtime-mode.set",
+      commandId: yield* newCommandId("update-runtime-mode"),
+      threadId,
+      runtimeMode: input.runtimeMode,
+      createdAt: yield* nowIso,
+    }));
+  }
+  if (input.settled !== undefined) {
+    ({ sequence } = yield* dispatch(
+      "thread_update",
+      threadId,
+      input.settled
+        ? { type: "thread.settle", commandId: yield* newCommandId("settle"), threadId }
+        : {
+            type: "thread.unsettle",
+            commandId: yield* newCommandId("unsettle"),
+            threadId,
+            reason: "user",
+          },
+    ));
+  }
+  if (input.archived !== undefined) {
+    ({ sequence } = yield* dispatch("thread_update", threadId, {
+      type: input.archived ? "thread.archive" : "thread.unarchive",
+      commandId: yield* newCommandId(input.archived ? "archive" : "unarchive"),
+      threadId,
+    }));
+  }
+  return { threadId, sequence };
+});
+
 const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function* (
   input: CommandCenterRespondInput,
 ): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
@@ -1051,6 +1117,7 @@ export const commandCenterHandlers = {
   thread_summaries: threadSummaries,
   thread_forward: threadForward,
   thread_create: threadCreate,
+  thread_update: threadUpdate,
   thread_respond: threadRespond,
   thread_supervise: threadSupervise,
   thread_release: threadRelease,

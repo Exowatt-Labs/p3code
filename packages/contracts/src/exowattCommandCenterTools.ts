@@ -298,6 +298,32 @@ export const CommandCenterCreateThreadInput = Schema.Struct({
 });
 export type CommandCenterCreateThreadInput = typeof CommandCenterCreateThreadInput.Type;
 
+export const CommandCenterUpdateInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to change." }),
+  title: Schema.optional(TrimmedNonEmptyString.annotate({ description: "New title." })),
+  modelSelection: Schema.optional(
+    ModelSelection.annotate({
+      description:
+        "Provider instance and model for the thread's next turns, e.g. { instanceId, model }. Takes effect on the next turn.",
+    }),
+  ),
+  runtimeMode: Schema.optional(
+    RuntimeMode.annotate({ description: "Permission mode for the thread's next turns." }),
+  ),
+  settled: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true moves the thread to the settled shelf (done, nothing pending); false brings it back to active.",
+    }),
+  ),
+  archived: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "true archives the thread; false restores an archived thread.",
+    }),
+  ),
+});
+export type CommandCenterUpdateInput = typeof CommandCenterUpdateInput.Type;
+
 export const CommandCenterRespondInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread that asked." }),
   requestId: Schema.optional(
@@ -432,6 +458,7 @@ export const CommandCenterToolName = Schema.Literals([
   "thread_summaries",
   "thread_forward",
   "thread_create",
+  "thread_update",
   "thread_respond",
   "thread_supervise",
   "thread_release",
