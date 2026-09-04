@@ -1,0 +1,272 @@
+import {
+  EXOWATT_CONNECTOR_CATALOG,
+  type ExowattConnectorCatalogEntry,
+  type ExowattHarnessId,
+  type ExowattHarnessMcpInventory,
+  type ExowattMcpServer,
+} from "@t3tools/contracts";
+import { assert, describe, it } from "vite-plus/test";
+
+import {
+  buildConnectorAddInput,
+  connectorHarnessActions,
+  connectorUnavailableSummary,
+  isConnectorInInventory,
+  normalizeMcpUrl,
+  preferredServerOrigin,
+  resolveConnectorUrl,
+} from "./exowattConnectors.logic";
+
+function entry(id: ExowattConnectorCatalogEntry["id"]): ExowattConnectorCatalogEntry {
+  const found = EXOWATT_CONNECTOR_CATALOG.find((candidate) => candidate.id === id);
+  assert.ok(found, `catalog is missing ${id}`);
+  return found;
+}
+
+function server(url: string): ExowattMcpServer {
+  return {
+    id: `phi:${url}`,
+    name: "existing",
+    status: "enabled",
+    sourcePath: "/tmp/mcp.json",
+    transport: "http",
+    url,
+    args: [],
+    envNames: [],
+  };
+}
+
+function inventory(
+  harness: ExowattHarnessId,
+  overrides: Partial<ExowattHarnessMcpInventory> = {},
+): ExowattHarnessMcpInventory {
+  return {
+    harness,
+    label: harness === "codex" ? "Codex" : "Phi",
+    rootPath: `/tmp/${harness}`,
+    sourcePaths: [`/tmp/${harness}/mcp.json`],
+    supportsToggle: false,
+    supportsAdd: true,
+    supportsHttpHeaders: true,
+    servers: [],
+    warnings: [],
+    ...overrides,
+  };
+}
+
+describe("normalizeMcpUrl", () => {
+  it("ignores case and a trailing slash", () => {
+    assert.equal(
+      normalizeMcpUrl("HTTPS://Feads.Apps.Exowatt.com/mcp/"),
+      normalizeMcpUrl("https://feads.apps.exowatt.com/mcp"),
+    );
+  });
+
+  it("keeps different paths and ports apart", () => {
+    assert.notEqual(
+      normalizeMcpUrl("http://127.0.0.1:3773/mcp"),
+      normalizeMcpUrl("http://127.0.0.1:3774/mcp"),
+    );
+    assert.notEqual(
+      normalizeMcpUrl("https://example.test/mcp"),
+      normalizeMcpUrl("https://example.test/other"),
+    );
+  });
+
+  it("returns null for nothing and falls back for unparseable values", () => {
+    assert.equal(normalizeMcpUrl(undefined), null);
+    assert.equal(normalizeMcpUrl("  "), null);
+    assert.equal(normalizeMcpUrl("not a url/"), "not a url");
+  });
+});
+
+describe("resolveConnectorUrl", () => {
+  it("uses the catalog URL when the connector is remote", () => {
+    assert.equal(resolveConnectorUrl(entry("feads"), null), "https://feads.apps.exowatt.com/mcp");
+  });
+
+  it("builds p3's URL from the server origin", () => {
+    assert.equal(
+      resolveConnectorUrl(entry("p3"), "http://127.0.0.1:3773/"),
+      "http://127.0.0.1:3773/mcp",
+    );
+  });
+
+  it("has no URL for p3 until an origin is known", () => {
+    assert.equal(resolveConnectorUrl(entry("p3"), null), null);
+  });
+});
+
+describe("isConnectorInInventory", () => {
+  it("matches an entry already written by hand", () => {
+    assert.equal(
+      isConnectorInInventory(
+        inventory("phi", { servers: [server("https://feads.apps.exowatt.com/mcp/")] }),
+        "https://feads.apps.exowatt.com/mcp",
+      ),
+      true,
+    );
+  });
+
+  it("does not match a different server", () => {
+    assert.equal(
+      isConnectorInInventory(
+        inventory("phi", { servers: [server("https://mcp.monday.com/mcp")] }),
+        "https://feads.apps.exowatt.com/mcp",
+      ),
+      false,
+    );
+  });
+});
+
+describe("connectorHarnessActions", () => {
+  it("offers a button per harness that can be written to", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("team-activity"),
+      url: "https://team-activity.mcp.exowatt.com/mcp",
+      inventories: [inventory("phi"), inventory("cursor")],
+    });
+
+    assert.deepEqual(
+      actions.map((action) => action.state.kind),
+      ["add", "add"],
+    );
+  });
+
+  it("skips harnesses that cannot be added to", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("team-activity"),
+      url: "https://team-activity.mcp.exowatt.com/mcp",
+      inventories: [inventory("phi", { supportsAdd: false }), inventory("cursor")],
+    });
+
+    assert.deepEqual(
+      actions.map((action) => action.harness),
+      ["cursor"],
+    );
+  });
+
+  it("reports a connector that is already there", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
+      inventories: [inventory("phi", { servers: [server("https://feads.apps.exowatt.com/mcp")] })],
+    });
+
+    assert.equal(actions[0]?.state.kind, "added");
+  });
+
+  it("refuses a token-bearing connector on a harness with nowhere to keep the token", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
+      inventories: [inventory("codex", { supportsHttpHeaders: false })],
+    });
+
+    const state = actions[0]?.state;
+    assert.equal(state?.kind, "unavailable");
+    assert.match(state?.kind === "unavailable" ? state.reason : "", /by hand/);
+  });
+
+  it("names every blocked harness in one sentence", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
+      inventories: [
+        inventory("codex", { label: "Codex", supportsHttpHeaders: false }),
+        inventory("grok", { label: "Grok", supportsHttpHeaders: false }),
+        inventory("phi"),
+      ],
+    });
+
+    const summary = connectorUnavailableSummary(actions);
+    assert.equal(
+      summary,
+      "Codex, Grok: nowhere to keep the token for an HTTP server, so add it there by hand.",
+    );
+  });
+
+  it("has no summary when every harness can take the connector", () => {
+    assert.equal(
+      connectorUnavailableSummary(
+        connectorHarnessActions({
+          entry: entry("team-activity"),
+          url: "https://team-activity.mcp.exowatt.com/mcp",
+          inventories: [inventory("phi")],
+        }),
+      ),
+      null,
+    );
+  });
+
+  it("still offers a tokenless connector on a harness without headers", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("team-activity"),
+      url: "https://team-activity.mcp.exowatt.com/mcp",
+      inventories: [inventory("codex", { supportsHttpHeaders: false })],
+    });
+
+    assert.equal(actions[0]?.state.kind, "add");
+  });
+
+  it("says so when p3's own address is unknown", () => {
+    const actions = connectorHarnessActions({
+      entry: entry("p3"),
+      url: null,
+      inventories: [inventory("phi")],
+    });
+
+    assert.equal(actions[0]?.state.kind, "unavailable");
+  });
+});
+
+describe("buildConnectorAddInput", () => {
+  it("writes the bearer token as an Authorization header", () => {
+    const input = buildConnectorAddInput({
+      entry: entry("feads"),
+      harness: "phi",
+      url: "https://feads.apps.exowatt.com/mcp",
+      token: "  fdsa_abc  ",
+    });
+
+    assert.deepEqual(input, {
+      harness: "phi",
+      name: "feads",
+      transport: "http",
+      url: "https://feads.apps.exowatt.com/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer fdsa_abc" }],
+    });
+  });
+
+  it("omits headers entirely when there is no token", () => {
+    const input = buildConnectorAddInput({
+      entry: entry("team-activity"),
+      harness: "cursor",
+      url: "https://team-activity.mcp.exowatt.com/mcp",
+    });
+
+    assert.equal("headers" in input, false);
+  });
+});
+
+describe("preferredServerOrigin", () => {
+  it("prefers the origin the server recorded", () => {
+    assert.equal(
+      preferredServerOrigin({
+        issuedOrigin: "http://127.0.0.1:3773",
+        clientOrigin: "https://relay.example",
+      }),
+      "http://127.0.0.1:3773",
+    );
+  });
+
+  it("falls back to the client origin", () => {
+    assert.equal(
+      preferredServerOrigin({ issuedOrigin: null, clientOrigin: "https://relay.example" }),
+      "https://relay.example",
+    );
+    assert.equal(preferredServerOrigin({ issuedOrigin: null, clientOrigin: null }), null);
+  });
+});

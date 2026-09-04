@@ -368,6 +368,11 @@ import {
   ExowattHarnessMcpToggleInput,
 } from "./exowattHarnessConfig.ts";
 import {
+  ExowattConnectorError,
+  ExowattConnectorIssueAgentTokenInput,
+  ExowattConnectorIssueAgentTokenResult,
+} from "./exowattConnectorCatalog.ts";
+import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
   SourceControlDiscoveryResult,
@@ -515,6 +520,7 @@ export const WS_METHODS = {
   exowattHarnessMcpToggle: "exowatt.harnessMcp.toggle",
   exowattHarnessAssetList: "exowatt.harnessAsset.list",
   exowattHarnessAssetToggle: "exowatt.harnessAsset.toggle",
+  exowattConnectorsIssueAgentToken: "exowatt.connectors.issueAgentToken",
 
   scheduledTasksList: "scheduledTasks.list",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
@@ -805,7 +811,16 @@ export const WsExowattHarnessAssetToggleRpc = Rpc.make(WS_METHODS.exowattHarness
   error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
 });
 
-const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
+export const WsExowattConnectorsIssueAgentTokenRpc = Rpc.make(
+  WS_METHODS.exowattConnectorsIssueAgentToken,
+  {
+    payload: ExowattConnectorIssueAgentTokenInput,
+    success: ExowattConnectorIssueAgentTokenResult,
+    error: Schema.Union([ExowattConnectorError, EnvironmentAuthorizationError]),
+  },
+);
+
+export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
   payload: Schema.Struct({}),
   success: SourceControlDiscoveryResult,
   error: EnvironmentAuthorizationError,
@@ -1931,6 +1946,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattHarnessMcpToggleRpc,
   WsExowattHarnessAssetListRpc,
   WsExowattHarnessAssetToggleRpc,
+  WsExowattConnectorsIssueAgentTokenRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
