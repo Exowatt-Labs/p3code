@@ -119,6 +119,10 @@
       "types": "./src/state/exowattHarnessConfig.ts",
       "default": "./src/state/exowattHarnessConfig.ts"
     },
+    "./state/exowatt-feads": {
+      "types": "./src/state/exowattFeads.ts",
+      "default": "./src/state/exowattFeads.ts"
+    },
     "./state/filesystem": {
       "types": "./src/state/filesystem.ts",
       "default": "./src/state/filesystem.ts"
