@@ -565,6 +565,12 @@ type MessagesTimelineRowContent =
       digest: ExowattCommandCenterDigest;
     }
   | {
+      kind: "agent-note";
+      id: string;
+      createdAt: string;
+      note: ExowattCommandCenterNote;
+    }
+  | {
       kind: "message";
       id: string;
       createdAt: string;
@@ -2203,6 +2209,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.resourceSummary === (b as typeof a).resourceSummary &&
         Equal.equals(a.subagents, (b as typeof a).subagents)
       );
+
+    case "agent-note":
+      return a.note === (b as typeof a).note;
 
     case "work": {
       const bw = b as typeof a;
