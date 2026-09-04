@@ -81,26 +81,37 @@ or remove the client from Settings › Authorized Clients. Either takes effect i
 
 ## 6. curl fallback
 
-The endpoint speaks MCP over streamable HTTP (JSON-RPC 2.0). Without an MCP client you can still call tools directly:
+The endpoint speaks MCP over streamable HTTP (JSON-RPC 2.0) with server-side sessions: `initialize` once, then echo the returned `mcp-session-id` and the protocol version on every call. Without an MCP client:
 
 ```bash
 ORIGIN=$(python3 -c 'import json;print(json.load(open("'"$HOME"'/.t3/userdata/server-runtime.json"))["origin"])')
 TOKEN=$(npx t3 agent token --label curl --client json | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
 
+SID=$(curl -sS -i "$ORIGIN/mcp" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}' \
+  | awk 'tolower($1)=="mcp-session-id:"{print $2}' | tr -d '\r')
+
 mcp() {
   curl -sS "$ORIGIN/mcp" \
     -H "Authorization: Bearer $TOKEN" \
+    -H "mcp-session-id: $SID" \
+    -H "mcp-protocol-version: 2025-06-18" \
     -H "Content-Type: application/json" \
     -H "Accept: application/json, text/event-stream" \
     -d "$1"
+  echo
 }
 
-mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"thread_list","arguments":{"state":["needs-you"]}}}'
-mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"thread_transcript","arguments":{"threadId":"<thread-id>","turnLimit":5}}}'
+mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"thread_list","arguments":{"state":["needs-you"]}}}'
+mcp '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thread_transcript","arguments":{"threadId":"<thread-id>","turnLimit":5}}}'
 ```
 
-Responses come back as JSON (or a short `text/event-stream` with one `data:` line, depending on the request). A `401` means the token is missing, expired, or revoked; a `403` means the session lacks `orchestration:operate`.
+Tool results are JSON with the typed payload under `result.structuredContent`. An empty `400` means the session or protocol-version header is missing; `401` means the token is missing, expired, or revoked; `403` means the session lacks `orchestration:operate`.
 
 ## Troubleshooting
 
