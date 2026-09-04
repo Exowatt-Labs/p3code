@@ -186,6 +186,17 @@ export const ModelSelection = ModelSelectionSource.pipe(
 );
 export type ModelSelection = typeof ModelSelection.Type;
 
+/**
+ * Adopt an existing provider-native conversation when a thread first starts.
+ * The public API is deliberately provider-specific rather than exposing an
+ * arbitrary opaque resume cursor.
+ */
+export const ProviderSessionAdoption = Schema.Struct({
+  driver: Schema.Literal("phi"),
+  sessionPath: TrimmedNonEmptyString,
+});
+export type ProviderSessionAdoption = typeof ProviderSessionAdoption.Type;
+
 export const RuntimeMode = Schema.Literals([
   "approval-required",
   "auto-accept-edits",
@@ -1033,6 +1044,7 @@ export const ThreadTurnStartCommand = Schema.Struct({
     attachments: Schema.Array(ChatAttachment),
   }),
   modelSelection: Schema.optional(ModelSelection),
+  adoptProviderSession: Schema.optional(ProviderSessionAdoption),
   titleSeed: Schema.optional(TrimmedNonEmptyString),
   runtimeMode: RuntimeMode.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE))),
   interactionMode: ProviderInteractionMode.pipe(
@@ -1057,6 +1069,7 @@ const ClientThreadTurnStartCommand = Schema.Struct({
     attachments: Schema.Array(Schema.Union([UploadChatAttachment, ChatAttachment])),
   }),
   modelSelection: Schema.optional(ModelSelection),
+  adoptProviderSession: Schema.optional(ProviderSessionAdoption),
   titleSeed: Schema.optional(TrimmedNonEmptyString),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -1477,6 +1490,7 @@ export const ThreadTurnStartRequestedPayload = Schema.Struct({
   threadId: ThreadId,
   messageId: MessageId,
   modelSelection: Schema.optional(ModelSelection),
+  adoptProviderSession: Schema.optional(ProviderSessionAdoption),
   titleSeed: Schema.optional(TrimmedNonEmptyString),
   runtimeMode: RuntimeMode.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE))),
   interactionMode: ProviderInteractionMode.pipe(

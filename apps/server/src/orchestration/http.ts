@@ -93,6 +93,11 @@ export const orchestrationHttpApiLayer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.dispatch")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          if (args.payload.type === "thread.turn.start" && args.payload.bootstrap !== undefined) {
+            return yield* failEnvironmentInvalidRequest(
+              "thread_turn_start_bootstrap_requires_websocket",
+            );
+          }
           const normalizedCommand = yield* normalizeDispatchCommand(args.payload).pipe(
             Effect.catch(() => failEnvironmentInvalidRequest("invalid_command")),
           );

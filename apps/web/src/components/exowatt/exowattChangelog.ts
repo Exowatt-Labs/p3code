@@ -38,6 +38,8 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "Keep alive: a quiet server-side watchdog on any thread you ask for. It resumes a thread idle more than 10 minutes with an unfinished plan, restarts a crashed session once, and holds after three failures on the same step, telling you only when something is wrong. Per-thread duties (idle threshold, crash restart, hold-after, release a hold) are in the rail.",
       "Every agent card says who dispatched it, who is watching it, and when it was last handed a message; the relay's chat shows its own work as dashed one-line notes.",
       "When Phi ends a turn waiting on your decision, the thread shows that question as pending input and is flagged as needing you; your answer goes to Phi as the next message, and any other message clears it. Needs a Phi build that records its end-of-turn state.",
+      "Automation can create a real sidebar thread with `t3 thread start`, select its model and thinking level, and safely resume an exact existing Phi session without editing P3's database.",
+      "Phi's animated status text stays transient instead of filling the conversation with thousands of warning rows while a subagent runs.",
     ],
   },
   {
