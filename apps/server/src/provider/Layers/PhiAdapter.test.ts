@@ -361,7 +361,7 @@ describe("PhiAdapter", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("strips terminal escape codes from Phi extension status text", () =>
+  it.effect("drops transient Phi extension UI chrome but preserves notifications", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
       const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
@@ -373,7 +373,7 @@ describe("PhiAdapter", () => {
         Effect.sync(() => void events.push(event)),
       ).pipe(Effect.forkChild);
       yield* Effect.yieldNow;
-      const threadId = ThreadId.make("phi-ansi-test");
+      const threadId = ThreadId.make("phi-extension-ui-test");
       yield* adapter.startSession({
         threadId,
         provider: ProviderDriverKind.make("phi"),
@@ -381,17 +381,24 @@ describe("PhiAdapter", () => {
         runtimeMode: "approval-required",
       });
       yield* adapter.sendTurn({ threadId, input: "hello" });
+      for (const [id, method, field] of [
+        ["status", "setStatus", { statusText: "⚒ 1 subagent 4m23s" }],
+        ["widget", "setWidget", { message: "live widget" }],
+        ["title", "setTitle", { title: "live title" }],
+        ["editor", "set_editor_text", { message: "draft" }],
+      ] as const) {
+        yield* Queue.offer(fake.events, {
+          type: "extension_ui_request",
+          id: `phi-${id}`,
+          method,
+          ...field,
+        });
+      }
       yield* Queue.offer(fake.events, {
         type: "extension_ui_request",
-        id: "phi-status-1",
-        method: "setStatus",
-        statusText: "\u001b[38;5;109m●\u001b[39m \u001b[38;5;244mponytail: \u001b[39m⚡ FULL",
-      });
-      yield* Queue.offer(fake.events, {
-        type: "extension_ui_request",
-        id: "phi-status-2",
-        method: "setStatus",
-        statusText: "\u001b[2K\u001b[0m",
+        id: "phi-notify",
+        method: "notify",
+        message: "\u001b[38;5;109mImportant\u001b[39m notice",
       });
       yield* Effect.forEach(Array.from({ length: 5 }), () => Effect.yieldNow, {
         discard: true,
@@ -399,7 +406,7 @@ describe("PhiAdapter", () => {
 
       const warnings = events.filter((event) => event.type === "runtime.warning");
       assert.equal(warnings.length, 1);
-      assert.equal(warnings[0]?.payload.message, "● ponytail: ⚡ FULL");
+      assert.equal(warnings[0]?.payload.message, "Important notice");
     }).pipe(Effect.provide(testLayer)),
   );
 

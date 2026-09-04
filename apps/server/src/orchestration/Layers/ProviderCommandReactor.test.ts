@@ -147,6 +147,7 @@ describe("ProviderCommandReactor", () => {
 
   async function createHarness(input?: {
     readonly baseDir?: string;
+    readonly workspaceRoot?: string;
     readonly threadModelSelection?: ModelSelection;
     readonly sessionModelSwitch?: "unsupported" | "in-session";
     readonly requiresNewThreadForModelChange?: boolean;
@@ -463,7 +464,7 @@ describe("ProviderCommandReactor", () => {
         commandId: CommandId.make("cmd-project-create"),
         projectId: asProjectId("project-1"),
         title: "Provider Project",
-        workspaceRoot: "/tmp/provider-project",
+        workspaceRoot: input?.workspaceRoot ?? "/tmp/provider-project",
         defaultModelSelection: modelSelection,
         createdAt: now,
       }),
@@ -889,6 +890,153 @@ describe("ProviderCommandReactor", () => {
       expect(harness.generateSubagentIcon.mock.calls.length).toBe(0);
       expect((await readThread(harness))?.icon ?? null).toBeNull();
     });
+  });
+
+  it("passes an adopted Phi session cursor to the first provider session", async () => {
+    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-phi-adopt-"));
+    const workspaceRoot = NodePath.join(baseDir, "workspace");
+    const agentDir = NodePath.join(baseDir, "phi-agent");
+    const sessionDir = NodePath.join(agentDir, "sessions", "encoded-workspace");
+    NodeFS.mkdirSync(workspaceRoot, { recursive: true });
+    NodeFS.mkdirSync(sessionDir, { recursive: true });
+    const sessionPath = NodePath.join(sessionDir, "session.jsonl");
+    NodeFS.writeFileSync(
+      sessionPath,
+      `${JSON.stringify({ type: "session", cwd: workspaceRoot })}\n`,
+    );
+    const previousAgentDir = process.env.PHI_CODING_AGENT_DIR;
+    process.env.PHI_CODING_AGENT_DIR = agentDir;
+    try {
+      const harness = await createHarness({
+        baseDir,
+        workspaceRoot,
+        threadModelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "exowatt/fable",
+        },
+      });
+
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.turn.start",
+          commandId: CommandId.make("cmd-turn-start-adopt"),
+          threadId: ThreadId.make("thread-1"),
+          message: {
+            messageId: asMessageId("user-message-adopt"),
+            role: "user",
+            text: "continue the existing session",
+            attachments: [],
+          },
+          adoptProviderSession: { driver: "phi", sessionPath },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "approval-required",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        }),
+      );
+
+      await waitFor(() => harness.startSession.mock.calls.length === 1);
+      expect(harness.startSession.mock.calls[0]?.[1]).toMatchObject({
+        provider: "phi",
+        cwd: workspaceRoot,
+        resumeCursor: { schemaVersion: 1, sessionPath: NodeFS.realpathSync(sessionPath) },
+      });
+    } finally {
+      if (previousAgentDir === undefined) delete process.env.PHI_CODING_AGENT_DIR;
+      else process.env.PHI_CODING_AGENT_DIR = previousAgentDir;
+    }
+  });
+
+  it("rejects adopting a Phi session that is active in another thread", async () => {
+    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-phi-duplicate-"));
+    const workspaceRoot = NodePath.join(baseDir, "workspace");
+    const agentDir = NodePath.join(baseDir, "phi-agent");
+    const sessionDir = NodePath.join(agentDir, "sessions", "encoded-workspace");
+    NodeFS.mkdirSync(workspaceRoot, { recursive: true });
+    NodeFS.mkdirSync(sessionDir, { recursive: true });
+    const sessionPath = NodePath.join(sessionDir, "session.jsonl");
+    NodeFS.writeFileSync(
+      sessionPath,
+      `${JSON.stringify({ type: "session", cwd: workspaceRoot })}\n`,
+    );
+    const previousAgentDir = process.env.PHI_CODING_AGENT_DIR;
+    process.env.PHI_CODING_AGENT_DIR = agentDir;
+    try {
+      const harness = await createHarness({
+        baseDir,
+        workspaceRoot,
+        threadModelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "exowatt/fable",
+        },
+      });
+      harness.runtimeSessions.push({
+        provider: ProviderDriverKind.make("phi"),
+        providerInstanceId: ProviderInstanceId.make("phi"),
+        status: "ready",
+        runtimeMode: "full-access",
+        cwd: workspaceRoot,
+        model: "exowatt/fable",
+        threadId: ThreadId.make("other-thread"),
+        resumeCursor: { schemaVersion: 1, sessionPath: NodeFS.realpathSync(sessionPath) },
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      });
+
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.turn.start",
+          commandId: CommandId.make("cmd-turn-start-adopt-duplicate"),
+          threadId: ThreadId.make("thread-1"),
+          message: {
+            messageId: asMessageId("user-message-adopt-duplicate"),
+            role: "user",
+            text: "continue",
+            attachments: [],
+          },
+          adoptProviderSession: { driver: "phi", sessionPath },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "approval-required",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        }),
+      );
+
+      await waitFor(async () => {
+        const thread = (await harness.readModel()).threads.find((entry) => entry.id === "thread-1");
+        return thread?.session?.status === "error";
+      });
+      expect(harness.startSession).not.toHaveBeenCalled();
+    } finally {
+      if (previousAgentDir === undefined) delete process.env.PHI_CODING_AGENT_DIR;
+      else process.env.PHI_CODING_AGENT_DIR = previousAgentDir;
+    }
+  });
+
+  it("rejects Phi session adoption when the selected provider is not Phi", async () => {
+    const harness = await createHarness();
+
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make("cmd-turn-start-adopt-wrong-provider"),
+        threadId: ThreadId.make("thread-1"),
+        message: {
+          messageId: asMessageId("user-message-adopt-wrong-provider"),
+          role: "user",
+          text: "continue",
+          attachments: [],
+        },
+        adoptProviderSession: { driver: "phi", sessionPath: "/tmp/session.jsonl" },
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        runtimeMode: "approval-required",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+
+    await waitFor(async () => {
+      const thread = (await harness.readModel()).threads.find((entry) => entry.id === "thread-1");
+      return thread?.session?.status === "error";
+    });
+    expect(harness.startSession).not.toHaveBeenCalled();
   });
 
   it("reacts to thread.turn.start by ensuring session and sending provider turn", async () => {
