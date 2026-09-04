@@ -167,6 +167,22 @@ describe("resolveThreadCliModelSelection", () => {
     ).rejects.toThrow("pass both --instance and --model");
   });
 
+  it("rejects path-like provider instance ids before reading the cache", async () => {
+    await expect(
+      resolveThreadCliModelSelection({
+        cacheDir: makeCache(),
+        project: {
+          id: "project-1",
+          title: "Project",
+          workspaceRoot: "/tmp/project",
+          defaultModelSelection: null,
+        },
+        instanceId: "../../outside",
+        model: "exowatt/fable",
+      }),
+    ).rejects.toThrow("Invalid provider instance id");
+  });
+
   it("rejects a thinking level not advertised by the selected model", async () => {
     await expect(
       resolveThreadCliModelSelection({

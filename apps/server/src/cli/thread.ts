@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
+import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/unstable/cli";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -75,6 +76,8 @@ type ProviderCache = {
 class ThreadCliError extends Error {
   override readonly name = "ThreadCliError";
 }
+
+const isProviderInstanceId = Schema.is(ProviderInstanceId);
 
 const jsonFlag = Flag.boolean("json").pipe(
   Flag.withDescription("Emit JSON instead of human-readable output."),
@@ -232,6 +235,9 @@ function withTemporarySession<A, E, R>(
 }
 
 async function loadProviderCache(cacheDir: string, instanceId: string): Promise<ProviderCache> {
+  if (!isProviderInstanceId(instanceId)) {
+    throw new ThreadCliError(`Invalid provider instance id '${instanceId}'.`);
+  }
   const cachePath = NodePath.join(cacheDir, `${instanceId}.json`);
   const text = await NodeFSP.readFile(cachePath, "utf8").catch((cause) => {
     throw new ThreadCliError(
