@@ -26,6 +26,7 @@ import {
   type CommandCenterToolName,
   type CommandCenterWorkLogPayload,
   CommandId,
+  DEFAULT_RUNTIME_MODE,
   EventId,
   EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
   type ExowattCommandCenterActivityKind,
@@ -317,6 +318,16 @@ function eventThreadId(event: OrchestrationEvent): string | null {
 const toolError = (tool: CommandCenterToolName, threadId: ThreadId | null, detail: string) =>
   new CommandCenterToolError({ tool, threadId, detail });
 
+/**
+ * `origin` for commands issued on behalf of the caller: the relay thread when
+ * there is one. An environment bearer session has no thread to point at, so
+ * its threads and turns read as created by hand.
+ */
+const callerOrigin = (
+  invocation: McpInvocationContext.McpInvocationScope,
+): { readonly origin?: { readonly threadId: ThreadId } } =>
+  invocation.principal === "provider-session" ? { origin: { threadId: invocation.threadId } } : {};
+
 const requireCapability = (tool: CommandCenterToolName) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
@@ -411,7 +422,8 @@ export function commandCenterWorkLogSummary(
 /**
  * Leave a work-log activity on the relay thread. Best effort: the tool's own
  * command already succeeded, so a failure here is logged and swallowed rather
- * than reported back to the relay as if its request had failed.
+ * than reported back to the relay as if its request had failed. A caller with
+ * no thread (an environment bearer session) has nowhere to log; skipped.
  */
 const logWork = (
   kind: ExowattCommandCenterActivityKind,
@@ -420,6 +432,7 @@ const logWork = (
 ) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
+    if (invocation.principal !== "provider-session") return;
     const engine = yield* OrchestrationEngine.OrchestrationEngineService;
     const createdAt = yield* nowIso;
     yield* engine.dispatch({
@@ -470,7 +483,7 @@ const threadForward = Effect.fn("CommandCenterToolkit.thread_forward")(function*
     message: { messageId, role: "user", text: input.text, attachments: [] },
     runtimeMode: target.runtimeMode,
     interactionMode: target.interactionMode,
-    origin: { threadId: invocation.threadId },
+    ...callerOrigin(invocation),
     createdAt: yield* nowIso,
   });
   yield* logWork("command-center.forwarded", {
@@ -485,8 +498,20 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   input: CommandCenterCreateThreadInput,
 ): Effect.fn.Return<CommandCenterCreateThreadResult, CommandCenterToolError, Deps> {
   const invocation = yield* requireCapability("thread_create");
-  const caller = yield* readShell("thread_create", invocation.threadId);
-  const projectId = input.projectId ?? caller.projectId;
+  // A relay thread inherits its own project, model fallback and runtime mode;
+  // a caller with no thread has to name the project and gets the defaults.
+  const caller =
+    invocation.principal === "provider-session"
+      ? yield* readShell("thread_create", invocation.threadId)
+      : null;
+  const projectId = input.projectId ?? caller?.projectId;
+  if (projectId === undefined) {
+    return yield* toolError(
+      "thread_create",
+      null,
+      "projectId is required when not called from a thread (see project_list)",
+    );
+  }
   const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
   const project = yield* snapshots
     .getProjectShellById(projectId)
@@ -496,7 +521,15 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   }
   // New worker threads get the project's default model, not the relay's own
   // (the relay runs a small, thinking-off model that should never plan).
-  const modelSelection = project.value.defaultModelSelection ?? caller.modelSelection;
+  const modelSelection = project.value.defaultModelSelection ?? caller?.modelSelection;
+  if (modelSelection === undefined) {
+    return yield* toolError(
+      "thread_create",
+      null,
+      `project ${projectId} has no default model; set one in the project settings`,
+    );
+  }
+  const runtimeMode = input.runtimeMode ?? caller?.runtimeMode ?? DEFAULT_RUNTIME_MODE;
   const threadId = yield* newId(ThreadId.make);
   const messageId = yield* newId(MessageId.make);
   const title = input.title ?? deriveThreadTitle(input.text);
@@ -505,7 +538,7 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   // engine, so a direct engine dispatch has to issue the two commands itself:
   // create the thread (stamped with the relay as origin), then start its
   // first turn. The id is fresh, so there is no prior incarnation to drain.
-  const origin = { threadId: invocation.threadId };
+  const origin = callerOrigin(invocation);
   yield* dispatch("thread_create", threadId, {
     type: "thread.create",
     commandId: yield* newCommandId("create-thread"),
@@ -513,11 +546,11 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
     projectId,
     title,
     modelSelection,
-    runtimeMode: caller.runtimeMode,
+    runtimeMode,
     interactionMode: "default",
     branch: null,
     worktreePath: null,
-    origin,
+    ...origin,
     createdAt,
   });
   const { sequence } = yield* dispatch("thread_create", threadId, {
@@ -526,9 +559,9 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
     threadId,
     message: { messageId, role: "user", text: input.text, attachments: [] },
     modelSelection,
-    runtimeMode: caller.runtimeMode,
+    runtimeMode,
     interactionMode: "default",
-    origin,
+    ...origin,
     createdAt,
   });
   yield* logWork("command-center.dispatched", { targetThreadId: threadId, targetTitle: title });

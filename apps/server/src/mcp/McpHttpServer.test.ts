@@ -36,6 +36,7 @@ const threadId = ThreadId.make("thread-mcp-test");
 const alternateTabId = PreviewTabId.make("tab-mcp-alternate");
 const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const invocation = {
+  principal: "provider-session" as const,
   environmentId,
   requestNamespace: "provider-session-mcp-test",
   thread: {
@@ -218,6 +219,32 @@ it.effect.each([{}, { includeImage: false }])(
       }),
     ).pipe(Effect.provide(layerTest)),
 );
+
+it("grants the command-center capability to bearer sessions that may operate", () => {
+  const session = {
+    sessionId: AuthSessionId.make("session-agent"),
+    subject: "claude-code",
+    method: "bearer-access-token" as const,
+    scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+  };
+  const scope = McpHttpServer.environmentSessionMcpScope({ environmentId, session, issuedAt: 7 });
+  expect(scope).toEqual({
+    principal: "environment-session",
+    environmentId,
+    threadId: null,
+    sessionId: session.sessionId,
+    subject: "claude-code",
+    capabilities: new Set(["command-center"]),
+    issuedAt: 7,
+  });
+  expect(
+    McpHttpServer.environmentSessionMcpScope({
+      environmentId,
+      session: { ...session, scopes: [AuthOrchestrationReadScope] },
+      issuedAt: 7,
+    }),
+  ).toBe("insufficient_scope");
+});
 
 it.effect.each([
   { mode: "default", input: {}, images: false },
