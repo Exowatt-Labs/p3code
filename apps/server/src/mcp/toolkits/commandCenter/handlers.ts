@@ -17,22 +17,34 @@ import {
   type CommandCenterMilestone,
   type CommandCenterMutationResult,
   type CommandCenterPendingRequest,
+  type CommandCenterProjectListResult,
   type CommandCenterRespondInput,
+  type CommandCenterSummariesInput,
+  type CommandCenterSummariesResult,
   type CommandCenterSuperviseInput,
+  type CommandCenterTaskCompletion,
+  type CommandCenterThreadListInput,
+  type CommandCenterThreadListResult,
   type CommandCenterThreadState,
   type CommandCenterThreadStatus,
+  type CommandCenterThreadSummary,
   type CommandCenterThreadTargetInput,
   CommandCenterToolError,
   type CommandCenterToolName,
+  type CommandCenterTranscriptInput,
+  type CommandCenterTranscriptResult,
+  type CommandCenterWorkLogEntry,
   type CommandCenterWorkLogPayload,
   CommandId,
   DEFAULT_RUNTIME_MODE,
   EventId,
+  EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS,
   EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
   type ExowattCommandCenterActivityKind,
   MessageId,
   type OrchestrationCommand,
   type OrchestrationEvent,
+  type OrchestrationThreadDetailWindow,
   type OrchestrationThreadShell,
   ThreadId,
   type OrchestrationThreadActivity,
@@ -61,6 +73,17 @@ const LISTEN_SAFETY_POLL_MS = 30_000;
 const PROJECTION_CATCH_UP_MS = 2_000;
 const PROJECTION_CATCH_UP_STEP_MS = 25;
 const MAX_DERIVED_TITLE_LENGTH = 80;
+const DEFAULT_LIST_LIMIT = 50;
+const DEFAULT_TRANSCRIPT_TURNS = 10;
+const DEFAULT_SUMMARY_LIMIT = 20;
+const DEFAULT_MAX_CHARS = 4_000;
+const ACTIVE_THREAD_STATES: ReadonlyArray<CommandCenterThreadState> = [
+  "running",
+  "needs-you",
+  "failed",
+  "finished",
+  "idle",
+];
 
 type Deps =
   | McpInvocationContext.McpInvocationContext
@@ -92,16 +115,14 @@ export function commandCenterThreadState(
   return "idle";
 }
 
-export function commandCenterThreadStatus(
+export function commandCenterThreadSummary(
   shell: OrchestrationThreadShell,
-  pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
-): CommandCenterThreadStatus {
+): CommandCenterThreadSummary {
   return {
     threadId: shell.id,
     projectId: shell.projectId,
     title: shell.title,
     state: commandCenterThreadState(shell),
-    pendingRequests,
     latestTurn: shell.latestTurn,
     sessionStatus: shell.session?.status ?? null,
     sessionError: shell.session?.lastError ?? null,
@@ -111,6 +132,89 @@ export function commandCenterThreadStatus(
     supervision: shell.supervision ?? null,
     updatedAt: shell.updatedAt,
   };
+}
+
+export function commandCenterThreadStatus(
+  shell: OrchestrationThreadShell,
+  pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
+): CommandCenterThreadStatus {
+  return { ...commandCenterThreadSummary(shell), pendingRequests };
+}
+
+/** Bound a message or digest so one long transcript cannot swamp the caller's context. */
+export function truncateText(
+  text: string,
+  maxChars: number,
+): { readonly text: string; readonly truncated: boolean } {
+  return text.length <= maxChars
+    ? { text, truncated: false }
+    : { text: `${text.slice(0, maxChars).trimEnd()}…`, truncated: true };
+}
+
+const TASK_COMPLETION_STATUSES: ReadonlyArray<CommandCenterTaskCompletion["status"]> = [
+  "completed",
+  "failed",
+  "stopped",
+];
+
+/**
+ * The digests a thread's subagents and workflows reported when they finished,
+ * newest first. `resultOrigin` is `subagent-results` when the digest is the
+ * provider's own result report rather than a progress line.
+ */
+export function commandCenterTaskCompletions(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+  options: { readonly limit: number; readonly maxChars: number },
+): ReadonlyArray<CommandCenterTaskCompletion> {
+  return newestFirst(activities)
+    .filter((activity) => activity.kind === "task.completed")
+    .slice(0, options.limit)
+    .map((activity) => {
+      const payload = asRecord(activity.payload) ?? {};
+      const status = TASK_COMPLETION_STATUSES.find((candidate) => candidate === payload.status);
+      const summary = nonEmptyString(payload.summary) ?? nonEmptyString(payload.detail);
+      return {
+        taskId: nonEmptyString(payload.taskId) ?? activity.id,
+        status: status ?? "completed",
+        title: nonEmptyString(payload.title),
+        summary: summary === null ? null : truncateText(summary, options.maxChars).text,
+        resultOrigin: payload.resultOrigin === "subagent-results" ? "subagent-results" : null,
+        agentKind: nonEmptyString(payload.agentKind),
+        turnId: activity.turnId,
+        createdAt: activity.createdAt,
+      };
+    });
+}
+
+/** The relay work log this thread left (see `logWork`), newest first. */
+export function commandCenterWorkLog(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+  limit: number,
+): ReadonlyArray<CommandCenterWorkLogEntry> {
+  return newestFirst(activities)
+    .filter((activity) => activity.kind.startsWith("command-center."))
+    .slice(0, limit)
+    .map((activity) => {
+      const payload = asRecord(activity.payload) ?? {};
+      const targetThreadId = nonEmptyString(payload.targetThreadId);
+      return {
+        kind: activity.kind,
+        summary: activity.summary,
+        targetThreadId: targetThreadId === null ? null : ThreadId.make(targetThreadId),
+        targetTitle: nonEmptyString(payload.targetTitle),
+        outcome: nonEmptyString(payload.outcome),
+        createdAt: activity.createdAt,
+      };
+    });
+}
+
+function newestFirst(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): ReadonlyArray<OrchestrationThreadActivity> {
+  return [...activities].toSorted(
+    (left, right) =>
+      right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id),
+  );
 }
 
 const PENDING_REQUEST_ACTIVITY_KINDS: ReadonlyArray<string> = [
@@ -455,6 +559,142 @@ const logWork = (
       Effect.logWarning("command center work log append failed", { kind, cause }),
     ),
   );
+
+const projectList = Effect.fn("CommandCenterToolkit.project_list")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<CommandCenterProjectListResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("project_list");
+  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  const shell = yield* snapshots
+    .getShellSnapshot()
+    .pipe(Effect.mapError((cause) => toolError("project_list", null, cause.message)));
+  return {
+    projects: shell.projects.map((project) => ({
+      projectId: project.id,
+      title: project.title,
+      workspaceRoot: project.workspaceRoot,
+      defaultModelSelection: project.defaultModelSelection,
+      updatedAt: project.updatedAt,
+    })),
+  };
+});
+
+const threadList = Effect.fn("CommandCenterToolkit.thread_list")(function* (
+  input: CommandCenterThreadListInput,
+): Effect.fn.Return<CommandCenterThreadListResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_list");
+  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  const states = new Set<CommandCenterThreadState>(input.state ?? ACTIVE_THREAD_STATES);
+  // Archived shells live in their own snapshot so the UI never bootstraps
+  // them; only read it when the caller asked for archived threads.
+  const wantsActive = ACTIVE_THREAD_STATES.some((state) => states.has(state));
+  const active = wantsActive
+    ? yield* snapshots
+        .getShellSnapshot()
+        .pipe(Effect.mapError((cause) => toolError("thread_list", null, cause.message)))
+    : null;
+  const archived = states.has("archived")
+    ? yield* snapshots
+        .getArchivedShellSnapshot()
+        .pipe(Effect.mapError((cause) => toolError("thread_list", null, cause.message)))
+    : null;
+  const matched = [...(active?.threads ?? []), ...(archived?.threads ?? [])]
+    .filter((shell) => input.projectId === undefined || shell.projectId === input.projectId)
+    .map(commandCenterThreadSummary)
+    .filter((summary) => states.has(summary.state))
+    .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  return {
+    threads: matched.slice(0, input.limit ?? DEFAULT_LIST_LIMIT),
+    total: matched.length,
+  };
+});
+
+const threadTranscript = Effect.fn("CommandCenterToolkit.thread_transcript")(function* (
+  input: CommandCenterTranscriptInput,
+): Effect.fn.Return<CommandCenterTranscriptResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_transcript");
+  const shell = yield* readShell("thread_transcript", input.threadId);
+  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  const window: OrchestrationThreadDetailWindow = {
+    turnLimit: input.turnLimit ?? DEFAULT_TRANSCRIPT_TURNS,
+    ...(input.beforeCursor === undefined ? {} : { beforeCursor: input.beforeCursor }),
+  };
+  const snapshot = yield* snapshots
+    .getThreadDetailSnapshot(input.threadId, window)
+    .pipe(
+      Effect.mapError((cause) => toolError("thread_transcript", input.threadId, cause.message)),
+    );
+  if (Option.isNone(snapshot)) {
+    return yield* toolError("thread_transcript", input.threadId, "thread not found or archived");
+  }
+  const maxChars = input.maxChars ?? DEFAULT_MAX_CHARS;
+  return {
+    threadId: shell.id,
+    title: shell.title,
+    state: commandCenterThreadState(shell),
+    messages: snapshot.value.thread.messages.map((message) => {
+      const bounded = truncateText(message.text, maxChars);
+      return {
+        messageId: message.id,
+        role: message.role,
+        text: bounded.text,
+        truncated: bounded.truncated,
+        turnId: message.turnId,
+        streaming: message.streaming,
+        originThreadId: message.origin?.threadId ?? null,
+        createdAt: message.createdAt,
+      };
+    }),
+    page: {
+      beforeCursor: snapshot.value.page?.beforeCursor ?? null,
+      hasMore: snapshot.value.page?.hasMore ?? false,
+    },
+  };
+});
+
+const SUMMARY_ACTIVITY_KINDS: ReadonlyArray<string> = [
+  "task.completed",
+  ...Object.values(EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS),
+];
+
+const threadSummaries = Effect.fn("CommandCenterToolkit.thread_summaries")(function* (
+  input: CommandCenterSummariesInput,
+): Effect.fn.Return<CommandCenterSummariesResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_summaries");
+  const shell = yield* readShell("thread_summaries", input.threadId);
+  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  const detail = yield* snapshots
+    .getThreadDetailById(input.threadId, { activityKinds: SUMMARY_ACTIVITY_KINDS })
+    .pipe(Effect.mapError((cause) => toolError("thread_summaries", input.threadId, cause.message)));
+  if (Option.isNone(detail)) {
+    return yield* toolError("thread_summaries", input.threadId, "thread not found or archived");
+  }
+  const limit = input.limit ?? DEFAULT_SUMMARY_LIMIT;
+  const maxChars = input.maxChars ?? DEFAULT_MAX_CHARS;
+  const latestTurn = shell.latestTurn;
+  // The turn's final assistant message when the turn has settled; while it is
+  // still streaming, the latest assistant message of that turn.
+  const messages = detail.value.messages;
+  const latestAssistant =
+    latestTurn === null
+      ? undefined
+      : (messages.find((message) => message.id === latestTurn.assistantMessageId) ??
+        messages.findLast(
+          (message) => message.role === "assistant" && message.turnId === latestTurn.turnId,
+        ));
+  const latestText =
+    latestAssistant === undefined ? null : truncateText(latestAssistant.text, maxChars);
+  return {
+    threadId: shell.id,
+    title: shell.title,
+    state: commandCenterThreadState(shell),
+    latestTurn,
+    latestAssistantText: latestText?.text ?? null,
+    latestAssistantTruncated: latestText?.truncated ?? false,
+    taskCompletions: commandCenterTaskCompletions(detail.value.activities, { limit, maxChars }),
+    workLog: commandCenterWorkLog(detail.value.activities, limit),
+  };
+});
 
 const threadStatus = Effect.fn("CommandCenterToolkit.thread_status")(function* (
   input: CommandCenterThreadTargetInput,
@@ -804,7 +1044,11 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
 });
 
 export const commandCenterHandlers = {
+  project_list: projectList,
+  thread_list: threadList,
   thread_status: threadStatus,
+  thread_transcript: threadTranscript,
+  thread_summaries: threadSummaries,
   thread_forward: threadForward,
   thread_create: threadCreate,
   thread_respond: threadRespond,
