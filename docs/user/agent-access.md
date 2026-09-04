@@ -61,8 +61,8 @@ claude mcp add --transport http p3 http://127.0.0.1:3773/mcp \
 | `thread_list`       | Threads, filtered by state (`needs-you`, `running`, `idle`, `archived`, …) or project.                                       |
 | `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                 |
 | `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, relay work-log entries, and the latest assistant turn. |
-| `thread_create`     | Start a thread in a project with a first message (model, permission mode optional).                                          |
-| `thread_forward`    | Send a message to an existing thread.                                                                                        |
+| `thread_create`     | Start a thread in a project with a first message (`text`; model and permission mode optional).                               |
+| `thread_forward`    | Send a message (`text`) to an existing thread.                                                                               |
 | `thread_respond`    | Answer a pending approval or question.                                                                                       |
 | `thread_listen`     | Block until a thread finishes its current turn (or times out).                                                               |
 | `thread_supervise`  | Watch a thread for a period and report what happened.                                                                        |
