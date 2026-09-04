@@ -32,7 +32,7 @@ const dependencies = [
 
 export const ThreadStatusTool = Tool.make("thread_status", {
   description:
-    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. Read-only.",
+    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. `pendingRequests` lists what it is waiting on, in its own words. Read-only.",
   parameters: CommandCenterThreadTargetInput,
   success: CommandCenterThreadStatus,
   failure: CommandCenterToolError,
@@ -67,7 +67,7 @@ export const ThreadCreateTool = Tool.make("thread_create", {
 
 export const ThreadRespondTool = Tool.make("thread_respond", {
   description:
-    "Pass the user's answer to a thread that is waiting on them. For an approval pass `decision`; for a question pass `answers`. Only relay what the user actually said; never decide for them.",
+    "Pass the user's answer to a thread that is waiting on them. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Only relay what the user actually said; never decide for them.",
   parameters: CommandCenterRespondInput,
   success: CommandCenterMutationResult,
   failure: CommandCenterToolError,

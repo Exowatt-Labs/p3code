@@ -7,6 +7,7 @@
 // watched thread reaches a milestone, so a listener subagent stays attached
 // instead of narrating progress.
 import {
+  ApprovalRequestId,
   type CommandCenterCreateThreadInput,
   type CommandCenterCreateThreadResult,
   type CommandCenterForwardInput,
@@ -15,6 +16,7 @@ import {
   type CommandCenterListenResult,
   type CommandCenterMilestone,
   type CommandCenterMutationResult,
+  type CommandCenterPendingRequest,
   type CommandCenterRespondInput,
   type CommandCenterSuperviseInput,
   type CommandCenterThreadState,
@@ -29,6 +31,8 @@ import {
   type OrchestrationEvent,
   type OrchestrationThreadShell,
   ThreadId,
+  type OrchestrationThreadActivity,
+  type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
 
@@ -85,12 +89,14 @@ export function commandCenterThreadState(
 
 export function commandCenterThreadStatus(
   shell: OrchestrationThreadShell,
+  pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
 ): CommandCenterThreadStatus {
   return {
     threadId: shell.id,
     projectId: shell.projectId,
     title: shell.title,
     state: commandCenterThreadState(shell),
+    pendingRequests,
     latestTurn: shell.latestTurn,
     sessionStatus: shell.session?.status ?? null,
     sessionError: shell.session?.lastError ?? null,
@@ -100,6 +106,137 @@ export function commandCenterThreadStatus(
     supervision: shell.supervision ?? null,
     updatedAt: shell.updatedAt,
   };
+}
+
+const PENDING_REQUEST_ACTIVITY_KINDS: ReadonlyArray<string> = [
+  "approval.requested",
+  "approval.resolved",
+  "provider.approval.respond.failed",
+  "user-input.requested",
+  "user-input.resolved",
+  "provider.user-input.respond.failed",
+];
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+/**
+ * The approvals and questions a thread is still waiting on, in the words it
+ * used. Mirrors the client's derivation: a `*.requested` opens a request, the
+ * matching `*.resolved` (or a respond failure that names the request as
+ * stale/unknown) closes it. Order is the order asked.
+ */
+export function commandCenterPendingRequests(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): ReadonlyArray<CommandCenterPendingRequest> {
+  const open = new Map<string, CommandCenterPendingRequest>();
+  const ordered = [...activities].toSorted(
+    (left, right) =>
+      left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+  );
+  for (const activity of ordered) {
+    const payload = asRecord(activity.payload);
+    const requestId = nonEmptyString(payload?.requestId);
+    if (payload === null || requestId === null) continue;
+    switch (activity.kind) {
+      case "approval.requested": {
+        const options = Array.isArray(payload.options)
+          ? payload.options.flatMap((option) => {
+              const record = asRecord(option);
+              const label = nonEmptyString(record?.label) ?? nonEmptyString(record?.id);
+              return label ? [label] : [];
+            })
+          : [];
+        open.set(requestId, {
+          requestId: ApprovalRequestId.make(requestId),
+          kind: "approval",
+          prompt:
+            nonEmptyString(payload.detail) ??
+            nonEmptyString(payload.appName) ??
+            nonEmptyString(activity.summary) ??
+            "Approval requested",
+          options,
+          questionIds: [],
+        });
+        break;
+      }
+      case "user-input.requested": {
+        const questions = Array.isArray(payload.questions)
+          ? payload.questions.flatMap((question) => {
+              const record = asRecord(question);
+              const id = nonEmptyString(record?.id);
+              const text = nonEmptyString(record?.question) ?? nonEmptyString(record?.header);
+              return record && id && text ? [{ id, text, options: record.options }] : [];
+            })
+          : [];
+        const options = questions.flatMap((question) =>
+          Array.isArray(question.options)
+            ? question.options.flatMap((option) => {
+                const label = nonEmptyString(asRecord(option)?.label);
+                return label ? [label] : [];
+              })
+            : [],
+        );
+        open.set(requestId, {
+          requestId: ApprovalRequestId.make(requestId),
+          kind: "question",
+          prompt:
+            questions.length > 0
+              ? questions.map((question) => question.text).join("\n")
+              : (nonEmptyString(activity.summary) ?? "Question asked"),
+          options,
+          questionIds: questions.map((question) => question.id),
+        });
+        break;
+      }
+      case "approval.resolved":
+      case "user-input.resolved":
+        open.delete(requestId);
+        break;
+      case "provider.approval.respond.failed":
+      case "provider.user-input.respond.failed": {
+        const detail = nonEmptyString(payload.detail)?.toLowerCase() ?? "";
+        if (detail.includes("stale pending") || detail.includes("unknown pending")) {
+          open.delete(requestId);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return [...open.values()];
+}
+
+/**
+ * Re-key a relay's answers onto the question ids the thread actually used.
+ * Providers use free-form ids (Claude uses the question text), and a relay
+ * with thinking off tends to key by a word like `fruit`. Ids that already
+ * match pass through; an unknown key lands on the header it names, or on the
+ * only question when there is just one.
+ */
+export function commandCenterNormalizeAnswers(
+  answers: ProviderUserInputAnswers,
+  request: CommandCenterPendingRequest,
+): ProviderUserInputAnswers {
+  const ids = request.questionIds;
+  if (ids.length === 0) return answers;
+  const normalized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(answers)) {
+    if (ids.includes(key)) {
+      normalized[key] = value;
+      continue;
+    }
+    const byName = ids.find((id) => id.toLowerCase() === key.toLowerCase());
+    const target = byName ?? (ids.length === 1 ? ids[0] : undefined);
+    normalized[target ?? key] = value;
+  }
+  return normalized;
 }
 
 /** A listener returns on these; `running`/`idle` keep it attached. */
@@ -117,6 +254,44 @@ export function commandCenterMilestone(
     case "running":
     case "idle":
       return null;
+  }
+}
+
+/**
+ * The one line a listener reports. Written for a relay with thinking off: the
+ * milestone first, then the thread, then only what the user needs to act on.
+ */
+export function commandCenterListenSummary(
+  milestone: CommandCenterMilestone,
+  status: CommandCenterThreadStatus,
+): string {
+  const head = `${milestone} — "${status.title}"`;
+  switch (milestone) {
+    case "needs-you": {
+      const waiting = status.hasPendingApprovals
+        ? "waiting for an approval"
+        : status.hasPendingUserInput
+          ? "waiting for an answer"
+          : "has a plan to review";
+      const asked = status.pendingRequests
+        .map((request) =>
+          request.options.length > 0
+            ? `${request.prompt} (${request.options.join(" / ")})`
+            : request.prompt,
+        )
+        .join("; ");
+      return asked.length > 0 ? `${head}: ${waiting} — ${asked}` : `${head}: ${waiting}`;
+    }
+    case "failed":
+      return status.supervision?.hold
+        ? `${head}: held after repeated failures — ${status.supervision.hold.reason}`
+        : status.sessionError
+          ? `${head}: ${status.sessionError}`
+          : `${head}: the last turn ended in an error`;
+    case "timeout":
+      return `${head}: still ${status.state}, no milestone yet`;
+    case "finished":
+      return head;
   }
 }
 
@@ -163,6 +338,25 @@ const readShell = (tool: CommandCenterToolName, threadId: ThreadId) =>
     return shell.value;
   });
 
+/**
+ * Status with the thread's open approvals and questions attached. The detail
+ * read is filtered to request activities and skipped entirely unless the
+ * shell says something is pending, so `thread_listen`'s poll stays cheap.
+ */
+const readStatus = (tool: CommandCenterToolName, threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const shell = yield* readShell(tool, threadId);
+    if (!shell.hasPendingApprovals && !shell.hasPendingUserInput) {
+      return commandCenterThreadStatus(shell);
+    }
+    const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+    const detail = yield* snapshots
+      .getThreadDetailById(threadId, { activityKinds: PENDING_REQUEST_ACTIVITY_KINDS })
+      .pipe(Effect.mapError((cause) => toolError(tool, threadId, cause.message)));
+    const activities = Option.isSome(detail) ? detail.value.activities : [];
+    return commandCenterThreadStatus(shell, commandCenterPendingRequests(activities));
+  });
+
 const dispatch = (tool: CommandCenterToolName, threadId: ThreadId, command: OrchestrationCommand) =>
   Effect.gen(function* () {
     const engine = yield* OrchestrationEngine.OrchestrationEngineService;
@@ -182,7 +376,7 @@ const threadStatus = Effect.fn("CommandCenterToolkit.thread_status")(function* (
   input: CommandCenterThreadTargetInput,
 ): Effect.fn.Return<CommandCenterThreadStatus, CommandCenterToolError, Deps> {
   yield* requireCapability("thread_status");
-  return commandCenterThreadStatus(yield* readShell("thread_status", input.threadId));
+  return yield* readStatus("thread_status", input.threadId);
 });
 
 const threadForward = Effect.fn("CommandCenterToolkit.thread_forward")(function* (
@@ -231,26 +425,34 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   const messageId = yield* newId(MessageId.make);
   const title = input.title ?? deriveThreadTitle(input.text);
   const createdAt = yield* nowIso;
-  const { sequence } = yield* dispatch("thread_create", threadId, {
-    type: "thread.turn.start",
-    commandId: yield* newCommandId("create"),
+  // `thread.turn.start.bootstrap` is expanded by the WebSocket layer, not the
+  // engine, so a direct engine dispatch has to issue the two commands itself:
+  // create the thread (stamped with the relay as origin), then start its
+  // first turn. The id is fresh, so there is no prior incarnation to drain.
+  const origin = { threadId: invocation.threadId };
+  yield* dispatch("thread_create", threadId, {
+    type: "thread.create",
+    commandId: yield* newCommandId("create-thread"),
     threadId,
-    message: { messageId, role: "user", text: input.text, attachments: [] },
+    projectId,
+    title,
+    modelSelection,
     runtimeMode: caller.runtimeMode,
     interactionMode: "default",
-    bootstrap: {
-      createThread: {
-        projectId,
-        title,
-        modelSelection,
-        runtimeMode: caller.runtimeMode,
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-        createdAt,
-      },
-    },
-    origin: { threadId: invocation.threadId },
+    branch: null,
+    worktreePath: null,
+    origin,
+    createdAt,
+  });
+  const { sequence } = yield* dispatch("thread_create", threadId, {
+    type: "thread.turn.start",
+    commandId: yield* newCommandId("create-turn"),
+    threadId,
+    message: { messageId, role: "user", text: input.text, attachments: [] },
+    modelSelection,
+    runtimeMode: caller.runtimeMode,
+    interactionMode: "default",
+    origin,
     createdAt,
   });
   return { threadId, title, messageId, sequence };
@@ -260,7 +462,7 @@ const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function*
   input: CommandCenterRespondInput,
 ): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
   yield* requireCapability("thread_respond");
-  yield* readShell("thread_respond", input.threadId);
+  const status = yield* readStatus("thread_respond", input.threadId);
   if (input.decision !== undefined && input.answers !== undefined) {
     return yield* toolError(
       "thread_respond",
@@ -268,13 +470,34 @@ const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function*
       "pass either decision (approval) or answers (question), not both",
     );
   }
+  // A relay with thinking off should not have to carry ids around: when the
+  // thread has exactly one open request, that is the one being answered.
+  const wanted = input.decision !== undefined ? "approval" : "question";
+  const candidates = status.pendingRequests.filter((request) => request.kind === wanted);
+  const request =
+    input.requestId !== undefined
+      ? candidates.find((candidate) => candidate.requestId === input.requestId)
+      : candidates.length === 1
+        ? candidates[0]
+        : undefined;
+  const requestId =
+    input.requestId ??
+    (request !== undefined
+      ? request.requestId
+      : yield* toolError(
+          "thread_respond",
+          input.threadId,
+          candidates.length === 0
+            ? `the thread has no pending ${wanted}`
+            : `the thread has ${candidates.length} pending ${wanted}s; pass requestId (${candidates.map((request) => request.requestId).join(", ")})`,
+        ));
   const command: OrchestrationCommand | null =
     input.decision !== undefined
       ? {
           type: "thread.approval.respond",
           commandId: yield* newCommandId("approval"),
           threadId: input.threadId,
-          requestId: input.requestId,
+          requestId,
           decision: input.decision,
           createdAt: yield* nowIso,
         }
@@ -283,8 +506,11 @@ const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function*
             type: "thread.user-input.respond",
             commandId: yield* newCommandId("user-input"),
             threadId: input.threadId,
-            requestId: input.requestId,
-            answers: input.answers,
+            requestId,
+            answers:
+              request !== undefined
+                ? commandCenterNormalizeAnswers(input.answers, request)
+                : input.answers,
             createdAt: yield* nowIso,
           }
         : null;
@@ -393,18 +619,24 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
       );
 
       while (true) {
-        const shell = yield* readShell("thread_listen", input.threadId);
-        const status = commandCenterThreadStatus(shell);
+        const status = yield* readStatus("thread_listen", input.threadId);
         const milestone = commandCenterMilestone(status.state);
         const now = yield* Clock.currentTimeMillis;
         if (milestone !== null) {
-          return { threadId: input.threadId, milestone, status, waitedMs: now - startedAt };
+          return {
+            threadId: input.threadId,
+            milestone,
+            summary: commandCenterListenSummary(milestone, status),
+            status,
+            waitedMs: now - startedAt,
+          };
         }
         const remaining = deadline - now;
         if (remaining <= 0) {
           return {
             threadId: input.threadId,
             milestone: "timeout" as const,
+            summary: commandCenterListenSummary("timeout", status),
             status,
             waitedMs: now - startedAt,
           };

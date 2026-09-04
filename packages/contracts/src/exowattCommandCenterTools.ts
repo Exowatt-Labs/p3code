@@ -70,11 +70,29 @@ export const CommandCenterMilestone = Schema.Literals([
 ]);
 export type CommandCenterMilestone = typeof CommandCenterMilestone.Type;
 
+/**
+ * One thing a thread is waiting on the user for, in the words the thread
+ * used. The relay shows it verbatim and passes the user's answer back with
+ * `thread_respond`.
+ */
+export const CommandCenterPendingRequest = Schema.Struct({
+  requestId: ApprovalRequestId,
+  kind: Schema.Literals(["approval", "question"]),
+  /** What the thread asked: the approval detail or the question text(s). */
+  prompt: TrimmedNonEmptyString,
+  /** Choices offered, when any; approvals accept `decision`, questions `answers`. */
+  options: Schema.Array(TrimmedNonEmptyString),
+  /** Question ids to key `answers` by; empty for approvals. */
+  questionIds: Schema.Array(TrimmedNonEmptyString),
+});
+export type CommandCenterPendingRequest = typeof CommandCenterPendingRequest.Type;
+
 export const CommandCenterThreadStatus = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   state: CommandCenterThreadState,
+  pendingRequests: Schema.Array(CommandCenterPendingRequest),
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   sessionStatus: Schema.NullOr(TrimmedNonEmptyString),
   sessionError: Schema.NullOr(TrimmedNonEmptyString),
@@ -121,9 +139,12 @@ export type CommandCenterCreateThreadInput = typeof CommandCenterCreateThreadInp
 
 export const CommandCenterRespondInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread that asked." }),
-  requestId: ApprovalRequestId.annotate({
-    description: "The pending approval or question id, from thread_status.",
-  }),
+  requestId: Schema.optional(
+    ApprovalRequestId.annotate({
+      description:
+        "The pending approval or question id, from thread_status.pendingRequests. May be omitted when the thread has exactly one pending request.",
+    }),
+  ),
   decision: Schema.optional(
     ProviderApprovalDecision.annotate({
       description: "For approvals: the user's decision, exactly as they gave it.",
@@ -190,6 +211,12 @@ export type CommandCenterCreateThreadResult = typeof CommandCenterCreateThreadRe
 export const CommandCenterListenResult = Schema.Struct({
   threadId: ThreadId,
   milestone: CommandCenterMilestone,
+  /**
+   * One human-readable line, e.g. `finished — "Update README"`. A listener
+   * running with thinking off reports this verbatim instead of restating the
+   * status record.
+   */
+  summary: TrimmedNonEmptyString,
   status: CommandCenterThreadStatus,
   waitedMs: NonNegativeInt,
 });
