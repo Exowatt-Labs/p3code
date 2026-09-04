@@ -21,6 +21,7 @@ import { FetchHttpClient, HttpRouter, HttpServer } from "effect/unstable/http";
 import * as HttpApiBuilder from "effect/unstable/httpapi/HttpApiBuilder";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
+import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
@@ -230,9 +231,18 @@ const BackgroundLayerLive = BackgroundPolicy.layer.pipe(
 const UsageLayerLive = UsageService.layer.pipe(Layer.provide(ServerSettingsLayerLive));
 
 // Exowatt: feads integration config (token in the secret store) + status stream.
-const FeadsLayerLive = FeadsService.layer().pipe(
+const FeadsServiceLayerLive = FeadsService.layer().pipe(
   Layer.provide(FeadsHttp.layerFetch),
   Layer.provide(ServerSecretStore.layer),
+);
+// The poller shares the config service instance above (same Layer reference, so
+// the memo map hands both consumers one FeadsService).
+const FeadsLayerLive = Layer.mergeAll(
+  FeadsServiceLayerLive,
+  FeadsBridge.layer().pipe(
+    Layer.provide(FeadsHttp.layerFetch),
+    Layer.provide(FeadsServiceLayerLive),
+  ),
 );
 
 const ResourceDiagnosticsLayerLive = Layer.mergeAll(
