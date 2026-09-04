@@ -1,5 +1,6 @@
 import {
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthRelayReadScope,
@@ -92,6 +93,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattHarnessMcpToggle]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattHarnessAssetList]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattHarnessAssetToggle]: AuthOrchestrationOperateScope,
+  // Minting a bearer session is access management, not orchestration.
+  [WS_METHODS.exowattConnectorsIssueAgentToken]: AuthAccessWriteScope,
   [WS_METHODS.subscribeVcsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
