@@ -209,6 +209,7 @@ import {
   ExowattConnectorIssueAgentTokenInput,
   ExowattConnectorIssueAgentTokenResult,
 } from "./exowattConnectorCatalog.ts";
+import {
   ExowattFeadsConfigureInput,
   ExowattFeadsError,
   ExowattFeadsStatus,

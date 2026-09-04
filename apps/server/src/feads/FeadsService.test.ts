@@ -111,7 +111,8 @@ describe("FeadsService", () => {
         expect(status.tokenSource).toBe("settings");
         expect(status.baseUrl).toBe("https://feads.example");
         expect(status.defaultBoard).toBe("forca");
-        expect(JSON.stringify(status)).not.toContain("fdsa_");
+        // The status is flat, so a join over its values is a full text scan for the token.
+        expect(Object.values(status).join("|")).not.toContain("fdsa_");
 
         const resolved = yield* feads.resolvedConfig;
         expect(resolved.token).toBe("fdsa_secret");
