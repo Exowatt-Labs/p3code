@@ -70,6 +70,8 @@ claude mcp add --transport http p3 http://127.0.0.1:3773/mcp \
 
 Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` → `thread_transcript` or `thread_summaries` → `thread_update` with `settled: true` when done.
 
+The list above is exactly what `tools/list` returns to an agent token. The browser-preview tools (`preview_*`) that P3's own in-app agent sessions use need a provider session bound to a browser tab, so they are not listed for environment sessions and cannot be called with one.
+
 ## 5. Revoke
 
 ```bash
@@ -118,3 +120,4 @@ Tool results are JSON with the typed payload under `result.structuredContent`. A
 - **`401 Unauthorized` right after minting**: the agent is pointed at a different server than the one whose data directory issued the token. Compare `server-runtime.json` against the `url` in your config.
 - **`thread_create` fails with "projectId is required"**: agents connected this way are not themselves threads, so they must name a project. Call `project_list` first.
 - **Tools missing after an app update**: reload the MCP server in your agent; the tool list is fetched once at connect time.
+- **No `preview_*` tools**: expected. They are only available to P3's in-app agent sessions; see section 4.
