@@ -159,6 +159,7 @@ function TimelineListFooter({
 
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
 const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
+const EMPTY_COMMAND_CENTER_NOTES: ReadonlyArray<ExowattCommandCenterNote> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
   on: {
