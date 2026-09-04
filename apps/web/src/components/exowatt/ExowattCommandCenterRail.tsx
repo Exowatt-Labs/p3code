@@ -1,10 +1,19 @@
-import type { ProviderApprovalDecision, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ProviderApprovalDecision,
+  ScopedThreadRef,
+  ThreadSupervisionPolicy,
+} from "@t3tools/contracts";
+import { EllipsisIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
 import {
+  canKeepAlive,
   commandCenterApprovalOptions,
   commandCenterInlineQuestion,
+  describeSupervisionPolicy,
+  EXOWATT_HOLD_AFTER_FAILURES,
+  EXOWATT_IDLE_THRESHOLD_MINUTES,
   formatAge,
   formatSettledSubagentNames,
   isNeedsYouStatus,
@@ -23,7 +32,30 @@ import {
 function formatClockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import { ExowattAgentsViewToggle } from "./ExowattAgentsViewToggle";
+
+/** What the rail can do to a thread's duties; the page turns these into commands. */
+export interface ExowattCommandCenterDutyActions {
+  readonly busyKeys: ReadonlySet<string>;
+  readonly onKeepAlive: (card: ExowattCommandCenterAgentCard) => Promise<void>;
+  readonly onStopKeepAlive: (card: ExowattCommandCenterAgentCard) => Promise<void>;
+  readonly onChangePolicy: (
+    card: ExowattCommandCenterAgentCard,
+    patch: Partial<ThreadSupervisionPolicy>,
+  ) => Promise<void>;
+}
 
 // Calm by construction: hairlines and whitespace instead of borders and
 // badges, a 6px dot plus one word for status, blue for motion, amber only
@@ -430,21 +462,24 @@ function RelationLine({
 
 const AgentCard = memo(function AgentCard({
   card,
+  duties,
   onFocus,
   onOpen,
 }: {
   readonly card: ExowattCommandCenterAgentCard;
+  readonly duties: ExowattCommandCenterDutyActions;
   readonly onFocus: (ref: ScopedThreadRef) => void;
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }) {
   const tone = statusTone(card.status);
   const focused = card.relation === "focused";
   const settledNames = formatSettledSubagentNames(card.settledSubagents);
+  const keepAliveBusy = duties.busyKeys.has(card.key);
   return (
     <li
       data-thread-status={card.status}
       data-focused={focused ? "true" : undefined}
-      className="border-t border-border/60 py-3 first:border-t-0 first:pt-0"
+      className="group/card border-t border-border/60 py-3 first:border-t-0 first:pt-0"
     >
       <div className="flex items-baseline gap-2 text-[13px]">
         <button
@@ -489,6 +524,20 @@ const AgentCard = memo(function AgentCard({
           {card.isRelay ? "Relay · " : ""}
           {card.harnessLabel}
         </span>
+        {canKeepAlive(card) ? (
+          keepAliveBusy ? (
+            <span className="shrink-0">Keeping alive…</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void duties.onKeepAlive(card)}
+              aria-label={`Keep ${card.title} alive`}
+              className="shrink-0 opacity-0 transition-opacity hover:underline focus-visible:underline focus-visible:opacity-100 focus-visible:outline-none group-hover/card:opacity-100"
+            >
+              Keep alive
+            </button>
+          )
+        ) : null}
       </p>
       <RelationLine card={card} onFocus={onFocus} />
       {card.liveSubagents.length > 0 || settledNames ? (
@@ -507,10 +556,12 @@ const AgentCard = memo(function AgentCard({
 
 export function CommandCenterAgents({
   cards,
+  duties,
   onFocus,
   onOpen,
 }: {
   readonly cards: ReadonlyArray<ExowattCommandCenterAgentCard>;
+  readonly duties: ExowattCommandCenterDutyActions;
   readonly onFocus: (ref: ScopedThreadRef) => void;
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }) {
@@ -525,7 +576,13 @@ export function CommandCenterAgents({
       ) : (
         <ul className="flex flex-col">
           {cards.map((card) => (
-            <AgentCard key={card.key} card={card} onFocus={onFocus} onOpen={onOpen} />
+            <AgentCard
+              key={card.key}
+              card={card}
+              duties={duties}
+              onFocus={onFocus}
+              onOpen={onOpen}
+            />
           ))}
         </ul>
       )}
@@ -549,14 +606,88 @@ function supervisionTone(state: ExowattCommandCenterSupervisionState): DotTone {
  * Threads the quiet server-side supervisor is keeping alive. Healthy rows
  * say so in one word; a hold is the only thing here that asks for a click.
  */
+/**
+ * The per-thread duty knobs, behind one small ⋯: how long silence is
+ * tolerated, whether a crashed session is restarted, when to give up and
+ * hold, and the way out. Changing any of them also clears a hold.
+ */
+function DutiesMenu({
+  card,
+  duties,
+}: {
+  readonly card: ExowattCommandCenterAgentCard & {
+    supervision: ExowattCommandCenterSupervisionView;
+  };
+  readonly duties: ExowattCommandCenterDutyActions;
+}) {
+  const { policy } = card.supervision;
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={`Duties for ${card.title}`}
+        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/60 transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <EllipsisIcon className="size-3.5" aria-hidden />
+      </MenuTrigger>
+      <MenuPopup align="end" side="bottom" className="min-w-56">
+        <MenuGroup>
+          <MenuGroupLabel>Resume after idle</MenuGroupLabel>
+          <MenuRadioGroup
+            value={String(Math.round(policy.idleThresholdMs / 60_000))}
+            onValueChange={(value) =>
+              void duties.onChangePolicy(card, { idleThresholdMs: Number(value) * 60_000 })
+            }
+          >
+            {EXOWATT_IDLE_THRESHOLD_MINUTES.map((minutes) => (
+              <MenuRadioItem key={minutes} value={String(minutes)}>
+                {minutes} min
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuGroup>
+        <MenuSeparator />
+        <MenuCheckboxItem
+          checked={policy.maxSessionRestarts > 0}
+          onCheckedChange={(checked) =>
+            void duties.onChangePolicy(card, { maxSessionRestarts: checked ? 1 : 0 })
+          }
+          variant="switch"
+        >
+          Restart a crashed session once
+        </MenuCheckboxItem>
+        <MenuSeparator />
+        <MenuGroup>
+          <MenuGroupLabel>Hold for you after</MenuGroupLabel>
+          <MenuRadioGroup
+            value={String(policy.maxFailuresPerStep)}
+            onValueChange={(value) =>
+              void duties.onChangePolicy(card, { maxFailuresPerStep: Number(value) })
+            }
+          >
+            {EXOWATT_HOLD_AFTER_FAILURES.map((count) => (
+              <MenuRadioItem key={count} value={String(count)}>
+                {count} failures on one step
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuGroup>
+        <MenuSeparator />
+        <MenuItem onClick={() => void duties.onStopKeepAlive(card)}>Stop keeping alive</MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 export function CommandCenterSupervision({
   cards,
   releasingKeys,
+  duties,
   onReleaseHold,
   onFocus,
 }: {
   readonly cards: ReadonlyArray<ExowattCommandCenterAgentCard>;
   readonly releasingKeys: ReadonlySet<string>;
+  readonly duties: ExowattCommandCenterDutyActions;
   readonly onReleaseHold: (card: ExowattCommandCenterAgentCard) => Promise<void>;
   readonly onFocus: (ref: ScopedThreadRef) => void;
 }) {
@@ -574,7 +705,7 @@ export function CommandCenterSupervision({
       <ul className="flex flex-col gap-1.5">
         {supervised.map((card) => {
           const tone = supervisionTone(card.supervision.state);
-          const releasing = releasingKeys.has(card.key);
+          const releasing = releasingKeys.has(card.key) || duties.busyKeys.has(card.key);
           return (
             <li
               key={card.key}
@@ -594,12 +725,16 @@ export function CommandCenterSupervision({
                   <span className={cn("truncate text-muted-foreground", TEXT_CLASS[tone])}>
                     {card.supervision.label}
                   </span>
-                  {card.supervision.supervisor?.title ? (
-                    <span className="ms-auto shrink-0 text-[11px] text-muted-foreground/70">
-                      by {card.supervision.supervisor.title}
-                    </span>
-                  ) : null}
+                  <span className="ms-auto flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground/70">
+                    {card.supervision.supervisor?.title ? (
+                      <span>by {card.supervision.supervisor.title}</span>
+                    ) : null}
+                    {releasing ? null : <DutiesMenu card={card} duties={duties} />}
+                  </span>
                 </div>
+                <p className="truncate text-[11px] text-muted-foreground/60">
+                  {describeSupervisionPolicy(card.supervision.policy)}
+                </p>
                 {card.supervision.state === "held" ? (
                   <div className="mt-1 flex gap-4">
                     {releasing ? (
@@ -628,6 +763,7 @@ export function ExowattCommandCenterRail({
   onRespondToApproval,
   onRespondToQuestion,
   onReleaseHold,
+  duties,
   onFocus,
   onOpen,
   className,
@@ -648,6 +784,7 @@ export function ExowattCommandCenterRail({
     answer: string,
   ) => Promise<void>;
   readonly onReleaseHold: (card: ExowattCommandCenterAgentCard) => Promise<void>;
+  readonly duties: ExowattCommandCenterDutyActions;
   readonly onFocus: (ref: ScopedThreadRef) => void;
   readonly onOpen: (ref: ScopedThreadRef) => void;
   readonly className?: string;
@@ -676,10 +813,11 @@ export function ExowattCommandCenterRail({
       <CommandCenterSupervision
         cards={cards}
         releasingKeys={releasingHoldKeys}
+        duties={duties}
         onReleaseHold={onReleaseHold}
         onFocus={onFocus}
       />
-      <CommandCenterAgents cards={cards} onFocus={onFocus} onOpen={onOpen} />
+      <CommandCenterAgents cards={cards} duties={duties} onFocus={onFocus} onOpen={onOpen} />
       {cards.some((card) => isNeedsYouStatus(card.status)) && inbox.length === 0 ? (
         <p className="text-[11px] text-muted-foreground/60">
           A thread needs you but its request has not loaded yet; focus it to see the details.
