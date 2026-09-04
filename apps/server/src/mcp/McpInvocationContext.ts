@@ -53,6 +53,30 @@ export interface McpInvocationScope {
   readonly client: McpClientCaller | undefined;
 }
 
+/** A credential the server issued to one provider session, bound to the thread it runs. */
+export interface McpProviderSessionScope extends McpInvocationScopeBase {
+  readonly principal: "provider-session";
+  readonly threadId: ThreadId;
+  readonly providerSessionId: string;
+  readonly providerInstanceId: ProviderInstanceId;
+}
+
+/**
+ * Exowatt: an ordinary environment-auth bearer session — a coding agent or
+ * script holding a token from `t3 agent token` / `t3 auth session issue`. It
+ * has no calling thread, so tools that attribute work to "the thread that
+ * called" attribute it to nobody, and it is revoked like any other client
+ * session (Authorized Clients UI, `t3 auth session revoke`).
+ */
+export interface McpEnvironmentSessionScope extends McpInvocationScopeBase {
+  readonly principal: "environment-session";
+  readonly threadId: null;
+  readonly sessionId: AuthSessionId;
+  readonly subject: string;
+}
+
+export type McpInvocationScope = McpProviderSessionScope | McpEnvironmentSessionScope;
+
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
   McpInvocationScope
@@ -61,6 +85,17 @@ export class McpInvocationContext extends Context.Service<
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"
   ? PreviewAutomationUnavailableError
   : McpCapabilityUnavailableError;
+
+/**
+ * Identity fields for the capability errors when the caller is not a provider
+ * session. The error schemas are provider-shaped; these placeholders make it
+ * plain in logs that a bearer session tried a toolkit it may not use.
+ */
+const environmentSessionPreviewIdentity = (scope: McpEnvironmentSessionScope) => ({
+  threadId: ThreadId.make("environment-session"),
+  providerSessionId: `environment-session:${scope.sessionId}`,
+  providerInstanceId: ProviderInstanceId.make("environment-session"),
+});
 
 const missingCapability = (
   invocation: McpInvocationScope,
