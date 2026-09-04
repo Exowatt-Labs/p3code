@@ -128,6 +128,10 @@ export const RPC_REQUIRED_SCOPES = {
   // Reaches out to feads with the stored token; a read-only client should not be able to make
   // the server talk to the network on its behalf.
   [WS_METHODS.exowattFeadsTest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFeadsAgentwatch]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFeadsMyIssues]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFeadsInbox]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFeadsAckNotifications]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeVcsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,

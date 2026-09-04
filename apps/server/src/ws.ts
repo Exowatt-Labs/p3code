@@ -89,6 +89,7 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
+import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -629,6 +630,7 @@ const makeWsRpcLayer = (
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const feads = yield* FeadsService.FeadsService;
+      const feadsBridge = yield* FeadsBridge.FeadsBridge;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -2603,6 +2605,42 @@ const makeWsRpcLayer = (
           observeRpcEffect(WS_METHODS.exowattFeadsTest, feads.test(), {
             "rpc.aggregate": "server",
           }),
+        [WS_METHODS.exowattFeadsAgentwatch]: (_input) =>
+          observeRpcStream(
+            WS_METHODS.exowattFeadsAgentwatch,
+            Stream.unwrap(
+              Effect.map(feadsBridge.subscribeAgentwatch, ({ latest, changes }) =>
+                Stream.concat(Stream.make(latest), changes),
+              ),
+            ),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattFeadsMyIssues]: (_input) =>
+          observeRpcStream(
+            WS_METHODS.exowattFeadsMyIssues,
+            Stream.unwrap(
+              Effect.map(feadsBridge.subscribeMyIssues, ({ latest, changes }) =>
+                Stream.concat(Stream.make(latest), changes),
+              ),
+            ),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattFeadsInbox]: (_input) =>
+          observeRpcStream(
+            WS_METHODS.exowattFeadsInbox,
+            Stream.unwrap(
+              Effect.map(feadsBridge.subscribeInbox, ({ latest, changes }) =>
+                Stream.concat(Stream.make(latest), changes),
+              ),
+            ),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattFeadsAckNotifications]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattFeadsAckNotifications,
+            feadsBridge.ackNotifications(input),
+            { "rpc.aggregate": "server" },
+          ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
