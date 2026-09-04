@@ -45,31 +45,44 @@ export interface ExowattFeadsFeedView<S> {
   readonly isPending: boolean;
 }
 
+export interface ExowattFeadsFeedOptions {
+  /** `false` drops the subscription (a folded panel, an unconfigured server). Default true. */
+  readonly enabled?: boolean;
+}
+
 function useFeed<S>(
   select: (target: {
     readonly environmentId: EnvironmentId;
     readonly input: Record<string, never>;
   }) => Parameters<typeof useEnvironmentQuery<S, unknown>>[0],
+  options?: ExowattFeadsFeedOptions,
 ): ExowattFeadsFeedView<S> {
   const primaryEnvironment = usePrimaryEnvironment();
   const environmentId = primaryEnvironment?.environmentId ?? null;
+  const enabled = options?.enabled ?? true;
   const query = useEnvironmentQuery<S, unknown>(
-    environmentId === null ? null : select({ environmentId, input: {} }),
+    environmentId === null || !enabled ? null : select({ environmentId, input: {} }),
   );
   return { environmentId, snapshot: query.data, error: query.error, isPending: query.isPending };
 }
 
 /** Who is active on the board right now (feads Agentwatch), via the server poller. */
-export function useExowattFeadsAgentwatch(): ExowattFeadsFeedView<ExowattFeadsAgentwatchSnapshot> {
-  return useFeed(exowattFeadsEnvironment.agentwatch);
+export function useExowattFeadsAgentwatch(
+  options?: ExowattFeadsFeedOptions,
+): ExowattFeadsFeedView<ExowattFeadsAgentwatchSnapshot> {
+  return useFeed(exowattFeadsEnvironment.agentwatch, options);
 }
 
 /** The configured actor's in-progress beads across boards. */
-export function useExowattFeadsMyIssues(): ExowattFeadsFeedView<ExowattFeadsMyIssuesSnapshot> {
-  return useFeed(exowattFeadsEnvironment.myIssues);
+export function useExowattFeadsMyIssues(
+  options?: ExowattFeadsFeedOptions,
+): ExowattFeadsFeedView<ExowattFeadsMyIssuesSnapshot> {
+  return useFeed(exowattFeadsEnvironment.myIssues, options);
 }
 
 /** The configured actor's unread notifications. */
-export function useExowattFeadsInbox(): ExowattFeadsFeedView<ExowattFeadsInboxSnapshot> {
-  return useFeed(exowattFeadsEnvironment.inbox);
+export function useExowattFeadsInbox(
+  options?: ExowattFeadsFeedOptions,
+): ExowattFeadsFeedView<ExowattFeadsInboxSnapshot> {
+  return useFeed(exowattFeadsEnvironment.inbox, options);
 }
