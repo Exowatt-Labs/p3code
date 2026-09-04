@@ -3983,6 +3983,13 @@ export default function ChatView(props: ChatViewProps) {
         : EMPTY_COMMAND_CENTER_DIGESTS,
     [surface, threadActivities],
   );
+  const commandCenterNotes = useMemo(
+    () =>
+      surface === "command-center"
+        ? deriveExowattCommandCenterNotes(threadActivities)
+        : EMPTY_COMMAND_CENTER_NOTES,
+    [surface, threadActivities],
+  );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;

@@ -34,6 +34,7 @@ import {
   type WorkLogEntry,
 } from "../../session-logic";
 import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
+import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import {
   type MessageId,
@@ -557,6 +558,12 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       digest: ExowattCommandCenterDigest;
+    }
+  | {
+      kind: "agent-note";
+      id: string;
+      createdAt: string;
+      note: ExowattCommandCenterNote;
     }
   | {
       kind: "message";
@@ -1986,6 +1993,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.resourceSummary === (b as typeof a).resourceSummary &&
         Equal.equals(a.subagents, (b as typeof a).subagents)
       );
+
+    case "agent-note":
+      return a.note === (b as typeof a).note;
 
     case "work": {
       const bw = b as typeof a;
