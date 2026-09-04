@@ -273,6 +273,7 @@ import {
   useComposerDraftStore,
   type DraftId,
 } from "../composerDraftStore";
+import { appendRouteDirective, type ExowattRouteTarget } from "../lib/exowattRouteDirective";
 import {
   appendTerminalContextsToPrompt,
   formatTerminalContextLabel,
@@ -677,6 +678,7 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       surface?: "default" | "command-center";
+      commandCenter?: ChatViewCommandCenterProps | null;
       threadSyncPhase?: ThreadSyncPhase | null;
       routeKind: "server";
       draftId?: never;
@@ -688,10 +690,22 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       surface?: "default" | "command-center";
+      commandCenter?: ChatViewCommandCenterProps | null;
       threadSyncPhase?: never;
       routeKind: "draft";
       draftId: DraftId;
     };
+
+/**
+ * Exowatt Command Center: what the relay's composer needs beyond a plain chat.
+ * `routeTargets` is appended to every outgoing message as a `<route_to>` block
+ * so the relay forwards the user's words rather than deciding where they go;
+ * `composerAccessory` is the Route-to control rendered above the composer.
+ */
+export interface ChatViewCommandCenterProps {
+  readonly routeTargets: ReadonlyArray<ExowattRouteTarget> | "new" | null;
+  readonly composerAccessory: React.ReactNode;
+}
 
 interface TerminalLaunchContext {
   threadId: ThreadId;
@@ -1401,6 +1415,7 @@ export default function ChatView(props: ChatViewProps) {
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
     surface = "default",
+    commandCenter = null,
   } = props;
   const draftId = routeKind === "draft" ? props.draftId : null;
   const threadSyncPhase = routeKind === "server" ? (props.threadSyncPhase ?? null) : null;
@@ -6692,9 +6707,12 @@ export default function ChatView(props: ChatViewProps) {
       (text, annotation) => appendPreviewAnnotationPrompt(text, annotation),
       messageTextWithContexts,
     );
-    const messageTextForSend = appendReviewCommentsToPrompt(
-      messageTextWithPreviewAnnotations,
-      composerReviewCommentsSnapshot,
+    const messageTextForSend = appendRouteDirective(
+      appendReviewCommentsToPrompt(
+        messageTextWithPreviewAnnotations,
+        composerReviewCommentsSnapshot,
+      ),
+      commandCenter?.routeTargets ?? null,
     );
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
@@ -8235,6 +8253,7 @@ export default function ChatView(props: ChatViewProps) {
                     <ComposerSurface.Shell contextStrip={showComposerContextStrip}>
                       <ComposerSurface.Host>
                         <div ref={attachDraftHeroComposerAnchorRef} className="relative z-10">
+                          {commandCenter?.composerAccessory ?? null}
                           <ChatComposer
                             composerRef={composerRef}
                             composerDraftTarget={composerDraftTarget}

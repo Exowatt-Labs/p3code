@@ -1,6 +1,10 @@
 import { type ThreadId } from "@t3tools/contracts";
 
 import { extractTrailingElementContexts, type ParsedElementContextEntry } from "./elementContext";
+import {
+  extractTrailingRouteDirective,
+  type ExowattDisplayedRouteTarget,
+} from "./exowattRouteDirective";
 
 export interface TerminalContextSelection {
   terminalId: string;
@@ -35,6 +39,11 @@ export interface DisplayedUserMessageState {
    * leak into the user's bubble.
    */
   elementContexts: ParsedElementContextEntry[];
+  /**
+   * Exowatt Command Center: where the composer routed this message (trailing
+   * `<route_to>` block). Stripped from `visibleText`; shown as a caption.
+   */
+  routeTargets: ReadonlyArray<ExowattDisplayedRouteTarget>;
 }
 
 export interface ParsedTerminalContextEntry {
@@ -209,9 +218,11 @@ export function extractTrailingTerminalContexts(prompt: string): ExtractedTermin
 
 export function deriveDisplayedUserMessageState(prompt: string): DisplayedUserMessageState {
   // Order matters: send-time appends `<terminal_context>` first, then
-  // `<element_context>` last. Strip element first so the (now-trailing)
-  // terminal block can be matched by `extractTrailingTerminalContexts`.
-  const extractedElement = extractTrailingElementContexts(prompt);
+  // `<element_context>`, and the Command Center's `<route_to>` very last.
+  // Strip route first, then element, so the (now-trailing) terminal block can
+  // be matched by `extractTrailingTerminalContexts`.
+  const extractedRoute = extractTrailingRouteDirective(prompt);
+  const extractedElement = extractTrailingElementContexts(extractedRoute.promptText);
   const extractedTerminal = extractTrailingTerminalContexts(extractedElement.promptText);
   return {
     visibleText: extractedTerminal.promptText,
@@ -220,6 +231,7 @@ export function deriveDisplayedUserMessageState(prompt: string): DisplayedUserMe
     previewTitle: extractedTerminal.previewTitle,
     contexts: extractedTerminal.contexts,
     elementContexts: extractedElement.contexts,
+    routeTargets: extractedRoute.targets,
   };
 }
 

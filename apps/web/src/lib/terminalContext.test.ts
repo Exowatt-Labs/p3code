@@ -122,6 +122,7 @@ describe("terminalContext", () => {
         },
       ],
       elementContexts: [],
+      routeTargets: [],
     });
   });
 
