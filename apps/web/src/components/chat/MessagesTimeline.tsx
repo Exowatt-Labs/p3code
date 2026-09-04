@@ -475,7 +475,7 @@ interface MessagesTimelineProps {
   onSteerQueuedMessage?: (id: string) => void;
   steerQueuedMessageShortcutLabel?: string | null;
   onRemoveQueuedMessage?: (id: string) => void;
-  /** Completed agent reports shown only by the Command Center embedding. */
+  /** Listener digests and work-log notes; only a relay thread's chat passes them. */
   commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
   commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
 }
