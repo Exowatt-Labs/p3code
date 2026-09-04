@@ -214,6 +214,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
+import { extractTrailingRouteDirective, formatRouteCaption } from "~/lib/exowattRouteDirective";
 import {
   ContextChipPopover as UserMessageContextPopover,
   ContextChipShell,
@@ -2125,6 +2126,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     ],
   );
 
+  // Exowatt Command Center: a trailing <route_to> block is the routing
+  // directive, not something the user typed; show it as a caption instead.
+  const routed = extractTrailingRouteDirective(resolvedContext.text);
   return (
     <div className="group flex flex-col items-end gap-1">
       <div className="relative max-w-[80%] rounded-2xl bg-message p-3 text-message-foreground">
@@ -2233,7 +2237,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
         <div onCopyCapture={onBodyCopyCapture}>
           <CollapsibleUserMessageBody
-            text={resolvedContext.text}
+            text={routed.promptText}
             renderContextReference={renderContextReference}
             skills={ctx.skills}
             markdownCwd={ctx.markdownCwd}
@@ -2241,6 +2245,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         </div>
       </div>
       {row.message.origin ? <ForwardedViaCaption origin={row.message.origin} /> : null}
+      {routed.targets.length > 0 ? (
+        <p
+          data-routed-to
+          className="max-w-[80%] truncate pe-1 text-[11px] text-muted-foreground/70"
+        >
+          {formatRouteCaption(routed.targets)}
+        </p>
+      ) : null}
       <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100">
         <div className="flex shrink-0 items-center gap-2">
           <Tooltip>
