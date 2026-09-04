@@ -19,7 +19,9 @@ import {
   buildCommandCenterAgentCards,
   buildCommandCenterInbox,
   buildCommandCenterSubagentRows,
+  canKeepAlive,
   commandCenterApprovalOptions,
+  describeSupervisionPolicy,
   commandCenterInlineQuestion,
   commandCenterStatusToLight,
   deriveCommandCenterProgress,
@@ -740,6 +742,47 @@ describe("summarizeCommandCenter", () => {
       now: NOW,
     });
     expect(summarizeCommandCenter(cards, [])).toMatchObject({ working: 1, listening: 1 });
+  });
+});
+
+describe("duties", () => {
+  it("describes a policy in one breath", () => {
+    expect(describeSupervisionPolicy(DEFAULT_THREAD_SUPERVISION_POLICY)).toBe(
+      "idle 10 min · restart once · hold after 3",
+    );
+    expect(
+      describeSupervisionPolicy({
+        idleThresholdMs: 5 * 60_000,
+        maxSessionRestarts: 0,
+        maxFailuresPerStep: 5,
+      }),
+    ).toBe("idle 5 min · no restart · hold after 5");
+    expect(
+      describeSupervisionPolicy({
+        idleThresholdMs: 30 * 60_000,
+        maxSessionRestarts: 2,
+        maxFailuresPerStep: 2,
+      }),
+    ).toBe("idle 30 min · restart ×2 · hold after 2");
+  });
+
+  it("offers keep-alive only to unsupervised worker threads", () => {
+    const view = deriveSupervisionView(
+      {
+        supervisorThreadId: null,
+        policy: DEFAULT_THREAD_SUPERVISION_POLICY,
+        step: null,
+        failureCount: 0,
+        restartCount: 0,
+        hold: null,
+        lastActionAt: null,
+        updatedAt: iso(0),
+      },
+      null,
+    );
+    expect(canKeepAlive({ isRelay: false, supervision: null })).toBe(true);
+    expect(canKeepAlive({ isRelay: true, supervision: null })).toBe(false);
+    expect(canKeepAlive({ isRelay: false, supervision: view })).toBe(false);
   });
 });
 

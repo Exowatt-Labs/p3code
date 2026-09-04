@@ -30,6 +30,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
   type ThreadSupervision,
+  type ThreadSupervisionPolicy,
 } from "@t3tools/contracts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
@@ -303,6 +304,29 @@ export interface ExowattCommandCenterSupervisionView {
   readonly supervisor: ExowattCommandCenterThreadLink | null;
   readonly hold: ThreadSupervision["hold"];
   readonly policy: ThreadSupervision["policy"];
+}
+
+/** The duty knobs the rail offers; anything else stays what it was. */
+export const EXOWATT_IDLE_THRESHOLD_MINUTES: ReadonlyArray<number> = [5, 10, 30];
+export const EXOWATT_HOLD_AFTER_FAILURES: ReadonlyArray<number> = [2, 3, 5];
+
+/** "idle 10 min · restart once · hold after 3" — the policy in one breath. */
+export function describeSupervisionPolicy(policy: ThreadSupervisionPolicy): string {
+  const minutes = Math.round(policy.idleThresholdMs / 60_000);
+  const restart =
+    policy.maxSessionRestarts === 0
+      ? "no restart"
+      : policy.maxSessionRestarts === 1
+        ? "restart once"
+        : `restart ×${policy.maxSessionRestarts}`;
+  return `idle ${minutes} min · ${restart} · hold after ${policy.maxFailuresPerStep}`;
+}
+
+/** A thread the user can put under keep-alive: not a relay, not already kept. */
+export function canKeepAlive(
+  card: Pick<ExowattCommandCenterAgentCard, "isRelay" | "supervision">,
+): boolean {
+  return !card.isRelay && card.supervision === null;
 }
 
 function plural(count: number, one: string, many: string): string {
