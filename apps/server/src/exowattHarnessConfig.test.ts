@@ -12,9 +12,20 @@ import {
   parseJsonMcpConfig,
   parseOpenCodeMcpConfig,
   parseTomlMcpConfig,
+  formatSupportsHttpHeaders,
   resolveHarnessLocations,
   toggleMcpServerInContents,
 } from "./exowattHarnessConfig.ts";
+
+/** `ExowattHarnessConfigError` carries its wording in `reason`, not `message`. */
+const addFailureReason = (run: () => string): string => {
+  try {
+    run();
+  } catch (cause) {
+    return (cause as { readonly reason?: string }).reason ?? String(cause);
+  }
+  throw new Error("expected addMcpServerToContents to reject");
+};
 
 const fixture = (name: string) =>
   readFile(
@@ -158,6 +169,84 @@ describe("Exowatt harness MCP config", () => {
       name: "documents@example",
       status: "disabled",
     });
+  });
+
+  it("writes an HTTP MCP server with its bearer header and an explicit transport", async () => {
+    const raw = await fixture("phi-mcp.json");
+    const next = addMcpServerToContents("json-mcpServers", raw, {
+      harness: "phi",
+      name: "feads",
+      transport: "http",
+      url: "https://feads.apps.exowatt.com/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer fdsa_example" }],
+    });
+
+    expect(JSON.parse(next).mcpServers.feads).toEqual({
+      type: "http",
+      url: "https://feads.apps.exowatt.com/mcp",
+      headers: { Authorization: "Bearer fdsa_example" },
+    });
+    expect(JSON.parse(next).imports).toEqual(["cursor"]);
+  });
+
+  it("writes an OpenCode remote MCP server with its headers", async () => {
+    const next = addMcpServerToContents("opencode-json", "{}\n", {
+      harness: "opencode",
+      name: "feads",
+      transport: "http",
+      url: "https://feads.apps.exowatt.com/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer fdsa_example" }],
+    });
+
+    expect(JSON.parse(next).mcp.feads).toEqual({
+      type: "remote",
+      url: "https://feads.apps.exowatt.com/mcp",
+      enabled: true,
+      headers: { Authorization: "Bearer fdsa_example" },
+    });
+  });
+
+  it("refuses to write a token-bearing HTTP server into a TOML harness", async () => {
+    const raw = await fixture("codex-config.toml");
+
+    expect(
+      addFailureReason(() =>
+        addMcpServerToContents("toml-mcp-servers", raw, {
+          harness: "codex",
+          name: "feads",
+          transport: "http",
+          url: "https://feads.apps.exowatt.com/mcp",
+          args: [],
+          env: [],
+          headers: [{ name: "Authorization", value: "Bearer fdsa_example" }],
+        }),
+      ),
+    ).toMatch(/cannot store HTTP headers/);
+    expect(formatSupportsHttpHeaders("toml-mcp-servers")).toBe(false);
+    expect(formatSupportsHttpHeaders("json-mcpServers")).toBe(true);
+    expect(formatSupportsHttpHeaders("opencode-json")).toBe(true);
+  });
+
+  it("rejects an invalid HTTP header name", async () => {
+    const raw = await fixture("phi-mcp.json");
+
+    expect(
+      addFailureReason(() =>
+        addMcpServerToContents("json-mcpServers", raw, {
+          harness: "phi",
+          name: "feads",
+          transport: "http",
+          url: "https://feads.apps.exowatt.com/mcp",
+          args: [],
+          env: [],
+          headers: [{ name: "Bad Header", value: "x" }],
+        }),
+      ),
+    ).toMatch(/Invalid HTTP header name/);
   });
 
   it("updates Grok disabled lists without disturbing neighboring config", async () => {
