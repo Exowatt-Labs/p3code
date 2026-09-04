@@ -110,6 +110,7 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
+import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -2547,6 +2548,15 @@ const makeWsRpcLayer = (
           observeRpcEffect(
             WS_METHODS.exowattHarnessAssetToggle,
             ExowattHarnessConfig.toggleHarnessAsset(input),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattConnectorsIssueAgentToken]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattConnectorsIssueAgentToken,
+            ExowattConnectors.issueConnectorAgentToken({
+              payload: input,
+              serverRuntimeStatePath: config.serverRuntimeStatePath,
+            }),
             { "rpc.aggregate": "server" },
           ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
