@@ -103,6 +103,11 @@ export const orchestrationHttpApiLayer = HttpApiBuilder.group(
               failEnvironmentInternal("orchestration_dispatch_failed", cause),
             ),
           );
+          if (args.payload.type === "thread.turn.start" && args.payload.bootstrap !== undefined) {
+            return yield* failEnvironmentInvalidRequest(
+              "thread_turn_start_bootstrap_requires_websocket",
+            );
+          }
           const normalizedCommand = yield* normalizeDispatchCommand(args.payload).pipe(
             Effect.catch(() => failEnvironmentInvalidRequest("invalid_command")),
           );

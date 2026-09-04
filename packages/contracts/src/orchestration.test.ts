@@ -526,6 +526,41 @@ it.effect("preserves explicit provider and runtime mode in thread.turn.start", (
   }),
 );
 
+it.effect("preserves a typed Phi session adoption request in thread.turn.start", () =>
+  Effect.gen(function* () {
+    const parsed = yield* decodeThreadTurnStartCommand({
+      type: "thread.turn.start",
+      commandId: "cmd-turn-adopt",
+      threadId: "thread-1",
+      message: {
+        messageId: "msg-adopt",
+        role: "user",
+        text: "continue",
+        attachments: [],
+      },
+      modelSelection: {
+        instanceId: "phi",
+        model: "exowatt/fable",
+        options: [{ id: "thinkingLevel", value: "high" }],
+      },
+      adoptProviderSession: {
+        driver: "phi",
+        sessionPath: "/tmp/phi-session.jsonl",
+      },
+      runtimeMode: "full-access",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    assert.deepStrictEqual(parsed.adoptProviderSession, {
+      driver: "phi",
+      sessionPath: "/tmp/phi-session.jsonl",
+    });
+    assert.deepStrictEqual(parsed.modelSelection?.options, [
+      { id: "thinkingLevel", value: "high" },
+    ]);
+  }),
+);
+
 it.effect("accepts bootstrap metadata in thread.turn.start", () =>
   Effect.gen(function* () {
     const parsed = yield* decodeThreadTurnStartCommand({
