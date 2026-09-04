@@ -26,6 +26,7 @@ import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
+import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
@@ -269,6 +270,15 @@ const layerUsage = UsageService.layer.pipe(
     ).pipe(Layer.provide(ProviderHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)))),
   ),
   Layer.provide(layerServerSettings),
+);
+// The poller shares the config service instance above (same Layer reference, so
+// the memo map hands both consumers one FeadsService).
+const FeadsLayerLive = Layer.mergeAll(
+  FeadsServiceLayerLive,
+  FeadsBridge.layer().pipe(
+    Layer.provide(FeadsHttp.layerFetch),
+    Layer.provide(FeadsServiceLayerLive),
+  ),
 );
 
 const layerResourceDiagnostics = Layer.mergeAll(
