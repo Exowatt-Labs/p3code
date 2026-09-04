@@ -13,6 +13,8 @@ import {
   type OrchestrationEvent,
   type OrchestrationLatestTurn,
   type OrchestrationProjectShell,
+  type OrchestrationThread,
+  type OrchestrationThreadActivity,
   type OrchestrationThreadShell,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
@@ -34,7 +36,10 @@ import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocati
 import {
   COMMAND_CENTER_LISTEN_MAX_MS,
   commandCenterHandlers,
+  commandCenterListenSummary,
+  commandCenterNormalizeAnswers,
   commandCenterThreadState,
+  commandCenterThreadStatus,
   deriveThreadTitle,
 } from "./handlers.ts";
 
@@ -124,7 +129,26 @@ function threadEvent(sequence: number): OrchestrationEvent {
 
 interface HarnessOptions {
   readonly threads?: ReadonlyArray<OrchestrationThreadShell>;
+  /** Request activities per thread, served by the detail read. */
+  readonly activities?: Readonly<Record<string, ReadonlyArray<OrchestrationThreadActivity>>>;
   readonly invocation?: McpInvocationScope;
+}
+
+function requestActivity(
+  kind: string,
+  requestId: string,
+  payload: Record<string, unknown>,
+  createdAt = NOW,
+): OrchestrationThreadActivity {
+  return {
+    id: EventId.make(`activity-${kind}-${requestId}`),
+    tone: "info",
+    kind,
+    summary: kind,
+    payload: { requestId, ...payload },
+    turnId: null,
+    createdAt,
+  };
 }
 
 const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: HarnessOptions = {}) {
@@ -146,6 +170,20 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
         ),
       getProjectShellById: (projectId) =>
         Effect.succeed(projectId === PROJECT_ID ? Option.some(PROJECT) : Option.none()),
+      // The handlers only read `activities` off the detail; the rest of the
+      // thread is the shell.
+      getThreadDetailById: (threadId) =>
+        Ref.get(threads).pipe(
+          Effect.map((all) => {
+            const shell = all.find((thread) => thread.id === threadId);
+            return shell === undefined
+              ? Option.none()
+              : Option.some({
+                  ...shell,
+                  activities: options.activities?.[threadId] ?? [],
+                } as unknown as OrchestrationThread);
+          }),
+        ),
       getSnapshotSequence: () =>
         Ref.get(projectedSequence).pipe(Effect.map((snapshotSequence) => ({ snapshotSequence }))),
     }),
@@ -242,6 +280,78 @@ describe("deriveThreadTitle", () => {
   });
 });
 
+describe("commandCenterListenSummary", () => {
+  it("says the milestone, the thread, and only what the user must act on", () => {
+    const status = (overrides: Partial<OrchestrationThreadShell>) =>
+      commandCenterThreadStatus(makeThread(WORKER_ID, { title: "Update README", ...overrides }));
+    assert.strictEqual(
+      commandCenterListenSummary("finished", status({})),
+      'finished — "Update README"',
+    );
+    assert.strictEqual(
+      commandCenterListenSummary("needs-you", status({ hasPendingApprovals: true })),
+      'needs-you — "Update README": waiting for an approval',
+    );
+    assert.strictEqual(
+      commandCenterListenSummary("needs-you", status({ hasPendingUserInput: true })),
+      'needs-you — "Update README": waiting for an answer',
+    );
+    assert.strictEqual(
+      commandCenterListenSummary("needs-you", status({ hasActionableProposedPlan: true })),
+      'needs-you — "Update README": has a plan to review',
+    );
+    assert.strictEqual(
+      commandCenterListenSummary(
+        "failed",
+        status({
+          session: {
+            threadId: WORKER_ID,
+            status: "error",
+            providerName: "phi",
+            runtimeMode: "full-access",
+            activeTurnId: null,
+            lastError: "boom",
+            updatedAt: NOW,
+          },
+        }),
+      ),
+      'failed — "Update README": boom',
+    );
+    assert.strictEqual(
+      commandCenterListenSummary(
+        "timeout",
+        status({ latestTurn: latestTurn({ state: "running", completedAt: null }) }),
+      ),
+      'timeout — "Update README": still running, no milestone yet',
+    );
+  });
+});
+
+describe("commandCenterNormalizeAnswers", () => {
+  const request = {
+    requestId: ApprovalRequestId.make("q"),
+    kind: "question" as const,
+    prompt: "Which fruit?\nHow many?",
+    options: [],
+    questionIds: ["Which fruit?", "count"],
+  };
+  it("keeps matching ids, matches names case-insensitively, and leaves the rest alone", () => {
+    assert.deepStrictEqual(
+      commandCenterNormalizeAnswers({ "Which fruit?": "Pear", Count: 3, other: 1 }, request),
+      { "Which fruit?": "Pear", count: 3, other: 1 },
+    );
+  });
+  it("lands any key on the only question", () => {
+    assert.deepStrictEqual(
+      commandCenterNormalizeAnswers(
+        { fruit: "Pear" },
+        { ...request, questionIds: ["Which fruit?"] },
+      ),
+      { "Which fruit?": "Pear" },
+    );
+  });
+});
+
 describe("Command Center toolkit handlers", () => {
   it.effect("refuses every tool without the command-center capability", () =>
     Effect.gen(function* () {
@@ -270,6 +380,82 @@ describe("Command Center toolkit handlers", () => {
       assert.strictEqual(status.title, "Release watcher");
       assert.isTrue(status.hasPendingApprovals);
       assert.strictEqual(status.supervision, null);
+    }),
+  );
+
+  it.effect("thread_status lists what the thread is waiting on, in its own words", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        threads: [
+          makeThread(RELAY_ID),
+          makeThread(WORKER_ID, { hasPendingApprovals: true, hasPendingUserInput: true }),
+        ],
+        activities: {
+          [WORKER_ID]: [
+            requestActivity("approval.requested", "approval-old", { detail: "rm -rf build" }),
+            requestActivity("approval.resolved", "approval-old", {}, "2026-09-03T12:00:01.000Z"),
+            requestActivity(
+              "approval.requested",
+              "approval-1",
+              { detail: "pnpm publish", options: [{ id: "once", label: "Allow once" }] },
+              "2026-09-03T12:00:02.000Z",
+            ),
+            requestActivity(
+              "user-input.requested",
+              "question-1",
+              {
+                questions: [
+                  {
+                    id: "colour",
+                    header: "Colour",
+                    question: "Which colour do you prefer?",
+                    options: [{ label: "Blue" }, { label: "Green" }],
+                  },
+                ],
+              },
+              "2026-09-03T12:00:03.000Z",
+            ),
+          ],
+        },
+      });
+      const status = yield* commandCenterHandlers
+        .thread_status({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(status.pendingRequests, [
+        {
+          requestId: ApprovalRequestId.make("approval-1"),
+          kind: "approval",
+          prompt: "pnpm publish",
+          options: ["Allow once"],
+          questionIds: [],
+        },
+        {
+          requestId: ApprovalRequestId.make("question-1"),
+          kind: "question",
+          prompt: "Which colour do you prefer?",
+          options: ["Blue", "Green"],
+          questionIds: ["colour"],
+        },
+      ]);
+      assert.strictEqual(
+        commandCenterListenSummary("needs-you", status),
+        'needs-you — "Release watcher": waiting for an approval — pnpm publish (Allow once); Which colour do you prefer? (Blue / Green)',
+      );
+    }),
+  );
+
+  it.effect("thread_status skips the detail read when nothing is pending", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        activities: {
+          [WORKER_ID]: [requestActivity("approval.requested", "approval-1", { detail: "x" })],
+        },
+      });
+      const status = yield* commandCenterHandlers
+        .thread_status({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      // The shell says nothing is pending, so stale activities are not consulted.
+      assert.deepStrictEqual(status.pendingRequests, []);
     }),
   );
 
@@ -420,6 +606,58 @@ describe("Command Center toolkit handlers", () => {
     }),
   );
 
+  it.effect("thread_respond finds the one pending request when requestId is omitted", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        threads: [makeThread(RELAY_ID), makeThread(WORKER_ID, { hasPendingUserInput: true })],
+        activities: {
+          [WORKER_ID]: [
+            requestActivity("user-input.requested", "question-1", {
+              questions: [{ id: "colour", header: "Colour", question: "Which?", options: [] }],
+            }),
+          ],
+        },
+      });
+      // The relay keyed its answer by a word of its own; the thread's question
+      // id is what the provider callback needs.
+      yield* commandCenterHandlers
+        .thread_respond({ threadId: WORKER_ID, answers: { paint: "Green" } })
+        .pipe(Effect.provide(harness.layer));
+      const [command] = yield* recorded(harness.commands);
+      if (command?.type !== "thread.user-input.respond") {
+        assert.fail("expected a thread.user-input.respond command");
+      }
+      assert.strictEqual(command.requestId, ApprovalRequestId.make("question-1"));
+      assert.deepStrictEqual(command.answers, { colour: "Green" });
+
+      // No pending approval: an approval decision has nothing to land on.
+      const none = yield* commandCenterHandlers
+        .thread_respond({ threadId: WORKER_ID, decision: "accept" })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(none.detail, "no pending approval");
+    }),
+  );
+
+  it.effect("thread_respond insists on requestId when several requests are open", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        threads: [makeThread(RELAY_ID), makeThread(WORKER_ID, { hasPendingApprovals: true })],
+        activities: {
+          [WORKER_ID]: [
+            requestActivity("approval.requested", "approval-1", { detail: "a" }),
+            requestActivity("approval.requested", "approval-2", { detail: "b" }),
+          ],
+        },
+      });
+      const error = yield* commandCenterHandlers
+        .thread_respond({ threadId: WORKER_ID, decision: "accept" })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(error.detail, "approval-1");
+      assert.include(error.detail, "approval-2");
+      assert.deepStrictEqual(yield* recorded(harness.commands), []);
+    }),
+  );
+
   it.effect("thread_supervise sets supervision with the relay as supervisor", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
@@ -502,6 +740,10 @@ describe("Command Center toolkit handlers", () => {
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.milestone, "needs-you");
       assert.strictEqual(result.status.state, "needs-you");
+      assert.strictEqual(
+        result.summary,
+        `needs-you — "${result.status.title}": waiting for an answer`,
+      );
       assert.strictEqual(result.waitedMs, 0);
     }),
   );
