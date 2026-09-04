@@ -104,6 +104,7 @@ import {
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 
+import { ExowattFeadsSettingsSection } from "./ExowattFeadsSettings";
 import {
   SettingsUnavailableGroup,
   SettingResetButton,
@@ -1456,6 +1457,8 @@ export function IntegrationsSettingsPanel() {
         )}
       </SettingsSection>
       <DeviceIntegrationSettings />
+      {/* Exowatt: the feads work board. Server-authoritative like agent browser access. */}
+      <ExowattFeadsSettingsSection />
     </SettingsPageContainer>
   );
 }
