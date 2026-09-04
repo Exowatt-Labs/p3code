@@ -13,6 +13,7 @@ import {
   type OrchestrationCommand,
   type OrchestrationEvent,
   type OrchestrationLatestTurn,
+  type OrchestrationMessage,
   type OrchestrationProjectShell,
   type OrchestrationThread,
   type OrchestrationThreadActivity,
@@ -151,6 +152,8 @@ interface HarnessOptions {
   readonly threads?: ReadonlyArray<OrchestrationThreadShell>;
   /** Request activities per thread, served by the detail read. */
   readonly activities?: Readonly<Record<string, ReadonlyArray<OrchestrationThreadActivity>>>;
+  /** Messages per thread, served by the detail reads. */
+  readonly messages?: Readonly<Record<string, ReadonlyArray<OrchestrationMessage>>>;
   readonly invocation?: McpInvocationScope;
   /** Commands the fake engine rejects instead of recording. */
   readonly dispatchFailure?: (command: OrchestrationCommand) => boolean;
@@ -201,8 +204,8 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
         ),
       getProjectShellById: (projectId) =>
         Effect.succeed(projectId === PROJECT_ID ? Option.some(PROJECT) : Option.none()),
-      // The handlers only read `activities` off the detail; the rest of the
-      // thread is the shell.
+      // The handlers only read `activities` and `messages` off the detail; the
+      // rest of the thread is the shell.
       getThreadDetailById: (threadId) =>
         Ref.get(threads).pipe(
           Effect.map((all) => {
@@ -212,7 +215,51 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
               : Option.some({
                   ...shell,
                   activities: options.activities?.[threadId] ?? [],
+                  messages: options.messages?.[threadId] ?? [],
                 } as unknown as OrchestrationThread);
+          }),
+        ),
+      getShellSnapshot: () =>
+        Ref.get(threads).pipe(
+          Effect.map((all) => ({
+            snapshotSequence: 41,
+            projects: [PROJECT],
+            threads: all.filter((thread) => thread.archivedAt === null),
+            updatedAt: NOW,
+          })),
+        ),
+      getArchivedShellSnapshot: () =>
+        Ref.get(threads).pipe(
+          Effect.map((all) => ({
+            snapshotSequence: 41,
+            projects: [PROJECT],
+            threads: all.filter((thread) => thread.archivedAt !== null),
+            updatedAt: NOW,
+          })),
+        ),
+      // One page of "turns": the first page hands out a cursor, the page read
+      // with that cursor is the last.
+      getThreadDetailSnapshot: (threadId, window) =>
+        Ref.get(threads).pipe(
+          Effect.map((all) => {
+            const shell = all.find((thread) => thread.id === threadId);
+            if (shell === undefined) return Option.none();
+            const older = window?.beforeCursor !== undefined;
+            return Option.some({
+              snapshotSequence: 41,
+              thread: {
+                ...shell,
+                activities: [],
+                messages: (options.messages?.[threadId] ?? []).filter((message) =>
+                  older ? message.turnId === null : message.turnId !== null,
+                ),
+              } as unknown as OrchestrationThread,
+              page: {
+                beforeCursor: older ? null : "cursor-older",
+                hasMore: !older,
+                snapshotSequence: 41,
+              },
+            });
           }),
         ),
       getSnapshotSequence: () =>
@@ -381,6 +428,204 @@ describe("commandCenterNormalizeAnswers", () => {
       { "Which fruit?": "Pear" },
     );
   });
+});
+
+function message(
+  id: string,
+  role: OrchestrationMessage["role"],
+  text: string,
+  overrides: Partial<OrchestrationMessage> = {},
+): OrchestrationMessage {
+  return {
+    id: MessageId.make(id),
+    role,
+    text,
+    turnId: TurnId.make("turn-1"),
+    streaming: false,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+describe("Command Center read tools", () => {
+  it.effect("project_list names the projects with their default model", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const result = yield* commandCenterHandlers
+        .project_list({})
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(result.projects, [
+        {
+          projectId: PROJECT_ID,
+          title: "Exowatt",
+          workspaceRoot: "/workspace/exowatt",
+          defaultModelSelection: PROJECT_MODEL,
+          updatedAt: NOW,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("thread_list filters by state, newest first, and reads archived only on request", () =>
+    Effect.gen(function* () {
+      const ARCHIVED_ID = ThreadId.make("thread-archived");
+      const harness = yield* makeHarness({
+        threads: [
+          makeThread(RELAY_ID, { updatedAt: "2026-09-03T11:00:00.000Z" }),
+          makeThread(WORKER_ID, { hasPendingApprovals: true }),
+          makeThread(ARCHIVED_ID, { archivedAt: NOW, updatedAt: "2026-09-03T13:00:00.000Z" }),
+        ],
+      });
+      const all = yield* commandCenterHandlers.thread_list({}).pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        all.threads.map((thread) => [thread.threadId, thread.state]),
+        [
+          [WORKER_ID, "needs-you"],
+          [RELAY_ID, "finished"],
+        ],
+      );
+      assert.strictEqual(all.total, 2);
+
+      const needsYou = yield* commandCenterHandlers
+        .thread_list({ state: ["needs-you"], projectId: PROJECT_ID })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        needsYou.threads.map((thread) => thread.threadId),
+        [WORKER_ID],
+      );
+
+      const archived = yield* commandCenterHandlers
+        .thread_list({ state: ["archived"], limit: 1 })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        archived.threads.map((thread) => [thread.threadId, thread.state]),
+        [[ARCHIVED_ID, "archived"]],
+      );
+      assert.strictEqual(archived.total, 1);
+    }),
+  );
+
+  it.effect("thread_transcript pages through turns and bounds message length", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        messages: {
+          [WORKER_ID]: [
+            message("m-old", "user", "first request", { turnId: null }),
+            message("m-user", "user", "ship it", { origin: { threadId: RELAY_ID } }),
+            message("m-assistant", "assistant", "x".repeat(50)),
+          ],
+        },
+      });
+      const page = yield* commandCenterHandlers
+        .thread_transcript({ threadId: WORKER_ID, maxChars: 10 })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(page.title, "Release watcher");
+      assert.deepStrictEqual(
+        page.messages.map((entry) => [entry.messageId, entry.role, entry.text, entry.truncated]),
+        [
+          ["m-user", "user", "ship it", false],
+          ["m-assistant", "assistant", "xxxxxxxxxx…", true],
+        ],
+      );
+      assert.strictEqual(page.messages[0]?.originThreadId, RELAY_ID);
+      assert.deepStrictEqual(page.page, { beforeCursor: "cursor-older", hasMore: true });
+
+      const older = yield* commandCenterHandlers
+        .thread_transcript({ threadId: WORKER_ID, beforeCursor: "cursor-older" })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        older.messages.map((entry) => entry.messageId),
+        ["m-old"],
+      );
+      assert.deepStrictEqual(older.page, { beforeCursor: null, hasMore: false });
+
+      const missing = yield* commandCenterHandlers
+        .thread_transcript({ threadId: ThreadId.make("thread-missing") })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.strictEqual(missing.tool, "thread_transcript");
+    }),
+  );
+
+  it.effect("thread_summaries returns the digests the thread already has", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        activities: {
+          [WORKER_ID]: [
+            {
+              id: EventId.make("activity-task-1"),
+              tone: "info",
+              kind: "task.completed",
+              summary: "Task completed",
+              payload: {
+                taskId: "task-1",
+                status: "completed",
+                title: "Explore the uploader",
+                summary: "Found the retry gap in upload.ts",
+                resultOrigin: "subagent-results",
+                agentKind: "agent",
+              },
+              turnId: TurnId.make("turn-1"),
+              createdAt: "2026-09-03T11:45:00.000Z",
+            },
+            {
+              id: EventId.make("activity-task-2"),
+              tone: "error",
+              kind: "task.completed",
+              summary: "Task failed",
+              payload: { taskId: "task-2", status: "failed" },
+              turnId: TurnId.make("turn-1"),
+              createdAt: "2026-09-03T11:46:00.000Z",
+            },
+            {
+              id: EventId.make("activity-log-1"),
+              tone: "info",
+              kind: "command-center.dispatched",
+              summary: 'Dispatched "Fix uploader"',
+              payload: { targetThreadId: "thread-fix", targetTitle: "Fix uploader" },
+              turnId: null,
+              createdAt: "2026-09-03T11:47:00.000Z",
+            },
+          ],
+        },
+        messages: {
+          [WORKER_ID]: [
+            message("m-user", "user", "look into the uploader"),
+            message("message-1", "assistant", "The uploader drops files on flaky wifi."),
+          ],
+        },
+      });
+      const result = yield* commandCenterHandlers
+        .thread_summaries({ threadId: WORKER_ID, maxChars: 20 })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(result.state, "finished");
+      assert.strictEqual(result.latestAssistantText, "The uploader drops f…");
+      assert.isTrue(result.latestAssistantTruncated);
+      // Newest first, digest bounded, provider result reports flagged.
+      assert.deepStrictEqual(
+        result.taskCompletions.map((task) => [
+          task.taskId,
+          task.status,
+          task.resultOrigin,
+          task.summary,
+        ]),
+        [
+          ["task-2", "failed", null, null],
+          ["task-1", "completed", "subagent-results", "Found the retry gap…"],
+        ],
+      );
+      assert.deepStrictEqual(result.workLog, [
+        {
+          kind: "command-center.dispatched",
+          summary: 'Dispatched "Fix uploader"',
+          targetThreadId: ThreadId.make("thread-fix"),
+          targetTitle: "Fix uploader",
+          outcome: null,
+          createdAt: "2026-09-03T11:47:00.000Z",
+        },
+      ]);
+    }),
+  );
 });
 
 describe("Command Center toolkit handlers", () => {
