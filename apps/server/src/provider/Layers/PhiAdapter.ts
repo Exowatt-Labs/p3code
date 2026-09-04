@@ -773,11 +773,14 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           return;
         }
         const turnId = ctx.activeTurn?.turnId;
-        if (["notify", "setStatus", "setWidget", "setTitle", "set_editor_text"].includes(method)) {
-          const rawMessage =
-            phiRecordString(record, "message") ??
-            phiRecordString(record, "statusText") ??
-            phiRecordString(record, "title");
+        // Status, widget, title and editor requests are transient Phi UI chrome.
+        // Persisting them as runtime warnings turns animated status text (for
+        // example the subagent elapsed-time ticker) into thousands of chat rows.
+        // `notify` is the only non-blocking request that represents a durable
+        // user-facing message.
+        if (["setStatus", "setWidget", "setTitle", "set_editor_text"].includes(method)) return;
+        if (method === "notify") {
+          const rawMessage = phiRecordString(record, "message");
           const message = rawMessage ? stripAnsi(rawMessage).trim() : undefined;
           if (message) {
             yield* emit({
