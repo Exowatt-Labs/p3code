@@ -87,6 +87,110 @@ it("grants the command-center capability to bearer sessions that may operate", (
   ).toBe("insufficient_scope");
 });
 
+const environmentInvocation: McpInvocationContext.McpEnvironmentSessionScope = {
+  principal: "environment-session",
+  environmentId,
+  threadId: null,
+  sessionId: AuthSessionId.make("auth-session-mcp-test"),
+  subject: "agent-token-subject",
+  capabilities: new Set(["command-center"] as const),
+  issuedAt: 1,
+};
+const providerInvocation: McpInvocationContext.McpProviderSessionScope = {
+  principal: "provider-session",
+  environmentId,
+  threadId,
+  providerSessionId: "provider-session-mcp-test",
+  providerInstanceId: ProviderInstanceId.make("codex"),
+  capabilities: new Set(["preview"] as const),
+  issuedAt: 1,
+};
+
+const decodeBody = (response: HttpServerResponse.HttpServerResponse): string => {
+  expect(response.body._tag).toBe("Uint8Array");
+  return response.body._tag === "Uint8Array" ? new TextDecoder().decode(response.body.body) : "";
+};
+
+it("hides provider-only tools from environment-auth bearer sessions", () => {
+  expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, "preview_status")).toBe(true);
+  expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, "thread_list")).toBe(true);
+  expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "preview_status")).toBe(
+    false,
+  );
+  expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "preview_snapshot")).toBe(
+    false,
+  );
+  expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "thread_list")).toBe(true);
+  expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "project_list")).toBe(true);
+});
+
+it("filters tools/list responses for environment sessions and leaves everything else alone", () => {
+  const toolsList = {
+    jsonrpc: "2.0",
+    id: 2,
+    result: {
+      tools: [
+        { name: "preview_status", description: "provider only", inputSchema: { type: "object" } },
+        { name: "thread_list", description: "everyone", inputSchema: { type: "object" } },
+        { name: "preview_click", description: "provider only", inputSchema: { type: "object" } },
+      ],
+      nextCursor: "page-2",
+    },
+  };
+
+  const filtered = McpHttpServer.filterMcpToolsListResponse(
+    environmentInvocation,
+    HttpServerResponse.jsonUnsafe(toolsList),
+  );
+  expect(filtered.status).toBe(200);
+  expect(filtered.headers["content-type"]).toContain("application/json");
+  expect(JSON.parse(decodeBody(filtered))).toEqual({
+    jsonrpc: "2.0",
+    id: 2,
+    result: {
+      tools: [{ name: "thread_list", description: "everyone", inputSchema: { type: "object" } }],
+      nextCursor: "page-2",
+    },
+  });
+
+  // Provider sessions keep the full list, byte for byte.
+  const providerResponse = HttpServerResponse.jsonUnsafe(toolsList);
+  expect(McpHttpServer.filterMcpToolsListResponse(providerInvocation, providerResponse)).toBe(
+    providerResponse,
+  );
+
+  // A tools/list with nothing to hide is returned as the same response object.
+  const cleanResponse = HttpServerResponse.jsonUnsafe({
+    jsonrpc: "2.0",
+    id: 3,
+    result: { tools: [{ name: "thread_list", inputSchema: { type: "object" } }] },
+  });
+  expect(McpHttpServer.filterMcpToolsListResponse(environmentInvocation, cleanResponse)).toBe(
+    cleanResponse,
+  );
+
+  // Other JSON-RPC results (a tools/call whose payload mentions "tools") pass through.
+  const callResponse = HttpServerResponse.jsonUnsafe({
+    jsonrpc: "2.0",
+    id: 4,
+    result: { content: [{ type: "text", text: '{"tools":"preview_status"}' }] },
+  });
+  expect(McpHttpServer.filterMcpToolsListResponse(environmentInvocation, callResponse)).toBe(
+    callResponse,
+  );
+
+  // Non-JSON bodies are never touched.
+  const textResponse = HttpServerResponse.text('{"result":{"tools":[{"name":"preview_x"}]}}', {
+    contentType: "text/event-stream",
+  });
+  expect(McpHttpServer.filterMcpToolsListResponse(environmentInvocation, textResponse)).toBe(
+    textResponse,
+  );
+  expect(
+    McpHttpServer.filterMcpToolsListJson(environmentInvocation, "not json at all {tools"),
+  ).toBeNull();
+});
+
 it.effect("returns bounded structural preview snapshot failures", () =>
   Effect.scoped(
     Effect.gen(function* () {
