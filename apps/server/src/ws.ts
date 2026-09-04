@@ -2542,6 +2542,30 @@ const makeWsRpcLayer = (
             ExowattHarnessConfig.toggleHarnessMcpServer(input),
             { "rpc.aggregate": "server" },
           ),
+        [WS_METHODS.exowattHarnessMcpStatus]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattHarnessMcpStatus,
+            serverSettings.getSettings.pipe(
+              Effect.map((settings) => settings.providers.phi.binaryPath),
+              Effect.orElseSucceed(() => undefined),
+              Effect.flatMap((binaryPath) =>
+                ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, binaryPath),
+              ),
+            ),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattHarnessMcpConnect]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattHarnessMcpConnect,
+            serverSettings.getSettings.pipe(
+              Effect.map((settings) => settings.providers.phi.binaryPath),
+              Effect.orElseSucceed(() => undefined),
+              Effect.flatMap((binaryPath) =>
+                ExowattHarnessConfig.connectHarnessMcpServer(input, binaryPath),
+              ),
+            ),
+            { "rpc.aggregate": "server" },
+          ),
         [WS_METHODS.exowattHarnessAssetList]: (input) =>
           observeRpcEffect(
             WS_METHODS.exowattHarnessAssetList,
