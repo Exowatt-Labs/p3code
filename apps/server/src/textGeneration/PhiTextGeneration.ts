@@ -1,12 +1,12 @@
 /**
  * PhiTextGeneration – ancillary text generation through the Phi CLI.
  *
- * The stable Phi adapter owns interactive coding sessions over RPC. Thread
- * titles are produced separately by a one-shot `phi --print` run: no session
- * is persisted, no tools, extensions, skills, or context files are loaded, and
- * the prompt is delivered on stdin. The remaining ancillary writers (commit
- * messages, PR content, branch names, subagent icons) stay unsupported until
- * they have the same focused treatment.
+ * The stable Phi adapter owns interactive coding sessions over RPC. The
+ * ancillary writers (thread titles, commit messages, PR content, branch names,
+ * subagent icons) each run as a one-shot `phi --print`: no session is
+ * persisted, no tools, extensions, skills, or context files are loaded, and the
+ * prompt is delivered on stdin. The model prints a JSON object which is
+ * extracted and sanitized like the other CLI drivers.
  *
  * @module PhiTextGeneration
  */
@@ -17,18 +17,28 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 import { type ModelSelection, type PhiSettings, TextGenerationError } from "@t3tools/contracts";
+import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 
 import { DEFAULT_PHI_BINARY, parsePhiModelSlug } from "../provider/phi/PhiRpc.ts";
 import * as TextGeneration from "./TextGeneration.ts";
-import { buildThreadTitlePrompt } from "./TextGenerationPrompts.ts";
-import { normalizeCliError, sanitizeThreadTitle } from "./TextGenerationUtils.ts";
+import {
+  buildBranchNamePrompt,
+  buildCommitMessagePrompt,
+  buildPrContentPrompt,
+  buildSubagentIconPrompt,
+  buildThreadTitlePrompt,
+} from "./TextGenerationPrompts.ts";
+import {
+  normalizeCliError,
+  sanitizeCommitSubject,
+  sanitizePrTitle,
+  sanitizeThreadTitle,
+} from "./TextGenerationUtils.ts";
 
 const PHI_TIMEOUT_MS = 120_000;
-
-const isTextGenerationError = Schema.is(TextGenerationError);
 
 /**
  * `phi --print` flags for a self-contained generation run. `default` keeps
@@ -65,15 +75,6 @@ export const makePhiTextGeneration = Effect.fn("makePhiTextGeneration")(function
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const resolvedEnvironment = environment ?? process.env;
 
-  const unsupported = (operation: string) =>
-    Effect.fail(
-      new TextGenerationError({
-        operation,
-        detail:
-          "Phi ancillary text generation is unavailable in the temporary stable adapter; choose a dedicated text-generation provider.",
-      }),
-    );
-
   const readStreamAsString = <E>(
     operation: string,
     stream: Stream.Stream<Uint8Array, E>,
@@ -96,7 +97,12 @@ export const makePhiTextGeneration = Effect.fn("makePhiTextGeneration")(function
     outputSchemaJson,
     modelSelection,
   }: {
-    operation: "generateThreadTitle";
+    operation:
+      | "generateCommitMessage"
+      | "generatePrContent"
+      | "generateBranchName"
+      | "generateThreadTitle"
+      | "generateSubagentIcon";
     cwd: string;
     prompt: string;
     outputSchemaJson: S;
@@ -193,6 +199,79 @@ export const makePhiTextGeneration = Effect.fn("makePhiTextGeneration")(function
     );
   });
 
+  const generateCommitMessage: TextGeneration.TextGeneration["Service"]["generateCommitMessage"] =
+    Effect.fn("PhiTextGeneration.generateCommitMessage")(function* (input) {
+      const { prompt, outputSchema } = buildCommitMessagePrompt({
+        branch: input.branch,
+        stagedSummary: input.stagedSummary,
+        stagedPatch: input.stagedPatch,
+        includeBranch: input.includeBranch === true,
+        policy: input.policy,
+      });
+
+      const generated = yield* runPhiJson({
+        operation: "generateCommitMessage",
+        cwd: input.cwd,
+        prompt,
+        outputSchemaJson: outputSchema,
+        modelSelection: input.modelSelection,
+      });
+
+      return {
+        subject: sanitizeCommitSubject(generated.subject),
+        body: generated.body.trim(),
+        ...("branch" in generated && typeof generated.branch === "string"
+          ? { branch: sanitizeFeatureBranchName(generated.branch) }
+          : {}),
+      };
+    });
+
+  const generatePrContent: TextGeneration.TextGeneration["Service"]["generatePrContent"] =
+    Effect.fn("PhiTextGeneration.generatePrContent")(function* (input) {
+      const { prompt, outputSchema } = buildPrContentPrompt({
+        baseBranch: input.baseBranch,
+        headBranch: input.headBranch,
+        commitSummary: input.commitSummary,
+        diffSummary: input.diffSummary,
+        diffPatch: input.diffPatch,
+        policy: input.policy,
+        changeRequestTemplate: input.changeRequestTemplate,
+      });
+
+      const generated = yield* runPhiJson({
+        operation: "generatePrContent",
+        cwd: input.cwd,
+        prompt,
+        outputSchemaJson: outputSchema,
+        modelSelection: input.modelSelection,
+      });
+
+      return {
+        title: sanitizePrTitle(generated.title),
+        body: generated.body.trim(),
+      };
+    });
+
+  const generateBranchName: TextGeneration.TextGeneration["Service"]["generateBranchName"] =
+    Effect.fn("PhiTextGeneration.generateBranchName")(function* (input) {
+      const { prompt, outputSchema } = buildBranchNamePrompt({
+        message: input.message,
+        attachments: input.attachments,
+      });
+
+      const generated = yield* runPhiJson({
+        operation: "generateBranchName",
+        cwd: input.cwd,
+        prompt,
+        outputSchemaJson: outputSchema,
+        modelSelection: input.modelSelection,
+      });
+
+      return {
+        branch: sanitizeBranchFragment(generated.branch),
+      };
+    });
+
   const generateThreadTitle: TextGeneration.TextGeneration["Service"]["generateThreadTitle"] =
     Effect.fn("PhiTextGeneration.generateThreadTitle")(function* (input) {
       const { prompt, outputSchema } = buildThreadTitlePrompt({
@@ -207,28 +286,30 @@ export const makePhiTextGeneration = Effect.fn("makePhiTextGeneration")(function
         prompt,
         outputSchemaJson: outputSchema,
         modelSelection: input.modelSelection,
-      }).pipe(
-        Effect.mapError((cause) =>
-          isTextGenerationError(cause)
-            ? cause
-            : new TextGenerationError({
-                operation: "generateThreadTitle",
-                detail: "Phi CLI request failed.",
-                cause,
-              }),
-        ),
-      );
+      });
 
       return {
         title: sanitizeThreadTitle(generated.title),
       };
     });
 
+  const generateSubagentIcon: TextGeneration.TextGeneration["Service"]["generateSubagentIcon"] =
+    Effect.fn("PhiTextGeneration.generateSubagentIcon")(function* (input) {
+      const { prompt, outputSchema } = buildSubagentIconPrompt(input);
+      return yield* runPhiJson({
+        operation: "generateSubagentIcon",
+        cwd: input.cwd,
+        prompt,
+        outputSchemaJson: outputSchema,
+        modelSelection: input.modelSelection,
+      });
+    });
+
   return {
-    generateSubagentIcon: () => unsupported("generateSubagentIcon"),
-    generateCommitMessage: () => unsupported("generateCommitMessage"),
-    generatePrContent: () => unsupported("generatePrContent"),
-    generateBranchName: () => unsupported("generateBranchName"),
+    generateCommitMessage,
+    generatePrContent,
+    generateBranchName,
     generateThreadTitle,
+    generateSubagentIcon,
   } satisfies TextGeneration.TextGeneration["Service"];
 });

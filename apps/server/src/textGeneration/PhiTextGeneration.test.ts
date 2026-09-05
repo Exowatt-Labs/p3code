@@ -166,22 +166,99 @@ it.layer(PhiTextGenerationTestLayer)("PhiTextGeneration", (it) => {
     ),
   );
 
-  it.effect("still reports the other ancillary writers as unsupported", () =>
-    withFakePhi({ output: "{}" }, (textGeneration) =>
-      Effect.gen(function* () {
-        const result = yield* textGeneration
-          .generateBranchName({
+  it.effect("generates and sanitizes commit messages, including an optional branch", () =>
+    withFakePhi(
+      {
+        output:
+          '{"subject": "Add Phi ancillary writers with a very long subject line that keeps going well past the limit.", "body": "\\n- wire writers\\n- add tests\\n", "branch": "Feature/Phi Writers!"}',
+      },
+      (textGeneration, fake) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateCommitMessage({
             cwd: process.cwd(),
-            message: "hello",
+            branch: null,
+            stagedSummary: "M PhiTextGeneration.ts",
+            stagedPatch: "diff --git a/x b/x",
+            includeBranch: true,
+            modelSelection: SOL_SELECTION,
+          });
+          expect(generated.subject.length).toBeLessThanOrEqual(72);
+          expect(generated.subject.endsWith(".")).toBe(false);
+          expect(generated.body).toBe("- wire writers\n- add tests");
+          expect(generated.branch).toBeDefined();
+          expect(generated.branch).not.toContain(" ");
+          const stdin = yield* fake.readStdin;
+          expect(stdin).toContain("M PhiTextGeneration.ts");
+        }),
+    ),
+  );
+
+  it.effect("generates PR content", () =>
+    withFakePhi(
+      { output: '{"title": "Phi ancillary writers\\nextra", "body": "\\n## Why\\nBecause.\\n"}' },
+      (textGeneration, fake) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generatePrContent({
+            cwd: process.cwd(),
+            baseBranch: "exowatt/main",
+            headBranch: "fix/phi-ancillary-writers",
+            commitSummary: "abc fix: writers",
+            diffSummary: "1 file changed",
+            diffPatch: "diff --git a/x b/x",
             modelSelection: DEFAULT_SELECTION,
-          })
-          .pipe(Effect.result);
-        expect(Result.isFailure(result)).toBe(true);
-        if (Result.isFailure(result)) {
-          expect(result.failure.detail).toContain("unavailable");
-        }
+          });
+          expect(generated.title).toBe("Phi ancillary writers");
+          expect(generated.body).toBe("## Why\nBecause.");
+          const stdin = yield* fake.readStdin;
+          expect(stdin).toContain("fix/phi-ancillary-writers");
+        }),
+    ),
+  );
+
+  it.effect("generates a sanitized branch fragment", () =>
+    withFakePhi({ output: '{"branch": "Fix Phi Writers"}' }, (textGeneration) =>
+      Effect.gen(function* () {
+        const generated = yield* textGeneration.generateBranchName({
+          cwd: process.cwd(),
+          message: "fix the phi writers",
+          modelSelection: DEFAULT_SELECTION,
+        });
+        expect(generated.branch.length).toBeGreaterThan(0);
+        expect(generated.branch).not.toContain(" ");
+        expect(generated.branch).toBe(generated.branch.toLowerCase());
       }),
     ),
+  );
+
+  it.effect("returns a validated subagent icon and rejects unknown names", () =>
+    Effect.gen(function* () {
+      const ok = yield* withFakePhi({ output: '{"icon": "bug"}' }, (textGeneration) =>
+        textGeneration.generateSubagentIcon({
+          cwd: process.cwd(),
+          parentContext: "debugging",
+          title: "Find the crash",
+          description: "Trace the null deref",
+          modelSelection: DEFAULT_SELECTION,
+        }),
+      );
+      expect(ok.icon).toBe("bug");
+
+      const bad = yield* withFakePhi({ output: '{"icon": "not-an-icon"}' }, (textGeneration) =>
+        textGeneration
+          .generateSubagentIcon({
+            cwd: process.cwd(),
+            parentContext: "debugging",
+            title: "Find the crash",
+            description: "Trace the null deref",
+            modelSelection: DEFAULT_SELECTION,
+          })
+          .pipe(Effect.result),
+      );
+      expect(Result.isFailure(bad)).toBe(true);
+      if (Result.isFailure(bad)) {
+        expect(bad.failure.detail).toContain("invalid structured output");
+      }
+    }),
   );
 });
 
