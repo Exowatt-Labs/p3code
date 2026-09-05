@@ -38,6 +38,7 @@ import {
   ProviderAdapterSessionNotFoundError,
   ProviderAdapterValidationError,
 } from "../Errors.ts";
+import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import { materializePhiP3Extension, materializePhiRelayMcpConfig } from "../phi/PhiP3Extension.ts";
 import {
@@ -288,9 +289,10 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     const crypto = yield* Crypto.Crypto;
     const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const serverConfig = yield* ServerConfig;
+    const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();
     const runtimeEvents = yield* PubSub.unbounded<ProviderRuntimeEvent>();
     const sessions = new Map<ThreadId, PhiSessionContext>();
-    const environment = options.environment ?? process.env;
+    const environment = options.environment ?? harnessEnvironment;
     const connectionFactory = options.makeConnection ?? makePhiRpcConnection;
     const resolvedLaunchArgs = resolvePhiLaunchArgs(settings.launchArgs);
 

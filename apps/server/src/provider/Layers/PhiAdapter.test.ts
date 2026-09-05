@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import { type PhiRpcConnection, PhiRpcError, type PhiRpcRecord } from "../phi/PhiRpc.ts";
 import { makePhiAdapter } from "./PhiAdapter.ts";
 
@@ -61,9 +62,12 @@ function makeFakePhiConnection() {
   });
 }
 
-const testLayer = ServerConfig.layerTest(process.cwd(), {
-  prefix: "p3-phi-adapter-test-",
-}).pipe(Layer.provideMerge(NodeServices.layer));
+const testLayer = Layer.mergeAll(
+  ServerConfig.layerTest(process.cwd(), {
+    prefix: "p3-phi-adapter-test-",
+  }),
+  HarnessLaunchEnvironment.layerTest(undefined),
+).pipe(Layer.provideMerge(NodeServices.layer));
 
 describe("PhiAdapter", () => {
   it.effect("maps native Phi streaming events into stable runtime events", () =>

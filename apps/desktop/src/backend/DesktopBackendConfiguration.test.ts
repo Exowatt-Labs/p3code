@@ -16,6 +16,7 @@ import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
 
@@ -112,6 +113,7 @@ const withHarness = <A, E, R>(
     | FileSystem.FileSystem
     | DesktopBackendConfiguration.DesktopBackendConfiguration
   >,
+  harnessEnvironment?: Record<string, string>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -124,6 +126,12 @@ const withHarness = <A, E, R>(
         DesktopBackendConfiguration.layer.pipe(
           Layer.provideMerge(serverExposureLayer),
           Layer.provideMerge(DesktopAppSettings.layerTest()),
+          Layer.provideMerge(
+            Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
+              installIntoProcess: Effect.void,
+              harnessEnvironment: Effect.succeed(harnessEnvironment),
+            }),
+          ),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
           Layer.provideMerge(makeEnvironmentLayer(baseDir)),
@@ -258,6 +266,25 @@ describe("DesktopBackendConfiguration", () => {
         assert.match(first.bootstrap.desktopBootstrapToken, /^[0-9a-f]{48}$/i);
         assert.equal(second.bootstrap.desktopBootstrapToken, first.bootstrap.desktopBootstrapToken);
       }),
+    ),
+  );
+
+  it.effect("delivers the captured harness environment through the bootstrap envelope", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const config = yield* configuration.resolvePrimary;
+
+        assert.deepEqual(config.bootstrap.harnessEnvironment, {
+          SLACK_USER_TOKEN: "secret-marker",
+          OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example",
+        });
+        assert.notProperty(config.env, "SLACK_USER_TOKEN");
+      }),
+      {
+        SLACK_USER_TOKEN: "secret-marker",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example",
+      },
     ),
   );
 

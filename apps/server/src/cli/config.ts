@@ -454,6 +454,9 @@ export const resolveServerConfig = (
       desktopTelemetryFd,
       desktopTelemetryControlFd,
       resourceMonitorPath,
+      ...(bootstrap?.harnessEnvironment === undefined
+        ? {}
+        : { harnessEnvironment: bootstrap.harnessEnvironment }),
       autoBootstrapProjectFromCwd,
       logWebSocketEvents,
       tailscaleServeEnabled,
