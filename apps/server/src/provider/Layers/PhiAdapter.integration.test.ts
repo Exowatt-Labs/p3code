@@ -9,12 +9,16 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
+import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import { makePhiAdapter } from "./PhiAdapter.ts";
 
 const decodePhiSettings = Schema.decodeSync(PhiSettings);
-const testLayer = ServerConfig.layerTest(process.cwd(), {
-  prefix: "p3-phi-live-adapter-test",
-}).pipe(Layer.provideMerge(NodeServices.layer));
+const testLayer = Layer.mergeAll(
+  ServerConfig.layerTest(process.cwd(), {
+    prefix: "p3-phi-live-adapter-test",
+  }),
+  HarnessLaunchEnvironment.layerTest(undefined),
+).pipe(Layer.provideMerge(NodeServices.layer));
 
 describe("PhiAdapter real binary", () => {
   it.effect.skipIf(process.env.P3_RUN_PHI_LIVE_TURN !== "1")(

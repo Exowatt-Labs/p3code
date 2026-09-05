@@ -163,6 +163,10 @@ const desktopSshLayer = desktopSshEnvironmentLayer.pipe(
   Layer.provideMerge(DesktopSshPasswordPrompts.layer()),
 );
 
+// Shared by startup (which performs the one-time capture) and backend
+// configuration (which delivers that capture over the bootstrap fd).
+const desktopShellEnvironmentLayer = DesktopShellEnvironment.layer;
+
 const desktopServerExposureLayer = DesktopServerExposure.layer.pipe(
   Layer.provideMerge(DesktopNetworkInterfaces.layer),
   Layer.provideMerge(desktopFoundationLayer),
@@ -197,6 +201,7 @@ const desktopAppActivationLayer = DesktopAppActivation.layer.pipe(
 const desktopBackendLayer = DesktopBackendPool.layer.pipe(
   Layer.provideMerge(DesktopAppIdentity.layer),
   Layer.provideMerge(DesktopBackendConfiguration.layer),
+  Layer.provideMerge(desktopShellEnvironmentLayer),
   Layer.provideMerge(DesktopWslEnvironment.layer),
   Layer.provideMerge(DesktopWslServerTree.layer),
   Layer.provideMerge(DesktopTelemetryPublisher.layer),
@@ -219,7 +224,7 @@ const desktopApplicationLayer = Layer.mergeAll(
   desktopAppActivationLayer,
   DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
-  DesktopShellEnvironment.layer,
+  desktopShellEnvironmentLayer,
   desktopSshLayer,
 ).pipe(
   Layer.provideMerge(desktopSnapShotLayer),
