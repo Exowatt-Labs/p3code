@@ -478,6 +478,9 @@ export const resolveServerConfig = (
       desktopBrowserFd,
       desktopBrowserControlFd,
       resourceMonitorPath,
+      ...(bootstrap?.harnessEnvironment === undefined
+        ? {}
+        : { harnessEnvironment: bootstrap.harnessEnvironment }),
       autoBootstrapProjectFromCwd,
       logWebSocketEvents,
       tailscaleServeEnabled,
