@@ -107,6 +107,25 @@ describe("Exowatt harness MCP config", () => {
     });
   });
 
+  it("passes through phi's load-time config error and missing env names", () => {
+    const row = {
+      name: "slack",
+      transport: "http",
+      enabled: true,
+      authMode: "static",
+      credential: "n/a",
+      needsLogin: false,
+      loginInProgress: false,
+      configError:
+        "slack.headers.Authorization references $SLACK_USER_TOKEN, which is not set in the environment.",
+      missingEnv: ["SLACK_USER_TOKEN"],
+    };
+    expect(parsePhiMcpStatusOutput(JSON.stringify({ schema: 1, servers: [row] }))).toEqual({
+      available: true,
+      servers: [row],
+    });
+  });
+
   it.each(["not json", '{"error":"Unknown command: mcp"}', '{"schema":2,"servers":[]}'])(
     "degrades unsupported or malformed Phi MCP status output to unavailable: %s",
     (output) => {

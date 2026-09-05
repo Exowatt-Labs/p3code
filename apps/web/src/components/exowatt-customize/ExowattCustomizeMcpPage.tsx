@@ -71,22 +71,49 @@ function McpRuntimeStatusBadge({
 }) {
   if (!status) return null;
 
-  const { label, variant } = status.loginInProgress
-    ? { label: "login in progress", variant: "info" as const }
-    : status.needsLogin
-      ? { label: "login required", variant: "warning" as const }
-      : status.credential === "valid"
-        ? { label: "authenticated", variant: "success" as const }
-        : status.credential === "expired"
-          ? { label: "credential expired", variant: "warning" as const }
-          : status.credential === "absent"
-            ? { label: "not authenticated", variant: "secondary" as const }
-            : { label: "no login required", variant: "info" as const };
+  const { label, variant } = status.configError
+    ? { label: "misconfigured", variant: "destructive" as const }
+    : status.loginInProgress
+      ? { label: "login in progress", variant: "info" as const }
+      : status.needsLogin
+        ? { label: "login required", variant: "warning" as const }
+        : status.credential === "valid"
+          ? { label: "authenticated", variant: "success" as const }
+          : status.credential === "expired"
+            ? { label: "credential expired", variant: "warning" as const }
+            : status.credential === "absent"
+              ? { label: "not authenticated", variant: "secondary" as const }
+              : { label: "no login required", variant: "info" as const };
 
   return (
-    <Badge variant={variant} title={status.expiresAt ? `Expires ${status.expiresAt}` : undefined}>
+    <Badge
+      variant={variant}
+      title={status.configError ?? (status.expiresAt ? `Expires ${status.expiresAt}` : undefined)}
+    >
       {label}
     </Badge>
+  );
+}
+
+// phi resolves ${VAR} references from the environment it was launched with. P3
+// hands harnesses the user's login-shell environment, so the fix is always the
+// same: define the variable where login shells pick it up, then restart P3 Code
+// (phi re-reads mcp.json on /reload, but it cannot re-read its own environment).
+function McpConfigErrorHint({ status }: { readonly status: ExowattMcpRuntimeStatus }) {
+  if (!status.configError) return null;
+  const missing = status.missingEnv ?? [];
+  return (
+    <span className="block text-[11px] text-destructive">
+      {missing.length > 0 ? (
+        <>
+          Missing environment: {missing.map((name) => `$${name}`).join(", ")}. Set{" "}
+          {missing.length === 1 ? "it" : "them"} in <code>~/.pi/agent/phi.env</code> (sourced by{" "}
+          <code>~/.zprofile</code>) and restart P3 Code; this server is skipped until then.
+        </>
+      ) : (
+        <>{status.configError} — this server is skipped until the config is fixed.</>
+      )}
+    </span>
   );
 }
 
@@ -212,6 +239,7 @@ function HarnessMcpSection({
                       Environment: {server.envNames.join(", ")}
                     </span>
                   ) : null}
+                  {runtimeStatus ? <McpConfigErrorHint status={runtimeStatus} /> : null}
                   {connectError?.operationName === operationName ? (
                     <span className="block text-[11px] text-destructive">
                       {connectError.message}
@@ -221,7 +249,7 @@ function HarnessMcpSection({
               }
               control={
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  {runtimeStatus?.needsLogin ? (
+                  {runtimeStatus?.needsLogin && !runtimeStatus.configError ? (
                     <Button
                       size="xs"
                       variant="outline"
