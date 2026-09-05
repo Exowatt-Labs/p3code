@@ -9,6 +9,7 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { ServerConfig } from "../../config.ts";
+import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { makePhiTextGeneration } from "../../textGeneration/PhiTextGeneration.ts";
 import { ProviderDriverError } from "../Errors.ts";
@@ -96,7 +97,8 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       const httpClient = yield* HttpClient.HttpClient;
       const serverSettings = yield* ServerSettingsService;
       const { cwd } = yield* ServerConfig;
-      const processEnv = mergeProviderInstanceEnvironment(environment);
+      const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();
+      const processEnv = mergeProviderInstanceEnvironment(environment, harnessEnvironment);
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,

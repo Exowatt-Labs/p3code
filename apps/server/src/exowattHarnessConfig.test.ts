@@ -2,6 +2,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -22,6 +23,7 @@ import {
   resolveHarnessLocations,
   toggleMcpServerInContents,
 } from "./exowattHarnessConfig.ts";
+import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
 
 /** `ExowattHarnessConfigError` carries its wording in `reason`, not `message`. */
 const addFailureReason = (run: () => string): string => {
@@ -38,6 +40,11 @@ const fixture = (name: string) =>
     NodeURL.fileURLToPath(new URL(`./test-fixtures/exowatt-harness/${name}`, import.meta.url)),
     "utf8",
   );
+
+const harnessProcessLayer = Layer.mergeAll(
+  NodeServices.layer,
+  HarnessLaunchEnvironment.layerTest(undefined),
+);
 
 describe("Exowatt harness MCP config", () => {
   it("resolves all provider-registry harness paths", () => {
@@ -113,7 +120,7 @@ describe("Exowatt harness MCP config", () => {
         available: false,
         servers: [],
       });
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(harnessProcessLayer)),
   );
 
   it.effect("degrades a missing Phi binary to unavailable", () =>
@@ -122,7 +129,44 @@ describe("Exowatt harness MCP config", () => {
         available: false,
         servers: [],
       });
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(harnessProcessLayer)),
+  );
+
+  it.effect("launches Phi MCP commands with the captured login environment", () =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.promise(() =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "phi-login-env-")),
+      );
+      const fakePhi = NodePath.join(directory, "phi");
+      yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          NodeFSP.writeFile(
+            fakePhi,
+            [
+              "#!/bin/sh",
+              '[ "$P3_TEST_LOGIN_ENV_MARKER" = "from-login" ] || exit 7',
+              "printf '%s\\n' '{\"schema\":1,\"servers\":[]}'",
+              "",
+            ].join("\n"),
+            { mode: 0o755 },
+          ),
+        ),
+        () => Effect.promise(() => NodeFSP.rm(directory, { force: true, recursive: true })),
+      );
+
+      expect(yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, fakePhi)).toEqual({
+        available: true,
+        servers: [],
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          HarnessLaunchEnvironment.layerTest({ P3_TEST_LOGIN_ENV_MARKER: "from-login" }),
+        ),
+      ),
+    ),
   );
 
   // Regression: interrupting the scope only sends SIGTERM, so without a force-kill grace
@@ -154,7 +198,7 @@ describe("Exowatt harness MCP config", () => {
         // Status timeout is 10s; allow the force-kill grace plus scheduling slack, while
         // still failing well before the child's own 60s lifetime.
         expect(elapsedMs).toBeLessThan(20_000);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(harnessProcessLayer)),
     { timeout: 40_000 },
   );
 
