@@ -99,6 +99,11 @@ export const ExowattMcpRuntimeStatus = Schema.Struct({
   expiresAt: Schema.optionalKey(Schema.String),
   needsLogin: Schema.Boolean,
   loginInProgress: Schema.Boolean,
+  // Added in phi 0.83.0-exo.34; optional so older phi builds still decode.
+  // A non-null configError means phi dropped the server at load time (parse or
+  // unresolved ${VAR}); it says nothing about the remote. Names only, never values.
+  configError: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  missingEnv: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type ExowattMcpRuntimeStatus = typeof ExowattMcpRuntimeStatus.Type;
 
