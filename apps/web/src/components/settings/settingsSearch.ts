@@ -3,6 +3,7 @@ import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/uti
 
 export type SettingsPath =
   | "/settings/general"
+  | "/settings/pets"
   | "/settings/appearance"
   | "/settings/keybindings"
   | "/settings/providers"
@@ -49,6 +50,7 @@ export interface SettingsSearchAvailability {
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/general": "General",
   "/settings/appearance": "Appearance",
+  "/settings/pets": "Pets",
   "/settings/keybindings": "Keybindings",
   "/settings/providers": "Providers",
   "/settings/integrations": "Integrations",
@@ -63,6 +65,12 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
  * that may not be mounted point at their nearest stable section instead.
  */
 export const SETTINGS_SEARCH_ITEMS = [
+  {
+    id: "pets",
+    title: "Pets",
+    to: "/settings/pets",
+    searchTerms: ["Romeo cat companion animation size cursor import disable"],
+  },
   {
     id: "color-scheme",
     title: "Color scheme",

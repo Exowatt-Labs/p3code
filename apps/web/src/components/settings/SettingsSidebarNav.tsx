@@ -15,6 +15,7 @@ import {
   KeyboardIcon,
   Link2Icon,
   PaletteIcon,
+  PawPrintIcon,
   SearchIcon,
   Settings2Icon,
   XIcon,
@@ -49,6 +50,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
 > = {
   "/settings/general": Settings2Icon,
   "/settings/appearance": PaletteIcon,
+  "/settings/pets": PawPrintIcon,
   "/settings/keybindings": KeyboardIcon,
   "/settings/providers": BotIcon,
   "/settings/integrations": BlocksIcon,
