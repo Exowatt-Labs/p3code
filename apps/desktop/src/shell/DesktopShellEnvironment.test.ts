@@ -100,6 +100,28 @@ function runShellEnvironment(input: {
 }
 
 describe("DesktopShellEnvironment", () => {
+  it("parses NUL-separated environments without truncating equals signs or newlines", () => {
+    assert.deepEqual(
+      DesktopShellEnvironment.parseNullSeparatedEnvironment(
+        [
+          "SIMPLE=value",
+          "WITH_EQUALS=left=middle=right",
+          "WITH_NEWLINE=first line\nsecond line",
+          "=missing-name",
+          "INVALID-NAME=ignored",
+          "EMPTY=",
+          "",
+        ].join("\0"),
+      ),
+      {
+        SIMPLE: "value",
+        WITH_EQUALS: "left=middle=right",
+        WITH_NEWLINE: "first line\nsecond line",
+        EMPTY: "",
+      },
+    );
+  });
+
   it.effect("hydrates PATH and missing SSH_AUTH_SOCK from the login shell on macOS", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {
