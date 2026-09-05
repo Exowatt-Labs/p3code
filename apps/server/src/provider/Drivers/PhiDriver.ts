@@ -168,7 +168,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         enabled,
         snapshot,
         adapter,
-        textGeneration: makePhiTextGeneration(),
+        textGeneration: yield* makePhiTextGeneration(effectiveConfig, processEnv),
       } satisfies ProviderInstance;
     }),
 };
