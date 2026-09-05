@@ -559,9 +559,30 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       }
     }
 
-    return fullEnvironment;
+    return reconcileHarnessEnvironment(fullEnvironment, config.env);
   },
 );
+
+/**
+ * The harness base environment is the raw login-shell capture, but the allowlisted
+ * names above were deliberately reconciled with the inherited desktop values (PATH
+ * merged with the launcher PATH, an inherited SSH_AUTH_SOCK kept, the macOS UTF-8
+ * locale fallback, a discovered DBus address). Harness children must see those
+ * same resolved values, otherwise a phi found only through the launcher PATH becomes
+ * unresolvable and the locale fix silently stops applying to agents.
+ */
+export const reconcileHarnessEnvironment = (
+  fullEnvironment: EnvironmentPatch,
+  reconciled: NodeJS.ProcessEnv,
+): EnvironmentPatch => {
+  if (Object.keys(fullEnvironment).length === 0) return fullEnvironment;
+  const result: EnvironmentPatch = { ...fullEnvironment };
+  for (const name of [...LOGIN_SHELL_ENV_NAMES, "LC_CTYPE"]) {
+    const value = reconciled[name];
+    if (value !== undefined && value !== "") result[name] = value;
+  }
+  return result;
+};
 
 const installShellEnvironment = (
   config: ShellEnvironmentConfig,

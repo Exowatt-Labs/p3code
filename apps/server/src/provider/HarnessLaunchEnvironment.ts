@@ -5,18 +5,39 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 
-// These values alter Node/Electron process startup rather than configuring a
-// harness. In particular, ELECTRON_RUN_AS_NODE would make an Electron-backed
-// harness run as plain Node, NODE_OPTIONS injects runtime flags, NODE_CHANNEL_FD
-// attaches an inherited IPC channel, and ORIGINAL_XDG_CURRENT_DESKTOP is an
-// Electron launcher implementation detail. Never forward them from the login
-// shell capture; explicit P3 launch overlays remain authoritative.
+// These values alter how a harness process starts rather than configuring it, so
+// they are stripped from EVERY base environment — the login-shell capture and the
+// process.env fallbacks alike. The fallback matters: the desktop deliberately runs
+// this server with ELECTRON_RUN_AS_NODE=1, so an unfiltered fallback would forward
+// exactly the variable this list exists to block.
+//
+// - ELECTRON_RUN_AS_NODE: makes an Electron-backed harness run as plain Node.
+// - NODE_OPTIONS / BUN_OPTIONS: inject runtime flags or a --preload into the child.
+//   phi is a Bun executable, so BUN_OPTIONS=--preload=x.js fully hijacks it
+//   (verified against the installed binary).
+// - NODE_CHANNEL_FD: attaches an inherited IPC channel the child did not ask for.
+// - ORIGINAL_XDG_CURRENT_DESKTOP: Electron launcher implementation detail.
+// - PWD / OLDPWD: describe the login shell's directory, not the spawn cwd; tools
+//   that read $PWD instead of getcwd() would otherwise see the wrong project.
+// Deliberately NOT a NODE_*/BUN_* wildcard: certificate paths and similar are
+// legitimate user configuration.
 export const HARNESS_ENVIRONMENT_DENYLIST = new Set([
   "ELECTRON_RUN_AS_NODE",
   "NODE_OPTIONS",
+  "BUN_OPTIONS",
   "NODE_CHANNEL_FD",
   "ORIGINAL_XDG_CURRENT_DESKTOP",
+  "PWD",
+  "OLDPWD",
 ]);
+
+/** Strip the denylist from any candidate base environment. Names only; values untouched. */
+export const sanitizeHarnessEnvironment = (
+  environment: Readonly<NodeJS.ProcessEnv>,
+): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(environment).filter(([name]) => !HARNESS_ENVIRONMENT_DENYLIST.has(name)),
+  );
 
 export class HarnessLaunchEnvironment extends Context.Service<
   HarnessLaunchEnvironment,
@@ -29,14 +50,9 @@ export function make(
   loginShellEnvironment: Readonly<Record<string, string>> | undefined,
   fallbackEnvironment: NodeJS.ProcessEnv = process.env,
 ): HarnessLaunchEnvironment["Service"] {
-  const baseEnvironment =
-    loginShellEnvironment === undefined
-      ? fallbackEnvironment
-      : Object.fromEntries(
-          Object.entries(loginShellEnvironment).filter(
-            ([name]) => !HARNESS_ENVIRONMENT_DENYLIST.has(name),
-          ),
-        );
+  const baseEnvironment = sanitizeHarnessEnvironment(
+    loginShellEnvironment === undefined ? fallbackEnvironment : loginShellEnvironment,
+  );
 
   return HarnessLaunchEnvironment.of({
     forChild: (overlay = {}) => ({ ...baseEnvironment, ...overlay }),
@@ -47,7 +63,7 @@ export const forChild = (overlay: Readonly<NodeJS.ProcessEnv> = {}) =>
   Effect.serviceOption(HarnessLaunchEnvironment).pipe(
     Effect.map(
       Option.match({
-        onNone: () => ({ ...process.env, ...overlay }),
+        onNone: () => ({ ...sanitizeHarnessEnvironment(process.env), ...overlay }),
         onSome: (service) => service.forChild(overlay),
       }),
     ),
