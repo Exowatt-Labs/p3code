@@ -36,6 +36,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
 import { DEFAULT_PHI_BINARY } from "./provider/phi/PhiRpc.ts";
 import { spawnAndCollect } from "./provider/providerSnapshot.ts";
 
@@ -606,10 +607,9 @@ const runPhiMcpCommand = Effect.fn("runPhiMcpCommand")(function* (
   timeoutMs: number,
 ) {
   const command = binaryPath?.trim() || DEFAULT_PHI_BINARY;
-  const environment = {
-    ...process.env,
-    ...(args[0] === "login" ? { PHI_MCP_BROWSER_AUTH: "1" } : {}),
-  };
+  const environment = yield* HarnessLaunchEnvironment.forChild(
+    args[0] === "login" ? { PHI_MCP_BROWSER_AUTH: "1" } : {},
+  );
   const attempt = Effect.gen(function* () {
     const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
     return yield* spawnAndCollect(
