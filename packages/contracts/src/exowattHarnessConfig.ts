@@ -90,6 +90,15 @@ export const ExowattHarnessMcpToggleInput = Schema.Struct({
 });
 export type ExowattHarnessMcpToggleInput = typeof ExowattHarnessMcpToggleInput.Type;
 
+export const ExowattHarnessMcpToggleResult = Schema.Struct({
+  harness: ExowattHarnessId,
+  name: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+  /** Raw-config harnesses return refreshed inventory; Phi owns effective state externally. */
+  inventory: Schema.NullOr(ExowattHarnessMcpInventoryResult),
+});
+export type ExowattHarnessMcpToggleResult = typeof ExowattHarnessMcpToggleResult.Type;
+
 export const ExowattMcpRuntimeStatus = Schema.Struct({
   name: TrimmedNonEmptyString,
   transport: ExowattMcpTransport,
@@ -114,6 +123,8 @@ export type ExowattHarnessMcpStatusInput = typeof ExowattHarnessMcpStatusInput.T
 
 export const ExowattHarnessMcpStatusResult = Schema.Struct({
   available: Schema.Boolean,
+  /** True only when the installed Phi advertises the sidecar-backed control CLI. */
+  supportsEnablement: Schema.Boolean,
   servers: Schema.Array(ExowattMcpRuntimeStatus),
 });
 export type ExowattHarnessMcpStatusResult = typeof ExowattHarnessMcpStatusResult.Type;

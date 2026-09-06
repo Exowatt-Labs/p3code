@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import * as Cause from "effect/Cause";
 import type {
   ExowattHarnessId,
   ExowattHarnessMcpInventory,
@@ -44,6 +45,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { ExowattConnectorsSection } from "./ExowattConnectorsSection";
+import { environmentScopedValue, resolveMcpEnablementControl } from "./exowattMcp.logic";
 
 const EMPTY_INVENTORY: ExowattHarnessMcpInventoryResult = { harnesses: [] };
 const EMPTY_RUNTIME_STATUSES: ReadonlyMap<string, ExowattMcpRuntimeStatus> = new Map();
@@ -149,6 +151,7 @@ function HarnessMcpSection({
   connectBusyName,
   connectError,
   runtimeRefreshing,
+  runtimeSupportsEnablement,
   onAdd,
   onToggle,
   onConnect,
@@ -162,6 +165,7 @@ function HarnessMcpSection({
   readonly connectBusyName: string | null;
   readonly connectError: { readonly operationName: string; readonly message: string } | null;
   readonly runtimeRefreshing: boolean;
+  readonly runtimeSupportsEnablement: boolean;
   readonly onAdd: (harness: ExowattHarnessId) => void;
   readonly onToggle: (harness: ExowattHarnessId, name: string, enabled: boolean) => void;
   readonly onConnect: (harness: ExowattHarnessId, name: string) => void;
@@ -213,10 +217,13 @@ function HarnessMcpSection({
         inventory.servers.map((server) => {
           const operationName = `${inventory.harness}:${server.name}`;
           const runtimeStatus = runtimeStatuses.get(server.name);
-          const enabled =
-            inventory.harness === "phi" && runtimeStatus
-              ? runtimeStatus.enabled
-              : server.status === "enabled";
+          const { enabled, canToggle: hasEnablementControl } = resolveMcpEnablementControl({
+            harness: inventory.harness,
+            rawStatus: server.status,
+            runtimeStatus,
+            runtimeSupportsEnablement,
+          });
+          const canToggle = inventory.supportsToggle && hasEnablementControl;
           const connecting = connectBusyName === operationName;
           return (
             <SettingsRow
@@ -225,7 +232,11 @@ function HarnessMcpSection({
                 <span className="flex flex-wrap items-center gap-2">
                   {server.name}
                   <Badge variant={enabled ? "success" : "secondary"}>
-                    {enabled ? "enabled" : "disabled"}
+                    {enabled === undefined
+                      ? "status unavailable"
+                      : enabled
+                        ? "enabled"
+                        : "disabled"}
                   </Badge>
                   <McpRuntimeStatusBadge status={runtimeStatus} />
                 </span>
@@ -258,7 +269,7 @@ function HarnessMcpSection({
               }
               control={
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  {enabled && runtimeStatus?.needsLogin && !runtimeStatus.configError ? (
+                  {enabled === true && runtimeStatus?.needsLogin && !runtimeStatus.configError ? (
                     <Button
                       size="xs"
                       variant="outline"
@@ -280,13 +291,13 @@ function HarnessMcpSection({
                     onReveal={onReveal}
                     revealLabel={revealLabel}
                   />
-                  {inventory.supportsToggle ? (
+                  {canToggle ? (
                     busyName === operationName ? (
                       <LoaderIcon className="mx-2 size-4 animate-spin text-muted-foreground" />
                     ) : (
                       <Switch
                         aria-label={`${enabled ? "Disable" : "Enable"} ${server.name}`}
-                        checked={enabled}
+                        checked={enabled ?? false}
                         onCheckedChange={(enabled) =>
                           onToggle(inventory.harness, server.name, enabled)
                         }
@@ -471,7 +482,19 @@ export function ExowattCustomizeMcpPage() {
   });
   const revealPath = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors);
-  const [inventory, setInventory] = useState(EMPTY_INVENTORY);
+  const [inventoryState, setInventoryState] = useState<{
+    readonly environmentId: string | null;
+    readonly value: ExowattHarnessMcpInventoryResult;
+  }>({ environmentId: null, value: EMPTY_INVENTORY });
+  // Never render rows from a previous environment under the newly selected ID.
+  // This makes stale rows non-actionable on the very first switched render, before
+  // effects run or the new query resolves.
+  const inventory = environmentScopedValue(environmentId, inventoryState, EMPTY_INVENTORY);
+  const [runtimeState, setRuntimeState] = useState<{
+    readonly environmentId: string | null;
+    readonly value: typeof runtimeQuery.data | undefined;
+  }>({ environmentId: null, value: undefined });
+  const runtimeData = environmentScopedValue(environmentId, runtimeState, undefined);
   const [addingHarness, setAddingHarness] = useState<ExowattHarnessId | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyName, setBusyName] = useState<string | null>(null);
@@ -486,13 +509,25 @@ export function ExowattCustomizeMcpPage() {
   const environmentIdRef = useRef(environmentId);
   useEffect(() => {
     environmentIdRef.current = environmentId;
+    setAddingHarness(null);
+    setSaving(false);
+    setBusyName(null);
     setConnectBusyName(null);
     setConnectError(null);
+    setFormError(null);
   }, [environmentId]);
 
   useEffect(() => {
-    if (query.data) setInventory(query.data);
-  }, [query.data]);
+    if (environmentId !== null && query.data && !query.isPending) {
+      setInventoryState({ environmentId, value: query.data });
+    }
+  }, [environmentId, query.data, query.isPending]);
+
+  useEffect(() => {
+    if (environmentId !== null && runtimeQuery.data && !runtimeQuery.isPending) {
+      setRuntimeState({ environmentId, value: runtimeQuery.data });
+    }
+  }, [environmentId, runtimeQuery.data, runtimeQuery.isPending]);
 
   const selectedHarness = useMemo(
     () => inventory.harnesses.find((item) => item.harness === addingHarness) ?? null,
@@ -500,10 +535,10 @@ export function ExowattCustomizeMcpPage() {
   );
   const runtimeStatuses = useMemo(
     () =>
-      runtimeQuery.data?.available
-        ? new Map(runtimeQuery.data.servers.map((status) => [status.name, status]))
+      runtimeData?.available
+        ? new Map(runtimeData.servers.map((status) => [status.name, status]))
         : EMPTY_RUNTIME_STATUSES,
-    [runtimeQuery.data],
+    [runtimeData],
   );
   const os = primaryEnvironment?.serverConfig?.environment.platform.os ?? "unknown";
   const revealLabel = revealInFileExplorerLabelForOs(os);
@@ -528,15 +563,26 @@ export function ExowattCustomizeMcpPage() {
       });
       if (environmentIdRef.current !== startedInEnvironmentId) return;
       setBusyName(null);
+      // A timeout can race a successful sidecar commit. Always re-read effective
+      // state before deciding what the row should show.
+      runtimeQuery.refresh();
       if (result._tag === "Success") {
-        setInventory(result.value);
-        runtimeQuery.refresh();
+        if (result.value.inventory) {
+          setInventoryState({
+            environmentId: startedInEnvironmentId,
+            value: result.value.inventory,
+          });
+        }
         return;
       }
-      setConnectError({
-        operationName,
-        message: `P3 could not ${enabled ? "enable" : "disable"} this MCP server. Check the Phi version and configuration permissions.`,
-      });
+      const failure = Cause.squash(result.cause);
+      const reason =
+        failure && typeof failure === "object" && "reason" in failure
+          ? String(failure.reason)
+          : failure instanceof Error
+            ? failure.message
+            : `P3 could not ${enabled ? "enable" : "disable"} this MCP server.`;
+      setConnectError({ operationName, message: reason });
     })();
   };
   const connect = (harness: ExowattHarnessId, name: string) => {
@@ -577,13 +623,15 @@ export function ExowattCustomizeMcpPage() {
     readonly env: string;
   }) => {
     if (environmentId === null || addingHarness === null) return;
+    const startedInEnvironmentId = environmentId;
+    const targetHarness = addingHarness;
     setSaving(true);
     setFormError(null);
     void (async () => {
       const result = await addMcpServer({
-        environmentId,
+        environmentId: startedInEnvironmentId,
         input: {
-          harness: addingHarness,
+          harness: targetHarness,
           name: form.name.trim(),
           transport: form.transport,
           ...(form.transport === "stdio"
@@ -593,9 +641,10 @@ export function ExowattCustomizeMcpPage() {
           env: [...parseEnvironment(form.env)],
         },
       });
+      if (environmentIdRef.current !== startedInEnvironmentId) return;
       setSaving(false);
       if (result._tag === "Success") {
-        setInventory(result.value);
+        setInventoryState({ environmentId: startedInEnvironmentId, value: result.value });
         setAddingHarness(null);
       } else {
         setFormError(
@@ -667,7 +716,7 @@ export function ExowattCustomizeMcpPage() {
             <ExowattConnectorsSection
               environmentId={environmentId}
               inventories={inventory.harnesses}
-              onInventoryChange={setInventory}
+              onInventoryChange={(value) => setInventoryState({ environmentId, value })}
             />
             {inventory.harnesses.map((item) => (
               <HarnessMcpSection
@@ -677,6 +726,9 @@ export function ExowattCustomizeMcpPage() {
                 busyName={busyName}
                 connectBusyName={connectBusyName}
                 runtimeRefreshing={runtimeQuery.isPending}
+                runtimeSupportsEnablement={
+                  runtimeData?.available === true && runtimeData.supportsEnablement
+                }
                 connectError={connectError}
                 onAdd={(harness) => {
                   setFormError(null);

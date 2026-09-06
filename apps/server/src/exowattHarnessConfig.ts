@@ -86,6 +86,9 @@ export function formatSupportsHttpHeaders(format: HarnessFormat): boolean {
 const isHarnessConfigError = Schema.is(ExowattHarnessConfigError);
 const PhiMcpStatusEnvelope = Schema.Struct({
   schema: Schema.Literal(1),
+  capabilities: Schema.optionalKey(
+    Schema.Struct({ enablement: Schema.optionalKey(Schema.Boolean) }),
+  ),
   servers: Schema.Array(ExowattMcpRuntimeStatus),
 });
 const PhiMcpErrorEnvelope = Schema.Struct({ error: Schema.String });
@@ -95,7 +98,11 @@ const decodePhiMcpStatusJson = Schema.decodeUnknownOption(
 const decodePhiMcpErrorJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(PhiMcpErrorEnvelope),
 );
-const MCP_STATUS_UNAVAILABLE: ExowattHarnessMcpStatusResult = { available: false, servers: [] };
+const MCP_STATUS_UNAVAILABLE: ExowattHarnessMcpStatusResult = {
+  available: false,
+  supportsEnablement: false,
+  servers: [],
+};
 const MCP_STATUS_TIMEOUT_MS = 10_000;
 const MCP_TOGGLE_TIMEOUT_MS = 10_000;
 const MCP_LOGIN_TIMEOUT_MS = 10 * 60_000;
@@ -133,7 +140,7 @@ export function resolveHarnessLocations(
       harness: "phi",
       label: LABELS.phi,
       rootPath: phiRoot,
-      configPath: NodePath.join(phiRoot, "mcp.json"),
+      configPath: env.PHI_MCP_CONFIG || NodePath.join(phiRoot, "mcp.json"),
       format: "json-mcpServers",
       // Phi owns effective enablement in its locked sidecar; P3 toggles it only
       // through `phi mcp enable|disable`, never by editing this JSON file.
@@ -541,43 +548,49 @@ async function inventoryFor(location: HarnessLocation): Promise<ExowattHarnessMc
   };
 }
 
-async function list(): Promise<ExowattHarnessMcpInventoryResult> {
-  const locations = resolveHarnessLocations();
+async function list(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<ExowattHarnessMcpInventoryResult> {
+  const locations = resolveHarnessLocations(NodeOS.homedir(), env);
   return {
     harnesses: await Promise.all(HARNESSES.map((harness) => inventoryFor(locations[harness]))),
   };
 }
 
-export const listHarnessMcpConfigs = Effect.fn("listHarnessMcpConfigs")(() =>
-  Effect.tryPromise({
-    try: list,
+export const listHarnessMcpConfigs = Effect.fn("listHarnessMcpConfigs")(function* () {
+  const env = yield* HarnessLaunchEnvironment.forChild();
+  return yield* Effect.tryPromise({
+    try: () => list(env),
     catch: (cause) => error("list", cause instanceof Error ? cause.message : String(cause)),
-  }),
-);
+  });
+});
 
-export const addHarnessMcpServer = Effect.fn("addHarnessMcpServer")(
-  (input: ExowattHarnessMcpAddInput) =>
-    Effect.tryPromise({
-      try: async () => {
-        const location = resolveHarnessLocations()[input.harness];
-        const configPath = await existingConfigPath(location);
-        const raw = await readOptional(configPath);
-        const next = addMcpServerToContents(location.format, raw, input);
-        await atomicWrite(configPath, next);
-        return list();
-      },
-      catch: (cause) =>
-        isHarnessConfigError(cause)
-          ? cause
-          : error("add", cause instanceof Error ? cause.message : String(cause)),
-    }),
-);
+export const addHarnessMcpServer = Effect.fn("addHarnessMcpServer")(function* (
+  input: ExowattHarnessMcpAddInput,
+) {
+  const env = yield* HarnessLaunchEnvironment.forChild();
+  return yield* Effect.tryPromise({
+    try: async () => {
+      const location = resolveHarnessLocations(NodeOS.homedir(), env)[input.harness];
+      const configPath = await existingConfigPath(location);
+      const raw = await readOptional(configPath);
+      const next = addMcpServerToContents(location.format, raw, input);
+      await atomicWrite(configPath, next);
+      return list(env);
+    },
+    catch: (cause) =>
+      isHarnessConfigError(cause)
+        ? cause
+        : error("add", cause instanceof Error ? cause.message : String(cause)),
+  });
+});
 
 export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(function* (
   input: ExowattHarnessMcpToggleInput,
   binaryPath?: string,
 ) {
-  const location = resolveHarnessLocations()[input.harness];
+  const env = yield* HarnessLaunchEnvironment.forChild();
+  const location = resolveHarnessLocations(NodeOS.homedir(), env)[input.harness];
   if (!location.supportsToggle) {
     return yield* Effect.fail(
       error("toggle", `${location.label} does not expose a stable MCP enable/disable setting.`),
@@ -596,28 +609,33 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(functi
         "Phi MCP enablement did not complete.";
       return yield* Effect.fail(error("toggle", reason));
     }
-    return yield* listHarnessMcpConfigs();
+    return { harness: input.harness, name: input.name, enabled: input.enabled, inventory: null };
   }
 
-  return yield* Effect.tryPromise({
+  const inventory = yield* Effect.tryPromise({
     try: async () => {
       const configPath = await existingConfigPath(location);
       const raw = await readOptional(configPath);
       const next = toggleMcpServerInContents(location.format, raw, input.name, input.enabled);
       await atomicWrite(configPath, next);
-      return list();
+      return list(env);
     },
     catch: (cause) =>
       isHarnessConfigError(cause)
         ? cause
         : error("toggle", cause instanceof Error ? cause.message : String(cause)),
   });
+  return { harness: input.harness, name: input.name, enabled: input.enabled, inventory };
 });
 
 export function parsePhiMcpStatusOutput(output: string): ExowattHarnessMcpStatusResult {
   return Option.match(decodePhiMcpStatusJson(output.trim()), {
     onNone: () => MCP_STATUS_UNAVAILABLE,
-    onSome: ({ servers }) => ({ available: true, servers: [...servers] }),
+    onSome: ({ capabilities, servers }) => ({
+      available: true,
+      supportsEnablement: capabilities?.enablement === true,
+      servers: [...servers],
+    }),
   });
 }
 

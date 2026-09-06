@@ -20,6 +20,7 @@ import {
   parseTomlMcpConfig,
   formatSupportsHttpHeaders,
   getHarnessMcpRuntimeStatus,
+  listHarnessMcpConfigs,
   resolveHarnessLocations,
   toggleHarnessMcpServer,
   toggleMcpServerInContents,
@@ -66,12 +67,43 @@ describe("Exowatt harness MCP config", () => {
     ]);
     expect(locations.phi.configPath).toBe("/Users/example/.pi/agent/mcp.json");
     expect(locations.phi.supportsToggle).toBe(true);
+    expect(
+      resolveHarnessLocations("/Users/example", {
+        PHI_MCP_CONFIG: "/config/phi/custom-mcp.json",
+      }).phi.configPath,
+    ).toBe("/config/phi/custom-mcp.json");
     expect(locations.codex.configPath).toBe("/config/codex/config.toml");
     expect(locations.claude.configPath).toBe("/config/claude/.claude.json");
     expect(locations.cursor.configPath).toBe("/Users/example/.cursor/mcp.json");
     expect(locations.grok.configPath).toBe("/config/grok/config.toml");
     expect(locations.opencode.configPath).toBe("/config/opencode/opencode.json");
   });
+
+  it.effect("inventories Phi from the captured PHI_MCP_CONFIG path", () =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.promise(() =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p3-phi-custom-config-")),
+      );
+      const customPath = NodePath.join(directory, "custom-mcp.json");
+      yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          NodeFSP.writeFile(
+            customPath,
+            '{"mcpServers":{"alternate":{"command":"alternate-mcp"}}}\n',
+            { mode: 0o600 },
+          ),
+        ),
+        () => Effect.promise(() => NodeFSP.rm(directory, { force: true, recursive: true })),
+      );
+
+      const inventory = yield* listHarnessMcpConfigs().pipe(
+        Effect.provide(HarnessLaunchEnvironment.layerTest({ PHI_MCP_CONFIG: customPath })),
+      );
+      const phi = inventory.harnesses.find((harness) => harness.harness === "phi");
+      expect(phi?.sourcePaths).toEqual([customPath]);
+      expect(phi?.servers.map((server) => server.name)).toEqual(["alternate"]);
+    }).pipe(Effect.scoped),
+  );
 
   it("maps Phi MCP runtime status without conflating it with config status", () => {
     expect(
@@ -94,6 +126,7 @@ describe("Exowatt harness MCP config", () => {
       ),
     ).toEqual({
       available: true,
+      supportsEnablement: false,
       servers: [
         {
           name: "atlassian",
@@ -122,8 +155,13 @@ describe("Exowatt harness MCP config", () => {
         "slack.headers.Authorization references $SLACK_USER_TOKEN, which is not set in the environment.",
       missingEnv: ["SLACK_USER_TOKEN"],
     };
-    expect(parsePhiMcpStatusOutput(JSON.stringify({ schema: 1, servers: [row] }))).toEqual({
+    expect(
+      parsePhiMcpStatusOutput(
+        JSON.stringify({ schema: 1, capabilities: { enablement: true }, servers: [row] }),
+      ),
+    ).toEqual({
       available: true,
+      supportsEnablement: true,
       servers: [row],
     });
   });
@@ -131,7 +169,11 @@ describe("Exowatt harness MCP config", () => {
   it.each(["not json", '{"error":"Unknown command: mcp"}', '{"schema":2,"servers":[]}'])(
     "degrades unsupported or malformed Phi MCP status output to unavailable: %s",
     (output) => {
-      expect(parsePhiMcpStatusOutput(output)).toEqual({ available: false, servers: [] });
+      expect(parsePhiMcpStatusOutput(output)).toEqual({
+        available: false,
+        supportsEnablement: false,
+        servers: [],
+      });
     },
   );
 
@@ -139,6 +181,7 @@ describe("Exowatt harness MCP config", () => {
     Effect.gen(function* () {
       expect(yield* getHarnessMcpRuntimeStatus({ harness: "codex" }, "/does/not/exist")).toEqual({
         available: false,
+        supportsEnablement: false,
         servers: [],
       });
     }).pipe(Effect.provide(harnessProcessLayer)),
@@ -148,6 +191,7 @@ describe("Exowatt harness MCP config", () => {
     Effect.gen(function* () {
       expect(yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, "/does/not/exist/phi")).toEqual({
         available: false,
+        supportsEnablement: false,
         servers: [],
       });
     }).pipe(Effect.provide(harnessProcessLayer)),
@@ -166,7 +210,7 @@ describe("Exowatt harness MCP config", () => {
             [
               "#!/bin/sh",
               '[ "$P3_TEST_LOGIN_ENV_MARKER" = "from-login" ] || exit 7',
-              "printf '%s\\n' '{\"schema\":1,\"servers\":[]}'",
+              'printf \'%s\\n\' \'{"schema":1,"capabilities":{"enablement":true},"servers":[]}\'',
               "",
             ].join("\n"),
             { mode: 0o755 },
@@ -177,6 +221,7 @@ describe("Exowatt harness MCP config", () => {
 
       expect(yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, fakePhi)).toEqual({
         available: true,
+        supportsEnablement: true,
         servers: [],
       });
     }).pipe(
@@ -218,9 +263,12 @@ describe("Exowatt harness MCP config", () => {
         { harness: "phi", name: "demo", enabled: false },
         fakePhi,
       );
-      expect(result.harnesses.find((harness) => harness.harness === "phi")?.supportsToggle).toBe(
-        true,
-      );
+      expect(result).toEqual({
+        harness: "phi",
+        name: "demo",
+        enabled: false,
+        inventory: null,
+      });
       expect(yield* Effect.promise(() => NodeFSP.readFile(argsPath, "utf8"))).toBe(
         "mcp disable demo --json\n",
       );
@@ -269,7 +317,11 @@ describe("Exowatt harness MCP config", () => {
         const result = yield* getHarnessMcpRuntimeStatus({ harness: "phi" }, fakePhi);
         const elapsedMs = performance.now() - startedAt;
 
-        expect(result).toEqual({ available: false, servers: [] });
+        expect(result).toEqual({
+          available: false,
+          supportsEnablement: false,
+          servers: [],
+        });
         // Status timeout is 10s; allow the force-kill grace plus scheduling slack, while
         // still failing well before the child's own 60s lifetime.
         expect(elapsedMs).toBeLessThan(20_000);
