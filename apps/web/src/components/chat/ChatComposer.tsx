@@ -77,6 +77,7 @@ import {
   composerFileNeedsReattach,
   composerTargetKey,
   hydrateImagesFromPersisted,
+  readEffectiveComposerModelState,
   useComposerDraftStore,
   useComposerThreadDraft,
   useEffectiveComposerModelState,
@@ -1752,6 +1753,57 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     () => createModelSelection(selectedInstanceId, selectedModel, selectedModelOptionsForDispatch),
     [selectedInstanceId, selectedModel, selectedModelOptionsForDispatch],
   );
+  const readCurrentModelDispatchState = useCallback(() => {
+    const latestDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const latestInstanceId = latestDraft?.activeProvider ?? selectedInstanceId;
+    const latestProviderEntry =
+      providerInstanceEntries.find(
+        (entry) => entry.instanceId === latestInstanceId && entry.enabled && entry.isAvailable,
+      ) ?? selectedProviderEntry;
+    const latestProvider = latestProviderEntry?.driverKind ?? selectedProvider;
+    const latestProviderModels = latestProviderEntry?.models ?? selectedProviderModels;
+    const latestModelState = readEffectiveComposerModelState({
+      threadRef: composerDraftTarget,
+      providers: providerStatuses,
+      selectedProvider: latestProvider,
+      selectedInstanceId: latestInstanceId,
+      threadModelSelection: activeThreadModelSelection,
+      projectModelSelection: activeProjectDefaultModelSelection,
+      settings,
+    });
+    const latestProviderState = getComposerProviderState({
+      provider: latestProvider,
+      model: latestModelState.selectedModel,
+      models: latestProviderModels,
+      promptInjectionState: getComposerPromptInjectionState(promptRef.current),
+      modelOptions: latestModelState.modelOptions?.[latestInstanceId],
+      planModeEnabled: settings.planModeEnabled,
+    });
+    return {
+      selectedPromptEffort: latestProviderState.promptEffort,
+      selectedModelOptionsForDispatch: latestProviderState.modelOptionsForDispatch,
+      selectedModelSelection: createModelSelection(
+        latestInstanceId,
+        latestModelState.selectedModel,
+        latestProviderState.modelOptionsForDispatch,
+      ),
+      providerAvailable: latestProviderEntry !== undefined,
+      selectedProvider: latestProvider,
+      selectedModel: latestModelState.selectedModel,
+      selectedProviderModels: latestProviderModels,
+    };
+  }, [
+    activeProjectDefaultModelSelection,
+    activeThreadModelSelection,
+    composerDraftTarget,
+    providerInstanceEntries,
+    providerStatuses,
+    selectedInstanceId,
+    selectedProvider,
+    selectedProviderEntry,
+    selectedProviderModels,
+    settings,
+  ]);
   const selectedModelForPicker = selectedModel;
   // Instance-keyed option list so the picker can show each configured
   // instance (built-in + custom) as a first-class sidebar entry. The
@@ -4633,13 +4685,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         elementContexts: composerElementContextsRef.current,
         previewAnnotations: composerPreviewAnnotations,
         reviewComments: composerReviewComments,
-        selectedPromptEffort,
-        selectedModelOptionsForDispatch,
-        selectedModelSelection,
+        ...readCurrentModelDispatchState(),
         providerAvailable: !noProviderAvailable && providerSendBlockReason === null,
-        selectedProvider,
-        selectedModel,
-        selectedProviderModels,
         interactionMode,
         interactionModeEnabled: planModeUiEnabled,
       }),
@@ -4680,9 +4727,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       isComposerModelPickerOpen,
       openModelPicker,
       readComposerSnapshot,
-      selectedModel,
-      selectedModelOptionsForDispatch,
-      selectedModelSelection,
+      readCurrentModelDispatchState,
       noProviderAvailable,
       providerSendBlockReason,
       selectedPromptEffort,

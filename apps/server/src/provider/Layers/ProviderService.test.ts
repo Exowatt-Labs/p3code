@@ -138,8 +138,18 @@ type LegacyProviderRuntimeEvent = {
 
 function makeFakeCodexAdapter(
   provider: ProviderDriverKind = CODEX_DRIVER,
-  supportsConversationRollback?: boolean,
+  supportsConversationRollbackOrOptions?:
+    | boolean
+    | { readonly standaloneModelSelection?: boolean; readonly supportsConversationRollback?: boolean },
 ) {
+  const supportsConversationRollback =
+    typeof supportsConversationRollbackOrOptions === "boolean"
+      ? supportsConversationRollbackOrOptions
+      : supportsConversationRollbackOrOptions?.supportsConversationRollback;
+  const options =
+    typeof supportsConversationRollbackOrOptions === "object"
+      ? supportsConversationRollbackOrOptions
+      : undefined;
   const sessions = new Map<ThreadId, ProviderSession>();
   const runtimeEventPubSub = Effect.runSync(PubSub.unbounded<ProviderRuntimeEvent>());
 
@@ -184,6 +194,23 @@ function makeFakeCodexAdapter(
         turnId: TurnId.make(`turn-${String(input.threadId)}`),
       });
     },
+  );
+
+  const setModelSelection = vi.fn<
+    NonNullable<ProviderAdapterShape<ProviderAdapterError>["setModelSelection"]>
+  >((input) =>
+    Effect.gen(function* () {
+      const session = sessions.get(input.threadId);
+      if (!session) {
+        return yield* new ProviderAdapterSessionNotFoundError({
+          provider,
+          threadId: input.threadId,
+        });
+      }
+      const updated = { ...session, model: input.modelSelection.model };
+      sessions.set(input.threadId, updated);
+      return updated;
+    }),
   );
 
   const interruptTurn = vi.fn(
@@ -276,6 +303,9 @@ function makeFakeCodexAdapter(
       sessionModelSwitch: "in-session",
       ...(supportsConversationRollback !== undefined ? { supportsConversationRollback } : {}),
       ...(provider === CODEX_DRIVER ? { promptlessTurnContinuation: true } : {}),
+      ...(options?.standaloneModelSelection === true
+        ? { standaloneModelSelection: true as const }
+        : {}),
     },
     startSession,
     sendTurn,
@@ -286,6 +316,7 @@ function makeFakeCodexAdapter(
         : provider === CLAUDE_AGENT_DRIVER
           ? { compaction: { type: "slash-command", command: "/compact" } }
           : {}),
+    ...(options?.standaloneModelSelection === true ? { setModelSelection } : {}),
     interruptTurn,
     respondToRequest,
     respondToUserInput,
@@ -323,6 +354,7 @@ function makeFakeCodexAdapter(
     startSession,
     sendTurn,
     compactThread,
+    setModelSelection,
     interruptTurn,
     respondToRequest,
     respondToUserInput,
@@ -417,11 +449,15 @@ function makeProviderServiceLayer(
   input: {
     readonly directory?: ProviderSessionDirectory.ProviderSessionDirectory["Service"];
     readonly supportsConversationRollback?: boolean;
+    readonly standaloneModelSelection?: boolean;
     readonly analyticsLayer?: Layer.Layer<AnalyticsService.AnalyticsService>;
     readonly registry?: ProviderAdapterRegistry.ProviderAdapterRegistry["Service"];
   } = {},
 ) {
-  const codex = makeFakeCodexAdapter(CODEX_DRIVER, input.supportsConversationRollback);
+  const codex = makeFakeCodexAdapter(CODEX_DRIVER, {
+    supportsConversationRollback: input.supportsConversationRollback,
+    standaloneModelSelection: input.standaloneModelSelection ?? true,
+  });
   const claude = makeFakeCodexAdapter(CLAUDE_AGENT_DRIVER);
   const cursor = makeFakeCodexAdapter(CURSOR_DRIVER);
   const registry =
@@ -1674,6 +1710,16 @@ routing.layer("ProviderServiceLive routing", (it) => {
       });
       assert.equal(routing.codex.sendTurn.mock.calls.length, 1);
 
+      const updatedSession = yield* provider.setModelSelection!({
+        threadId: session.threadId,
+        modelSelection: {
+          instanceId: codexInstanceId,
+          model: "gpt-5.6-sol",
+        },
+      });
+      assert.equal(updatedSession.model, "gpt-5.6-sol");
+      assert.equal(routing.codex.setModelSelection.mock.calls.length, 1);
+
       yield* provider.interruptTurn({ threadId: session.threadId });
       assert.deepEqual(routing.codex.interruptTurn.mock.calls, [[session.threadId, undefined]]);
 
@@ -1971,6 +2017,30 @@ routing.layer("ProviderServiceLive routing", (it) => {
       });
       yield* Fiber.join(retryFiber);
       yield* provider.stopSession({ threadId });
+  it.effect("rejects standalone model selection when the adapter capability is absent", () =>
+    Effect.gen(function* () {
+      const provider = yield* ProviderService.ProviderService;
+      const threadId = asThreadId("thread-unsupported-live-model-selection");
+      yield* provider.startSession(threadId, {
+        provider: CLAUDE_AGENT_DRIVER,
+        providerInstanceId: claudeAgentInstanceId,
+        threadId,
+        runtimeMode: "full-access",
+      });
+
+      const failure = yield* Effect.flip(
+        provider.setModelSelection!({
+          threadId,
+          modelSelection: {
+            instanceId: claudeAgentInstanceId,
+            model: "claude-opus-5",
+          },
+        }),
+      );
+
+      assert.instanceOf(failure, ProviderValidationError);
+      assert.include(failure.issue, "does not support standalone session model selection");
+      assert.equal(routing.claude.setModelSelection.mock.calls.length, 0);
     }),
   );
 

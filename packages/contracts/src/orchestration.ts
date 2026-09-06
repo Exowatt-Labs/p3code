@@ -1060,6 +1060,14 @@ const ThreadMetaUpdateCommand = Schema.Struct({
   ),
 );
 
+const ThreadModelSelectionSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.model-selection.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  modelSelection: ModelSelection,
+  createdAt: IsoDateTime,
+});
+
 const ThreadRuntimeModeSetCommand = Schema.Struct({
   type: Schema.Literal("thread.runtime-mode.set"),
   commandId: CommandId,
@@ -1225,6 +1233,7 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ThreadPinReorderCommand,
   ThreadActiveReorderCommand,
   ThreadMetaUpdateCommand,
+  ThreadModelSelectionSetCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTurnStartCommand,
@@ -1257,6 +1266,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadPinReorderCommand,
   ThreadActiveReorderCommand,
   ThreadMetaUpdateCommand,
+  ThreadModelSelectionSetCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ClientThreadTurnStartCommand,
@@ -1413,6 +1423,7 @@ export const OrchestrationEventType = Schema.Literals([
   "thread.unpinned",
   "thread.pin-reordered",
   "thread.meta-updated",
+  "thread.model-selection-set-requested",
   "thread.runtime-mode-set",
   "thread.interaction-mode-set",
   "thread.message-sent",
@@ -1581,6 +1592,12 @@ export const ThreadMetaUpdatedPayload = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   icon: ExowattThreadIcon,
   updatedAt: IsoDateTime,
+});
+
+export const ThreadModelSelectionSetRequestedPayload = Schema.Struct({
+  threadId: ThreadId,
+  modelSelection: ModelSelection,
+  createdAt: IsoDateTime,
 });
 
 export const ThreadRuntimeModeSetPayload = Schema.Struct({
@@ -1806,6 +1823,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.meta-updated"),
     payload: ThreadMetaUpdatedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.model-selection-set-requested"),
+    payload: ThreadModelSelectionSetRequestedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

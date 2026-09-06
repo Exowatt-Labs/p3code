@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   ORCHESTRATION_WS_METHODS,
   ProjectId,
+  ProviderInstanceId,
   ThreadId,
   type ClientOrchestrationCommand,
 } from "@t3tools/contracts";
@@ -26,6 +27,7 @@ import {
   createProject,
   reorderActiveThread,
   settleThread,
+  setThreadModelSelection,
   stopThreadSession,
   unsettleThread,
 } from "./commands.ts";
@@ -118,6 +120,36 @@ describe("environment commands", () => {
           commandId: "queued-command",
           threadId: "thread-1",
           createdAt: "2026-06-06T00:01:00.000Z",
+        },
+      ]);
+    }).pipe(Effect.provide(TEST_CRYPTO_LAYER)),
+  );
+
+  it.effect("dispatches standalone thread model selection with caller metadata", () =>
+    Effect.gen(function* () {
+      const dispatched: ClientOrchestrationCommand[] = [];
+      const supervisor = yield* makeSupervisor(dispatched);
+
+      yield* setThreadModelSelection({
+        commandId: CommandId.make("set-model-command"),
+        threadId: ThreadId.make("thread-1"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-fable-5-1",
+        },
+        createdAt: "2026-06-06T00:02:00.000Z",
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(dispatched).toEqual([
+        {
+          type: "thread.model-selection.set",
+          commandId: "set-model-command",
+          threadId: "thread-1",
+          modelSelection: {
+            instanceId: "phi",
+            model: "anthropic/claude-fable-5-1",
+          },
+          createdAt: "2026-06-06T00:02:00.000Z",
         },
       ]);
     }).pipe(Effect.provide(TEST_CRYPTO_LAYER)),
