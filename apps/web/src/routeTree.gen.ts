@@ -25,6 +25,7 @@ import { Route as SettingsSnapShotRouteImport } from './routes/settings.snap-sho
 import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
 import { Route as SettingsProjectsRouteImport } from './routes/settings.projects'
 import { Route as SettingsOpenSourceLicensesRouteImport } from './routes/settings.open-source-licenses'
+import { Route as SettingsPetsRouteImport } from './routes/settings.pets'
 import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings.integrations'
 import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
@@ -35,6 +36,7 @@ import { Route as SettingsAppearanceRouteImport } from './routes/settings.appear
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as CustomizeSkillsRouteImport } from './routes/customize.skills'
 import { Route as CustomizePluginsRouteImport } from './routes/customize.plugins'
+import { Route as CustomizePetsRouteImport } from './routes/customize.pets'
 import { Route as CustomizeMcpRouteImport } from './routes/customize.mcp'
 import { Route as CustomizeExtensionsRouteImport } from './routes/customize.extensions'
 import { Route as CustomizeAppearanceRouteImport } from './routes/customize.appearance'
@@ -122,6 +124,11 @@ const SettingsOpenSourceLicensesRoute =
     path: '/open-source-licenses',
     getParentRoute: () => SettingsRoute,
   } as any)
+const SettingsPetsRoute = SettingsPetsRouteImport.update({
+  id: '/pets',
+  path: '/pets',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
   id: '/keybindings',
   path: '/keybindings',
@@ -172,6 +179,11 @@ const CustomizePluginsRoute = CustomizePluginsRouteImport.update({
   path: '/plugins',
   getParentRoute: () => CustomizeRoute,
 } as any)
+const CustomizePetsRoute = CustomizePetsRouteImport.update({
+  id: '/pets',
+  path: '/pets',
+  getParentRoute: () => CustomizeRoute,
+} as any)
 const CustomizeMcpRoute = CustomizeMcpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
@@ -218,6 +230,7 @@ export interface FileRoutesByFullPath {
   '/customize/appearance': typeof CustomizeAppearanceRoute
   '/customize/extensions': typeof CustomizeExtensionsRoute
   '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/pets': typeof CustomizePetsRoute
   '/customize/plugins': typeof CustomizePluginsRoute
   '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -230,6 +243,7 @@ export interface FileRoutesByFullPath {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
   '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/pets': typeof SettingsPetsRoute
   '/settings/providers': typeof SettingsProvidersRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
   '/settings/source-control': typeof SettingsSourceControlRoute
@@ -250,6 +264,7 @@ export interface FileRoutesByTo {
   '/customize/appearance': typeof CustomizeAppearanceRoute
   '/customize/extensions': typeof CustomizeExtensionsRoute
   '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/pets': typeof CustomizePetsRoute
   '/customize/plugins': typeof CustomizePluginsRoute
   '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -262,6 +277,7 @@ export interface FileRoutesByTo {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
   '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/pets': typeof SettingsPetsRoute
   '/settings/providers': typeof SettingsProvidersRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
   '/settings/source-control': typeof SettingsSourceControlRoute
@@ -285,6 +301,7 @@ export interface FileRoutesById {
   '/customize/appearance': typeof CustomizeAppearanceRoute
   '/customize/extensions': typeof CustomizeExtensionsRoute
   '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/pets': typeof CustomizePetsRoute
   '/customize/plugins': typeof CustomizePluginsRoute
   '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -297,6 +314,7 @@ export interface FileRoutesById {
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
   '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/pets': typeof SettingsPetsRoute
   '/settings/providers': typeof SettingsProvidersRoute
   '/settings/snap-shot': typeof SettingsSnapShotRoute
   '/settings/source-control': typeof SettingsSourceControlRoute
@@ -321,6 +339,7 @@ export interface FileRouteTypes {
     | '/customize/appearance'
     | '/customize/extensions'
     | '/customize/mcp'
+    | '/customize/pets'
     | '/customize/plugins'
     | '/customize/skills'
     | '/projects/$projectKey'
@@ -333,6 +352,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/open-source-licenses'
     | '/settings/projects'
+    | '/settings/pets'
     | '/settings/providers'
     | '/settings/snap-shot'
     | '/settings/source-control'
@@ -353,6 +373,7 @@ export interface FileRouteTypes {
     | '/customize/appearance'
     | '/customize/extensions'
     | '/customize/mcp'
+    | '/customize/pets'
     | '/customize/plugins'
     | '/customize/skills'
     | '/projects/$projectKey'
@@ -365,6 +386,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/open-source-licenses'
     | '/settings/projects'
+    | '/settings/pets'
     | '/settings/providers'
     | '/settings/snap-shot'
     | '/settings/source-control'
@@ -387,6 +409,7 @@ export interface FileRouteTypes {
     | '/customize/appearance'
     | '/customize/extensions'
     | '/customize/mcp'
+    | '/customize/pets'
     | '/customize/plugins'
     | '/customize/skills'
     | '/projects/$projectKey'
@@ -399,6 +422,7 @@ export interface FileRouteTypes {
     | '/settings/keybindings'
     | '/settings/open-source-licenses'
     | '/settings/projects'
+    | '/settings/pets'
     | '/settings/providers'
     | '/settings/snap-shot'
     | '/settings/source-control'
@@ -535,6 +559,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsOpenSourceLicensesRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/pets': {
+      id: '/settings/pets'
+      path: '/pets'
+      fullPath: '/settings/pets'
+      preLoaderRoute: typeof SettingsPetsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/keybindings': {
       id: '/settings/keybindings'
       path: '/keybindings'
@@ -605,6 +636,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CustomizePluginsRouteImport
       parentRoute: typeof CustomizeRoute
     }
+    '/customize/pets': {
+      id: '/customize/pets'
+      path: '/pets'
+      fullPath: '/customize/pets'
+      preLoaderRoute: typeof CustomizePetsRouteImport
+      parentRoute: typeof CustomizeRoute
+    }
     '/customize/mcp': {
       id: '/customize/mcp'
       path: '/mcp'
@@ -670,6 +708,7 @@ interface CustomizeRouteChildren {
   CustomizeAppearanceRoute: typeof CustomizeAppearanceRoute
   CustomizeExtensionsRoute: typeof CustomizeExtensionsRoute
   CustomizeMcpRoute: typeof CustomizeMcpRoute
+  CustomizePetsRoute: typeof CustomizePetsRoute
   CustomizePluginsRoute: typeof CustomizePluginsRoute
   CustomizeSkillsRoute: typeof CustomizeSkillsRoute
 }
@@ -678,6 +717,7 @@ const CustomizeRouteChildren: CustomizeRouteChildren = {
   CustomizeAppearanceRoute: CustomizeAppearanceRoute,
   CustomizeExtensionsRoute: CustomizeExtensionsRoute,
   CustomizeMcpRoute: CustomizeMcpRoute,
+  CustomizePetsRoute: CustomizePetsRoute,
   CustomizePluginsRoute: CustomizePluginsRoute,
   CustomizeSkillsRoute: CustomizeSkillsRoute,
 }
@@ -696,6 +736,7 @@ interface SettingsRouteChildren {
   SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
   SettingsOpenSourceLicensesRoute: typeof SettingsOpenSourceLicensesRoute
   SettingsProjectsRoute: typeof SettingsProjectsRoute
+  SettingsPetsRoute: typeof SettingsPetsRoute
   SettingsProvidersRoute: typeof SettingsProvidersRoute
   SettingsSnapShotRoute: typeof SettingsSnapShotRoute
   SettingsSourceControlRoute: typeof SettingsSourceControlRoute
@@ -712,6 +753,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsKeybindingsRoute: SettingsKeybindingsRoute,
   SettingsOpenSourceLicensesRoute: SettingsOpenSourceLicensesRoute,
   SettingsProjectsRoute: SettingsProjectsRoute,
+  SettingsPetsRoute: SettingsPetsRoute,
   SettingsProvidersRoute: SettingsProvidersRoute,
   SettingsSnapShotRoute: SettingsSnapShotRoute,
   SettingsSourceControlRoute: SettingsSourceControlRoute,

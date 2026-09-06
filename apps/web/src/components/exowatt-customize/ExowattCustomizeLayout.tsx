@@ -3,6 +3,7 @@ import {
   BlocksIcon,
   CableIcon,
   PaintbrushIcon,
+  PawPrintIcon,
   PuzzleIcon,
   WandSparklesIcon,
   type LucideIcon,
@@ -21,6 +22,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 export type ExowattCustomizePath =
   | "/customize/appearance"
+  | "/customize/pets"
   | "/customize/mcp"
   | "/customize/skills"
   | "/customize/plugins"
@@ -34,6 +36,7 @@ interface CustomizeSection {
 
 export const EXOWATT_CUSTOMIZE_SECTIONS: ReadonlyArray<CustomizeSection> = [
   { label: "Appearance", to: "/customize/appearance", icon: PaintbrushIcon },
+  { label: "Pets", to: "/customize/pets", icon: PawPrintIcon },
   { label: "MCP", to: "/customize/mcp", icon: CableIcon },
   { label: "Skills", to: "/customize/skills", icon: WandSparklesIcon },
   { label: "Plugins", to: "/customize/plugins", icon: BlocksIcon },
