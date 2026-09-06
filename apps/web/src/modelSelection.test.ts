@@ -499,6 +499,39 @@ describe("instance-scoped model selection", () => {
     expect(dispatch.modelOptionsForDispatch).toBeUndefined();
   });
 
+  it("uses an optimistic picker draft before the thread projection catches up", () => {
+    const instanceId = ProviderInstanceId.make("phi");
+    const driver = ProviderDriverKind.make("phi");
+    const providers = [
+      provider({
+        provider: driver,
+        instanceId,
+        models: ["anthropic/claude-sonnet", "anthropic/claude-fable-5-1"],
+      }),
+    ];
+    const state = deriveEffectiveComposerModelState({
+      draft: {
+        activeProvider: instanceId,
+        modelSelectionByProvider: {
+          [instanceId]: createModelSelection(instanceId, "anthropic/claude-fable-5-1", [
+            { id: "thinkingLevel", value: "high" },
+          ]),
+        },
+      },
+      providers,
+      selectedProvider: driver,
+      selectedInstanceId: instanceId,
+      threadModelSelection: createModelSelection(instanceId, "anthropic/claude-sonnet"),
+      projectModelSelection: null,
+      settings: settingsWithProviderInstances(),
+    });
+
+    expect(state.selectedModel).toBe("anthropic/claude-fable-5-1");
+    expect(state.modelOptions).toEqual({
+      [instanceId]: [{ id: "thinkingLevel", value: "high" }],
+    });
+  });
+
   it("preserves an explicit draft OpenCode selection while the catalog is empty", () => {
     const instanceId = ProviderInstanceId.make("opencode_work");
     const driver = ProviderDriverKind.make("opencode");

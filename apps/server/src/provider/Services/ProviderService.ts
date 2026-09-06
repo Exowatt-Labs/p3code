@@ -18,6 +18,7 @@ import type {
   ProviderRespondToUserInputInput,
   ProviderRuntimeEvent,
   ProviderSendTurnInput,
+  ProviderSetModelSelectionInput,
   ProviderSession,
   ProviderSessionStartInput,
   ProviderStopSessionInput,
@@ -52,6 +53,13 @@ export interface ProviderServiceShape {
   readonly sendTurn: (
     input: ProviderSendTurnInput,
   ) => Effect.Effect<ProviderTurnStartResult, ProviderServiceError>;
+
+  /**
+   * Change an active session's model without sending a turn.
+   */
+  readonly setModelSelection?: (
+    input: ProviderSetModelSelectionInput,
+  ) => Effect.Effect<ProviderSession, ProviderServiceError>;
 
   /**
    * Interrupt a running provider turn.

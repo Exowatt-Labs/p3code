@@ -245,6 +245,7 @@ import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../threadRoutes";
 import {
   beginBackgroundDraftSubmissionByRef,
+  beginOptimisticComposerModelSelection,
   clearBackgroundDraftSubmissionByRef,
   composerDraftHasUserContent,
   type ComposerFileAttachment,
@@ -1342,6 +1343,9 @@ function ChatViewContent(props: ChatViewProps) {
   const createThread = useAtomCommand(threadEnvironment.create, { reportFailure: false });
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
+  const setThreadModelSelection = useAtomCommand(threadEnvironment.setModelSelection, {
     reportFailure: false,
   });
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
@@ -7102,6 +7106,42 @@ function ChatViewContent(props: ChatViewProps) {
         scheduleComposerFocus();
         return;
       }
+      const sessionStatus = activeThread.session?.status;
+      const hasLiveSession =
+        sessionStatus === "idle" ||
+        sessionStatus === "starting" ||
+        sessionStatus === "running" ||
+        sessionStatus === "ready" ||
+        sessionStatus === "interrupted";
+      if (hasLiveSession && resolvedDriverKind === "phi") {
+        const optimisticSelection = beginOptimisticComposerModelSelection(
+          scopeThreadRef(activeThread.environmentId, activeThread.id),
+          nextModelSelection,
+        );
+        void setThreadModelSelection({
+          environmentId: activeThread.environmentId,
+          input: {
+            threadId: activeThread.id,
+            modelSelection: nextModelSelection,
+            createdAt: new Date().toISOString(),
+          },
+        }).then((result) => {
+          if (result._tag !== "Failure") {
+            optimisticSelection.commit();
+            return;
+          }
+          optimisticSelection.rollback();
+          const error = squashAtomCommandFailure(result);
+          toastManager.add({
+            type: "error",
+            title: "Could not change model",
+            description:
+              error instanceof Error ? error.message : "The model selection request failed.",
+          });
+        });
+        scheduleComposerFocus();
+        return;
+      }
       setComposerDraftModelSelection(
         scopeThreadRef(activeThread.environmentId, activeThread.id),
         nextModelSelection,
@@ -7116,6 +7156,7 @@ function ChatViewContent(props: ChatViewProps) {
       scheduleComposerFocus,
       setComposerDraftModelSelection,
       setStickyComposerModelSelection,
+      setThreadModelSelection,
       providerStatuses,
       settings,
     ],

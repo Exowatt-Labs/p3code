@@ -28,10 +28,12 @@ import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
+import { makeDrainableWorker, type DrainableWorker } from "@t3tools/shared/DrainableWorker";
 
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { increment, orchestrationEventsProcessedTotal } from "../../observability/Metrics.ts";
@@ -74,6 +76,7 @@ type ProviderIntentEvent = Extract<
   {
     type:
       | "thread.meta-updated"
+      | "thread.model-selection-set-requested"
       | "thread.activity-appended"
       | "thread.runtime-mode-set"
       | "thread.turn-start-requested"
@@ -400,6 +403,7 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry;
   const gitWorkflow = yield* GitWorkflowService;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const vcsStatusBroadcaster = yield* VcsStatusBroadcaster;
   const textGeneration = yield* TextGeneration;
   const serverSettingsService = yield* ServerSettingsService;
@@ -425,6 +429,7 @@ const make = Effect.gen(function* () {
     readonly threadId: ThreadId;
     readonly kind:
       | "provider.turn.start.failed"
+      | "provider.model-selection.set.failed"
       | "provider.turn.interrupt.failed"
       | "provider.approval.respond.failed"
       | "provider.user-input.respond.failed"
@@ -1714,6 +1719,92 @@ const make = Effect.gen(function* () {
       .pipe(Effect.catchCause(recoverTurnStartFailure), Effect.forkScoped);
   });
 
+  const processModelSelectionSetRequested = Effect.fn("processModelSelectionSetRequested")(
+    function* (
+      event: Extract<ProviderIntentEvent, { type: "thread.model-selection-set-requested" }>,
+    ) {
+      const setModelSelection = providerService.setModelSelection;
+      if (setModelSelection === undefined) {
+        return yield* appendProviderFailureActivity({
+          threadId: event.payload.threadId,
+          kind: "provider.model-selection.set.failed",
+          summary: "Provider model selection failed",
+          detail: "This server does not support standalone provider model selection.",
+          turnId: null,
+          createdAt: event.payload.createdAt,
+        });
+      }
+      yield* setModelSelection({
+        threadId: event.payload.threadId,
+        modelSelection: event.payload.modelSelection,
+      }).pipe(
+        Effect.matchCauseEffect({
+          onFailure: (cause) =>
+            appendProviderFailureActivity({
+              threadId: event.payload.threadId,
+              kind: "provider.model-selection.set.failed",
+              summary: "Provider model selection failed",
+              detail: formatFailureDetail(cause),
+              turnId: null,
+              createdAt: event.payload.createdAt,
+            }),
+          onSuccess: () =>
+            Effect.sync(() => {
+              threadModelSelections.set(event.payload.threadId, event.payload.modelSelection);
+            }).pipe(
+              Effect.andThen(
+                orchestrationEngine.dispatch({
+                  type: "thread.meta.update",
+                  commandId: CommandId.make(
+                    `model-selection-applied:${event.commandId ?? event.eventId}`,
+                  ),
+                  threadId: event.payload.threadId,
+                  modelSelection: event.payload.modelSelection,
+                }),
+              ),
+              Effect.catchCause((cause) => {
+                if (Cause.hasInterruptsOnly(cause)) {
+                  return Effect.failCause(cause);
+                }
+                const detail = `The provider changed models, but T3 Code could not persist the applied selection: ${formatFailureDetail(cause)}`;
+                return Effect.logWarning(
+                  "provider model selection succeeded but durable metadata update failed",
+                  {
+                    threadId: event.payload.threadId,
+                    model: event.payload.modelSelection.model,
+                    cause: Cause.pretty(cause),
+                  },
+                ).pipe(
+                  Effect.andThen(
+                    appendProviderFailureActivity({
+                      threadId: event.payload.threadId,
+                      kind: "provider.model-selection.set.failed",
+                      summary: "Provider model selection persistence failed",
+                      detail,
+                      turnId: null,
+                      createdAt: event.payload.createdAt,
+                    }),
+                  ),
+                  Effect.catchCause((activityCause) =>
+                    Cause.hasInterruptsOnly(activityCause)
+                      ? Effect.failCause(activityCause)
+                      : Effect.logWarning(
+                          "provider command reactor could not surface model selection persistence failure",
+                          {
+                            threadId: event.payload.threadId,
+                            cause: Cause.pretty(activityCause),
+                            persistenceCause: Cause.pretty(cause),
+                          },
+                        ),
+                  ),
+                );
+              }),
+            ),
+        }),
+      );
+    },
+  );
+
   const processTurnInterruptRequested = Effect.fn("processTurnInterruptRequested")(function* (
     event: Extract<ProviderIntentEvent, { type: "thread.turn-interrupt-requested" }>,
   ) {
@@ -1947,6 +2038,9 @@ const make = Effect.gen(function* () {
         yield* threadTitleRegenerationWorker.enqueue(event);
         yield* exowattThreadIconWorker.enqueue(event);
         return;
+      case "thread.model-selection-set-requested":
+        yield* processModelSelectionSetRequested(event);
+        return;
       case "thread.runtime-mode-set": {
         const thread = yield* resolveThread(event.payload.threadId);
         if (!thread?.session || thread.session.status === "stopped") {
@@ -2009,7 +2103,25 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const worker = yield* makeDrainableWorker(processDomainEventSafely);
+  // Provider commands are ordered within a thread but different threads run
+  // independently. A slow RPC (notably Phi set_model) therefore cannot block
+  // approvals, interrupts, turns, or stops for every other thread.
+  const threadWorkers = new Map<string, DrainableWorker<ProviderIntentEvent>>();
+  const enqueueDomainEvent = Effect.fn("enqueueProviderDomainEvent")(function* (
+    event: ProviderIntentEvent,
+  ) {
+    let worker = threadWorkers.get(event.payload.threadId);
+    if (!worker) {
+      worker = yield* makeDrainableWorker<ProviderIntentEvent, never, Scope.Scope>((queuedEvent) =>
+        processDomainEventSafely(queuedEvent).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
+      );
+      threadWorkers.set(event.payload.threadId, worker);
+    }
+    yield* worker.enqueue(event);
+  });
 
   const start: ProviderCommandReactorShape["start"] = Effect.fn("start")(function* () {
     const interruptedTitleRegenerations = yield* findInterruptedThreadTitleRegenerations().pipe(
@@ -2029,6 +2141,7 @@ const make = Effect.gen(function* () {
           (event.payload.regenerateTitle === true || event.payload.title !== undefined)) ||
         (event.type === "thread.activity-appended" &&
           directSubagentIconSelectionInput(event) !== undefined) ||
+        event.type === "thread.model-selection-set-requested" ||
         event.type === "thread.runtime-mode-set" ||
         event.type === "thread.turn-start-requested" ||
         event.type === "thread.turn-interrupt-requested" ||
@@ -2037,7 +2150,7 @@ const make = Effect.gen(function* () {
         event.type === "thread.session-stop-requested" ||
         event.type === "thread.settled"
       ) {
-        return yield* worker.enqueue(event);
+        return yield* enqueueDomainEvent(event);
       }
     });
 
@@ -2094,7 +2207,10 @@ const make = Effect.gen(function* () {
   return {
     start,
     drain: Effect.gen(function* () {
-      yield* worker.drain;
+      yield* Effect.forEach(threadWorkers.values(), (worker) => worker.drain, {
+        concurrency: "unbounded",
+        discard: true,
+      });
       yield* threadTitleRegenerationWorker.drain;
       yield* subagentIconSelectionWorker.drain;
       yield* exowattThreadIconWorker.drain;

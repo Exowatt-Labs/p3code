@@ -93,7 +93,10 @@ type LegacyProviderRuntimeEvent = {
   readonly [key: string]: unknown;
 };
 
-function makeFakeCodexAdapter(provider: ProviderDriverKind = CODEX_DRIVER) {
+function makeFakeCodexAdapter(
+  provider: ProviderDriverKind = CODEX_DRIVER,
+  options?: { readonly standaloneModelSelection?: boolean },
+) {
   const sessions = new Map<ThreadId, ProviderSession>();
   const runtimeEventPubSub = Effect.runSync(PubSub.unbounded<ProviderRuntimeEvent>());
 
@@ -138,6 +141,23 @@ function makeFakeCodexAdapter(provider: ProviderDriverKind = CODEX_DRIVER) {
         turnId: TurnId.make(`turn-${String(input.threadId)}`),
       });
     },
+  );
+
+  const setModelSelection = vi.fn<
+    NonNullable<ProviderAdapterShape<ProviderAdapterError>["setModelSelection"]>
+  >((input) =>
+    Effect.gen(function* () {
+      const session = sessions.get(input.threadId);
+      if (!session) {
+        return yield* new ProviderAdapterSessionNotFoundError({
+          provider,
+          threadId: input.threadId,
+        });
+      }
+      const updated = { ...session, model: input.modelSelection.model };
+      sessions.set(input.threadId, updated);
+      return updated;
+    }),
   );
 
   const interruptTurn = vi.fn(
@@ -219,9 +239,13 @@ function makeFakeCodexAdapter(provider: ProviderDriverKind = CODEX_DRIVER) {
     provider,
     capabilities: {
       sessionModelSwitch: "in-session",
+      ...(options?.standaloneModelSelection === true
+        ? { standaloneModelSelection: true as const }
+        : {}),
     },
     startSession,
     sendTurn,
+    ...(options?.standaloneModelSelection === true ? { setModelSelection } : {}),
     interruptTurn,
     respondToRequest,
     respondToUserInput,
@@ -258,6 +282,7 @@ function makeFakeCodexAdapter(provider: ProviderDriverKind = CODEX_DRIVER) {
     updateSession,
     startSession,
     sendTurn,
+    setModelSelection,
     interruptTurn,
     respondToRequest,
     respondToUserInput,
@@ -286,7 +311,7 @@ const hasMetricSnapshot = (
   );
 
 function makeProviderServiceLayer() {
-  const codex = makeFakeCodexAdapter();
+  const codex = makeFakeCodexAdapter(CODEX_DRIVER, { standaloneModelSelection: true });
   const claude = makeFakeCodexAdapter(CLAUDE_AGENT_DRIVER);
   const cursor = makeFakeCodexAdapter(CURSOR_DRIVER);
   const registry = makeAdapterRegistryMock({
@@ -953,6 +978,16 @@ routing.layer("ProviderServiceLive routing", (it) => {
       });
       assert.equal(routing.codex.sendTurn.mock.calls.length, 1);
 
+      const updatedSession = yield* provider.setModelSelection!({
+        threadId: session.threadId,
+        modelSelection: {
+          instanceId: codexInstanceId,
+          model: "gpt-5.6-sol",
+        },
+      });
+      assert.equal(updatedSession.model, "gpt-5.6-sol");
+      assert.equal(routing.codex.setModelSelection.mock.calls.length, 1);
+
       yield* provider.interruptTurn({ threadId: session.threadId });
       assert.deepEqual(routing.codex.interruptTurn.mock.calls, [[session.threadId, undefined]]);
 
@@ -1013,6 +1048,33 @@ routing.layer("ProviderServiceLive routing", (it) => {
         assert.equal(startPayload.threadId, session.threadId);
       }
       assert.equal(routing.codex.sendTurn.mock.calls.length, 1);
+    }),
+  );
+
+  it.effect("rejects standalone model selection when the adapter capability is absent", () =>
+    Effect.gen(function* () {
+      const provider = yield* ProviderService.ProviderService;
+      const threadId = asThreadId("thread-unsupported-live-model-selection");
+      yield* provider.startSession(threadId, {
+        provider: CLAUDE_AGENT_DRIVER,
+        providerInstanceId: claudeAgentInstanceId,
+        threadId,
+        runtimeMode: "full-access",
+      });
+
+      const failure = yield* Effect.flip(
+        provider.setModelSelection!({
+          threadId,
+          modelSelection: {
+            instanceId: claudeAgentInstanceId,
+            model: "claude-opus-5",
+          },
+        }),
+      );
+
+      assert.instanceOf(failure, ProviderValidationError);
+      assert.include(failure.issue, "does not support standalone session model selection");
+      assert.equal(routing.claude.setModelSelection.mock.calls.length, 0);
     }),
   );
 

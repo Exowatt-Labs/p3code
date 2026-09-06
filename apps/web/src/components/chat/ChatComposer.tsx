@@ -60,6 +60,7 @@ import {
   composerFileNeedsReattach,
   composerTargetKey,
   hydrateImagesFromPersisted,
+  readEffectiveComposerModelState,
   useComposerDraftStore,
   useComposerThreadDraft,
   useEffectiveComposerModelState,
@@ -1138,7 +1139,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
 
   const selectedPromptEffort = composerProviderState.promptEffort;
-  const selectedModelOptionsForDispatch = composerProviderState.modelOptionsForDispatch;
   // Plan mode is a legacy feature behind Settings → Beta. With the flag off,
   // ChatView forces the effective mode to "default", so hiding the toggle
   // can't trap anyone in plan mode.
@@ -1150,10 +1150,58 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }),
     [planModeUiEnabled, providerStatuses, selectedProvider],
   );
-  const selectedModelSelection = useMemo<ModelSelection>(
-    () => createModelSelection(selectedInstanceId, selectedModel, selectedModelOptionsForDispatch),
-    [selectedInstanceId, selectedModel, selectedModelOptionsForDispatch],
-  );
+  const readCurrentModelDispatchState = useCallback(() => {
+    const latestDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    const latestInstanceId = latestDraft?.activeProvider ?? selectedInstanceId;
+    const latestProviderEntry =
+      providerInstanceEntries.find(
+        (entry) => entry.instanceId === latestInstanceId && entry.enabled && entry.isAvailable,
+      ) ?? selectedProviderEntry;
+    const latestProvider = latestProviderEntry?.driverKind ?? selectedProvider;
+    const latestProviderModels = latestProviderEntry?.models ?? selectedProviderModels;
+    const latestModelState = readEffectiveComposerModelState({
+      threadRef: composerDraftTarget,
+      providers: providerStatuses,
+      selectedProvider: latestProvider,
+      selectedInstanceId: latestInstanceId,
+      threadModelSelection: activeThreadModelSelection,
+      projectModelSelection: activeProjectDefaultModelSelection,
+      settings,
+    });
+    const latestProviderState = getComposerProviderState({
+      provider: latestProvider,
+      model: latestModelState.selectedModel,
+      models: latestProviderModels,
+      promptInjectionState: getComposerPromptInjectionState(promptRef.current),
+      modelOptions: latestModelState.modelOptions?.[latestInstanceId],
+      planModeEnabled: settings.planModeEnabled,
+    });
+
+    return {
+      selectedPromptEffort: latestProviderState.promptEffort,
+      selectedModelOptionsForDispatch: latestProviderState.modelOptionsForDispatch,
+      selectedModelSelection: createModelSelection(
+        latestInstanceId,
+        latestModelState.selectedModel,
+        latestProviderState.modelOptionsForDispatch,
+      ),
+      providerAvailable: latestProviderEntry !== undefined,
+      selectedProvider: latestProvider,
+      selectedModel: latestModelState.selectedModel,
+      selectedProviderModels: latestProviderModels,
+    };
+  }, [
+    activeProjectDefaultModelSelection,
+    activeThreadModelSelection,
+    composerDraftTarget,
+    providerInstanceEntries,
+    providerStatuses,
+    selectedInstanceId,
+    selectedProvider,
+    selectedProviderEntry,
+    selectedProviderModels,
+    settings,
+  ]);
   const selectedModelForPicker = selectedModel;
   // Instance-keyed option list so the picker can show each configured
   // instance (built-in + custom) as a first-class sidebar entry. The
@@ -3346,13 +3394,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         elementContexts: composerElementContextsRef.current,
         previewAnnotations: composerPreviewAnnotations,
         reviewComments: composerReviewComments,
-        selectedPromptEffort,
-        selectedModelOptionsForDispatch,
-        selectedModelSelection,
-        providerAvailable: !noProviderAvailable,
-        selectedProvider,
-        selectedModel,
-        selectedProviderModels,
+        ...readCurrentModelDispatchState(),
       }),
       validateProviderInput: (providerInput: string) => {
         const validationMessage = getComposerSubmissionValidationMessage({
@@ -3387,9 +3429,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       applyPromptReplacement,
       isComposerModelPickerOpen,
       readComposerSnapshot,
-      selectedModel,
-      selectedModelOptionsForDispatch,
-      selectedModelSelection,
+      readCurrentModelDispatchState,
       noProviderAvailable,
       selectedPromptEffort,
       selectedProvider,

@@ -14,6 +14,7 @@ import type {
   ProviderUserInputAnswers,
   ProviderRuntimeEvent,
   ProviderSendTurnInput,
+  ProviderSetModelSelectionInput,
   ProviderSession,
   ProviderSessionStartInput,
   ProviderUploadFeedbackInput,
@@ -32,6 +33,11 @@ export interface ProviderAdapterCapabilities {
    * Declares whether changing the model on an existing session is supported.
    */
   readonly sessionModelSwitch: ProviderSessionModelSwitchMode;
+  /**
+   * Whether the adapter can change an active session's model without sending a turn.
+   * Omitted means unsupported.
+   */
+  readonly standaloneModelSelection?: true;
 }
 
 export interface ProviderThreadTurnSnapshot {
@@ -64,6 +70,13 @@ export interface ProviderAdapterShape<TError> {
   readonly sendTurn: (
     input: ProviderSendTurnInput,
   ) => Effect.Effect<ProviderTurnStartResult, TError>;
+
+  /**
+   * Change an active session's model without sending provider input.
+   */
+  readonly setModelSelection?: (
+    input: ProviderSetModelSelectionInput,
+  ) => Effect.Effect<ProviderSession, TError>;
 
   /**
    * Interrupt an active turn.

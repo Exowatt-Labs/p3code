@@ -1,8 +1,28 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { phiModelsFromRpc } from "./PhiProvider.ts";
+import { isSupportedPhiVersion, phiModelsFromRpc } from "./PhiProvider.ts";
 
 describe("PhiProvider", () => {
+  describe("version gate", () => {
+    it.each([
+      ["0.83.0-exo.1", false],
+      ["0.83.0-exo.34", false],
+      ["0.83.0-exo.35", true],
+      ["0.83.0-exo.36", true],
+      ["0.83.0-exo.100", true],
+    ])("compares Exowatt prerelease numbers for %s", (version, supported) => {
+      expect(isSupportedPhiVersion(version)).toBe(supported);
+    });
+
+    it.each([
+      ["0.82.9", false],
+      ["0.83.0", true],
+      ["0.84.0-exo.1", true],
+    ])("keeps normal semver ordering for %s", (version, supported) => {
+      expect(isSupportedPhiVersion(version)).toBe(supported);
+    });
+  });
+
   it("keeps native default selection and discovers provider-qualified models", () => {
     const models = phiModelsFromRpc({
       models: [

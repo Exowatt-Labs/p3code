@@ -18,6 +18,7 @@ import {
   ProviderRespondToRequestInput,
   ProviderRespondToUserInputInput,
   ProviderSendTurnInput,
+  ProviderSetModelSelectionInput,
   ProviderSessionStartInput,
   ProviderStopSessionInput,
   ProviderUploadFeedbackInput,
@@ -839,6 +840,61 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     );
   });
 
+  const setModelSelection: NonNullable<ProviderServiceMethod<"setModelSelection">> = Effect.fn(
+    "setModelSelection",
+  )(function* (rawInput) {
+    const input = yield* decodeInputOrValidationError({
+      operation: "ProviderService.setModelSelection",
+      schema: ProviderSetModelSelectionInput,
+      payload: rawInput,
+    });
+    const routed = yield* resolveRoutableSession({
+      threadId: input.threadId,
+      operation: "ProviderService.setModelSelection",
+      allowRecovery: false,
+    });
+    if (!routed.isActive) {
+      return yield* toValidationError(
+        "ProviderService.setModelSelection",
+        `Cannot change the model for thread '${input.threadId}' because its provider session is not active.`,
+      );
+    }
+    if (routed.instanceId !== input.modelSelection.instanceId) {
+      return yield* toValidationError(
+        "ProviderService.setModelSelection",
+        `Cannot move active thread '${input.threadId}' from provider instance '${routed.instanceId}' to '${input.modelSelection.instanceId}'.`,
+      );
+    }
+    if (
+      routed.adapter.capabilities.standaloneModelSelection !== true ||
+      routed.adapter.setModelSelection === undefined
+    ) {
+      return yield* toValidationError(
+        "ProviderService.setModelSelection",
+        `Provider instance '${routed.instanceId}' does not support standalone session model selection.`,
+      );
+    }
+
+    yield* Effect.annotateCurrentSpan({
+      "provider.operation": "set-model-selection",
+      "provider.kind": routed.adapter.provider,
+      "provider.instance_id": routed.instanceId,
+      "provider.thread_id": input.threadId,
+      "provider.model": input.modelSelection.model,
+    });
+    const session = yield* routed.adapter.setModelSelection(input);
+    yield* upsertSessionBinding(
+      { ...session, providerInstanceId: routed.instanceId },
+      input.threadId,
+      {
+        modelSelection: input.modelSelection,
+        lastRuntimeEvent: "provider.setModelSelection",
+        lastRuntimeEventAt: yield* nowIso,
+      },
+    );
+    return { ...session, providerInstanceId: routed.instanceId };
+  });
+
   const interruptTurn: ProviderServiceMethod<"interruptTurn"> = Effect.fn("interruptTurn")(
     function* (rawInput) {
       const input = yield* decodeInputOrValidationError({
@@ -1234,6 +1290,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
   return {
     startSession,
     sendTurn,
+    setModelSelection,
     interruptTurn,
     respondToRequest,
     respondToUserInput,

@@ -78,6 +78,12 @@ export const ProviderSendTurnInput = Schema.Struct({
 });
 export type ProviderSendTurnInput = typeof ProviderSendTurnInput.Type;
 
+export const ProviderSetModelSelectionInput = Schema.Struct({
+  threadId: ThreadId,
+  modelSelection: ModelSelection,
+});
+export type ProviderSetModelSelectionInput = typeof ProviderSetModelSelectionInput.Type;
+
 export const ProviderTurnStartResult = Schema.Struct({
   threadId: ThreadId,
   turnId: TurnId,

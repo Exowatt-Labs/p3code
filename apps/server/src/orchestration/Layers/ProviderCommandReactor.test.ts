@@ -152,6 +152,7 @@ describe("ProviderCommandReactor", () => {
     readonly sessionModelSwitch?: "unsupported" | "in-session";
     readonly requiresNewThreadForModelChange?: boolean;
     readonly titleRegenerationCompletionDispatchFailures?: number;
+    readonly modelSelectionPersistenceDispatchFailures?: number;
     readonly titleRegenerationBeforeStart?: "one" | "two";
     readonly subagentActivityBeforeStart?: OrchestrationThreadActivity;
     /** Exowatt: seed thread-1 with a first user prompt before the reactor starts. */
@@ -162,6 +163,7 @@ describe("ProviderCommandReactor", () => {
     readonly iconSelectionResult?: SubagentIconName;
     readonly interruptTurnEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
     readonly stopSessionEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
+    readonly setModelSelectionEffect?: NonNullable<ProviderServiceShape["setModelSelection"]>;
     readonly startSessionEffect?: (
       session: ProviderSession,
     ) => Effect.Effect<ProviderSession, ProviderAdapterRequestError>;
@@ -246,6 +248,31 @@ describe("ProviderCommandReactor", () => {
         threadId: ThreadId.make("thread-1"),
         turnId: asTurnId("turn-1"),
       }),
+    );
+    const setModelSelection = vi.fn<NonNullable<ProviderServiceShape["setModelSelection"]>>(
+      (selectionInput) =>
+        input?.setModelSelectionEffect?.(selectionInput) ??
+        Effect.sync(() => {
+          const existing = runtimeSessions.find(
+            (session) => session.threadId === selectionInput.threadId,
+          );
+          const updated: ProviderSession = {
+            ...(existing ?? {
+              provider: ProviderDriverKind.make("phi"),
+              providerInstanceId: selectionInput.modelSelection.instanceId,
+              status: "ready" as const,
+              runtimeMode: "approval-required" as const,
+              threadId: selectionInput.threadId,
+              createdAt: now,
+            }),
+            model: selectionInput.modelSelection.model,
+            updatedAt: now,
+          };
+          if (existing) {
+            runtimeSessions.splice(runtimeSessions.indexOf(existing), 1, updated);
+          }
+          return updated;
+        }),
     );
     const interruptTurn = vi.fn((_: unknown) => input?.interruptTurnEffect?.() ?? Effect.void);
     const respondToRequest = vi.fn<ProviderServiceShape["respondToRequest"]>(() => Effect.void);
@@ -342,6 +369,7 @@ describe("ProviderCommandReactor", () => {
     const service: ProviderServiceShape = {
       startSession: startSession as ProviderServiceShape["startSession"],
       sendTurn: sendTurn as ProviderServiceShape["sendTurn"],
+      setModelSelection,
       interruptTurn: interruptTurn as ProviderServiceShape["interruptTurn"],
       respondToRequest: respondToRequest as ProviderServiceShape["respondToRequest"],
       respondToUserInput: respondToUserInput as ProviderServiceShape["respondToUserInput"],
@@ -394,6 +422,7 @@ describe("ProviderCommandReactor", () => {
       Layer.provide(SqlitePersistenceMemory),
     );
     let titleRegenerationCompletionDispatchAttempts = 0;
+    let modelSelectionPersistenceDispatchAttempts = 0;
     const reactorOrchestrationLayer = Layer.effect(
       OrchestrationEngineService,
       Effect.gen(function* () {
@@ -408,6 +437,18 @@ describe("ProviderCommandReactor", () => {
                 (input?.titleRegenerationCompletionDispatchFailures ?? 0)
               ) {
                 return Effect.die(new Error("Injected title regeneration completion failure"));
+              }
+            }
+            if (
+              command.type === "thread.meta.update" &&
+              command.commandId.startsWith("model-selection-applied:")
+            ) {
+              modelSelectionPersistenceDispatchAttempts += 1;
+              if (
+                modelSelectionPersistenceDispatchAttempts <=
+                (input?.modelSelectionPersistenceDispatchFailures ?? 0)
+              ) {
+                return Effect.die(new Error("Injected model selection persistence failure"));
               }
             }
             return engine.dispatch(command);
@@ -567,6 +608,7 @@ describe("ProviderCommandReactor", () => {
       readModel: () => Effect.runPromise(snapshotQuery.getSnapshot()),
       startSession,
       sendTurn,
+      setModelSelection,
       interruptTurn,
       respondToRequest,
       respondToUserInput,
@@ -587,6 +629,312 @@ describe("ProviderCommandReactor", () => {
       },
     };
   }
+
+  it("serializes live model selections and persists the last successful model", async () => {
+    const appliedModels: string[] = [];
+    let activeSelections = 0;
+    let maxActiveSelections = 0;
+    const now = "2026-01-01T00:00:00.000Z";
+    const harness = await createHarness({
+      threadModelSelection: {
+        instanceId: ProviderInstanceId.make("phi"),
+        model: "anthropic/claude-sonnet",
+      },
+      setModelSelectionEffect: (selectionInput) =>
+        Effect.gen(function* () {
+          activeSelections += 1;
+          maxActiveSelections = Math.max(maxActiveSelections, activeSelections);
+          appliedModels.push(selectionInput.modelSelection.model);
+          yield* Effect.yieldNow;
+          activeSelections -= 1;
+          return {
+            provider: ProviderDriverKind.make("phi"),
+            providerInstanceId: ProviderInstanceId.make("phi"),
+            status: "ready",
+            runtimeMode: "approval-required",
+            threadId: selectionInput.threadId,
+            model: selectionInput.modelSelection.model,
+            createdAt: now,
+            updatedAt: now,
+          };
+        }),
+    });
+    await harness.runEffect(Effect.yieldNow);
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.session.set",
+        commandId: CommandId.make("cmd-session-set-before-live-model"),
+        threadId: ThreadId.make("thread-1"),
+        session: {
+          threadId: ThreadId.make("thread-1"),
+          status: "ready",
+          providerName: "phi",
+          providerInstanceId: ProviderInstanceId.make("phi"),
+          runtimeMode: "approval-required",
+          activeTurnId: null,
+          lastError: null,
+          updatedAt: now,
+        },
+        createdAt: now,
+      }),
+    );
+
+    for (const [index, model] of [
+      "anthropic/claude-fable-5-1",
+      "anthropic/claude-sol-5-1",
+    ].entries()) {
+      await harness.runEffect(
+        harness.engine.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`cmd-set-live-model-${index + 1}`),
+          threadId: ThreadId.make("thread-1"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("phi"),
+            model,
+          },
+          createdAt: now,
+        }),
+      );
+    }
+    await harness.drain();
+
+    expect(appliedModels).toEqual(["anthropic/claude-fable-5-1", "anthropic/claude-sol-5-1"]);
+    expect(maxActiveSelections).toBe(1);
+    const thread = (await harness.readModel()).threads.find(
+      (entry) => entry.id === ThreadId.make("thread-1"),
+    );
+    expect(thread?.modelSelection).toEqual({
+      instanceId: "phi",
+      model: "anthropic/claude-sol-5-1",
+    });
+
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.session.stop",
+        commandId: CommandId.make("cmd-session-stop-after-live-model"),
+        threadId: ThreadId.make("thread-1"),
+        createdAt: now,
+      }),
+    );
+    await waitFor(async () => {
+      const stopped = (await harness.readModel()).threads.find(
+        (entry) => entry.id === ThreadId.make("thread-1"),
+      );
+      return stopped?.session?.status === "stopped";
+    });
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make("cmd-turn-start-after-live-model"),
+        threadId: ThreadId.make("thread-1"),
+        message: {
+          messageId: asMessageId("user-message-after-live-model"),
+          role: "user",
+          text: "continue with the selected model",
+          attachments: [],
+        },
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        runtimeMode: "approval-required",
+        createdAt: now,
+      }),
+    );
+    await waitFor(() => harness.startSession.mock.calls.length === 1);
+    expect(harness.startSession.mock.calls[0]?.[1]).toMatchObject({
+      modelSelection: {
+        instanceId: "phi",
+        model: "anthropic/claude-sol-5-1",
+      },
+    });
+  });
+
+  effectIt.effect(
+    "does not globally block unrelated threads while preserving same-thread order",
+    () =>
+      Effect.gen(function* () {
+        const selectionStarted = yield* Deferred.make<void>();
+        const releaseSelection = yield* Deferred.make<void>();
+        const now = "2026-01-01T00:00:00.000Z";
+        const harness = yield* Effect.promise(() =>
+          createHarness({
+            threadModelSelection: {
+              instanceId: ProviderInstanceId.make("phi"),
+              model: "anthropic/claude-sonnet",
+            },
+            setModelSelectionEffect: (selectionInput) =>
+              Deferred.succeed(selectionStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseSelection)),
+                Effect.as({
+                  provider: ProviderDriverKind.make("phi"),
+                  providerInstanceId: selectionInput.modelSelection.instanceId,
+                  status: "ready" as const,
+                  runtimeMode: "approval-required" as const,
+                  threadId: selectionInput.threadId,
+                  model: selectionInput.modelSelection.model,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              ),
+          }),
+        );
+
+        yield* harness.engine.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("cmd-thread-create-unrelated"),
+          threadId: ThreadId.make("thread-2"),
+          projectId: asProjectId("project-1"),
+          title: "Unrelated thread",
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("phi"),
+            model: "anthropic/claude-sonnet",
+          },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "approval-required",
+          branch: null,
+          worktreePath: null,
+          createdAt: now,
+        });
+        yield* harness.engine.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make("cmd-set-live-model-slow"),
+          threadId: ThreadId.make("thread-1"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("phi"),
+            model: "anthropic/claude-sol-5-1",
+          },
+          createdAt: now,
+        });
+        yield* Deferred.await(selectionStarted);
+
+        yield* harness.engine.dispatch({
+          type: "thread.session.stop",
+          commandId: CommandId.make("cmd-session-stop-same-thread"),
+          threadId: ThreadId.make("thread-1"),
+          createdAt: now,
+        });
+        yield* harness.engine.dispatch({
+          type: "thread.session.stop",
+          commandId: CommandId.make("cmd-session-stop-unrelated-thread"),
+          threadId: ThreadId.make("thread-2"),
+          createdAt: now,
+        });
+
+        yield* Effect.promise(() =>
+          waitFor(async () => {
+            const snapshot = await harness.readModel();
+            return (
+              snapshot.threads.find((thread) => thread.id === ThreadId.make("thread-2"))?.session
+                ?.status === "stopped"
+            );
+          }),
+        );
+        const whileSelectionBlocked = yield* Effect.promise(() => harness.readModel());
+        expect(
+          whileSelectionBlocked.threads.find((thread) => thread.id === ThreadId.make("thread-1"))
+            ?.session,
+        ).toBeNull();
+
+        yield* Deferred.succeed(releaseSelection, undefined);
+        yield* Effect.promise(() => harness.drain());
+
+        const completed = yield* Effect.promise(() => harness.readModel());
+        const firstThread = completed.threads.find(
+          (thread) => thread.id === ThreadId.make("thread-1"),
+        );
+        expect(firstThread?.modelSelection.model).toBe("anthropic/claude-sol-5-1");
+        expect(firstThread?.session?.status).toBe("stopped");
+      }),
+  );
+
+  it("surfaces a provider-success metadata persistence failure", async () => {
+    const now = "2026-01-01T00:00:00.000Z";
+    const harness = await createHarness({
+      threadModelSelection: {
+        instanceId: ProviderInstanceId.make("phi"),
+        model: "anthropic/claude-sonnet",
+      },
+      modelSelectionPersistenceDispatchFailures: 1,
+    });
+    await harness.runEffect(Effect.yieldNow);
+
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make("cmd-set-live-model-persistence-failure"),
+        threadId: ThreadId.make("thread-1"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-sol-5-1",
+        },
+        createdAt: now,
+      }),
+    );
+    await harness.drain();
+
+    expect(harness.setModelSelection).toHaveBeenCalledOnce();
+    const thread = (await harness.readModel()).threads.find(
+      (entry) => entry.id === ThreadId.make("thread-1"),
+    );
+    expect(thread?.modelSelection.model).toBe("anthropic/claude-sonnet");
+    expect(
+      thread?.activities.find(
+        (activity) =>
+          activity.kind === "provider.model-selection.set.failed" &&
+          activity.summary === "Provider model selection persistence failed",
+      ),
+    ).toMatchObject({
+      payload: {
+        detail: expect.stringContaining("provider changed models"),
+      },
+    });
+  });
+
+  it("does not persist a live model selection when the provider rejects it", async () => {
+    const now = "2026-01-01T00:00:00.000Z";
+    const harness = await createHarness({
+      threadModelSelection: {
+        instanceId: ProviderInstanceId.make("phi"),
+        model: "anthropic/claude-sonnet",
+      },
+      setModelSelectionEffect: () =>
+        Effect.fail(
+          new ProviderAdapterRequestError({
+            provider: ProviderDriverKind.make("phi"),
+            method: "set_model",
+            detail: "injected failure",
+          }),
+        ),
+    });
+    await harness.runEffect(Effect.yieldNow);
+
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make("cmd-set-live-model-failure"),
+        threadId: ThreadId.make("thread-1"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-fable-5-1",
+        },
+        createdAt: now,
+      }),
+    );
+    await harness.drain();
+
+    const thread = (await harness.readModel()).threads.find(
+      (entry) => entry.id === ThreadId.make("thread-1"),
+    );
+    expect(thread?.modelSelection).toEqual({
+      instanceId: "phi",
+      model: "anthropic/claude-sonnet",
+    });
+    expect(
+      thread?.activities.some(
+        (activity) =>
+          activity.kind === "provider.model-selection.set.failed" &&
+          activity.summary === "Provider model selection failed",
+      ),
+    ).toBe(true);
+  });
 
   it("selects and persists a validated icon for a direct subagent", async () => {
     const harness = await createHarness();
