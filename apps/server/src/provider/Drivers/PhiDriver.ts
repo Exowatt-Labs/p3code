@@ -60,6 +60,7 @@ export type PhiDriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | Crypto.Crypto
   | FileSystem.FileSystem
+  | HarnessLaunchEnvironment.HarnessLaunchEnvironment
   | HttpClient.HttpClient
   | Path.Path
   | ProviderEventLoggers

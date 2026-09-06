@@ -85,19 +85,15 @@ describe("HarnessLaunchEnvironment", () => {
     ),
   );
 
-  it.effect("applies the denylist when the service is absent (forChild helper fallback)", () =>
+  it.effect("forChild helper reads the provided service (no silent fallback)", () =>
     Effect.gen(function* () {
-      const previous = process.env.BUN_OPTIONS;
-      process.env.BUN_OPTIONS = "--preload=/definitely/missing.js";
-      try {
-        const child = yield* HarnessLaunchEnvironment.forChild({ P3_MARKER: "overlay" });
-        assert.notProperty(child, "BUN_OPTIONS");
-        assert.equal(child.P3_MARKER, "overlay");
-      } finally {
-        if (previous === undefined) delete process.env.BUN_OPTIONS;
-        else process.env.BUN_OPTIONS = previous;
-      }
-    }),
+      const child = yield* HarnessLaunchEnvironment.forChild({ P3_MARKER: "overlay" });
+      assert.deepEqual(child, { LOGIN_ONLY: "captured", P3_MARKER: "overlay" });
+    }).pipe(
+      Effect.provide(
+        HarnessLaunchEnvironment.layerTest({ LOGIN_ONLY: "captured", BUN_OPTIONS: "--preload=x" }),
+      ),
+    ),
   );
 
   it("sanitizeHarnessEnvironment strips every denied name and nothing else", () => {
