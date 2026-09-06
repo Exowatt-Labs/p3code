@@ -204,6 +204,7 @@ import {
   type TransferBudgetRun,
   transferBudgetViolations,
 } from "../integration/TransferBudgetReport.integration.ts";
+import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
 
 const defaultProjectId = ProjectId.make("project-default");
 const defaultThreadId = ThreadId.make("thread-default");
@@ -1067,7 +1068,7 @@ const buildAppUnderTest = (options?: {
       Layer.provideMerge(ServerSecretStore.layer),
       Layer.provide(workspaceAndProjectServicesLayer),
       Layer.provideMerge(FetchHttpClient.layer),
-      Layer.provide(layerConfig),
+      Layer.provide(Layer.mergeAll(layerConfig, HarnessLaunchEnvironment.layerTest(undefined))),
     );
 
     yield* Layer.build(appLayer);
