@@ -238,6 +238,11 @@ function HarnessMcpSection({
                       : [server.command, ...server.args].filter(Boolean).join(" ")}
                   </span>
                   <span className="block break-all font-mono text-[11px]">{server.sourcePath}</span>
+                  {inventory.harness === "phi" ? (
+                    <span className="block text-[11px]">
+                      Changes apply to new or reloaded Phi sessions.
+                    </span>
+                  ) : null}
                   {server.envNames.length > 0 ? (
                     <span className="block text-[11px]">
                       Environment: {server.envNames.join(", ")}
