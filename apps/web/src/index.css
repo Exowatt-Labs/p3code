@@ -40,12 +40,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-new(t3-mobil
   mix-blend-mode: normal;
 }
 
-/* The expanded and compact composers have different internal layouts. Use a
-   brief crossfade while their shared wrapper moves so the layout change does
-   not read as a single-frame cut. */
+/* The expanded and compact composers have different internal layouts. Keep
+   exactly one View Transition snapshot visible while their shared wrapper
+   moves: overlapping snapshots looked like two interactive composer panels. */
 @keyframes t3-mobile-composer-old {
   0%,
-  35% {
+  64.999% {
     opacity: 1;
   }
   65%,
@@ -56,7 +56,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-new(t3-mobil
 
 @keyframes t3-mobile-composer-new {
   0%,
-  35% {
+  64.999% {
     opacity: 0;
   }
   65%,
