@@ -13,8 +13,8 @@ import {
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
+const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
@@ -738,5 +738,26 @@ describe("ServerSettings environment icon", () => {
 
     const linuxSettings = decodeServerSettings({ environmentIcon: "linux" });
     expect(encodeServerSettings(linuxSettings).environmentIcon).toBe("linux");
+  });
+});
+describe("remote health-check timeout", () => {
+  it("defaults existing settings to one second", () => {
+    expect(decodeClientSettings({}).remoteHealthCheckTimeoutSeconds).toBe(1);
+  });
+
+  it.each([1, 2, 5, 10, 30])("round-trips %s seconds", (value) => {
+    const settings = decodeClientSettings({ remoteHealthCheckTimeoutSeconds: value });
+    expect(
+      decodeClientSettings(encodeClientSettings(settings)).remoteHealthCheckTimeoutSeconds,
+    ).toBe(value);
+    expect(
+      decodeClientSettingsPatch({ remoteHealthCheckTimeoutSeconds: value })
+        .remoteHealthCheckTimeoutSeconds,
+    ).toBe(value);
+  });
+
+  it.each([0, -1, 1.5, 3, 60, "5", null])("rejects unsupported timeout %s", (value) => {
+    expect(() => decodeClientSettings({ remoteHealthCheckTimeoutSeconds: value })).toThrow();
+    expect(() => decodeClientSettingsPatch({ remoteHealthCheckTimeoutSeconds: value })).toThrow();
   });
 });

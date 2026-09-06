@@ -186,3 +186,62 @@ Include the diagnostic message and trace ID when reporting a persistent failure.
 
 For a connection that still fails after linking, check the date and time on both
 devices. For server version warnings, follow [Updating T3 Code](./updating.md).
+After pairing, future access is session-based. You do not need to keep reusing the original token unless you are pairing a new device.
+
+## Hosted Web App Pairing
+
+The hosted web app at `https://app.t3.codes` can save a remote backend in browser local storage from a URL like:
+
+```text
+https://app.t3.codes/pair?host=https://backend.example.com:3773#token=PAIRCODE
+```
+
+Use hosted pairing when the backend is reachable from the browser over HTTPS/WSS. This includes a backend behind a trusted HTTPS tunnel or another HTTPS endpoint you operate.
+
+Do not use hosted pairing for plain HTTP LAN URLs such as `http://192.168.x.y:3773`. Browsers block an HTTPS page from connecting to an insecure HTTP or WS backend. For those endpoints, use the direct pairing URL shown by the desktop app or CLI from a client that can open that HTTP URL directly.
+
+Hosted pairing does not proxy traffic through T3 Code. The browser still connects directly to the backend URL in the pairing link.
+
+## Managing Access Later
+
+Use `t3 auth` to manage access after the initial pairing flow.
+
+Typical uses:
+
+- issue additional pairing credentials
+- inspect active sessions
+- revoke old pairing links or sessions
+
+Use `t3 auth --help` and the nested subcommand help pages for the full reference.
+
+### Deregister a T3 Connect Environment
+
+Open your account menu and choose **T3 Connect** to see every environment registered to your
+account. On mobile, open **Settings** → **T3 Connect**. Choose **Deregister** to revoke an
+environment's T3 Connect access, remove any managed tunnel, and free its host space.
+
+Deregistration is an account action and does not need a connection to the environment, so it also
+works for a server that was wiped or is no longer reachable. Device-local connect and disconnect
+controls remain in **Settings** → **Connections** on web and desktop or **Settings** →
+**Environments** on mobile.
+
+## Security Notes
+
+- Treat pairing URLs and pairing tokens like passwords.
+- Prefer binding `--host` to a trusted private address, such as a Tailnet IP, instead of exposing the server broadly.
+- Anyone with a valid pairing credential can create a session until that credential expires or is revoked.
+- Hosted pairing links keep the credential in the URL hash so it is not sent to the hosted app server, but it can still be exposed through browser history, screenshots, logs, or copy/paste.
+- Use `t3 auth` to revoke credentials or sessions you no longer trust.
+
+## Slow SSH connections
+
+In the desktop app, open **Settings → Connections → Remote health-check timeout**.
+Choose **1 second (default)**, **2**, **5**, **10**, or **30 seconds**. This controls
+how long each health check waits for a response through an SSH connection.
+
+If a reachable environment repeatedly fails during connection setup on a slow network,
+try **5 seconds**. The preference is saved on this device and applies to the next
+connection or automatic reconnect attempt, including checks of existing tunnels.
+An attempt already in progress keeps its previous timeout. No app restart is needed.
+Use the reset button or select **1 second (default)** to restore the default.
+This setting does not change direct HTTP or T3 Connect connections.
