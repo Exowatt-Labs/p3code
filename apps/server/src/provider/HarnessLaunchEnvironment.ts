@@ -1,7 +1,6 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 
@@ -59,15 +58,16 @@ export function make(
   });
 }
 
+// REQUIRES the service on purpose. An earlier optional lookup (Effect.serviceOption
+// with a process.env fallback) shipped with the layer wired where only the reactor
+// could see it; every harness spawn silently fell back to the stripped desktop env
+// and the login-shell pass-through did nothing in production. Requiring the service
+// turns a wiring mistake into a type error at the consumer.
 export const forChild = (overlay: Readonly<NodeJS.ProcessEnv> = {}) =>
-  Effect.serviceOption(HarnessLaunchEnvironment).pipe(
-    Effect.map(
-      Option.match({
-        onNone: () => ({ ...sanitizeHarnessEnvironment(process.env), ...overlay }),
-        onSome: (service) => service.forChild(overlay),
-      }),
-    ),
-  );
+  Effect.gen(function* () {
+    const service = yield* HarnessLaunchEnvironment;
+    return service.forChild(overlay);
+  });
 
 export const layer = Layer.effect(
   HarnessLaunchEnvironment,
