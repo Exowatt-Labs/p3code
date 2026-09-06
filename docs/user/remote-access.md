@@ -205,3 +205,16 @@ history, and saved connections are kept, and you keep working through pairing, T
 
 Switch **Local environment** back on in the same place to restart with your previous local
 settings.
+
+## Slow SSH connections
+
+In the desktop app, open **Settings → Connections → Remote health-check timeout**.
+Choose **1 second (default)**, **2**, **5**, **10**, or **30 seconds**. This controls
+how long each health check waits for a response through an SSH connection.
+
+If a reachable environment repeatedly fails during connection setup on a slow network,
+try **5 seconds**. The preference is saved on this device and applies to the next
+connection or automatic reconnect attempt, including checks of existing tunnels.
+An attempt already in progress keeps its previous timeout. No app restart is needed.
+Use the reset button or select **1 second (default)** to restore the default.
+This setting does not change direct HTTP or T3 Connect connections.
