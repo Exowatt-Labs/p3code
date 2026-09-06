@@ -217,7 +217,14 @@ export const BrowserRecordingFrameRate = Schema.Literals(BROWSER_RECORDING_FRAME
 export type BrowserRecordingFrameRate = typeof BrowserRecordingFrameRate.Type;
 export const DEFAULT_BROWSER_RECORDING_FRAME_RATE: BrowserRecordingFrameRate = 30;
 
+export const RemoteHealthCheckTimeoutSeconds = Schema.Literals([1, 2, 5, 10, 30]);
+export type RemoteHealthCheckTimeoutSeconds = typeof RemoteHealthCheckTimeoutSeconds.Type;
+export const DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS: RemoteHealthCheckTimeoutSeconds = 1;
+
 const ClientSettingsFields = Schema.Struct({
+  remoteHealthCheckTimeoutSeconds: RemoteHealthCheckTimeoutSeconds.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS)),
+  ),
   appearanceContrast: AppearanceContrast.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),
@@ -1113,6 +1120,7 @@ export const ServerSettingsPatch = Schema.Struct({
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
 export const ClientSettingsPatch = Schema.Struct({
+  remoteHealthCheckTimeoutSeconds: Schema.optionalKey(RemoteHealthCheckTimeoutSeconds),
   appearanceContrast: Schema.optionalKey(AppearanceContrast),
   browserDefaultViewport: Schema.optionalKey(PreviewViewportSetting),
   browserDefaultZoomFactor: Schema.optionalKey(PreviewZoomFactor),

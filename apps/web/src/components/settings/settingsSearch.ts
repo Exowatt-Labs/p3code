@@ -444,6 +444,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "remote-health-check-timeout",
+    title: "Remote health-check timeout",
+    to: "/settings/connections",
+    searchTerms: ["ssh slow network latency connection reconnect seconds"],
+    desktopOnly: true,
+  },
+  {
     id: "remote-environments",
     title: "Remote environments",
     to: "/settings/connections",
