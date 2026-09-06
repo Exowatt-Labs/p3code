@@ -23,6 +23,7 @@ import {
   collectAssistantCitations,
   serializeAssistantCitation,
 } from "@t3tools/shared/assistantCitations";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 
 // The composer draft's `modelSelectionByProvider` and
 // `stickyModelSelectionByProvider` maps are keyed by `ProviderInstanceId`
@@ -31,6 +32,7 @@ const CODEX_INSTANCE = ProviderInstanceId.make("codex");
 const CODEX_SECONDARY_INSTANCE = ProviderInstanceId.make("codex_secondary");
 const CLAUDE_AGENT_INSTANCE = ProviderInstanceId.make("claudeAgent");
 const CURSOR_INSTANCE = ProviderInstanceId.make("cursor");
+const PHI_INSTANCE = ProviderInstanceId.make("phi");
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const CLAUDE_AGENT_DRIVER = ProviderDriverKind.make("claudeAgent");
 const CURSOR_DRIVER = ProviderDriverKind.make("cursor");
@@ -1910,6 +1912,108 @@ describe("composerDraftStore modelSelection", () => {
 
   beforeEach(() => {
     resetComposerDraftStore();
+  });
+
+  it("updates the draft synchronously for immediate send and rolls back a failed dispatch", () => {
+    const store = useComposerDraftStore.getState();
+    const previousSelection = createModelSelection(PHI_INSTANCE, "anthropic/claude-sonnet", [
+      { id: "thinkingLevel", value: "high" },
+    ]);
+    const selectedModel = createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1");
+    store.setModelSelection(threadRef, previousSelection, {
+      explicit: true,
+      replaceOptions: true,
+    });
+
+    const optimistic = beginOptimisticComposerModelSelection(threadRef, selectedModel);
+    const immediateSendState = readEffectiveComposerModelState({
+      threadRef,
+      providers: [
+        {
+          instanceId: PHI_INSTANCE,
+          driver: ProviderDriverKind.make("phi"),
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          models: [
+            {
+              slug: "anthropic/claude-sol-5-1",
+              name: "Sol",
+              isCustom: false,
+              capabilities: {},
+            },
+          ],
+          slashCommands: [],
+          skills: [],
+        },
+      ],
+      selectedProvider: ProviderDriverKind.make("phi"),
+      selectedInstanceId: PHI_INSTANCE,
+      threadModelSelection: previousSelection,
+      projectModelSelection: null,
+      settings: DEFAULT_UNIFIED_SETTINGS,
+    });
+
+    expect(immediateSendState.selectedModel).toBe("anthropic/claude-sol-5-1");
+    expect(store.getComposerDraft(threadRef)?.modelSelectionByProvider[PHI_INSTANCE]).toEqual(
+      createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1", [
+        { id: "thinkingLevel", value: "high" },
+      ]),
+    );
+
+    optimistic.rollback();
+    expect(store.getComposerDraft(threadRef)?.modelSelectionByProvider[PHI_INSTANCE]).toEqual(
+      previousSelection,
+    );
+    expect(
+      useComposerDraftStore.getState().stickyModelSelectionByProvider[PHI_INSTANCE],
+    ).toBeUndefined();
+  });
+
+  it("commits a successful live selection to draft and sticky restart state", () => {
+    const store = useComposerDraftStore.getState();
+    const selectedModel = createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1");
+    const optimistic = beginOptimisticComposerModelSelection(threadRef, selectedModel);
+
+    optimistic.commit();
+    store.clearComposerContent(threadRef);
+
+    expect(store.getComposerDraft(threadRef)?.modelSelectionByProvider[PHI_INSTANCE]).toEqual(
+      selectedModel,
+    );
+    expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[PHI_INSTANCE]).toEqual(
+      selectedModel,
+    );
+
+    const restartedThreadRef = scopeThreadRef(
+      TEST_ENVIRONMENT_ID,
+      ThreadId.make("thread-model-options-restarted"),
+    );
+    useComposerDraftStore.getState().applyStickyState(restartedThreadRef);
+    expect(
+      useComposerDraftStore.getState().getComposerDraft(restartedThreadRef)
+        ?.modelSelectionByProvider[PHI_INSTANCE],
+    ).toEqual(selectedModel);
+  });
+
+  it("does not let an older failed dispatch roll back a newer picker selection", () => {
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      createModelSelection(PHI_INSTANCE, "anthropic/claude-fable-5-1"),
+    );
+    const secondSelection = createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1");
+    beginOptimisticComposerModelSelection(threadRef, secondSelection);
+
+    first.rollback();
+
+    expect(
+      useComposerDraftStore.getState().getComposerDraft(threadRef)?.modelSelectionByProvider[
+        PHI_INSTANCE
+      ],
+    ).toEqual(secondSelection);
   });
 
   it("stores a model selection in the draft", () => {
