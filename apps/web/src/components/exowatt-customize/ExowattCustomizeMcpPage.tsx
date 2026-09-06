@@ -213,6 +213,10 @@ function HarnessMcpSection({
         inventory.servers.map((server) => {
           const operationName = `${inventory.harness}:${server.name}`;
           const runtimeStatus = runtimeStatuses.get(server.name);
+          const enabled =
+            inventory.harness === "phi" && runtimeStatus
+              ? runtimeStatus.enabled
+              : server.status === "enabled";
           const connecting = connectBusyName === operationName;
           return (
             <SettingsRow
@@ -220,8 +224,8 @@ function HarnessMcpSection({
               title={
                 <span className="flex flex-wrap items-center gap-2">
                   {server.name}
-                  <Badge variant={server.status === "enabled" ? "success" : "secondary"}>
-                    {server.status}
+                  <Badge variant={enabled ? "success" : "secondary"}>
+                    {enabled ? "enabled" : "disabled"}
                   </Badge>
                   <McpRuntimeStatusBadge status={runtimeStatus} />
                 </span>
@@ -249,11 +253,16 @@ function HarnessMcpSection({
               }
               control={
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  {runtimeStatus?.needsLogin && !runtimeStatus.configError ? (
+                  {enabled && runtimeStatus?.needsLogin && !runtimeStatus.configError ? (
                     <Button
                       size="xs"
                       variant="outline"
-                      disabled={connecting || runtimeRefreshing || runtimeStatus.loginInProgress}
+                      disabled={
+                        connecting ||
+                        busyName === operationName ||
+                        runtimeRefreshing ||
+                        runtimeStatus.loginInProgress
+                      }
                       onClick={() => onConnect(inventory.harness, server.name)}
                     >
                       {connecting ? <LoaderIcon className="size-3.5 animate-spin" /> : null}
@@ -271,8 +280,8 @@ function HarnessMcpSection({
                       <LoaderIcon className="mx-2 size-4 animate-spin text-muted-foreground" />
                     ) : (
                       <Switch
-                        aria-label={`${server.status === "enabled" ? "Disable" : "Enable"} ${server.name}`}
-                        checked={server.status === "enabled"}
+                        aria-label={`${enabled ? "Disable" : "Enable"} ${server.name}`}
+                        checked={enabled}
                         onCheckedChange={(enabled) =>
                           onToggle(inventory.harness, server.name, enabled)
                         }
@@ -503,14 +512,26 @@ export function ExowattCustomizeMcpPage() {
   };
   const toggle = (harness: ExowattHarnessId, name: string, enabled: boolean) => {
     if (environmentId === null) return;
-    setBusyName(`${harness}:${name}`);
+    const startedInEnvironmentId = environmentId;
+    const operationName = `${harness}:${name}`;
+    setBusyName(operationName);
+    setConnectError(null);
     void (async () => {
       const result = await toggleMcpServer({
-        environmentId,
+        environmentId: startedInEnvironmentId,
         input: { harness, name, enabled },
       });
+      if (environmentIdRef.current !== startedInEnvironmentId) return;
       setBusyName(null);
-      if (result._tag === "Success") setInventory(result.value);
+      if (result._tag === "Success") {
+        setInventory(result.value);
+        runtimeQuery.refresh();
+        return;
+      }
+      setConnectError({
+        operationName,
+        message: `P3 could not ${enabled ? "enable" : "disable"} this MCP server. Check the Phi version and configuration permissions.`,
+      });
     })();
   };
   const connect = (harness: ExowattHarnessId, name: string) => {

@@ -1735,7 +1735,13 @@ const makeWsRpcLayer = (
         [WS_METHODS.exowattHarnessMcpToggle]: (input) =>
           observeRpcEffect(
             WS_METHODS.exowattHarnessMcpToggle,
-            ExowattHarnessConfig.toggleHarnessMcpServer(input),
+            serverSettings.getSettings.pipe(
+              Effect.map((settings) => settings.providers.phi.binaryPath),
+              Effect.orElseSucceed(() => undefined),
+              Effect.flatMap((binaryPath) =>
+                ExowattHarnessConfig.toggleHarnessMcpServer(input, binaryPath),
+              ),
+            ),
             { "rpc.aggregate": "server" },
           ),
         [WS_METHODS.exowattHarnessMcpStatus]: (input) =>

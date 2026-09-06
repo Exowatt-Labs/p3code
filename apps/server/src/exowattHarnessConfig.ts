@@ -97,6 +97,7 @@ const decodePhiMcpErrorJson = Schema.decodeUnknownOption(
 );
 const MCP_STATUS_UNAVAILABLE: ExowattHarnessMcpStatusResult = { available: false, servers: [] };
 const MCP_STATUS_TIMEOUT_MS = 10_000;
+const MCP_TOGGLE_TIMEOUT_MS = 10_000;
 const MCP_LOGIN_TIMEOUT_MS = 10 * 60_000;
 /** Grace period between SIGTERM and SIGKILL when a phi MCP command is interrupted. */
 const PHI_MCP_FORCE_KILL_GRACE = "2 seconds";
@@ -134,7 +135,9 @@ export function resolveHarnessLocations(
       rootPath: phiRoot,
       configPath: NodePath.join(phiRoot, "mcp.json"),
       format: "json-mcpServers",
-      supportsToggle: false,
+      // Phi owns effective enablement in its locked sidecar; P3 toggles it only
+      // through `phi mcp enable|disable`, never by editing this JSON file.
+      supportsToggle: true,
     },
     codex: {
       harness: "codex",
@@ -570,23 +573,46 @@ export const addHarnessMcpServer = Effect.fn("addHarnessMcpServer")(
     }),
 );
 
-export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(
-  (input: ExowattHarnessMcpToggleInput) =>
-    Effect.tryPromise({
-      try: async () => {
-        const location = resolveHarnessLocations()[input.harness];
-        const configPath = await existingConfigPath(location);
-        const raw = await readOptional(configPath);
-        const next = toggleMcpServerInContents(location.format, raw, input.name, input.enabled);
-        await atomicWrite(configPath, next);
-        return list();
-      },
-      catch: (cause) =>
-        isHarnessConfigError(cause)
-          ? cause
-          : error("toggle", cause instanceof Error ? cause.message : String(cause)),
-    }),
-);
+export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(function* (
+  input: ExowattHarnessMcpToggleInput,
+  binaryPath?: string,
+) {
+  const location = resolveHarnessLocations()[input.harness];
+  if (!location.supportsToggle) {
+    return yield* Effect.fail(
+      error("toggle", `${location.label} does not expose a stable MCP enable/disable setting.`),
+    );
+  }
+
+  if (input.harness === "phi") {
+    const result = yield* runPhiMcpCommand(
+      binaryPath,
+      ["mcp", input.enabled ? "enable" : "disable", input.name, "--json"],
+      MCP_TOGGLE_TIMEOUT_MS,
+    );
+    if (result?.code !== 0) {
+      const reason =
+        (result && (phiMcpError(result.stdout) ?? phiMcpError(result.stderr))) ??
+        "Phi MCP enablement did not complete.";
+      return yield* Effect.fail(error("toggle", reason));
+    }
+    return yield* listHarnessMcpConfigs();
+  }
+
+  return yield* Effect.tryPromise({
+    try: async () => {
+      const configPath = await existingConfigPath(location);
+      const raw = await readOptional(configPath);
+      const next = toggleMcpServerInContents(location.format, raw, input.name, input.enabled);
+      await atomicWrite(configPath, next);
+      return list();
+    },
+    catch: (cause) =>
+      isHarnessConfigError(cause)
+        ? cause
+        : error("toggle", cause instanceof Error ? cause.message : String(cause)),
+  });
+});
 
 export function parsePhiMcpStatusOutput(output: string): ExowattHarnessMcpStatusResult {
   return Option.match(decodePhiMcpStatusJson(output.trim()), {

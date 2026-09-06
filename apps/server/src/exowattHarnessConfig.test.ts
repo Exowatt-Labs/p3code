@@ -21,6 +21,7 @@ import {
   formatSupportsHttpHeaders,
   getHarnessMcpRuntimeStatus,
   resolveHarnessLocations,
+  toggleHarnessMcpServer,
   toggleMcpServerInContents,
 } from "./exowattHarnessConfig.ts";
 import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
@@ -64,6 +65,7 @@ describe("Exowatt harness MCP config", () => {
       "opencode",
     ]);
     expect(locations.phi.configPath).toBe("/Users/example/.pi/agent/mcp.json");
+    expect(locations.phi.supportsToggle).toBe(true);
     expect(locations.codex.configPath).toBe("/config/codex/config.toml");
     expect(locations.claude.configPath).toBe("/config/claude/.claude.json");
     expect(locations.cursor.configPath).toBe("/Users/example/.cursor/mcp.json");
@@ -186,6 +188,60 @@ describe("Exowatt harness MCP config", () => {
         ),
       ),
     ),
+  );
+
+  it.effect("delegates Phi enablement to the supported CLI with the login environment", () =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.promise(() =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "phi-toggle-command-")),
+      );
+      const fakePhi = NodePath.join(directory, "phi");
+      const argsPath = NodePath.join(directory, "args.txt");
+      yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          NodeFSP.writeFile(
+            fakePhi,
+            [
+              "#!/bin/sh",
+              '[ "$P3_TEST_LOGIN_ENV_MARKER" = "from-login" ] || exit 7',
+              `printf "%s\\n" "$*" > "${argsPath}"`,
+              'printf \'%s\\n\' \'{"schema":1,"server":"demo","enabled":false}\'',
+              "",
+            ].join("\n"),
+            { mode: 0o755 },
+          ),
+        ),
+        () => Effect.promise(() => NodeFSP.rm(directory, { force: true, recursive: true })),
+      );
+
+      const result = yield* toggleHarnessMcpServer(
+        { harness: "phi", name: "demo", enabled: false },
+        fakePhi,
+      );
+      expect(result.harnesses.find((harness) => harness.harness === "phi")?.supportsToggle).toBe(
+        true,
+      );
+      expect(yield* Effect.promise(() => NodeFSP.readFile(argsPath, "utf8"))).toBe(
+        "mcp disable demo --json\n",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          HarnessLaunchEnvironment.layerTest({ P3_TEST_LOGIN_ENV_MARKER: "from-login" }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("rejects direct toggle RPCs for harnesses without a stable toggle contract", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(
+        toggleHarnessMcpServer({ harness: "claude", name: "demo", enabled: false }),
+      );
+      expect(failure.reason).toContain("does not expose a stable MCP enable/disable setting");
+    }).pipe(Effect.provide(harnessProcessLayer)),
   );
 
   // Regression: interrupting the scope only sends SIGTERM, so without a force-kill grace
