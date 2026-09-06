@@ -238,3 +238,16 @@ controls remain in **Settings** → **Connections** on web and desktop or **Sett
 - Anyone with a valid pairing credential can create a session until that credential expires or is revoked.
 - Hosted pairing links keep the credential in the URL hash so it is not sent to the hosted app server, but it can still be exposed through browser history, screenshots, logs, or copy/paste.
 - Use `t3 auth` to revoke credentials or sessions you no longer trust.
+
+## Slow SSH connections
+
+In the desktop app, open **Settings → Connections → Remote health-check timeout**.
+Choose **1 second (default)**, **2**, **5**, **10**, or **30 seconds**. This controls
+how long each health check waits for a response through an SSH connection.
+
+If a reachable environment repeatedly fails during connection setup on a slow network,
+try **5 seconds**. The preference is saved on this device and applies to the next
+connection or automatic reconnect attempt, including checks of existing tunnels.
+An attempt already in progress keeps its previous timeout. No app restart is needed.
+Use the reset button or select **1 second (default)** to restore the default.
+This setting does not change direct HTTP or T3 Connect connections.

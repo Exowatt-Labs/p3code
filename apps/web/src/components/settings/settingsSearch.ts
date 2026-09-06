@@ -444,6 +444,11 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "remote-health-check-timeout",
+    title: "Remote health-check timeout",
+    to: "/settings/connections",
+  },
+  {
     id: "remote-environments",
     title: "Remote environments",
     to: "/settings/connections",
