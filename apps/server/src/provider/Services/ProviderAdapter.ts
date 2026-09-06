@@ -14,6 +14,7 @@ import type {
   ProviderUserInputAnswers,
   ProviderRuntimeEvent,
   ProviderSendTurnInput,
+  ProviderSetModelSelectionInput,
   ProviderSession,
   ProviderSessionStartInput,
   ProviderUploadFeedbackInput,
@@ -52,6 +53,8 @@ export interface ProviderAdapterCapabilities {
   readonly promptlessTurnContinuation?: boolean;
   /** False when native conversation history cannot be rewound. */
   readonly supportsConversationRollback?: boolean;
+  /** Whether the adapter can change an active session's model without sending a turn. */
+  readonly standaloneModelSelection?: true;
 }
 
 export interface ProviderThreadTurnSnapshot {
@@ -87,6 +90,13 @@ export interface ProviderAdapterShape<TError> {
 
   /** Omitted when this adapter does not support manual context compaction. */
   readonly compaction?: ProviderCompaction<TError>;
+
+  /**
+   * Change an active session's model without sending provider input.
+   */
+  readonly setModelSelection?: (
+    input: ProviderSetModelSelectionInput,
+  ) => Effect.Effect<ProviderSession, TError>;
 
   /**
    * Interrupt an active turn.

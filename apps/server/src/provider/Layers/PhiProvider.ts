@@ -21,7 +21,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import {
   makePhiRpcConnection,
-  MINIMUM_PHI_VERSION,
   parsePhiCliVersion,
   parsePhiModelSlug,
   PhiRpcError,
@@ -66,6 +65,11 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const RPC_DISCOVERY_TIMEOUT_MS = 20_000;
+const MINIMUM_PHI_VERSION = "0.83.0-exo.35";
+
+export function isSupportedPhiVersion(version: string): boolean {
+  return compareSemverVersions(version, MINIMUM_PHI_VERSION) >= 0;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Predicate.isObject(value) && !Array.isArray(value);
@@ -293,8 +297,9 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
       },
     });
   }
-  // Prerelease builds (0.83.0-exo.26) satisfy the 0.83.0 floor.
-  if (compareSemverVersions(version.split("-")[0] ?? version, MINIMUM_PHI_VERSION) < 0) {
+  // Compare the complete version: persist:false arrived during the 0.83.0-exo.N series,
+  // and older builds silently persist set_model despite accepting the field.
+  if (!isSupportedPhiVersion(version)) {
     return buildServerProvider({
       presentation: PHI_PRESENTATION,
       enabled: true,

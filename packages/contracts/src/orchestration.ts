@@ -1392,6 +1392,7 @@ const ThreadMetaUpdateCommand = Schema.Struct({
   ),
 );
 
+<<<<<<< HEAD
 const ThreadPullRequestLinkCommand = Schema.Struct({
   type: Schema.Literal("thread.pull-request.link"),
   commandId: CommandId,
@@ -1406,6 +1407,14 @@ const ThreadPullRequestUnlinkCommand = Schema.Struct({
   commandId: CommandId,
   threadId: ThreadId,
   ...ThreadPullRequestKey.fields,
+=======
+const ThreadModelSelectionSetCommand = Schema.Struct({
+  type: Schema.Literal("thread.model-selection.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  modelSelection: ModelSelection,
+  createdAt: IsoDateTime,
+>>>>>>> 0a986814ab (feat(phi): sync live model picker changes)
 });
 
 const ThreadRuntimeModeSetCommand = Schema.Struct({
@@ -1585,8 +1594,12 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ThreadAutoSettleSetCommand,
   ThreadActiveReorderCommand,
   ThreadMetaUpdateCommand,
+<<<<<<< HEAD
   ThreadPullRequestLinkCommand,
   ThreadPullRequestUnlinkCommand,
+=======
+  ThreadModelSelectionSetCommand,
+>>>>>>> 0a986814ab (feat(phi): sync live model picker changes)
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTurnStartCommand,
@@ -1621,8 +1634,12 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadAutoSettleSetCommand,
   ThreadActiveReorderCommand,
   ThreadMetaUpdateCommand,
+<<<<<<< HEAD
   ThreadPullRequestLinkCommand,
   ThreadPullRequestUnlinkCommand,
+=======
+  ThreadModelSelectionSetCommand,
+>>>>>>> 0a986814ab (feat(phi): sync live model picker changes)
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ClientThreadTurnStartCommand,
@@ -1852,9 +1869,13 @@ export const OrchestrationEventType = Schema.Literals([
   "thread.pin-reordered",
   "thread.auto-settle-set",
   "thread.meta-updated",
+<<<<<<< HEAD
   "thread.pull-request-linked",
   "thread.pull-request-unlinked",
   "thread.pull-request-synced",
+=======
+  "thread.model-selection-set-requested",
+>>>>>>> 0a986814ab (feat(phi): sync live model picker changes)
   "thread.runtime-mode-set",
   "thread.interaction-mode-set",
   "thread.message-sent",
@@ -2035,6 +2056,7 @@ export const ThreadMetaUpdatedPayload = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 
+<<<<<<< HEAD
 export const ThreadPullRequestLinkedPayload = Schema.Struct({
   threadId: ThreadId,
   link: ThreadPullRequestLink,
@@ -2057,6 +2079,13 @@ export const ThreadPullRequestSyncedPayload = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 export type ThreadPullRequestSyncedPayload = typeof ThreadPullRequestSyncedPayload.Type;
+=======
+export const ThreadModelSelectionSetRequestedPayload = Schema.Struct({
+  threadId: ThreadId,
+  modelSelection: ModelSelection,
+  createdAt: IsoDateTime,
+});
+>>>>>>> 0a986814ab (feat(phi): sync live model picker changes)
 
 export const ThreadRuntimeModeSetPayload = Schema.Struct({
   threadId: ThreadId,
@@ -2299,6 +2328,7 @@ export const OrchestrationEvent = Schema.Union([
   }),
   Schema.Struct({
     ...EventBaseFields,
+<<<<<<< HEAD
     type: Schema.Literal("thread.pull-request-linked"),
     payload: ThreadPullRequestLinkedPayload,
   }),
@@ -2311,6 +2341,10 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.pull-request-synced"),
     payload: ThreadPullRequestSyncedPayload,
+=======
+    type: Schema.Literal("thread.model-selection-set-requested"),
+    payload: ThreadModelSelectionSetRequestedPayload,
+>>>>>>> 0a986814ab (feat(phi): sync live model picker changes)
   }),
   Schema.Struct({
     ...EventBaseFields,
