@@ -9,6 +9,7 @@ import {
   type ProviderRuntimeEvent,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
@@ -132,6 +133,82 @@ describe("PhiAdapter", () => {
       );
       assert.equal(events.find((event) => event.type === "content.delta")?.payload.delta, "Hello");
       assert.deepStrictEqual(fake.sent[0], { type: "prompt", message: "hello" });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("changes a live model without sending input and keeps the choice session-local", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const threadId = ThreadId.make("phi-live-model-selection-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      fake.requested.length = 0;
+      fake.sent.length = 0;
+
+      const session = yield* adapter.setModelSelection!({
+        threadId,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-fable-5-1",
+        },
+      });
+
+      assert.deepStrictEqual(fake.requested, [
+        {
+          type: "set_model",
+          provider: "anthropic",
+          modelId: "claude-fable-5-1",
+          persist: false,
+        },
+      ]);
+      assert.deepStrictEqual(fake.sent, []);
+      assert.equal(session.model, "anthropic/claude-fable-5-1");
+      assert.equal((yield* adapter.listSessions())[0]?.model, "anthropic/claude-fable-5-1");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps the displayed Phi model unchanged when set_model fails", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) =>
+          record.type === "set_model"
+            ? Effect.fail(new PhiRpcError({ operation: "set_model", detail: "injected failure" }))
+            : fake.connection.request(record, timeoutMs),
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      const threadId = ThreadId.make("phi-live-model-selection-failure-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+
+      const result = yield* Effect.exit(
+        adapter.setModelSelection!({
+          threadId,
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("phi"),
+            model: "anthropic/claude-fable-5-1",
+          },
+        }),
+      );
+
+      assert(Exit.isFailure(result));
+      assert.equal((yield* adapter.listSessions())[0]?.model, "anthropic/claude-sonnet");
     }).pipe(Effect.provide(testLayer)),
   );
 

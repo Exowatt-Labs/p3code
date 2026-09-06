@@ -1236,7 +1236,12 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         const targetSlug = `${target.provider}/${target.modelId}`;
         if (ctx.currentModel !== targetSlug) {
           yield* ctx.rpc
-            .request({ type: "set_model", provider: target.provider, modelId: target.modelId })
+            .request({
+              type: "set_model",
+              provider: target.provider,
+              modelId: target.modelId,
+              persist: false,
+            })
             .pipe(
               Effect.mapError(
                 (cause) =>
@@ -1519,6 +1524,13 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         });
         return ctx.session;
       }).pipe(Effect.scoped);
+
+    const setModelSelection: NonNullable<PhiAdapterShape["setModelSelection"]> = (input) =>
+      Effect.gen(function* () {
+        const ctx = yield* requireSession(input.threadId);
+        yield* applyModelSelection(ctx, input.modelSelection);
+        return { ...ctx.session };
+      });
 
     const sendTurn: PhiAdapterShape["sendTurn"] = (input) =>
       Effect.gen(function* () {
@@ -1819,9 +1831,13 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
 
     return {
       provider: PROVIDER,
-      capabilities: { sessionModelSwitch: "in-session" },
+      capabilities: {
+        sessionModelSwitch: "in-session",
+        standaloneModelSelection: true,
+      },
       startSession,
       sendTurn,
+      setModelSelection,
       interruptTurn,
       respondToRequest,
       respondToUserInput,
