@@ -28,6 +28,7 @@ import {
   latestRootProviderFailure,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import { useP3PetActivity } from "./exowatt-pets/useP3PetActivity";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
