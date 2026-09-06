@@ -74,6 +74,7 @@ import {
   togglePairingScopeSelection,
 } from "./ConnectionsSettings.logic";
 import {
+  SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
@@ -2001,6 +2002,53 @@ function CloudRemoteEnvironmentRows({
   ) : null;
 }
 
+const isRemoteHealthCheckTimeoutSeconds = Schema.is(RemoteHealthCheckTimeoutSeconds);
+
+function RemoteHealthCheckTimeoutSetting() {
+  const timeout = useClientSettings((settings) => settings.remoteHealthCheckTimeoutSeconds);
+  const updateSettings = useUpdateClientSettings();
+  return (
+    <SettingsRow
+      {...searchableSetting("remote-health-check-timeout")}
+      description="How long to wait for each SSH connection health check. Increase this on slower networks. Applies on the next connection attempt."
+      resetAction={
+        timeout !== DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS ? (
+          <SettingResetButton
+            label="remote health-check timeout"
+            onClick={() =>
+              updateSettings({
+                remoteHealthCheckTimeoutSeconds: DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={String(timeout)}
+          onValueChange={(value) => {
+            const seconds = Number(value);
+            if (isRemoteHealthCheckTimeoutSeconds(seconds)) {
+              updateSettings({ remoteHealthCheckTimeoutSeconds: seconds });
+            }
+          }}
+        >
+          <SelectTrigger aria-label="Remote health-check timeout" className="w-40">
+            <SelectValue>{timeout === 1 ? "1 second (default)" : `${timeout} seconds`}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {RemoteHealthCheckTimeoutSeconds.literals.map((seconds) => (
+              <SelectItem key={seconds} value={String(seconds)}>
+                {seconds === 1 ? "1 second (default)" : `${seconds} seconds`}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 export function ConnectionsSettings() {
   const desktopBridge = window.desktopBridge;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -3912,6 +3960,7 @@ export function ConnectionsSettings() {
           </div>
         }
       >
+        {desktopBridge ? <RemoteHealthCheckTimeoutSetting /> : null}
         {listedEnvironments.map((environment) => (
           <SavedBackendListRow
             key={environment.environmentId}
