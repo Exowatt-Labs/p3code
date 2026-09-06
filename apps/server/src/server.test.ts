@@ -229,6 +229,7 @@ import {
   transferBudgetViolations,
 } from "../integration/TransferBudgetReport.integration.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
 import { otlpSerializationLayer } from "@t3tools/shared/observability";
 
 const defaultProjectId = ProjectId.make("project-default");
@@ -1230,7 +1231,7 @@ const buildAppUnderTest = (options?: {
       Layer.provide(workspaceAndProjectServicesLayer),
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
-      Layer.provide(layerConfig),
+      Layer.provide(Layer.mergeAll(layerConfig, HarnessLaunchEnvironment.layerTest(undefined))),
     );
 
     yield* Layer.build(appLayer);
