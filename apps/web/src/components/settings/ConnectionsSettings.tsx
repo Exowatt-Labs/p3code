@@ -1497,6 +1497,7 @@ export function ConnectionsSettings() {
           </div>
         }
       >
+        {desktopBridge ? <RemoteHealthCheckTimeoutSetting /> : null}
         {listedEnvironments.map((environment) => (
           <SavedBackendListRow
             key={environment.environmentId}

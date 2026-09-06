@@ -1,3 +1,6 @@
+import { DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS } from "@t3tools/contracts/settings";
+import * as Option from "effect/Option";
+import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import {
   bootstrapRemoteBearerSession,
   fetchRemoteSessionState,
