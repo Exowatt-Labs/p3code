@@ -134,7 +134,9 @@ export function resolveHarnessLocations(
       rootPath: phiRoot,
       configPath: NodePath.join(phiRoot, "mcp.json"),
       format: "json-mcpServers",
-      supportsToggle: false,
+      // Phi natively honours `disabled: true` in mcp.json; unlike a P3-only
+      // preference, this keeps CLI, TUI, and P3 on one persisted source of truth.
+      supportsToggle: true,
     },
     codex: {
       harness: "codex",
@@ -445,16 +447,22 @@ export function toggleMcpServerInContents(
   enabled: boolean,
 ): string {
   if (!CONFIG_NAME_PATTERN.test(name)) throw error("toggle", "Invalid server name.");
-  if (format === "opencode-json") {
-    const parsed = parseOpenCodeMcpConfig(raw, "opencode.json");
+  if (format === "json-mcpServers" || format === "opencode-json") {
+    const parsed =
+      format === "opencode-json"
+        ? parseOpenCodeMcpConfig(raw, "opencode.json")
+        : parseJsonMcpConfig(raw, "mcp.json");
     if (!parsed.servers.some((server) => server.name === name)) {
       throw error("toggle", `No MCP server named '${name}' exists.`);
     }
     return applyEdits(
       raw,
-      modify(raw, ["mcp", name, "enabled"], enabled, {
-        formattingOptions: jsonFormatting(raw),
-      }),
+      modify(
+        raw,
+        format === "opencode-json" ? ["mcp", name, "enabled"] : ["mcpServers", name, "disabled"],
+        format === "opencode-json" ? enabled : !enabled,
+        { formattingOptions: jsonFormatting(raw) },
+      ),
     );
   }
   if (format !== "toml-mcp-servers") {

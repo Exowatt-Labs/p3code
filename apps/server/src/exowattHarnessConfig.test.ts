@@ -279,6 +279,21 @@ describe("Exowatt harness MCP config", () => {
     expect(JSON.parse(next).imports).toEqual(["cursor"]);
   });
 
+  it("toggles a Phi server through its native disabled setting", async () => {
+    const raw = await fixture("phi-mcp.json");
+    const disabled = toggleMcpServerInContents("json-mcpServers", raw, "docs", false);
+    const enabled = toggleMcpServerInContents("json-mcpServers", disabled, "docs", true);
+
+    expect(JSON.parse(disabled).mcpServers.docs.disabled).toBe(true);
+    expect(parseJsonMcpConfig(disabled, "/tmp/mcp.json").servers).toContainEqual(
+      expect.objectContaining({ name: "docs", status: "disabled" }),
+    );
+    expect(JSON.parse(enabled).mcpServers.docs.disabled).toBe(false);
+    expect(parseJsonMcpConfig(enabled, "/tmp/mcp.json").servers).toContainEqual(
+      expect.objectContaining({ name: "docs", status: "enabled" }),
+    );
+  });
+
   it("writes and toggles a valid TOML MCP server without replacing existing settings", async () => {
     const raw = await fixture("codex-config.toml");
     const added = addMcpServerToContents("toml-mcp-servers", raw, {
