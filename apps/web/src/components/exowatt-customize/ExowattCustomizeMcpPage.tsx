@@ -727,7 +727,7 @@ export function ExowattCustomizeMcpPage() {
                 connectBusyName={connectBusyName}
                 runtimeRefreshing={runtimeQuery.isPending}
                 runtimeSupportsEnablement={
-                  runtimeData?.available === true && runtimeData.supportsEnablement
+                  runtimeData?.available === true && runtimeData.supportsEnablement === true
                 }
                 connectError={connectError}
                 onAdd={(harness) => {

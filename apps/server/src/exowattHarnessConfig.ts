@@ -551,7 +551,7 @@ async function inventoryFor(location: HarnessLocation): Promise<ExowattHarnessMc
 async function list(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<ExowattHarnessMcpInventoryResult> {
-  const locations = resolveHarnessLocations(NodeOS.homedir(), env);
+  const locations = resolveHarnessLocations(env.HOME || NodeOS.homedir(), env);
   return {
     harnesses: await Promise.all(HARNESSES.map((harness) => inventoryFor(locations[harness]))),
   };
@@ -571,7 +571,7 @@ export const addHarnessMcpServer = Effect.fn("addHarnessMcpServer")(function* (
   const env = yield* HarnessLaunchEnvironment.forChild();
   return yield* Effect.tryPromise({
     try: async () => {
-      const location = resolveHarnessLocations(NodeOS.homedir(), env)[input.harness];
+      const location = resolveHarnessLocations(env.HOME || NodeOS.homedir(), env)[input.harness];
       const configPath = await existingConfigPath(location);
       const raw = await readOptional(configPath);
       const next = addMcpServerToContents(location.format, raw, input);
@@ -590,7 +590,7 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(functi
   binaryPath?: string,
 ) {
   const env = yield* HarnessLaunchEnvironment.forChild();
-  const location = resolveHarnessLocations(NodeOS.homedir(), env)[input.harness];
+  const location = resolveHarnessLocations(env.HOME || NodeOS.homedir(), env)[input.harness];
   if (!location.supportsToggle) {
     return yield* Effect.fail(
       error("toggle", `${location.label} does not expose a stable MCP enable/disable setting.`),

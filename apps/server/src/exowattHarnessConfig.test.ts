@@ -97,7 +97,9 @@ describe("Exowatt harness MCP config", () => {
       );
 
       const inventory = yield* listHarnessMcpConfigs().pipe(
-        Effect.provide(HarnessLaunchEnvironment.layerTest({ PHI_MCP_CONFIG: customPath })),
+        Effect.provide(
+          HarnessLaunchEnvironment.layerTest({ HOME: directory, PHI_MCP_CONFIG: customPath }),
+        ),
       );
       const phi = inventory.harnesses.find((harness) => harness.harness === "phi");
       expect(phi?.sourcePaths).toEqual([customPath]);

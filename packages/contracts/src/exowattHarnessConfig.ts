@@ -124,7 +124,7 @@ export type ExowattHarnessMcpStatusInput = typeof ExowattHarnessMcpStatusInput.T
 export const ExowattHarnessMcpStatusResult = Schema.Struct({
   available: Schema.Boolean,
   /** True only when the installed Phi advertises the sidecar-backed control CLI. */
-  supportsEnablement: Schema.Boolean,
+  supportsEnablement: Schema.optionalKey(Schema.Boolean),
   servers: Schema.Array(ExowattMcpRuntimeStatus),
 });
 export type ExowattHarnessMcpStatusResult = typeof ExowattHarnessMcpStatusResult.Type;
