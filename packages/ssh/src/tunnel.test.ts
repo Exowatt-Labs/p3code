@@ -4,6 +4,7 @@ import * as NetService from "@t3tools/shared/Net";
 import { HostProcessArchitecture, HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+import * as Queue from "effect/Queue";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -803,4 +804,89 @@ describe("archive runner script", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   );
+});
+
+describe("configured SSH health-check timeout", () => {
+  for (const probeTimeoutMs of [5_000, 30_000]) {
+    it.effect(`connects and reuses a slow tunnel with a ${probeTimeoutMs}ms timeout`, () =>
+      Effect.gen(function* () {
+        const requests = yield* Queue.unbounded<void>();
+        let tunnelStarts = 0;
+        let tunnelStops = 0;
+        const responseDelayMs = probeTimeoutMs === 30_000 ? 25_000 : 2_500;
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.sync(() => {
+            const args = commandArgs(command);
+            if (args.includes("-N")) {
+              tunnelStarts += 1;
+              return makeRunningProcess(() => {
+                tunnelStops += 1;
+              });
+            }
+            if (args.includes("sh") && args.includes("--")) {
+              return makeSuccessfulProcess('{"remotePort":3773}\n');
+            }
+            return makeSuccessfulProcess("\n");
+          }),
+        );
+        const slowHttpClient = HttpClient.make((request) =>
+          Queue.offer(requests, undefined).pipe(
+            Effect.andThen(Effect.sleep(Duration.millis(responseDelayMs))),
+            Effect.as(HttpClientResponse.fromWeb(request, new Response("", { status: 200 }))),
+          ),
+        );
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, slowHttpClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          SshPasswordPrompt.disabledLayer,
+          SshEnvironmentManager.layer(),
+          TestClock.layer(),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshEnvironmentManager;
+          const target = { alias: "vm", hostname: "vm", username: "dev", port: 22 };
+          const first = yield* Effect.forkChild(
+            manager.ensureEnvironment(target, { probeTimeoutMs }),
+          );
+          yield* Queue.take(requests);
+          yield* TestClock.adjust(Duration.millis(responseDelayMs));
+          const connected = yield* Fiber.join(first);
+          const reconnect = yield* Effect.forkChild(
+            manager.ensureEnvironment(target, { probeTimeoutMs }),
+          );
+          yield* Queue.take(requests);
+          yield* TestClock.adjust(Duration.millis(responseDelayMs));
+          assert.deepEqual(yield* Fiber.join(reconnect), connected);
+          assert.equal(tunnelStarts, 1);
+          assert.equal(tunnelStops, 0);
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+  }
+
+  it.effect("keeps the one-second default for callers without a preference", () => {
+    let completed = 0;
+    const slowClient = HttpClient.make((request) =>
+      Effect.sleep(Duration.millis(2_500)).pipe(
+        Effect.map(() => {
+          completed += 1;
+          return HttpClientResponse.fromWeb(request, new Response("", { status: 200 }));
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Effect.result(waitForHttpReady({ baseUrl: "http://127.0.0.1:3773/", timeoutMs: 4_000 })),
+      );
+      yield* TestClock.adjust(Duration.seconds(4));
+      assert.isTrue(Result.isFailure(yield* Fiber.join(fiber)));
+      assert.equal(completed, 0);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(TestClock.layer(), Layer.succeed(HttpClient.HttpClient, slowClient)),
+      ),
+    );
+  });
 });
