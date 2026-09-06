@@ -1,6 +1,7 @@
 import { useLoadBalancedEnvironment } from "../hooks/useLoadBalancedEnvironment";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import { useP3PetActivity } from "./exowatt-pets/useP3PetActivity";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
@@ -3353,6 +3354,15 @@ export default function ChatView(props: ChatViewProps) {
     isCompacting ||
     awaitingBootstrapTurn;
   const isPreparingWorktree = isLocallyPreparingWorktree || awaitingBootstrapTurn;
+  useP3PetActivity({
+    threadKey: routeThreadKey,
+    isWorking,
+    hasPendingApproval: pendingApprovals.length > 0,
+    hasPendingUserInput: pendingUserInputs.length > 0,
+    latestTurnOutcome: activeLatestTurn?.state ?? null,
+    completedAt: activeLatestTurn?.completedAt ?? null,
+    hasThreadError: Boolean(threadError),
+  });
   const activeWorkStartedAt = deriveActiveWorkStartedAt(
     activeLatestTurn,
     activeThread?.session ?? null,

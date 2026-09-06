@@ -32,6 +32,7 @@
     "@t3tools/shared": "workspace:*",
     "@tanstack/react-pacer": "^0.19.4",
     "@tanstack/react-router": "^1.160.2",
+    "@zip.js/zip.js": "2.8.36",
     "class-variance-authority": "^0.7.1",
     "culori": "^4.0.2",
     "effect": "catalog:",
@@ -51,6 +52,7 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.4.0",
+    "zod": "4.1.12",
     "zustand": "^5.0.11"
   },
   "devDependencies": {
@@ -71,6 +73,8 @@
     "babel-plugin-react-compiler": "1.0.0",
     "compression": "^1.8.1",
     "react-test-renderer": "19.2.6",
+    "fake-indexeddb": "6.2.5",
+    "msw": "2.12.11",
     "tailwindcss": "^4.0.0",
     "unified": "^11.0.5",
     "vite": "catalog:",
