@@ -3,7 +3,7 @@ import { PetsSettingsPanel } from "./vendor/react/PetsSettingsPanel";
 import type { PetStore } from "./vendor/react/petStore";
 import { loadP3Pets } from "./petRuntime";
 import { Button } from "../ui/button";
-import { SettingsPageContainer, SettingsSearchTarget } from "../settings/settingsLayout";
+
 import "./vendor/react/pets.css";
 
 export function P3PetsSettings() {
@@ -26,8 +26,8 @@ export function P3PetsSettings() {
     };
   }, [attempt]);
   return (
-    <SettingsPageContainer>
-      <SettingsSearchTarget id="pets">
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+      <div id="pets">
         {store ? (
           <PetsSettingsPanel store={store} />
         ) : error ? (
@@ -38,7 +38,7 @@ export function P3PetsSettings() {
         ) : (
           <p role="status">Loading pets…</p>
         )}
-      </SettingsSearchTarget>
-    </SettingsPageContainer>
+      </div>
+    </div>
   );
 }

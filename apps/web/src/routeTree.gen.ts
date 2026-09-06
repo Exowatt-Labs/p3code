@@ -31,6 +31,7 @@ import { Route as SettingsAppearanceRouteImport } from './routes/settings.appear
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as CustomizeSkillsRouteImport } from './routes/customize.skills'
 import { Route as CustomizePluginsRouteImport } from './routes/customize.plugins'
+import { Route as CustomizePetsRouteImport } from './routes/customize.pets'
 import { Route as CustomizeMcpRouteImport } from './routes/customize.mcp'
 import { Route as CustomizeExtensionsRouteImport } from './routes/customize.extensions'
 import { Route as CustomizeAppearanceRouteImport } from './routes/customize.appearance'
@@ -148,6 +149,11 @@ const CustomizePluginsRoute = CustomizePluginsRouteImport.update({
   path: '/plugins',
   getParentRoute: () => CustomizeRoute,
 } as any)
+const CustomizePetsRoute = CustomizePetsRouteImport.update({
+  id: '/pets',
+  path: '/pets',
+  getParentRoute: () => CustomizeRoute,
+} as any)
 const CustomizeMcpRoute = CustomizeMcpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
@@ -199,6 +205,7 @@ export interface FileRoutesByFullPath {
   '/customize/appearance': typeof CustomizeAppearanceRoute
   '/customize/extensions': typeof CustomizeExtensionsRoute
   '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/pets': typeof CustomizePetsRoute
   '/customize/plugins': typeof CustomizePluginsRoute
   '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -228,6 +235,7 @@ export interface FileRoutesByTo {
   '/customize/appearance': typeof CustomizeAppearanceRoute
   '/customize/extensions': typeof CustomizeExtensionsRoute
   '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/pets': typeof CustomizePetsRoute
   '/customize/plugins': typeof CustomizePluginsRoute
   '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -260,6 +268,7 @@ export interface FileRoutesById {
   '/customize/appearance': typeof CustomizeAppearanceRoute
   '/customize/extensions': typeof CustomizeExtensionsRoute
   '/customize/mcp': typeof CustomizeMcpRoute
+  '/customize/pets': typeof CustomizePetsRoute
   '/customize/plugins': typeof CustomizePluginsRoute
   '/customize/skills': typeof CustomizeSkillsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -293,6 +302,7 @@ export interface FileRouteTypes {
     | '/customize/appearance'
     | '/customize/extensions'
     | '/customize/mcp'
+    | '/customize/pets'
     | '/customize/plugins'
     | '/customize/skills'
     | '/projects/$projectKey'
@@ -322,6 +332,7 @@ export interface FileRouteTypes {
     | '/customize/appearance'
     | '/customize/extensions'
     | '/customize/mcp'
+    | '/customize/pets'
     | '/customize/plugins'
     | '/customize/skills'
     | '/projects/$projectKey'
@@ -353,6 +364,7 @@ export interface FileRouteTypes {
     | '/customize/appearance'
     | '/customize/extensions'
     | '/customize/mcp'
+    | '/customize/pets'
     | '/customize/plugins'
     | '/customize/skills'
     | '/projects/$projectKey'
@@ -540,6 +552,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CustomizePluginsRouteImport
       parentRoute: typeof CustomizeRoute
     }
+    '/customize/pets': {
+      id: '/customize/pets'
+      path: '/pets'
+      fullPath: '/customize/pets'
+      preLoaderRoute: typeof CustomizePetsRouteImport
+      parentRoute: typeof CustomizeRoute
+    }
     '/customize/mcp': {
       id: '/customize/mcp'
       path: '/mcp'
@@ -612,6 +631,7 @@ interface CustomizeRouteChildren {
   CustomizeAppearanceRoute: typeof CustomizeAppearanceRoute
   CustomizeExtensionsRoute: typeof CustomizeExtensionsRoute
   CustomizeMcpRoute: typeof CustomizeMcpRoute
+  CustomizePetsRoute: typeof CustomizePetsRoute
   CustomizePluginsRoute: typeof CustomizePluginsRoute
   CustomizeSkillsRoute: typeof CustomizeSkillsRoute
 }
@@ -620,6 +640,7 @@ const CustomizeRouteChildren: CustomizeRouteChildren = {
   CustomizeAppearanceRoute: CustomizeAppearanceRoute,
   CustomizeExtensionsRoute: CustomizeExtensionsRoute,
   CustomizeMcpRoute: CustomizeMcpRoute,
+  CustomizePetsRoute: CustomizePetsRoute,
   CustomizePluginsRoute: CustomizePluginsRoute,
   CustomizeSkillsRoute: CustomizeSkillsRoute,
 }

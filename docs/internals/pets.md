@@ -22,8 +22,7 @@ installation, with size, manifest, path, file-type, and image-dimension checks.
 P3 owns `petRuntime`, `P3PetsHost`, `PetsOverlay`, `P3PetsSettings`, `activity`, and
 `useP3PetActivity`. The host is lazy loaded behind an error boundary. The only
 thread integration is a hook call using ChatView's existing provider-independent
-signals. The remaining integration points are the root host and settings route,
-labels, search, and icon. No server protocol or provider adapter changes are needed.
+signals. The remaining integration points are the root host and Customize route and navigation, plus a redirect for the old Settings URL. No server protocol or provider adapter changes are needed.
 
 These are ordinary files in P3's Exowatt patch stack, included in every build.
 Do not run the upstream exact-commit installer or `t3-update` against P3. An upstream
