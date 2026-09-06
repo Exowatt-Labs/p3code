@@ -215,6 +215,7 @@ import {
   transferBudgetViolations,
 } from "../integration/TransferBudgetReport.integration.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
 
 const defaultProjectId = ProjectId.make("project-default");
 const defaultThreadId = ThreadId.make("thread-default");
@@ -1190,7 +1191,7 @@ const buildAppUnderTest = (options?: {
       Layer.provide(workspaceAndProjectServicesLayer),
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
-      Layer.provide(layerConfig),
+      Layer.provide(Layer.mergeAll(layerConfig, HarnessLaunchEnvironment.layerTest(undefined))),
     );
 
     yield* Layer.build(appLayer);
