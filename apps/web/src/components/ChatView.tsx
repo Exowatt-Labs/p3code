@@ -1,3 +1,4 @@
+import { useP3PetActivity } from "./exowatt-pets/useP3PetActivity";
 import {
   type ApprovalRequestId,
   type ChatFileAttachment,
@@ -2613,6 +2614,15 @@ function ChatViewContent(props: ChatViewProps) {
     threadError,
   });
   const isWorking = phase === "running" || isSendBusy || isConnecting || isRevertingCheckpoint;
+  useP3PetActivity({
+    threadKey: routeThreadKey,
+    isWorking,
+    hasPendingApproval: pendingApprovals.length > 0,
+    hasPendingUserInput: pendingUserInputs.length > 0,
+    latestTurnOutcome: activeLatestTurn?.state ?? null,
+    completedAt: activeLatestTurn?.completedAt ?? null,
+    hasThreadError: Boolean(threadError),
+  });
   const activeWorkStartedAt = deriveActiveWorkStartedAt(
     activeLatestTurn,
     activeThread?.session ?? null,

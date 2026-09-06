@@ -10,6 +10,8 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { P3PetsHost } from "../components/exowatt-pets/P3PetsHost";
+
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "../branding";
 import { resolveServerBackedAppDisplayName } from "../branding.logic";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
@@ -160,6 +162,7 @@ function RootRouteView() {
         {/* Above the router: a theme draft is judged by walking the app, so the
             editor has to survive navigation away from settings. */}
         <ThemeEditorHost />
+        <P3PetsHost />
       </AnchoredToastProvider>
     </ToastProvider>
   );
