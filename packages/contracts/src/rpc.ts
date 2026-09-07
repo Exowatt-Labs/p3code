@@ -269,6 +269,7 @@ import {
   ExowattHarnessMcpStatusInput,
   ExowattHarnessMcpStatusResult,
   ExowattHarnessMcpToggleInput,
+  ExowattHarnessMcpToggleResult,
 } from "./exowattHarnessConfig.ts";
 import {
   ExowattConnectorError,
@@ -637,7 +638,7 @@ export const WsExowattHarnessMcpAddRpc = Rpc.make(WS_METHODS.exowattHarnessMcpAd
 
 export const WsExowattHarnessMcpToggleRpc = Rpc.make(WS_METHODS.exowattHarnessMcpToggle, {
   payload: ExowattHarnessMcpToggleInput,
-  success: ExowattHarnessMcpInventoryResult,
+  success: ExowattHarnessMcpToggleResult,
   error: Schema.Union([ExowattHarnessConfigError, EnvironmentAuthorizationError]),
 });
 
