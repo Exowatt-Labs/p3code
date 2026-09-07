@@ -101,6 +101,7 @@ interface PhiActiveTurn {
   readonly turnId: TurnId;
   interrupted: boolean;
   assistantItemId: RuntimeItemId | undefined;
+  assistantMessageIndex: number;
   assistantText: string;
   errorMessage: string | undefined;
   /**
@@ -465,6 +466,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           turnId,
           interrupted: false,
           assistantItemId: undefined,
+          assistantMessageIndex: 0,
           assistantText: "",
           errorMessage: undefined,
           lastModelError: undefined,
@@ -965,7 +967,9 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             const active = yield* requireActiveTurn(ctx, type);
             if (!active || readRecord(record, "message")?.role !== "assistant") return;
             if (!active.assistantItemId) {
-              active.assistantItemId = RuntimeItemId.make(`phi-assistant:${active.turnId}`);
+              active.assistantItemId = RuntimeItemId.make(
+                `phi-assistant:${active.turnId}:${active.assistantMessageIndex++}`,
+              );
               yield* emit({
                 ...(yield* eventBase(ctx, active.turnId)),
                 type: "item.started",
@@ -1009,8 +1013,10 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             const finalText = messageText(message);
             if (finalText && !active.assistantText) active.assistantText = finalText;
             const itemId =
-              active.assistantItemId ?? RuntimeItemId.make(`phi-assistant:${active.turnId}`);
-            active.assistantItemId = itemId;
+              active.assistantItemId ??
+              RuntimeItemId.make(
+                `phi-assistant:${active.turnId}:${active.assistantMessageIndex++}`,
+              );
             const requestedModel = phiRecordString(message, "model");
             const requestedProvider = phiRecordString(message, "provider");
             const requestedRef = requestedModel
@@ -1059,6 +1065,10 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 ...(finalText ? { detail: finalText } : {}),
               },
             });
+            // Phi can start another assistant message after a queued steer.
+            // It needs a new runtime item so its timestamp remains after the
+            // steering prompt instead of extending the earlier response.
+            active.assistantItemId = undefined;
             return;
           }
           case "tool_execution_start":
@@ -1553,6 +1563,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             turnId,
             interrupted: false,
             assistantItemId: undefined,
+            assistantMessageIndex: 0,
             assistantText: "",
             errorMessage: undefined,
             lastModelError: undefined,
