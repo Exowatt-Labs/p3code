@@ -50,46 +50,10 @@ describe("waitForDraftHeroTransition", () => {
 });
 
 describe("runMobileComposerTransition", () => {
-  it("keeps the route handoff waiting while the mobile composer morph is active", async () => {
-    let finishTransition: (() => void) | undefined;
-    const transitionFinished = new Promise<void>((resolve) => {
-      finishTransition = resolve;
-    });
-    const dataset: Record<string, string> = {};
+  it("updates directly without native snapshot layers on mobile", async () => {
+    const startViewTransition = vi.fn();
     vi.stubGlobal("document", {
-      documentElement: { dataset },
-      getAnimations: () => [],
-      startViewTransition: (update: () => void | Promise<void>) => {
-        void update();
-        return { finished: transitionFinished };
-      },
-    });
-    vi.stubGlobal("window", {
-      matchMedia: (query: string) => ({ matches: query === "(max-width: 639px)" }),
-    });
-
-    const transition = runMobileComposerTransition(() => undefined);
-    await Promise.resolve();
-
-    let handoffComplete = false;
-    const handoff = waitForDraftHeroTransition().then(() => {
-      handoffComplete = true;
-    });
-    await Promise.resolve();
-    expect(handoffComplete).toBe(false);
-
-    finishTransition?.();
-    await Promise.all([transition, handoff]);
-    expect(handoffComplete).toBe(true);
-  });
-
-  it("uses a scoped view transition on mobile", async () => {
-    const dataset: Record<string, string> = {};
-    const startViewTransition = vi.fn((update: () => void | Promise<void>) => ({
-      finished: Promise.resolve(update()).then(() => undefined),
-    }));
-    vi.stubGlobal("document", {
-      documentElement: { dataset },
+      documentElement: { dataset: {} },
       startViewTransition,
     });
     vi.stubGlobal("window", {
@@ -99,9 +63,8 @@ describe("runMobileComposerTransition", () => {
 
     await runMobileComposerTransition(update);
 
-    expect(startViewTransition).toHaveBeenCalledOnce();
+    expect(startViewTransition).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledOnce();
-    expect(dataset).not.toHaveProperty("mobileComposerRouteTransition");
   });
 
   it("updates without a view transition when reduced motion is preferred", async () => {
