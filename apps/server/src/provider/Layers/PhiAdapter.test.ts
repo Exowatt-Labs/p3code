@@ -204,6 +204,49 @@ describe("PhiAdapter", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("keeps fallback assistant updates and completion on one item", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-assistant-fallback-item-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      // Be tolerant of a malformed or replayed Phi stream that omits
+      // message_start: the delta and its terminal completion must still bind
+      // to the same generated runtime item.
+      yield* Queue.offer(fake.events, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Hello" },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "Hello" }] },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      const delta = events.find((event) => event.type === "content.delta");
+      const completion = events.find((event) => event.type === "item.completed");
+      assert.equal(delta?.itemId, completion?.itemId);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("changes a live model without sending input and keeps the choice session-local", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
