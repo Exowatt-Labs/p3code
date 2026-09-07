@@ -188,7 +188,7 @@ remote, which would leave the remote without the Phi adapter. P3 instead:
 ### Compatibility, not equality
 
 The desktop and the remote server are loosely coupled by a compatibility token
-`EXOWATT_P3_SERVER_COMPAT` (currently `p3.1`,
+`EXOWATT_P3_SERVER_COMPAT` (currently `p3.2`,
 [`packages/contracts/src/exowatt.ts`](../packages/contracts/src/exowatt.ts)).
 The tarball manifest carries it as `exowattP3Compat`; the connect-time probe
 lists every `versions/*` install with its token and the desktop picks:
