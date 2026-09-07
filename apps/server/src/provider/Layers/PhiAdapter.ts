@@ -115,6 +115,15 @@ interface PhiActiveTurn {
   servedModelNotices: Set<string>;
 }
 
+function activeAssistantItemId(active: PhiActiveTurn): RuntimeItemId {
+  if (!active.assistantItemId) {
+    active.assistantItemId = RuntimeItemId.make(
+      `phi-assistant:${active.turnId}:${active.assistantMessageIndex++}`,
+    );
+  }
+  return active.assistantItemId;
+}
+
 interface PhiPendingUi {
   readonly phiRequestId: string;
   readonly method: "confirm" | "select" | "input" | "editor";
@@ -967,13 +976,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             const active = yield* requireActiveTurn(ctx, type);
             if (!active || readRecord(record, "message")?.role !== "assistant") return;
             if (!active.assistantItemId) {
-              active.assistantItemId = RuntimeItemId.make(
-                `phi-assistant:${active.turnId}:${active.assistantMessageIndex++}`,
-              );
+              const itemId = activeAssistantItemId(active);
               yield* emit({
                 ...(yield* eventBase(ctx, active.turnId)),
                 type: "item.started",
-                itemId: active.assistantItemId,
+                itemId,
                 payload: { itemType: "assistant_message", status: "inProgress" },
               });
             }
@@ -990,8 +997,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             yield* emit({
               ...(yield* eventBase(ctx, active.turnId)),
               type: "content.delta",
-              itemId:
-                active.assistantItemId ?? RuntimeItemId.make(`phi-assistant:${active.turnId}`),
+              itemId: activeAssistantItemId(active),
               payload: {
                 streamKind: deltaType === "text_delta" ? "assistant_text" : "reasoning_text",
                 delta: text,
@@ -1012,11 +1018,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             if (!active || message?.role !== "assistant") return;
             const finalText = messageText(message);
             if (finalText && !active.assistantText) active.assistantText = finalText;
-            const itemId =
-              active.assistantItemId ??
-              RuntimeItemId.make(
-                `phi-assistant:${active.turnId}:${active.assistantMessageIndex++}`,
-              );
+            const itemId = activeAssistantItemId(active);
             const requestedModel = phiRecordString(message, "model");
             const requestedProvider = phiRecordString(message, "provider");
             const requestedRef = requestedModel
