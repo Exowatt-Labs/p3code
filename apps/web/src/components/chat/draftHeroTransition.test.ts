@@ -104,7 +104,7 @@ describe("runMobileComposerTransition", () => {
 
     await runMobileComposerTransition(update, { active: true, durationMs: 360 });
 
-    expect(startViewTransition).toHaveBeenCalledOnce();
+    expect(startViewTransition).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledOnce();
     expect(style.setProperty).toHaveBeenCalledWith(
       "--mobile-composer-transition-duration",
