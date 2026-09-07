@@ -207,12 +207,12 @@ describe("exowatt remote server compat matrix", () => {
     assert.equal(decision.backgroundUpgrade, null);
   });
 
-  it("legacy P3 installs without a compat token count as the first revision", () => {
+  it("installs the bundled build beside a legacy first-revision P3 server", () => {
     const decision = decide({
       ...baseProbe,
       installedServers: [installedServer("0.0.37-exowatt.14", "p3.1")],
     });
-    assert.equal(decision.kind, "ready");
+    assert.deepStrictEqual(decision, { kind: "install", version: TEST_VERSION });
   });
 
   it("dev desktop without a packed tarball uses the installed compatible release", () => {
@@ -267,7 +267,7 @@ describe("exowatt remote server compat matrix", () => {
 
   it("incompatible remote and no tarball: fails instead of running stock or a mismatched server", () => {
     const decision = decide(
-      { ...baseProbe, installedServers: [installedServer("0.0.38-exowatt.1", "p3.2")] },
+      { ...baseProbe, installedServers: [installedServer("0.0.38-exowatt.1", "p3.1")] },
       { source: null, isDevelopment: false },
     );
     assert.equal(decision.kind, "fail");

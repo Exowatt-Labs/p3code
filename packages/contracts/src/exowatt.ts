@@ -36,7 +36,7 @@ export function isExowattNoCompatibleRemoteServerError(
  * as `exowattP3Compat` (scripts/lib/exowatt-remote-server-package.ts) and read
  * back by the remote probe (packages/ssh/src/exowattRemoteServer.ts).
  */
-export const EXOWATT_P3_SERVER_COMPAT = "p3.1";
+export const EXOWATT_P3_SERVER_COMPAT = "p3.2";
 export const EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY = "exowattP3Compat";
 
 /**
