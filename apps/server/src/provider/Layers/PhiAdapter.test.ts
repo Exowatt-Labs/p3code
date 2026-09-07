@@ -136,6 +136,74 @@ describe("PhiAdapter", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("keeps an assistant message after a steer separate from the earlier response", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-steering-message-order-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+
+      yield* adapter.sendTurn({ threadId, input: "start" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "message_start",
+        message: { role: "assistant", content: [] },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Before steer." },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "Before steer." }] },
+      });
+
+      yield* adapter.sendTurn({ threadId, input: "Please address this." });
+      yield* Queue.offer(fake.events, {
+        type: "message_start",
+        message: { role: "assistant", content: [] },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "After steer." },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "After steer." }] },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      assert.deepStrictEqual(fake.sent, [
+        { type: "prompt", message: "start" },
+        { type: "steer", message: "Please address this." },
+      ]);
+      const assistantStarts = events.filter((event) => event.type === "item.started");
+      assert.equal(assistantStarts.length, 2);
+      assert.notEqual(assistantStarts[0]?.itemId, assistantStarts[1]?.itemId);
+      const assistantDeltas = events.filter((event) => event.type === "content.delta");
+      assert.deepStrictEqual(
+        assistantDeltas.map((event) => event.itemId),
+        assistantStarts.map((event) => event.itemId),
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("changes a live model without sending input and keeps the choice session-local", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
