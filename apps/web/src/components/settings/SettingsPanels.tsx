@@ -505,8 +505,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       ...(settings.enableAgentBrowserAccess !== DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess
         ? ["Agent browser access"]
         : []),
-      ...(settings.enableAgentThreadTools !== DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools
-        ? ["Agent thread tools"]
+      ...(settings.enableAgentP3Tools !== DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools
+        ? ["Agent P3 tools"]
         : []),
     ],
     [
@@ -520,7 +520,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.browserAutoShowFloatingPreview,
       settings.appearanceContrast,
       settings.enableAgentBrowserAccess,
-      settings.enableAgentThreadTools,
+      settings.enableAgentP3Tools,
       settings.confirmQuit,
       settings.confirmThreadArchive,
       settings.confirmThreadDelete,
@@ -672,7 +672,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       // name, so a user restoring defaults is told the agent regains access
       // rather than discovering it later.
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
-      enableAgentThreadTools: DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools,
+      enableAgentP3Tools: DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools,
     });
     onRestored?.();
   }, [

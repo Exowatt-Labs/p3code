@@ -4512,7 +4512,7 @@ describe("agent browser access", () => {
     threadId: ThreadId,
     projectOverrideOrModelSelection?: boolean | ModelSelection,
     // Exowatt: the thread toolkit is on by default; a few cases switch it off.
-    enableAgentThreadTools = true,
+    enableAgentP3Tools = true,
   ) =>
     Effect.gen(function* () {
       const projectOverride =
@@ -4595,7 +4595,8 @@ describe("agent browser access", () => {
         Layer.provide(
           ServerSettings.ServerSettingsService.layerTest({
             enableAgentBrowserAccess,
-            enableAgentThreadTools,
+            enableAgentThreadTools: enableAgentP3Tools,
+            enableAgentP3Tools,
             projectAgentBrowserAccessOverrides:
               typeof projectOverrideOrModelSelection === "boolean"
                 ? { [projectId]: projectOverrideOrModelSelection }

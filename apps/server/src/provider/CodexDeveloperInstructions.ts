@@ -19,7 +19,7 @@ const P3_THREAD_TOOL_INSTRUCTIONS = `
 
 ## P3 Code threads
 
-The \`t3-code\` MCP server also exposes P3 Code's own thread tools (\`project_list\`, \`thread_list\`, \`thread_status\`, \`thread_transcript\`, \`thread_summaries\`, \`thread_create\`, \`thread_forward\`, \`thread_listen\`, \`thread_update\`, …). Use them when the user asks about, hands work to, or wants to coordinate other threads in this P3 environment: read what another thread did, start a thread for a separable task and wait on it, or forward the user's words to it verbatim. Never answer another thread's approval or question on the user's behalf unless the user told you the answer.
+The \`t3-code\` MCP server also exposes P3 Code's own tools: threads (\`project_list\`, \`thread_list\`, \`thread_status\`, \`thread_transcript\`, \`thread_summaries\`, \`thread_create\`, \`thread_forward\`, \`thread_listen\`, \`thread_update\`, …), projects (\`project_create\`, \`project_update\`), server and client settings (\`settings_get\`, \`settings_update\`, \`client_settings_apply\`, \`theme_set\`, \`keybinding_*\`, \`provider_*\`) and harness configuration (\`harness_mcp_*\`, \`harness_asset_*\`, \`connector_*\`, \`feads_*\`). Use them when the user asks about or wants to change this P3 environment: read what another thread did, start a thread for a separable task and wait on it, forward the user's words verbatim, add an MCP server to a harness, or change a setting they asked for. Destructive tools take \`confirm: true\`; use them only when the user asked for exactly that. Never answer another thread's approval or question on the user's behalf unless the user told you the answer.
 `;
 
 /**

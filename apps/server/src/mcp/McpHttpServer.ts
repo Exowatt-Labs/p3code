@@ -80,7 +80,7 @@ export const normalizeMcpHttpResponse = (
     : response;
 };
 
-export { ENVIRONMENT_ONLY_TOOL_PREFIXES, isMcpToolVisibleToScope } from "./McpToolVisibility.ts";
+export { isMcpToolVisibleToScope } from "./McpToolVisibility.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -115,8 +115,7 @@ export const filterMcpToolsListJson = (
 };
 
 /**
- * Applies {@link filterMcpToolsListJson} to a complete JSON response body, for
- * either principal. The
+ * Applies {@link filterMcpToolsListJson} to a complete JSON response body. The
  * McpServer HTTP transport answers `tools/list` with a fully materialised
  * `application/json` body (the handler is synchronous), which is the only shape
  * rewritten here; anything else passes through unchanged.
@@ -378,23 +377,20 @@ export const CommandCenterToolkitRegistrationLive = McpServer.toolkit(CommandCen
   Layer.provide(CommandCenterToolkitHandlersLive),
 );
 
-// Exowatt: client-settings push. Environment-session only (checked per call);
-// hidden from provider sessions in tools/list by ENVIRONMENT_ONLY_TOOL_PREFIXES.
+// Exowatt: client-settings push. Each handler requires the "command-center"
+// capability, which every P3-issued credential carries.
 export const ClientSettingsToolkitRegistrationLive = McpServer.toolkit(ClientSettingsToolkit).pipe(
   Layer.provide(ClientSettingsToolkitHandlersLive),
 );
 
-// Exowatt: harness, connector and feads tools. Every handler refuses anything
-// but an environment session, so an in-app provider session that lists them
-// cannot reconfigure its own harness or mint itself a token.
+// Exowatt: harness, connector and feads tools. Each handler requires the
+// "command-center" capability; in-app agents may reconfigure their own harness.
 export const HarnessToolkitRegistrationLive = McpServer.toolkit(HarnessToolkit).pipe(
   Layer.provide(HarnessToolkitHandlersLive),
 );
 
-// Exowatt: the Settings tools. Registered for every session; each handler
-// requires an `environment-session` credential, so an in-app agent that lists
-// them gets a clear refusal rather than the ability to rewrite the server's
-// settings or reinstall a provider CLI.
+// Exowatt: the Settings tools. Each handler requires the "command-center"
+// capability, so a credential minted without it gets a clear refusal.
 export const SettingsToolkitRegistrationLive = McpServer.toolkit(SettingsToolkit).pipe(
   Layer.provide(SettingsToolkitHandlersLive),
 );
