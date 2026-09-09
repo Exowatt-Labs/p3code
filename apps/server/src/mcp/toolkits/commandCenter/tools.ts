@@ -51,7 +51,6 @@ import {
   CommandCenterUpdateInput,
   CommandCenterUpdateProjectInput,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -73,7 +72,7 @@ const dependencies = [
 export const ProjectListTool = Tool.make("project_list", {
   description:
     "List the projects on this server with their ids and default models. Use the id for thread_create.projectId. Read-only.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: CommandCenterProjectListResult,
   failure: CommandCenterToolError,
   dependencies,
