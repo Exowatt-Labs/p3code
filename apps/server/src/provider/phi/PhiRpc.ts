@@ -6,6 +6,7 @@
  * without routing Phi through ACP or changing Phi's native session ownership.
  */
 import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -31,7 +32,23 @@ export function parsePhiCliVersion(output: string): string | null {
   return output.match(/\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/)?.[1] ?? null;
 }
 export const DEFAULT_PHI_BINARY = "phi";
-export const MINIMUM_PHI_VERSION = "0.83.0";
+/**
+ * Exowatt: the ONE place P3 states which Phi it needs. The provider probe
+ * refuses anything older, so a bump here strands every install below it until
+ * they upgrade. `exowatt/check-phi-floor.mjs` (PR Check) reads this literal by
+ * name and fails when it is above what the Forca feed actually publishes —
+ * keep it a plain string literal on this line.
+ */
+export const MINIMUM_PHI_VERSION = "0.83.0-exo.35";
+
+/**
+ * Compares the complete version, prerelease included: `persist: false` on
+ * `set_model` arrived mid-way through the 0.83.0-exo.N series, and older
+ * builds silently persist the model despite accepting the field.
+ */
+export function isSupportedPhiVersion(version: string): boolean {
+  return compareSemverVersions(version, MINIMUM_PHI_VERSION) >= 0;
+}
 
 export class PhiRpcError extends Schema.TaggedErrorClass<PhiRpcError>()("PhiRpcError", {
   operation: Schema.String,
