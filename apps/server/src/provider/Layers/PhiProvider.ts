@@ -21,12 +21,14 @@ import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import {
   isSupportedPhiVersion,
   makePhiRpcConnection,
+  MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION,
   MINIMUM_PHI_VERSION,
   parsePhiCliVersion,
   parsePhiModelSlug,
   PhiRpcError,
   phiRecordField,
   phiRecordString,
+  supportsPhiLiveModelSync,
 } from "../phi/PhiRpc.ts";
 import {
   buildServerProvider,
@@ -67,7 +69,23 @@ const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "ma
 const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const RPC_DISCOVERY_TIMEOUT_MS = 20_000;
 
-export { isSupportedPhiVersion, MINIMUM_PHI_VERSION };
+export {
+  isSupportedPhiVersion,
+  MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION,
+  MINIMUM_PHI_VERSION,
+  supportsPhiLiveModelSync,
+};
+
+/**
+ * Exowatt: a Phi that clears the floor but predates live model sync still
+ * works; the composer's mid-thread model change just lands with the next
+ * message. Say so once on the provider row instead of failing the provider.
+ */
+export function phiLiveModelSyncAdvisory(version: string): string | undefined {
+  return supportsPhiLiveModelSync(version)
+    ? undefined
+    : `Phi v${version} predates live model switching (needs v${MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION}+); model changes apply from your next message.`;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Predicate.isObject(value) && !Array.isArray(value);
@@ -332,6 +350,7 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
       },
     });
   }
+  const liveModelSyncAdvisory = phiLiveModelSyncAdvisory(version);
   return buildServerProvider({
     presentation: PHI_PRESENTATION,
     enabled: true,
@@ -340,8 +359,9 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
     probe: {
       installed: true,
       version,
-      status: "ready",
+      status: liveModelSyncAdvisory === undefined ? "ready" : "warning",
       auth: { status: discovered.value.length > 1 ? "authenticated" : "unknown" },
+      ...(liveModelSyncAdvisory === undefined ? {} : { message: liveModelSyncAdvisory }),
     },
   });
 });
