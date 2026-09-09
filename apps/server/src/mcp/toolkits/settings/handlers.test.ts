@@ -256,13 +256,18 @@ const expectRefusal = <A>(attempt: Effect.Effect<A, SettingsToolError>) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(attempt);
     assert.strictEqual(error._tag, "SettingsToolError");
-    assert.include(error.detail, "environment session");
+    assert.include(error.detail, "command-center");
   });
 
+/** A credential P3 minted with browser access only: no P3 tools. */
+function previewOnlyScope(): McpInvocationScope {
+  return { ...providerSessionScope(), capabilities: new Set(["preview"]) };
+}
+
 describe("settingsHandlers authorization", () => {
-  it.effect("refuses every tool for an in-app provider session", () =>
+  it.effect("refuses every tool for a credential without the command-center capability", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ invocation: providerSessionScope() });
+      const harness = yield* makeHarness({ invocation: previewOnlyScope() });
       const layer = harness.layer;
       yield* expectRefusal(settingsHandlers.settings_get({}).pipe(Effect.provide(layer)));
       yield* expectRefusal(
@@ -299,6 +304,19 @@ describe("settingsHandlers authorization", () => {
       assert.deepStrictEqual(yield* Ref.get(harness.removals), []);
       assert.deepStrictEqual(yield* Ref.get(harness.updates), []);
       assert.deepStrictEqual(yield* Ref.get(harness.refreshes), []);
+    }),
+  );
+
+  // Exowatt: an agent running inside P3 may reconfigure the environment it runs on.
+  it.effect("lets an in-app provider session with the capability read and change settings", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: providerSessionScope() });
+      yield* settingsHandlers
+        .settings_update({ patch: { enableAgentBrowserAccess: false } })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(yield* Ref.get(harness.patches), [
+        { enableAgentBrowserAccess: false },
+      ]);
     }),
   );
 });
