@@ -6,7 +6,6 @@ import {
   ClientSettingsPushGetResult,
   ClientSettingsToolError,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
 
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -31,7 +30,7 @@ export const ClientSettingsApplyTool = Tool.make("client_settings_apply", {
 export const ClientSettingsPushGetTool = Tool.make("client_settings_push_get", {
   description:
     "The last client-settings push recorded on this environment (patch and when it was set). Client settings themselves cannot be read from the server; this is what every client was last asked to apply. Read-only.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ClientSettingsPushGetResult,
   failure: ClientSettingsToolError,
   dependencies,

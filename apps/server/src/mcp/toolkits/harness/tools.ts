@@ -36,7 +36,6 @@ import {
   HarnessToolError,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
-import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
 import { ChildProcessSpawner } from "effect/unstable/process";
 
@@ -69,7 +68,7 @@ const dependencies = [
 export const HarnessMcpListTool = Tool.make("harness_mcp_list", {
   description:
     "Inventory the MCP servers configured in every coding harness on this machine (phi, codex, claude, cursor, grok, opencode): the config files read, each server's transport, command or url, env var names, and whether it is enabled. Also says which harnesses P3 can write to and which can hold an Authorization header. Read-only.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattHarnessMcpInventoryResult,
   failure: HarnessToolError,
   dependencies,
@@ -154,7 +153,7 @@ export const HarnessAssetToggleTool = Tool.make("harness_asset_toggle", {
 export const ConnectorListTool = Tool.make("connector_list", {
   description:
     "The Exowatt MCP connector catalog P3 offers — this P3 server itself, feads, team activity — with the url P3 would write, whether it needs a token, which harnesses already have it configured, and which ones connector_add would accept. Read-only.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattConnectorListResult,
   failure: HarnessToolError,
   dependencies,
@@ -178,7 +177,7 @@ export const ConnectorAddTool = Tool.make("connector_add", {
 export const FeadsStatusTool = Tool.make("feads_status", {
   description:
     "Whether this P3 server is wired to feads: the base url, the actor its token resolves to, the default board, when it last reached feads, the last error, and where the token came from (`environment` means P3_FEADS_TOKEN is set on the server and cannot be changed from here). Never returns the token. Read-only.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattFeadsStatus,
   failure: HarnessToolError,
   dependencies,
@@ -203,7 +202,7 @@ export const FeadsConfigureTool = Tool.make("feads_configure", {
 export const FeadsClearTool = Tool.make("feads_clear", {
   description:
     "Forget the stored feads configuration: the token, base url, and default board. The Agentwatch, My board, and inbox feeds go quiet until feads_configure runs again. A token set through P3_FEADS_TOKEN on the server is unaffected.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattFeadsStatus,
   failure: HarnessToolError,
   dependencies,
@@ -214,7 +213,7 @@ export const FeadsClearTool = Tool.make("feads_clear", {
 export const FeadsTestTool = Tool.make("feads_test", {
   description:
     "Check the stored feads credential against feads right now and report the actor it resolved to, or a stable failure code (`not_configured`, `not_identified`, `http_503`, `network`). Read-only.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattFeadsTestResult,
   failure: HarnessToolError,
   dependencies,
@@ -226,7 +225,7 @@ export const FeadsTestTool = Tool.make("feads_test", {
 export const FeadsAgentwatchTool = Tool.make("feads_agentwatch", {
   description:
     "The latest Agentwatch snapshot the server holds: who is working on the board, what they hold, their runtime sessions, and the shared discussions. `available: false` means feads does not serve this route for the current token. Read-only, and served from the poller's last good result rather than a fresh fetch.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattFeadsAgentwatchSnapshot,
   failure: HarnessToolError,
   dependencies,
@@ -239,7 +238,7 @@ export const FeadsAgentwatchTool = Tool.make("feads_agentwatch", {
 export const FeadsMyIssuesTool = Tool.make("feads_my_issues", {
   description:
     "The latest snapshot of the beads assigned to the actor this server's feads token resolves to, with status, board, priority, labels, and what blocks each one. Read-only, and served from the poller's last good result. Read-only.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattFeadsMyIssuesSnapshot,
   failure: HarnessToolError,
   dependencies,
@@ -252,7 +251,7 @@ export const FeadsMyIssuesTool = Tool.make("feads_my_issues", {
 export const FeadsInboxTool = Tool.make("feads_inbox", {
   description:
     "The latest feads notification inbox snapshot for this server's actor — mentions, assignments, comments on owned beads — with the unread count and a dashboard link per row. Read-only, and served from the poller's last good result.",
-  parameters: Schema.Struct({}),
+  parameters: Tool.EmptyParams,
   success: ExowattFeadsInboxSnapshot,
   failure: HarnessToolError,
   dependencies,
