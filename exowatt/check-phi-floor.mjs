@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Guards the Phi version floor P3 Code enforces (MINIMUM_PHI_VERSION in
+// Guards the Phi versions P3 Code asks for (MINIMUM_PHI_VERSION, the hard
+// floor, and RECOMMENDED_PHI_VERSION, what the probe auto-updates to; both in
 // apps/server/src/provider/phi/PhiRpc.ts) against what the Forca feed actually
-// publishes. A floor above the feed's `latest.version` would demand a Phi
-// nobody can install and strand every user at "Phi vX is too old" — that is
-// exactly what happened when the floor moved to 0.83.0-exo.35 while installs
-// sat on exo.32.
+// publishes. A version above the feed's `latest.version` would demand a Phi
+// nobody can install: the floor strands every user at "Phi vX is too old", the
+// recommended version makes the probe's `phi update --self` a no-op every
+// session. That is exactly what happened when the floor moved to 0.83.0-exo.35
+// while installs sat on exo.32.
 //
 // Exit codes:
 //   0  floor <= latest, or the feed is unreachable and --strict was not given
@@ -15,7 +17,7 @@
 //
 // Usage:
 //   node exowatt/check-phi-floor.mjs            # check
-//   node exowatt/check-phi-floor.mjs --print    # print the floor only
+//   node exowatt/check-phi-floor.mjs --print    # print the recommended version
 //   node exowatt/check-phi-floor.mjs --strict   # feed must be reachable
 //
 // Used by .github/workflows/exowatt-pr-check.yml and exowatt-release.yml.
@@ -74,6 +76,13 @@ export function compareVersions(left, right) {
   return 0;
 }
 
+// Same rule as PhiRpc.ts: a release floor ("0.83.0") is satisfied by its own
+// prereleases (0.83.0-exo.N), a prerelease floor compares in full.
+function meetsFloor(version, floor) {
+  const candidate = floor.includes("-") ? version : version.split("-")[0];
+  return compareVersions(candidate, floor) >= 0;
+}
+
 async function fetchLatest(feedUrl) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FEED_TIMEOUT_MS);
@@ -99,6 +108,7 @@ async function main(argv) {
   const printOnly = argv.includes("--print");
   const source = NodeFS.readFileSync(NodePath.join(root, SOURCE), "utf8");
   const floor = readConstant(source, "MINIMUM_PHI_VERSION");
+  const recommended = readConstant(source, "RECOMMENDED_PHI_VERSION");
   const feedUrl = readConstant(source, "PHI_VERSIONS_MANIFEST_URL");
   if (!floor || !parse(floor)) {
     console.error(
@@ -106,8 +116,20 @@ async function main(argv) {
     );
     return 1;
   }
+  if (!recommended || !parse(recommended)) {
+    console.error(
+      `::error::Could not read RECOMMENDED_PHI_VERSION as a string literal from ${SOURCE}.`,
+    );
+    return 1;
+  }
+  if (!meetsFloor(recommended, floor)) {
+    console.error(
+      `::error::RECOMMENDED_PHI_VERSION v${recommended} is below MINIMUM_PHI_VERSION v${floor}; the probe would auto-update to a Phi it then rejects.`,
+    );
+    return 1;
+  }
   if (printOnly) {
-    console.log(floor);
+    console.log(recommended);
     return 0;
   }
   if (!feedUrl) {
@@ -125,18 +147,21 @@ async function main(argv) {
       return 2;
     }
     console.log(
-      `::warning::Phi versions feed unreachable from this runner (${reason}); floor v${floor} not verified against the feed. Run \`node exowatt/check-phi-floor.mjs --strict\` on the work network.`,
+      `::warning::Phi versions feed unreachable from this runner (${reason}); floor v${floor} / recommended v${recommended} not verified against the feed. Run \`node exowatt/check-phi-floor.mjs --strict\` on the work network.`,
     );
     return 0;
   }
 
-  if (compareVersions(floor, latest) > 0) {
+  // recommended >= floor was checked above, so this covers both constants.
+  if (!meetsFloor(latest, recommended)) {
     console.error(
-      `::error::MINIMUM_PHI_VERSION is v${floor} but the Forca feed only publishes v${latest}. Nobody can install a Phi that satisfies this floor — ship the Phi release first, or lower the floor.`,
+      `::error::P3 asks for Phi v${recommended} (floor v${floor}) but the Forca feed only publishes v${latest}. Nobody can install a Phi that satisfies this — ship the Phi release first, or lower the version.`,
     );
     return 1;
   }
-  console.log(`Phi floor v${floor} is satisfiable: feed publishes v${latest}.`);
+  console.log(
+    `Phi floor v${floor} and recommended v${recommended} are satisfiable: feed publishes v${latest}.`,
+  );
   return 0;
 }
 

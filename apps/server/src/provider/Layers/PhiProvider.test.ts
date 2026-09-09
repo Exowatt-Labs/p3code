@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  isRecommendedPhiVersion,
   isSupportedPhiVersion,
   MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION,
   MINIMUM_PHI_VERSION,
   phiLiveModelSyncAdvisory,
   phiModelsFromRpc,
+  RECOMMENDED_PHI_VERSION,
   supportsPhiLiveModelSync,
 } from "./PhiProvider.ts";
 
@@ -39,6 +41,16 @@ describe("PhiProvider", () => {
     it("keeps the capability gate at or above the hard floor", () => {
       expect(isSupportedPhiVersion(MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION)).toBe(true);
       expect(isSupportedPhiVersion(MINIMUM_PHI_VERSION)).toBe(true);
+    });
+
+    // The probe auto-updates to RECOMMENDED_PHI_VERSION, so it must be the
+    // newest gate: anything P3 gates on is satisfied once the update lands.
+    it("recommends the newest capability gate", () => {
+      expect(RECOMMENDED_PHI_VERSION).toBe(MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION);
+      expect(isSupportedPhiVersion(RECOMMENDED_PHI_VERSION)).toBe(true);
+      expect(supportsPhiLiveModelSync(RECOMMENDED_PHI_VERSION)).toBe(true);
+      expect(isRecommendedPhiVersion("0.83.0-exo.32")).toBe(false);
+      expect(isRecommendedPhiVersion("0.83.0-exo.38")).toBe(true);
     });
 
     it("warns, rather than fails, on a Phi that predates live model sync", () => {
