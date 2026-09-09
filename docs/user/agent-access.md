@@ -1,6 +1,6 @@
 # Agent Access (MCP)
 
-Use this when you want a coding agent — Claude Code, a Cursor agent, or a script — to drive P3 Code: open threads, send them messages, read what they said, settle them, and pull the Phi-based summaries. The server exposes this as an MCP endpoint at `<origin>/mcp`, authenticated with an ordinary bearer session you can revoke at any time.
+Use this when you want a coding agent — Claude Code, a Cursor agent, or a script — to drive P3 Code the way you would from the app: open threads and send them messages, read what they said, organize and settle them, change settings, and configure the harnesses. The server exposes this as an MCP endpoint at `<origin>/mcp`, authenticated with an ordinary bearer session you can revoke at any time.
 
 ## 1. Find the running server
 
@@ -57,11 +57,9 @@ claude mcp add --transport http p3 http://127.0.0.1:3773/mcp \
 
 ## 4. What the agent can do
 
-Everything you can do to a thread or a project in the app — the sidebar's
-right-click menu, the thread header, the composer controls, the Project
-Settings dialog — an agent can do over MCP.
+Every action in the app has a tool: the sidebar's right-click menu, the thread header, the composer controls, the Project Settings dialog, the Settings pages, and Customize › MCP / Skills / Plugins / Extensions. Tool results are JSON with the typed payload under `structuredContent`.
 
-**Reading**
+**Reading threads**
 
 | Tool                | What it does                                                                                                                 |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -76,17 +74,17 @@ Settings dialog — an agent can do over MCP.
 
 **Running work**
 
-| Tool               | What it does                                                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `thread_create`    | Start a thread in a project with a first message (`text`; model, plan mode, branch and worktree optional). |
-| `thread_forward`   | Send a message (`text`) to an existing thread.                                                             |
-| `thread_respond`   | Answer a pending approval or question.                                                                     |
-| `thread_listen`    | Block until a thread finishes its current turn (or times out).                                             |
-| `thread_supervise` | Watch a thread for a period and report what happened (with `thread_release` and `thread_unsupervise`).     |
-| `thread_interrupt` | Stop the turn a thread is running, the way the composer's stop button does.                                |
-| `thread_stop`      | Shut down a thread's provider session without archiving it.                                                |
+| Tool               | What it does                                                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `thread_create`    | Start a thread in a project with a first message (`text`; model, plan mode, branch and worktree optional).                  |
+| `thread_forward`   | Send a message (`text`) to an existing thread.                                                                              |
+| `thread_respond`   | Answer a pending approval or question.                                                                                      |
+| `thread_listen`    | Block until a thread finishes its current turn (or times out).                                                              |
+| `thread_supervise` | Keep a thread alive: nudge it if it stalls, restart it once if it crashes (with `thread_release` and `thread_unsupervise`). |
+| `thread_interrupt` | Stop the turn a thread is running, the way the composer's stop button does.                                                 |
+| `thread_stop`      | Shut down a thread's provider session without archiving it.                                                                 |
 
-**Organizing**
+**Organizing threads**
 
 | Tool                                | What it does                                                                                                                                                  |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,23 +93,41 @@ Settings dialog — an agent can do over MCP.
 | `thread_pin_reorder`                | Move a pinned thread within the pinned order.                                                                                                                 |
 | `thread_snooze` / `thread_unsnooze` | Hide a thread until a time you name, or wake it now.                                                                                                          |
 
-**Agent-token only**
-
-These are refused for P3's own in-app agent sessions — an agent running inside
-a thread cannot delete your work or reshape your projects. They need an agent
-token, and the three destructive ones also need `confirm: true`.
+**Projects** (agent token only; destructive ones need `confirm: true`)
 
 | Tool             | What it does                                                                                                |
 | ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `thread_delete`  | Delete a thread and its history, permanently. Prefer `thread_update` with `archived: true`.                 |
-| `thread_revert`  | Roll a thread's workspace back to one of its turn checkpoints, discarding later file changes.               |
 | `project_create` | Add a project rooted at a directory, optionally creating the directory.                                     |
 | `project_update` | Change any Project Settings field: name, root, default model, default thread environment, favicon, scripts. |
 | `project_delete` | Delete a project (with `force: true` when it still has threads).                                            |
+| `thread_delete`  | Delete a thread and its history, permanently. Prefer `thread_update` with `archived: true`.                 |
+| `thread_revert`  | Roll a thread's workspace back to one of its turn checkpoints, discarding later file changes.               |
+
+**Settings** (agent token only)
+
+| Tool                                                          | What it does                                                                                                                                                                      |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `settings_get` / `settings_update`                            | Read or patch the server settings: provider settings, background activity, auto-settle, agent browser access, text-generation model, source-control writing style, observability. |
+| `client_settings_apply` / `client_settings_push_get`          | Push appearance, font, sidebar, accent and confirmation preferences to every P3 client of this environment (they live in each client, so this is a push, not a read).             |
+| `server_config_get`                                           | The server's bootstrap config: environment, auth policy, providers, keybindings, editors.                                                                                         |
+| `keybinding_list` / `keybinding_upsert` / `keybinding_remove` | Read and edit the keybindings file.                                                                                                                                               |
+| `provider_list` / `provider_refresh` / `provider_update`      | Provider instances and their models (the two halves of a `modelSelection`), re-probe them, or install/update a provider CLI.                                                      |
+| `theme_list` / `theme_set`                                    | The built-in and published themes, and the environment theme every client adopts (`t3 theme set`).                                                                                |
+
+**Harness configuration** (agent token only)
+
+| Tool                                                                 | What it does                                                                                                                               |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `harness_mcp_list` / `harness_mcp_add` / `harness_mcp_toggle`        | The MCP servers configured in each harness (Phi, Codex, Claude Code, Cursor, Grok, OpenCode); add one; enable or disable one.              |
+| `harness_mcp_status` / `harness_mcp_connect`                         | Phi's runtime view of its MCP servers (credential state, config errors), and the OAuth login for one of them (can take minutes).           |
+| `harness_asset_list` / `harness_asset_toggle`                        | Skills, plugins and extensions per harness; enable or disable one.                                                                         |
+| `connector_list` / `connector_add`                                   | The Exowatt connector catalog (p3, feads, team-activity) with where each is configured; add one to a harness, minting a token when needed. |
+| `feads_status` / `feads_configure` / `feads_clear` / `feads_test`    | The feads integration on Settings › Integrations.                                                                                          |
+| `feads_agentwatch` / `feads_my_issues` / `feads_inbox` / `feads_ack` | The Agents-tab feeds, and acknowledging notifications.                                                                                     |
 
 Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` → `thread_transcript`, `thread_summaries` or `thread_diff` → `thread_update` with `settled: true` when done.
 
-The lists above are exactly what `tools/list` returns to an agent token. The browser-preview tools (`preview_*`) that P3's own in-app agent sessions use need a provider session bound to a browser tab, so they are not listed for environment sessions and cannot be called with one.
+The tables above are exactly what `tools/list` returns to an agent token. The tools marked _agent token only_ are refused for P3's own in-app agent sessions and hidden from their `tools/list`: an agent running inside a thread cannot delete your work, reshape your projects, change settings, or reconfigure its own harness. The browser-preview tools (`preview_*`) that in-app sessions use need a provider session bound to a browser tab, so they are the one group an agent token does not get.
 
 ## 5. Revoke
 
