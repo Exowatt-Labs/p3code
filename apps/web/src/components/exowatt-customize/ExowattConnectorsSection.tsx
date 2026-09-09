@@ -6,8 +6,10 @@ import {
   type ExowattHarnessMcpInventory,
   type ExowattHarnessMcpInventoryResult,
 } from "@t3tools/contracts";
-import { CheckIcon, LoaderIcon, PlugIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, LoaderIcon, PlugIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useMemo, useState } from "react";
+
+import { usePrimarySettings, useUpdatePrimarySettings } from "~/hooks/useSettings";
 
 import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
 import { exowattConnectorsEnvironment } from "../../state/exowattConnectors";
@@ -15,6 +17,7 @@ import { exowattHarnessConfigEnvironment } from "../../state/exowattHarnessConfi
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import {
   Dialog,
   DialogDescription,
@@ -31,6 +34,7 @@ import {
   connectorUnavailableSummary,
   preferredServerOrigin,
   resolveConnectorUrl,
+  summarizeAutoConnectReport,
 } from "./exowattConnectors.logic";
 
 /** The origin this browser reaches P3 on, used until the server tells us its own. */
@@ -125,6 +129,74 @@ function ConnectorTokenDialog({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/**
+ * The switch that makes the rows below unnecessary: the server writes the `p3`
+ * entry into every installed harness itself. "Reconnect now" runs the same
+ * reconciliation on demand and reports what it did to each harness.
+ */
+function AutoConnectRow({
+  environmentId,
+  inventories,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly inventories: ReadonlyArray<ExowattHarnessMcpInventory>;
+}) {
+  const autoConnect = usePrimarySettings((settings) => settings.exowattAutoConnectHarnesses);
+  const updateSettings = useUpdatePrimarySettings();
+  const reconcile = useAtomCommand(exowattConnectorsEnvironment.reconcile, {
+    reportFailure: false,
+  });
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const reconnect = () => {
+    setBusy(true);
+    setStatus(null);
+    void (async () => {
+      const result = await reconcile({ environmentId, input: {} });
+      setStatus(
+        result._tag === "Success"
+          ? summarizeAutoConnectReport({ report: result.value, inventories })
+          : "P3 could not reconnect the harnesses. You may not have permission to manage access on this server.",
+      );
+      setBusy(false);
+    })();
+  };
+
+  return (
+    <SettingsRow
+      title="Keep P3 connected"
+      description={
+        <span>
+          Keep P3 connected to every installed harness. P3 writes a{" "}
+          <span className="font-mono text-[11px]">p3</span> entry with a fresh token into each
+          harness config at startup, and rotates it before it expires.
+        </span>
+      }
+      status={status}
+      control={
+        <div className="flex items-center gap-1.5">
+          <Button size="xs" variant="ghost" disabled={busy} onClick={reconnect}>
+            {busy ? (
+              <LoaderIcon className="size-3.5 animate-spin" />
+            ) : (
+              <RefreshCwIcon className="size-3.5" />
+            )}
+            Reconnect now
+          </Button>
+          <Switch
+            checked={autoConnect}
+            onCheckedChange={(checked) =>
+              updateSettings({ exowattAutoConnectHarnesses: Boolean(checked) })
+            }
+            aria-label="Keep P3 connected to every installed harness"
+          />
+        </div>
+      }
+    />
   );
 }
 
@@ -252,6 +324,7 @@ export function ExowattConnectorsSection({
           Exowatt&apos;s own MCP servers. Adding one writes it into that harness&apos;s config on
           the active environment, with a token where the server needs one.
         </p>
+        <AutoConnectRow environmentId={environmentId} inventories={inventories} />
         {EXOWATT_CONNECTOR_CATALOG.map((entry) => {
           const url = resolveConnectorUrl(entry, serverOrigin);
           const actions = connectorHarnessActions({ entry, url, inventories });

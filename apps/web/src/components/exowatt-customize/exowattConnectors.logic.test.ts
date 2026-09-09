@@ -15,6 +15,7 @@ import {
   normalizeMcpUrl,
   preferredServerOrigin,
   resolveConnectorUrl,
+  summarizeAutoConnectReport,
 } from "./exowattConnectors.logic";
 
 function entry(id: ExowattConnectorCatalogEntry["id"]): ExowattConnectorCatalogEntry {
@@ -268,5 +269,61 @@ describe("preferredServerOrigin", () => {
       "https://relay.example",
     );
     assert.equal(preferredServerOrigin({ issuedOrigin: null, clientOrigin: null }), null);
+  });
+});
+
+describe("summarizeAutoConnectReport", () => {
+  const inventories = [inventory("phi"), inventory("codex")];
+
+  it("names what happened to each harness", () => {
+    assert.equal(
+      summarizeAutoConnectReport({
+        report: {
+          enabled: true,
+          origin: "http://127.0.0.1:3773",
+          harnesses: [
+            { harness: "phi", action: "added", detail: "" },
+            { harness: "codex", action: "rotated", detail: "" },
+          ],
+        },
+        inventories,
+      }),
+      "Connected: Phi. Reconnected: Codex.",
+    );
+  });
+
+  it("gives the one reason when nothing was touched", () => {
+    assert.equal(
+      summarizeAutoConnectReport({
+        report: {
+          enabled: false,
+          origin: null,
+          harnesses: [
+            { harness: "phi", action: "skipped", detail: "Auto-connect is switched off." },
+            { harness: "codex", action: "skipped", detail: "Auto-connect is switched off." },
+          ],
+        },
+        inventories,
+      }),
+      "Auto-connect is switched off.",
+    );
+  });
+
+  it("keeps a harness P3 could not write out of the good news", () => {
+    assert.equal(
+      summarizeAutoConnectReport({
+        report: {
+          enabled: true,
+          origin: "http://127.0.0.1:3773",
+          harnesses: [
+            { harness: "phi", action: "unchanged", detail: "" },
+            { harness: "codex", action: "failed", detail: "" },
+            { harness: "cursor", action: "skipped", detail: "not installed" },
+          ],
+        },
+        inventories,
+      }),
+      "Already connected: Phi. Could not write: Codex.",
+    );
   });
 });
