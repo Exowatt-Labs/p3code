@@ -108,6 +108,7 @@ export const HarnessToolName = Schema.Literals([
   "harness_asset_toggle",
   "connector_list",
   "connector_add",
+  "connector_reconcile",
   "feads_status",
   "feads_configure",
   "feads_clear",

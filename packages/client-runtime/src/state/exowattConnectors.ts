@@ -24,5 +24,16 @@ export function createExowattConnectorsEnvironmentAtoms<R, E>(
         key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
       },
     }),
+    // "Reconnect now": the same reconciliation the server runs at startup, so
+    // it is serial per environment like the mint above.
+    reconcile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exowatt:connectors-reconcile",
+      tag: WS_METHODS.exowattConnectorsReconcile,
+      scheduler,
+      concurrency: {
+        mode: "serial" as const,
+        key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
+      },
+    }),
   };
 }

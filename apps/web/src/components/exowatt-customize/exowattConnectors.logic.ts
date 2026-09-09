@@ -1,28 +1,17 @@
 import {
   EXOWATT_P3_MCP_PATH,
+  type ExowattConnectorAutoConnectReport,
   type ExowattConnectorCatalogEntry,
   type ExowattHarnessId,
   type ExowattHarnessMcpAddInput,
   type ExowattHarnessMcpInventory,
 } from "@t3tools/contracts";
+import { normalizeMcpUrl } from "@t3tools/shared/mcpUrl";
 
-/**
- * Compare two MCP URLs the way a harness config would: scheme and host are
- * case-insensitive, a trailing slash means nothing, and everything else has to
- * match exactly. Anything unparseable falls back to a trimmed compare so a
- * hand-written entry still counts as "already added".
- */
-export function normalizeMcpUrl(url: string | undefined | null): string | null {
-  const trimmed = url?.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    const path = parsed.pathname.replace(/\/+$/, "");
-    return `${parsed.protocol}//${parsed.host}${path}${parsed.search}`.toLowerCase();
-  } catch {
-    return trimmed.replace(/\/+$/, "").toLowerCase();
-  }
-}
+// The Customize page, the connector MCP tools and the server's auto-connect
+// reconciler all have to answer "is this the same MCP server?", so the compare
+// lives in `@t3tools/shared/mcpUrl` and is re-exported here for this page.
+export { normalizeMcpUrl };
 
 /**
  * The URL P3 would write for this connector. `p3` is this server's own `/mcp`,
@@ -147,4 +136,39 @@ export function preferredServerOrigin(input: {
   readonly clientOrigin: string | null;
 }): string | null {
   return input.issuedOrigin?.trim() || input.clientOrigin?.trim() || null;
+}
+
+/**
+ * One line for the auto-connect switch's status: what the last run did, by
+ * harness. A run where every harness was skipped has one reason for all of
+ * them (off, dev server, no origin yet), so it says that instead.
+ */
+export function summarizeAutoConnectReport(input: {
+  readonly report: ExowattConnectorAutoConnectReport;
+  readonly inventories: ReadonlyArray<ExowattHarnessMcpInventory>;
+}): string {
+  const labels = new Map(
+    input.inventories.map((inventory) => [inventory.harness, inventory.label]),
+  );
+  const named = (actions: ReadonlyArray<string>) =>
+    input.report.harnesses
+      .filter((harness) => actions.includes(harness.action))
+      .map((harness) => labels.get(harness.harness) ?? harness.harness);
+
+  const rows = input.report.harnesses;
+  if (rows.length === 0) return "Nothing to reconnect.";
+  if (rows.every((harness) => harness.action === "skipped")) {
+    return rows[0]?.detail ?? "Nothing to reconnect.";
+  }
+
+  const phrases = [
+    ["Connected", named(["added"])],
+    ["Reconnected", named(["moved", "rotated"])],
+    ["Already connected", named(["unchanged"])],
+    ["Could not write", named(["failed"])],
+  ] as const;
+  const sentences = phrases
+    .filter(([, harnesses]) => harnesses.length > 0)
+    .map(([verb, harnesses]) => `${verb}: ${harnesses.join(", ")}.`);
+  return sentences.length > 0 ? sentences.join(" ") : "Nothing to reconnect.";
 }

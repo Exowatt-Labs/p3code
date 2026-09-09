@@ -12,6 +12,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ExowattHarnessId } from "./exowattHarnessConfig.ts";
 
 export const ExowattConnectorId = Schema.Literals(["p3", "feads", "team-activity"]);
 export type ExowattConnectorId = typeof ExowattConnectorId.Type;
@@ -114,3 +115,52 @@ export class ExowattConnectorError extends Schema.TaggedErrorClass<ExowattConnec
     reason: Schema.String,
   },
 ) {}
+
+/**
+ * What the auto-connect reconciler did to one harness.
+ *
+ * - `added`: the harness had no `p3` entry and now has one.
+ * - `moved`: it had one, pointed at an origin this server no longer listens on.
+ * - `rotated`: its token was missing, revoked, unreadable, or about to expire.
+ * - `unchanged`: the entry was already good, so nothing was written.
+ * - `skipped`: the harness is not installed, or auto-connect is off.
+ * - `failed`: P3 could not read or write that harness's config.
+ */
+export const ExowattConnectorAutoConnectAction = Schema.Literals([
+  "added",
+  "moved",
+  "rotated",
+  "unchanged",
+  "skipped",
+  "failed",
+]);
+export type ExowattConnectorAutoConnectAction = typeof ExowattConnectorAutoConnectAction.Type;
+
+export const ExowattConnectorAutoConnectHarnessResult = Schema.Struct({
+  harness: ExowattHarnessId,
+  action: ExowattConnectorAutoConnectAction,
+  /** One sentence for a log line or the Customize row; never a token. */
+  detail: Schema.String,
+});
+export type ExowattConnectorAutoConnectHarnessResult =
+  typeof ExowattConnectorAutoConnectHarnessResult.Type;
+
+export const ExowattConnectorAutoConnectReport = Schema.Struct({
+  /** The `exowattAutoConnectHarnesses` setting as the run saw it. */
+  enabled: Schema.Boolean,
+  /**
+   * Origin the run wrote, from `server-runtime.json`. `null` when no running
+   * server had recorded one yet, which is a skip for every harness.
+   */
+  origin: Schema.NullOr(Schema.String),
+  harnesses: Schema.Array(ExowattConnectorAutoConnectHarnessResult),
+});
+export type ExowattConnectorAutoConnectReport = typeof ExowattConnectorAutoConnectReport.Type;
+
+/** Label and subject of the session P3 mints for one harness. */
+export function exowattAutoConnectTokenLabel(harness: string): string {
+  return `p3-auto:${harness}`;
+}
+
+/** How close to expiry a token gets rotated rather than left in place. */
+export const EXOWATT_AUTO_CONNECT_ROTATE_WITHIN_DAYS = 7;

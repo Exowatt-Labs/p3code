@@ -23,7 +23,9 @@ cat ~/.t3/userdata/server-runtime.json
 
 ## 2. Mint a token
 
-In the app, Customize › MCP › **Exowatt connectors** does this for you: **Add to** a harness on the `p3` row mints a token and writes the server entry with its `Authorization` header (Phi, Claude Code, Cursor, OpenCode; Codex and Grok have no place for a header, so add those by hand). The CLI route below is for scripts and for machines without the app.
+**You usually do not have to.** P3 connects itself: at startup, every twelve hours, and whenever you switch the setting back on, it writes a `p3` entry — this server's `/mcp` plus an `Authorization` header — into the config of every harness installed on the machine (Phi, Codex, Claude Code, Cursor, Grok, OpenCode), and rotates the token a week before it expires. Harnesses you do not have are left alone, and a harness that is already connected is not rewritten. Each harness gets its own session, listed in Settings › Authorized Clients as `p3-auto:<harness>` — revoke one there and the next run mints a replacement.
+
+The switch is Customize › MCP › **Exowatt connectors** › **Keep P3 connected**, with **Reconnect now** beside it when you do not want to wait. The same row's **Add to** buttons still write a single harness on demand, and the CLI route below is for other machines, for scripts, and for a harness on a box where P3 is not running.
 
 ```bash
 npx t3 agent token --label claude-code
@@ -130,6 +132,7 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 | `harness_mcp_status` / `harness_mcp_connect`                         | Phi's runtime view of its MCP servers (credential state, config errors), and the OAuth login for one of them (can take minutes).           |
 | `harness_asset_list` / `harness_asset_toggle`                        | Skills, plugins and extensions per harness; enable or disable one.                                                                         |
 | `connector_list` / `connector_add`                                   | The Exowatt connector catalog (p3, feads, team-activity) with where each is configured; add one to a harness, minting a token when needed. |
+| `connector_reconcile`                                                | Run the automatic connection now: every installed harness gets a valid `p3` entry, and says what changed per harness.                      |
 | `feads_status` / `feads_configure` / `feads_clear` / `feads_test`    | The feads integration on Settings › Integrations.                                                                                          |
 | `feads_agentwatch` / `feads_my_issues` / `feads_inbox` / `feads_ack` | The Agents-tab feeds, and acknowledging notifications.                                                                                     |
 
