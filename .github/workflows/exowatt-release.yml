@@ -221,8 +221,13 @@ jobs:
           # (the provider probe re-runs the Forca installer); the notes say so,
           # so nobody reads a one-time "Updating Phi" as a fault.
           PHI_VERSION="$(node exowatt/check-phi-floor.mjs --print)"
+          # Publish the built checkout, including any not-yet-pushed rebase.
+          # Otherwise GitHub creates the tag at the default branch's newer HEAD.
+          git tag "v${RELVER}" HEAD
+          git push origin "refs/tags/v${RELVER}"
           gh release create "v${RELVER}" "${ASSETS[@]}" \
             --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
             --title "P3 Code ${RELVER}" \
             --notes "$(printf '%s\n\n%s' \
               "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap. The P3-Code-server tarball is the server build the desktop installs on SSH remote hosts." \
