@@ -48,6 +48,46 @@ const baseThread: OrchestrationThread = {
 };
 
 describe("applyThreadDetailEvent", () => {
+  it("keeps queued messages separate from sent history across queue updates", () => {
+    const messageQueue = {
+      revision: 1,
+      paused: false,
+      entries: [
+        {
+          id: MessageId.make("queued"),
+          text: "next task",
+          attachments: [],
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          createdAt: baseThread.createdAt,
+          deliveryMode: "after-turn" as const,
+          status: "queued" as const,
+        },
+      ],
+    };
+    const event = {
+      ...baseEventFields,
+      sequence: 1,
+      occurredAt: baseThread.createdAt,
+      aggregateKind: "thread" as const,
+      aggregateId: baseThread.id,
+      type: "thread.message-queue.updated" as const,
+      payload: { threadId: baseThread.id, messageQueue, updatedAt: baseThread.createdAt },
+    };
+    const added = applyThreadDetailEvent(baseThread, event);
+    expect(added.kind).toBe("updated");
+    if (added.kind !== "updated") return;
+    expect(added.thread.messages).toEqual([]);
+    expect(added.thread.messageQueue).toEqual(messageQueue);
+    const removed = applyThreadDetailEvent(added.thread, {
+      ...event,
+      sequence: 2,
+      payload: { ...event.payload, messageQueue: { revision: 2, paused: false, entries: [] } },
+    });
+    expect(removed.kind).toBe("updated");
+    if (removed.kind === "updated") expect(removed.thread.messageQueue?.entries).toEqual([]);
+  });
+
   describe("project events", () => {
     it("returns unchanged for project.created", () => {
       const result = applyThreadDetailEvent(baseThread, {

@@ -1,3 +1,4 @@
+import { MessageQueue } from "@t3tools/contracts";
 import {
   AgentSessionImportSource,
   ApprovalRequestId,
@@ -153,6 +154,7 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     branchPullRequest: Schema.NullOr(Schema.fromJsonString(ThreadLinkedPullRequest)),
     origin: Schema.NullOr(Schema.fromJsonString(ThreadOrigin)),
     supervision: Schema.NullOr(Schema.fromJsonString(ThreadSupervision)),
+    messageQueue: Schema.NullOr(Schema.fromJsonString(MessageQueue)),
   }),
 );
 const ProjectionThreadActivityDbRowSchema = ProjectionThreadActivity.mapFields(
@@ -600,6 +602,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
           exowatt_supervision_json AS "supervision",
+          message_queue_json AS "messageQueue",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -651,6 +654,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
           exowatt_supervision_json AS "supervision",
+          message_queue_json AS "messageQueue",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -729,6 +733,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
           exowatt_supervision_json AS "supervision",
+          message_queue_json AS "messageQueue",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -1337,6 +1342,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
           exowatt_supervision_json AS "supervision",
+          message_queue_json AS "messageQueue",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -2419,6 +2425,7 @@ pending_approval_requests AS (
                 ...exowattThreadIconFields(row.icon),
                 ...exowattThreadOriginFields(row.origin),
                 ...exowattThreadSupervisionFields(row.supervision),
+                ...(row.messageQueue == null ? {} : { messageQueue: row.messageQueue }),
                 latestTurn: latestTurnByThread.get(row.threadId) ?? null,
                 createdAt: row.createdAt,
                 updatedAt: row.updatedAt,
@@ -2668,6 +2675,7 @@ pending_approval_requests AS (
                   ...exowattThreadIconFields(row.icon),
                   ...exowattThreadOriginFields(row.origin),
                   ...exowattThreadSupervisionFields(row.supervision),
+                  ...(row.messageQueue == null ? {} : { messageQueue: row.messageQueue }),
                   latestTurn: latestTurnByThread.get(row.threadId) ?? null,
                   createdAt: row.createdAt,
                   updatedAt: row.updatedAt,
@@ -2827,6 +2835,9 @@ pending_approval_requests AS (
                         ...exowattThreadIconFields(row.icon),
                         ...exowattThreadOriginFields(row.origin),
                         ...exowattThreadSupervisionFields(row.supervision),
+                        ...(row.messageQueue == null
+                          ? {}
+                          : { messageQueueCount: row.messageQueue.entries.length }),
                         ...mapThreadPullRequests(
                           pullRequestsByThread.get(row.threadId) ?? [],
                           row.projectId,
@@ -3016,11 +3027,17 @@ pending_approval_requests AS (
                   ...exowattThreadIconFields(row.icon),
                   ...exowattThreadOriginFields(row.origin),
                   ...exowattThreadSupervisionFields(row.supervision),
+                  ...(row.messageQueue == null
+                    ? {}
+                    : { messageQueueCount: row.messageQueue.entries.length }),
                   ...mapThreadPullRequests(
                     pullRequestsByThread.get(row.threadId) ?? [],
                     row.projectId,
                     repositoryIdentities.get(row.projectId),
                   ),
+                  ...(row.messageQueue == null
+                    ? {}
+                    : { messageQueueCount: row.messageQueue.entries.length }),
                   latestTurn: latestTurnByThread.get(row.threadId) ?? null,
                   createdAt: row.createdAt,
                   updatedAt: row.updatedAt,
@@ -3373,6 +3390,9 @@ pending_approval_requests AS (
         ...exowattThreadIconFields(threadRow.value.icon),
         ...exowattThreadOriginFields(threadRow.value.origin),
         ...exowattThreadSupervisionFields(threadRow.value.supervision),
+        ...(threadRow.value.messageQueue == null
+          ? {}
+          : { messageQueueCount: threadRow.value.messageQueue.entries.length }),
         latestTurn: Option.isSome(latestTurnRow) ? mapLatestTurn(latestTurnRow.value) : null,
         createdAt: threadRow.value.createdAt,
         updatedAt: threadRow.value.updatedAt,
@@ -3678,6 +3698,9 @@ pending_approval_requests AS (
         ...exowattThreadIconFields(threadRow.value.icon),
         ...exowattThreadOriginFields(threadRow.value.origin),
         ...exowattThreadSupervisionFields(threadRow.value.supervision),
+        ...(threadRow.value.messageQueue == null
+          ? {}
+          : { messageQueue: threadRow.value.messageQueue }),
         latestTurn: Option.isSome(latestTurnRow) ? mapLatestTurn(latestTurnRow.value) : null,
         createdAt: threadRow.value.createdAt,
         updatedAt: threadRow.value.updatedAt,

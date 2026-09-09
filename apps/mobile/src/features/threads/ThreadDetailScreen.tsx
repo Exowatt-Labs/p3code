@@ -18,6 +18,7 @@ import type {
   ApprovalRequestId,
   EnvironmentId,
   MessageId,
+  MessageQueue,
   ModelSelection,
   OrchestrationThreadShell,
   ProviderApprovalDecision,
@@ -87,6 +88,7 @@ import type {
   PendingUserInputDraftAnswer,
   ThreadFeedEntry,
 } from "../../lib/threadActivity";
+import { MessageQueuePanel } from "./MessageQueuePanel";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";

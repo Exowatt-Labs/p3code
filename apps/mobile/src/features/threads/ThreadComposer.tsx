@@ -315,7 +315,13 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   // Every send goes through the outbox; the label says whether it leaves now
   // or waits (for the connection, an earlier queued message, or an upload).
   const sendLabel =
-    props.connectionState !== "connected" || props.queueCount > 0 || attachmentsUploading
+    props.connectionState !== "connected" ||
+    props.queueCount > 0 ||
+    attachmentsUploading ||
+    (props.serverConfig?.environment.capabilities.messageQueue === true &&
+      (props.selectedThread.session?.status === "running" ||
+        props.selectedThread.session?.status === "starting" ||
+        (props.selectedThread.messageQueueCount ?? 0) > 0))
       ? "Queue"
       : "Send";
   const currentModelSelection = props.selectedThread.modelSelection;

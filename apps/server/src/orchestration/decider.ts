@@ -30,6 +30,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
 import type * as PlatformError from "effect/PlatformError";
 
 import {
@@ -224,6 +225,33 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
   OrchestrationCommandRejection | PlatformError.PlatformError,
   Crypto.Crypto
 > {
+  if (
+    command.type === "thread.turn.interrupt" ||
+    command.type === "thread.session.stop" ||
+    command.type === "thread.archive" ||
+    command.type === "thread.settle"
+  ) {
+    const thread = readModel.threads.find((thread) => thread.id === command.threadId);
+    if (
+      thread?.messageQueue &&
+      !thread.messageQueue.paused &&
+      thread.messageQueue.entries.length > 0
+    ) {
+      return yield* decideCommandSequence({
+        readModel,
+        commands: [
+          {
+            type: "thread.message-queue.update",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            expectedRevision: thread.messageQueue.revision,
+            update: { action: "pause", paused: true },
+          },
+          command,
+        ],
+      });
+    }
+  }
   switch (command.type) {
     case "project.create": {
       yield* requireProjectAbsent({
@@ -1577,6 +1605,102 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
       };
     }
 
+    case "thread.message-queue.update":
+    case "thread.message-queue.advance": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      if (
+        command.type === "thread.message-queue.advance" &&
+        command.action === "dispatch" &&
+        thread.archivedAt !== null
+      )
+        return [];
+      const previous = thread.messageQueue ?? emptyMessageQueue();
+      const busy =
+        thread.session?.status === "running" ||
+        thread.session?.status === "starting" ||
+        hasQueuedTurnStartForThread(thread, DateTime.formatIso(yield* DateTime.now)) ||
+        hasOpenBlockingRequest(thread);
+      const result = yield* Effect.try({
+        try: () =>
+          command.type === "thread.message-queue.update"
+            ? { queue: updateMessageQueue(previous, command), dispatch: undefined }
+            : advanceMessageQueue(previous, command, busy),
+        catch: (cause) =>
+          new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail: String(cause),
+          }),
+      });
+      if (result.queue === previous) return [];
+      const occurredAt = yield* nowIso;
+      const queueEvent = {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: thread.id,
+          occurredAt,
+          commandId: command.commandId,
+        })),
+        type: "thread.message-queue.updated",
+        payload: { threadId: thread.id, messageQueue: result.queue, updatedAt: occurredAt },
+      } satisfies PlannedOrchestrationEvent;
+      if (!result.dispatch) return queueEvent;
+      const entry = result.dispatch;
+      const nextReadModel = yield* projectEvent(readModel, {
+        ...queueEvent,
+        sequence: readModel.snapshotSequence + 1,
+      }).pipe(Effect.orDie);
+      const commands: OrchestrationCommand[] = [];
+      if (
+        entry.deliveryMode === "interrupt" &&
+        thread.session &&
+        thread.session.status !== "stopped"
+      )
+        commands.push({
+          type: "thread.turn.interrupt",
+          commandId: command.commandId,
+          threadId: thread.id,
+          createdAt: occurredAt,
+        });
+      commands.push({
+        type: "thread.turn.start",
+        commandId: command.commandId,
+        threadId: thread.id,
+        message: {
+          messageId: entry.id,
+          role: "user",
+          text: entry.text,
+          attachments: entry.attachments,
+        },
+        ...(entry.modelSelection ? { modelSelection: entry.modelSelection } : {}),
+        ...(entry.sourceProposedPlan ? { sourceProposedPlan: entry.sourceProposedPlan } : {}),
+        ...(entry.origin ? { origin: entry.origin } : {}),
+        runtimeMode: entry.runtimeMode,
+        interactionMode: entry.interactionMode,
+        createdAt: occurredAt,
+      });
+      const dispatched = yield* decideCommandSequence({ commands, readModel: nextReadModel }).pipe(
+        Effect.result,
+      );
+      if (Result.isFailure(dispatched)) {
+        return {
+          ...queueEvent,
+          payload: {
+            ...queueEvent.payload,
+            messageQueue: {
+              ...result.queue,
+              paused: true,
+              entries: result.queue.entries.map((item) =>
+                item.id === entry.id
+                  ? { ...item, status: "failed" as const, error: dispatched.failure.message }
+                  : item,
+              ),
+            },
+          },
+        };
+      }
+      return [queueEvent, ...dispatched.success];
+    }
+
     case "thread.turn.start": {
       if (isImportedAgentSessionMessageId(command.message.messageId)) {
         return yield* new OrchestrationCommandInvariantError({
@@ -1626,6 +1750,59 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           command,
           threadId: command.origin.threadId,
         });
+      }
+      if (command.deliveryMode !== undefined) {
+        const queue = targetThread.messageQueue ?? emptyMessageQueue();
+        if (
+          queue.entries.some((entry) => entry.id === command.message.messageId) ||
+          targetThread.messages.some((message) => message.id === command.message.messageId)
+        )
+          return [];
+        if (queue.entries.length >= 50)
+          return yield* new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail: "The queue is full (50 messages). Send or remove a message first.",
+          });
+        if (!command.message.text.trim() && command.message.attachments.length === 0)
+          return yield* new OrchestrationCommandInvariantError({
+            commandType: command.type,
+            detail: "A queued message needs text or an attachment.",
+          });
+        return {
+          ...(yield* withEventBase({
+            aggregateKind: "thread",
+            aggregateId: command.threadId,
+            occurredAt: command.createdAt,
+            commandId: command.commandId,
+          })),
+          type: "thread.message-queue.updated",
+          payload: {
+            threadId: command.threadId,
+            updatedAt: command.createdAt,
+            messageQueue: {
+              ...queue,
+              revision: queue.revision + 1,
+              entries: [
+                ...queue.entries,
+                {
+                  id: command.message.messageId,
+                  text: command.message.text,
+                  attachments: command.message.attachments,
+                  ...(command.modelSelection ? { modelSelection: command.modelSelection } : {}),
+                  ...(command.sourceProposedPlan
+                    ? { sourceProposedPlan: command.sourceProposedPlan }
+                    : {}),
+                  ...(command.origin ? { origin: command.origin } : {}),
+                  runtimeMode: targetThread.runtimeMode,
+                  interactionMode: targetThread.interactionMode,
+                  createdAt: command.createdAt,
+                  deliveryMode: command.deliveryMode,
+                  status: "queued" as const,
+                },
+              ],
+            },
+          },
+        };
       }
       // A worktree bootstrap persists the message ahead of the turn with
       // `thread.message.user.append`; the turn then only references it.

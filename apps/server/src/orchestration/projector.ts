@@ -648,6 +648,15 @@ export function projectEvent(
         })),
       );
 
+    case "thread.message-queue.updated":
+      return Effect.succeed({
+        ...nextBase,
+        threads: updateThread(nextBase.threads, event.payload.threadId, {
+          messageQueue: event.payload.messageQueue,
+          updatedAt: event.payload.updatedAt,
+        }),
+      });
+
     case "thread.meta-updated":
       return decodeForEvent(ThreadMetaUpdatedPayload, event.payload, event.type, "payload").pipe(
         Effect.map((payload) => {

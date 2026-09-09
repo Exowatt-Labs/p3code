@@ -2492,6 +2492,17 @@ const make = Effect.gen(function* () {
         }
       }
 
+      if (event.type === "input.consumed" || event.type === "input.failed") {
+        yield* orchestrationEngine.dispatch({
+          type: "thread.message-queue.advance",
+          commandId: yield* providerCommandId(event, "input-consumed"),
+          threadId: thread.id,
+          action: event.type === "input.consumed" ? "consumed" : "failed",
+          messageId: event.payload.messageId,
+          ...(event.type === "input.failed" ? { error: event.payload.error } : {}),
+        });
+      }
+
       if (event.type === "thread.metadata.updated" && event.payload.name) {
         if (thread.titleState?.source !== "manual" && canReplaceThreadTitle(thread.title)) {
           yield* orchestrationEngine.dispatch({
