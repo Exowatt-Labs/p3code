@@ -119,11 +119,11 @@ const feadsServiceTestLayer = FeadsService.layer({ env: {} }).pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 import { HTTP_ROUTER_CONFIG, makeRoutesLayer } from "./server.ts";
+import { isThreadDetailEvent } from "./ws.ts";
 import {
-  isThreadDetailEvent,
   resolveAvailableEditorsForConfig,
   resolveFileManagerRevealKindForConfig,
-} from "./ws.ts";
+} from "./serverConfigSnapshot.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
