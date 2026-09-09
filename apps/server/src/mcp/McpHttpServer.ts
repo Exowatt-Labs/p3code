@@ -28,6 +28,8 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import { ClientSettingsToolkitHandlersLive } from "./toolkits/clientSettings/handlers.ts";
+import { ClientSettingsToolkit } from "./toolkits/clientSettings/tools.ts";
 import { CommandCenterToolkitHandlersLive } from "./toolkits/commandCenter/handlers.ts";
 import { CommandCenterToolkit } from "./toolkits/commandCenter/tools.ts";
 import {
@@ -851,6 +853,12 @@ export const CommandCenterToolkitRegistrationLive = McpServer.toolkit(CommandCen
   Layer.provide(CommandCenterToolkitHandlersLive),
 );
 
+// Exowatt: client-settings push. Environment-session only (checked per call);
+// hidden from provider sessions in tools/list by ENVIRONMENT_ONLY_TOOL_PREFIXES.
+export const ClientSettingsToolkitRegistrationLive = McpServer.toolkit(ClientSettingsToolkit).pipe(
+  Layer.provide(ClientSettingsToolkitHandlersLive),
+);
+
 const McpTransportLive = McpServer.layerHttp({
   // Exowatt: what an MCP client shows as the server's identity.
   name: "P3 Code",
@@ -864,4 +872,5 @@ export const layer = Layer.mergeAll(
   PullRequestsToolkitRegistrationLive,
   DeviceToolkitRegistrationLive,
   CommandCenterToolkitRegistrationLive,
+  ClientSettingsToolkitRegistrationLive,
 ).pipe(Layer.provideMerge(McpTransportLive));
