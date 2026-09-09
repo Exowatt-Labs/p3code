@@ -78,6 +78,7 @@ async function createOrchestrationSystem() {
   return {
     engine,
     readModel: () => runtime.runPromise(snapshotQuery.getSnapshot()),
+    readShell: () => runtime.runPromise(snapshotQuery.getShellSnapshot()),
     run: <A, E>(effect: Effect.Effect<A, E>) => runtime.runPromise(effect),
     dispose: () => runtime.dispose(),
   };
@@ -99,6 +100,132 @@ const hasMetricSnapshot = (
   );
 
 describe("OrchestrationEngine", () => {
+  it("persists editable queue state, keeps it out of sent history, and tolerates raced receipts", async () => {
+    const system = await createOrchestrationSystem();
+    const threadId = ThreadId.make("queue-thread");
+    const projectId = ProjectId.make("queue-project");
+    const modelSelection = { instanceId: ProviderInstanceId.make("phi"), model: "default" };
+    let commandIndex = 0;
+    const commandId = () => CommandId.make(`queue-command-${++commandIndex}`);
+    try {
+      await system.run(
+        system.engine.dispatch({
+          type: "project.create",
+          commandId: commandId(),
+          projectId,
+          title: "Queue",
+          workspaceRoot: "/tmp/queue-project",
+          createdAt: now(),
+        }),
+      );
+      await system.run(
+        system.engine.dispatch({
+          type: "thread.create",
+          commandId: commandId(),
+          threadId,
+          projectId,
+          title: "Queue",
+          modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdAt: now(),
+        }),
+      );
+      const start = {
+        type: "thread.turn.start" as const,
+        threadId,
+        deliveryMode: "after-turn" as const,
+        message: {
+          messageId: MessageId.make("queue-message"),
+          role: "user" as const,
+          text: "original",
+          attachments: [],
+        },
+        runtimeMode: "approval-required" as const,
+        interactionMode: "default" as const,
+        createdAt: now(),
+      };
+      await system.run(system.engine.dispatch({ ...start, commandId: commandId() }));
+      let thread = (await system.readModel()).threads[0]!;
+      expect(thread.messages).toHaveLength(0);
+      expect(thread.messageQueue?.entries[0]?.text).toBe("original");
+      const shell = (await system.readShell()).threads[0]!;
+      expect(shell.messageQueueCount).toBe(1);
+      expect(shell).not.toHaveProperty("messageQueue");
+      const revision = thread.messageQueue!.revision;
+      await system.run(system.engine.dispatch({ ...start, commandId: commandId() }));
+      expect((await system.readModel()).threads[0]?.messageQueue?.revision).toBe(revision);
+      await system.run(
+        system.engine.dispatch({
+          type: "thread.message-queue.update",
+          commandId: commandId(),
+          threadId,
+          expectedRevision: revision,
+          update: {
+            action: "edit",
+            messageId: start.message.messageId,
+            text: "edited before dispatch",
+          },
+        }),
+      );
+      await expect(
+        system.run(
+          system.engine.dispatch({
+            type: "thread.message-queue.update",
+            commandId: commandId(),
+            threadId,
+            expectedRevision: revision,
+            update: { action: "remove", messageId: start.message.messageId },
+          }),
+        ),
+      ).rejects.toThrow(/queue changed/);
+      await system.run(
+        system.engine.dispatch({
+          type: "thread.message-queue.advance",
+          commandId: commandId(),
+          threadId,
+          action: "dispatch",
+        }),
+      );
+      thread = (await system.readModel()).threads[0]!;
+      expect(thread.messages.map((message) => message.text)).toEqual(["edited before dispatch"]);
+      expect(thread.messageQueue?.entries[0]?.status).toBe("sending");
+      await system.run(
+        system.engine.dispatch({
+          type: "thread.message-queue.advance",
+          commandId: commandId(),
+          threadId,
+          action: "consumed",
+          messageId: start.message.messageId,
+        }),
+      );
+      await system.run(
+        system.engine.dispatch({
+          type: "thread.message-queue.advance",
+          commandId: commandId(),
+          threadId,
+          action: "accepted",
+          messageId: start.message.messageId,
+        }),
+      );
+      const sequence = (await system.readModel()).snapshotSequence;
+      const noOp = await system.run(
+        system.engine.dispatch({
+          type: "thread.message-queue.advance",
+          commandId: commandId(),
+          threadId,
+          action: "dispatch",
+        }),
+      );
+      expect(noOp.sequence).toBe(sequence);
+      expect((await system.readModel()).threads[0]?.messageQueue?.entries).toEqual([]);
+    } finally {
+      await system.dispose();
+    }
+  });
+
   it("bootstraps command handling from persisted projections without reading the full snapshot", async () => {
     let nextSequence = 8;
     const eventStore: OrchestrationEventStoreShape = {

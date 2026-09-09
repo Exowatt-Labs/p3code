@@ -325,7 +325,14 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       props.selectedThread.session?.status === "starting");
 
   const sendLabel =
-    props.connectionState !== "connected" || props.queueCount > 0 ? "Queue" : "Send";
+    props.connectionState !== "connected" ||
+    props.queueCount > 0 ||
+    (props.serverConfig?.environment.capabilities.messageQueue === true &&
+      (props.selectedThread.session?.status === "running" ||
+        props.selectedThread.session?.status === "starting" ||
+        (props.selectedThread.messageQueueCount ?? 0) > 0))
+      ? "Queue"
+      : "Send";
   const currentModelSelection = props.selectedThread.modelSelection;
   const currentRuntimeMode = props.selectedThread.runtimeMode;
   const connectionStatus = composerConnectionStatus({

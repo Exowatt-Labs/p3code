@@ -52,6 +52,31 @@ On mobile, the model picker shows each OpenCode model's upstream provider, such 
 GitHub Copilot, or OpenCode Zen, beneath its name. Search by that provider name to narrow the list
 when starting a thread or changing an existing thread's model.
 
+## Messages while the agent works
+
+On servers with message queues, sending another message while the agent is working adds it to
+**In queue** above the composer. On web and desktop, **Enter** queues and **Shift+Enter** adds a
+new line. The agent starts queued messages in order after the current task finishes.
+
+You can edit or remove an unsent message, drag to reorder on web and desktop, or use **Move up**
+and **Move down** on mobile. **Pause** holds the queue; **Resume** allows it to continue. The
+queue is saved on the environment and stays available when you reconnect from another device.
+
+Choose **Send now**, or press **Cmd+Enter** on macOS / **Ctrl+Enter** on Windows and Linux, to
+steer the current task at the provider's next opportunity. **Stop and send** interrupts the task
+before sending the selected message and pauses the remaining queue. The ordinary Stop action
+also pauses the queue. These controls are available beside each queued message; web and desktop
+also offer them in the composer's delivery menu while the agent is working.
+
+A message being handed to the provider cannot be edited. With Phi, it stays visible as waiting
+until Phi reports that the user input entered its context. This confirms delivery, not that the
+agent followed the instruction. A failed or uncertain delivery stays in the queue with an
+explanation. Check the conversation before retrying an uncertain message. P3 does not replay it
+automatically after a server restart.
+
+On mobile, messages composed offline first wait in the device's outbox. After reconnecting, they
+move to the environment's queue. Older servers retain their existing sending behavior.
+
 ## Changing projects
 
 On web and desktop, changing the project from a new thread keeps the current environment when that

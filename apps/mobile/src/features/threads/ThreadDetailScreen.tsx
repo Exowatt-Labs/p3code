@@ -11,6 +11,7 @@ import type {
   ApprovalRequestId,
   EnvironmentId,
   MessageId,
+  MessageQueue,
   ModelSelection,
   OrchestrationThreadShell,
   ProviderApprovalDecision,
@@ -68,6 +69,7 @@ import type {
   PendingUserInputDraftAnswer,
   ThreadFeedEntry,
 } from "../../lib/threadActivity";
+import { MessageQueuePanel } from "./MessageQueuePanel";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import {
@@ -96,6 +98,7 @@ export interface ThreadDetailScreenProps {
   readonly screenTone: StatusTone;
   readonly connectionError: string | null;
   readonly environmentLabel: string | null;
+  readonly messageQueue?: MessageQueue | undefined;
   readonly selectedThreadFeed: ReadonlyArray<ThreadFeedEntry>;
   readonly activeWorkStartedAt: string | null;
   readonly activePendingApproval: PendingApproval | null;
@@ -321,7 +324,12 @@ export const ThreadDetailScreen = memo(function ThreadDetailScreen(props: Thread
     props.activePendingApproval === null &&
     props.activePendingUserInput === null;
   const floatingWorkingStartedAt = showWorkingControl ? props.activeWorkStartedAt : null;
-  const selectedThreadFeed = props.selectedThreadFeed;
+  const selectedThreadFeed = useMemo(() => {
+    const pendingIds = new Set(props.messageQueue?.entries.map((entry) => entry.id));
+    return props.selectedThreadFeed.filter(
+      (entry) => entry.type !== "message" || !pendingIds.has(entry.message.id),
+    );
+  }, [props.selectedThreadFeed, props.messageQueue]);
   const composerChrome = composerExpanded ? COMPOSER_EXPANDED_CHROME : COMPOSER_COLLAPSED_CHROME;
   const composerOverlapHeight = composerChrome + composerBottomInset;
   // While a user-input request is pending, the questionnaire owns the
@@ -692,7 +700,7 @@ export const ThreadDetailScreen = memo(function ThreadDetailScreen(props: Thread
             environmentId={props.environmentId}
             threadId={props.selectedThread.id}
             workspaceRoot={props.threadCwd}
-            feed={props.selectedThreadFeed}
+            feed={selectedThreadFeed}
             contentPresentation={props.contentPresentation}
             agentLabel={agentLabel}
             latestTurn={props.selectedThread.latestTurn}
@@ -795,6 +803,15 @@ export const ThreadDetailScreen = memo(function ThreadDetailScreen(props: Thread
               {/* Hidden (not unmounted) while a user-input request owns the
                 composer slot, so composer drafts and editor state survive. */}
               <View style={activeUserInputRequestId !== null ? { display: "none" } : undefined}>
+                {props.messageQueue && (
+                  <MessageQueuePanel
+                    key={`${props.environmentId}:${props.selectedThread.id}`}
+                    environmentId={props.environmentId}
+                    threadId={props.selectedThread.id}
+                    queue={props.messageQueue}
+                    disabled={props.connectionStateLabel !== "connected"}
+                  />
+                )}
                 <ThreadComposer
                   editorRef={composerEditorRef}
                   draftMessage={props.draftMessage}

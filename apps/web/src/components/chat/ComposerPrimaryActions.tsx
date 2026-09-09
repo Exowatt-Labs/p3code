@@ -31,6 +31,9 @@ interface ComposerPrimaryActionsProps {
   /** Enter-to-send is disabled on mobile viewports, where stop would otherwise
    * be the only primary action and a running turn could not be steered. */
   showSendWhileRunning?: boolean;
+  queueWhileRunning?: boolean;
+  onSendNow?: (() => void) | undefined;
+  onStopAndSend?: (() => void) | undefined;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -72,6 +75,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   hasSendableContent,
   preserveComposerFocusOnPointerDown = false,
   showSendWhileRunning = false,
+  queueWhileRunning = false,
+  onSendNow,
+  onStopAndSend,
   onPreviousPendingQuestion,
   onInterrupt,
   onImplementPlanInNewThread,
@@ -218,6 +224,38 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     );
   }
 
+  const queueActions =
+    queueWhileRunning && hasSendableContent && !pendingAction ? (
+      <div className="flex items-center gap-1">
+        <Button
+          type="submit"
+          size="sm"
+          className="rounded-full"
+          disabled={isSendBusy || isSendDisabled || isConnecting || isEnvironmentUnavailable}
+        >
+          Queue
+        </Button>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Message delivery options"
+                disabled={isSendBusy || isSendDisabled || isConnecting || isEnvironmentUnavailable}
+              />
+            }
+          >
+            <ChevronDownIcon className="size-3.5" />
+          </MenuTrigger>
+          <MenuPopup align="end" side="top">
+            <MenuItem onClick={onSendNow}>Send now · Ctrl/⌘ Enter</MenuItem>
+            <MenuItem onClick={onStopAndSend}>Stop and send</MenuItem>
+          </MenuPopup>
+        </Menu>
+      </div>
+    ) : null;
+
   const sendButton = (
     <button
       type="submit"
@@ -271,13 +309,13 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   );
 
   if (!isRunning) {
-    return sendButton;
+    return queueActions ?? sendButton;
   }
 
   return (
     <>
       {renderStopGenerationButton(false)}
-      {showSendWhileRunning && hasSendableContent ? sendButton : null}
+      {queueActions ?? (showSendWhileRunning && hasSendableContent ? sendButton : null)}
     </>
   );
 });

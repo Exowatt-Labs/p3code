@@ -1,3 +1,4 @@
+import { MessageId } from "./baseSchemas.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -148,6 +149,8 @@ export const CanonicalRequestType = Schema.Literals([
 export type CanonicalRequestType = typeof CanonicalRequestType.Type;
 
 const ProviderRuntimeEventType = Schema.Literals([
+  "input.consumed",
+  "input.failed",
   "session.started",
   "session.configured",
   "session.state.changed",
@@ -1157,6 +1160,16 @@ const ProviderRuntimeErrorEvent = Schema.Struct({
 export type ProviderRuntimeErrorEvent = typeof ProviderRuntimeErrorEvent.Type;
 
 export const ProviderRuntimeEventV2 = Schema.Union([
+  Schema.Struct({
+    ...ProviderRuntimeEventBase.fields,
+    type: Schema.Literal("input.failed"),
+    payload: Schema.Struct({ messageId: MessageId, error: Schema.String }),
+  }),
+  Schema.Struct({
+    ...ProviderRuntimeEventBase.fields,
+    type: Schema.Literal("input.consumed"),
+    payload: Schema.Struct({ messageId: MessageId }),
+  }),
   ProviderRuntimeSessionStartedEvent,
   ProviderRuntimeSessionConfiguredEvent,
   ProviderRuntimeSessionStateChangedEvent,

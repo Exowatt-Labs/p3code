@@ -24,6 +24,7 @@ import {
   TurnId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -629,6 +630,134 @@ describe("ProviderCommandReactor", () => {
       },
     };
   }
+
+  it("drains deferred Phi messages one per completed task and preserves the pickup receipt", async () => {
+    const harness = await createHarness({
+      threadModelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "default" },
+    });
+    await harness.runEffect(
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("thread-1");
+        let index = 0;
+        const commandId = () => CommandId.make(`queue-drain-${++index}`);
+        const pickedUpA = yield* Deferred.make<void>();
+        const pickedUpB = yield* Deferred.make<void>();
+        yield* Stream.runForEach(harness.engine.streamDomainEvents, (event) =>
+          Effect.gen(function* () {
+            if (event.type !== "thread.message-queue.updated") return;
+            for (const entry of event.payload.messageQueue.entries) {
+              if (entry.status !== "waiting") continue;
+              if (entry.id === "a") yield* Deferred.succeed(pickedUpA, undefined);
+              if (entry.id === "b") yield* Deferred.succeed(pickedUpB, undefined);
+            }
+          }),
+        ).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        const session = (status: "running" | "ready", activeTurnId: TurnId | null) =>
+          Effect.gen(function* () {
+            return yield* harness.engine.dispatch({
+              type: "thread.session.set",
+              commandId: commandId(),
+              threadId,
+              session: {
+                threadId,
+                status,
+                providerName: "Phi",
+                providerInstanceId: ProviderInstanceId.make("phi"),
+                runtimeMode: "approval-required",
+                activeTurnId,
+                lastError: null,
+                updatedAt: DateTime.formatIso(yield* DateTime.now),
+              },
+              createdAt: DateTime.formatIso(yield* DateTime.now),
+            });
+          });
+        yield* session("running", TurnId.make("old-turn"));
+        for (const id of ["a", "b"])
+          yield* harness.engine.dispatch({
+            type: "thread.turn.start",
+            commandId: commandId(),
+            threadId,
+            deliveryMode: "after-turn",
+            message: { messageId: MessageId.make(id), role: "user", text: id, attachments: [] },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            createdAt: DateTime.formatIso(yield* DateTime.now),
+          });
+        yield* Effect.promise(() => harness.drain());
+        expect(harness.sendTurn).not.toHaveBeenCalled();
+        yield* session("ready", null);
+        yield* Deferred.await(pickedUpA);
+        expect(harness.sendTurn).toHaveBeenCalledTimes(1);
+        yield* session("running", TurnId.make("turn-a"));
+        yield* harness.engine.dispatch({
+          type: "thread.message-queue.advance",
+          commandId: commandId(),
+          threadId,
+          messageId: MessageId.make("a"),
+          action: "consumed",
+        });
+        yield* Effect.promise(() => harness.drain());
+        expect(harness.sendTurn).toHaveBeenCalledTimes(1);
+        yield* session("ready", null);
+        yield* Deferred.await(pickedUpB);
+        expect(harness.sendTurn).toHaveBeenCalledTimes(2);
+        expect(
+          harness.sendTurn.mock.calls.map(([input]) => (input as { input: string }).input),
+        ).toEqual(["a", "b"]);
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  it("stops before sending an interrupting message even when the previous pickup is unconfirmed", async () => {
+    const harness = await createHarness({
+      threadModelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "default" },
+    });
+    await harness.runEffect(
+      Effect.gen(function* () {
+        const threadId = ThreadId.make("thread-1");
+        const firstWaiting = yield* Deferred.make<void>();
+        const nextWaiting = yield* Deferred.make<void>();
+        yield* Stream.runForEach(harness.engine.streamDomainEvents, (event) =>
+          Effect.gen(function* () {
+            if (event.type !== "thread.message-queue.updated") return;
+            for (const entry of event.payload.messageQueue.entries) {
+              if (entry.status === "waiting")
+                yield* Deferred.succeed(
+                  entry.id === "first" ? firstWaiting : nextWaiting,
+                  undefined,
+                );
+            }
+          }),
+        ).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        for (const [id, deliveryMode] of [
+          ["first", "after-turn"],
+          ["replacement", "interrupt"],
+        ] as const) {
+          yield* harness.engine.dispatch({
+            type: "thread.turn.start",
+            commandId: CommandId.make(`queue-stop-${id}`),
+            threadId,
+            deliveryMode,
+            message: { messageId: MessageId.make(id), role: "user", text: id, attachments: [] },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            createdAt: DateTime.formatIso(yield* DateTime.now),
+          });
+          yield* Deferred.await(id === "first" ? firstWaiting : nextWaiting);
+        }
+        expect(harness.interruptTurn).toHaveBeenCalledTimes(1);
+        expect(harness.interruptTurn.mock.invocationCallOrder[0]).toBeLessThan(
+          harness.sendTurn.mock.invocationCallOrder[1]!,
+        );
+        const snapshot = yield* Effect.promise(() => harness.readModel());
+        const queue = snapshot.threads[0]?.messageQueue;
+        expect(queue?.paused).toBe(true);
+        expect(queue?.entries.find((entry) => entry.id === "first")?.status).toBe("failed");
+      }).pipe(Effect.scoped),
+    );
+  });
 
   it("serializes live model selections and persists the last successful model", async () => {
     const appliedModels: string[] = [];

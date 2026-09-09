@@ -1,3 +1,4 @@
+import { MessageId } from "@t3tools/contracts";
 import {
   ApprovalRequestId,
   EventId,
@@ -169,6 +170,7 @@ interface PhiSubagentTrack {
 }
 
 interface PhiSessionContext {
+  readonly pendingInputDeliveries: Array<{ messageId: MessageId; text: string }>;
   readonly threadId: ThreadId;
   readonly scope: Scope.Closeable;
   readonly rpc: PhiRpcConnection;
@@ -917,6 +919,17 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         }
       });
 
+    const failUnconfirmedInputs = (ctx: PhiSessionContext, error: string) =>
+      Effect.gen(function* () {
+        for (const pending of ctx.pendingInputDeliveries.splice(0)) {
+          yield* emit({
+            ...(yield* eventBase(ctx)),
+            type: "input.failed",
+            payload: { messageId: pending.messageId, error },
+          });
+        }
+      });
+
     const settleActiveTurn = (ctx: PhiSessionContext) =>
       Effect.gen(function* () {
         const active = ctx.activeTurn;
@@ -937,6 +950,10 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           yield* protocolDesync(ctx, "agent_settled reported a non-idle state");
           return;
         }
+        yield* failUnconfirmedInputs(
+          ctx,
+          "Phi finished without confirming this message entered its context. Check the conversation before retrying.",
+        );
         ctx.activeTurn = undefined;
         const updatedAt = yield* nowIso;
         const { activeTurnId: _activeTurnId, ...session } = ctx.session;
@@ -978,6 +995,21 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             return;
           }
           case "message_start": {
+            const userMessage = readRecord(record, "message");
+            if (userMessage?.role === "user") {
+              // Match actual context insertion, never queue removal (abort also empties queues).
+              // FIFO disambiguates repeated identical messages without acknowledging extension input.
+              const pending = ctx.pendingInputDeliveries[0];
+              if (pending && messageText(userMessage).trim() === pending.text) {
+                ctx.pendingInputDeliveries.shift();
+                yield* emit({
+                  ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+                  type: "input.consumed",
+                  payload: { messageId: pending.messageId },
+                });
+              }
+              return;
+            }
             // Extension messages (subagent results, lost/stall notes) are not
             // turn-scoped: Phi can inject them at session start or between runs.
             if (readRecord(record, "message")?.role === "custom") return;
@@ -1446,6 +1478,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           currentModel: stateModel ? `${stateModel.provider}/${stateModel.modelId}` : "",
           activeTurn: undefined,
           drainingInterruptedTurn: false,
+          pendingInputDeliveries: [],
           pendingUi: new Map(),
           workspaceState: undefined,
           awaitingHuman: undefined,
@@ -1652,13 +1685,27 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             mimeType: attachment.mimeType,
           });
         }
+        if (input.messageId)
+          ctx.pendingInputDeliveries.push({
+            messageId: input.messageId,
+            text: text || "Please inspect the attached image.",
+          });
         yield* ctx.rpc
-          .send({
-            type: steering ? "steer" : "prompt",
+          .request({
+            type: "prompt",
+            ...(steering ? { streamingBehavior: "steer" } : {}),
             message: text || "Please inspect the attached image.",
             ...(images.length > 0 ? { images } : {}),
           })
           .pipe(
+            Effect.tapError(() =>
+              Effect.sync(() => {
+                const index = ctx.pendingInputDeliveries.findIndex(
+                  (pending) => pending.messageId === input.messageId,
+                );
+                if (index >= 0) ctx.pendingInputDeliveries.splice(index, 1);
+              }),
+            ),
             Effect.mapError(
               (cause) =>
                 new ProviderAdapterRequestError({
@@ -1682,6 +1729,10 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         const active = ctx.activeTurn;
         if (!active || (turnId !== undefined && active.turnId !== turnId)) return;
         active.interrupted = true;
+        yield* failUnconfirmedInputs(
+          ctx,
+          "Stopped before Phi confirmed delivery. Check the conversation before retrying.",
+        );
         yield* ctx.rpc.request({ type: "abort" }, 10_000).pipe(
           Effect.mapError(
             (cause) =>
