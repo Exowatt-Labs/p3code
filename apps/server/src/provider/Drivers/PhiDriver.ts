@@ -51,11 +51,14 @@ const DRIVER_KIND = ProviderDriverKind.make("phi");
 // installer: the standalone binary refuses `phi update --self` and names this
 // exact command as the way to update. Download first, then run, so a failed
 // download is an error rather than `sh` reading an empty pipe and exiting 0.
+// The installer picks the build from `uname -m`, which lies under Rosetta: a
+// server spawned by an x86_64 Electron installed an x86_64 phi on an Apple
+// Silicon Mac (first live run). On a Mac that can run arm64, run it as arm64.
 const PHI_UPDATE_SCRIPT = [
   "set -e",
   'installer="$(mktemp)"',
   `curl -fsSL "${PHI_INSTALLER_URL}" -o "$installer"`,
-  'sh "$installer"',
+  'if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch -arm64 sh "$installer"; else sh "$installer"; fi',
   'rm -f "$installer"',
 ].join("; ");
 const UPDATE = makeStaticProviderMaintenanceResolver({
