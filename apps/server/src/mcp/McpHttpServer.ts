@@ -46,6 +46,8 @@ import {
   PreviewSnapshotToolkitHandlersLive,
   PreviewStandardToolkitHandlersLive,
 } from "./toolkits/preview/handlers.ts";
+import { SettingsToolkitHandlersLive } from "./toolkits/settings/handlers.ts";
+import { SettingsToolkit } from "./toolkits/settings/tools.ts";
 import {
   PreviewSnapshotTool,
   PreviewSnapshotToolkit,
@@ -910,6 +912,14 @@ export const HarnessToolkitRegistrationLive = McpServer.toolkit(HarnessToolkit).
   Layer.provide(HarnessToolkitHandlersLive),
 );
 
+// Exowatt: the Settings tools. Registered for every session; each handler
+// requires an `environment-session` credential, so an in-app agent that lists
+// them gets a clear refusal rather than the ability to rewrite the server's
+// settings or reinstall a provider CLI.
+export const SettingsToolkitRegistrationLive = McpServer.toolkit(SettingsToolkit).pipe(
+  Layer.provide(SettingsToolkitHandlersLive),
+);
+
 const McpTransportLive = McpServer.layerHttp({
   // Exowatt: what an MCP client shows as the server's identity.
   name: "P3 Code",
@@ -932,4 +942,5 @@ export const layer = Layer.mergeAll(
   CommandCenterToolkitRegistrationLive,
   ClientSettingsToolkitRegistrationLive,
   HarnessToolkitRegistrationLive,
+  SettingsToolkitRegistrationLive,
 ).pipe(Layer.provideMerge(McpTransportLive));
