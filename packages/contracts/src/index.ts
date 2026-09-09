@@ -66,3 +66,4 @@ export * from "./exowattHarnessConfig.ts";
 export * from "./exowattFeads.ts";
 export * from "./exowattCommandCenterTools.ts";
 export * from "./exowattMcpClientSettingsTools.ts";
+export * from "./exowattMcpHarnessTools.ts";
