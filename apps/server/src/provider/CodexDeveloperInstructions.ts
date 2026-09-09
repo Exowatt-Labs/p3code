@@ -28,6 +28,16 @@ const normalizeAvailability = (
 ): T3CodeToolAvailability =>
   typeof availability === "boolean" ? { browser: availability, device: false } : availability;
 
+// Exowatt: the P3 thread toolkit rides the same `t3-code` MCP server. Short on
+// purpose: the tool descriptions carry the detail, this only says what the
+// tools are for and where the line is (the user decides, the agent relays).
+const P3_THREAD_TOOL_INSTRUCTIONS = `
+
+## P3 Code threads
+
+The \`t3-code\` MCP server also exposes P3 Code's own thread tools (\`project_list\`, \`thread_list\`, \`thread_status\`, \`thread_transcript\`, \`thread_summaries\`, \`thread_create\`, \`thread_forward\`, \`thread_listen\`, \`thread_update\`, …). Use them when the user asks about, hands work to, or wants to coordinate other threads in this P3 environment: read what another thread did, start a thread for a separable task and wait on it, or forward the user's words to it verbatim. Never answer another thread's approval or question on the user's behalf unless the user told you the answer.
+`;
+
 /**
  * Describing `preview_*` or `device_*` tools that aren't in the turn's tool list would be worse
  * than saying nothing: the instructions actively steer the model away from Playwright,
