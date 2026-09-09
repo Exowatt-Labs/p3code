@@ -5,24 +5,12 @@ import {
   type ExowattHarnessMcpAddInput,
   type ExowattHarnessMcpInventory,
 } from "@t3tools/contracts";
+import { normalizeMcpUrl } from "@t3tools/shared/mcpUrl";
 
-/**
- * Compare two MCP URLs the way a harness config would: scheme and host are
- * case-insensitive, a trailing slash means nothing, and everything else has to
- * match exactly. Anything unparseable falls back to a trimmed compare so a
- * hand-written entry still counts as "already added".
- */
-export function normalizeMcpUrl(url: string | undefined | null): string | null {
-  const trimmed = url?.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    const path = parsed.pathname.replace(/\/+$/, "");
-    return `${parsed.protocol}//${parsed.host}${path}${parsed.search}`.toLowerCase();
-  } catch {
-    return trimmed.replace(/\/+$/, "").toLowerCase();
-  }
-}
+// The Customize page, the connector MCP tools and the server's auto-connect
+// reconciler all have to answer "is this the same MCP server?", so the compare
+// lives in `@t3tools/shared/mcpUrl` and is re-exported here for this page.
+export { normalizeMcpUrl };
 
 /**
  * The URL P3 would write for this connector. `p3` is this server's own `/mcp`,

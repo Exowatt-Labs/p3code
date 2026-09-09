@@ -80,7 +80,7 @@ export const HarnessMcpListTool = Tool.make("harness_mcp_list", {
 
 export const HarnessMcpAddTool = Tool.make("harness_mcp_add", {
   description:
-    "Add an MCP server to one harness's config file, stdio (`command` plus `args` and `env`) or http (`url` plus `headers`). Rewrites the harness's own config format in place and returns the refreshed inventory. Fails when the harness cannot hold what was asked for, e.g. headers in a TOML config.",
+    "Add an MCP server to one harness's config file, stdio (`command` plus `args` and `env`) or http (`url` plus `headers`). Rewrites the harness's own config format in place and returns the refreshed inventory. Fails when the harness cannot hold what was asked for, or already has a server under that name.",
   parameters: ExowattHarnessMcpAddInput,
   success: ExowattHarnessMcpInventoryResult,
   failure: HarnessToolError,
@@ -165,7 +165,7 @@ export const ConnectorListTool = Tool.make("connector_list", {
 
 export const ConnectorAddTool = Tool.make("connector_add", {
   description:
-    'Write a catalog connector into a harness, the way the Customize › MCP "Add to" button does. For this P3 server it mints an agent token first and writes an http entry with the Authorization header; for a connector whose token the person holds, pass `token`; a connector with no credential just gets its url. Refuses a harness whose config format cannot carry a header when the connector needs one.',
+    'Write a catalog connector into a harness, the way the Customize › MCP "Add to" button does. For this P3 server it mints an agent token first and writes an http entry with the Authorization header; for a connector whose token the person holds, pass `token`; a connector with no credential just gets its url. Refuses a harness P3 cannot write to, or whose config format could not carry the header a token-bearing connector needs.',
   parameters: ExowattConnectorAddInput,
   success: ExowattConnectorAddResult,
   failure: HarnessToolError,

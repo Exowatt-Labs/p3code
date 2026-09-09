@@ -545,8 +545,15 @@ describe("connector_list", () => {
       const feads = result.connectors.find((connector) => connector.connector === "feads");
       assert.deepStrictEqual(feads?.configuredIn, ["cursor"]);
       assert.strictEqual(feads?.needsToken, true);
-      // Codex and Grok are TOML: nowhere to keep the header.
-      assert.deepStrictEqual(feads?.availableIn, ["phi", "claude", "cursor", "opencode"]);
+      // Every harness can hold the header now, Codex and Grok included.
+      assert.deepStrictEqual(feads?.availableIn, [
+        "phi",
+        "codex",
+        "claude",
+        "cursor",
+        "grok",
+        "opencode",
+      ]);
 
       const teamActivity = result.connectors.find(
         (connector) => connector.connector === "team-activity",
@@ -635,25 +642,22 @@ describe("connector_add", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses a harness whose config cannot carry the token", () =>
+  it.effect("writes a token-bearing connector into Codex's TOML config", () =>
     Effect.gen(function* () {
       const home = yield* temporaryHome();
       const harness = yield* makeHarness({ home });
-      const error = yield* harnessHandlers
+      const result = yield* harnessHandlers
         .connector_add({ connector: "feads", harness: "codex", token: "fdsa_secret" })
-        .pipe(Effect.flip, Effect.provide(harness.layer));
+        .pipe(Effect.provide(harness.layer));
 
-      assert.strictEqual(error.harness, "codex");
-      assert.include(error.detail, "nowhere to keep the token");
-      // Nothing was written, and no token was minted on the way to refusing.
+      assert.strictEqual(result.harness, "codex");
+      // A user-token connector costs P3 nothing to mint.
       assert.deepStrictEqual(yield* Ref.get(harness.issuedLabels), []);
-      const exists = yield* Effect.promise(() =>
-        NodeFSP.access(NodePath.join(home, ".codex", "config.toml")).then(
-          () => true,
-          () => false,
-        ),
+      const written = yield* Effect.promise(() =>
+        NodeFSP.readFile(NodePath.join(home, ".codex", "config.toml"), "utf8"),
       );
-      assert.strictEqual(exists, false);
+      assert.include(written, "[mcp_servers.feads]");
+      assert.include(written, 'http_headers = { "Authorization" = "Bearer fdsa_secret" }');
     }).pipe(Effect.scoped),
   );
 

@@ -39,6 +39,7 @@ import {
   HarnessToolError,
   type HarnessToolName,
 } from "@t3tools/contracts";
+import { normalizeMcpUrl } from "@t3tools/shared/mcpUrl";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -169,22 +170,11 @@ const harnessAssetToggle = Effect.fn("HarnessToolkit.harness_asset_toggle")(func
 });
 
 /**
- * Compare two MCP urls the way a harness config would: scheme and host are
- * case-insensitive, a trailing slash means nothing, everything else has to
- * match. Sibling of `normalizeMcpUrl` in
- * `apps/web/src/components/exowatt-customize/exowattConnectors.logic.ts`,
- * which does the same join for the Customize page.
+ * Compare two MCP urls the way a harness config would. The join itself lives
+ * in `@t3tools/shared/mcpUrl`, shared with the Customize page and the
+ * auto-connect reconciler; the alias keeps this module's vocabulary.
  */
-export function normalizeConnectorUrl(url: string | undefined | null): string | null {
-  const trimmed = url?.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}`.toLowerCase();
-  } catch {
-    return trimmed.replace(/\/+$/, "").toLowerCase();
-  }
-}
+export const normalizeConnectorUrl = normalizeMcpUrl;
 
 /** The url P3 would write for a catalog entry; `null` when its origin is unknown. */
 export function resolveConnectorUrl(
