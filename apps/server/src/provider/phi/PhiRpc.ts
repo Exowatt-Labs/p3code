@@ -27,6 +27,13 @@ export const PHI_NPM_PACKAGE = "@earendil-works/pi-coding-agent";
  * `0.83.0-exo.N` prerelease so P3 can tell exo.26 from exo.29.
  */
 export const PHI_VERSIONS_MANIFEST_URL = "https://forca.apps.exowatt.com/downloads/versions.json";
+/**
+ * exowatt: the only way to update a standalone (Forca) phi. The compiled
+ * binary refuses `phi update --self` ("phi cannot self-update this
+ * installation") and points here; the script is idempotent POSIX sh that
+ * replaces ~/.local/share/phi and needs no TTY.
+ */
+export const PHI_INSTALLER_URL = "https://forca.apps.exowatt.com/downloads/phi-install.sh";
 /** Parses `phi --version`, keeping the `-exo.N` prerelease npm-style parsers drop. */
 export function parsePhiCliVersion(output: string): string | null {
   return output.match(/\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/)?.[1] ?? null;
@@ -50,8 +57,8 @@ export const MINIMUM_PHI_VERSION = "0.83.0";
 export const MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION = "0.83.0-exo.35";
 /**
  * The Phi P3 keeps installs at: the newest capability gate above (a test pins
- * that). Below it the provider probe runs `phi update --self` before reporting
- * (PhiProvider). `exowatt/check-phi-floor.mjs` verifies the Forca feed publishes
+ * that). Below it the provider probe runs the Phi update command before
+ * reporting (PhiProvider; PhiDriver defines the command). `exowatt/check-phi-floor.mjs` verifies the Forca feed publishes
  * it — keep it a plain string literal on this line.
  */
 export const RECOMMENDED_PHI_VERSION = "0.83.0-exo.35";
