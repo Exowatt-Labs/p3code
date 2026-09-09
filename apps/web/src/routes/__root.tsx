@@ -43,6 +43,7 @@ import { ProviderAuthCallbackCoordinator } from "../components/settings/Provider
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useDefaultThemeAdoption } from "../hooks/useDefaultTheme";
+import { useClientSettingsPushAdoption } from "../hooks/useClientSettingsPush";
 import { useEnvironmentThemeSync } from "../hooks/useEnvironmentTheme";
 import { Button } from "../components/ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
@@ -222,6 +223,7 @@ function RootRouteView() {
         <BrowserChromeThemeSync key={pathname} />
         <ContrastAppearanceSync />
         <EnvironmentThemeSync />
+        <ClientSettingsPushSync />
         <GlassAppearanceSync />
         <FontAppearanceSync />
         <ProviderAuthCallbackCoordinator />
@@ -269,6 +271,12 @@ function EnvironmentThemeSync() {
   // Ordered after the palette sync so a first-run client adopting the
   // environment's own theme finds it already in the library.
   useDefaultThemeAdoption();
+  return null;
+}
+
+/** Applies a client-settings push recorded on the primary environment (MCP `client_settings_apply`). */
+function ClientSettingsPushSync() {
+  useClientSettingsPushAdoption();
   return null;
 }
 
