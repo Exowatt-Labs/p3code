@@ -441,28 +441,28 @@ function AgentBrowserAccessSetting() {
   );
 }
 
-// Exowatt: the P3 thread toolkit every agent session gets by default.
-function AgentThreadToolsSetting() {
+// Exowatt: the P3 MCP tools every agent session gets by default.
+function AgentP3ToolsSetting() {
   const settings = usePrimarySettings();
   const updateSettings = useUpdatePrimarySettings();
 
   return (
     <SettingsRow
-      {...searchableSetting("agent-thread-tools")}
-      title="Agent thread tools"
-      description="Give every agent session P3's own thread tools: list and read the other threads here, start and wait on threads, forward messages. Destructive actions and settings stay out of reach for in-app agents."
+      {...searchableSetting("agent-p3-tools")}
+      title="Agent P3 tools"
+      description="Give every agent session P3's own tools: read and drive the other threads here, manage projects, change settings, and configure the harnesses. Destructive actions still require an explicit confirm from the agent."
       status={
-        settings.enableAgentThreadTools
+        settings.enableAgentP3Tools
           ? undefined
-          : "Applies to sessions started from now on; a running agent keeps the tools it was given. The Command Center relay keeps its tools either way."
+          : "Applies to sessions started from now on; a running agent keeps the tools it was given. The Command Center relay keeps its thread tools either way."
       }
       resetAction={
-        settings.enableAgentThreadTools !== DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools ? (
+        settings.enableAgentP3Tools !== DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools ? (
           <SettingResetButton
-            label="agent thread tools"
+            label="agent P3 tools"
             onClick={() =>
               updateSettings({
-                enableAgentThreadTools: DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools,
+                enableAgentP3Tools: DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools,
               })
             }
           />
@@ -470,11 +470,9 @@ function AgentThreadToolsSetting() {
       }
       control={
         <Switch
-          checked={settings.enableAgentThreadTools}
-          onCheckedChange={(checked) =>
-            updateSettings({ enableAgentThreadTools: Boolean(checked) })
-          }
-          aria-label="Allow agent thread tools"
+          checked={settings.enableAgentP3Tools}
+          onCheckedChange={(checked) => updateSettings({ enableAgentP3Tools: Boolean(checked) })}
+          aria-label="Allow agent P3 tools"
         />
       }
     />
@@ -558,7 +556,7 @@ export function IntegrationsSettingsPanel() {
     <SettingsPageContainer>
       {/* Exowatt: server-authoritative like agent browser access. */}
       <SettingsSection id="agent-tools" title="Agent tools">
-        <AgentThreadToolsSetting />
+        <AgentP3ToolsSetting />
       </SettingsSection>
       <SettingsSection id="browser" title="Browser">
         {/* Server-authoritative, so it stays editable on every client and sits

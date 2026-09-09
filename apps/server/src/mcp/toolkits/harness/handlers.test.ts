@@ -42,7 +42,7 @@ import {
   connectorConfiguredIn,
   harnessHandlers,
   normalizeConnectorUrl,
-  requireEnvironmentSession,
+  requireP3Access,
   resolveConnectorUrl,
 } from "./handlers.ts";
 
@@ -61,7 +61,7 @@ function environmentSession(): McpInvocationScope {
   };
 }
 
-/** An agent running inside P3; must never reconfigure the harness it runs on. */
+/** An agent running inside P3; may reconfigure the harness it runs on. */
 function providerSession(): McpInvocationScope {
   return {
     principal: "provider-session",
@@ -279,33 +279,42 @@ const inventory = (
   ...overrides,
 });
 
-describe("requireEnvironmentSession", () => {
-  it.effect("refuses an in-app provider session", () =>
+/** A credential P3 minted with browser access only: no P3 tools. */
+function previewOnlySession(): McpInvocationScope {
+  return { ...providerSession(), capabilities: new Set(["preview"]) };
+}
+
+describe("requireP3Access", () => {
+  it.effect("refuses a credential without the command-center capability", () =>
     Effect.gen(function* () {
-      const error: HarnessToolError = yield* requireEnvironmentSession("harness_mcp_add").pipe(
+      const error: HarnessToolError = yield* requireP3Access("harness_mcp_add").pipe(
         Effect.flip,
-        Effect.provideService(McpInvocationContext, providerSession()),
+        Effect.provideService(McpInvocationContext, previewOnlySession()),
       );
       assert.strictEqual(error._tag, "HarnessToolError");
       assert.strictEqual(error.tool, "harness_mcp_add");
-      assert.include(error.message, "environment session");
+      assert.include(error.message, "command-center");
     }),
   );
 
-  it.effect("passes an environment bearer session through", () =>
+  it.effect("passes an environment bearer session and an in-app session through", () =>
     Effect.gen(function* () {
-      const scope = yield* requireEnvironmentSession("harness_mcp_add").pipe(
+      const outside = yield* requireP3Access("harness_mcp_add").pipe(
         Effect.provideService(McpInvocationContext, environmentSession()),
       );
-      assert.strictEqual(scope.principal, "environment-session");
+      assert.strictEqual(outside.principal, "environment-session");
+      const inside = yield* requireP3Access("harness_mcp_add").pipe(
+        Effect.provideService(McpInvocationContext, providerSession()),
+      );
+      assert.strictEqual(inside.principal, "provider-session");
     }),
   );
 });
 
 describe("harness toolkit authorization", () => {
-  it.effect("refuses to read a harness inventory for a provider session", () =>
+  it.effect("refuses to read a harness inventory without the capability", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ invocation: providerSession() });
+      const harness = yield* makeHarness({ invocation: previewOnlySession() });
       const error = yield* harnessHandlers
         .harness_mcp_list({})
         .pipe(Effect.flip, Effect.provide(harness.layer));
@@ -313,9 +322,9 @@ describe("harness toolkit authorization", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses to reconfigure feads for a provider session, without calling it", () =>
+  it.effect("refuses to reconfigure feads without the capability, without calling it", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ invocation: providerSession() });
+      const harness = yield* makeHarness({ invocation: previewOnlySession() });
       const error = yield* harnessHandlers
         .feads_configure({ token: "fdsa_secret" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
@@ -324,9 +333,9 @@ describe("harness toolkit authorization", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses to mint a connector token for a provider session", () =>
+  it.effect("refuses to mint a connector token without the capability", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ invocation: providerSession() });
+      const harness = yield* makeHarness({ invocation: previewOnlySession() });
       const error = yield* harnessHandlers
         .connector_add({ connector: "p3", harness: "cursor" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
@@ -683,9 +692,9 @@ describe("connector_add", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("refuses connector_reconcile for a provider session", () =>
+  it.effect("refuses connector_reconcile without the capability", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ invocation: providerSession() });
+      const harness = yield* makeHarness({ invocation: previewOnlySession() });
       const error = yield* harnessHandlers
         .connector_reconcile({})
         .pipe(Effect.flip, Effect.provide(harness.layer));

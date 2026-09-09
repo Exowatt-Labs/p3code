@@ -923,13 +923,14 @@ export const ServerSettings = Schema.Struct({
    */
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * Exowatt: whether every agent session P3 starts gets the P3 MCP thread
-   * toolkit (`thread_*`, `project_list`) so it can see and drive the other
-   * threads on this environment. On by default; the Command Center relay keeps
-   * its tools regardless. Server-authoritative for the same reason as
-   * `enableAgentBrowserAccess`: the credential is minted on the server.
+   * Exowatt: whether every agent session P3 starts gets the P3 MCP tools --
+   * threads, projects, settings, harness configuration -- so it can see, drive
+   * and reconfigure the environment it runs on. On by default; the Command
+   * Center relay keeps its thread tools regardless. Server-authoritative for
+   * the same reason as `enableAgentBrowserAccess`: the credential is minted on
+   * the server.
    */
-  enableAgentThreadTools: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  enableAgentP3Tools: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarAutoSettleAfterDays: Schema.NullOr(SidebarAutoSettleAfterDays).pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS)),
   ),
@@ -1184,7 +1185,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enableLegacyTokenStreaming: Schema.optionalKey(Schema.Boolean),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
-  enableAgentThreadTools: Schema.optionalKey(Schema.Boolean),
+  enableAgentP3Tools: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(

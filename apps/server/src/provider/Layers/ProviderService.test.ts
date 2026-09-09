@@ -2279,7 +2279,7 @@ describe("agent browser access", () => {
     threadId: ThreadId,
     modelSelection?: ModelSelection,
     // Exowatt: the thread toolkit is on by default; a few cases switch it off.
-    enableAgentThreadTools = true,
+    enableAgentP3Tools = true,
   ) =>
     Effect.gen(function* () {
       const issued: Array<ThreadId> = [];
@@ -2309,7 +2309,7 @@ describe("agent browser access", () => {
         Layer.provide(
           ServerSettings.ServerSettingsService.layerTest({
             enableAgentBrowserAccess,
-            enableAgentThreadTools,
+            enableAgentP3Tools,
           }),
         ),
         Layer.provide(serverConfigTestLayer),
