@@ -25,6 +25,8 @@ import { ClientSettingsToolkitHandlersLive } from "./toolkits/clientSettings/han
 import { ClientSettingsToolkit } from "./toolkits/clientSettings/tools.ts";
 import { CommandCenterToolkitHandlersLive } from "./toolkits/commandCenter/handlers.ts";
 import { CommandCenterToolkit } from "./toolkits/commandCenter/tools.ts";
+import { HarnessToolkitHandlersLive } from "./toolkits/harness/handlers.ts";
+import { HarnessToolkit } from "./toolkits/harness/tools.ts";
 import {
   PreviewSnapshotToolkitHandlersLive,
   PreviewStandardToolkitHandlersLive,
@@ -415,6 +417,13 @@ export const ClientSettingsToolkitRegistrationLive = McpServer.toolkit(ClientSet
   Layer.provide(ClientSettingsToolkitHandlersLive),
 );
 
+// Exowatt: harness, connector and feads tools. Every handler refuses anything
+// but an environment session, so an in-app provider session that lists them
+// cannot reconfigure its own harness or mint itself a token.
+export const HarnessToolkitRegistrationLive = McpServer.toolkit(HarnessToolkit).pipe(
+  Layer.provide(HarnessToolkitHandlersLive),
+);
+
 const McpTransportLive = McpServer.layerHttp({
   // Exowatt: what an MCP client shows as the server's identity.
   name: "P3 Code",
@@ -427,4 +436,5 @@ export const layer = Layer.mergeAll(
   PreviewToolkitRegistrationLive,
   CommandCenterToolkitRegistrationLive,
   ClientSettingsToolkitRegistrationLive,
+  HarnessToolkitRegistrationLive,
 ).pipe(Layer.provideMerge(McpTransportLive));
