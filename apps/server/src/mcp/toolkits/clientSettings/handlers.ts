@@ -10,6 +10,7 @@ import {
   type ClientSettingsPushGetResult,
   ClientSettingsToolError,
   type ClientSettingsToolName,
+  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -23,17 +24,14 @@ type Deps = McpInvocationContext.McpInvocationContext | ServerSettings.ServerSet
 const toolError = (tool: ClientSettingsToolName, detail: string) =>
   new ClientSettingsToolError({ tool, detail });
 
-/**
- * Only a human-minted bearer session may push preferences onto every client;
- * an in-app agent session (which runs inside one of those clients) may not.
- */
-const requireEnvironmentSession = (tool: ClientSettingsToolName) =>
+/** Any P3-issued credential carrying the command-center capability may push preferences. */
+const requireP3Access = (tool: ClientSettingsToolName) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (invocation.principal !== "environment-session") {
+    if (!invocation.capabilities.has(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY)) {
       return yield* toolError(
         tool,
-        "only an environment bearer session (t3 agent token) may change client settings",
+        `MCP credential does not grant the ${EXOWATT_COMMAND_CENTER_MCP_CAPABILITY} capability`,
       );
     }
     return invocation;
@@ -42,7 +40,7 @@ const requireEnvironmentSession = (tool: ClientSettingsToolName) =>
 const clientSettingsApply = Effect.fn("ClientSettingsToolkit.client_settings_apply")(function* (
   input: ClientSettingsApplyInput,
 ): Effect.fn.Return<ClientSettingsApplyResult, ClientSettingsToolError, Deps> {
-  yield* requireEnvironmentSession("client_settings_apply");
+  yield* requireP3Access("client_settings_apply");
   const keys = Object.keys(input.patch);
   if (keys.length === 0) {
     return yield* toolError("client_settings_apply", "patch must name at least one setting");
@@ -59,7 +57,7 @@ const clientSettingsPushGet = Effect.fn("ClientSettingsToolkit.client_settings_p
   function* (
     _input: Record<string, never>,
   ): Effect.fn.Return<ClientSettingsPushGetResult, ClientSettingsToolError, Deps> {
-    yield* requireEnvironmentSession("client_settings_push_get");
+    yield* requireP3Access("client_settings_push_get");
     const settings = yield* ServerSettings.ServerSettingsService;
     const current = yield* settings.getSettings.pipe(
       Effect.mapError((cause) => toolError("client_settings_push_get", cause.message)),

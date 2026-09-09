@@ -256,7 +256,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
   const agentMcpAccess = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
       browser: settings.enableAgentBrowserAccess,
-      threadTools: settings.enableAgentThreadTools,
+      threadTools: settings.enableAgentP3Tools,
     })),
     Effect.catch((cause) =>
       Effect.logWarning(
@@ -272,9 +272,10 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     modelSelection?: ModelSelection,
   ) =>
     Effect.gen(function* () {
-      // Exowatt: every session gets the thread toolkit unless the user turned
-      // it off; a Command Center relay session always gets it, since the
-      // thread_* tools are its whole job. Browser access stays its own switch.
+      // Exowatt: every session gets the P3 tools (threads, projects, settings,
+      // harness) unless the user turned them off; a Command Center relay
+      // session always gets the capability, since the thread_* tools are its
+      // whole job. Browser access stays its own switch.
       const access = yield* agentMcpAccess;
       const capabilities: Array<McpInvocationContext.McpCapability> = [];
       if (access.browser) capabilities.push("preview");

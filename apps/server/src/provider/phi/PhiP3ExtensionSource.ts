@@ -2,13 +2,15 @@ import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 import { Tool } from "effect/unstable/ai";
 
-import { isMcpToolVisibleToProviderSession } from "../../mcp/McpToolVisibility.ts";
+import { ClientSettingsToolkit } from "../../mcp/toolkits/clientSettings/tools.ts";
 import { CommandCenterToolkit } from "../../mcp/toolkits/commandCenter/tools.ts";
+import { HarnessToolkit } from "../../mcp/toolkits/harness/tools.ts";
+import { SettingsToolkit } from "../../mcp/toolkits/settings/tools.ts";
 import {
   P3_PHI_AGENT_PROFILE_ENV,
+  PHI_RELAY_ACTIVE_MCP_TOOL_NAMES,
   PHI_RELAY_ALLOWED_TOOLS,
   PHI_RELAY_SYSTEM_PROMPT,
-  PHI_RELAY_TOOL_PREFIX,
 } from "./PhiRelayProfile.ts";
 
 /** Env var the adapter sets to "1" when the session's credential carries the thread toolkit. */
@@ -24,23 +26,25 @@ export interface PhiP3ThreadToolDefinition {
 }
 
 /**
- * Exowatt: the thread tools a regular (non-relay) Phi session gets, bridged by
- * the extension over plain HTTP to P3's `/mcp`. Baked in at materialization
- * time from the same `Tool` definitions the MCP server registers, so the names
- * and schemas cannot drift; the list is the provider-session view (no
- * destructive or environment-only tools). Relay sessions use Phi's native MCP
- * client instead (see PhiRelayProfile), so they are not double-registered.
+ * Exowatt: the P3 tools a regular (non-relay) Phi session gets, bridged by
+ * the extension over plain HTTP to P3's `/mcp`: threads and projects,
+ * settings, harness configuration and client-settings push -- the same surface
+ * an outside agent token gets. Baked in at materialization time from the same
+ * `Tool` definitions the MCP server registers, so names and schemas cannot
+ * drift. Relay sessions use Phi's native MCP client instead (see
+ * PhiRelayProfile), so they are not double-registered.
  */
-export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition> = Object.values(
-  CommandCenterToolkit.tools,
-)
-  .filter((tool) => isMcpToolVisibleToProviderSession(tool.name))
-  .map((tool) => ({
-    name: tool.name,
-    title: Context.getOption(tool.annotations, Tool.Title).pipe(Option.getOrElse(() => tool.name)),
-    description: Tool.getDescription(tool) ?? "",
-    inputSchema: Tool.getJsonSchema(tool),
-  }));
+export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition> = [
+  ...Object.values(CommandCenterToolkit.tools),
+  ...Object.values(SettingsToolkit.tools),
+  ...Object.values(HarnessToolkit.tools),
+  ...Object.values(ClientSettingsToolkit.tools),
+].map((tool) => ({
+  name: tool.name,
+  title: Context.getOption(tool.annotations, Tool.Title).pipe(Option.getOrElse(() => tool.name)),
+  description: Tool.getDescription(tool) ?? "",
+  inputSchema: Tool.getJsonSchema(tool),
+}));
 
 /**
  * Source materialized beside P3's runtime data and loaded explicitly by Phi.
@@ -50,7 +54,7 @@ export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition
  *
  * Exowatt: when the session is a Command Center relay (P3_PHI_AGENT_PROFILE
  * is "relay") it also installs the relay system prompt and narrows the active
- * tools to the P3 MCP thread tools plus subagents. The relay values are baked
+ * tools to the relay's own P3 MCP thread tools plus subagents. The relay values are baked
  * in at materialization time so the extension needs nothing at runtime beyond
  * the env the adapter already sets.
  */
@@ -61,8 +65,10 @@ import { Type } from "typebox";
 const runtimeMode = process.env.P3_PHI_RUNTIME_MODE ?? "approval-required";
 const agentProfile = process.env[${JSON.stringify(P3_PHI_AGENT_PROFILE_ENV)}];
 const RELAY_SYSTEM_PROMPT = ${JSON.stringify(PHI_RELAY_SYSTEM_PROMPT)};
-const RELAY_TOOL_PREFIX = ${JSON.stringify(PHI_RELAY_TOOL_PREFIX)};
-const RELAY_ALLOWED_TOOLS = new Set(${JSON.stringify(PHI_RELAY_ALLOWED_TOOLS)});
+const RELAY_ALLOWED_TOOLS = new Set([
+  ...${JSON.stringify(PHI_RELAY_ALLOWED_TOOLS)},
+  ...${JSON.stringify(PHI_RELAY_ACTIVE_MCP_TOOL_NAMES)},
+]);
 const endpoint = process.env.P3_PHI_MCP_ENDPOINT;
 const authorization = process.env.P3_PHI_MCP_AUTHORIZATION;
 const threadToolsEnabled = process.env[${JSON.stringify(P3_PHI_THREAD_TOOLS_ENV)}] === "1";
@@ -195,7 +201,7 @@ function relayToolNames(phi: ExtensionAPI): string[] {
   return phi
     .getAllTools()
     .map((tool) => tool.name)
-    .filter((name) => name.startsWith(RELAY_TOOL_PREFIX) || RELAY_ALLOWED_TOOLS.has(name));
+    .filter((name) => RELAY_ALLOWED_TOOLS.has(name));
 }
 
 function installRelayProfile(phi: ExtensionAPI) {

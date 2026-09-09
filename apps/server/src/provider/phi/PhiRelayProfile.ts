@@ -93,3 +93,28 @@ Rules:
 
 /** Phi tool names the relay may keep active besides the P3 MCP `thread_*` tools. */
 export const PHI_RELAY_ALLOWED_TOOLS: ReadonlyArray<string> = ["subagent"];
+
+/**
+ * The P3 MCP tools the relay may use, by name. The P3 server now exposes its
+ * whole surface (settings, harness, destructive thread and project tools) to
+ * in-app sessions; the relay is a small model with thinking off whose job is
+ * relaying, so its tool list is pinned to exactly what its prompt names plus
+ * the reads it needs, not to everything the server offers.
+ */
+export const PHI_RELAY_MCP_TOOLS: ReadonlyArray<string> = [
+  "project_list",
+  "thread_list",
+  "thread_status",
+  "thread_transcript",
+  "thread_summaries",
+  "thread_forward",
+  "thread_create",
+  "thread_update",
+  "thread_respond",
+  "thread_supervise",
+  "thread_release",
+  "thread_unsupervise",
+  "thread_listen",
+];
+export const PHI_RELAY_ACTIVE_MCP_TOOL_NAMES: ReadonlyArray<string> =
+  PHI_RELAY_MCP_TOOLS.map(phiRelayToolName);

@@ -8,18 +8,27 @@ import {
 } from "./PhiP3ExtensionSource.ts";
 
 describe("PhiP3ExtensionSource thread tools", () => {
-  it("bakes in the provider-session view of the thread toolkit", () => {
+  it("bakes in the whole P3 surface an in-app session may use", () => {
     const names = PHI_P3_THREAD_TOOL_CATALOG.map((tool) => tool.name);
-    expect(names).toContain("thread_list");
-    expect(names).toContain("thread_create");
-    expect(names).toContain("thread_forward");
-    expect(names).toContain("thread_listen");
-    expect(names).toContain("project_list");
-    // Destructive and environment-only tools never reach an in-app session.
-    expect(names).not.toContain("thread_delete");
-    expect(names).not.toContain("thread_revert");
-    expect(names).not.toContain("project_create");
-    expect(names).not.toContain("project_delete");
+    for (const name of [
+      "thread_list",
+      "thread_create",
+      "thread_forward",
+      "thread_listen",
+      "project_list",
+      // An in-app agent may reconfigure its own environment.
+      "thread_delete",
+      "project_create",
+      "settings_update",
+      "harness_mcp_add",
+      "feads_status",
+      "client_settings_apply",
+    ]) {
+      expect(names).toContain(name);
+    }
+    // Browser tools go through the session-scoped preview bridge, never this catalog.
+    expect(names.some((name) => name.startsWith("preview_"))).toBe(false);
+    expect(new Set(names).size).toBe(names.length);
     for (const tool of PHI_P3_THREAD_TOOL_CATALOG) {
       expect(tool.description.length).toBeGreaterThan(0);
       expect((tool.inputSchema as { type?: string }).type).toBe("object");
