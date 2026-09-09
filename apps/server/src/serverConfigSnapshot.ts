@@ -1,0 +1,117 @@
+/**
+ * The `ServerConfig` payload clients bootstrap from: the environment and auth
+ * descriptors, keybindings, provider snapshots, redacted settings, and the
+ * capability flags this build advertises.
+ *
+ * It lives here rather than in `ws.ts` because two transports now serve it —
+ * the WebSocket `server.getConfig` RPC (and the config stream's snapshot) and
+ * the `server_config_get` MCP tool — and a second copy would be a second set
+ * of capability flags to forget to update.
+ *
+ * Dependencies are passed in rather than read from context so a caller that
+ * already holds the services (the WebSocket handler layer) keeps a
+ * requirement-free effect.
+ */
+import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import type * as ServerConfig from "./config.ts";
+import type * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
+import type * as ServerEnvironment from "./environment/ServerEnvironment.ts";
+import type * as Keybindings from "./keybindings.ts";
+import type * as ExternalLauncher from "./process/externalLauncher.ts";
+import type * as ProviderRegistry from "./provider/Services/ProviderRegistry.ts";
+import * as ServerSettings from "./serverSettings.ts";
+
+/**
+ * Editor and reveal-kind discovery both shell out. A slow probe must not stall
+ * the config read, so it degrades to "nothing discovered" instead.
+ */
+const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
+
+const resolveDiscoveryForConfig = <A, E, R>(
+  discovery: Effect.Effect<A, E, R>,
+  onTimeout: () => A,
+) =>
+  discovery.pipe(
+    Effect.timeoutOption(CONFIG_DISCOVERY_TIMEOUT),
+    Effect.map(Option.getOrElse(onTimeout)),
+  );
+
+export const resolveAvailableEditorsForConfig = <A, E, R>(
+  discovery: Effect.Effect<ReadonlyArray<A>, E, R>,
+) => resolveDiscoveryForConfig(discovery, () => []);
+
+export const resolveFileManagerRevealKindForConfig = <E, R>(
+  discovery: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
+) => resolveDiscoveryForConfig(discovery, () => undefined);
+
+export interface ServerConfigSnapshotServices {
+  readonly keybindings: Keybindings.Keybindings["Service"];
+  readonly providerRegistry: ProviderRegistry.ProviderRegistry["Service"];
+  readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
+  readonly serverEnvironment: ServerEnvironment.ServerEnvironment["Service"];
+  readonly serverAuth: EnvironmentAuth.EnvironmentAuth["Service"];
+  readonly externalLauncher: ExternalLauncher.ExternalLauncher["Service"];
+  readonly remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"];
+  readonly config: ServerConfig.ServerConfig["Service"];
+}
+
+export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(function* (
+  services: ServerConfigSnapshotServices,
+) {
+  const {
+    keybindings,
+    providerRegistry,
+    serverSettings,
+    serverEnvironment,
+    serverAuth,
+    externalLauncher,
+    remoteOpenTargets,
+    config,
+  } = services;
+  const keybindingsConfig = yield* keybindings.loadConfigState;
+  const providers = yield* providerRegistry.getProviders;
+  const settings = ServerSettings.redactServerSettingsForClient(yield* serverSettings.getSettings);
+  const environment = yield* serverEnvironment.getDescriptor;
+  const auth = yield* serverAuth.getDescriptor();
+  const availableEditors: ReadonlyArray<EditorId> = yield* resolveAvailableEditorsForConfig(
+    externalLauncher.resolveAvailableEditors(),
+  );
+  const fileManagerRevealKind = availableEditors.includes("file-manager")
+    ? yield* resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind())
+    : undefined;
+
+  return {
+    environment,
+    auth,
+    cwd: config.cwd,
+    keybindingsConfigPath: config.keybindingsConfigPath,
+    keybindings: keybindingsConfig.keybindings,
+    issues: keybindingsConfig.issues,
+    providers,
+    availableEditors,
+    remoteOpenTargets: yield* resolveAvailableEditorsForConfig(remoteOpenTargets.resolveTargets()),
+    observability: {
+      logsDirectoryPath: config.logsDir,
+      localTracingEnabled: true,
+      ...(config.otlpTracesUrl !== undefined ? { otlpTracesUrl: config.otlpTracesUrl } : {}),
+      otlpTracesEnabled: config.otlpTracesUrl !== undefined,
+      ...(config.otlpMetricsUrl !== undefined ? { otlpMetricsUrl: config.otlpMetricsUrl } : {}),
+      otlpMetricsEnabled: config.otlpMetricsUrl !== undefined,
+    },
+    settings,
+    shellResumeCompletionMarker: true,
+    ...(fileManagerRevealKind === undefined
+      ? {}
+      : {
+          shellRevealInFileManager: true,
+          shellRevealInFileManagerKind: fileManagerRevealKind,
+        }),
+    threadResumeCompletionMarker: true,
+    threadSnapshotPagination: true,
+  };
+});
