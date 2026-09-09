@@ -565,6 +565,31 @@ export const ThreadLinkedPullRequest = Schema.Struct({
 });
 export type ThreadLinkedPullRequest = typeof ThreadLinkedPullRequest.Type;
 
+export const MessageDeliveryMode = Schema.Literals(["after-turn", "steer", "interrupt"]);
+export type MessageDeliveryMode = typeof MessageDeliveryMode.Type;
+
+export const QueuedMessage = Schema.Struct({
+  id: MessageId,
+  text: Schema.String,
+  attachments: Schema.Array(ChatAttachment),
+  modelSelection: Schema.optional(ModelSelection),
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  sourceProposedPlan: Schema.optional(SourceProposedPlanReference),
+  origin: Schema.optional(ThreadOrigin),
+  createdAt: IsoDateTime,
+  deliveryMode: MessageDeliveryMode,
+  status: Schema.Literals(["queued", "sending", "waiting", "failed"]),
+  error: Schema.optional(Schema.String),
+});
+export type QueuedMessage = typeof QueuedMessage.Type;
+export const MessageQueue = Schema.Struct({
+  revision: NonNegativeInt,
+  paused: Schema.Boolean,
+  entries: Schema.Array(QueuedMessage),
+});
+export type MessageQueue = typeof MessageQueue.Type;
+
 export const OrchestrationThread = Schema.Struct({
   id: ThreadId,
   projectId: ProjectId,
@@ -581,6 +606,7 @@ export const OrchestrationThread = Schema.Struct({
   icon: ExowattThreadIcon,
   origin: ExowattThreadOrigin,
   supervision: ExowattThreadSupervision,
+  messageQueue: Schema.optional(MessageQueue),
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -666,6 +692,7 @@ export const OrchestrationThreadShell = Schema.Struct({
   icon: ExowattThreadIcon,
   origin: ExowattThreadOrigin,
   supervision: ExowattThreadSupervision,
+  messageQueueCount: Schema.optional(NonNegativeInt),
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -1112,6 +1139,7 @@ export type ThreadTurnStartBootstrap = typeof ThreadTurnStartBootstrap.Type;
 
 export const ThreadTurnStartCommand = Schema.Struct({
   type: Schema.Literal("thread.turn.start"),
+  deliveryMode: Schema.optional(MessageDeliveryMode),
   commandId: CommandId,
   threadId: ThreadId,
   message: Schema.Struct({
@@ -1137,6 +1165,7 @@ export const ThreadTurnStartCommand = Schema.Struct({
 
 const ClientThreadTurnStartCommand = Schema.Struct({
   type: Schema.Literal("thread.turn.start"),
+  deliveryMode: Schema.optional(MessageDeliveryMode),
   commandId: CommandId,
   threadId: ThreadId,
   message: Schema.Struct({
@@ -1154,6 +1183,36 @@ const ClientThreadTurnStartCommand = Schema.Struct({
   sourceProposedPlan: Schema.optional(SourceProposedPlanReference),
   origin: Schema.optional(ThreadOrigin),
   createdAt: IsoDateTime,
+});
+
+const ThreadMessageQueueUpdateCommand = Schema.Struct({
+  type: Schema.Literal("thread.message-queue.update"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  expectedRevision: NonNegativeInt,
+  update: Schema.Union([
+    Schema.Struct({
+      action: Schema.Literal("edit"),
+      messageId: MessageId,
+      text: Schema.String.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)),
+    }),
+    Schema.Struct({ action: Schema.Literal("remove"), messageId: MessageId }),
+    Schema.Struct({ action: Schema.Literal("reorder"), messageIds: Schema.Array(MessageId) }),
+    Schema.Struct({ action: Schema.Literal("pause"), paused: Schema.Boolean }),
+    Schema.Struct({
+      action: Schema.Literal("send"),
+      messageId: MessageId,
+      deliveryMode: MessageDeliveryMode,
+    }),
+  ]),
+});
+const ThreadMessageQueueAdvanceCommand = Schema.Struct({
+  type: Schema.Literal("thread.message-queue.advance"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  action: Schema.Literals(["dispatch", "accepted", "consumed", "failed", "recover"]),
+  messageId: Schema.optional(MessageId),
+  error: Schema.optional(Schema.String),
 });
 
 const ThreadTurnInterruptCommand = Schema.Struct({
@@ -1237,6 +1296,7 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ThreadTurnStartCommand,
+  ThreadMessageQueueUpdateCommand,
   ThreadTurnInterruptCommand,
   ThreadApprovalRespondCommand,
   ThreadUserInputRespondCommand,
@@ -1270,6 +1330,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
   ClientThreadTurnStartCommand,
+  ThreadMessageQueueUpdateCommand,
   ThreadTurnInterruptCommand,
   ThreadApprovalRespondCommand,
   ThreadUserInputRespondCommand,
@@ -1384,6 +1445,7 @@ const ThreadPullRequestSyncCommand = Schema.Struct({
 });
 
 const InternalOrchestrationCommand = Schema.Union([
+  ThreadMessageQueueAdvanceCommand,
   ThreadAutoSettleCommand,
   ThreadSupervisionRecordCommand,
   ThreadSessionSetCommand,
@@ -1426,6 +1488,7 @@ export const OrchestrationEventType = Schema.Literals([
   "thread.model-selection-set-requested",
   "thread.runtime-mode-set",
   "thread.interaction-mode-set",
+  "thread.message-queue.updated",
   "thread.message-sent",
   "thread.turn-start-requested",
   "thread.turn-interrupt-requested",
@@ -1476,6 +1539,12 @@ export const ProjectMetaUpdatedPayload = Schema.Struct({
 export const ProjectDeletedPayload = Schema.Struct({
   projectId: ProjectId,
   deletedAt: IsoDateTime,
+});
+
+export const ThreadMessageQueueUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  messageQueue: MessageQueue,
+  updatedAt: IsoDateTime,
 });
 
 export const ThreadCreatedPayload = Schema.Struct({
@@ -1739,6 +1808,11 @@ const EventBaseFields = {
 } as const;
 
 export const OrchestrationEvent = Schema.Union([
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.message-queue.updated"),
+    payload: ThreadMessageQueueUpdatedPayload,
+  }),
   Schema.Struct({
     ...EventBaseFields,
     type: Schema.Literal("project.created"),

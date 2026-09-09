@@ -1,3 +1,4 @@
+import type { MessageId } from "@t3tools/contracts";
 import {
   type ChatAttachment,
   CommandId,
@@ -84,6 +85,8 @@ type ProviderIntentEvent = Extract<
   OrchestrationEvent,
   {
     type:
+      | "thread.message-queue.updated"
+      | "thread.session-set"
       | "thread.meta-updated"
       | "thread.model-selection-set-requested"
       | "thread.activity-appended"
@@ -1650,6 +1653,22 @@ const make = Effect.gen(function* () {
     processThreadTitleRegenerationSafely,
   );
 
+  const advanceQueue = Effect.fn("advanceMessageQueue")(function* (
+    threadId: ThreadId,
+    action: "dispatch" | "accepted" | "consumed" | "failed" | "recover",
+    messageId?: MessageId,
+    error?: string,
+  ) {
+    yield* orchestrationEngine.dispatch({
+      type: "thread.message-queue.advance",
+      commandId: CommandId.make(`message-queue:${yield* crypto.randomUUIDv4}`),
+      threadId,
+      action,
+      ...(messageId ? { messageId } : {}),
+      ...(error ? { error } : {}),
+    });
+  });
+
   const processTurnStartRequested = Effect.fn("processTurnStartRequested")(function* (
     event: Extract<ProviderIntentEvent, { type: "thread.turn-start-requested" }>,
   ) {
@@ -1922,12 +1941,39 @@ const make = Effect.gen(function* () {
     );
 
     if (Option.isNone(sendTurnRequest)) {
+      yield* advanceQueue(
+        thread.id,
+        "failed",
+        event.payload.messageId,
+        "The provider could not start this message. Retry when the session is ready.",
+      );
       return;
     }
 
-    yield* providerService
-      .sendTurn(sendTurnRequest.value)
-      .pipe(Effect.asVoid, Effect.catchCause(recoverTurnStartFailure), Effect.forkScoped);
+    const info = yield* providerService.getInstanceInfo(thread.modelSelection.instanceId);
+    const delivery = providerService
+      .sendTurn({ ...sendTurnRequest.value, messageId: event.payload.messageId })
+      .pipe(
+        Effect.tap(() =>
+          Effect.gen(function* () {
+            yield* advanceQueue(
+              thread.id,
+              info.driverKind === "phi" ? "accepted" : "consumed",
+              event.payload.messageId,
+            );
+          }),
+        ),
+        Effect.catchCause((cause) =>
+          advanceQueue(
+            thread.id,
+            "failed",
+            event.payload.messageId,
+            formatFailureDetail(cause),
+          ).pipe(Effect.andThen(recoverTurnStartFailure(cause))),
+        ),
+      );
+    if (info.driverKind === "phi") yield* delivery;
+    else yield* delivery.pipe(Effect.forkScoped);
   });
 
   const processModelSelectionSetRequested = Effect.fn("processModelSelectionSetRequested")(
@@ -2275,6 +2321,28 @@ const make = Effect.gen(function* () {
       eventType: event.type,
     });
     switch (event.type) {
+      case "thread.message-queue.updated":
+      case "thread.session-set": {
+        const thread = yield* resolveThread(event.payload.threadId);
+        if (!thread?.messageQueue?.entries.length) return;
+        if (
+          event.type === "thread.session-set" &&
+          ["interrupted", "error", "stopped"].includes(event.payload.session.status)
+        ) {
+          for (const entry of thread.messageQueue.entries) {
+            if (entry.status === "waiting")
+              yield* advanceQueue(
+                thread.id,
+                "failed",
+                entry.id,
+                "The agent stopped before message delivery was confirmed. Check the conversation before retrying.",
+              );
+          }
+          return;
+        }
+        yield* advanceQueue(thread.id, "dispatch");
+        return;
+      }
       case "thread.activity-appended":
         yield* subagentIconSelectionWorker.enqueue(event);
         return;
@@ -2340,10 +2408,23 @@ const make = Effect.gen(function* () {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.interrupt;
         }
-        return Effect.logWarning("provider command reactor failed to process event", {
-          eventType: event.type,
-          cause: Cause.pretty(cause),
-        });
+        const markFailed =
+          event.type === "thread.turn-start-requested"
+            ? advanceQueue(
+                event.payload.threadId,
+                "failed",
+                event.payload.messageId,
+                formatFailureDetail(cause),
+              ).pipe(Effect.catchCause(() => Effect.void))
+            : Effect.void;
+        return markFailed.pipe(
+          Effect.andThen(
+            Effect.logWarning("provider command reactor failed to process event", {
+              eventType: event.type,
+              cause: Cause.pretty(cause),
+            }),
+          ),
+        );
       }),
     );
 
@@ -2379,6 +2460,19 @@ const make = Effect.gen(function* () {
         ).pipe(Effect.as([]));
       }),
     );
+    const startupQueues = yield* Effect.gen(function* () {
+      const startupShell = yield* projectionSnapshotQuery.getShellSnapshot();
+      return yield* Effect.forEach(
+        startupShell.threads.filter((thread) => (thread.messageQueueCount ?? 0) > 0),
+        (thread) => resolveThread(thread.id),
+      );
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("could not read message queues for recovery", {
+          cause: Cause.pretty(cause),
+        }).pipe(Effect.as([])),
+      ),
+    );
     const processEvent = Effect.fn("processEvent")(function* (event: OrchestrationEvent) {
       if (
         (event.type === "thread.meta-updated" &&
@@ -2387,6 +2481,8 @@ const make = Effect.gen(function* () {
           directSubagentIconSelectionInput(event) !== undefined) ||
         event.type === "thread.model-selection-set-requested" ||
         event.type === "thread.runtime-mode-set" ||
+        event.type === "thread.message-queue.updated" ||
+        event.type === "thread.session-set" ||
         event.type === "thread.turn-start-requested" ||
         event.type === "thread.turn-interrupt-requested" ||
         event.type === "thread.approval-response-requested" ||
@@ -2401,6 +2497,22 @@ const make = Effect.gen(function* () {
     // Subscribe before returning, even while event handling waits for server activation.
     const domainEvents = yield* orchestrationEngine.subscribeDomainEvents;
     yield* forkParked(Stream.runForEach(domainEvents, processEvent));
+    yield* forkParked(
+      Effect.gen(function* () {
+        for (const thread of startupQueues) {
+          if (!thread?.messageQueue?.entries.length) continue;
+          for (const entry of thread.messageQueue.entries) {
+            if (entry.status === "sending" || entry.status === "waiting")
+              yield* advanceQueue(thread.id, "recover", entry.id);
+          }
+          yield* advanceQueue(thread.id, "dispatch");
+        }
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("message queue recovery failed", { cause: Cause.pretty(cause) }),
+        ),
+      ),
+    );
     yield* forkParked(
       backfillMissingSubagentIcons().pipe(
         Effect.catchCause((cause) =>

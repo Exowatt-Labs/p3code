@@ -1,3 +1,4 @@
+import { MessageQueue } from "@t3tools/contracts";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as SqlSchema from "effect/unstable/sql/SqlSchema";
 import * as Effect from "effect/Effect";
@@ -28,6 +29,7 @@ const ProjectionThreadDbRow = ProjectionThread.mapFields(
     branchPullRequest: Schema.NullOr(Schema.fromJsonString(ThreadLinkedPullRequest)),
     origin: Schema.NullOr(Schema.fromJsonString(ThreadOrigin)),
     supervision: Schema.NullOr(Schema.fromJsonString(ThreadSupervision)),
+    messageQueue: Schema.NullOr(Schema.fromJsonString(MessageQueue)),
   }),
 );
 type ProjectionThreadDbRow = typeof ProjectionThreadDbRow.Type;
@@ -53,6 +55,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           exowatt_icon,
           exowatt_origin_json,
           exowatt_supervision_json,
+          message_queue_json,
           latest_turn_id,
           created_at,
           updated_at,
@@ -87,6 +90,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           ${row.icon ?? null},
           ${row.origin === undefined || row.origin === null ? null : JSON.stringify(row.origin)},
           ${row.supervision === undefined || row.supervision === null ? null : JSON.stringify(row.supervision)},
+          ${row.messageQueue == null ? null : JSON.stringify(row.messageQueue)},
           ${row.latestTurnId},
           ${row.createdAt},
           ${row.updatedAt},
@@ -121,6 +125,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           exowatt_icon = excluded.exowatt_icon,
           exowatt_origin_json = excluded.exowatt_origin_json,
           exowatt_supervision_json = excluded.exowatt_supervision_json,
+          message_queue_json = excluded.message_queue_json,
           latest_turn_id = excluded.latest_turn_id,
           created_at = excluded.created_at,
           updated_at = excluded.updated_at,
@@ -162,6 +167,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
           exowatt_supervision_json AS "supervision",
+          message_queue_json AS "messageQueue",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",
@@ -205,6 +211,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           exowatt_icon AS "icon",
           exowatt_origin_json AS "origin",
           exowatt_supervision_json AS "supervision",
+          message_queue_json AS "messageQueue",
           latest_turn_id AS "latestTurnId",
           created_at AS "createdAt",
           updated_at AS "updatedAt",

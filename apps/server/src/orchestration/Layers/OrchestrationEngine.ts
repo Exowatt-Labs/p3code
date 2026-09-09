@@ -267,6 +267,29 @@ const makeOrchestrationEngine = Effect.gen(function* () {
               }
 
               const lastSavedEvent = committedEvents.at(-1) ?? null;
+              // Queue acknowledgements race with consumption and multi-device retries.
+              // Persist successful no-ops without publishing another queue event.
+              if (
+                lastSavedEvent === null &&
+                (envelope.command.type === "thread.message-queue.advance" ||
+                  (envelope.command.type === "thread.turn.start" &&
+                    envelope.command.deliveryMode !== undefined))
+              ) {
+                yield* commandReceiptRepository.upsert({
+                  commandId: envelope.command.commandId,
+                  aggregateKind: "thread",
+                  aggregateId: envelope.command.threadId,
+                  acceptedAt: yield* nowIso,
+                  resultSequence: commandReadModel.snapshotSequence,
+                  status: "accepted",
+                  error: null,
+                });
+                return {
+                  committedEvents,
+                  lastSequence: commandReadModel.snapshotSequence,
+                  nextCommandReadModel,
+                };
+              }
               if (lastSavedEvent === null) {
                 return yield* new OrchestrationCommandInvariantError({
                   commandType: envelope.command.type,

@@ -16,6 +16,7 @@ import {
   DEFAULT_MODEL,
   type EnvironmentId,
   type MessageId,
+  type MessageDeliveryMode,
   type ModelSelection,
   type ProjectScript,
   type ProjectId,
@@ -317,6 +318,7 @@ import {
   useThreadShell,
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
+import { MessageQueuePanel } from "./chat/MessageQueuePanel";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
@@ -1436,6 +1438,7 @@ export default function ChatView(props: ChatViewProps) {
   const setThreadInteractionMode = useAtomCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
+  const updateMessageQueue = useAtomCommand(threadEnvironment.updateMessageQueue);
   const startThreadTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
@@ -3077,12 +3080,15 @@ export default function ChatView(props: ChatViewProps) {
   );
   const displayServerMessages = useMemo<ReadonlyArray<ChatMessage>>(() => {
     if (!serverMessages) return [];
-    return serverMessages.map((message) =>
-      projectServerMessagePreviews(message, (attachment) =>
-        serverAttachmentUrlById.get(attachment.id),
-      ),
-    );
-  }, [projectServerMessagePreviews, serverAttachmentUrlById, serverMessages]);
+    const pendingIds = new Set(activeThread?.messageQueue?.entries.map((entry) => entry.id));
+    return serverMessages
+      .filter((message) => !pendingIds.has(message.id))
+      .map((message) =>
+        projectServerMessagePreviews(message, (attachment) =>
+          serverAttachmentUrlById.get(attachment.id),
+        ),
+      );
+  }, [projectServerMessagePreviews, serverAttachmentUrlById, serverMessages, activeThread?.messageQueue]);
   useEffect(() => {
     if (typeof Image === "undefined" || displayServerMessages.length === 0) {
       return;
@@ -6393,6 +6399,7 @@ export default function ChatView(props: ChatViewProps) {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
+    requestedDeliveryMode?: MessageDeliveryMode,
   ) => {
     e?.preventDefault();
     // Typed out in full rather than picked from the menu. Attachments or contexts
@@ -6864,19 +6871,24 @@ export default function ChatView(props: ChatViewProps) {
     } else {
       scrollToEnd();
     }
-    setOptimisticUserMessages((existing) => [
-      ...existing,
-      {
-        id: messageIdForSend,
-        role: "user",
-        text: outgoingMessageText,
-        ...(optimisticAttachments.length > 0 ? { attachments: optimisticAttachments } : {}),
-        turnId: null,
-        createdAt: messageCreatedAt,
-        updatedAt: messageCreatedAt,
-        streaming: false,
-      },
-    ]);
+    const deliveryMode =
+      serverConfig?.environment.capabilities.messageQueue === true && !isLocalDraftThread
+        ? (requestedDeliveryMode ?? "after-turn")
+        : undefined;
+    if (!deliveryMode)
+      setOptimisticUserMessages((existing) => [
+        ...existing,
+        {
+          id: messageIdForSend,
+          role: "user",
+          text: outgoingMessageText,
+          ...(optimisticAttachments.length > 0 ? { attachments: optimisticAttachments } : {}),
+          turnId: null,
+          createdAt: messageCreatedAt,
+          updatedAt: messageCreatedAt,
+          streaming: false,
+        },
+      ]);
     setThreadError(threadIdForSend, null);
     if (expiredTerminalContextCount > 0) {
       const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -7009,6 +7021,7 @@ export default function ChatView(props: ChatViewProps) {
         environmentId,
         input: {
           threadId: threadIdForSend,
+          ...(deliveryMode ? { deliveryMode } : {}),
           message: {
             messageId: messageIdForSend,
             role: "user",
@@ -8280,7 +8293,31 @@ export default function ChatView(props: ChatViewProps) {
                     <ComposerSurface.Shell contextStrip={showComposerContextStrip}>
                       <ComposerSurface.Host>
                         <div ref={attachDraftHeroComposerAnchorRef} className="relative z-10">
+                          {activeThread?.messageQueue && (
+                            <MessageQueuePanel
+                              key={`${environmentId}:${activeThread.id}`}
+                              queue={activeThread.messageQueue}
+                              providerLabel="agent"
+                              disabled={activeEnvironmentUnavailable !== null}
+                              onUpdate={async (update) => {
+                                const result = await updateMessageQueue({
+                                  environmentId,
+                                  input: {
+                                    threadId: activeThread.id,
+                                    expectedRevision: activeThread.messageQueue!.revision,
+                                    update,
+                                  },
+                                });
+                                return result._tag !== "Failure";
+                              }}
+                            />
+                          )}
                           <ChatComposer
+                            queuedMessageCount={activeThread?.messageQueue?.entries.length ?? 0}
+                            supportsMessageQueue={
+                              serverConfig?.environment.capabilities.messageQueue === true &&
+                              !isLocalDraftThread
+                            }
                             composerRef={composerRef}
                             composerDraftTarget={composerDraftTarget}
                             environmentId={environmentId}
@@ -8367,7 +8404,9 @@ export default function ChatView(props: ChatViewProps) {
                             onPageScrollKeyDown={onComposerPageScrollKeyDown}
                             onPageScrollKeyUp={onComposerPageScrollKeyUp}
                             onPageScrollRelease={onComposerPageScrollRelease}
-                            onSend={onSend}
+                            onSend={(event, intent, deliveryMode) => {
+                              void onSend(event, intent, undefined, deliveryMode);
+                            }}
                             onInterrupt={onInterrupt}
                             onImplementPlanInNewThread={onImplementPlanInNewThread}
                             onRespondToApproval={onRespondToApproval}

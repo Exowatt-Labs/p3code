@@ -329,7 +329,7 @@ function retainProjectionProposedPlansAfterRevert(
 
 function collectThreadAttachmentRelativePaths(
   threadId: string,
-  messages: ReadonlyArray<ProjectionThreadMessage>,
+  messages: ReadonlyArray<{ readonly attachments?: ReadonlyArray<ChatAttachment> | undefined }>,
 ): Set<string> {
   const threadSegment = toSafeThreadAttachmentSegment(threadId);
   if (!threadSegment) {
@@ -735,6 +735,18 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
           return;
         }
 
+        case "thread.message-queue.updated": {
+          const row = yield* projectionThreadRepository.getById({
+            threadId: event.payload.threadId,
+          });
+          if (Option.isNone(row)) return;
+          yield* projectionThreadRepository.upsert({
+            ...row.value,
+            messageQueue: event.payload.messageQueue,
+            updatedAt: event.payload.updatedAt,
+          });
+          return;
+        }
         case "thread.supervision.set": {
           const existingRow = yield* projectionThreadRepository.getById({
             threadId: event.payload.threadId,
@@ -1119,9 +1131,18 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
           yield* Effect.forEach(keptRows, projectionThreadMessageRepository.upsert, {
             concurrency: 1,
           }).pipe(Effect.asVoid);
+          const queuedThread = yield* projectionThreadRepository.getById({
+            threadId: event.payload.threadId,
+          });
+          const queuedAttachments = Option.isSome(queuedThread)
+            ? (queuedThread.value.messageQueue?.entries ?? [])
+            : [];
           attachmentSideEffects.prunedThreadRelativePaths.set(
             event.payload.threadId,
-            collectThreadAttachmentRelativePaths(event.payload.threadId, keptRows),
+            collectThreadAttachmentRelativePaths(event.payload.threadId, [
+              ...keptRows,
+              ...queuedAttachments,
+            ]),
           );
           return;
         }

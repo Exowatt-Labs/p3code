@@ -2,12 +2,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ApprovalRequestId,
+  MessageId,
   PhiSettings,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type ProviderRuntimeEvent,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -71,6 +73,98 @@ const testLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
 describe("PhiAdapter", () => {
+  it.effect("acknowledges steering only when Phi emits the matching user input", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const consumed = yield* Deferred.make<ProviderRuntimeEvent>();
+      const boundary = yield* Deferred.make<void>();
+      const inputs: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.gen(function* () {
+          if (event.type === "input.consumed") {
+            inputs.push(event);
+            yield* Deferred.succeed(consumed, event);
+          }
+          if (event.type === "content.delta") yield* Deferred.succeed(boundary, undefined);
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-queue-receipt");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.sendTurn({ threadId, input: "start" });
+      const messageId = MessageId.make("steer-1");
+      yield* adapter.sendTurn({ threadId, messageId, input: "change direction" });
+      assert.deepStrictEqual(
+        fake.requested.findLast((record) => record.type === "prompt"),
+        {
+          type: "prompt",
+          streamingBehavior: "steer",
+          message: "change direction",
+        },
+      );
+      yield* Queue.offer(fake.events, { type: "queue_update", steering: [], followUp: [] });
+      yield* Queue.offer(fake.events, {
+        type: "message_start",
+        message: { role: "user", content: [{ type: "text", text: "extension input" }] },
+      });
+      yield* Queue.offer(fake.events, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "still working" },
+      });
+      yield* Deferred.await(boundary);
+      assert.equal(inputs.length, 0);
+      yield* Queue.offer(fake.events, {
+        type: "message_start",
+        message: { role: "user", content: [{ type: "text", text: "change direction" }] },
+      });
+      const receipt = yield* Deferred.await(consumed);
+      assert.equal(receipt.type, "input.consumed");
+      if (receipt.type === "input.consumed") assert.equal(receipt.payload.messageId, messageId);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "retains an explicit failed receipt when Phi settles without consuming an accepted input",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePhiConnection();
+        const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+          runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+          makeConnection: () => Effect.succeed(fake.connection),
+        });
+        const failed = yield* Deferred.make<ProviderRuntimeEvent>();
+        yield* Stream.runForEach(adapter.streamEvents, (event) =>
+          event.type === "input.failed" ? Deferred.succeed(failed, event) : Effect.void,
+        ).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        const threadId = ThreadId.make("phi-missing-receipt");
+        const messageId = MessageId.make("unconfirmed");
+        yield* adapter.startSession({
+          threadId,
+          provider: ProviderDriverKind.make("phi"),
+          cwd: process.cwd(),
+          runtimeMode: "approval-required",
+        });
+        yield* adapter.sendTurn({ threadId, messageId, input: "queued prompt" });
+        yield* Queue.offer(fake.events, { type: "agent_settled" });
+        const receipt = yield* Deferred.await(failed);
+        assert.equal(receipt.type, "input.failed");
+        if (receipt.type === "input.failed") {
+          assert.equal(receipt.payload.messageId, messageId);
+          assert.match(receipt.payload.error, /without confirming/);
+        }
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("maps native Phi streaming events into stable runtime events", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
@@ -132,7 +226,10 @@ describe("PhiAdapter", () => {
         ],
       );
       assert.equal(events.find((event) => event.type === "content.delta")?.payload.delta, "Hello");
-      assert.deepStrictEqual(fake.sent[0], { type: "prompt", message: "hello" });
+      assert.deepStrictEqual(
+        fake.requested.find((record) => record.type === "prompt"),
+        { type: "prompt", message: "hello" },
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -189,10 +286,13 @@ describe("PhiAdapter", () => {
         discard: true,
       });
 
-      assert.deepStrictEqual(fake.sent, [
-        { type: "prompt", message: "start" },
-        { type: "steer", message: "Please address this." },
-      ]);
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "prompt"),
+        [
+          { type: "prompt", message: "start" },
+          { type: "prompt", streamingBehavior: "steer", message: "Please address this." },
+        ],
+      );
       const assistantStarts = events.filter((event) => event.type === "item.started");
       assert.equal(assistantStarts.length, 2);
       assert.notEqual(assistantStarts[0]?.itemId, assistantStarts[1]?.itemId);
@@ -319,6 +419,7 @@ describe("PhiAdapter", () => {
         assert.equal(session.model, "anthropic/claude-sonnet");
 
         // The next message carries the selection, as it did before live sync.
+        // Its prompt now waits for Phi's acceptance after setting the model.
         yield* adapter.sendTurn({ threadId, input: "hello", modelSelection });
         assert.deepStrictEqual(fake.requested, [
           {
@@ -327,7 +428,9 @@ describe("PhiAdapter", () => {
             modelId: "claude-fable-5-1",
             persist: false,
           },
+          { type: "prompt", message: "hello" },
         ]);
+        assert.deepStrictEqual(fake.sent, []);
         assert.equal((yield* adapter.listSessions())[0]?.model, "anthropic/claude-fable-5-1");
       }).pipe(Effect.provide(testLayer)),
   );
@@ -1489,7 +1592,13 @@ describe("PhiAdapter", () => {
       if (resolved?.type !== "user-input.resolved") return;
       assert.equal(resolved.requestId, requested.requestId);
       assert.deepStrictEqual(resolved.payload.answers, { value: "Promote it." });
-      assert.deepStrictEqual(fake.sent.at(-1), { type: "prompt", message: "Promote it." });
+      assert.deepStrictEqual(
+        fake.requested.findLast((record) => record.type === "prompt"),
+        {
+          type: "prompt",
+          message: "Promote it.",
+        },
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 

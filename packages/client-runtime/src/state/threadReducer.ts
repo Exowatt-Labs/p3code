@@ -190,6 +190,15 @@ export function applyThreadDetailEvent(
         },
       };
 
+    case "thread.message-queue.updated":
+      return {
+        kind: "updated",
+        thread: {
+          ...thread,
+          messageQueue: event.payload.messageQueue,
+          updatedAt: event.payload.updatedAt,
+        },
+      };
     case "thread.supervision.set":
       return {
         kind: "updated",

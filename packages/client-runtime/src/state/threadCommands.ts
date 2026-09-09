@@ -1,3 +1,4 @@
+import { updateMessageQueue, type UpdateMessageQueueInput } from "../operations/commands.ts";
 import * as Crypto from "effect/Crypto";
 import { Atom } from "effect/unstable/reactivity";
 import { WS_METHODS } from "@t3tools/contracts";
@@ -62,6 +63,7 @@ import {
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 
 export type {
+  UpdateMessageQueueInput,
   ArchiveThreadInput,
   CreateThreadInput,
   DeleteThreadInput,
@@ -205,6 +207,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setInteractionMode: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-interaction-mode",
       execute: (input: SetThreadInteractionModeInput) => setThreadInteractionMode(input),
+      scheduler,
+      concurrency,
+    }),
+    updateMessageQueue: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:message-queue",
+      execute: (input: UpdateMessageQueueInput) => updateMessageQueue(input),
       scheduler,
       concurrency,
     }),
