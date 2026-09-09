@@ -8,21 +8,36 @@
 // instead of narrating progress.
 import {
   ApprovalRequestId,
+  type CommandCenterCreateProjectInput,
+  type CommandCenterCreateProjectResult,
   type CommandCenterCreateThreadInput,
   type CommandCenterCreateThreadResult,
+  type CommandCenterDeleteProjectInput,
+  type CommandCenterDeleteThreadInput,
+  type CommandCenterDiffInput,
+  type CommandCenterDiffResult,
   type CommandCenterForwardInput,
   type CommandCenterForwardResult,
+  type CommandCenterInterruptInput,
   type CommandCenterListenInput,
   type CommandCenterListenResult,
   type CommandCenterMilestone,
   type CommandCenterMutationResult,
   type CommandCenterPendingRequest,
+  type CommandCenterPinInput,
+  type CommandCenterPinReorderInput,
   type CommandCenterProjectListResult,
+  type CommandCenterProjectMutationResult,
   type CommandCenterRespondInput,
+  type CommandCenterRevertInput,
+  type CommandCenterSearchInput,
+  type CommandCenterSearchResult,
+  type CommandCenterSnoozeInput,
   type CommandCenterSummariesInput,
   type CommandCenterSummariesResult,
   type CommandCenterSuperviseInput,
   type CommandCenterTaskCompletion,
+  type CommandCenterThreadDetail,
   type CommandCenterThreadListInput,
   type CommandCenterThreadListResult,
   type CommandCenterThreadState,
@@ -34,9 +49,11 @@ import {
   type CommandCenterTranscriptInput,
   type CommandCenterTranscriptResult,
   type CommandCenterUpdateInput,
+  type CommandCenterUpdateProjectInput,
   type CommandCenterWorkLogEntry,
   type CommandCenterWorkLogPayload,
   CommandId,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   EventId,
   EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS,
@@ -47,6 +64,7 @@ import {
   type OrchestrationEvent,
   type OrchestrationThreadDetailWindow,
   type OrchestrationThreadShell,
+  ProjectId,
   ThreadId,
   type OrchestrationThreadActivity,
   type ProviderUserInputAnswers,
@@ -61,8 +79,10 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
+import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
 import * as OrchestrationEngine from "../../../orchestration/Services/OrchestrationEngine.ts";
 import * as ProjectionSnapshotQuery from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { CommandCenterToolkit } from "./tools.ts";
 
@@ -78,6 +98,8 @@ const DEFAULT_LIST_LIMIT = 50;
 const DEFAULT_TRANSCRIPT_TURNS = 10;
 const DEFAULT_SUMMARY_LIMIT = 20;
 const DEFAULT_MAX_CHARS = 4_000;
+/** Diffs are code, not prose: a bigger budget, still bounded. */
+const DEFAULT_DIFF_MAX_CHARS = 20_000;
 const ACTIVE_THREAD_STATES: ReadonlyArray<CommandCenterThreadState> = [
   "running",
   "needs-you",
@@ -89,7 +111,9 @@ const ACTIVE_THREAD_STATES: ReadonlyArray<CommandCenterThreadState> = [
 type Deps =
   | McpInvocationContext.McpInvocationContext
   | OrchestrationEngine.OrchestrationEngineService
-  | ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  | ProjectionSnapshotQuery.ProjectionSnapshotQuery
+  | CheckpointDiffQuery.CheckpointDiffQuery
+  | WorkspacePaths.WorkspacePaths;
 
 /**
  * Where a thread stands from the relay's point of view. Pure, so the tests and
@@ -140,6 +164,34 @@ export function commandCenterThreadStatus(
   pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
 ): CommandCenterThreadStatus {
   return { ...commandCenterThreadSummary(shell), pendingRequests };
+}
+
+/**
+ * The whole shell as the thread header and sidebar row see it. `pinned`,
+ * `settled` and `archived` are the derived booleans the UI actually renders,
+ * not the raw stamps and overrides behind them.
+ */
+export function commandCenterThreadDetail(
+  shell: OrchestrationThreadShell,
+  pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
+): CommandCenterThreadDetail {
+  return {
+    ...commandCenterThreadStatus(shell, pendingRequests),
+    modelSelection: shell.modelSelection,
+    runtimeMode: shell.runtimeMode,
+    interactionMode: shell.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
+    branch: shell.branch,
+    worktreePath: shell.worktreePath,
+    linkedPullRequest: shell.linkedPullRequest ?? null,
+    pinned: (shell.pinnedAt ?? null) !== null,
+    pinOrderKey: shell.pinOrderKey ?? null,
+    snoozedUntil: shell.snoozedUntil ?? null,
+    settled: shell.settledOverride === "settled",
+    archived: shell.archivedAt !== null,
+    icon: shell.icon ?? null,
+    origin: shell.origin ?? null,
+    createdAt: shell.createdAt,
+  };
 }
 
 /** Bound a message or digest so one long transcript cannot swamp the caller's context. */
@@ -446,6 +498,40 @@ const requireCapability = (tool: CommandCenterToolName) =>
     return invocation;
   });
 
+/**
+ * The bar for the tools that destroy work or own the environment's shape:
+ * only an outside agent holding an environment session (a `t3 agent token`
+ * bearer, revocable in Authorized Clients) may delete a thread or project,
+ * revert a workspace, or create and reconfigure projects. The in-app relay
+ * agent passes the user's words along; it must never be one prompt injection
+ * away from deleting their work.
+ */
+const requireEnvironmentSession = (tool: CommandCenterToolName) =>
+  Effect.gen(function* () {
+    const invocation = yield* requireCapability(tool);
+    if (invocation.principal !== "environment-session") {
+      return yield* toolError(
+        tool,
+        invocation.threadId,
+        `${tool} is only available to an outside agent holding an environment session, not to a thread's own agent. Ask the user to do this in the app.`,
+      );
+    }
+    return invocation;
+  });
+
+/**
+ * `confirm: true` is a schema literal, so it cannot be omitted — this guards
+ * the value a hand-built JSON payload could still get wrong.
+ */
+const requireConfirmed = (
+  tool: CommandCenterToolName,
+  threadId: ThreadId | null,
+  confirm: boolean,
+) =>
+  confirm === true
+    ? Effect.void
+    : toolError(tool, threadId, "pass confirm: true to carry out this irreversible action");
+
 const readShell = (tool: CommandCenterToolName, threadId: ThreadId) =>
   Effect.gen(function* () {
     const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
@@ -459,25 +545,37 @@ const readShell = (tool: CommandCenterToolName, threadId: ThreadId) =>
   });
 
 /**
- * Status with the thread's open approvals and questions attached. The detail
- * read is filtered to request activities and skipped entirely unless the
- * shell says something is pending, so `thread_listen`'s poll stays cheap.
+ * The thread's open approvals and questions. The detail read is filtered to
+ * request activities and skipped entirely unless the shell says something is
+ * pending, so `thread_listen`'s poll stays cheap.
  */
-const readStatus = (tool: CommandCenterToolName, threadId: ThreadId) =>
+const readPendingRequests = (tool: CommandCenterToolName, shell: OrchestrationThreadShell) =>
   Effect.gen(function* () {
-    const shell = yield* readShell(tool, threadId);
     if (!shell.hasPendingApprovals && !shell.hasPendingUserInput) {
-      return commandCenterThreadStatus(shell);
+      return [] as ReadonlyArray<CommandCenterPendingRequest>;
     }
     const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
     const detail = yield* snapshots
-      .getThreadDetailById(threadId, { activityKinds: PENDING_REQUEST_ACTIVITY_KINDS })
-      .pipe(Effect.mapError((cause) => toolError(tool, threadId, cause.message)));
-    const activities = Option.isSome(detail) ? detail.value.activities : [];
-    return commandCenterThreadStatus(shell, commandCenterPendingRequests(activities));
+      .getThreadDetailById(shell.id, { activityKinds: PENDING_REQUEST_ACTIVITY_KINDS })
+      .pipe(Effect.mapError((cause) => toolError(tool, shell.id, cause.message)));
+    return Option.isSome(detail)
+      ? commandCenterPendingRequests(detail.value.activities)
+      : ([] as ReadonlyArray<CommandCenterPendingRequest>);
   });
 
-const dispatch = (tool: CommandCenterToolName, threadId: ThreadId, command: OrchestrationCommand) =>
+/** Status with the thread's open approvals and questions attached. */
+const readStatus = (tool: CommandCenterToolName, threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const shell = yield* readShell(tool, threadId);
+    return commandCenterThreadStatus(shell, yield* readPendingRequests(tool, shell));
+  });
+
+const dispatch = (
+  tool: CommandCenterToolName,
+  // null for the project tools, whose failures name the project in `detail`.
+  threadId: ThreadId | null,
+  command: OrchestrationCommand,
+) =>
   Effect.gen(function* () {
     const engine = yield* OrchestrationEngine.OrchestrationEngineService;
     return yield* engine
@@ -578,6 +676,114 @@ const projectList = Effect.fn("CommandCenterToolkit.project_list")(function* (
       updatedAt: project.updatedAt,
     })),
   };
+});
+
+/**
+ * Normalize a caller-supplied workspace root exactly as the WebSocket layer
+ * does before dispatch (`~` expansion, absolute resolution, existence and
+ * directory checks, and the optional create), so a project made over MCP is
+ * rooted the same way one made in the UI is.
+ */
+const normalizeWorkspaceRoot = (
+  tool: CommandCenterToolName,
+  workspaceRoot: string,
+  options: { readonly createIfMissing?: boolean } = {},
+) =>
+  Effect.gen(function* () {
+    const paths = yield* WorkspacePaths.WorkspacePaths;
+    return yield* paths
+      .normalizeWorkspaceRoot(workspaceRoot, options)
+      .pipe(Effect.mapError((cause) => toolError(tool, null, cause.message)));
+  });
+
+const readProject = (tool: CommandCenterToolName, projectId: ProjectId) =>
+  Effect.gen(function* () {
+    const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+    const project = yield* snapshots
+      .getProjectShellById(projectId)
+      .pipe(Effect.mapError((cause) => toolError(tool, null, cause.message)));
+    if (Option.isNone(project)) {
+      return yield* toolError(tool, null, `project ${projectId} not found`);
+    }
+    return project.value;
+  });
+
+const projectCreate = Effect.fn("CommandCenterToolkit.project_create")(function* (
+  input: CommandCenterCreateProjectInput,
+): Effect.fn.Return<CommandCenterCreateProjectResult, CommandCenterToolError, Deps> {
+  yield* requireEnvironmentSession("project_create");
+  const workspaceRoot = yield* normalizeWorkspaceRoot("project_create", input.workspaceRoot, {
+    createIfMissing: input.createWorkspaceRootIfMissing === true,
+  });
+  const projectId = yield* newId(ProjectId.make);
+  const { sequence } = yield* dispatch("project_create", null, {
+    type: "project.create",
+    commandId: yield* newCommandId("create-project"),
+    projectId,
+    title: input.title,
+    workspaceRoot,
+    createWorkspaceRootIfMissing: input.createWorkspaceRootIfMissing === true,
+    defaultModelSelection: input.defaultModelSelection ?? null,
+    createdAt: yield* nowIso,
+  });
+  return { projectId, title: input.title, workspaceRoot, sequence };
+});
+
+const projectUpdate = Effect.fn("CommandCenterToolkit.project_update")(function* (
+  input: CommandCenterUpdateProjectInput,
+): Effect.fn.Return<CommandCenterProjectMutationResult, CommandCenterToolError, Deps> {
+  yield* requireEnvironmentSession("project_update");
+  const { projectId } = input;
+  if (
+    input.title === undefined &&
+    input.workspaceRoot === undefined &&
+    input.defaultModelSelection === undefined &&
+    input.defaultThreadEnvMode === undefined &&
+    input.faviconPath === undefined &&
+    input.scripts === undefined
+  ) {
+    return yield* toolError(
+      "project_update",
+      null,
+      `pass at least one of title, workspaceRoot, defaultModelSelection, defaultThreadEnvMode, faviconPath, scripts (project ${projectId})`,
+    );
+  }
+  yield* readProject("project_update", projectId);
+  const workspaceRoot =
+    input.workspaceRoot === undefined
+      ? undefined
+      : yield* normalizeWorkspaceRoot("project_update", input.workspaceRoot);
+  const { sequence } = yield* dispatch("project_update", null, {
+    type: "project.meta.update",
+    commandId: yield* newCommandId("update-project"),
+    projectId,
+    ...(input.title === undefined ? {} : { title: input.title }),
+    ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
+    ...(input.defaultModelSelection === undefined
+      ? {}
+      : { defaultModelSelection: input.defaultModelSelection }),
+    ...(input.defaultThreadEnvMode === undefined
+      ? {}
+      : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
+    ...(input.faviconPath === undefined ? {} : { faviconPath: input.faviconPath }),
+    ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+  });
+  return { projectId, sequence };
+});
+
+const projectDelete = Effect.fn("CommandCenterToolkit.project_delete")(function* (
+  input: CommandCenterDeleteProjectInput,
+): Effect.fn.Return<CommandCenterProjectMutationResult, CommandCenterToolError, Deps> {
+  yield* requireEnvironmentSession("project_delete");
+  yield* requireConfirmed("project_delete", null, input.confirm);
+  yield* readProject("project_delete", input.projectId);
+  const { sequence } = yield* dispatch("project_delete", null, {
+    type: "project.delete",
+    commandId: yield* newCommandId("delete-project"),
+    projectId: input.projectId,
+    ...(input.force === undefined ? {} : { force: input.force }),
+  });
+  return { projectId: input.projectId, sequence };
 });
 
 const threadList = Effect.fn("CommandCenterToolkit.thread_list")(function* (
@@ -704,6 +910,116 @@ const threadStatus = Effect.fn("CommandCenterToolkit.thread_status")(function* (
   return yield* readStatus("thread_status", input.threadId);
 });
 
+const threadDetail = Effect.fn("CommandCenterToolkit.thread_detail")(function* (
+  input: CommandCenterThreadTargetInput,
+): Effect.fn.Return<CommandCenterThreadDetail, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_detail");
+  const shell = yield* readShell("thread_detail", input.threadId);
+  return commandCenterThreadDetail(shell, yield* readPendingRequests("thread_detail", shell));
+});
+
+const threadSearch = Effect.fn("CommandCenterToolkit.thread_search")(function* (
+  input: CommandCenterSearchInput,
+): Effect.fn.Return<CommandCenterSearchResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_search");
+  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  // The projection bounds the scan and the response itself; pass the caller's
+  // limit through rather than re-deriving one.
+  return yield* snapshots
+    .searchThreads({
+      query: input.query,
+      ...(input.limit === undefined ? {} : { limit: input.limit }),
+    })
+    .pipe(Effect.mapError((cause) => toolError("thread_search", null, cause.message)));
+});
+
+/** The checkpoint range one `thread_diff` call resolves to. */
+export interface CommandCenterDiffRange {
+  readonly fromTurnCount: number;
+  readonly toTurnCount: number;
+  readonly full: boolean;
+}
+
+/**
+ * Resolve the three accepted input forms onto one range, or say why the input
+ * is ambiguous. Pure, so the rules are tested without a checkpoint store.
+ */
+export function commandCenterDiffRange(
+  input: CommandCenterDiffInput,
+): CommandCenterDiffRange | { readonly error: string } {
+  if (input.full === true) {
+    if (input.fromTurnCount !== undefined) {
+      return {
+        error:
+          "full: true always starts at the thread's first turn; drop fromTurnCount or drop full",
+      };
+    }
+    const toTurnCount = input.toTurnCount ?? input.turnCount;
+    if (toTurnCount === undefined) {
+      return { error: "pass toTurnCount (or turnCount) alongside full: true" };
+    }
+    return { fromTurnCount: 0, toTurnCount, full: true };
+  }
+  if (input.turnCount !== undefined) {
+    if (input.fromTurnCount !== undefined || input.toTurnCount !== undefined) {
+      return {
+        error:
+          "pass either turnCount (one turn) or fromTurnCount + toTurnCount (a range), not both",
+      };
+    }
+    return { fromTurnCount: input.turnCount - 1, toTurnCount: input.turnCount, full: false };
+  }
+  if (input.fromTurnCount === undefined || input.toTurnCount === undefined) {
+    return {
+      error:
+        "pass turnCount for one turn, fromTurnCount + toTurnCount for a range, or full: true with toTurnCount",
+    };
+  }
+  if (input.fromTurnCount > input.toTurnCount) {
+    return { error: "fromTurnCount must be less than or equal to toTurnCount" };
+  }
+  return { fromTurnCount: input.fromTurnCount, toTurnCount: input.toTurnCount, full: false };
+}
+
+const threadDiff = Effect.fn("CommandCenterToolkit.thread_diff")(function* (
+  input: CommandCenterDiffInput,
+): Effect.fn.Return<CommandCenterDiffResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_diff");
+  const range = commandCenterDiffRange(input);
+  if ("error" in range) {
+    return yield* toolError("thread_diff", input.threadId, range.error);
+  }
+  const diffs = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+  const whitespace =
+    input.ignoreWhitespace === undefined ? {} : { ignoreWhitespace: input.ignoreWhitespace };
+  const result = yield* (
+    range.full
+      ? diffs.getFullThreadDiff({
+          threadId: input.threadId,
+          toTurnCount: range.toTurnCount,
+          ...whitespace,
+        })
+      : diffs.getTurnDiff({
+          threadId: input.threadId,
+          fromTurnCount: range.fromTurnCount,
+          toTurnCount: range.toTurnCount,
+          ...whitespace,
+        })
+  ).pipe(Effect.mapError((cause) => toolError("thread_diff", input.threadId, cause.message)));
+  // A patch is the one read here that can be arbitrarily large, so it is
+  // bounded like the transcript is: cut it and say so rather than blowing up
+  // the caller's context.
+  const bounded = truncateText(result.diff, input.maxChars ?? DEFAULT_DIFF_MAX_CHARS);
+  return {
+    threadId: input.threadId,
+    fromTurnCount: result.fromTurnCount,
+    toTurnCount: result.toTurnCount,
+    full: range.full,
+    diff: bounded.text,
+    truncated: bounded.truncated,
+  };
+});
+
 const threadForward = Effect.fn("CommandCenterToolkit.thread_forward")(function* (
   input: CommandCenterForwardInput,
 ): Effect.fn.Return<CommandCenterForwardResult, CommandCenterToolError, Deps> {
@@ -760,17 +1076,20 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   if (Option.isNone(project)) {
     return yield* toolError("thread_create", null, `project ${projectId} not found`);
   }
-  // New worker threads get the project's default model, not the relay's own
-  // (the relay runs a small, thinking-off model that should never plan).
-  const modelSelection = project.value.defaultModelSelection ?? caller?.modelSelection;
-  if (modelSelection === undefined) {
+  // An explicit modelSelection wins; otherwise new worker threads get the
+  // project's default, not the relay's own (the relay runs a small,
+  // thinking-off model that should never plan).
+  const modelSelection =
+    input.modelSelection ?? project.value.defaultModelSelection ?? caller?.modelSelection;
+  if (modelSelection === undefined || modelSelection === null) {
     return yield* toolError(
       "thread_create",
       null,
-      `project ${projectId} has no default model; set one in the project settings`,
+      `project ${projectId} has no default model; pass modelSelection or set a default in the project settings`,
     );
   }
   const runtimeMode = input.runtimeMode ?? caller?.runtimeMode ?? DEFAULT_RUNTIME_MODE;
+  const interactionMode = input.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE;
   const threadId = yield* newId(ThreadId.make);
   const messageId = yield* newId(MessageId.make);
   const title = input.title ?? deriveThreadTitle(input.text);
@@ -788,9 +1107,9 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
     title,
     modelSelection,
     runtimeMode,
-    interactionMode: "default",
-    branch: null,
-    worktreePath: null,
+    interactionMode,
+    branch: input.branch ?? null,
+    worktreePath: input.worktreePath ?? null,
     ...origin,
     createdAt,
   });
@@ -801,7 +1120,7 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
     message: { messageId, role: "user", text: input.text, attachments: [] },
     modelSelection,
     runtimeMode,
-    interactionMode: "default",
+    interactionMode,
     ...origin,
     createdAt,
   });
@@ -814,17 +1133,36 @@ const threadUpdate = Effect.fn("CommandCenterToolkit.thread_update")(function* (
 ): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
   yield* requireCapability("thread_update");
   const { threadId } = input;
-  const wantsMeta = input.title !== undefined || input.modelSelection !== undefined;
+  // Everything `thread.meta.update` carries in one command.
+  const wantsMeta =
+    input.title !== undefined ||
+    input.regenerateTitle !== undefined ||
+    input.modelSelection !== undefined ||
+    input.icon !== undefined ||
+    input.branch !== undefined ||
+    input.worktreePath !== undefined;
   if (
     !wantsMeta &&
     input.runtimeMode === undefined &&
+    input.interactionMode === undefined &&
     input.settled === undefined &&
-    input.archived === undefined
+    input.archived === undefined &&
+    input.pinned === undefined &&
+    input.snoozedUntil === undefined
   ) {
     return yield* toolError(
       "thread_update",
       threadId,
-      "pass at least one of title, modelSelection, runtimeMode, settled, archived",
+      "pass at least one of title, regenerateTitle, modelSelection, icon, branch, worktreePath, runtimeMode, interactionMode, settled, archived, pinned, snoozedUntil",
+    );
+  }
+  // The command schema forbids the pair, and a direct engine dispatch skips
+  // that decode, so the refusal has to live here.
+  if (input.title !== undefined && input.regenerateTitle === true) {
+    return yield* toolError(
+      "thread_update",
+      threadId,
+      "pass either title or regenerateTitle, not both",
     );
   }
   // Each field is its own orchestration command; the engine enforces the
@@ -838,7 +1176,20 @@ const threadUpdate = Effect.fn("CommandCenterToolkit.thread_update")(function* (
       commandId: yield* newCommandId("update-meta"),
       threadId,
       ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.regenerateTitle === undefined ? {} : { regenerateTitle: input.regenerateTitle }),
       ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+      ...(input.icon === undefined ? {} : { icon: input.icon }),
+      ...(input.branch === undefined ? {} : { branch: input.branch }),
+      ...(input.worktreePath === undefined ? {} : { worktreePath: input.worktreePath }),
+    }));
+  }
+  if (input.interactionMode !== undefined) {
+    ({ sequence } = yield* dispatch("thread_update", threadId, {
+      type: "thread.interaction-mode.set",
+      commandId: yield* newCommandId("update-interaction-mode"),
+      threadId,
+      interactionMode: input.interactionMode,
+      createdAt: yield* nowIso,
     }));
   }
   if (input.runtimeMode !== undefined) {
@@ -871,7 +1222,158 @@ const threadUpdate = Effect.fn("CommandCenterToolkit.thread_update")(function* (
       threadId,
     }));
   }
+  if (input.pinned !== undefined) {
+    ({ sequence } = yield* dispatch(
+      "thread_update",
+      threadId,
+      input.pinned
+        ? { type: "thread.pin", commandId: yield* newCommandId("pin"), threadId }
+        : { type: "thread.unpin", commandId: yield* newCommandId("unpin"), threadId },
+    ));
+  }
+  if (input.snoozedUntil !== undefined) {
+    ({ sequence } = yield* dispatch(
+      "thread_update",
+      threadId,
+      input.snoozedUntil === null
+        ? {
+            type: "thread.unsnooze",
+            commandId: yield* newCommandId("unsnooze"),
+            threadId,
+            reason: "user",
+          }
+        : {
+            type: "thread.snooze",
+            commandId: yield* newCommandId("snooze"),
+            threadId,
+            snoozedUntil: input.snoozedUntil,
+          },
+    ));
+  }
   return { threadId, sequence };
+});
+
+const threadInterrupt = Effect.fn("CommandCenterToolkit.thread_interrupt")(function* (
+  input: CommandCenterInterruptInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_interrupt");
+  const { sequence } = yield* dispatch("thread_interrupt", input.threadId, {
+    type: "thread.turn.interrupt",
+    commandId: yield* newCommandId("interrupt"),
+    threadId: input.threadId,
+    ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
+    createdAt: yield* nowIso,
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadStop = Effect.fn("CommandCenterToolkit.thread_stop")(function* (
+  input: CommandCenterThreadTargetInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_stop");
+  const { sequence } = yield* dispatch("thread_stop", input.threadId, {
+    type: "thread.session.stop",
+    commandId: yield* newCommandId("session-stop"),
+    threadId: input.threadId,
+    createdAt: yield* nowIso,
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadDelete = Effect.fn("CommandCenterToolkit.thread_delete")(function* (
+  input: CommandCenterDeleteThreadInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireEnvironmentSession("thread_delete");
+  yield* requireConfirmed("thread_delete", input.threadId, input.confirm);
+  // No shell read first: an archived thread is deletable too, and the decider
+  // is the authority on whether the id exists.
+  const { sequence } = yield* dispatch("thread_delete", input.threadId, {
+    type: "thread.delete",
+    commandId: yield* newCommandId("delete-thread"),
+    threadId: input.threadId,
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadPin = Effect.fn("CommandCenterToolkit.thread_pin")(function* (
+  input: CommandCenterPinInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_pin");
+  const { sequence } = yield* dispatch("thread_pin", input.threadId, {
+    type: "thread.pin",
+    commandId: yield* newCommandId("pin"),
+    threadId: input.threadId,
+    ...(input.orderKey === undefined ? {} : { orderKey: input.orderKey }),
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadUnpin = Effect.fn("CommandCenterToolkit.thread_unpin")(function* (
+  input: CommandCenterThreadTargetInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_unpin");
+  const { sequence } = yield* dispatch("thread_unpin", input.threadId, {
+    type: "thread.unpin",
+    commandId: yield* newCommandId("unpin"),
+    threadId: input.threadId,
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadPinReorder = Effect.fn("CommandCenterToolkit.thread_pin_reorder")(function* (
+  input: CommandCenterPinReorderInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_pin_reorder");
+  const { sequence } = yield* dispatch("thread_pin_reorder", input.threadId, {
+    type: "thread.pin.reorder",
+    commandId: yield* newCommandId("pin-reorder"),
+    threadId: input.threadId,
+    orderKey: input.orderKey,
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadSnooze = Effect.fn("CommandCenterToolkit.thread_snooze")(function* (
+  input: CommandCenterSnoozeInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_snooze");
+  const { sequence } = yield* dispatch("thread_snooze", input.threadId, {
+    type: "thread.snooze",
+    commandId: yield* newCommandId("snooze"),
+    threadId: input.threadId,
+    snoozedUntil: input.snoozedUntil,
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadUnsnooze = Effect.fn("CommandCenterToolkit.thread_unsnooze")(function* (
+  input: CommandCenterThreadTargetInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireCapability("thread_unsnooze");
+  // Commands only ever carry "user": timer and activity wakes are decided
+  // server-side (see ThreadUnsnoozeCommand).
+  const { sequence } = yield* dispatch("thread_unsnooze", input.threadId, {
+    type: "thread.unsnooze",
+    commandId: yield* newCommandId("unsnooze"),
+    threadId: input.threadId,
+    reason: "user",
+  });
+  return { threadId: input.threadId, sequence };
+});
+
+const threadRevert = Effect.fn("CommandCenterToolkit.thread_revert")(function* (
+  input: CommandCenterRevertInput,
+): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+  yield* requireEnvironmentSession("thread_revert");
+  yield* requireConfirmed("thread_revert", input.threadId, input.confirm);
+  const { sequence } = yield* dispatch("thread_revert", input.threadId, {
+    type: "thread.checkpoint.revert",
+    commandId: yield* newCommandId("revert"),
+    threadId: input.threadId,
+    turnCount: input.turnCount,
+    createdAt: yield* nowIso,
+  });
+  return { threadId: input.threadId, sequence };
 });
 
 const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function* (
@@ -1111,14 +1613,29 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
 
 export const commandCenterHandlers = {
   project_list: projectList,
+  project_create: projectCreate,
+  project_update: projectUpdate,
+  project_delete: projectDelete,
   thread_list: threadList,
+  thread_search: threadSearch,
   thread_status: threadStatus,
+  thread_detail: threadDetail,
   thread_transcript: threadTranscript,
   thread_summaries: threadSummaries,
+  thread_diff: threadDiff,
   thread_forward: threadForward,
   thread_create: threadCreate,
   thread_update: threadUpdate,
   thread_respond: threadRespond,
+  thread_interrupt: threadInterrupt,
+  thread_stop: threadStop,
+  thread_delete: threadDelete,
+  thread_pin: threadPin,
+  thread_unpin: threadUnpin,
+  thread_pin_reorder: threadPinReorder,
+  thread_snooze: threadSnooze,
+  thread_unsnooze: threadUnsnooze,
+  thread_revert: threadRevert,
   thread_supervise: threadSupervise,
   thread_release: threadRelease,
   thread_unsupervise: threadUnsupervise,

@@ -29,7 +29,9 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
+import { CheckpointDiffQuery } from "../../../checkpointing/CheckpointDiffQuery.ts";
 import { OrchestrationCommandInvariantError } from "../../../orchestration/Errors.ts";
+import { WorkspacePaths, WorkspaceRootNotExistsError } from "../../../workspace/WorkspacePaths.ts";
 import {
   OrchestrationEngineService,
   type OrchestrationEngineShape,
@@ -42,9 +44,11 @@ import {
 } from "../../McpInvocationContext.ts";
 import {
   COMMAND_CENTER_LISTEN_MAX_MS,
+  commandCenterDiffRange,
   commandCenterHandlers,
   commandCenterListenSummary,
   commandCenterNormalizeAnswers,
+  commandCenterThreadDetail,
   commandCenterThreadState,
   commandCenterThreadStatus,
   deriveThreadTitle,
@@ -157,6 +161,25 @@ interface HarnessOptions {
   readonly invocation?: McpInvocationScope;
   /** Commands the fake engine rejects instead of recording. */
   readonly dispatchFailure?: (command: OrchestrationCommand) => boolean;
+  /** Patch text the fake checkpoint store returns for either diff read. */
+  readonly diff?: string;
+  /** Workspace roots the fake normalizer refuses, as the real one refuses a missing directory. */
+  readonly missingWorkspaceRoots?: ReadonlyArray<string>;
+}
+
+/** One `CheckpointDiffQuery` call, so a test can assert the resolved range. */
+interface RecordedDiffCall {
+  readonly kind: "turn" | "full-thread";
+  readonly threadId: ThreadId;
+  readonly fromTurnCount: number | null;
+  readonly toTurnCount: number;
+  readonly ignoreWhitespace: boolean | undefined;
+}
+
+/** One `WorkspacePaths.normalizeWorkspaceRoot` call. */
+interface RecordedWorkspaceRootCall {
+  readonly workspaceRoot: string;
+  readonly createIfMissing: boolean | undefined;
 }
 
 function requestActivity(
@@ -183,6 +206,11 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
   );
   const events = yield* Queue.unbounded<OrchestrationEvent>();
   const projectedSequence = yield* Ref.make(41);
+  const diffCalls = yield* Ref.make<ReadonlyArray<RecordedDiffCall>>([]);
+  const searchCalls = yield* Ref.make<
+    ReadonlyArray<{ readonly query: string; readonly limit: number | undefined }>
+  >([]);
+  const workspaceRootCalls = yield* Ref.make<ReadonlyArray<RecordedWorkspaceRootCall>>([]);
 
   const dispatch: OrchestrationEngineShape["dispatch"] = (command) =>
     options.dispatchFailure?.(command)
@@ -264,6 +292,23 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
         ),
       getSnapshotSequence: () =>
         Ref.get(projectedSequence).pipe(Effect.map((snapshotSequence) => ({ snapshotSequence }))),
+      searchThreads: (input) =>
+        Ref.update(searchCalls, (calls) => [
+          ...calls,
+          { query: input.query, limit: input.limit },
+        ]).pipe(
+          Effect.as({
+            matches: [
+              {
+                threadId: WORKER_ID,
+                projectId: PROJECT_ID,
+                source: "user" as const,
+                snippet: `…add a ${input.query} to the uploader…`,
+                messageCreatedAt: NOW,
+              },
+            ],
+          }),
+        ),
     }),
     Layer.mock(OrchestrationEngineService)({
       readEvents: () => Stream.empty,
@@ -271,10 +316,78 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
       streamDomainEvents: Stream.fromQueue(events),
       latestSequence: Effect.succeed(41),
     }),
+    Layer.mock(CheckpointDiffQuery)({
+      getTurnDiff: (input) =>
+        Ref.update(diffCalls, (calls) => [
+          ...calls,
+          {
+            kind: "turn" as const,
+            threadId: input.threadId,
+            fromTurnCount: input.fromTurnCount,
+            toTurnCount: input.toTurnCount,
+            ignoreWhitespace: input.ignoreWhitespace,
+          },
+        ]).pipe(
+          Effect.as({
+            threadId: input.threadId,
+            fromTurnCount: input.fromTurnCount,
+            toTurnCount: input.toTurnCount,
+            diff: options.diff ?? "",
+          }),
+        ),
+      getFullThreadDiff: (input) =>
+        Ref.update(diffCalls, (calls) => [
+          ...calls,
+          {
+            kind: "full-thread" as const,
+            threadId: input.threadId,
+            fromTurnCount: null,
+            toTurnCount: input.toTurnCount,
+            ignoreWhitespace: input.ignoreWhitespace,
+          },
+        ]).pipe(
+          Effect.as({
+            threadId: input.threadId,
+            fromTurnCount: 0,
+            toTurnCount: input.toTurnCount,
+            diff: options.diff ?? "",
+          }),
+        ),
+    }),
+    // Stands in for the real normalizer: strips a trailing slash and refuses a
+    // root that does not exist, the way a missing directory is refused.
+    Layer.mock(WorkspacePaths)({
+      normalizeWorkspaceRoot: (workspaceRoot, normalizeOptions) =>
+        Ref.update(workspaceRootCalls, (calls) => [
+          ...calls,
+          { workspaceRoot, createIfMissing: normalizeOptions?.createIfMissing },
+        ]).pipe(
+          Effect.andThen(() =>
+            (options.missingWorkspaceRoots ?? []).includes(workspaceRoot) &&
+            normalizeOptions?.createIfMissing !== true
+              ? Effect.fail(
+                  new WorkspaceRootNotExistsError({
+                    workspaceRoot,
+                    normalizedWorkspaceRoot: workspaceRoot,
+                  }),
+                )
+              : Effect.succeed(workspaceRoot.replace(/\/+$/, "")),
+          ),
+        ),
+    }),
     Layer.succeed(McpInvocationContext, options.invocation ?? scope()),
   );
 
-  return { commands, threads, events, projectedSequence, layer };
+  return {
+    commands,
+    threads,
+    events,
+    projectedSequence,
+    diffCalls,
+    searchCalls,
+    workspaceRootCalls,
+    layer,
+  };
 });
 
 const recorded = (commands: Ref.Ref<ReadonlyArray<OrchestrationCommand>>) => Ref.get(commands);
@@ -940,6 +1053,181 @@ describe("Command Center toolkit handlers", () => {
     }),
   );
 
+  it.effect("thread_update carries the shell fields the thread header owns", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* commandCenterHandlers
+        .thread_update({
+          threadId: WORKER_ID,
+          regenerateTitle: true,
+          icon: "git-branch",
+          branch: "feature/retry",
+          worktreePath: null,
+          interactionMode: "plan",
+          pinned: true,
+          snoozedUntil: "2026-09-10T09:00:00.000Z",
+        })
+        .pipe(Effect.provide(harness.layer));
+      const commands = yield* recorded(harness.commands);
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        ["thread.meta.update", "thread.interaction-mode.set", "thread.pin", "thread.snooze"],
+      );
+      const [meta, interaction, , snooze] = commands;
+      if (
+        meta?.type !== "thread.meta.update" ||
+        interaction?.type !== "thread.interaction-mode.set" ||
+        snooze?.type !== "thread.snooze"
+      ) {
+        assert.fail("expected meta.update, interaction-mode.set and snooze");
+      }
+      assert.strictEqual(meta.regenerateTitle, true);
+      assert.isUndefined(meta.title);
+      assert.strictEqual(meta.icon, "git-branch");
+      assert.strictEqual(meta.branch, "feature/retry");
+      // null is a real value here: it clears the worktree back to the project root.
+      assert.isNull(meta.worktreePath);
+      assert.strictEqual(interaction.interactionMode, "plan");
+      assert.strictEqual(snooze.snoozedUntil, "2026-09-10T09:00:00.000Z");
+    }),
+  );
+
+  it.effect("thread_update reverses pin and snooze, and refuses title with regenerateTitle", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* commandCenterHandlers
+        .thread_update({ threadId: WORKER_ID, pinned: false, snoozedUntil: null })
+        .pipe(Effect.provide(harness.layer));
+      const commands = yield* recorded(harness.commands);
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        ["thread.unpin", "thread.unsnooze"],
+      );
+      const unsnooze = commands[1];
+      if (unsnooze?.type !== "thread.unsnooze") assert.fail("expected thread.unsnooze");
+      assert.strictEqual(unsnooze.reason, "user");
+
+      // The command schema forbids the pair and a direct engine dispatch skips
+      // that decode, so the handler has to refuse it.
+      const conflict = yield* commandCenterHandlers
+        .thread_update({ threadId: WORKER_ID, title: "Renamed", regenerateTitle: true })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(conflict.detail, "not both");
+      assert.strictEqual((yield* recorded(harness.commands)).length, 2);
+    }),
+  );
+
+  it.effect("thread_create honours an explicit modelSelection over the project default", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const explicit = { instanceId: ProviderInstanceId.make("phi"), model: "fable" };
+      yield* commandCenterHandlers
+        .thread_create({
+          text: "ship the thing",
+          modelSelection: explicit,
+          interactionMode: "plan",
+          branch: "feature/ship",
+          worktreePath: "/workspace/exowatt-ship",
+        })
+        .pipe(Effect.provide(harness.layer));
+      const [create, turn] = yield* recorded(harness.commands);
+      if (create?.type !== "thread.create" || turn?.type !== "thread.turn.start") {
+        assert.fail("expected thread.create then thread.turn.start");
+      }
+      assert.deepStrictEqual(create.modelSelection, explicit);
+      assert.notDeepEqual(create.modelSelection, PROJECT_MODEL);
+      assert.strictEqual(create.interactionMode, "plan");
+      assert.strictEqual(create.branch, "feature/ship");
+      assert.strictEqual(create.worktreePath, "/workspace/exowatt-ship");
+      assert.deepStrictEqual(turn.modelSelection, explicit);
+      assert.strictEqual(turn.interactionMode, "plan");
+    }),
+  );
+
+  it.effect("thread_interrupt and thread_stop are the two ways to stop work", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* commandCenterHandlers
+        .thread_interrupt({ threadId: WORKER_ID, turnId: TurnId.make("turn-1") })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_interrupt({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_stop({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      const commands = yield* recorded(harness.commands);
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        ["thread.turn.interrupt", "thread.turn.interrupt", "thread.session.stop"],
+      );
+      const [targeted, untargeted, stop] = commands;
+      if (
+        targeted?.type !== "thread.turn.interrupt" ||
+        untargeted?.type !== "thread.turn.interrupt" ||
+        stop?.type !== "thread.session.stop"
+      ) {
+        assert.fail("expected two interrupts then a session stop");
+      }
+      assert.strictEqual(targeted.turnId, "turn-1");
+      // Absent, not null: the decider reads "whatever is running".
+      assert.isUndefined(untargeted.turnId);
+      assert.strictEqual(stop.threadId, WORKER_ID);
+      assert.isUndefined(stop.onlyIfSettled);
+    }),
+  );
+
+  it.effect("the pin and snooze tools map onto their own commands", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* commandCenterHandlers
+        .thread_pin({ threadId: WORKER_ID, orderKey: "a0" })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_pin({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_pin_reorder({ threadId: WORKER_ID, orderKey: "a5" })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_unpin({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_snooze({ threadId: WORKER_ID, snoozedUntil: "2026-09-11T08:00:00.000Z" })
+        .pipe(Effect.provide(harness.layer));
+      yield* commandCenterHandlers
+        .thread_unsnooze({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      const commands = yield* recorded(harness.commands);
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        [
+          "thread.pin",
+          "thread.pin",
+          "thread.pin.reorder",
+          "thread.unpin",
+          "thread.snooze",
+          "thread.unsnooze",
+        ],
+      );
+      const [keyed, keyless, reorder, , snooze, unsnooze] = commands;
+      if (
+        keyed?.type !== "thread.pin" ||
+        keyless?.type !== "thread.pin" ||
+        reorder?.type !== "thread.pin.reorder" ||
+        snooze?.type !== "thread.snooze" ||
+        unsnooze?.type !== "thread.unsnooze"
+      ) {
+        assert.fail("expected the pin and snooze command shapes");
+      }
+      assert.strictEqual(keyed.orderKey, "a0");
+      assert.isUndefined(keyless.orderKey);
+      assert.strictEqual(reorder.orderKey, "a5");
+      assert.strictEqual(snooze.snoozedUntil, "2026-09-11T08:00:00.000Z");
+      assert.strictEqual(unsnooze.reason, "user");
+    }),
+  );
+
   it.effect("thread_respond relays an approval decision or user-input answers", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
@@ -1330,6 +1618,443 @@ describe("Command Center work log", () => {
         .thread_forward({ threadId: WORKER_ID, text: "ship it" })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.threadId, WORKER_ID);
+    }),
+  );
+});
+
+describe("Command Center thread reads", () => {
+  it.effect("thread_detail reports every field the thread header renders", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        threads: [
+          makeThread(RELAY_ID),
+          makeThread(WORKER_ID, {
+            interactionMode: "plan",
+            branch: "feature/retry",
+            worktreePath: "/workspace/exowatt-retry",
+            linkedPullRequest: {
+              projectId: PROJECT_ID,
+              repository: "exowatt/p3code",
+              number: 118,
+              url: "https://github.com/exowatt/p3code/pull/118",
+            },
+            pinnedAt: NOW,
+            pinOrderKey: "a0",
+            snoozedUntil: "2026-09-11T08:00:00.000Z",
+            settledOverride: "settled",
+            icon: "git-branch",
+            origin: { threadId: RELAY_ID },
+            hasPendingApprovals: true,
+          }),
+        ],
+        activities: {
+          [WORKER_ID]: [
+            requestActivity("approval.requested", "req-1", {
+              detail: "Run `pnpm test`?",
+              options: [{ id: "allow", label: "Allow" }],
+            }),
+          ],
+        },
+      });
+      const detail = yield* commandCenterHandlers
+        .thread_detail({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(detail.state, "needs-you");
+      assert.strictEqual(detail.interactionMode, "plan");
+      assert.strictEqual(detail.runtimeMode, "full-access");
+      assert.strictEqual(detail.branch, "feature/retry");
+      assert.strictEqual(detail.worktreePath, "/workspace/exowatt-retry");
+      assert.strictEqual(detail.linkedPullRequest?.number, 118);
+      assert.isTrue(detail.pinned);
+      assert.strictEqual(detail.pinOrderKey, "a0");
+      assert.strictEqual(detail.snoozedUntil, "2026-09-11T08:00:00.000Z");
+      assert.isTrue(detail.settled);
+      assert.isFalse(detail.archived);
+      assert.strictEqual(detail.icon, "git-branch");
+      assert.deepStrictEqual(detail.origin, { threadId: RELAY_ID });
+      assert.strictEqual(detail.createdAt, "2026-09-03T11:00:00.000Z");
+      // The fields thread_status already had come along, requests included.
+      assert.deepStrictEqual(
+        detail.pendingRequests.map((request) => request.prompt),
+        ["Run `pnpm test`?"],
+      );
+    }),
+  );
+
+  it("commandCenterThreadDetail leaves the optional shell fields as nulls", () => {
+    // A shell from a pre-pin, pre-snooze server omits those keys entirely.
+    const detail = commandCenterThreadDetail(makeThread(WORKER_ID));
+    assert.isFalse(detail.pinned);
+    assert.isNull(detail.pinOrderKey);
+    assert.isNull(detail.snoozedUntil);
+    assert.isNull(detail.linkedPullRequest);
+    assert.isNull(detail.icon);
+    assert.isNull(detail.origin);
+    assert.isFalse(detail.settled);
+  });
+
+  it.effect("thread_search passes the query and limit to the projection", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const found = yield* commandCenterHandlers
+        .thread_search({ query: "retry", limit: 5 })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        found.matches.map((match) => [match.threadId, match.snippet]),
+        [[WORKER_ID, "…add a retry to the uploader…"]],
+      );
+      assert.deepStrictEqual(yield* Ref.get(harness.searchCalls), [{ query: "retry", limit: 5 }]);
+
+      // Omitted limit stays omitted, so the projection applies its own default.
+      yield* commandCenterHandlers
+        .thread_search({ query: "retry" })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual((yield* Ref.get(harness.searchCalls))[1], {
+        query: "retry",
+        limit: undefined,
+      });
+    }),
+  );
+});
+
+describe("commandCenterDiffRange", () => {
+  it("resolves the three input forms and names an ambiguous one", () => {
+    assert.deepStrictEqual(commandCenterDiffRange({ threadId: WORKER_ID, turnCount: 3 }), {
+      fromTurnCount: 2,
+      toTurnCount: 3,
+      full: false,
+    });
+    assert.deepStrictEqual(
+      commandCenterDiffRange({ threadId: WORKER_ID, fromTurnCount: 1, toTurnCount: 4 }),
+      { fromTurnCount: 1, toTurnCount: 4, full: false },
+    );
+    assert.deepStrictEqual(
+      commandCenterDiffRange({ threadId: WORKER_ID, full: true, toTurnCount: 4 }),
+      { fromTurnCount: 0, toTurnCount: 4, full: true },
+    );
+    // `full` with turnCount reads it as the endpoint rather than one turn.
+    assert.deepStrictEqual(
+      commandCenterDiffRange({ threadId: WORKER_ID, full: true, turnCount: 4 }),
+      { fromTurnCount: 0, toTurnCount: 4, full: true },
+    );
+
+    const both = commandCenterDiffRange({ threadId: WORKER_ID, turnCount: 3, toTurnCount: 4 });
+    assert.include("error" in both ? both.error : "", "not both");
+    const fullWithFrom = commandCenterDiffRange({
+      threadId: WORKER_ID,
+      full: true,
+      fromTurnCount: 1,
+      toTurnCount: 4,
+    });
+    assert.include("error" in fullWithFrom ? fullWithFrom.error : "", "drop fromTurnCount");
+    const fullWithoutEnd = commandCenterDiffRange({ threadId: WORKER_ID, full: true });
+    assert.include("error" in fullWithoutEnd ? fullWithoutEnd.error : "", "toTurnCount");
+    const nothing = commandCenterDiffRange({ threadId: WORKER_ID });
+    assert.include("error" in nothing ? nothing.error : "", "pass turnCount");
+    const backwards = commandCenterDiffRange({
+      threadId: WORKER_ID,
+      fromTurnCount: 4,
+      toTurnCount: 1,
+    });
+    assert.include("error" in backwards ? backwards.error : "", "less than or equal");
+  });
+});
+
+describe("thread_diff", () => {
+  it.effect("reads one turn, a range, or the whole thread", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ diff: "diff --git a/x b/x\n+one\n" });
+      const turn = yield* commandCenterHandlers
+        .thread_diff({ threadId: WORKER_ID, turnCount: 3, ignoreWhitespace: false })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        [turn.fromTurnCount, turn.toTurnCount, turn.full, turn.truncated],
+        [2, 3, false, false],
+      );
+      assert.strictEqual(turn.diff, "diff --git a/x b/x\n+one\n");
+
+      const whole = yield* commandCenterHandlers
+        .thread_diff({ threadId: WORKER_ID, full: true, toTurnCount: 3 })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual([whole.fromTurnCount, whole.toTurnCount, whole.full], [0, 3, true]);
+
+      assert.deepStrictEqual(yield* Ref.get(harness.diffCalls), [
+        {
+          kind: "turn",
+          threadId: WORKER_ID,
+          fromTurnCount: 2,
+          toTurnCount: 3,
+          ignoreWhitespace: false,
+        },
+        {
+          kind: "full-thread",
+          threadId: WORKER_ID,
+          fromTurnCount: null,
+          toTurnCount: 3,
+          ignoreWhitespace: undefined,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("bounds the patch at maxChars and says it did", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ diff: "+".repeat(5_000) });
+      const bounded = yield* commandCenterHandlers
+        .thread_diff({ threadId: WORKER_ID, turnCount: 1, maxChars: 100 })
+        .pipe(Effect.provide(harness.layer));
+      assert.isTrue(bounded.truncated);
+      assert.strictEqual(bounded.diff.length, 101);
+      assert.isTrue(bounded.diff.endsWith("…"));
+
+      // The default budget is generous enough that the same patch fits.
+      const whole = yield* commandCenterHandlers
+        .thread_diff({ threadId: WORKER_ID, turnCount: 1 })
+        .pipe(Effect.provide(harness.layer));
+      assert.isFalse(whole.truncated);
+      assert.strictEqual(whole.diff.length, 5_000);
+    }),
+  );
+
+  it.effect("refuses an ambiguous range without touching the checkpoint store", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const error = yield* commandCenterHandlers
+        .thread_diff({ threadId: WORKER_ID })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.strictEqual(error.tool, "thread_diff");
+      assert.include(error.detail, "pass turnCount");
+      assert.deepStrictEqual(yield* Ref.get(harness.diffCalls), []);
+    }),
+  );
+});
+
+describe("Command Center destructive tools", () => {
+  // A relay session holds the command-center capability, so only the principal
+  // check stands between a prompt-injected in-app agent and the user's work.
+  it.effect("thread_delete refuses a thread's own agent and an unconfirmed caller", () =>
+    Effect.gen(function* () {
+      const relay = yield* makeHarness();
+      const refused = yield* commandCenterHandlers
+        .thread_delete({ threadId: WORKER_ID, confirm: true })
+        .pipe(Effect.flip, Effect.provide(relay.layer));
+      assert.strictEqual(refused.tool, "thread_delete");
+      assert.include(refused.detail, "environment session");
+      assert.deepStrictEqual(yield* recorded(relay.commands), []);
+
+      const outside = yield* makeHarness({ invocation: environmentSessionScope() });
+      const unconfirmed = yield* commandCenterHandlers
+        .thread_delete({ threadId: WORKER_ID, confirm: false as unknown as true })
+        .pipe(Effect.flip, Effect.provide(outside.layer));
+      assert.include(unconfirmed.detail, "confirm: true");
+      assert.deepStrictEqual(yield* recorded(outside.commands), []);
+    }),
+  );
+
+  it.effect("thread_delete dispatches thread.delete for a confirmed outside agent", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      const result = yield* commandCenterHandlers
+        .thread_delete({ threadId: WORKER_ID, confirm: true })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(result.threadId, WORKER_ID);
+      const commands = yield* recorded(harness.commands);
+      assert.deepStrictEqual(
+        commands.map((command) => command.type),
+        ["thread.delete"],
+      );
+    }),
+  );
+
+  it.effect("thread_revert refuses a thread's own agent and an unconfirmed caller", () =>
+    Effect.gen(function* () {
+      const relay = yield* makeHarness();
+      const refused = yield* commandCenterHandlers
+        .thread_revert({ threadId: WORKER_ID, turnCount: 2, confirm: true })
+        .pipe(Effect.flip, Effect.provide(relay.layer));
+      assert.strictEqual(refused.tool, "thread_revert");
+      assert.include(refused.detail, "environment session");
+      assert.deepStrictEqual(yield* recorded(relay.commands), []);
+
+      const outside = yield* makeHarness({ invocation: environmentSessionScope() });
+      const unconfirmed = yield* commandCenterHandlers
+        .thread_revert({ threadId: WORKER_ID, turnCount: 2, confirm: false as unknown as true })
+        .pipe(Effect.flip, Effect.provide(outside.layer));
+      assert.include(unconfirmed.detail, "confirm: true");
+      assert.deepStrictEqual(yield* recorded(outside.commands), []);
+    }),
+  );
+
+  it.effect("thread_revert names the checkpoint to restore", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      yield* commandCenterHandlers
+        .thread_revert({ threadId: WORKER_ID, turnCount: 2, confirm: true })
+        .pipe(Effect.provide(harness.layer));
+      const [revert] = yield* recorded(harness.commands);
+      if (revert?.type !== "thread.checkpoint.revert") {
+        assert.fail("expected thread.checkpoint.revert");
+      }
+      assert.strictEqual(revert.turnCount, 2);
+      assert.strictEqual(revert.threadId, WORKER_ID);
+    }),
+  );
+
+  it.effect("project_delete refuses a thread's own agent and an unconfirmed caller", () =>
+    Effect.gen(function* () {
+      const relay = yield* makeHarness();
+      const refused = yield* commandCenterHandlers
+        .project_delete({ projectId: PROJECT_ID, confirm: true })
+        .pipe(Effect.flip, Effect.provide(relay.layer));
+      assert.strictEqual(refused.tool, "project_delete");
+      assert.include(refused.detail, "environment session");
+      assert.deepStrictEqual(yield* recorded(relay.commands), []);
+
+      const outside = yield* makeHarness({ invocation: environmentSessionScope() });
+      const unconfirmed = yield* commandCenterHandlers
+        .project_delete({ projectId: PROJECT_ID, confirm: false as unknown as true })
+        .pipe(Effect.flip, Effect.provide(outside.layer));
+      assert.include(unconfirmed.detail, "confirm: true");
+      assert.deepStrictEqual(yield* recorded(outside.commands), []);
+    }),
+  );
+
+  it.effect("project_delete passes force through and refuses an unknown project", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      yield* commandCenterHandlers
+        .project_delete({ projectId: PROJECT_ID, force: true, confirm: true })
+        .pipe(Effect.provide(harness.layer));
+      const [remove] = yield* recorded(harness.commands);
+      if (remove?.type !== "project.delete") assert.fail("expected project.delete");
+      assert.strictEqual(remove.force, true);
+
+      const missing = yield* commandCenterHandlers
+        .project_delete({ projectId: ProjectId.make("project-missing"), confirm: true })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(missing.detail, "project-missing");
+      assert.strictEqual((yield* recorded(harness.commands)).length, 1);
+    }),
+  );
+});
+
+describe("Command Center project tools", () => {
+  it.effect("project_create and project_update refuse a thread's own agent", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const created = yield* commandCenterHandlers
+        .project_create({ title: "New", workspaceRoot: "/workspace/new" })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.strictEqual(created.tool, "project_create");
+      assert.include(created.detail, "environment session");
+
+      const updated = yield* commandCenterHandlers
+        .project_update({ projectId: PROJECT_ID, title: "Renamed" })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.strictEqual(updated.tool, "project_update");
+      assert.include(updated.detail, "environment session");
+
+      assert.deepStrictEqual(yield* recorded(harness.commands), []);
+      // Refused before the workspace root was even normalized.
+      assert.deepStrictEqual(yield* Ref.get(harness.workspaceRootCalls), []);
+    }),
+  );
+
+  it.effect("project_create normalizes the root and mints a fresh project id", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      const model = { instanceId: ProviderInstanceId.make("phi"), model: "opus" };
+      const result = yield* commandCenterHandlers
+        .project_create({
+          title: "Lightspeed",
+          workspaceRoot: "/workspace/lightspeed/",
+          createWorkspaceRootIfMissing: true,
+          defaultModelSelection: model,
+        })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(result.workspaceRoot, "/workspace/lightspeed");
+      assert.notStrictEqual(result.projectId, PROJECT_ID);
+      assert.deepStrictEqual(yield* Ref.get(harness.workspaceRootCalls), [
+        { workspaceRoot: "/workspace/lightspeed/", createIfMissing: true },
+      ]);
+      const [create] = yield* recorded(harness.commands);
+      if (create?.type !== "project.create") assert.fail("expected project.create");
+      assert.strictEqual(create.projectId, result.projectId);
+      assert.strictEqual(create.title, "Lightspeed");
+      // The normalized root is what is persisted, not what the caller typed.
+      assert.strictEqual(create.workspaceRoot, "/workspace/lightspeed");
+      assert.strictEqual(create.createWorkspaceRootIfMissing, true);
+      assert.deepStrictEqual(create.defaultModelSelection, model);
+    }),
+  );
+
+  it.effect("project_create surfaces a workspace root that does not exist", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        invocation: environmentSessionScope(),
+        missingWorkspaceRoots: ["/workspace/nope"],
+      });
+      const error = yield* commandCenterHandlers
+        .project_create({ title: "Nope", workspaceRoot: "/workspace/nope" })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.strictEqual(error.tool, "project_create");
+      assert.include(error.detail, "/workspace/nope");
+      assert.deepStrictEqual(yield* recorded(harness.commands), []);
+    }),
+  );
+
+  it.effect("project_update carries the whole settings dialog, nulls included", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      const nothing = yield* commandCenterHandlers
+        .project_update({ projectId: PROJECT_ID })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(nothing.detail, "at least one");
+
+      const result = yield* commandCenterHandlers
+        .project_update({
+          projectId: PROJECT_ID,
+          title: "Exowatt Core",
+          workspaceRoot: "/workspace/exowatt/",
+          defaultModelSelection: null,
+          defaultThreadEnvMode: null,
+          faviconPath: "assets/favicon.png",
+          scripts: [
+            {
+              id: "dev",
+              name: "Dev",
+              command: "pnpm dev",
+              icon: "play",
+              runOnWorktreeCreate: false,
+            },
+          ],
+        })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(result.projectId, PROJECT_ID);
+      assert.strictEqual(result.sequence, 42);
+      const [update] = yield* recorded(harness.commands);
+      if (update?.type !== "project.meta.update") assert.fail("expected project.meta.update");
+      assert.strictEqual(update.title, "Exowatt Core");
+      assert.strictEqual(update.workspaceRoot, "/workspace/exowatt");
+      // null is a real value on both: it clears the override.
+      assert.isNull(update.defaultModelSelection);
+      assert.isNull(update.defaultThreadEnvMode);
+      assert.strictEqual(update.faviconPath, "assets/favicon.png");
+      assert.deepStrictEqual(
+        update.scripts?.map((script) => script.command),
+        ["pnpm dev"],
+      );
+    }),
+  );
+
+  it.effect("project_update refuses an unknown project before dispatching", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      const error = yield* commandCenterHandlers
+        .project_update({ projectId: ProjectId.make("project-missing"), title: "Nope" })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.include(error.detail, "project-missing");
+      assert.deepStrictEqual(yield* recorded(harness.commands), []);
     }),
   );
 });

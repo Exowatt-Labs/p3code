@@ -57,22 +57,61 @@ claude mcp add --transport http p3 http://127.0.0.1:3773/mcp \
 
 ## 4. What the agent can do
 
+Everything you can do to a thread or a project in the app — the sidebar's
+right-click menu, the thread header, the composer controls, the Project
+Settings dialog — an agent can do over MCP.
+
+**Reading**
+
 | Tool                | What it does                                                                                                                 |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `project_list`      | Projects on this server (needed for `thread_create`).                                                                        |
 | `thread_list`       | Threads, filtered by state (`needs-you`, `running`, `idle`, `archived`, …) or project.                                       |
+| `thread_search`     | Find threads by text across titles, your messages and the replies.                                                           |
+| `thread_status`     | Where one thread stands, and what it is waiting on you for.                                                                  |
+| `thread_detail`     | The rest of the thread: model, permission and interaction modes, branch, worktree, linked PR, pinned/snoozed/settled.        |
 | `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                 |
 | `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, relay work-log entries, and the latest assistant turn. |
-| `thread_create`     | Start a thread in a project with a first message (`text`; model and permission mode optional).                               |
-| `thread_forward`    | Send a message (`text`) to an existing thread.                                                                               |
-| `thread_respond`    | Answer a pending approval or question.                                                                                       |
-| `thread_listen`     | Block until a thread finishes its current turn (or times out).                                                               |
-| `thread_supervise`  | Watch a thread for a period and report what happened.                                                                        |
-| `thread_update`     | Rename, change model, change permission mode, settle/unsettle, archive/unarchive.                                            |
+| `thread_diff`       | The code a thread changed, as a diff between its turn checkpoints — one turn, a range, or everything.                        |
 
-Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` → `thread_transcript` or `thread_summaries` → `thread_update` with `settled: true` when done.
+**Running work**
 
-The list above is exactly what `tools/list` returns to an agent token. The browser-preview tools (`preview_*`) that P3's own in-app agent sessions use need a provider session bound to a browser tab, so they are not listed for environment sessions and cannot be called with one.
+| Tool               | What it does                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `thread_create`    | Start a thread in a project with a first message (`text`; model, plan mode, branch and worktree optional). |
+| `thread_forward`   | Send a message (`text`) to an existing thread.                                                             |
+| `thread_respond`   | Answer a pending approval or question.                                                                     |
+| `thread_listen`    | Block until a thread finishes its current turn (or times out).                                             |
+| `thread_supervise` | Watch a thread for a period and report what happened (with `thread_release` and `thread_unsupervise`).     |
+| `thread_interrupt` | Stop the turn a thread is running, the way the composer's stop button does.                                |
+| `thread_stop`      | Shut down a thread's provider session without archiving it.                                                |
+
+**Organizing**
+
+| Tool                                | What it does                                                                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thread_update`                     | Rename (or regenerate the title), change model, permission mode, interaction mode, icon, branch or worktree, pin, snooze, settle/unsettle, archive/unarchive. |
+| `thread_pin` / `thread_unpin`       | Pin a thread to the top of the sidebar, or unpin it.                                                                                                          |
+| `thread_pin_reorder`                | Move a pinned thread within the pinned order.                                                                                                                 |
+| `thread_snooze` / `thread_unsnooze` | Hide a thread until a time you name, or wake it now.                                                                                                          |
+
+**Agent-token only**
+
+These are refused for P3's own in-app agent sessions — an agent running inside
+a thread cannot delete your work or reshape your projects. They need an agent
+token, and the three destructive ones also need `confirm: true`.
+
+| Tool             | What it does                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `thread_delete`  | Delete a thread and its history, permanently. Prefer `thread_update` with `archived: true`.                 |
+| `thread_revert`  | Roll a thread's workspace back to one of its turn checkpoints, discarding later file changes.               |
+| `project_create` | Add a project rooted at a directory, optionally creating the directory.                                     |
+| `project_update` | Change any Project Settings field: name, root, default model, default thread environment, favicon, scripts. |
+| `project_delete` | Delete a project (with `force: true` when it still has threads).                                            |
+
+Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` → `thread_transcript`, `thread_summaries` or `thread_diff` → `thread_update` with `settled: true` when done.
+
+The lists above are exactly what `tools/list` returns to an agent token. The browser-preview tools (`preview_*`) that P3's own in-app agent sessions use need a provider session bound to a browser tab, so they are not listed for environment sessions and cannot be called with one.
 
 ## 5. Revoke
 
