@@ -1,5 +1,6 @@
 import {
   EXOWATT_P3_MCP_PATH,
+  type ExowattConnectorAutoConnectReport,
   type ExowattConnectorCatalogEntry,
   type ExowattHarnessId,
   type ExowattHarnessMcpAddInput,
@@ -135,4 +136,39 @@ export function preferredServerOrigin(input: {
   readonly clientOrigin: string | null;
 }): string | null {
   return input.issuedOrigin?.trim() || input.clientOrigin?.trim() || null;
+}
+
+/**
+ * One line for the auto-connect switch's status: what the last run did, by
+ * harness. A run where every harness was skipped has one reason for all of
+ * them (off, dev server, no origin yet), so it says that instead.
+ */
+export function summarizeAutoConnectReport(input: {
+  readonly report: ExowattConnectorAutoConnectReport;
+  readonly inventories: ReadonlyArray<ExowattHarnessMcpInventory>;
+}): string {
+  const labels = new Map(
+    input.inventories.map((inventory) => [inventory.harness, inventory.label]),
+  );
+  const named = (actions: ReadonlyArray<string>) =>
+    input.report.harnesses
+      .filter((harness) => actions.includes(harness.action))
+      .map((harness) => labels.get(harness.harness) ?? harness.harness);
+
+  const rows = input.report.harnesses;
+  if (rows.length === 0) return "Nothing to reconnect.";
+  if (rows.every((harness) => harness.action === "skipped")) {
+    return rows[0]?.detail ?? "Nothing to reconnect.";
+  }
+
+  const phrases = [
+    ["Connected", named(["added"])],
+    ["Reconnected", named(["moved", "rotated"])],
+    ["Already connected", named(["unchanged"])],
+    ["Could not write", named(["failed"])],
+  ] as const;
+  const sentences = phrases
+    .filter(([, harnesses]) => harnesses.length > 0)
+    .map(([verb, harnesses]) => `${verb}: ${harnesses.join(", ")}.`);
+  return sentences.length > 0 ? sentences.join(" ") : "Nothing to reconnect.";
 }
