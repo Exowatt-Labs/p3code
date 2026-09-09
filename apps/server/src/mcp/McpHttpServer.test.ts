@@ -250,6 +250,31 @@ it("hides provider-only tools from environment-auth bearer sessions", () => {
   expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "project_list")).toBe(true);
 });
 
+it("hides environment-only tools from in-app provider sessions", () => {
+  for (const name of [
+    "client_settings_apply",
+    "settings_update",
+    "server_config_get",
+    "keybinding_upsert",
+    "provider_update",
+    "theme_set",
+    "harness_mcp_add",
+    "connector_add",
+    "feads_configure",
+    "project_create",
+    "project_update",
+    "project_delete",
+    "thread_delete",
+    "thread_revert",
+  ]) {
+    expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, name)).toBe(false);
+    expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, name)).toBe(true);
+  }
+  // The relay keeps its thread tools.
+  expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, "thread_update")).toBe(true);
+  expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, "project_list")).toBe(true);
+});
+
 it("filters tools/list responses for environment sessions and leaves everything else alone", () => {
   const toolsList = {
     jsonrpc: "2.0",
@@ -279,10 +304,31 @@ it("filters tools/list responses for environment sessions and leaves everything 
     },
   });
 
+  // Provider sessions keep this list, byte for byte: nothing here is environment-only.
   const providerResponse = HttpServerResponse.jsonUnsafe(toolsList);
   expect(McpHttpServer.filterMcpToolsListResponse(providerInvocation, providerResponse)).toBe(
     providerResponse,
   );
+  // ...and lose the environment-only tools.
+  const mixed = HttpServerResponse.jsonUnsafe({
+    jsonrpc: "2.0",
+    id: 5,
+    result: {
+      tools: [
+        { name: "settings_update", inputSchema: { type: "object" } },
+        { name: "thread_list", inputSchema: { type: "object" } },
+      ],
+    },
+  });
+  expect(
+    JSON.parse(decodeBody(McpHttpServer.filterMcpToolsListResponse(providerInvocation, mixed))),
+  ).toEqual({
+    jsonrpc: "2.0",
+    id: 5,
+    result: { tools: [{ name: "thread_list", inputSchema: { type: "object" } }] },
+  });
+
+  // A tools/list with nothing to hide is returned as the same response object.
   const cleanResponse = HttpServerResponse.jsonUnsafe({
     jsonrpc: "2.0",
     id: 3,
