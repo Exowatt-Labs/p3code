@@ -35,19 +35,36 @@ export const DEFAULT_PHI_BINARY = "phi";
 /**
  * Exowatt: the ONE place P3 states which Phi it needs. The provider probe
  * refuses anything older, so a bump here strands every install below it until
- * they upgrade. `exowatt/check-phi-floor.mjs` (PR Check) reads this literal by
- * name and fails when it is above what the Forca feed actually publishes —
- * keep it a plain string literal on this line.
+ * they upgrade — raise it only for a Phi change the RPC transport cannot live
+ * without; anything optional gets a capability gate like the one below instead.
+ * `exowatt/check-phi-floor.mjs` (PR Check) reads this literal by name and
+ * fails when it is above what the Forca feed publishes — keep it a plain
+ * string literal on this line.
  */
-export const MINIMUM_PHI_VERSION = "0.83.0-exo.35";
+export const MINIMUM_PHI_VERSION = "0.83.0";
+/**
+ * First Exowatt build whose `set_model` honours `persist: false`. Older builds
+ * accept the field and persist anyway, so P3 skips mid-thread `set_model` on
+ * them and applies the model with the next message instead (PhiAdapter).
+ */
+export const MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION = "0.83.0-exo.35";
 
 /**
- * Compares the complete version, prerelease included: `persist: false` on
- * `set_model` arrived mid-way through the 0.83.0-exo.N series, and older
- * builds silently persist the model despite accepting the field.
+ * Semver ranks every prerelease below its release, so against a release floor
+ * ("0.83.0") the prerelease is dropped: 0.83.0-exo.1 satisfies 0.83.0. A floor
+ * that names a prerelease itself ("0.83.0-exo.35") compares in full.
  */
+function meetsPhiVersionFloor(version: string, floor: string): boolean {
+  const candidate = floor.includes("-") ? version : (version.split("-")[0] ?? version);
+  return compareSemverVersions(candidate, floor) >= 0;
+}
+
 export function isSupportedPhiVersion(version: string): boolean {
-  return compareSemverVersions(version, MINIMUM_PHI_VERSION) >= 0;
+  return meetsPhiVersionFloor(version, MINIMUM_PHI_VERSION);
+}
+
+export function supportsPhiLiveModelSync(version: string): boolean {
+  return meetsPhiVersionFloor(version, MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION);
 }
 
 export class PhiRpcError extends Schema.TaggedErrorClass<PhiRpcError>()("PhiRpcError", {

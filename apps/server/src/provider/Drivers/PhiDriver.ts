@@ -3,6 +3,7 @@ import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { HttpClient } from "effect/unstable/http";
 import { ChildProcessSpawner } from "effect/unstable/process";
@@ -38,7 +39,7 @@ import {
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
 } from "../providerUpdateSettings.ts";
-import { PHI_VERSIONS_MANIFEST_URL } from "../phi/PhiRpc.ts";
+import { PHI_VERSIONS_MANIFEST_URL, supportsPhiLiveModelSync } from "../phi/PhiRpc.ts";
 
 const decodePhiSettings = Schema.decodeSync(PhiSettings);
 const DRIVER_KIND = ProviderDriverKind.make("phi");
@@ -115,9 +116,15 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnv,
       });
+      // Exowatt: the probe learns the installed Phi version; the adapter asks it
+      // before mid-thread set_model. Unknown (probe not run yet) means yes.
+      const probedVersion = yield* Ref.make<string | null>(null);
       const adapter = yield* makePhiAdapter(effectiveConfig, {
         environment: processEnv,
         instanceId,
+        supportsLiveModelSync: Ref.get(probedVersion).pipe(
+          Effect.map((version) => version === null || supportsPhiLiveModelSync(version)),
+        ),
       }).pipe(
         Effect.mapError(
           (cause) =>
@@ -138,6 +145,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         initialSnapshot: (settings) =>
           buildInitialPhiProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
         checkProvider: checkPhiProviderStatus(effectiveConfig, processEnv, cwd).pipe(
+          Effect.tap((snapshot) => Ref.set(probedVersion, snapshot.version)),
           Effect.map(stampIdentity),
           Effect.provideService(Crypto.Crypto, crypto),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
