@@ -305,7 +305,7 @@ it("hides provider-only tools from environment-auth bearer sessions", () => {
   expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "project_list")).toBe(true);
 });
 
-it("hides environment-only tools from in-app provider sessions", () => {
+it("shows in-app provider sessions the whole surface, preview tools included", () => {
   for (const name of [
     "client_settings_apply",
     "settings_update",
@@ -317,17 +317,20 @@ it("hides environment-only tools from in-app provider sessions", () => {
     "connector_add",
     "feads_configure",
     "project_create",
-    "project_update",
     "project_delete",
     "thread_delete",
     "thread_revert",
+    "thread_update",
+    "preview_open",
   ]) {
-    expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, name)).toBe(false);
-    expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, name)).toBe(true);
+    expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, name)).toBe(true);
   }
-  // The relay keeps its thread tools.
-  expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, "thread_update")).toBe(true);
-  expect(McpHttpServer.isMcpToolVisibleToScope(providerInvocation, "project_list")).toBe(true);
+  // An outside agent gets everything but the browser tools.
+  expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "settings_update")).toBe(
+    true,
+  );
+  expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "thread_delete")).toBe(true);
+  expect(McpHttpServer.isMcpToolVisibleToScope(environmentInvocation, "preview_open")).toBe(false);
 });
 
 it("filters tools/list responses for environment sessions and leaves everything else alone", () => {
@@ -359,12 +362,11 @@ it("filters tools/list responses for environment sessions and leaves everything 
     },
   });
 
-  // Provider sessions keep this list, byte for byte: nothing here is environment-only.
+  // Provider sessions keep the full list, byte for byte.
   const providerResponse = HttpServerResponse.jsonUnsafe(toolsList);
   expect(McpHttpServer.filterMcpToolsListResponse(providerInvocation, providerResponse)).toBe(
     providerResponse,
   );
-  // ...and lose the environment-only tools.
   const mixed = HttpServerResponse.jsonUnsafe({
     jsonrpc: "2.0",
     id: 5,
@@ -375,13 +377,7 @@ it("filters tools/list responses for environment sessions and leaves everything 
       ],
     },
   });
-  expect(
-    JSON.parse(decodeBody(McpHttpServer.filterMcpToolsListResponse(providerInvocation, mixed))),
-  ).toEqual({
-    jsonrpc: "2.0",
-    id: 5,
-    result: { tools: [{ name: "thread_list", inputSchema: { type: "object" } }] },
-  });
+  expect(McpHttpServer.filterMcpToolsListResponse(providerInvocation, mixed)).toBe(mixed);
 
   // A tools/list with nothing to hide is returned as the same response object.
   const cleanResponse = HttpServerResponse.jsonUnsafe({

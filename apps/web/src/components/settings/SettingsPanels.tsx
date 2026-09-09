@@ -757,7 +757,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       browserAutoShowFloatingPreview: DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
-      enableAgentThreadTools: DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools,
+      enableAgentP3Tools: DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools,
     });
     onRestored?.();
   };
