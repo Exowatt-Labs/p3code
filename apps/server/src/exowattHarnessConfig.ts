@@ -75,14 +75,29 @@ const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 
 /**
- * Phi, Claude Code, Cursor and OpenCode all take a `headers` object beside an
- * HTTP server's `url`, which is how a bearer token reaches the server. Codex
- * and Grok's `config.toml` has no equivalent, so P3 refuses to write a
- * token-bearing HTTP entry there rather than leave a config that 401s.
+ * Every harness P3 writes to can carry a bearer token on an HTTP server. The
+ * JSON harnesses (Phi, Claude Code, Cursor) and OpenCode take a `headers`
+ * object beside `url`; Codex spells the same thing `http_headers` and Grok
+ * `headers` in their `config.toml` (see `tomlHeaderKey`). Kept as a function
+ * because it is the one place the inventory's `supportsHttpHeaders` comes
+ * from, and a future format may not have anywhere to put one.
  */
-export function formatSupportsHttpHeaders(format: HarnessFormat): boolean {
-  return format !== "toml-mcp-servers";
+export function formatSupportsHttpHeaders(_format: HarnessFormat): boolean {
+  return true;
 }
+
+/**
+ * Codex reads an HTTP server's headers from `http_headers`, Grok from
+ * `headers`. Both are inline tables of string values; both harnesses also
+ * expand `${VAR}` inside them, which is why P3 writes the literal token and
+ * never a shell expansion it cannot escape.
+ */
+function tomlHeaderKey(harness: ExowattHarnessId): string {
+  return harness === "codex" ? "http_headers" : "headers";
+}
+
+/** Both TOML spellings, so a config written by either harness reads back. */
+const TOML_HEADER_KEYS = ["http_headers", "headers"] as const;
 const isHarnessConfigError = Schema.is(ExowattHarnessConfigError);
 const PhiMcpStatusEnvelope = Schema.Struct({
   schema: Schema.Literal(1),
@@ -391,13 +406,15 @@ function tomlString(value: string): string {
 function tomlServerBlock(input: ExowattHarnessMcpAddInput): string {
   const lines = [`[mcp_servers.${input.name}]`, "enabled = true"];
   if (input.transport === "http") {
-    if ((input.headers ?? []).length > 0) {
-      throw error(
-        "add",
-        "This harness's config cannot store HTTP headers, so P3 cannot add a connector that needs a token.",
+    lines.push(`url = ${tomlString(input.url ?? "")}`);
+    const headers = input.headers ?? [];
+    if (headers.length > 0) {
+      lines.push(
+        `${tomlHeaderKey(input.harness)} = { ${headers
+          .map((header) => `${tomlString(header.name)} = ${tomlString(header.value)}`)
+          .join(", ")} }`,
       );
     }
-    lines.push(`url = ${tomlString(input.url ?? "")}`);
   } else {
     lines.push(`command = ${tomlString(input.command ?? "")}`);
     if (input.args.length > 0) {
@@ -446,6 +463,128 @@ export function addMcpServerToContents(
       formattingOptions: jsonFormatting(base),
     }),
   );
+}
+
+/**
+ * Drop `[mcp_servers.<name>]` and the lines belonging to it — everything up to
+ * the next table header or the end of the file — so the fresh block can be
+ * appended without leaving the old one behind. Comments and settings outside
+ * the block are untouched; a comment written *inside* the old block belongs to
+ * the entry being replaced and goes with it.
+ */
+function removeTomlServerBlock(raw: string, name: string): string {
+  const sectionPattern = new RegExp(
+    `^\\[mcp_servers\\.${name}\\][^\\r\\n]*(?:\\r?\\n(?!\\[)[^\\r\\n]*)*(?:\\r?\\n)?`,
+    "m",
+  );
+  return raw.replace(sectionPattern, "");
+}
+
+/**
+ * Write an MCP server into a harness config, replacing an entry of the same
+ * name instead of refusing it. This is what the auto-connect reconciler needs:
+ * a `p3` entry whose token has rotated or whose server moved port has to be
+ * overwritten in place, and the harness only ever wants one entry per name.
+ */
+export function upsertMcpServerToContents(
+  format: HarnessFormat,
+  raw: string,
+  input: ExowattHarnessMcpAddInput,
+): string {
+  validateAddInput(input);
+  const base = raw.trim() === "" ? "{}\n" : raw;
+  if (format === "toml-mcp-servers") {
+    const parsed = parseTomlMcpConfig(raw, "config.toml");
+    if (parsed.warnings.length > 0) throw error("upsert", parsed.warnings[0] ?? "Invalid TOML.");
+    const remaining = removeTomlServerBlock(raw, input.name);
+    return `${remaining.trimEnd()}${remaining.trim() ? "\n\n" : ""}${tomlServerBlock(input)}`;
+  }
+
+  const parsed =
+    format === "opencode-json"
+      ? parseOpenCodeMcpConfig(base, "opencode.json")
+      : parseJsonMcpConfig(base, "mcp.json");
+  if (parsed.warnings.length > 0) throw error("upsert", parsed.warnings[0] ?? "Invalid JSON.");
+  const property = format === "opencode-json" ? "mcp" : "mcpServers";
+  const value = format === "opencode-json" ? openCodeServer(input) : jsonServer(input);
+  return applyEdits(
+    base,
+    modify(base, [property, input.name], value, {
+      formattingOptions: jsonFormatting(base),
+    }),
+  );
+}
+
+/**
+ * One configured MCP server, with the header values the inventory deliberately
+ * leaves out. Server-side only: the auto-connect reconciler has to read the
+ * bearer token it wrote last time to decide whether it is still good, and that
+ * token must never cross the wire to a client.
+ */
+export interface HarnessMcpEntry {
+  readonly name: string;
+  readonly url: string | null;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+function headersFromRecord(
+  value: Record<string, unknown>,
+  keys: ReadonlyArray<string>,
+): Readonly<Record<string, string>> {
+  for (const key of keys) {
+    const headers = record(value[key]);
+    if (!headers) continue;
+    return Object.fromEntries(
+      Object.entries(headers).flatMap(([name, headerValue]) =>
+        typeof headerValue === "string" ? [[name, headerValue] as const] : [],
+      ),
+    );
+  }
+  return {};
+}
+
+function entriesFromRecord(
+  servers: Record<string, unknown>,
+  headerKeys: ReadonlyArray<string>,
+): ReadonlyArray<HarnessMcpEntry> {
+  return Object.entries(servers).flatMap(([name, value]) => {
+    const valueRecord = record(value);
+    if (!valueRecord) return [];
+    return [
+      {
+        name,
+        url: typeof valueRecord.url === "string" ? valueRecord.url : null,
+        headers: headersFromRecord(valueRecord, headerKeys),
+      } satisfies HarnessMcpEntry,
+    ];
+  });
+}
+
+/**
+ * The configured servers of one harness config, headers included. Returns an
+ * empty list for a config P3 cannot parse: the reconciler treats that the same
+ * as "no entry", and refuses to write over a file it does not understand.
+ */
+export function parseHarnessMcpEntries(
+  format: HarnessFormat,
+  raw: string,
+): ReadonlyArray<HarnessMcpEntry> {
+  if (raw.trim() === "") return [];
+  if (format === "toml-mcp-servers") {
+    try {
+      const root = record(parseToml(raw));
+      const servers = record(root?.mcp_servers);
+      return servers ? entriesFromRecord(servers, TOML_HEADER_KEYS) : [];
+    } catch {
+      return [];
+    }
+  }
+  const errors: ParseError[] = [];
+  const parsed = parseJsonc(raw, errors, { allowTrailingComma: true, disallowComments: false });
+  const root = record(parsed);
+  if (!root || errors.length > 0) return [];
+  const servers = record(format === "opencode-json" ? root.mcp : root.mcpServers);
+  return servers ? entriesFromRecord(servers, ["headers"]) : [];
 }
 
 export function toggleMcpServerInContents(
@@ -584,6 +723,70 @@ export const addHarnessMcpServer = Effect.fn("addHarnessMcpServer")(function* (
         : error("add", cause instanceof Error ? cause.message : String(cause)),
   });
 });
+
+export const upsertHarnessMcpServer = Effect.fn("upsertHarnessMcpServer")(function* (
+  input: ExowattHarnessMcpAddInput,
+) {
+  const env = yield* HarnessLaunchEnvironment.forChild();
+  return yield* Effect.tryPromise({
+    try: async () => {
+      const location = resolveHarnessLocations(env.HOME || NodeOS.homedir(), env)[input.harness];
+      const configPath = await existingConfigPath(location);
+      const raw = await readOptional(configPath);
+      const next = upsertMcpServerToContents(location.format, raw, input);
+      await atomicWrite(configPath, next);
+      return list(env);
+    },
+    catch: (cause) =>
+      isHarnessConfigError(cause)
+        ? cause
+        : error("upsert", cause instanceof Error ? cause.message : String(cause)),
+  });
+});
+
+/**
+ * What one harness's config says today, for code that has to decide whether to
+ * write at all. `installed` is whether the harness's own directory exists: P3
+ * configures the harnesses on the machine, and must not conjure a config
+ * directory for a harness the person never installed.
+ */
+export interface HarnessMcpState {
+  readonly harness: ExowattHarnessId;
+  readonly label: string;
+  readonly installed: boolean;
+  readonly configPath: string;
+  readonly entries: ReadonlyArray<HarnessMcpEntry>;
+}
+
+export const readHarnessMcpState = Effect.fn("readHarnessMcpState")(function* (
+  harness: ExowattHarnessId,
+) {
+  const env = yield* HarnessLaunchEnvironment.forChild();
+  return yield* Effect.tryPromise({
+    try: async (): Promise<HarnessMcpState> => {
+      const location = resolveHarnessLocations(env.HOME || NodeOS.homedir(), env)[harness];
+      const installed = await NodeFSP.stat(location.rootPath)
+        .then((stats) => stats.isDirectory())
+        .catch(() => false);
+      const configPath = await existingConfigPath(location);
+      const raw = installed ? await readOptional(configPath) : "";
+      return {
+        harness,
+        label: location.label,
+        installed,
+        configPath,
+        entries: parseHarnessMcpEntries(location.format, raw),
+      };
+    },
+    catch: (cause) =>
+      isHarnessConfigError(cause)
+        ? cause
+        : error("read", cause instanceof Error ? cause.message : String(cause)),
+  });
+});
+
+/** Every harness P3 knows about, in the order the inventory reports them. */
+export const HARNESS_IDS: ReadonlyArray<ExowattHarnessId> = HARNESSES;
 
 export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(function* (
   input: ExowattHarnessMcpToggleInput,

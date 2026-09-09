@@ -11,6 +11,7 @@ import {
   EXOWATT_P3_MCP_PATH,
   type ExowattConnectorAddInput,
   type ExowattConnectorAddResult,
+  type ExowattConnectorAutoConnectReport,
   type ExowattConnectorCatalogEntry,
   type ExowattConnectorListResult,
   type ExowattFeadsAckInput,
@@ -39,6 +40,7 @@ import {
   HarnessToolError,
   type HarnessToolName,
 } from "@t3tools/contracts";
+import { normalizeMcpUrl } from "@t3tools/shared/mcpUrl";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -46,6 +48,7 @@ import type { ChildProcessSpawner } from "effect/unstable/process";
 
 import type * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "../../../exowattConnectors.ts";
 import * as ExowattHarnessConfig from "../../../exowattHarnessConfig.ts";
 import * as FeadsBridge from "../../../feads/FeadsBridge.ts";
@@ -58,6 +61,7 @@ import { HarnessToolkit } from "./tools.ts";
 
 type Deps =
   | McpInvocationContext.McpInvocationContext
+  | ExowattConnectorAutoConnect.ExowattConnectorAutoConnect
   | HarnessLaunchEnvironment.HarnessLaunchEnvironment
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
@@ -169,22 +173,11 @@ const harnessAssetToggle = Effect.fn("HarnessToolkit.harness_asset_toggle")(func
 });
 
 /**
- * Compare two MCP urls the way a harness config would: scheme and host are
- * case-insensitive, a trailing slash means nothing, everything else has to
- * match. Sibling of `normalizeMcpUrl` in
- * `apps/web/src/components/exowatt-customize/exowattConnectors.logic.ts`,
- * which does the same join for the Customize page.
+ * Compare two MCP urls the way a harness config would. The join itself lives
+ * in `@t3tools/shared/mcpUrl`, shared with the Customize page and the
+ * auto-connect reconciler; the alias keeps this module's vocabulary.
  */
-export function normalizeConnectorUrl(url: string | undefined | null): string | null {
-  const trimmed = url?.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}`.toLowerCase();
-  } catch {
-    return trimmed.replace(/\/+$/, "").toLowerCase();
-  }
-}
+export const normalizeConnectorUrl = normalizeMcpUrl;
 
 /** The url P3 would write for a catalog entry; `null` when its origin is unknown. */
 export function resolveConnectorUrl(
@@ -359,6 +352,19 @@ const connectorAdd = Effect.fn("HarnessToolkit.connector_add")(function* (
   };
 });
 
+/**
+ * The same reconciliation the server runs at startup and every twelve hours.
+ * It is the reconciler that decides whether anything needs writing, so calling
+ * this on an already-connected machine costs one read per harness.
+ */
+const connectorReconcile = Effect.fn("HarnessToolkit.connector_reconcile")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ExowattConnectorAutoConnectReport, HarnessToolError, Deps> {
+  yield* requireEnvironmentSession("connector_reconcile");
+  const autoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
+  return yield* autoConnect.reconcileNow;
+});
+
 const feadsStatus = Effect.fn("HarnessToolkit.feads_status")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattFeadsStatus, HarnessToolError, Deps> {
@@ -441,6 +447,7 @@ export const harnessHandlers = {
   harness_asset_toggle: harnessAssetToggle,
   connector_list: connectorList,
   connector_add: connectorAdd,
+  connector_reconcile: connectorReconcile,
   feads_status: feadsStatus,
   feads_configure: feadsConfigure,
   feads_clear: feadsClear,

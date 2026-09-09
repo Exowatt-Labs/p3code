@@ -114,6 +114,7 @@ import * as ServerConfig from "./config.ts";
 import * as ServerConfigSnapshot from "./serverConfigSnapshot.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
+import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
@@ -1269,6 +1270,7 @@ const layerWsRpc = (
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+      const exowattAutoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
       const feads = yield* FeadsService.FeadsService;
       const feadsBridge = yield* FeadsBridge.FeadsBridge;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());

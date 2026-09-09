@@ -766,7 +766,9 @@ const layerMakeServer = Layer.unwrap(
           .publish(state)
           .pipe(
             Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to persist server runtime state", { cause }),
+              Effect.logWarning("Failed to persist server runtime state", { cause }).pipe(
+                Effect.as(false),
+              ),
             ),
           );
       }),
