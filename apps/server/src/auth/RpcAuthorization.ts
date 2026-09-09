@@ -116,6 +116,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattHarnessAssetToggle]: AuthOrchestrationOperateScope,
   // Minting a bearer session is access management, not orchestration.
   [WS_METHODS.exowattConnectorsIssueAgentToken]: AuthAccessWriteScope,
+  // Reconciling mints and revokes sessions too.
+  [WS_METHODS.exowattConnectorsReconcile]: AuthAccessWriteScope,
   [WS_METHODS.exowattFeadsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFeadsConfigure]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattFeadsClear]: AuthOrchestrationOperateScope,

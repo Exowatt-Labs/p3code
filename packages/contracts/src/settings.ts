@@ -1239,6 +1239,20 @@ export const ServerSettings = Schema.Struct({
   exowattClientSettingsPush: ExowattClientSettingsPush.pipe(
     Schema.withDecodingDefault(Effect.succeed(EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH)),
   ),
+  /**
+   * Whether P3 keeps itself connected to the coding harnesses installed on
+   * this machine: at startup and every twelve hours it writes a `p3` MCP entry
+   * with a fresh agent token into each harness's own config, and rotates the
+   * token before it expires. Off means the Customize › MCP "Add to" buttons
+   * (and `connector_add`) are the only way in.
+   *
+   * Server-authoritative: it is the server that owns the harness configs and
+   * mints the tokens, and the answer must not differ between the desktop
+   * window and a phone attached to the same server.
+   */
+  exowattAutoConnectHarnesses: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -1476,6 +1490,10 @@ export const ServerSettingsPatch = Schema.Struct({
   usagePriceOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageModelPriceOverride)),
   ),
+  // Whole-value replacement, like `providerInstances`: a new push supersedes the
+  // previous one rather than merging its keys into it.
+  exowattClientSettingsPush: Schema.optionalKey(ExowattClientSettingsPush),
+  exowattAutoConnectHarnesses: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

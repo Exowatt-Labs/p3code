@@ -23,6 +23,10 @@
       "types": "./src/model.ts",
       "import": "./src/model.ts"
     },
+    "./mcpUrl": {
+      "types": "./src/mcpUrl.ts",
+      "import": "./src/mcpUrl.ts"
+    },
     "./advertisedEndpoint": {
       "types": "./src/advertisedEndpoint.ts",
       "import": "./src/advertisedEndpoint.ts"

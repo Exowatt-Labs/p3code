@@ -15,6 +15,7 @@ import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as ServerConfig from "./config.ts";
+import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import {
   otlpTracesProxyRouteLayer,
   assetRouteLayer,
@@ -478,6 +479,7 @@ const AntigravityInstallationRefreshLive = Layer.effectDiscard(
 const RuntimeCoreDependenciesLive = ReactorLayerLive.pipe(
   Layer.provideMerge(AntigravityInstallationRefreshLive),
   Layer.provideMerge(ProviderAuthServiceLive),
+  Layer.provideMerge(ExowattConnectorAutoConnect.layer),
   // Core Services
   Layer.provideMerge(ServerSettingsLayerLive),
   Layer.provideMerge(CheckpointingLayerLive),
@@ -628,14 +630,24 @@ export const makeServerLayer = Layer.unwrap(
             config,
             port: address.port,
           });
-          yield* persistServerRuntimeState({
+          const persisted = yield* persistServerRuntimeState({
             path: config.serverRuntimeStatePath,
             state,
           }).pipe(
+            Effect.as(true),
             Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to persist server runtime state", { cause }),
+              Effect.logWarning("Failed to persist server runtime state", { cause }).pipe(
+                Effect.as(false),
+              ),
             ),
           );
+          // Exowatt: the auto-connect reconciler writes this origin into the
+          // machine's harness configs, so it cannot run until the origin is on
+          // disk for it to read.
+          if (persisted) {
+            const autoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
+            yield* autoConnect.start();
+          }
         }),
         () =>
           clearPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
