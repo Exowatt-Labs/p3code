@@ -4,7 +4,7 @@
 // apps/server/src/provider/phi/PhiRpc.ts) against what the Forca feed actually
 // publishes. A version above the feed's `latest.version` would demand a Phi
 // nobody can install: the floor strands every user at "Phi vX is too old", the
-// recommended version makes the probe's `phi update --self` a no-op every
+// recommended version makes the probe's automatic Phi update a no-op every
 // session. That is exactly what happened when the floor moved to 0.83.0-exo.35
 // while installs sat on exo.32.
 //

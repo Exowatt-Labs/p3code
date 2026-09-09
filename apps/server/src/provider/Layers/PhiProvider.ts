@@ -482,6 +482,14 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
       selfUpdateNote = `P3 Code updated Phi from v${outcome.from} to v${outcome.to}.`;
     } else {
       selfUpdateNote = outcome.reason.length > 0 ? outcome.reason : undefined;
+      if (selfUpdateNote !== undefined) {
+        // The provider row carries this too, but operators read server logs.
+        yield* Effect.logWarning("Phi self-update did not bring Phi up to date.", {
+          installedVersion: version,
+          recommended: RECOMMENDED_PHI_VERSION,
+          reason: selfUpdateNote,
+        });
+      }
       if (!isSupportedPhiVersion(version)) {
         return buildServerProvider({
           presentation: PHI_PRESENTATION,
