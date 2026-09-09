@@ -39,6 +39,7 @@ import {
   type ExowattHarnessMcpToggleResult,
   HarnessToolError,
   type HarnessToolName,
+  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import { normalizeMcpUrl } from "@t3tools/shared/mcpUrl";
 import * as Effect from "effect/Effect";
@@ -81,14 +82,14 @@ const toolError = (tool: HarnessToolName, harness: ExowattHarnessId | null, deta
  * issue itself a token, so it gets a refusal even though the tools are listed
  * for it.
  */
-export const requireEnvironmentSession = (tool: HarnessToolName) =>
+export const requireP3Access = (tool: HarnessToolName) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (invocation.principal !== "environment-session") {
+    if (!invocation.capabilities.has(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY)) {
       return yield* toolError(
         tool,
         null,
-        "only an environment session (a token from `t3 agent token`) may configure harnesses; an in-app agent session cannot.",
+        `MCP credential does not grant the ${EXOWATT_COMMAND_CENTER_MCP_CAPABILITY} capability; harness tools need it.`,
       );
     }
     return invocation;
@@ -113,7 +114,7 @@ const feadsError = (tool: HarnessToolName) => (cause: ExowattFeadsError) =>
 const harnessMcpList = Effect.fn("HarnessToolkit.harness_mcp_list")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattHarnessMcpInventoryResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("harness_mcp_list");
+  yield* requireP3Access("harness_mcp_list");
   return yield* ExowattHarnessConfig.listHarnessMcpConfigs().pipe(
     Effect.mapError(harnessConfigError("harness_mcp_list", null)),
   );
@@ -122,7 +123,7 @@ const harnessMcpList = Effect.fn("HarnessToolkit.harness_mcp_list")(function* (
 const harnessMcpAdd = Effect.fn("HarnessToolkit.harness_mcp_add")(function* (
   input: ExowattHarnessMcpAddInput,
 ): Effect.fn.Return<ExowattHarnessMcpInventoryResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("harness_mcp_add");
+  yield* requireP3Access("harness_mcp_add");
   return yield* ExowattHarnessConfig.addHarnessMcpServer(input).pipe(
     Effect.mapError(harnessConfigError("harness_mcp_add", input.harness)),
   );
@@ -131,7 +132,7 @@ const harnessMcpAdd = Effect.fn("HarnessToolkit.harness_mcp_add")(function* (
 const harnessMcpToggle = Effect.fn("HarnessToolkit.harness_mcp_toggle")(function* (
   input: ExowattHarnessMcpToggleInput,
 ): Effect.fn.Return<ExowattHarnessMcpToggleResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("harness_mcp_toggle");
+  yield* requireP3Access("harness_mcp_toggle");
   const binaryPath = yield* phiBinaryPath;
   return yield* ExowattHarnessConfig.toggleHarnessMcpServer(input, binaryPath).pipe(
     Effect.mapError(harnessConfigError("harness_mcp_toggle", input.harness)),
@@ -141,7 +142,7 @@ const harnessMcpToggle = Effect.fn("HarnessToolkit.harness_mcp_toggle")(function
 const harnessMcpStatus = Effect.fn("HarnessToolkit.harness_mcp_status")(function* (
   input: ExowattHarnessMcpStatusInput,
 ): Effect.fn.Return<ExowattHarnessMcpStatusResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("harness_mcp_status");
+  yield* requireP3Access("harness_mcp_status");
   const binaryPath = yield* phiBinaryPath;
   return yield* ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, binaryPath);
 });
@@ -149,7 +150,7 @@ const harnessMcpStatus = Effect.fn("HarnessToolkit.harness_mcp_status")(function
 const harnessMcpConnect = Effect.fn("HarnessToolkit.harness_mcp_connect")(function* (
   input: ExowattHarnessMcpConnectInput,
 ): Effect.fn.Return<ExowattHarnessMcpConnectResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("harness_mcp_connect");
+  yield* requireP3Access("harness_mcp_connect");
   const binaryPath = yield* phiBinaryPath;
   return yield* ExowattHarnessConfig.connectHarnessMcpServer(input, binaryPath);
 });
@@ -157,7 +158,7 @@ const harnessMcpConnect = Effect.fn("HarnessToolkit.harness_mcp_connect")(functi
 const harnessAssetList = Effect.fn("HarnessToolkit.harness_asset_list")(function* (
   input: ExowattHarnessAssetListInput,
 ): Effect.fn.Return<ExowattHarnessAssetInventoryResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("harness_asset_list");
+  yield* requireP3Access("harness_asset_list");
   return yield* ExowattHarnessConfig.listHarnessAssets(input).pipe(
     Effect.mapError(harnessConfigError("harness_asset_list", null)),
   );
@@ -166,7 +167,7 @@ const harnessAssetList = Effect.fn("HarnessToolkit.harness_asset_list")(function
 const harnessAssetToggle = Effect.fn("HarnessToolkit.harness_asset_toggle")(function* (
   input: ExowattHarnessAssetToggleInput,
 ): Effect.fn.Return<ExowattHarnessAssetInventoryResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("harness_asset_toggle");
+  yield* requireP3Access("harness_asset_toggle");
   return yield* ExowattHarnessConfig.toggleHarnessAsset(input).pipe(
     Effect.mapError(harnessConfigError("harness_asset_toggle", input.harness)),
   );
@@ -255,7 +256,7 @@ const recordedServerOrigin = Effect.gen(function* () {
 const connectorList = Effect.fn("HarnessToolkit.connector_list")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattConnectorListResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("connector_list");
+  yield* requireP3Access("connector_list");
   const inventory = yield* ExowattHarnessConfig.listHarnessMcpConfigs().pipe(
     Effect.mapError(harnessConfigError("connector_list", null)),
   );
@@ -285,7 +286,7 @@ const connectorList = Effect.fn("HarnessToolkit.connector_list")(function* (
 const connectorAdd = Effect.fn("HarnessToolkit.connector_add")(function* (
   input: ExowattConnectorAddInput,
 ): Effect.fn.Return<ExowattConnectorAddResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("connector_add");
+  yield* requireP3Access("connector_add");
   const fail = (detail: string) => toolError("connector_add", input.harness, detail);
   const entry = EXOWATT_CONNECTOR_CATALOG.find((candidate) => candidate.id === input.connector);
   if (entry === undefined)
@@ -360,7 +361,7 @@ const connectorAdd = Effect.fn("HarnessToolkit.connector_add")(function* (
 const connectorReconcile = Effect.fn("HarnessToolkit.connector_reconcile")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattConnectorAutoConnectReport, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("connector_reconcile");
+  yield* requireP3Access("connector_reconcile");
   const autoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
   return yield* autoConnect.reconcileNow;
 });
@@ -368,7 +369,7 @@ const connectorReconcile = Effect.fn("HarnessToolkit.connector_reconcile")(funct
 const feadsStatus = Effect.fn("HarnessToolkit.feads_status")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattFeadsStatus, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_status");
+  yield* requireP3Access("feads_status");
   const feads = yield* FeadsService.FeadsService;
   return yield* feads.status;
 });
@@ -376,7 +377,7 @@ const feadsStatus = Effect.fn("HarnessToolkit.feads_status")(function* (
 const feadsConfigure = Effect.fn("HarnessToolkit.feads_configure")(function* (
   input: ExowattFeadsConfigureInput,
 ): Effect.fn.Return<ExowattFeadsStatus, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_configure");
+  yield* requireP3Access("feads_configure");
   const feads = yield* FeadsService.FeadsService;
   return yield* feads.configure(input).pipe(Effect.mapError(feadsError("feads_configure")));
 });
@@ -384,7 +385,7 @@ const feadsConfigure = Effect.fn("HarnessToolkit.feads_configure")(function* (
 const feadsClear = Effect.fn("HarnessToolkit.feads_clear")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattFeadsStatus, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_clear");
+  yield* requireP3Access("feads_clear");
   const feads = yield* FeadsService.FeadsService;
   return yield* feads.clear().pipe(Effect.mapError(feadsError("feads_clear")));
 });
@@ -392,7 +393,7 @@ const feadsClear = Effect.fn("HarnessToolkit.feads_clear")(function* (
 const feadsTest = Effect.fn("HarnessToolkit.feads_test")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattFeadsTestResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_test");
+  yield* requireP3Access("feads_test");
   const feads = yield* FeadsService.FeadsService;
   return yield* feads.test().pipe(Effect.mapError(feadsError("feads_test")));
 });
@@ -400,7 +401,7 @@ const feadsTest = Effect.fn("HarnessToolkit.feads_test")(function* (
 const feadsAgentwatch = Effect.fn("HarnessToolkit.feads_agentwatch")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattFeadsAgentwatchSnapshot, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_agentwatch");
+  yield* requireP3Access("feads_agentwatch");
   const bridge = yield* FeadsBridge.FeadsBridge;
   // The subscription exists to hand the UI `changes`; a tool wants the
   // snapshot and nothing else, so the scope closes with the call.
@@ -412,7 +413,7 @@ const feadsAgentwatch = Effect.fn("HarnessToolkit.feads_agentwatch")(function* (
 const feadsMyIssues = Effect.fn("HarnessToolkit.feads_my_issues")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattFeadsMyIssuesSnapshot, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_my_issues");
+  yield* requireP3Access("feads_my_issues");
   const bridge = yield* FeadsBridge.FeadsBridge;
   return yield* Effect.scoped(
     Effect.map(bridge.subscribeMyIssues, (subscription) => subscription.latest),
@@ -422,7 +423,7 @@ const feadsMyIssues = Effect.fn("HarnessToolkit.feads_my_issues")(function* (
 const feadsInbox = Effect.fn("HarnessToolkit.feads_inbox")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<ExowattFeadsInboxSnapshot, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_inbox");
+  yield* requireP3Access("feads_inbox");
   const bridge = yield* FeadsBridge.FeadsBridge;
   return yield* Effect.scoped(
     Effect.map(bridge.subscribeInbox, (subscription) => subscription.latest),
@@ -432,7 +433,7 @@ const feadsInbox = Effect.fn("HarnessToolkit.feads_inbox")(function* (
 const feadsAck = Effect.fn("HarnessToolkit.feads_ack")(function* (
   input: ExowattFeadsAckInput,
 ): Effect.fn.Return<ExowattFeadsAckResult, HarnessToolError, Deps> {
-  yield* requireEnvironmentSession("feads_ack");
+  yield* requireP3Access("feads_ack");
   const bridge = yield* FeadsBridge.FeadsBridge;
   return yield* bridge.ackNotifications(input).pipe(Effect.mapError(feadsError("feads_ack")));
 });

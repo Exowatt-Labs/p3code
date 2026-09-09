@@ -499,27 +499,6 @@ const requireCapability = (tool: CommandCenterToolName) =>
   });
 
 /**
- * The bar for the tools that destroy work or own the environment's shape:
- * only an outside agent holding an environment session (a `t3 agent token`
- * bearer, revocable in Authorized Clients) may delete a thread or project,
- * revert a workspace, or create and reconfigure projects. The in-app relay
- * agent passes the user's words along; it must never be one prompt injection
- * away from deleting their work.
- */
-const requireEnvironmentSession = (tool: CommandCenterToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* requireCapability(tool);
-    if (invocation.principal !== "environment-session") {
-      return yield* toolError(
-        tool,
-        invocation.threadId,
-        `${tool} is only available to an outside agent holding an environment session, not to a thread's own agent. Ask the user to do this in the app.`,
-      );
-    }
-    return invocation;
-  });
-
-/**
  * `confirm: true` is a schema literal, so it cannot be omitted — this guards
  * the value a hand-built JSON payload could still get wrong.
  */
@@ -711,7 +690,7 @@ const readProject = (tool: CommandCenterToolName, projectId: ProjectId) =>
 const projectCreate = Effect.fn("CommandCenterToolkit.project_create")(function* (
   input: CommandCenterCreateProjectInput,
 ): Effect.fn.Return<CommandCenterCreateProjectResult, CommandCenterToolError, Deps> {
-  yield* requireEnvironmentSession("project_create");
+  yield* requireCapability("project_create");
   const workspaceRoot = yield* normalizeWorkspaceRoot("project_create", input.workspaceRoot, {
     createIfMissing: input.createWorkspaceRootIfMissing === true,
   });
@@ -732,7 +711,7 @@ const projectCreate = Effect.fn("CommandCenterToolkit.project_create")(function*
 const projectUpdate = Effect.fn("CommandCenterToolkit.project_update")(function* (
   input: CommandCenterUpdateProjectInput,
 ): Effect.fn.Return<CommandCenterProjectMutationResult, CommandCenterToolError, Deps> {
-  yield* requireEnvironmentSession("project_update");
+  yield* requireCapability("project_update");
   const { projectId } = input;
   if (
     input.title === undefined &&
@@ -774,7 +753,7 @@ const projectUpdate = Effect.fn("CommandCenterToolkit.project_update")(function*
 const projectDelete = Effect.fn("CommandCenterToolkit.project_delete")(function* (
   input: CommandCenterDeleteProjectInput,
 ): Effect.fn.Return<CommandCenterProjectMutationResult, CommandCenterToolError, Deps> {
-  yield* requireEnvironmentSession("project_delete");
+  yield* requireCapability("project_delete");
   yield* requireConfirmed("project_delete", null, input.confirm);
   yield* readProject("project_delete", input.projectId);
   const { sequence } = yield* dispatch("project_delete", null, {
@@ -1283,7 +1262,7 @@ const threadStop = Effect.fn("CommandCenterToolkit.thread_stop")(function* (
 const threadDelete = Effect.fn("CommandCenterToolkit.thread_delete")(function* (
   input: CommandCenterDeleteThreadInput,
 ): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
-  yield* requireEnvironmentSession("thread_delete");
+  yield* requireCapability("thread_delete");
   yield* requireConfirmed("thread_delete", input.threadId, input.confirm);
   // No shell read first: an archived thread is deletable too, and the decider
   // is the authority on whether the id exists.
@@ -1364,7 +1343,7 @@ const threadUnsnooze = Effect.fn("CommandCenterToolkit.thread_unsnooze")(functio
 const threadRevert = Effect.fn("CommandCenterToolkit.thread_revert")(function* (
   input: CommandCenterRevertInput,
 ): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
-  yield* requireEnvironmentSession("thread_revert");
+  yield* requireCapability("thread_revert");
   yield* requireConfirmed("thread_revert", input.threadId, input.confirm);
   const { sequence } = yield* dispatch("thread_revert", input.threadId, {
     type: "thread.checkpoint.revert",
