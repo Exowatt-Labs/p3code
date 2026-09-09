@@ -253,13 +253,16 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
    * "off" silently becoming "on" would violate the user's stated choice,
    * whereas the reverse costs an agent one toolset and is visible immediately.
    */
-  const agentBrowserAccessEnabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.enableAgentBrowserAccess),
+  const agentMcpAccess = serverSettings.getSettings.pipe(
+    Effect.map((settings) => ({
+      browser: settings.enableAgentBrowserAccess,
+      threadTools: settings.enableAgentThreadTools,
+    })),
     Effect.catch((cause) =>
       Effect.logWarning(
-        "Could not read server settings; withholding agent browser access for this session.",
+        "Could not read server settings; withholding agent browser and thread-tool access for this session.",
         { cause },
-      ).pipe(Effect.as(false)),
+      ).pipe(Effect.as({ browser: false, threadTools: false })),
     ),
   );
 
@@ -269,11 +272,13 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     modelSelection?: ModelSelection,
   ) =>
     Effect.gen(function* () {
-      // Exowatt: a Command Center relay session always gets a credential, with
-      // the "command-center" capability; browser access stays the user's call.
+      // Exowatt: every session gets the thread toolkit unless the user turned
+      // it off; a Command Center relay session always gets it, since the
+      // thread_* tools are its whole job. Browser access stays its own switch.
+      const access = yield* agentMcpAccess;
       const capabilities: Array<McpInvocationContext.McpCapability> = [];
-      if (yield* agentBrowserAccessEnabled) capabilities.push("preview");
-      if (isExowattRelayModelSelection(modelSelection)) {
+      if (access.browser) capabilities.push("preview");
+      if (access.threadTools || isExowattRelayModelSelection(modelSelection)) {
         capabilities.push(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY);
       }
       if (capabilities.length === 0) {

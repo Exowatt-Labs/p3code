@@ -289,6 +289,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "agent-thread-tools",
+    title: "Agent thread tools",
+    to: "/settings/integrations",
+    searchTerms: ["mcp p3 threads forward listen create agents sessions command center"],
+  },
+  {
     id: "agent-browser-access",
     title: "Agent browser access",
     to: "/settings/integrations",

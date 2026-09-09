@@ -11,6 +11,16 @@ For browser work, first call \`preview_status\`. If no automation-capable previe
 Do not switch to global browser skills, Chrome, Node REPL browser automation, standalone Playwright, or agent-browser merely because the preview is initially closed or a first call fails. Use an alternative browser system only when the T3 preview tools are absent, the user explicitly requests another browser, or \`preview_open\` returns an explicit unsupported/unavailable error. A failed T3 preview tool call should be inspected and retried with corrected arguments when the error is actionable.
 `;
 
+// Exowatt: the P3 thread toolkit rides the same `t3-code` MCP server. Short on
+// purpose: the tool descriptions carry the detail, this only says what the
+// tools are for and where the line is (the user decides, the agent relays).
+const P3_THREAD_TOOL_INSTRUCTIONS = `
+
+## P3 Code threads
+
+The \`t3-code\` MCP server also exposes P3 Code's own thread tools (\`project_list\`, \`thread_list\`, \`thread_status\`, \`thread_transcript\`, \`thread_summaries\`, \`thread_create\`, \`thread_forward\`, \`thread_listen\`, \`thread_update\`, …). Use them when the user asks about, hands work to, or wants to coordinate other threads in this P3 environment: read what another thread did, start a thread for a separable task and wait on it, or forward the user's words to it verbatim. Never answer another thread's approval or question on the user's behalf unless the user told you the answer.
+`;
+
 /**
  * The browser block is omitted entirely when the preview tools aren't attached.
  * Describing `preview_*` tools that aren't in the turn's tool list would be
@@ -21,8 +31,12 @@ Do not switch to global browser skills, Chrome, Node REPL browser automation, st
 const browserToolInstructions = (browserToolsAvailable: boolean): string =>
   browserToolsAvailable ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS : "";
 
+const threadToolInstructions = (threadToolsAvailable: boolean): string =>
+  threadToolsAvailable ? P3_THREAD_TOOL_INSTRUCTIONS : "";
+
 export const codexPlanModeDeveloperInstructions = (
   browserToolsAvailable: boolean,
+  threadToolsAvailable = false,
 ): string => `<collaboration_mode># Plan Mode (Conversational)
 
 You work in 3 phases, and you should *chat your way* to a great plan before finalizing it. A great plan is very detailed-intent- and implementation-wise-so that it can be handed to another engineer or agent to be implemented right away. It must be **decision complete**, where the implementer does not need to make any decisions.
@@ -151,11 +165,12 @@ Do not ask "should I proceed?" in the final output. The user can easily switch o
 Only produce at most one \`<proposed_plan>\` block per turn, and only when you are presenting a complete spec.
 
 If the user stays in Plan mode and asks for revisions after a prior \`<proposed_plan>\`, any new \`<proposed_plan>\` must be a complete replacement. If the user indicates that the prior plan is not acceptable but does not provide enough information to produce a complete replacement, address the concern and continue planning without producing a \`<proposed_plan>\` block. If the follow-up neither requires changes nor calls the plan into question (e.g. clarifying question), answer it before the block, then reproduce the prior \`<proposed_plan>\` unchanged.
-${browserToolInstructions(browserToolsAvailable)}
+${browserToolInstructions(browserToolsAvailable)}${threadToolInstructions(threadToolsAvailable)}
 </collaboration_mode>`;
 
 export const codexDefaultModeDeveloperInstructions = (
   browserToolsAvailable: boolean,
+  threadToolsAvailable = false,
 ): string => `<collaboration_mode># Collaboration Mode: Default
 
 You are now in Default mode. Any previous instructions for other modes (e.g. Plan mode) are no longer active.
@@ -167,7 +182,7 @@ Your active mode changes only when new developer instructions with a different \
 Use the \`request_user_input\` tool only when it is listed in the available tools for this turn.
 
 In Default mode, strongly prefer making reasonable assumptions and executing the user's request rather than stopping to ask questions. If you absolutely must ask a question because the answer cannot be discovered from local context and a reasonable assumption would be risky, ask the user directly with a concise plain-text question. Never write a multiple choice question as a textual assistant message.
-${browserToolInstructions(browserToolsAvailable)}
+${browserToolInstructions(browserToolsAvailable)}${threadToolInstructions(threadToolsAvailable)}
 </collaboration_mode>`;
 
 export interface CodexRuntimeInfo {
@@ -189,11 +204,13 @@ export function buildCodexDeveloperInstructions(
    * setting, so the prompt cannot claim tools the turn doesn't have.
    */
   browserToolsAvailable = true,
+  /** Exowatt: whether the P3 thread toolkit is attached to this turn. */
+  threadToolsAvailable = false,
 ): string {
   const base =
     interactionMode === "plan"
-      ? codexPlanModeDeveloperInstructions(browserToolsAvailable)
-      : codexDefaultModeDeveloperInstructions(browserToolsAvailable);
+      ? codexPlanModeDeveloperInstructions(browserToolsAvailable, threadToolsAvailable)
+      : codexDefaultModeDeveloperInstructions(browserToolsAvailable, threadToolsAvailable);
   return `${base}
 
 <runtime_info>In case you're asked: you are running in T3 Code through the Codex harness, as ${toSingleLine(runtime.model)} with ${toSingleLine(runtime.reasoningEffort)} reasoning effort. No need to mention this otherwise.</runtime_info>`;
