@@ -2268,6 +2268,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ...(serviceTier ? { serviceTier } : {}),
           ...(mcpSession
             ? {
+                mcpToolkits: {
+                  browser: mcpSession.capabilities.includes("preview"),
+                  threads: mcpSession.capabilities.includes("command-center"),
+                },
                 environment: {
                   ...(options?.environment ?? process.env),
                   T3_MCP_BEARER_TOKEN: mcpSession.authorizationHeader.replace(/^Bearer\s+/, ""),

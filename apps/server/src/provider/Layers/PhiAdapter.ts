@@ -13,6 +13,7 @@ import {
   RuntimeTaskId,
   ThreadId,
   TurnId,
+  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as Crypto from "effect/Crypto";
@@ -41,6 +42,7 @@ import {
 import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import { materializePhiP3Extension, materializePhiRelayMcpConfig } from "../phi/PhiP3Extension.ts";
+import { P3_PHI_THREAD_TOOLS_ENV } from "../phi/PhiP3ExtensionSource.ts";
 import {
   isExowattRelayModelSelection,
   P3_PHI_AGENT_PROFILE_ENV,
@@ -1376,6 +1378,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               ? {
                   P3_PHI_MCP_ENDPOINT: mcpSession.endpoint,
                   P3_PHI_MCP_AUTHORIZATION: mcpSession.authorizationHeader,
+                  [P3_PHI_THREAD_TOOLS_ENV]: mcpSession.capabilities.includes(
+                    EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+                  )
+                    ? "1"
+                    : "0",
                 }
               : {}),
             ...(relay

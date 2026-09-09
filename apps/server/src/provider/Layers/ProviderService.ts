@@ -732,8 +732,6 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       if (Object.keys(settings.projectAgentBrowserAccessOverrides).length === 0) {
         return settings.enableAgentBrowserAccess;
       }
-      // Provider-only runtimes may omit orchestration. An unresolved project
-      // must not bypass an explicit browser override.
       if (Option.isNone(projectionQuery)) return false;
       const thread = yield* projectionQuery.value.getThreadShellById(threadId);
       if (Option.isNone(thread)) return false;
@@ -746,6 +744,14 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       ).pipe(Effect.as(false)),
     ),
   );
+  const agentThreadToolsEnabled = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.enableAgentThreadTools),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not read thread-tool settings; withholding thread-tool access.", {
+        cause,
+      }).pipe(Effect.as(false)),
+    ),
+  );
 
   const prepareMcpSession = (
     threadId: ThreadId,
@@ -753,11 +759,13 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     modelSelection?: ModelSelection,
   ) =>
     Effect.gen(function* () {
-      // Exowatt: a Command Center relay session always gets a credential, with
-      // the "command-center" capability; browser access stays the user's call.
+      // Exowatt: every session gets the thread toolkit unless the user turned
+      // it off; a Command Center relay session always gets it, since the
+      // thread_* tools are its whole job. Browser access stays its own switch.
+      const access = yield* agentMcpAccess;
       const capabilities: Array<McpInvocationContext.McpCapability> = [];
       if (yield* agentBrowserAccessEnabled(threadId)) capabilities.push("preview");
-      if (isExowattRelayModelSelection(modelSelection)) {
+      if ((yield* agentThreadToolsEnabled) || isExowattRelayModelSelection(modelSelection)) {
         capabilities.push(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY);
       }
       if (capabilities.length === 0) {
