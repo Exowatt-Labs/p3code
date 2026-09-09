@@ -6,8 +6,8 @@
 // tool changes, what it returns, and which value goes where. Tool names are a
 // wire contract; keep them stable.
 //
-// An in-app agent (a provider session) is refused by every handler here — see
-// `requireEnvironmentSession` in handlers.ts.
+// Every handler requires the "command-center" capability (see `requireP3Access`
+// in handlers.ts); in-app agent sessions carry it and may change settings.
 import {
   McpSettingsKeybindingsResult,
   McpSettingsProviderListResult,

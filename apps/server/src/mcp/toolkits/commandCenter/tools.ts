@@ -8,11 +8,11 @@
 // behalf. Tool names are a wire contract; keep them stable.
 //
 // Between them the tools cover every thread and project action the UI offers,
-// so an outside agent is never worse off than the sidebar's context menu. The
-// ones that destroy work or reshape the environment (`thread_delete`,
-// `thread_revert`, `project_create`, `project_update`, `project_delete`) are
-// gated on an environment session in the handlers: a relay agent reading a
-// user's prompt must not be one injection away from them.
+// so an agent -- outside or in-app -- is never worse off than the sidebar's
+// context menu. The ones that destroy work (`thread_delete`, `thread_revert`,
+// `project_delete`) take `confirm: true`; the Command Center relay is pinned to
+// its thread tools by the Phi extension so a relayed prompt is never one
+// injection away from them.
 import {
   CommandCenterCreateProjectInput,
   CommandCenterCreateProjectResult,
@@ -84,7 +84,7 @@ export const ProjectListTool = Tool.make("project_list", {
 
 export const ProjectCreateTool = Tool.make("project_create", {
   description:
-    "Add a project rooted at a directory on this server, so threads can be created in it. Give it a default model unless every thread_create will name one. Only an outside agent holding an environment session may create projects.",
+    "Add a project rooted at a directory on this server, so threads can be created in it. Give it a default model unless every thread_create will name one.",
   parameters: CommandCenterCreateProjectInput,
   success: CommandCenterCreateProjectResult,
   failure: CommandCenterToolError,
@@ -95,7 +95,7 @@ export const ProjectCreateTool = Tool.make("project_create", {
 
 export const ProjectUpdateTool = Tool.make("project_update", {
   description:
-    "Change a project's settings — everything in the Project Settings dialog: name, workspace root, default model, default thread environment, favicon, and the script list. Pass only the fields to change; `scripts` replaces the whole list, so read it from project_list first. Only an outside agent holding an environment session may change project settings.",
+    "Change a project's settings — everything in the Project Settings dialog: name, workspace root, default model, default thread environment, favicon, and the script list. Pass only the fields to change; `scripts` replaces the whole list, so read it from project_list first.",
   parameters: CommandCenterUpdateProjectInput,
   success: CommandCenterProjectMutationResult,
   failure: CommandCenterToolError,
@@ -107,7 +107,7 @@ export const ProjectUpdateTool = Tool.make("project_update", {
 
 export const ProjectDeleteTool = Tool.make("project_delete", {
   description:
-    "Delete a project. Destructive and permanent: pass `confirm: true`, and `force: true` when it still has threads. Only an outside agent holding an environment session may delete a project; ask the user first.",
+    "Delete a project. Destructive and permanent: pass `confirm: true`, and `force: true` when it still has threads. Ask the user first.",
   parameters: CommandCenterDeleteProjectInput,
   success: CommandCenterProjectMutationResult,
   failure: CommandCenterToolError,
@@ -277,7 +277,7 @@ export const ThreadStopTool = Tool.make("thread_stop", {
 
 export const ThreadDeleteTool = Tool.make("thread_delete", {
   description:
-    "Delete a thread and its history. Destructive and permanent — there is no undo and no archive to restore from; prefer thread_update with `archived: true`. Pass `confirm: true`. Only an outside agent holding an environment session may delete a thread; ask the user first.",
+    "Delete a thread and its history. Destructive and permanent — there is no undo and no archive to restore from; prefer thread_update with `archived: true`. Pass `confirm: true`. Ask the user first.",
   parameters: CommandCenterDeleteThreadInput,
   success: CommandCenterMutationResult,
   failure: CommandCenterToolError,
@@ -346,7 +346,7 @@ export const ThreadUnsnoozeTool = Tool.make("thread_unsnooze", {
 
 export const ThreadRevertTool = Tool.make("thread_revert", {
   description:
-    "Roll a thread's workspace back to one of its turn checkpoints, discarding every file change made after it. Destructive: read thread_diff first, pass `confirm: true`, and only when the user asked. Only an outside agent holding an environment session may revert.",
+    "Roll a thread's workspace back to one of its turn checkpoints, discarding every file change made after it. Destructive: read thread_diff first, pass `confirm: true`, and only when the user asked.",
   parameters: CommandCenterRevertInput,
   success: CommandCenterMutationResult,
   failure: CommandCenterToolError,

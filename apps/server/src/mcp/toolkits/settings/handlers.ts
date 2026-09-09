@@ -30,6 +30,7 @@ import {
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,
   SettingsToolError,
+  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import { BUILT_IN_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Effect from "effect/Effect";
@@ -76,13 +77,13 @@ const toolError = (tool: McpSettingsToolName, detail: string) =>
  * belongs to an agent P3 itself started, which must not be able to change the
  * environment it runs in.
  */
-export const requireEnvironmentSession = (tool: McpSettingsToolName) =>
+export const requireP3Access = (tool: McpSettingsToolName) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (invocation.principal !== "environment-session") {
+    if (!invocation.capabilities.has(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY)) {
       return yield* toolError(
         tool,
-        "Settings tools require an environment session credential (`t3 agent token`); an in-app agent session cannot change server settings.",
+        `MCP credential does not grant the ${EXOWATT_COMMAND_CENTER_MCP_CAPABILITY} capability; settings tools need it.`,
       );
     }
     return invocation;
@@ -121,7 +122,7 @@ const providerListResult = (
 const settingsGet = Effect.fn("SettingsToolkit.settings_get")(function* (
   _input: Record<string, never>,
 ) {
-  yield* requireEnvironmentSession("settings_get");
+  yield* requireP3Access("settings_get");
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const settings = yield* serverSettings.getSettings.pipe(
     Effect.mapError((cause) => toolError("settings_get", cause.message)),
@@ -132,7 +133,7 @@ const settingsGet = Effect.fn("SettingsToolkit.settings_get")(function* (
 const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
   input: McpSettingsUpdateInput,
 ) {
-  yield* requireEnvironmentSession("settings_update");
+  yield* requireP3Access("settings_update");
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const settings = yield* serverSettings
     .updateSettings(input.patch)
@@ -143,7 +144,7 @@ const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
 const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function* (
   _input: Record<string, never>,
 ) {
-  yield* requireEnvironmentSession("server_config_get");
+  yield* requireP3Access("server_config_get");
   return yield* loadServerConfigSnapshot({
     keybindings: yield* Keybindings.Keybindings,
     providerRegistry: yield* ProviderRegistry.ProviderRegistry,
@@ -159,7 +160,7 @@ const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function*
 const keybindingList = Effect.fn("SettingsToolkit.keybinding_list")(function* (
   _input: Record<string, never>,
 ) {
-  yield* requireEnvironmentSession("keybinding_list");
+  yield* requireP3Access("keybinding_list");
   const keybindings = yield* Keybindings.Keybindings;
   const state = yield* keybindings.loadConfigState.pipe(
     Effect.mapError((cause) => toolError("keybinding_list", cause.message)),
@@ -170,7 +171,7 @@ const keybindingList = Effect.fn("SettingsToolkit.keybinding_list")(function* (
 const keybindingUpsert = Effect.fn("SettingsToolkit.keybinding_upsert")(function* (
   input: ServerUpsertKeybindingInput,
 ) {
-  yield* requireEnvironmentSession("keybinding_upsert");
+  yield* requireP3Access("keybinding_upsert");
   const keybindings = yield* Keybindings.Keybindings;
   const resolved = yield* keybindings
     .upsertKeybindingRule(input)
@@ -184,7 +185,7 @@ const keybindingUpsert = Effect.fn("SettingsToolkit.keybinding_upsert")(function
 const keybindingRemove = Effect.fn("SettingsToolkit.keybinding_remove")(function* (
   input: ServerRemoveKeybindingInput,
 ) {
-  yield* requireEnvironmentSession("keybinding_remove");
+  yield* requireP3Access("keybinding_remove");
   const keybindings = yield* Keybindings.Keybindings;
   const resolved = yield* keybindings
     .removeKeybindingRule(input)
@@ -195,7 +196,7 @@ const keybindingRemove = Effect.fn("SettingsToolkit.keybinding_remove")(function
 const providerList = Effect.fn("SettingsToolkit.provider_list")(function* (
   _input: Record<string, never>,
 ) {
-  yield* requireEnvironmentSession("provider_list");
+  yield* requireP3Access("provider_list");
   const registry = yield* ProviderRegistry.ProviderRegistry;
   return providerListResult(yield* registry.getProviders);
 });
@@ -203,7 +204,7 @@ const providerList = Effect.fn("SettingsToolkit.provider_list")(function* (
 const providerRefresh = Effect.fn("SettingsToolkit.provider_refresh")(function* (
   input: McpSettingsProviderRefreshInput,
 ) {
-  yield* requireEnvironmentSession("provider_refresh");
+  yield* requireP3Access("provider_refresh");
   const registry = yield* ProviderRegistry.ProviderRegistry;
   const providers =
     input.instanceId !== undefined
@@ -215,7 +216,7 @@ const providerRefresh = Effect.fn("SettingsToolkit.provider_refresh")(function* 
 const providerUpdate = Effect.fn("SettingsToolkit.provider_update")(function* (
   input: ServerProviderUpdateInput,
 ) {
-  yield* requireEnvironmentSession("provider_update");
+  yield* requireP3Access("provider_update");
   const runner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
   const updated = yield* runner
     .updateProvider(input)
@@ -237,7 +238,7 @@ const currentDefaultTheme = Effect.fn("SettingsToolkit.currentDefaultTheme")(fun
 const themeSet = Effect.fn("SettingsToolkit.theme_set")(function* (
   input: McpSettingsThemeSetInput,
 ): Effect.fn.Return<McpSettingsThemeSetResult, SettingsToolError, Deps> {
-  yield* requireEnvironmentSession("theme_set");
+  yield* requireP3Access("theme_set");
   const config = yield* ServerRuntimeConfig.ServerConfig;
   const themeId = input.themeId.trim();
   if (themeId.length > 0) {
@@ -266,7 +267,7 @@ const themeSet = Effect.fn("SettingsToolkit.theme_set")(function* (
 const themeList = Effect.fn("SettingsToolkit.theme_list")(function* (
   _input: Record<string, never>,
 ): Effect.fn.Return<McpSettingsThemeListResult, SettingsToolError, Deps> {
-  yield* requireEnvironmentSession("theme_list");
+  yield* requireP3Access("theme_list");
   const environmentThemes = yield* EnvironmentTheme.EnvironmentThemeService;
   const published = yield* environmentThemes.current;
   return {

@@ -72,13 +72,22 @@ describe("client settings push toolkit", () => {
     }).pipe(Effect.provide(layerFor(environmentSession))),
   );
 
-  it.effect("refuses an in-app provider session", () =>
+  it.effect("lets an in-app provider session with the capability push settings", () =>
+    Effect.gen(function* () {
+      const applied = yield* clientSettingsHandlers.client_settings_apply({
+        patch: { glassOpacity: 90 },
+      });
+      assert.deepStrictEqual([...applied.keys], ["glassOpacity"]);
+    }).pipe(Effect.provide(layerFor(providerSession))),
+  );
+
+  it.effect("refuses a credential without the command-center capability", () =>
     Effect.gen(function* () {
       const error = yield* clientSettingsHandlers
         .client_settings_apply({ patch: { glassOpacity: 90 } })
         .pipe(Effect.flip);
       assert.strictEqual(error._tag, "ClientSettingsToolError");
-      assert.match(error.detail, /environment bearer session/);
-    }).pipe(Effect.provide(layerFor(providerSession))),
+      assert.match(error.detail, /command-center/);
+    }).pipe(Effect.provide(layerFor({ ...providerSession, capabilities: new Set(["preview"]) }))),
   );
 });

@@ -3,6 +3,7 @@ import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
 
 import {
   isExowattRelayModelSelection,
+  PHI_RELAY_ACTIVE_MCP_TOOL_NAMES,
   PHI_RELAY_ALLOWED_TOOLS,
   PHI_RELAY_MCP_CONFIG,
   PHI_RELAY_SYSTEM_PROMPT,
@@ -59,6 +60,10 @@ describe("PhiRelayProfile", () => {
       expect(PHI_RELAY_SYSTEM_PROMPT).toContain(phiRelayToolName(tool));
     }
     expect(PHI_RELAY_ALLOWED_TOOLS).toEqual(["subagent"]);
+    // The relay is pinned to its thread tools even though the server offers more.
+    expect(PHI_RELAY_ACTIVE_MCP_TOOL_NAMES).toContain("mcp_p3_thread_forward");
+    expect(PHI_RELAY_ACTIVE_MCP_TOOL_NAMES).not.toContain("mcp_p3_thread_delete");
+    expect(PHI_RELAY_ACTIVE_MCP_TOOL_NAMES).not.toContain("mcp_p3_settings_update");
     // Relay, not planner.
     expect(PHI_RELAY_SYSTEM_PROMPT).toMatch(/do not plan, think, summarize, or decide/i);
     expect(PHI_RELAY_SYSTEM_PROMPT).toMatch(/verbatim/);
