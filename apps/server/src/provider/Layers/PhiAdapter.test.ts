@@ -286,6 +286,52 @@ describe("PhiAdapter", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect(
+    "exowatt: defers a live model change to the next turn on a Phi without persist:false",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePhiConnection();
+        const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+          runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+          makeConnection: () => Effect.succeed(fake.connection),
+          supportsLiveModelSync: Effect.succeed(false),
+        });
+        const threadId = ThreadId.make("phi-live-model-selection-gated-test");
+        yield* adapter.startSession({
+          threadId,
+          provider: ProviderDriverKind.make("phi"),
+          cwd: process.cwd(),
+          runtimeMode: "approval-required",
+        });
+        fake.requested.length = 0;
+        fake.sent.length = 0;
+
+        const modelSelection = {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-fable-5-1",
+        };
+        const session = yield* adapter.setModelSelection!({ threadId, modelSelection });
+
+        // No set_model went over the wire and the session still reports the model
+        // Phi is actually running.
+        assert.deepStrictEqual(fake.requested, []);
+        assert.deepStrictEqual(fake.sent, []);
+        assert.equal(session.model, "anthropic/claude-sonnet");
+
+        // The next message carries the selection, as it did before live sync.
+        yield* adapter.sendTurn({ threadId, input: "hello", modelSelection });
+        assert.deepStrictEqual(fake.requested, [
+          {
+            type: "set_model",
+            provider: "anthropic",
+            modelId: "claude-fable-5-1",
+            persist: false,
+          },
+        ]);
+        assert.equal((yield* adapter.listSessions())[0]?.model, "anthropic/claude-fable-5-1");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("keeps the displayed Phi model unchanged when set_model fails", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
