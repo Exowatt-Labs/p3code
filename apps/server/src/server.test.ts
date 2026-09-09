@@ -105,6 +105,7 @@ const collectQueueUntil = Effect.fn("TransferBudget.collectQueueUntil")(function
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as ServerConfig from "./config.ts";
+import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
@@ -966,6 +967,14 @@ const buildAppUnderTest = (options?: {
             Layer.provide(feadsServiceTestLayer),
           ),
         ),
+      ),
+      // Exowatt: the connector RPC reaches for the reconciler; these tests
+      // never exercise it, so it reports an empty run.
+      Layer.provide(
+        Layer.mock(ExowattConnectorAutoConnect.ExowattConnectorAutoConnect)({
+          reconcileNow: Effect.succeed({ enabled: false, origin: null, harnesses: [] }),
+          start: () => Effect.void,
+        }),
       ),
       Layer.provide(
         Layer.mock(BackgroundPolicy.BackgroundPolicy)({
