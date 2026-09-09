@@ -1887,6 +1887,7 @@ describe("PhiAdapter", () => {
             providerInstanceId: ProviderInstanceId.make("phi"),
             endpoint: "http://127.0.0.1:1/mcp",
             authorizationHeader: "Bearer test",
+            capabilities: ["preview", "command-center"],
           });
         } else {
           McpProviderSession.clearMcpProviderSession(threadId);
@@ -1915,6 +1916,9 @@ describe("PhiAdapter", () => {
         assert.equal(launchEnv?.P3_PHI_AGENT_PROFILE, "relay");
         assert.equal(launchEnv?.PHI_MCP_CONFIG, "/tmp/p3-phi-relay-mcp.json");
         assert.equal(launchEnv?.P3_PHI_MCP_ENDPOINT, "http://127.0.0.1:1/mcp");
+        // The relay gets its thread tools through Phi's native MCP client, but
+        // the extension is told either way; it skips the bridge for relays.
+        assert.equal(launchEnv?.P3_PHI_THREAD_TOOLS, "1");
         // The picker asked for "high"; the relay never thinks.
         assert.deepEqual(thinking, ["off"]);
       }).pipe(Effect.provide(testLayer)),
@@ -1932,6 +1936,8 @@ describe("PhiAdapter", () => {
         );
         assert.equal(launchEnv?.P3_PHI_AGENT_PROFILE, undefined);
         assert.equal(launchEnv?.PHI_MCP_CONFIG, undefined);
+        // Exowatt: a standard session gets the thread tools bridged by the extension.
+        assert.equal(launchEnv?.P3_PHI_THREAD_TOOLS, "1");
         assert.equal(launchEnv?.PHI_MCP_BROWSER_AUTH, "1");
         assert.deepEqual(thinking, ["high"]);
       }).pipe(Effect.provide(testLayer)),

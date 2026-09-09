@@ -261,7 +261,6 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-<<<<<<< HEAD
     linkPullRequest: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:link-pull-request",
       execute: (input: LinkThreadPullRequestInput) => linkThreadPullRequest(input),
@@ -271,11 +270,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     unlinkPullRequest: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unlink-pull-request",
       execute: (input: UnlinkThreadPullRequestInput) => unlinkThreadPullRequest(input),
-=======
+      scheduler,
+      concurrency,
+    }),
     setModelSelection: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-model-selection",
       execute: (input: SetThreadModelSelectionInput) => setThreadModelSelection(input),
->>>>>>> 0a986814ab (feat(phi): sync live model picker changes)
       scheduler,
       concurrency,
     }),

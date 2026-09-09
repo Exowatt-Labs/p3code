@@ -557,6 +557,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ...(settings.enableAgentBrowserAccess !== DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess
         ? ["Agent browser access"]
         : []),
+      ...(settings.enableAgentThreadTools !== DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools
+        ? ["Agent thread tools"]
+        : []),
     ],
     [
       isTextGenerationModelDirty,
@@ -573,6 +576,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.diffColorScheme,
       settings.chatWidth,
       settings.enableAgentBrowserAccess,
+      settings.enableAgentThreadTools,
       settings.confirmQuit,
       settings.confirmThreadArchive,
       settings.confirmThreadDelete,
@@ -748,6 +752,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       // name, so a user restoring defaults is told the agent regains access
       // rather than discovering it later.
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
+      enableAgentThreadTools: DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools,
     });
     onRestored?.();
   }, [
