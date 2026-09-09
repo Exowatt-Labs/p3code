@@ -65,6 +65,9 @@ export const applyExowattSchemaPatches = Effect.fn("applyExowattSchemaPatches")(
   ) {
     added.push(`projection_thread_messages.${EXOWATT_PROJECTION_MESSAGE_ORIGIN_COLUMN}`);
   }
+  if (yield* ensureColumn("projection_threads", "message_queue_json", "TEXT")) {
+    added.push("projection_threads.message_queue_json");
+  }
   if (added.length > 0) {
     yield* Effect.log("Exowatt schema patches applied").pipe(
       Effect.annotateLogs({ columns: added }),

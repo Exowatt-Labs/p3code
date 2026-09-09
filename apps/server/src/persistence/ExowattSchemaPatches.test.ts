@@ -19,6 +19,7 @@ layer("ExowattSchemaPatches", (it) => {
       const columns = yield* sql<{ readonly name: string }>`
         PRAGMA table_info(projection_threads)
       `;
+      assert.ok(columns.some((column) => column.name === "message_queue_json"));
       assert.ok(columns.some((column) => column.name === "exowatt_icon"));
       assert.ok(columns.some((column) => column.name === "exowatt_origin_json"));
       assert.ok(columns.some((column) => column.name === "exowatt_supervision_json"));

@@ -30,6 +30,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.0.38",
     title: "The Command Center is gone",
     items: [
+      "Messages sent while an agent works stay in a visible queue. Edit, reorder, remove, pause, or send them immediately; Phi shows when a message has actually entered its conversation, and keeps failed deliveries available to retry. The queue stays with the thread across reconnects and devices.",
       "Pets: Romeo now keeps you company while your agent works. Open Customize → Pets to change his size, turn him off, or import another pet.",
       "The Command Center page and its right-hand rail are removed, one release after they shipped: they repeated what the sidebar already shows. Agents is the flat list of agents across threads again. Next up, in small steps: the sidebar itself will say which threads need you and let you act from there, and any thread can be made the main thread that listens to the others and settles them.",
       "Nothing underneath is lost. The relay role on Phi models, the thread_* tools it uses, listeners, the keep-alive watchdog, who-dispatched-what, and the one-line digest and work-log rows in a relay thread's chat all stay; only the page around them is gone.",
