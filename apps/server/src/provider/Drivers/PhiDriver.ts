@@ -30,7 +30,6 @@ import {
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import type { ServerProviderDraft } from "../providerSnapshot.ts";
 import {
-  makeProviderMaintenanceCapabilities,
   makeStaticProviderMaintenanceResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
 } from "../providerMaintenance.ts";
@@ -39,22 +38,36 @@ import {
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
 } from "../providerUpdateSettings.ts";
-import { PHI_VERSIONS_MANIFEST_URL, supportsPhiLiveModelSync } from "../phi/PhiRpc.ts";
+import {
+  PHI_INSTALLER_URL,
+  PHI_VERSIONS_MANIFEST_URL,
+  supportsPhiLiveModelSync,
+} from "../phi/PhiRpc.ts";
 
 const decodePhiSettings = Schema.decodeSync(PhiSettings);
 const DRIVER_KIND = ProviderDriverKind.make("phi");
 // exowatt: latest version comes from the Forca versions feed (URL package
-// name → manifest lookup in providerMaintenance) and the update is phi's own
-// self-updater, which runs the Forca phi-install.sh for the newest release.
-const UPDATE = makeStaticProviderMaintenanceResolver(
-  makeProviderMaintenanceCapabilities({
-    provider: DRIVER_KIND,
-    packageName: PHI_VERSIONS_MANIFEST_URL,
-    updateExecutable: "phi",
-    updateArgs: ["update", "--self"],
-    updateLockKey: "phi",
-  }),
-);
+// name → manifest lookup in providerMaintenance). The update re-runs the Forca
+// installer: the standalone binary refuses `phi update --self` and names this
+// exact command as the way to update. Download first, then run, so a failed
+// download is an error rather than `sh` reading an empty pipe and exiting 0.
+const PHI_UPDATE_SCRIPT = [
+  "set -e",
+  'installer="$(mktemp)"',
+  `curl -fsSL "${PHI_INSTALLER_URL}" -o "$installer"`,
+  'sh "$installer"',
+  'rm -f "$installer"',
+].join("; ");
+const UPDATE = makeStaticProviderMaintenanceResolver({
+  provider: DRIVER_KIND,
+  packageName: PHI_VERSIONS_MANIFEST_URL,
+  update: {
+    command: `curl -fsSL ${PHI_INSTALLER_URL} | sh`,
+    executable: "sh",
+    args: ["-c", PHI_UPDATE_SCRIPT],
+    lockKey: "phi",
+  },
+});
 
 export type PhiDriverEnv =
   | BackgroundPolicy.BackgroundPolicy
@@ -145,7 +158,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         initialSnapshot: (settings) =>
           buildInitialPhiProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
         // Exowatt: the probe brings a Phi below RECOMMENDED_PHI_VERSION up to
-        // date itself (phi update --self) before reporting on it.
+        // date itself (re-running the Forca installer) before reporting on it.
         checkProvider: checkPhiProviderStatus(effectiveConfig, processEnv, cwd, {
           maintenanceCapabilities,
           httpClient,
