@@ -1832,15 +1832,14 @@ describe("thread_diff", () => {
 describe("Command Center destructive tools", () => {
   // A relay session holds the command-center capability, so only the principal
   // check stands between a prompt-injected in-app agent and the user's work.
-  it.effect("thread_delete refuses a thread's own agent and an unconfirmed caller", () =>
+  it.effect("thread_delete works for a thread's own agent and refuses an unconfirmed caller", () =>
     Effect.gen(function* () {
+      // Exowatt: an in-app agent may act on its environment; confirm is the guard.
       const relay = yield* makeHarness();
-      const refused = yield* commandCenterHandlers
+      yield* commandCenterHandlers
         .thread_delete({ threadId: WORKER_ID, confirm: true })
-        .pipe(Effect.flip, Effect.provide(relay.layer));
-      assert.strictEqual(refused.tool, "thread_delete");
-      assert.include(refused.detail, "environment session");
-      assert.deepStrictEqual(yield* recorded(relay.commands), []);
+        .pipe(Effect.provide(relay.layer));
+      assert.strictEqual((yield* recorded(relay.commands)).length, 1);
 
       const outside = yield* makeHarness({ invocation: environmentSessionScope() });
       const unconfirmed = yield* commandCenterHandlers
@@ -1866,15 +1865,14 @@ describe("Command Center destructive tools", () => {
     }),
   );
 
-  it.effect("thread_revert refuses a thread's own agent and an unconfirmed caller", () =>
+  it.effect("thread_revert works for a thread's own agent and refuses an unconfirmed caller", () =>
     Effect.gen(function* () {
+      // Exowatt: an in-app agent may act on its environment; confirm is the guard.
       const relay = yield* makeHarness();
-      const refused = yield* commandCenterHandlers
+      yield* commandCenterHandlers
         .thread_revert({ threadId: WORKER_ID, turnCount: 2, confirm: true })
-        .pipe(Effect.flip, Effect.provide(relay.layer));
-      assert.strictEqual(refused.tool, "thread_revert");
-      assert.include(refused.detail, "environment session");
-      assert.deepStrictEqual(yield* recorded(relay.commands), []);
+        .pipe(Effect.provide(relay.layer));
+      assert.strictEqual((yield* recorded(relay.commands)).length, 1);
 
       const outside = yield* makeHarness({ invocation: environmentSessionScope() });
       const unconfirmed = yield* commandCenterHandlers
@@ -1900,15 +1898,14 @@ describe("Command Center destructive tools", () => {
     }),
   );
 
-  it.effect("project_delete refuses a thread's own agent and an unconfirmed caller", () =>
+  it.effect("project_delete works for a thread's own agent and refuses an unconfirmed caller", () =>
     Effect.gen(function* () {
+      // Exowatt: an in-app agent may act on its environment; confirm is the guard.
       const relay = yield* makeHarness();
-      const refused = yield* commandCenterHandlers
+      yield* commandCenterHandlers
         .project_delete({ projectId: PROJECT_ID, confirm: true })
-        .pipe(Effect.flip, Effect.provide(relay.layer));
-      assert.strictEqual(refused.tool, "project_delete");
-      assert.include(refused.detail, "environment session");
-      assert.deepStrictEqual(yield* recorded(relay.commands), []);
+        .pipe(Effect.provide(relay.layer));
+      assert.strictEqual((yield* recorded(relay.commands)).length, 1);
 
       const outside = yield* makeHarness({ invocation: environmentSessionScope() });
       const unconfirmed = yield* commandCenterHandlers
@@ -1939,20 +1936,22 @@ describe("Command Center destructive tools", () => {
 });
 
 describe("Command Center project tools", () => {
-  it.effect("project_create and project_update refuse a thread's own agent", () =>
+  it.effect("project_create and project_update refuse a credential without the capability", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness();
+      const harness = yield* makeHarness({
+        invocation: scope({ capabilities: new Set(["preview"]) }),
+      });
       const created = yield* commandCenterHandlers
         .project_create({ title: "New", workspaceRoot: "/workspace/new" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(created.tool, "project_create");
-      assert.include(created.detail, "environment session");
+      assert.include(created.detail, "command-center");
 
       const updated = yield* commandCenterHandlers
         .project_update({ projectId: PROJECT_ID, title: "Renamed" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(updated.tool, "project_update");
-      assert.include(updated.detail, "environment session");
+      assert.include(updated.detail, "command-center");
 
       assert.deepStrictEqual(yield* recorded(harness.commands), []);
       // Refused before the workspace root was even normalized.

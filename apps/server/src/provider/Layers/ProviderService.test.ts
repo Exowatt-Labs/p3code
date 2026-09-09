@@ -5143,6 +5143,7 @@ describe("agent browser access", () => {
       readonly modelSelection?: ModelSelection;
       /** Exowatt: the thread toolkit is on by default; a few cases switch it off. */
       readonly enableAgentThreadTools?: boolean;
+      readonly enableAgentP3Tools?: boolean;
     },
   ) =>
     Effect.gen(function* () {
@@ -5227,6 +5228,8 @@ describe("agent browser access", () => {
             enableAgentBrowserAccess,
             enableAgentDeviceAccess,
             enableAgentThreadTools: options?.enableAgentThreadTools ?? true,
+            enableAgentP3Tools:
+              options?.enableAgentP3Tools ?? options?.enableAgentThreadTools ?? true,
             projectSettingsOverrides:
               projectOverride === undefined
                 ? {}
