@@ -5141,6 +5141,8 @@ describe("agent browser access", () => {
     options?: {
       readonly withoutOrchestration?: boolean;
       readonly modelSelection?: ModelSelection;
+      /** Exowatt: the thread toolkit is on by default; a few cases switch it off. */
+      readonly enableAgentThreadTools?: boolean;
     },
   ) =>
     Effect.gen(function* () {
@@ -5224,6 +5226,7 @@ describe("agent browser access", () => {
           ServerSettings.ServerSettingsService.layerTest({
             enableAgentBrowserAccess,
             enableAgentDeviceAccess,
+            enableAgentThreadTools: options?.enableAgentThreadTools ?? true,
             projectSettingsOverrides:
               projectOverride === undefined
                 ? {}
@@ -5274,11 +5277,24 @@ describe("agent browser access", () => {
   // The capability on the credential is the observable that matters: a session
   // always gets a credential (the pull request toolkit is never withheld), and
   // `preview` on it is what actually grants or denies the browser tools.
-  it.effect("issues a credential without preview when agent browser access is off", () =>
+  // Exowatt: the thread toolkit ("command-center") rides along by default.
+  it.effect("issues a credential with the thread toolkit but no preview when agent browser access is off", () =>
     Effect.gen(function* () {
       const threadId = asThreadId("thread-browser-off");
 
       const issued = yield* startSessionWith(false, threadId);
+
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "pull-requests"] }]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("issues a credential without the thread toolkit when it is switched off", () =>
+    Effect.gen(function* () {
+      const threadId = asThreadId("thread-browser-off-threads-off");
+
+      const issued = yield* startSessionWith(false, threadId, undefined, {
+        enableAgentThreadTools: false,
+      });
 
       assert.deepEqual(issued, [{ threadId, capabilities: ["pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -5291,6 +5307,20 @@ describe("agent browser access", () => {
       const issued = yield* startSessionWith(true, threadId);
 
       assert.deepEqual(issued, [
+        { threadId, capabilities: ["command-center", "device", "preview", "pull-requests"] },
+      ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("grants only browser and device access when the thread toolkit is switched off", () =>
+    Effect.gen(function* () {
+      const threadId = asThreadId("thread-threads-off");
+
+      const issued = yield* startSessionWith(true, threadId, undefined, {
+        enableAgentThreadTools: false,
+      });
+
+      assert.deepEqual(issued, [
         { threadId, capabilities: ["device", "preview", "pull-requests"] },
       ]);
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -5299,12 +5329,13 @@ describe("agent browser access", () => {
   // Exowatt: the Command Center relay needs its thread_* tools even when the
   // user has switched agent browser access off, and only relay sessions may
   // carry the capability that unlocks them.
-  it.effect("grants command-center to a relay session even with browser access off", () =>
+  it.effect("grants command-center to a relay session even with everything switched off", () =>
     Effect.gen(function* () {
       const threadId = asThreadId("thread-relay-browser-off");
 
       const issued = yield* startSessionWith(false, threadId, undefined, {
         modelSelection: relaySelection,
+        enableAgentThreadTools: false,
       });
 
       assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "pull-requests"] }]);
@@ -5325,12 +5356,13 @@ describe("agent browser access", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("never grants command-center to a standard session", () =>
+  it.effect("never grants command-center to a standard session once thread tools are off", () =>
     Effect.gen(function* () {
       const threadId = asThreadId("thread-standard");
 
       const issued = yield* startSessionWith(true, threadId, undefined, {
         modelSelection: { ...relaySelection, options: [{ id: "agentProfile", value: "standard" }] },
+        enableAgentThreadTools: false,
       });
 
       assert.deepEqual(issued, [{ threadId, capabilities: ["device", "preview", "pull-requests"] }]);
@@ -5343,7 +5375,7 @@ describe("agent browser access", () => {
 
       const issued = yield* startSessionWith({ browser: false, device: true }, threadId);
 
-      assert.deepEqual(issued, [{ threadId, capabilities: ["device", "pull-requests"] }]);
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "device", "pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5351,7 +5383,7 @@ describe("agent browser access", () => {
     Effect.gen(function* () {
       const threadId = asThreadId("thread-project-browser-off");
       const issued = yield* startSessionWith({ browser: true, device: false }, threadId, false);
-      assert.deepEqual(issued, [{ threadId, capabilities: ["pull-requests"] }]);
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5359,7 +5391,7 @@ describe("agent browser access", () => {
     Effect.gen(function* () {
       const threadId = asThreadId("thread-project-browser-off-device-on");
       const issued = yield* startSessionWith(true, threadId, false);
-      assert.deepEqual(issued, [{ threadId, capabilities: ["device", "pull-requests"] }]);
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "device", "pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5367,7 +5399,7 @@ describe("agent browser access", () => {
     Effect.gen(function* () {
       const threadId = asThreadId("thread-project-browser-on");
       const issued = yield* startSessionWith({ browser: false, device: false }, threadId, true);
-      assert.deepEqual(issued, [{ threadId, capabilities: ["preview", "pull-requests"] }]);
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "preview", "pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5377,7 +5409,7 @@ describe("agent browser access", () => {
       const issued = yield* startSessionWith({ browser: false, device: false }, threadId, {
         device: true,
       });
-      assert.deepEqual(issued, [{ threadId, capabilities: ["device", "pull-requests"] }]);
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "device", "pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5392,7 +5424,7 @@ describe("agent browser access", () => {
         { device: false },
         { withoutOrchestration: true },
       );
-      assert.deepEqual(issued, [{ threadId, capabilities: ["preview", "pull-requests"] }]);
+      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "preview", "pull-requests"] }]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

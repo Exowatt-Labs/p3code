@@ -932,6 +932,14 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       ).pipe(Effect.as({ browser: false, device: false })),
     ),
   );
+  const agentThreadToolsEnabled = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.enableAgentThreadTools),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not read thread-tool settings; withholding thread-tool access.", {
+        cause,
+      }).pipe(Effect.as(false)),
+    ),
+  );
 
   const agentAccessCapabilities = Effect.fn("ProviderService.agentAccessCapabilities")(function* (
     threadId: ThreadId,
@@ -977,9 +985,10 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
   ) =>
     Effect.gen(function* () {
       const capabilities = yield* agentAccessCapabilities(threadId);
-      // Exowatt: a Command Center relay session also carries the
-      // "command-center" capability that unlocks its thread_* tools.
-      if (isExowattRelayModelSelection(modelSelection)) {
+      // Exowatt: every session gets the thread toolkit unless the user turned
+      // it off; a Command Center relay session always gets it, since the
+      // thread_* tools are its whole job. Browser access stays its own switch.
+      if ((yield* agentThreadToolsEnabled) || isExowattRelayModelSelection(modelSelection)) {
         capabilities.add(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY);
       }
       const credential = yield* issueMcpCredential({ threadId, providerInstanceId, capabilities });

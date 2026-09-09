@@ -2322,6 +2322,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ...(serviceTier ? { serviceTier } : {}),
           ...(mcpSession
             ? {
+                mcpToolkits: {
+                  browser: mcpSession.capabilities.has("preview"),
+                  threads: mcpSession.capabilities.has("command-center"),
+                },
                 environment: {
                   ...McpProviderSession.withAgentDeviceEnvironment(
                     effectiveEnvironment ?? process.env,

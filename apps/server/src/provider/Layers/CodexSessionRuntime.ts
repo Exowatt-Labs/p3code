@@ -187,6 +187,16 @@ export interface CodexSessionRuntimeOptions {
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
   /** Capabilities the session's `t3-code` MCP credential grants; drives the prompt blocks. */
   readonly mcpCapabilities?: ReadonlySet<string>;
+  /**
+   * Exowatt: which P3 MCP toolkits the attached `t3-code` server exposes to
+   * this session, so the developer instructions describe exactly those tools.
+   * Absent means "derive from appServerArgs" (browser tools only), which is
+   * what callers that predate the thread toolkit expect.
+   */
+  readonly mcpToolkits?: {
+    readonly browser: boolean;
+    readonly threads: boolean;
+  };
 }
 
 export interface CodexSessionRuntimeSendTurnInput {
@@ -634,6 +644,8 @@ export function buildTurnStartParams(input: {
   readonly interactionMode?: ProviderInteractionMode;
   /** Defaults to true so callers that predate the agent-access gate are unchanged. */
   readonly browserToolsAvailable?: boolean | T3CodeToolAvailability;
+  /** Exowatt: whether the P3 thread toolkit is attached. Defaults to false. */
+  readonly threadToolsAvailable?: boolean;
 }): Effect.Effect<
   CodexTurnStartParamsWithCollaborationMode,
   CodexErrors.CodexAppServerProtocolParseError
@@ -656,6 +668,7 @@ export function buildTurnStartParams(input: {
     ...(input.modelName ? { modelName: input.modelName } : {}),
     ...(input.effort ? { effort: input.effort } : {}),
     browserToolsAvailable: input.browserToolsAvailable ?? true,
+    threadToolsAvailable: input.threadToolsAvailable ?? false,
   });
 
   return decodeCodexTurnStartParamsWithCollaborationMode({
@@ -2581,6 +2594,8 @@ export const makeCodexSessionRuntime = (
               options.appServerArgs,
               options.mcpCapabilities,
             ),
+            threadToolsAvailable:
+              options.mcpToolkits?.threads ?? options.mcpCapabilities?.has("command-center") ?? false,
           });
           yield* Ref.set(lastAdditionalContextRef, params.additionalContext);
           const rawResponse = yield* client.raw.request("turn/start", params);
