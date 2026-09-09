@@ -217,12 +217,19 @@ jobs:
           else
             echo "::warning::No P3 server tarball found next to the DMG; skipping the server release asset."
           fi
+          # The Phi this build is made for. P3 upgrades an older Phi itself
+          # (the provider probe re-runs the Forca installer); the notes say so,
+          # so nobody reads a one-time "Updating Phi" as a fault.
+          PHI_VERSION="$(node exowatt/check-phi-floor.mjs --print)"
           gh release create "v${RELVER}" "${ASSETS[@]}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "P3 Code ${RELVER}" \
-            --notes "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap. The P3-Code-server tarball is the server build the desktop installs on SSH remote hosts."
+            --notes "$(printf '%s\n\n%s' \
+              "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap. The P3-Code-server tarball is the server build the desktop installs on SSH remote hosts." \
+              "Built for Phi v${PHI_VERSION}. An older Phi is updated automatically on launch; nothing to do by hand.")"
           echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
           echo "sha256=${SHA}" >> "${GITHUB_OUTPUT}"
+          echo "phi_version=${PHI_VERSION}" >> "${GITHUB_OUTPUT}"
 
       # Only after a real rebase onto a new upstream tag; forced rebuilds of an
       # already-based stack ship HEAD as-is and leave exowatt/main untouched.
@@ -236,6 +243,7 @@ jobs:
           TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
           RELVER: ${{ steps.publish.outputs.relver }}
           SHA256: ${{ steps.publish.outputs.sha256 }}
+          PHI_VERSION: ${{ steps.publish.outputs.phi_version }}
         run: |
           set -euo pipefail
           if [ -z "${TAP_PUSH_TOKEN:-}" ]; then
@@ -243,7 +251,7 @@ jobs:
             exit 0
           fi
           git clone "https://x-access-token:${TAP_PUSH_TOKEN}@github.com/${TAP_REPO}.git" tap
-          ./exowatt/render-cask.sh "${RELVER}" "${SHA256}" > tap/Casks/p3-code.rb
+          ./exowatt/render-cask.sh "${RELVER}" "${SHA256}" "${PHI_VERSION}" > tap/Casks/p3-code.rb
           cd tap
           git config user.name "exowatt-t3-bot"
           git config user.email "software@exowatt.com"

@@ -1,10 +1,19 @@
 #!/bin/sh
 # Renders the Homebrew cask for a given release version and DMG sha256.
-# Usage: render-cask.sh <version> <sha256>
+# Usage: render-cask.sh <version> <sha256> [phi-version]
+# The optional Phi version (exowatt/check-phi-floor.mjs --print) lands in the
+# caveats so `brew install`/`upgrade` says which Phi this build is made for.
 set -eu
 
 VERSION="$1"
 SHA256="$2"
+PHI_VERSION="${3:-}"
+PHI_CAVEAT=""
+if [ -n "${PHI_VERSION}" ]; then
+  PHI_CAVEAT="
+    Built for Phi v${PHI_VERSION}. An older Phi is updated automatically on launch;
+    nothing to do by hand."
+fi
 
 cat <<EOF
 require_relative "../lib/private_strategy"
@@ -29,7 +38,7 @@ cask "p3-code" do
 
   caveats <<~CAVEATS
     Internal unsigned build. Requires HOMEBREW_GITHUB_API_TOKEN with access to
-    Exowatt-Labs/p3code to download (e.g. export HOMEBREW_GITHUB_API_TOKEN=\$(gh auth token)).
+    Exowatt-Labs/p3code to download (e.g. export HOMEBREW_GITHUB_API_TOKEN=\$(gh auth token)).${PHI_CAVEAT}
   CAVEATS
 end
 EOF
