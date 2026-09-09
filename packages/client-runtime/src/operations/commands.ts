@@ -51,6 +51,7 @@ export type UnlinkThreadPullRequestInput = CommandInput<"thread.pull-request.unl
 export type SetThreadModelSelectionInput = CommandInput<"thread.model-selection.set">;
 export type SetThreadRuntimeModeInput = CommandInput<"thread.runtime-mode.set">;
 export type SetThreadInteractionModeInput = CommandInput<"thread.interaction-mode.set">;
+export type UpdateMessageQueueInput = CommandInput<"thread.message-queue.update">;
 export type StartThreadTurnInput = CommandInput<"thread.turn.start">;
 export type InterruptThreadTurnInput = CommandInput<"thread.turn.interrupt">;
 export type RespondToThreadApprovalInput = CommandInput<"thread.approval.respond">;
@@ -408,5 +409,15 @@ export const stopThreadSession: (input: StopThreadSessionInput) => CommandEffect
     type: "thread.session.stop",
     commandId: metadata.commandId,
     createdAt: metadata.createdAt,
+  });
+});
+
+export const updateMessageQueue: (input: UpdateMessageQueueInput) => CommandEffect = Effect.fn(
+  "EnvironmentCommands.updateMessageQueue",
+)(function* (input) {
+  return yield* dispatch({
+    ...input,
+    type: "thread.message-queue.update",
+    commandId: yield* commandId(input),
   });
 });
