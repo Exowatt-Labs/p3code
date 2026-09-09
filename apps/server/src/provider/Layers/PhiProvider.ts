@@ -19,6 +19,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import {
+  DEFAULT_PHI_BINARY,
+  isRecommendedPhiVersion,
   isSupportedPhiVersion,
   makePhiRpcConnection,
   MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION,
@@ -28,6 +30,7 @@ import {
   PhiRpcError,
   phiRecordField,
   phiRecordString,
+  RECOMMENDED_PHI_VERSION,
   supportsPhiLiveModelSync,
 } from "../phi/PhiRpc.ts";
 import {
@@ -38,7 +41,10 @@ import {
   type ServerProviderDraft,
 } from "../providerSnapshot.ts";
 import type { ProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
-import { enrichProviderSnapshotWithVersionAdvisory } from "../providerMaintenance.ts";
+import {
+  enrichProviderSnapshotWithVersionAdvisory,
+  resolveLatestProviderVersion,
+} from "../providerMaintenance.ts";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import { HttpClient } from "effect/unstable/http";
 
@@ -70,9 +76,11 @@ const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const RPC_DISCOVERY_TIMEOUT_MS = 20_000;
 
 export {
+  isRecommendedPhiVersion,
   isSupportedPhiVersion,
   MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION,
   MINIMUM_PHI_VERSION,
+  RECOMMENDED_PHI_VERSION,
   supportsPhiLiveModelSync,
 };
 
@@ -168,6 +176,150 @@ const runPhiVersionCommand = (settings: PhiSettings, environment: NodeJS.Process
     );
   });
 
+const SELF_UPDATE_TIMEOUT_MS = 3 * 60_000;
+
+/** Exowatt: what the probe needs to bring Phi up to RECOMMENDED_PHI_VERSION itself. */
+export interface PhiSelfUpdateOptions {
+  readonly maintenanceCapabilities: ProviderMaintenanceCapabilities;
+  readonly httpClient: HttpClient.HttpClient;
+  /**
+   * Installed versions this provider instance already tried to update from. A
+   * failed or no-op update must not re-run on every refresh; a different
+   * installed version (someone reinstalled) gets a fresh attempt.
+   */
+  readonly attemptedVersions: Set<string>;
+}
+
+export type PhiSelfUpdateOutcome =
+  | { readonly kind: "updated"; readonly from: string; readonly to: string }
+  | { readonly kind: "skipped"; readonly reason: string };
+
+function lastOutputLine(output: { readonly stdout: string; readonly stderr: string }): string {
+  const lines = `${output.stderr}\n${output.stdout}`
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.at(-1) ?? "";
+}
+
+/**
+ * Exowatt: a Phi below RECOMMENDED_PHI_VERSION is P3's problem to fix, not the
+ * user's — P3 knows the version it needs, the Forca feed says what is
+ * installable, and Phi ships its own updater. Runs at most once per installed
+ * version per provider instance, and only when the feed can actually satisfy
+ * the recommended version, so a stale feed or a broken updater degrades to the
+ * plain advisory instead of a retry loop. Never fails: every outcome is a value.
+ */
+export const selfUpdatePhi = Effect.fn("selfUpdatePhi")(function* (
+  settings: PhiSettings,
+  environment: NodeJS.ProcessEnv,
+  installedVersion: string,
+  options: PhiSelfUpdateOptions,
+): Effect.fn.Return<PhiSelfUpdateOutcome, never, ChildProcessSpawner.ChildProcessSpawner> {
+  const update = options.maintenanceCapabilities.update;
+  if (!update) {
+    return {
+      kind: "skipped",
+      reason: "Phi has no one-click update command in this environment.",
+    };
+  }
+  const label = `Automatic \`${update.command}\``;
+  if (options.attemptedVersions.has(installedVersion)) {
+    return {
+      kind: "skipped",
+      reason: `${label} already ran for v${installedVersion} this session; restart P3 Code to retry.`,
+    };
+  }
+  options.attemptedVersions.add(installedVersion);
+
+  const latest = yield* resolveLatestProviderVersion(options.maintenanceCapabilities).pipe(
+    Effect.provideService(HttpClient.HttpClient, options.httpClient),
+    Effect.orElseSucceed(() => null),
+  );
+  if (latest === null) {
+    return {
+      kind: "skipped",
+      reason: `${label} was skipped: the Phi versions feed could not be reached.`,
+    };
+  }
+  if (!isRecommendedPhiVersion(latest)) {
+    return {
+      kind: "skipped",
+      reason: `${label} was skipped: the Phi versions feed only publishes v${latest}.`,
+    };
+  }
+
+  yield* Effect.logInfo("Phi is below the version P3 Code is built against; running its updater.", {
+    installedVersion,
+    latest,
+    recommended: RECOMMENDED_PHI_VERSION,
+    command: update.command,
+  });
+  // The update capability names the bare `phi`; honour a configured binary
+  // path so the Phi that gets updated is the one the probe just measured.
+  const executable =
+    update.executable === DEFAULT_PHI_BINARY
+      ? settings.binaryPath || DEFAULT_PHI_BINARY
+      : update.executable;
+  const run = yield* Effect.gen(function* () {
+    const spawnCommand = yield* resolveSpawnCommand(executable, update.args, { env: environment });
+    return yield* spawnAndCollect(
+      executable,
+      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
+        env: environment,
+        shell: spawnCommand.shell,
+      }),
+    );
+  }).pipe(Effect.timeoutOption(SELF_UPDATE_TIMEOUT_MS), Effect.result);
+  if (Result.isFailure(run)) {
+    const failure = run.failure;
+    return {
+      kind: "skipped",
+      reason: `${label} could not start: ${failure instanceof Error ? failure.message : String(failure)}`,
+    };
+  }
+  if (Option.isNone(run.success)) {
+    return {
+      kind: "skipped",
+      reason: `${label} timed out after ${SELF_UPDATE_TIMEOUT_MS / 60_000} minutes.`,
+    };
+  }
+  const result = run.success.value;
+  if (result.code !== 0) {
+    const tail = lastOutputLine(result);
+    return {
+      kind: "skipped",
+      reason: `${label} exited with code ${result.code}${tail ? `: ${tail}` : "."}`,
+    };
+  }
+
+  const reprobe = yield* runPhiVersionCommand(settings, environment).pipe(
+    Effect.timeoutOption(VERSION_PROBE_TIMEOUT_MS),
+    Effect.result,
+  );
+  const updatedVersion =
+    Result.isSuccess(reprobe) && Option.isSome(reprobe.success) && reprobe.success.value.code === 0
+      ? parsePhiCliVersion(`${reprobe.success.value.stdout}\n${reprobe.success.value.stderr}`)
+      : null;
+  if (updatedVersion === null) {
+    return {
+      kind: "skipped",
+      reason: `${label} finished, but Phi's version could not be read afterwards.`,
+    };
+  }
+  if (!isRecommendedPhiVersion(updatedVersion)) {
+    return {
+      kind: "skipped",
+      reason: `${label} finished, but Phi still reports v${updatedVersion}.`,
+    };
+  }
+  yield* Effect.logInfo("Phi self-update succeeded.", {
+    from: installedVersion,
+    to: updatedVersion,
+  });
+  return { kind: "updated", from: installedVersion, to: updatedVersion };
+});
+
 const discoverPhiModels = (settings: PhiSettings, environment: NodeJS.ProcessEnv, cwd: string) =>
   Effect.gen(function* () {
     const resolved = resolvePhiLaunchArgs(settings.launchArgs);
@@ -221,6 +373,7 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
   settings: PhiSettings,
   environment: NodeJS.ProcessEnv,
   cwd: string,
+  selfUpdate?: PhiSelfUpdateOptions,
 ): Effect.fn.Return<
   ServerProviderDraft,
   never,
@@ -315,20 +468,41 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
   }
   // Compare the complete version: persist:false arrived during the 0.83.0-exo.N series,
   // and older builds silently persist set_model despite accepting the field.
-  if (!isSupportedPhiVersion(version)) {
-    return buildServerProvider({
-      presentation: PHI_PRESENTATION,
-      enabled: true,
-      checkedAt,
-      models: fallbackModels,
-      probe: {
-        installed: true,
-        version,
-        status: "error",
-        auth: { status: "unknown" },
-        message: `Phi v${version} is too old. Upgrade to v${MINIMUM_PHI_VERSION} or newer.`,
-      },
-    });
+  // Exowatt: below the version P3 is built against, fix Phi before reporting
+  // on it. Only when that fails does the version decide between a usable
+  // provider (warning) and an unusable one (error).
+  let activeVersion = version;
+  let selfUpdateNote: string | undefined;
+  if (!isRecommendedPhiVersion(version)) {
+    const outcome: PhiSelfUpdateOutcome = selfUpdate
+      ? yield* selfUpdatePhi(settings, environment, version, selfUpdate)
+      : { kind: "skipped", reason: "" };
+    if (outcome.kind === "updated") {
+      activeVersion = outcome.to;
+      selfUpdateNote = `P3 Code updated Phi from v${outcome.from} to v${outcome.to}.`;
+    } else {
+      selfUpdateNote = outcome.reason.length > 0 ? outcome.reason : undefined;
+      if (!isSupportedPhiVersion(version)) {
+        return buildServerProvider({
+          presentation: PHI_PRESENTATION,
+          enabled: true,
+          checkedAt,
+          models: fallbackModels,
+          probe: {
+            installed: true,
+            version,
+            status: "error",
+            auth: { status: "unknown" },
+            message: [
+              `Phi v${version} is too old. Upgrade to v${MINIMUM_PHI_VERSION} or newer.`,
+              selfUpdateNote,
+            ]
+              .filter((part): part is string => part !== undefined)
+              .join(" "),
+          },
+        });
+      }
+    }
   }
 
   const discovered = yield* discoverPhiModels(settings, environment, cwd).pipe(Effect.exit);
@@ -343,14 +517,17 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
       models: fallbackModels,
       probe: {
         installed: true,
-        version,
+        version: activeVersion,
         status: "warning",
         auth: { status: "unknown" },
         message: `Phi ${MINIMUM_PHI_VERSION}+ is required; model discovery failed.`,
       },
     });
   }
-  const liveModelSyncAdvisory = phiLiveModelSyncAdvisory(version);
+  const liveModelSyncAdvisory = phiLiveModelSyncAdvisory(activeVersion);
+  const message = [liveModelSyncAdvisory, selfUpdateNote]
+    .filter((part): part is string => part !== undefined)
+    .join(" ");
   return buildServerProvider({
     presentation: PHI_PRESENTATION,
     enabled: true,
@@ -358,10 +535,10 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
     models: discovered.value,
     probe: {
       installed: true,
-      version,
+      version: activeVersion,
       status: liveModelSyncAdvisory === undefined ? "ready" : "warning",
       auth: { status: discovered.value.length > 1 ? "authenticated" : "unknown" },
-      ...(liveModelSyncAdvisory === undefined ? {} : { message: liveModelSyncAdvisory }),
+      ...(message.length > 0 ? { message } : {}),
     },
   });
 });

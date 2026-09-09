@@ -144,7 +144,13 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         haveSettingsChanged: haveProviderSnapshotSettingsChanged,
         initialSnapshot: (settings) =>
           buildInitialPhiProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
-        checkProvider: checkPhiProviderStatus(effectiveConfig, processEnv, cwd).pipe(
+        // Exowatt: the probe brings a Phi below RECOMMENDED_PHI_VERSION up to
+        // date itself (phi update --self) before reporting on it.
+        checkProvider: checkPhiProviderStatus(effectiveConfig, processEnv, cwd, {
+          maintenanceCapabilities,
+          httpClient,
+          attemptedVersions: new Set<string>(),
+        }).pipe(
           Effect.tap((snapshot) => Ref.set(probedVersion, snapshot.version)),
           Effect.map(stampIdentity),
           Effect.provideService(Crypto.Crypto, crypto),

@@ -48,6 +48,13 @@ export const MINIMUM_PHI_VERSION = "0.83.0";
  * them and applies the model with the next message instead (PhiAdapter).
  */
 export const MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION = "0.83.0-exo.35";
+/**
+ * The Phi P3 keeps installs at: the newest capability gate above (a test pins
+ * that). Below it the provider probe runs `phi update --self` before reporting
+ * (PhiProvider). `exowatt/check-phi-floor.mjs` verifies the Forca feed publishes
+ * it — keep it a plain string literal on this line.
+ */
+export const RECOMMENDED_PHI_VERSION = "0.83.0-exo.35";
 
 /**
  * Semver ranks every prerelease below its release, so against a release floor
@@ -65,6 +72,10 @@ export function isSupportedPhiVersion(version: string): boolean {
 
 export function supportsPhiLiveModelSync(version: string): boolean {
   return meetsPhiVersionFloor(version, MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION);
+}
+
+export function isRecommendedPhiVersion(version: string): boolean {
+  return meetsPhiVersionFloor(version, RECOMMENDED_PHI_VERSION);
 }
 
 export class PhiRpcError extends Schema.TaggedErrorClass<PhiRpcError>()("PhiRpcError", {
