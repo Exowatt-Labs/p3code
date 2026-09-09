@@ -1,25 +1,51 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isSupportedPhiVersion, phiModelsFromRpc } from "./PhiProvider.ts";
+import {
+  isSupportedPhiVersion,
+  MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION,
+  MINIMUM_PHI_VERSION,
+  phiLiveModelSyncAdvisory,
+  phiModelsFromRpc,
+  supportsPhiLiveModelSync,
+} from "./PhiProvider.ts";
 
 describe("PhiProvider", () => {
   describe("version gate", () => {
+    // The hard floor is what the RPC transport needs; every 0.83.0 Exowatt
+    // build clears it. Features that arrived mid-series gate separately.
+    it.each([
+      ["0.82.9", false],
+      ["0.83.0", true],
+      ["0.83.0-exo.1", true],
+      ["0.83.0-exo.34", true],
+      ["0.83.0-exo.35", true],
+      ["0.84.0-exo.1", true],
+    ])("hard floor admits %s -> %s", (version, supported) => {
+      expect(isSupportedPhiVersion(version)).toBe(supported);
+    });
+
     it.each([
       ["0.83.0-exo.1", false],
       ["0.83.0-exo.34", false],
       ["0.83.0-exo.35", true],
       ["0.83.0-exo.36", true],
       ["0.83.0-exo.100", true],
-    ])("compares Exowatt prerelease numbers for %s", (version, supported) => {
-      expect(isSupportedPhiVersion(version)).toBe(supported);
-    });
-
-    it.each([
-      ["0.82.9", false],
       ["0.83.0", true],
       ["0.84.0-exo.1", true],
-    ])("keeps normal semver ordering for %s", (version, supported) => {
-      expect(isSupportedPhiVersion(version)).toBe(supported);
+    ])("live model sync compares Exowatt prerelease numbers for %s", (version, supported) => {
+      expect(supportsPhiLiveModelSync(version)).toBe(supported);
+    });
+
+    it("keeps the capability gate at or above the hard floor", () => {
+      expect(isSupportedPhiVersion(MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION)).toBe(true);
+      expect(isSupportedPhiVersion(MINIMUM_PHI_VERSION)).toBe(true);
+    });
+
+    it("warns, rather than fails, on a Phi that predates live model sync", () => {
+      expect(phiLiveModelSyncAdvisory("0.83.0-exo.35")).toBeUndefined();
+      expect(phiLiveModelSyncAdvisory("0.83.0-exo.32")).toBe(
+        "Phi v0.83.0-exo.32 predates live model switching (needs v0.83.0-exo.35+); model changes apply from your next message.",
+      );
     });
   });
 
