@@ -8,7 +8,6 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
-import { compareSemverVersions } from "@t3tools/shared/semver";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -20,7 +19,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import {
+  isSupportedPhiVersion,
   makePhiRpcConnection,
+  MINIMUM_PHI_VERSION,
   parsePhiCliVersion,
   parsePhiModelSlug,
   PhiRpcError,
@@ -65,11 +66,8 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const RPC_DISCOVERY_TIMEOUT_MS = 20_000;
-const MINIMUM_PHI_VERSION = "0.83.0-exo.35";
 
-export function isSupportedPhiVersion(version: string): boolean {
-  return compareSemverVersions(version, MINIMUM_PHI_VERSION) >= 0;
-}
+export { isSupportedPhiVersion, MINIMUM_PHI_VERSION };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Predicate.isObject(value) && !Array.isArray(value);
