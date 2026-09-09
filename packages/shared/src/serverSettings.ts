@@ -394,6 +394,9 @@ export function applyServerSettingsPatch(
           ),
         }
       : {}),
+    ...(patch.exowattClientSettingsPush !== undefined
+      ? { exowattClientSettingsPush: patch.exowattClientSettingsPush }
+      : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
       : {}),
