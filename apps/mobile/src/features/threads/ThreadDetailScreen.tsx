@@ -15,6 +15,7 @@ import { HeaderHeightContext } from "@react-navigation/elements";
 import type {
   EnvironmentId,
   MessageId,
+  MessageQueue,
   ModelSelection,
   ProviderApprovalDecision,
   ProviderInteractionMode,
@@ -102,6 +103,7 @@ import type {
   ThreadFeedEntry,
   ThreadFeedLatestRun,
 } from "../../lib/threadActivity";
+import { MessageQueuePanel } from "./MessageQueuePanel";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";

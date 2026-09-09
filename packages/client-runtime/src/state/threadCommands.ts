@@ -102,6 +102,7 @@ export type LoadEarlierThreadHistoryInput = {
 };
 
 export type {
+  UpdateMessageQueueInput,
   ArchiveThreadInput,
   CancelQueuedRunInput,
   CreateThreadInput,
@@ -288,6 +289,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setInteractionMode: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-interaction-mode",
       execute: (input: SetThreadInteractionModeInput) => setThreadInteractionMode(input),
+      scheduler,
+      concurrency,
+    }),
+    updateMessageQueue: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:message-queue",
+      execute: (input: UpdateMessageQueueInput) => updateMessageQueue(input),
       scheduler,
       concurrency,
     }),
