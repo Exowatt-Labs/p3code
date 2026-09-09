@@ -2278,6 +2278,8 @@ describe("agent browser access", () => {
     enableAgentBrowserAccess: boolean,
     threadId: ThreadId,
     modelSelection?: ModelSelection,
+    // Exowatt: the thread toolkit is on by default; a few cases switch it off.
+    enableAgentThreadTools = true,
   ) =>
     Effect.gen(function* () {
       const issued: Array<ThreadId> = [];
@@ -2304,7 +2306,12 @@ describe("agent browser access", () => {
       }).pipe(
         Layer.provide(providerAdapterLayer),
         Layer.provide(directoryLayer),
-        Layer.provide(ServerSettings.ServerSettingsService.layerTest({ enableAgentBrowserAccess })),
+        Layer.provide(
+          ServerSettings.ServerSettingsService.layerTest({
+            enableAgentBrowserAccess,
+            enableAgentThreadTools,
+          }),
+        ),
         Layer.provide(serverConfigTestLayer),
         Layer.provide(AnalyticsService.layerTest),
         Layer.provide(
@@ -2338,20 +2345,38 @@ describe("agent browser access", () => {
   // Credential issuance is the observable that matters: it is the only place a
   // credential is minted, and `/mcp` accepts nothing else, so withholding it is
   // what actually denies every provider and external MCP client.
-  it.effect("requests no MCP credential when agent browser access is off", () =>
+  it.effect("requests no MCP credential when browser access and thread tools are both off", () =>
     Effect.gen(function* () {
-      const issued = yield* startSessionWith(false, asThreadId("thread-browser-off"));
+      const issued = yield* startSessionWith(
+        false,
+        asThreadId("thread-browser-off"),
+        undefined,
+        false,
+      );
 
       assert.deepEqual([...issued], []);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("revokes an already-issued credential when access is off", () =>
+  // Exowatt: browser access off on its own only drops the preview capability;
+  // the thread toolkit is still attached.
+  it.effect("keeps the thread toolkit when only browser access is off", () =>
+    Effect.gen(function* () {
+      const threadId = asThreadId("thread-browser-off-threads-on");
+
+      const issued = yield* startSessionWith(false, threadId);
+
+      assert.deepEqual([...issued], [threadId]);
+      assert.deepEqual(issued.grantedCapabilities, [["command-center"]]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("revokes an already-issued credential when all access is off", () =>
     Effect.gen(function* () {
       const threadId = asThreadId("thread-browser-revoke");
       revokedThreads.length = 0;
 
-      yield* startSessionWith(false, threadId);
+      yield* startSessionWith(false, threadId, undefined, false);
 
       // Clearing the in-memory map is not enough: a token issued before the
       // toggle flipped stays valid against `/mcp` for its whole liveness
@@ -2367,6 +2392,20 @@ describe("agent browser access", () => {
       const issued = yield* startSessionWith(true, threadId);
 
       assert.deepEqual([...issued], [threadId]);
+      // Exowatt: every session gets the thread toolkit by default.
+      assert.deepEqual(issued.grantedCapabilities, [["preview", "command-center"]]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("grants only browser access when the thread toolkit is switched off", () =>
+    Effect.gen(function* () {
+      const issued = yield* startSessionWith(
+        true,
+        asThreadId("thread-threads-off"),
+        undefined,
+        false,
+      );
+
       assert.deepEqual(issued.grantedCapabilities, [["preview"]]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -2374,11 +2413,11 @@ describe("agent browser access", () => {
   // Exowatt: the Command Center relay needs its thread_* tools even when the
   // user has switched agent browser access off, and only relay sessions may
   // carry the capability that unlocks them.
-  it.effect("grants command-center to a relay session even with browser access off", () =>
+  it.effect("grants command-center to a relay session even with everything switched off", () =>
     Effect.gen(function* () {
       const threadId = asThreadId("thread-relay-browser-off");
 
-      const issued = yield* startSessionWith(false, threadId, relaySelection);
+      const issued = yield* startSessionWith(false, threadId, relaySelection, false);
 
       assert.deepEqual([...issued], [threadId]);
       assert.deepEqual(issued.grantedCapabilities, [["command-center"]]);
@@ -2397,12 +2436,14 @@ describe("agent browser access", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("never grants command-center to a standard session", () =>
+  it.effect("never grants command-center to a standard session once thread tools are off", () =>
     Effect.gen(function* () {
-      const issued = yield* startSessionWith(true, asThreadId("thread-standard"), {
-        ...relaySelection,
-        options: [{ id: "agentProfile", value: "standard" }],
-      });
+      const issued = yield* startSessionWith(
+        true,
+        asThreadId("thread-standard"),
+        { ...relaySelection, options: [{ id: "agentProfile", value: "standard" }] },
+        false,
+      );
 
       assert.deepEqual(issued.grantedCapabilities, [["preview"]]);
     }).pipe(Effect.provide(NodeServices.layer)),

@@ -441,6 +441,46 @@ function AgentBrowserAccessSetting() {
   );
 }
 
+// Exowatt: the P3 thread toolkit every agent session gets by default.
+function AgentThreadToolsSetting() {
+  const settings = usePrimarySettings();
+  const updateSettings = useUpdatePrimarySettings();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("agent-thread-tools")}
+      title="Agent thread tools"
+      description="Give every agent session P3's own thread tools: list and read the other threads here, start and wait on threads, forward messages. Destructive actions and settings stay out of reach for in-app agents."
+      status={
+        settings.enableAgentThreadTools
+          ? undefined
+          : "Applies to sessions started from now on; a running agent keeps the tools it was given. The Command Center relay keeps its tools either way."
+      }
+      resetAction={
+        settings.enableAgentThreadTools !== DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools ? (
+          <SettingResetButton
+            label="agent thread tools"
+            onClick={() =>
+              updateSettings({
+                enableAgentThreadTools: DEFAULT_UNIFIED_SETTINGS.enableAgentThreadTools,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          checked={settings.enableAgentThreadTools}
+          onCheckedChange={(checked) =>
+            updateSettings({ enableAgentThreadTools: Boolean(checked) })
+          }
+          aria-label="Allow agent thread tools"
+        />
+      }
+    />
+  );
+}
+
 function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled: boolean }) {
   const autoShow = useClientSettings((settings) => settings.browserAutoShowFloatingPreview);
   const updateSettings = useUpdatePrimarySettings();
@@ -516,6 +556,10 @@ export function IntegrationsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      {/* Exowatt: server-authoritative like agent browser access. */}
+      <SettingsSection id="agent-tools" title="Agent tools">
+        <AgentThreadToolsSetting />
+      </SettingsSection>
       <SettingsSection id="browser" title="Browser">
         {/* Server-authoritative, so it stays editable on every client and sits
             outside the block covering the desktop-only defaults. */}
