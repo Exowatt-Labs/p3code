@@ -602,6 +602,95 @@ export type ClientSettings = typeof ClientSettingsSchema.Type;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
 
+// ── Client Settings Patch ───────────────────────────────────────
+
+export const ClientSettingsPatch = Schema.Struct({
+  remoteHealthCheckTimeoutSeconds: Schema.optionalKey(RemoteHealthCheckTimeoutSeconds),
+  appearanceContrast: Schema.optionalKey(AppearanceContrast),
+  browserDefaultViewport: Schema.optionalKey(PreviewViewportSetting),
+  browserDefaultZoomFactor: Schema.optionalKey(PreviewZoomFactor),
+  browserDefaultAppearance: Schema.optionalKey(PreviewAppearancePreference),
+  browserRecordingFrameRate: Schema.optionalKey(BrowserRecordingFrameRate),
+  browserAutoShowFloatingPreview: Schema.optionalKey(Schema.Boolean),
+  confirmQuit: Schema.optionalKey(QuitConfirmationMode),
+  confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
+  confirmThreadDelete: Schema.optionalKey(Schema.Boolean),
+  confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
+  diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
+  environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
+  "exowatt.accent": Schema.optionalKey(ExowattAccent),
+  "exowatt.newThreadSunrise": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarDensity": Schema.optionalKey(ExowattSidebarDensity),
+  "exowatt.sidebarSort": Schema.optionalKey(ExowattSidebarThreadSortMode),
+  "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),
+  glassOpacity: Schema.optionalKey(GlassOpacity),
+  fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
+  fontSizePrompt: Schema.optionalKey(PromptFontSize),
+  fontSizeCode: Schema.optionalKey(CodeFontSize),
+  fontSizeTerminal: Schema.optionalKey(TerminalFontSize),
+  fontFamilyCode: Schema.optionalKey(FontFamilyPreference),
+  fontFamilyComposer: Schema.optionalKey(FontFamilyPreference),
+  fontFamilySans: Schema.optionalKey(FontFamilyPreference),
+  fontFamilyTerminal: Schema.optionalKey(FontFamilyPreference),
+  fontSmoothing: Schema.optionalKey(Schema.Boolean),
+  favorites: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        provider: ProviderInstanceId,
+        model: TrimmedNonEmptyString,
+      }),
+    ),
+  ),
+  providerModelPreferences: Schema.optionalKey(
+    Schema.Record(
+      ProviderInstanceId,
+      Schema.Struct({
+        hiddenModels: Schema.Array(Schema.String).pipe(
+          Schema.withDecodingDefault(Effect.succeed([])),
+        ),
+        modelOrder: Schema.Array(Schema.String).pipe(
+          Schema.withDecodingDefault(Effect.succeed([])),
+        ),
+      }),
+    ),
+  ),
+  planModeEnabled: Schema.optionalKey(Schema.Boolean),
+  showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
+  legacySidebarEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
+  sidebarProjectGroupingOverrides: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
+  ),
+  sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
+  sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
+  "exowatt.sidebarGroupByProject": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarProjectSort": Schema.optionalKey(ExowattSidebarProjectSort),
+  exowattSidebarThreadFilter: Schema.optionalKey(ExowattSidebarThreadFilter),
+  sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
+  timestampFormat: Schema.optionalKey(TimestampFormat),
+  wordWrap: Schema.optionalKey(Schema.Boolean),
+});
+export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;
+
+/**
+ * Exowatt: a client-settings patch the environment asks every client to apply
+ * once. Client-local preferences (appearance, fonts, sidebar layout,
+ * confirmations) live in each client's own storage, so an agent driving P3
+ * over MCP cannot write them directly; instead it records the patch here and
+ * each client applies it exactly once per `setAt` generation, the same way
+ * `defaultTheme` / `defaultThemeSetAt` work. A preference the user changes
+ * afterwards sticks until the next push. Empty `setAt` means nothing pushed.
+ */
+export const ExowattClientSettingsPush = Schema.Struct({
+  patch: ClientSettingsPatch,
+  setAt: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type ExowattClientSettingsPush = typeof ExowattClientSettingsPush.Type;
+export const EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH: ExowattClientSettingsPush = {
+  patch: {},
+  setAt: "",
+};
+
 // ── Server Settings (server-authoritative) ────────────────────
 
 const UsageModelTokenPrice = Schema.Number.check(
@@ -1352,6 +1441,9 @@ export const ServerSettings = Schema.Struct({
   /** Exact model IDs, applied to past and future usage on this environment. */
   usagePriceOverrides: Schema.Record(TrimmedNonEmptyString, UsageModelPriceOverride).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  exowattClientSettingsPush: ExowattClientSettingsPush.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH)),
   ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
