@@ -90,6 +90,7 @@ session.
 - P3 runtime modes, with safe read tools allowed automatically and other tools routed through P3
   approval
 - P3 preview/browser tools through a session-scoped extension
+- P3 thread tools (`p3_thread_list`, `p3_thread_create`, `p3_thread_forward`, `p3_thread_listen`, …) through the same extension, on by default (Settings › Integrations › Agent thread tools)
 - hard failure and process termination on malformed or desynchronized RPC traffic
 - Phi's end-of-turn hand-back: when Phi records that it is waiting on your decision, the thread
   shows that question as pending input and the thread is flagged as needing you. Your answer is

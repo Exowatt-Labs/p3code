@@ -1,9 +1,46 @@
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
+import { Tool } from "effect/unstable/ai";
+
+import { isMcpToolVisibleToProviderSession } from "../../mcp/McpToolVisibility.ts";
+import { CommandCenterToolkit } from "../../mcp/toolkits/commandCenter/tools.ts";
 import {
   P3_PHI_AGENT_PROFILE_ENV,
   PHI_RELAY_ALLOWED_TOOLS,
   PHI_RELAY_SYSTEM_PROMPT,
   PHI_RELAY_TOOL_PREFIX,
 } from "./PhiRelayProfile.ts";
+
+/** Env var the adapter sets to "1" when the session's credential carries the thread toolkit. */
+export const P3_PHI_THREAD_TOOLS_ENV = "P3_PHI_THREAD_TOOLS";
+/** Phi tool name prefix for the bridged P3 thread tools (`p3_thread_list`, …). */
+export const P3_PHI_THREAD_TOOL_PREFIX = "p3_";
+
+export interface PhiP3ThreadToolDefinition {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly inputSchema: unknown;
+}
+
+/**
+ * Exowatt: the thread tools a regular (non-relay) Phi session gets, bridged by
+ * the extension over plain HTTP to P3's `/mcp`. Baked in at materialization
+ * time from the same `Tool` definitions the MCP server registers, so the names
+ * and schemas cannot drift; the list is the provider-session view (no
+ * destructive or environment-only tools). Relay sessions use Phi's native MCP
+ * client instead (see PhiRelayProfile), so they are not double-registered.
+ */
+export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition> = Object.values(
+  CommandCenterToolkit.tools,
+)
+  .filter((tool) => isMcpToolVisibleToProviderSession(tool.name))
+  .map((tool) => ({
+    name: tool.name,
+    title: Context.getOption(tool.annotations, Tool.Title).pipe(Option.getOrElse(() => tool.name)),
+    description: Tool.getDescription(tool) ?? "",
+    inputSchema: Tool.getJsonSchema(tool),
+  }));
 
 /**
  * Source materialized beside P3's runtime data and loaded explicitly by Phi.
@@ -28,6 +65,14 @@ const RELAY_TOOL_PREFIX = ${JSON.stringify(PHI_RELAY_TOOL_PREFIX)};
 const RELAY_ALLOWED_TOOLS = new Set(${JSON.stringify(PHI_RELAY_ALLOWED_TOOLS)});
 const endpoint = process.env.P3_PHI_MCP_ENDPOINT;
 const authorization = process.env.P3_PHI_MCP_AUTHORIZATION;
+const threadToolsEnabled = process.env[${JSON.stringify(P3_PHI_THREAD_TOOLS_ENV)}] === "1";
+const THREAD_TOOL_PREFIX = ${JSON.stringify(P3_PHI_THREAD_TOOL_PREFIX)};
+const THREAD_TOOLS: ReadonlyArray<{
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: unknown;
+}> = ${JSON.stringify(PHI_P3_THREAD_TOOL_CATALOG)};
 const autoApprovedTools = new Set(
   runtimeMode === "full-access"
     ? ["*"]
@@ -45,31 +90,98 @@ function summarizeInput(input: unknown): string {
   }
 }
 
-async function callP3Tool(name: string, args: unknown): Promise<unknown> {
+const MCP_PROTOCOL_VERSION = "2025-06-18";
+let mcpSessionId: string | null = null;
+let mcpInitialized: Promise<void> | null = null;
+
+function parseMcpBody(text: string): any {
+  // Streamable HTTP answers a POST as JSON or as an SSE stream; take the last data frame.
+  if (text.startsWith("event:") || text.startsWith("data:")) {
+    let last: string | null = null;
+    for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith("data:")) last = line.slice(5).trim();
+    }
+    return last ? JSON.parse(last) : null;
+  }
+  return text.trim() ? JSON.parse(text) : null;
+}
+
+async function postMcp(body: unknown): Promise<any> {
   if (!endpoint || !authorization) {
-    throw new Error("P3 browser integration is unavailable for this session.");
+    throw new Error("P3 MCP integration is unavailable for this session.");
   }
   const response = await fetch(endpoint, {
     method: "POST",
     headers: {
       "content-type": "application/json",
+      accept: "application/json, text/event-stream",
       authorization,
+      "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+      ...(mcpSessionId ? { "mcp-session-id": mcpSessionId } : {}),
     },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: crypto.randomUUID(),
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
+    body: JSON.stringify(body),
   });
+  const sessionId = response.headers.get("mcp-session-id");
+  if (sessionId) mcpSessionId = sessionId;
   if (!response.ok) {
-    throw new Error("P3 browser tool failed with HTTP " + response.status + ".");
+    throw new Error("P3 MCP request failed with HTTP " + response.status + ".");
   }
-  const payload = await response.json();
+  return parseMcpBody(await response.text());
+}
+
+async function ensureMcpSession(): Promise<void> {
+  if (mcpSessionId) return;
+  if (!mcpInitialized) {
+    mcpInitialized = (async () => {
+      const init = await postMcp({
+        jsonrpc: "2.0",
+        id: crypto.randomUUID(),
+        method: "initialize",
+        params: {
+          protocolVersion: MCP_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: "p3-phi-extension", version: "1" },
+        },
+      });
+      if (init?.error) throw new Error(init.error.message ?? "P3 MCP initialize failed.");
+      await postMcp({ jsonrpc: "2.0", method: "notifications/initialized" });
+    })().catch((error) => {
+      mcpInitialized = null;
+      throw error;
+    });
+  }
+  await mcpInitialized;
+}
+
+async function callP3Tool(name: string, args: unknown): Promise<unknown> {
+  await ensureMcpSession();
+  const payload = await postMcp({
+    jsonrpc: "2.0",
+    id: crypto.randomUUID(),
+    method: "tools/call",
+    params: { name, arguments: args ?? {} },
+  });
   if (payload?.error) {
-    throw new Error(payload.error.message ?? "P3 browser tool failed.");
+    // A dead session id gets one fresh handshake before giving up.
+    if (payload.error.code === -32600 && mcpSessionId) {
+      mcpSessionId = null;
+      mcpInitialized = null;
+      return callP3Tool(name, args);
+    }
+    throw new Error(payload.error.message ?? "P3 tool call failed.");
   }
-  return payload?.result;
+  const result = payload?.result;
+  if (result?.isError) {
+    const text = Array.isArray(result.content)
+      ? result.content.map((part: any) => part?.text ?? "").join("\n")
+      : "";
+    throw new Error(text || "P3 tool call failed.");
+  }
+  if (result?.structuredContent !== undefined) return result.structuredContent;
+  if (Array.isArray(result?.content)) {
+    return result.content.map((part: any) => part?.text ?? "").join("\n");
+  }
+  return result;
 }
 
 function toolResult(value: unknown) {
@@ -99,8 +211,27 @@ function installRelayProfile(phi: ExtensionAPI) {
   });
 }
 
+function installThreadTools(phi: ExtensionAPI) {
+  for (const tool of THREAD_TOOLS) {
+    phi.registerTool({
+      name: THREAD_TOOL_PREFIX + tool.name,
+      label: tool.title,
+      description: tool.description,
+      parameters: Type.Unsafe(tool.inputSchema as any),
+      async execute(_id, params) {
+        return toolResult(await callP3Tool(tool.name, params));
+      },
+    });
+  }
+}
+
 export default function (phi: ExtensionAPI) {
   if (agentProfile === "relay") installRelayProfile(phi);
+  // Exowatt: regular sessions get the P3 thread tools bridged here; the relay
+  // already has them through Phi's native MCP client as mcp_p3_*.
+  if (agentProfile !== "relay" && threadToolsEnabled && endpoint && authorization) {
+    installThreadTools(phi);
+  }
 
   phi.on("tool_call", async (event, ctx) => {
     if (autoApprovedTools.has("*") || autoApprovedTools.has(event.toolName)) {

@@ -2,6 +2,14 @@
 
 Use this when you want a coding agent — Claude Code, a Cursor agent, or a script — to drive P3 Code the way you would from the app: open threads and send them messages, read what they said, organize and settle them, change settings, and configure the harnesses. The server exposes this as an MCP endpoint at `<origin>/mcp`, authenticated with an ordinary bearer session you can revoke at any time.
 
+## In-app agents already have it
+
+Every agent session P3 starts — Phi, Codex, Claude Code, Cursor, Grok, OpenCode — is connected to this server's MCP endpoint automatically, with the thread tools from section 4 (reading, running and organizing threads, plus `project_list`). Nothing to configure. Codex, Claude Code, Cursor, Grok and OpenCode see them on the `t3-code` MCP server; Phi sees them as `p3_thread_list`, `p3_thread_create`, and so on. The destructive tools, project management, settings and harness configuration are refused for in-app sessions and hidden from their tool lists: an agent running inside a thread cannot delete your work or reconfigure its own harness.
+
+Settings › Integrations › **Agent thread tools** switches this off for sessions started from then on. The Command Center relay keeps its tools regardless, and **Agent browser access** stays its own switch.
+
+The rest of this page is for agents running _outside_ P3: Claude Code or Cursor in a terminal, a script, another machine.
+
 ## 1. Find the running server
 
 The desktop app and `t3 serve` both record where they are listening:
