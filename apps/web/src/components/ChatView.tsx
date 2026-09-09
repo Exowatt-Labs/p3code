@@ -65,6 +65,7 @@ import {
   isProviderNativeSubagentThread,
   type EnvironmentId,
   type MessageId,
+  type MessageDeliveryMode,
   type ModelSelection,
   type ProjectScript,
   type PreviewAnnotationPayload,
@@ -6952,6 +6953,7 @@ export default function ChatView(props: ChatViewProps) {
         environmentId,
         input: {
           threadId: threadIdForSend,
+          ...(deliveryMode ? { deliveryMode } : {}),
           message: {
             messageId: messageIdForSend,
             role: "user",

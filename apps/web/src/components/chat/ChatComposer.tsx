@@ -30,6 +30,7 @@ import type {
   ModelSelection,
   ProjectId,
   PullRequestListInput,
+  MessageDeliveryMode,
   PreviewAnnotationPayload,
   ProviderApprovalDecision,
   ThreadContextRecord,

@@ -85,6 +85,8 @@ session.
 - new persistent sessions and resume from Phi's native session file
 - streamed assistant text, thinking, and tool activity
 - images and readable local-file attachments
+- queued follow-ups with edit, remove, reorder, pause, send-now steering, and stop-and-send controls
+- delivery status that waits for Phi to report the input entering its context
 - cancellation and model changes between turns
 - Phi's inherited/default model plus its provider-qualified model catalog
 - P3 runtime modes, with safe read tools allowed automatically and other tools routed through P3
