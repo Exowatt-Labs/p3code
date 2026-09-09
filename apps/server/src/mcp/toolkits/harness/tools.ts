@@ -13,6 +13,7 @@
 import {
   ExowattConnectorAddInput,
   ExowattConnectorAddResult,
+  ExowattConnectorAutoConnectReport,
   ExowattConnectorListResult,
   ExowattFeadsAckInput,
   ExowattFeadsAckResult,
@@ -41,6 +42,7 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
 import * as FeadsBridge from "../../../feads/FeadsBridge.ts";
 import * as FeadsService from "../../../feads/FeadsService.ts";
 import * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchEnvironment.ts";
@@ -55,6 +57,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
  */
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
+  ExowattConnectorAutoConnect.ExowattConnectorAutoConnect,
   HarnessLaunchEnvironment.HarnessLaunchEnvironment,
   ChildProcessSpawner.ChildProcessSpawner,
   FileSystem.FileSystem,
@@ -174,6 +177,18 @@ export const ConnectorAddTool = Tool.make("connector_add", {
   .annotate(Tool.Title, "Add an Exowatt connector to a harness")
   .annotate(Tool.Destructive, false);
 
+export const ConnectorReconcileTool = Tool.make("connector_reconcile", {
+  description:
+    "Run the auto-connect reconciliation now: for every harness installed on this machine, make sure its config has a `p3` MCP entry pointing at this server's `/mcp` with a token that is still valid, minting and rotating as needed. Returns one row per harness saying what happened (`added`, `moved`, `rotated`, `unchanged`, `skipped`, `failed`). Idempotent — a machine that is already connected is not rewritten. Does nothing when the `exowattAutoConnectHarnesses` setting is off, on a dev server, or before this server has recorded its own origin.",
+  parameters: Tool.EmptyParams,
+  success: ExowattConnectorAutoConnectReport,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Reconnect the installed harnesses to P3")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 export const FeadsStatusTool = Tool.make("feads_status", {
   description:
     "Whether this P3 server is wired to feads: the base url, the actor its token resolves to, the default board, when it last reached feads, the last error, and where the token came from (`environment` means P3_FEADS_TOKEN is set on the server and cannot be changed from here). Never returns the token. Read-only.",
@@ -282,6 +297,7 @@ export const HarnessToolkit = Toolkit.make(
   HarnessAssetToggleTool,
   ConnectorListTool,
   ConnectorAddTool,
+  ConnectorReconcileTool,
   FeadsStatusTool,
   FeadsConfigureTool,
   FeadsClearTool,

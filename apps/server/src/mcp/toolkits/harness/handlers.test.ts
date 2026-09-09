@@ -33,6 +33,7 @@ import * as ServerConfig from "../../../config.ts";
 import * as FeadsBridge from "../../../feads/FeadsBridge.ts";
 import * as FeadsService from "../../../feads/FeadsService.ts";
 import * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchEnvironment.ts";
+import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
 import {
@@ -153,6 +154,12 @@ interface HarnessOptions {
   readonly feadsConfigureFailure?: boolean;
 }
 
+const RECONCILE_REPORT = {
+  enabled: true,
+  origin: "http://127.0.0.1:3773",
+  harnesses: [{ harness: "cursor" as const, action: "added" as const, detail: "Connected." }],
+};
+
 const makeHarness = Effect.fn("makeHarnessToolkitHarness")(function* (
   options: HarnessOptions = {},
 ) {
@@ -225,6 +232,9 @@ const makeHarness = Effect.fn("makeHarnessToolkitHarness")(function* (
           Effect.andThen(Ref.update(ackInputs, (inputs) => [...inputs, input])),
           Effect.as({ ok: true, count: input.ids?.length ?? null }),
         ),
+    }),
+    Layer.mock(ExowattConnectorAutoConnect.ExowattConnectorAutoConnect)({
+      reconcileNow: record("reconcile").pipe(Effect.as(RECONCILE_REPORT)),
     }),
     NodeServices.layer,
   );
@@ -658,6 +668,30 @@ describe("connector_add", () => {
       );
       assert.include(written, "[mcp_servers.feads]");
       assert.include(written, 'http_headers = { "Authorization" = "Bearer fdsa_secret" }');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hands connector_reconcile straight to the reconciler", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({});
+      const report = yield* harnessHandlers
+        .connector_reconcile({})
+        .pipe(Effect.provide(harness.layer));
+
+      assert.deepStrictEqual(report, RECONCILE_REPORT);
+      assert.include(yield* Ref.get(harness.feadsCalls), "reconcile");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses connector_reconcile for a provider session", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ invocation: providerSession() });
+      const error = yield* harnessHandlers
+        .connector_reconcile({})
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+
+      assert.strictEqual(error.tool, "connector_reconcile");
+      assert.deepStrictEqual(yield* Ref.get(harness.feadsCalls), []);
     }).pipe(Effect.scoped),
   );
 

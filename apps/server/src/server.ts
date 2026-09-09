@@ -13,6 +13,7 @@ import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as ServerConfig from "./config.ts";
+import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import {
   otlpTracesProxyRouteLayer,
   assetRouteLayer,
@@ -415,7 +416,14 @@ const ProviderRuntimeLayerLive = ProviderSessionReaperLive.pipe(
   Layer.provideMerge(OrchestrationLayerLive),
 );
 
-const RuntimeCoreDependenciesLive = ReactorLayerLive.pipe(
+const RuntimeCoreDependenciesLive = Layer.mergeAll(
+  ReactorLayerLive,
+  // Exowatt: keeps the harnesses installed on this machine pointed at this
+  // server's `/mcp`. Sits at the consumer end because it needs the settings
+  // service and the auth store, both provided below; ambient so the WebSocket
+  // RPC, the MCP tool and the startup loop share one instance.
+  ExowattConnectorAutoConnect.layer,
+).pipe(
   // Core Services
   Layer.provideMerge(ServerSettingsLayerLive),
   Layer.provideMerge(CheckpointingLayerLive),
@@ -560,14 +568,24 @@ export const makeServerLayer = Layer.unwrap(
             config,
             port: address.port,
           });
-          yield* persistServerRuntimeState({
+          const persisted = yield* persistServerRuntimeState({
             path: config.serverRuntimeStatePath,
             state,
           }).pipe(
+            Effect.as(true),
             Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to persist server runtime state", { cause }),
+              Effect.logWarning("Failed to persist server runtime state", { cause }).pipe(
+                Effect.as(false),
+              ),
             ),
           );
+          // Exowatt: the auto-connect reconciler writes this origin into the
+          // machine's harness configs, so it cannot run until the origin is on
+          // disk for it to read.
+          if (persisted) {
+            const autoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
+            yield* autoConnect.start();
+          }
         }),
         () =>
           clearPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
