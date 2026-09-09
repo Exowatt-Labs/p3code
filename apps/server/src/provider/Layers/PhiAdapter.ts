@@ -206,6 +206,12 @@ export interface PhiAdapterOptions {
     PhiSuperviewError,
     Scope.Scope | FileSystem.FileSystem | Path.Path
   >;
+  /**
+   * Exowatt: whether the installed Phi honours `set_model` with
+   * `persist: false` (MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION). Defaults to yes;
+   * the driver answers from the provider probe's version.
+   */
+  readonly supportsLiveModelSync?: Effect.Effect<boolean>;
 }
 
 const SUBAGENT_DESCRIPTION_MAX_CHARS = 1_000;
@@ -1537,9 +1543,24 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         return ctx.session;
       }).pipe(Effect.scoped);
 
+    const supportsLiveModelSync = options.supportsLiveModelSync ?? Effect.succeed(true);
     const setModelSelection: NonNullable<PhiAdapterShape["setModelSelection"]> = (input) =>
       Effect.gen(function* () {
         const ctx = yield* requireSession(input.threadId);
+        // Exowatt: Phi builds before MINIMUM_PHI_LIVE_MODEL_SYNC_VERSION accept
+        // `persist: false` and persist anyway, overwriting the user's default
+        // model. Leave the RPC alone on those builds; sendTurn applies the
+        // selection with the next message, exactly as before live sync existed.
+        if (!(yield* supportsLiveModelSync)) {
+          yield* Effect.logDebug(
+            "Phi predates live model sync; applying the model on the next turn.",
+            {
+              threadId: input.threadId,
+              model: input.modelSelection.model,
+            },
+          );
+          return { ...ctx.session };
+        }
         yield* applyModelSelection(ctx, input.modelSelection);
         return { ...ctx.session };
       });
