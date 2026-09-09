@@ -39,10 +39,12 @@ export const ExowattHarnessMcpInventory = Schema.Struct({
   supportsToggle: Schema.Boolean,
   supportsAdd: Schema.Boolean,
   /**
-   * Whether an HTTP server written here can carry a credential. The JSON
-   * harnesses take a `headers` object next to `url`; the TOML ones (Codex,
-   * Grok) have no place for one, so a token-bearing connector cannot be added
-   * to them from P3.
+   * Whether an HTTP server written here can carry a credential. True for every
+   * harness P3 currently writes to: the JSON ones take a `headers` object next
+   * to `url`, Codex spells it `http_headers` in `config.toml` and Grok
+   * `headers`. A client that sees `false` (an older server, or a format added
+   * later with nowhere to put one) must not offer to add a connector that
+   * needs a token.
    */
   supportsHttpHeaders: Schema.Boolean,
   servers: Schema.Array(ExowattMcpServer),

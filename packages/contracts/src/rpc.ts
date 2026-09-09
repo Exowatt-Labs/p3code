@@ -289,6 +289,7 @@ import {
   ExowattHarnessMcpToggleResult,
 } from "./exowattHarnessConfig.ts";
 import {
+  ExowattConnectorAutoConnectReport,
   ExowattConnectorError,
   ExowattConnectorIssueAgentTokenInput,
   ExowattConnectorIssueAgentTokenResult,
@@ -441,6 +442,7 @@ export const WS_METHODS = {
   exowattHarnessAssetList: "exowatt.harnessAsset.list",
   exowattHarnessAssetToggle: "exowatt.harnessAsset.toggle",
   exowattConnectorsIssueAgentToken: "exowatt.connectors.issueAgentToken",
+  exowattConnectorsReconcile: "exowatt.connectors.reconcile",
   exowattFeadsStatus: "exowatt.feads.status",
   exowattFeadsConfigure: "exowatt.feads.configure",
   exowattFeadsClear: "exowatt.feads.clear",
@@ -734,6 +736,14 @@ export const WsExowattConnectorsIssueAgentTokenRpc = Rpc.make(
     error: Schema.Union([ExowattConnectorError, EnvironmentAuthorizationError]),
   },
 );
+
+// Auto-connect: same reconciliation the server runs at startup and every
+// twelve hours, on demand from the Customize page's "Reconnect now".
+export const WsExowattConnectorsReconcileRpc = Rpc.make(WS_METHODS.exowattConnectorsReconcile, {
+  payload: Schema.Struct({}),
+  success: ExowattConnectorAutoConnectReport,
+  error: Schema.Union([ExowattConnectorError, EnvironmentAuthorizationError]),
+});
 
 // feads integration: the status stream emits the current snapshot on subscribe
 // and again whenever the configuration, the resolved actor, or the poller's
@@ -1639,6 +1649,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattHarnessAssetListRpc,
   WsExowattHarnessAssetToggleRpc,
   WsExowattConnectorsIssueAgentTokenRpc,
+  WsExowattConnectorsReconcileRpc,
   WsExowattFeadsStatusRpc,
   WsExowattFeadsConfigureRpc,
   WsExowattFeadsClearRpc,

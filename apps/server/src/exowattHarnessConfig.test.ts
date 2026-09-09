@@ -17,8 +17,10 @@ import {
   parseJsonMcpConfig,
   parseOpenCodeMcpConfig,
   parsePhiMcpStatusOutput,
+  parseHarnessMcpEntries,
   parseTomlMcpConfig,
   formatSupportsHttpHeaders,
+  upsertMcpServerToContents,
   getHarnessMcpRuntimeStatus,
   listHarnessMcpConfigs,
   resolveHarnessLocations,
@@ -483,25 +485,209 @@ describe("Exowatt harness MCP config", () => {
     });
   });
 
-  it("refuses to write a token-bearing HTTP server into a TOML harness", async () => {
-    const raw = await fixture("codex-config.toml");
+  it("writes Codex's http_headers and Grok's headers for a token-bearing HTTP server", async () => {
+    const codex = addMcpServerToContents("toml-mcp-servers", await fixture("codex-config.toml"), {
+      harness: "codex",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:3773/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer eyJ.codex" }],
+    });
+    const grok = addMcpServerToContents("toml-mcp-servers", await fixture("grok-config.toml"), {
+      harness: "grok",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:3773/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer eyJ.grok" }],
+    });
 
+    expect(codex).toContain('http_headers = { "Authorization" = "Bearer eyJ.codex" }');
+    expect(grok).toContain('headers = { "Authorization" = "Bearer eyJ.grok" }');
+    // The header must not disturb the rest of the harness's config, and the
+    // inventory parser has to keep reading the server it belongs to.
+    expect(codex).toContain('model = "gpt-5"');
+    expect(grok).toContain('disabled = ["legacy-skill"]');
     expect(
-      addFailureReason(() =>
-        addMcpServerToContents("toml-mcp-servers", raw, {
-          harness: "codex",
-          name: "feads",
-          transport: "http",
-          url: "https://feads.apps.exowatt.com/mcp",
-          args: [],
-          env: [],
-          headers: [{ name: "Authorization", value: "Bearer fdsa_example" }],
-        }),
-      ),
-    ).toMatch(/cannot store HTTP headers/);
-    expect(formatSupportsHttpHeaders("toml-mcp-servers")).toBe(false);
+      parseTomlMcpConfig(codex, "/tmp/config.toml").servers.find((server) => server.name === "p3"),
+    ).toMatchObject({ transport: "http", url: "http://127.0.0.1:3773/mcp", status: "enabled" });
+    expect(parseTomlMcpConfig(grok, "/tmp/config.toml").warnings).toEqual([]);
+    expect(formatSupportsHttpHeaders("toml-mcp-servers")).toBe(true);
     expect(formatSupportsHttpHeaders("json-mcpServers")).toBe(true);
     expect(formatSupportsHttpHeaders("opencode-json")).toBe(true);
+  });
+
+  it("reads either TOML header spelling back, and JSON headers too", async () => {
+    const both = [
+      "[mcp_servers.codexish]",
+      'url = "http://127.0.0.1:3773/mcp"',
+      'http_headers = { "Authorization" = "Bearer from-http-headers" }',
+      "",
+      "[mcp_servers.grokish]",
+      'url = "http://127.0.0.1:3773/mcp"',
+      'headers = { "Authorization" = "Bearer from-headers" }',
+      "",
+      "[mcp_servers.local]",
+      'command = "uvx"',
+      "",
+    ].join("\n");
+
+    expect(parseHarnessMcpEntries("toml-mcp-servers", both)).toEqual([
+      {
+        name: "codexish",
+        url: "http://127.0.0.1:3773/mcp",
+        headers: { Authorization: "Bearer from-http-headers" },
+      },
+      {
+        name: "grokish",
+        url: "http://127.0.0.1:3773/mcp",
+        headers: { Authorization: "Bearer from-headers" },
+      },
+      { name: "local", url: null, headers: {} },
+    ]);
+    expect(parseHarnessMcpEntries("toml-mcp-servers", "not = toml = at = all")).toEqual([]);
+
+    const json = addMcpServerToContents("json-mcpServers", await fixture("phi-mcp.json"), {
+      harness: "phi",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:3773/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer eyJ.phi" }],
+    });
+    expect(parseHarnessMcpEntries("json-mcpServers", json)).toContainEqual({
+      name: "p3",
+      url: "http://127.0.0.1:3773/mcp",
+      headers: { Authorization: "Bearer eyJ.phi" },
+    });
+    expect(
+      parseHarnessMcpEntries("opencode-json", await fixture("opencode.jsonc")).map(
+        (entry) => entry.name,
+      ),
+    ).toEqual(["docs", "linear"]);
+  });
+
+  it("upserts a JSON MCP server over an existing entry of the same name", async () => {
+    const raw = await fixture("phi-mcp.json");
+    const first = upsertMcpServerToContents("json-mcpServers", raw, {
+      harness: "phi",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:3773/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer first" }],
+    });
+    const second = upsertMcpServerToContents("json-mcpServers", first, {
+      harness: "phi",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:4000/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer second" }],
+    });
+    const parsed = JSON.parse(second);
+
+    expect(parsed.mcpServers.p3).toEqual({
+      type: "http",
+      url: "http://127.0.0.1:4000/mcp",
+      headers: { Authorization: "Bearer second" },
+    });
+    expect(Object.keys(parsed.mcpServers)).toEqual(["docs", "p3"]);
+    expect(parsed.imports).toEqual(["cursor"]);
+  });
+
+  it("upserts an OpenCode MCP server while keeping the JSONC comments", async () => {
+    const raw = `// P3 wrote this file\n${await fixture("opencode.jsonc")}`;
+    const next = upsertMcpServerToContents("opencode-json", raw, {
+      harness: "opencode",
+      name: "linear",
+      transport: "http",
+      url: "https://mcp.example.com/v2",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer rotated" }],
+    });
+    const parsed = parseOpenCodeMcpConfig(next, "/tmp/opencode.jsonc");
+
+    expect(next).toContain("// P3 wrote this file");
+    expect(parsed.servers.map((server) => server.name)).toEqual(["docs", "linear"]);
+    expect(parseHarnessMcpEntries("opencode-json", next)).toContainEqual({
+      name: "linear",
+      url: "https://mcp.example.com/v2",
+      headers: { Authorization: "Bearer rotated" },
+    });
+  });
+
+  it("upserts a TOML MCP server by replacing its block, not appending a second one", async () => {
+    const raw = await fixture("codex-config.toml");
+    const first = upsertMcpServerToContents("toml-mcp-servers", raw, {
+      harness: "codex",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:3773/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer first" }],
+    });
+    const second = upsertMcpServerToContents("toml-mcp-servers", first, {
+      harness: "codex",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:4000/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer second" }],
+    });
+
+    expect(second.match(/\[mcp_servers\.p3\]/g)).toHaveLength(1);
+    expect(second).not.toContain("Bearer first");
+    expect(parseHarnessMcpEntries("toml-mcp-servers", second)).toContainEqual({
+      name: "p3",
+      url: "http://127.0.0.1:4000/mcp",
+      headers: { Authorization: "Bearer second" },
+    });
+    // Neighbouring servers and plain settings survive the replacement.
+    expect(second).toContain('model = "gpt-5"');
+    expect(second).toContain("[mcp_servers.docs]");
+    expect(second).toContain('[plugins."documents@example"]');
+    expect(
+      parseTomlMcpConfig(second, "/tmp/config.toml").servers.map((server) => server.name),
+    ).toEqual(["docs", "linear", "p3"]);
+  });
+
+  it("upserts into an empty config the same way it adds", () => {
+    const input = {
+      harness: "phi",
+      name: "p3",
+      transport: "http",
+      url: "http://127.0.0.1:3773/mcp",
+      args: [],
+      env: [],
+      headers: [{ name: "Authorization", value: "Bearer fresh" }],
+    } as const;
+
+    expect(
+      JSON.parse(upsertMcpServerToContents("json-mcpServers", "", input)).mcpServers.p3,
+    ).toEqual({
+      type: "http",
+      url: "http://127.0.0.1:3773/mcp",
+      headers: { Authorization: "Bearer fresh" },
+    });
+    expect(upsertMcpServerToContents("toml-mcp-servers", "", { ...input, harness: "grok" })).toBe(
+      [
+        "[mcp_servers.p3]",
+        "enabled = true",
+        'url = "http://127.0.0.1:3773/mcp"',
+        'headers = { "Authorization" = "Bearer fresh" }',
+        "",
+      ].join("\n"),
+    );
   });
 
   it("rejects an invalid HTTP header name", async () => {

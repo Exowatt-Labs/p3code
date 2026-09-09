@@ -13,6 +13,7 @@
 import {
   ExowattConnectorAddInput,
   ExowattConnectorAddResult,
+  ExowattConnectorAutoConnectReport,
   ExowattConnectorListResult,
   ExowattFeadsAckInput,
   ExowattFeadsAckResult,
@@ -41,6 +42,7 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
 import * as FeadsBridge from "../../../feads/FeadsBridge.ts";
 import * as FeadsService from "../../../feads/FeadsService.ts";
 import * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchEnvironment.ts";
@@ -55,6 +57,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
  */
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
+  ExowattConnectorAutoConnect.ExowattConnectorAutoConnect,
   HarnessLaunchEnvironment.HarnessLaunchEnvironment,
   ChildProcessSpawner.ChildProcessSpawner,
   FileSystem.FileSystem,
@@ -80,7 +83,7 @@ export const HarnessMcpListTool = Tool.make("harness_mcp_list", {
 
 export const HarnessMcpAddTool = Tool.make("harness_mcp_add", {
   description:
-    "Add an MCP server to one harness's config file, stdio (`command` plus `args` and `env`) or http (`url` plus `headers`). Rewrites the harness's own config format in place and returns the refreshed inventory. Fails when the harness cannot hold what was asked for, e.g. headers in a TOML config.",
+    "Add an MCP server to one harness's config file, stdio (`command` plus `args` and `env`) or http (`url` plus `headers`). Rewrites the harness's own config format in place and returns the refreshed inventory. Fails when the harness cannot hold what was asked for, or already has a server under that name.",
   parameters: ExowattHarnessMcpAddInput,
   success: ExowattHarnessMcpInventoryResult,
   failure: HarnessToolError,
@@ -165,7 +168,7 @@ export const ConnectorListTool = Tool.make("connector_list", {
 
 export const ConnectorAddTool = Tool.make("connector_add", {
   description:
-    'Write a catalog connector into a harness, the way the Customize › MCP "Add to" button does. For this P3 server it mints an agent token first and writes an http entry with the Authorization header; for a connector whose token the person holds, pass `token`; a connector with no credential just gets its url. Refuses a harness whose config format cannot carry a header when the connector needs one.',
+    'Write a catalog connector into a harness, the way the Customize › MCP "Add to" button does. For this P3 server it mints an agent token first and writes an http entry with the Authorization header; for a connector whose token the person holds, pass `token`; a connector with no credential just gets its url. Refuses a harness P3 cannot write to, or whose config format could not carry the header a token-bearing connector needs.',
   parameters: ExowattConnectorAddInput,
   success: ExowattConnectorAddResult,
   failure: HarnessToolError,
@@ -173,6 +176,18 @@ export const ConnectorAddTool = Tool.make("connector_add", {
 })
   .annotate(Tool.Title, "Add an Exowatt connector to a harness")
   .annotate(Tool.Destructive, false);
+
+export const ConnectorReconcileTool = Tool.make("connector_reconcile", {
+  description:
+    "Run the auto-connect reconciliation now: for every harness installed on this machine, make sure its config has a `p3` MCP entry pointing at this server's `/mcp` with a token that is still valid, minting and rotating as needed. Returns one row per harness saying what happened (`added`, `moved`, `rotated`, `unchanged`, `skipped`, `failed`). Idempotent — a machine that is already connected is not rewritten. Does nothing when the `exowattAutoConnectHarnesses` setting is off, on a dev server, or before this server has recorded its own origin.",
+  parameters: Tool.EmptyParams,
+  success: ExowattConnectorAutoConnectReport,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Reconnect the installed harnesses to P3")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 
 export const FeadsStatusTool = Tool.make("feads_status", {
   description:
@@ -282,6 +297,7 @@ export const HarnessToolkit = Toolkit.make(
   HarnessAssetToggleTool,
   ConnectorListTool,
   ConnectorAddTool,
+  ConnectorReconcileTool,
   FeadsStatusTool,
   FeadsConfigureTool,
   FeadsClearTool,
