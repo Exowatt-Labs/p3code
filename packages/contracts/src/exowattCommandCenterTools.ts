@@ -2,10 +2,12 @@
 //
 // A Command Center thread runs a relay agent (Luna, thinking off) whose only
 // job is to pass the user's words and decisions to other threads and to wait
-// on them. These schemas describe the `thread_*` tools that agent and its
-// listener subagents call back into the P3 server with. They are deliberately
-// thin: every mutation maps onto one existing orchestration command, and every
-// read is a projection of the thread shell the UI already renders.
+// on them. These schemas describe the `thread_*` and `project_*` tools that
+// agent, its listener subagents, and outside coding agents holding an agent
+// token call back into the P3 server with — every thread and project action
+// the UI offers. They are deliberately thin: every mutation maps onto one
+// existing orchestration command, and every read is a projection of the thread
+// shell the UI already renders.
 import * as Schema from "effect/Schema";
 
 import {
@@ -17,17 +19,26 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
+  TrimmedString,
   TurnId,
 } from "./baseSchemas.ts";
+import { ThreadEnvMode } from "./environment.ts";
 import {
   ModelSelection,
   OrchestrationLatestTurn,
   OrchestrationMessageRole,
+  OrchestrationThreadSearchMatch,
+  ProjectFaviconPath,
+  ProjectScript,
   ProviderApprovalDecision,
+  ProviderInteractionMode,
   ProviderUserInputAnswers,
   RuntimeMode,
+  ThreadLinkedPullRequest,
+  ThreadOrigin,
   ThreadSupervision,
 } from "./orchestration.ts";
+import { SubagentIconName } from "./subagentIcons.ts";
 
 /** MCP capability a credential must carry to call the Command Center tools. */
 export const EXOWATT_COMMAND_CENTER_MCP_CAPABILITY = "command-center";
@@ -118,6 +129,41 @@ export const CommandCenterThreadStatus = Schema.Struct({
     "A compact view of one thread: where it stands and whether it is waiting on the user.",
 });
 export type CommandCenterThreadStatus = typeof CommandCenterThreadStatus.Type;
+
+/**
+ * Everything the thread header, sidebar row and composer show about one
+ * thread, on top of `thread_status`: which model and modes it runs, where it
+ * works (branch / worktree / linked PR), and the shelf flags the sidebar
+ * sorts by. Read-only companion to `thread_update`.
+ */
+export const CommandCenterThreadDetail = Schema.Struct({
+  ...commandCenterThreadSummaryFields,
+  pendingRequests: Schema.Array(CommandCenterPendingRequest),
+  modelSelection: ModelSelection,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+  /** Git branch the thread works on, when it was given one. */
+  branch: Schema.NullOr(TrimmedNonEmptyString),
+  /** Worktree the thread runs in; null means the project root. */
+  worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  linkedPullRequest: Schema.NullOr(ThreadLinkedPullRequest),
+  /** true when the thread sits in the sidebar's pinned block. */
+  pinned: Schema.Boolean,
+  /** Fractional index the pinned block sorts by; null when never reordered. */
+  pinOrderKey: Schema.NullOr(TrimmedNonEmptyString),
+  /** Wake time while the thread is snoozed; null when it is not. */
+  snoozedUntil: Schema.NullOr(IsoDateTime),
+  /** true when the user moved the thread to the settled shelf. */
+  settled: Schema.Boolean,
+  archived: Schema.Boolean,
+  icon: Schema.NullOr(SubagentIconName),
+  /** The thread whose agent dispatched this one; null when created by hand. */
+  origin: Schema.NullOr(ThreadOrigin),
+  createdAt: IsoDateTime,
+}).annotate({
+  description: "Every field the P3 thread header and sidebar row render for one thread.",
+});
+export type CommandCenterThreadDetail = typeof CommandCenterThreadDetail.Type;
 
 export const CommandCenterProject = Schema.Struct({
   projectId: ProjectId,
@@ -295,6 +341,29 @@ export const CommandCenterCreateThreadInput = Schema.Struct({
         "Permission mode for the new thread. Defaults to the calling thread's mode, or the server default when the caller is not a thread.",
     }),
   ),
+  modelSelection: Schema.optional(
+    ModelSelection.annotate({
+      description:
+        "Provider instance and model to run the new thread on, e.g. { instanceId, model }. Overrides the project default; omit to use it.",
+    }),
+  ),
+  interactionMode: Schema.optional(
+    ProviderInteractionMode.annotate({
+      description:
+        '"plan" starts the thread in plan mode, so it proposes a plan before touching anything. Defaults to "default".',
+    }),
+  ),
+  branch: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description: "Git branch the new thread should work on. Defaults to none.",
+    }),
+  ),
+  worktreePath: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description:
+        "Absolute path of an existing worktree to run the new thread in. Defaults to the project root.",
+    }),
+  ),
 });
 export type CommandCenterCreateThreadInput = typeof CommandCenterCreateThreadInput.Type;
 
@@ -320,6 +389,47 @@ export const CommandCenterUpdateInput = Schema.Struct({
     Schema.Boolean.annotate({
       description: "true archives the thread; false restores an archived thread.",
     }),
+  ),
+  interactionMode: Schema.optional(
+    ProviderInteractionMode.annotate({
+      description:
+        'Interaction mode for the thread\'s next turns: "plan" makes it propose a plan first, "default" lets it act.',
+    }),
+  ),
+  regenerateTitle: Schema.optional(
+    Schema.Literal(true).annotate({
+      description:
+        "true asks the server to re-derive the title from the conversation. Cannot be combined with `title`.",
+    }),
+  ),
+  icon: Schema.optional(
+    SubagentIconName.annotate({
+      description: "Sidebar icon for the thread, from the shared icon allowlist.",
+    }),
+  ),
+  branch: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString).annotate({
+      description: "Git branch the thread works on; null clears it.",
+    }),
+  ),
+  worktreePath: Schema.optional(
+    Schema.NullOr(TrimmedNonEmptyString).annotate({
+      description: "Worktree the thread runs in; null clears it back to the project root.",
+    }),
+  ),
+  pinned: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true pins the thread to the top of the sidebar; false unpins it. Use thread_pin_reorder to move a pinned thread.",
+    }),
+  ),
+  snoozedUntil: Schema.optional(
+    Schema.NullOr(
+      IsoDateTime.annotate({
+        description:
+          "ISO timestamp to snooze the thread until (it hides from the active list until then); null wakes it now.",
+      }),
+    ),
   ),
 });
 export type CommandCenterUpdateInput = typeof CommandCenterUpdateInput.Type;
@@ -373,12 +483,237 @@ export const CommandCenterListenInput = Schema.Struct({
 });
 export type CommandCenterListenInput = typeof CommandCenterListenInput.Type;
 
+/**
+ * `confirm` on the destructive tools. Spelled as a literal `true` so a model
+ * cannot delete anything by passing the id alone, and so the refusal shows up
+ * as a schema error naming the field.
+ */
+const CommandCenterConfirmField = Schema.Literal(true).annotate({
+  description: "Must be exactly true. This action cannot be undone.",
+});
+
+export const CommandCenterInterruptInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread whose running turn should stop." }),
+  turnId: Schema.optional(
+    TurnId.annotate({
+      description:
+        "Only interrupt this turn, so a turn that already finished is not mistaken for the current one. Defaults to whatever is running.",
+    }),
+  ),
+});
+export type CommandCenterInterruptInput = typeof CommandCenterInterruptInput.Type;
+
+export const CommandCenterDeleteThreadInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to delete, permanently." }),
+  confirm: CommandCenterConfirmField,
+});
+export type CommandCenterDeleteThreadInput = typeof CommandCenterDeleteThreadInput.Type;
+
+export const CommandCenterPinInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to pin." }),
+  orderKey: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description:
+        "Slot in the pinned order. Pinned threads sort by plain string comparison of these keys. Omit to let the pinned block fall back to creation order.",
+    }),
+  ),
+});
+export type CommandCenterPinInput = typeof CommandCenterPinInput.Type;
+
+export const CommandCenterPinReorderInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The pinned thread to move." }),
+  orderKey: TrimmedNonEmptyString.annotate({
+    description:
+      "The thread's new slot: a key that sorts (plain string comparison) between the two threads it should land between. Only this thread's key changes.",
+  }),
+});
+export type CommandCenterPinReorderInput = typeof CommandCenterPinReorderInput.Type;
+
+export const CommandCenterSnoozeInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to snooze." }),
+  snoozedUntil: IsoDateTime.annotate({
+    description:
+      "ISO timestamp to snooze until, e.g. 2026-09-10T09:00:00.000Z. The thread hides from the active list until then.",
+  }),
+});
+export type CommandCenterSnoozeInput = typeof CommandCenterSnoozeInput.Type;
+
+export const CommandCenterSearchInput = Schema.Struct({
+  query: TrimmedString.check(Schema.isMinLength(2), Schema.isMaxLength(200)).annotate({
+    description: "Text to look for in thread titles, user messages and assistant replies.",
+  }),
+  limit: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 })).annotate({
+      description: "Matches to return, at most 50. Defaults to the server's own default.",
+    }),
+  ),
+});
+export type CommandCenterSearchInput = typeof CommandCenterSearchInput.Type;
+
+export const CommandCenterSearchResult = Schema.Struct({
+  /**
+   * One row per matching thread, with the snippet that matched. Follow up with
+   * `thread_detail` or `thread_transcript` for the thread itself.
+   */
+  matches: Schema.Array(OrchestrationThreadSearchMatch),
+});
+export type CommandCenterSearchResult = typeof CommandCenterSearchResult.Type;
+
+/**
+ * Which checkpoint range to diff. Exactly one of the three forms:
+ *
+ * - `turnCount` alone: what that one turn changed (`turnCount - 1` → `turnCount`).
+ * - `fromTurnCount` + `toTurnCount`: that explicit range.
+ * - `full: true` with `toTurnCount` (or `turnCount`): the thread's whole
+ *   change set, turn 0 → that turn.
+ */
+export const CommandCenterDiffInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to diff." }),
+  turnCount: Schema.optional(
+    PositiveInt.annotate({
+      description:
+        "Diff just this turn: the change between checkpoint turnCount - 1 and checkpoint turnCount. With `full: true`, the end of the range instead.",
+    }),
+  ),
+  fromTurnCount: Schema.optional(
+    NonNegativeInt.annotate({
+      description:
+        "Start of an explicit checkpoint range; 0 is the thread's starting state. Pass with toTurnCount, and not with turnCount or full.",
+    }),
+  ),
+  toTurnCount: Schema.optional(
+    NonNegativeInt.annotate({ description: "End of the range. Pass with fromTurnCount or full." }),
+  ),
+  full: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true diffs everything the thread changed, from turn 0 through toTurnCount (or turnCount). Do not pass fromTurnCount with it.",
+    }),
+  ),
+  ignoreWhitespace: Schema.optional(
+    Schema.Boolean.annotate({ description: "Ignore whitespace-only changes. Defaults to true." }),
+  ),
+  maxChars: Schema.optional(
+    PositiveInt.annotate({
+      description:
+        "Truncate the patch to this many characters so one diff cannot swamp your context. Defaults to 20000.",
+    }),
+  ),
+});
+export type CommandCenterDiffInput = typeof CommandCenterDiffInput.Type;
+
+export const CommandCenterDiffResult = Schema.Struct({
+  threadId: ThreadId,
+  /** The range actually diffed, after the input form was resolved. */
+  fromTurnCount: NonNegativeInt,
+  toTurnCount: NonNegativeInt,
+  /** true when this is the thread's whole change set rather than a range. */
+  full: Schema.Boolean,
+  /** Unified diff. Empty when nothing changed in the range. */
+  diff: Schema.String,
+  /** true when the patch was cut at `maxChars`; narrow the range to see the rest. */
+  truncated: Schema.Boolean,
+});
+export type CommandCenterDiffResult = typeof CommandCenterDiffResult.Type;
+
+export const CommandCenterRevertInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread to roll back." }),
+  turnCount: NonNegativeInt.annotate({
+    description:
+      "Restore the workspace to this turn's checkpoint. 0 is the state the thread started from. Later turns' file changes are discarded.",
+  }),
+  confirm: CommandCenterConfirmField,
+});
+export type CommandCenterRevertInput = typeof CommandCenterRevertInput.Type;
+
+export const CommandCenterCreateProjectInput = Schema.Struct({
+  title: TrimmedNonEmptyString.annotate({
+    description: "Project name, as it should read in the sidebar.",
+  }),
+  workspaceRoot: TrimmedNonEmptyString.annotate({
+    description: "Absolute path of the directory the project is rooted at.",
+  }),
+  createWorkspaceRootIfMissing: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "true creates the directory when it does not exist. Defaults to false, which fails instead.",
+    }),
+  ),
+  defaultModelSelection: Schema.optional(
+    ModelSelection.annotate({
+      description:
+        "Model new threads in this project start on, e.g. { instanceId, model }. Without one, thread_create has to be given a modelSelection.",
+    }),
+  ),
+});
+export type CommandCenterCreateProjectInput = typeof CommandCenterCreateProjectInput.Type;
+
+export const CommandCenterUpdateProjectInput = Schema.Struct({
+  projectId: ProjectId.annotate({ description: "The project to change." }),
+  title: Schema.optional(TrimmedNonEmptyString.annotate({ description: "New project name." })),
+  workspaceRoot: Schema.optional(
+    TrimmedNonEmptyString.annotate({
+      description: "Absolute path of the directory the project is rooted at.",
+    }),
+  ),
+  defaultModelSelection: Schema.optional(
+    Schema.NullOr(ModelSelection).annotate({
+      description: "Default model for new threads; null clears it.",
+    }),
+  ),
+  defaultThreadEnvMode: Schema.optional(
+    Schema.NullOr(ThreadEnvMode).annotate({
+      description:
+        'Where new threads run by default: "local" in the project root, "worktree" in a fresh worktree. null clears the override.',
+    }),
+  ),
+  faviconPath: Schema.optional(
+    Schema.NullOr(ProjectFaviconPath).annotate({
+      description: "Project-relative path to the icon shown in the sidebar; null clears it.",
+    }),
+  ),
+  scripts: Schema.optional(
+    Schema.Array(ProjectScript).annotate({
+      description:
+        "The project's full script list, replacing what is there. Read the current list from project_list first.",
+    }),
+  ),
+});
+export type CommandCenterUpdateProjectInput = typeof CommandCenterUpdateProjectInput.Type;
+
+export const CommandCenterDeleteProjectInput = Schema.Struct({
+  projectId: ProjectId.annotate({ description: "The project to delete, permanently." }),
+  force: Schema.optional(
+    Schema.Boolean.annotate({
+      description: "true deletes the project even when it still has threads.",
+    }),
+  ),
+  confirm: CommandCenterConfirmField,
+});
+export type CommandCenterDeleteProjectInput = typeof CommandCenterDeleteProjectInput.Type;
+
 /** Every mutation returns the sequence of the event it produced. */
 export const CommandCenterMutationResult = Schema.Struct({
   threadId: ThreadId,
   sequence: NonNegativeInt,
 });
 export type CommandCenterMutationResult = typeof CommandCenterMutationResult.Type;
+
+/** Every project mutation returns the sequence of the event it produced. */
+export const CommandCenterProjectMutationResult = Schema.Struct({
+  projectId: ProjectId,
+  sequence: NonNegativeInt,
+});
+export type CommandCenterProjectMutationResult = typeof CommandCenterProjectMutationResult.Type;
+
+export const CommandCenterCreateProjectResult = Schema.Struct({
+  projectId: ProjectId,
+  title: TrimmedNonEmptyString,
+  /** The normalized absolute root the server settled on. */
+  workspaceRoot: TrimmedNonEmptyString,
+  sequence: NonNegativeInt,
+});
+export type CommandCenterCreateProjectResult = typeof CommandCenterCreateProjectResult.Type;
 
 export const CommandCenterForwardResult = Schema.Struct({
   threadId: ThreadId,
@@ -452,14 +787,29 @@ export type CommandCenterWorkLogPayload = typeof CommandCenterWorkLogPayload.Typ
 
 export const CommandCenterToolName = Schema.Literals([
   "project_list",
+  "project_create",
+  "project_update",
+  "project_delete",
   "thread_list",
+  "thread_search",
   "thread_status",
+  "thread_detail",
   "thread_transcript",
   "thread_summaries",
+  "thread_diff",
   "thread_forward",
   "thread_create",
   "thread_update",
   "thread_respond",
+  "thread_interrupt",
+  "thread_stop",
+  "thread_delete",
+  "thread_pin",
+  "thread_unpin",
+  "thread_pin_reorder",
+  "thread_snooze",
+  "thread_unsnooze",
+  "thread_revert",
   "thread_supervise",
   "thread_release",
   "thread_unsupervise",
