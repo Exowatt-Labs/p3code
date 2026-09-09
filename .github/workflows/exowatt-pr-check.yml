@@ -172,9 +172,36 @@ jobs:
       - name: Test server shard
         run: vp run --filter t3 test --shard ${{ matrix.shard }}/${{ env.SERVER_SHARDS }}
 
+  # The Phi floor P3 enforces (MINIMUM_PHI_VERSION) must be a version the Forca
+  # feed actually publishes; otherwise every install is stranded at "Phi is too
+  # old". The feed is internal-only, so from a GitHub-hosted runner this can
+  # only warn — run `node exowatt/check-phi-floor.mjs --strict` locally before
+  # bumping the floor.
+  phi_floor:
+    name: Phi floor
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            /exowatt/check-phi-floor.mjs
+            /apps/server/src/provider/phi/PhiRpc.ts
+            /package.json
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+
+      - name: Check the floor against the Forca feed
+        run: node exowatt/check-phi-floor.mjs
+
   gate:
     name: PR Check
-    needs: [changes, typecheck, test, test_web, test_server]
+    needs: [changes, typecheck, test, test_web, test_server, phi_floor]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
