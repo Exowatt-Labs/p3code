@@ -64,8 +64,14 @@ On servers with message queues, sending another message while the agent is worki
 **In queue** above the composer. On web and desktop, **Enter** queues and **Shift+Enter** adds a
 new line. The agent starts queued messages in order after the current task finishes.
 
+The queue starts as a compact strip showing its count and next message. Expand it to manage
+the messages, or choose **Add** to return to the composer. You can keep typing and sending
+more messages as soon as each one is saved; you do not have to wait for an earlier message
+to run. Adding a message also works while the queue is paused.
+
 You can edit or remove an unsent message, drag to reorder on web and desktop, or use **Move up**
-and **Move down** on mobile. **Pause** holds the queue; **Resume** allows it to continue. The
+and **Move down** on mobile. Web and desktop put these controls in each message's actions menu.
+**Pause** holds the queue; **Resume** allows it to continue. The
 queue is saved on the environment and stays available when you reconnect from another device.
 
 Choose **Send now**, or press **Cmd+Enter** on macOS / **Ctrl+Enter** on Windows and Linux, to

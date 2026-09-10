@@ -801,6 +801,7 @@ function useLocalDispatchState(input: {
         phase: input.phase,
         latestTurn: input.activeLatestTurn,
         latestUserMessageId,
+        messageQueue: input.activeThread?.messageQueue,
         session: input.activeThread?.session ?? null,
         hasPendingApproval: input.activePendingApproval !== null,
         hasPendingUserInput: input.activePendingUserInput !== null,
@@ -812,6 +813,7 @@ function useLocalDispatchState(input: {
       input.activePendingApproval,
       input.activePendingUserInput,
       input.activeThread?.session,
+      input.activeThread?.messageQueue,
       input.phase,
       input.threadError,
       latestUserMessageId,
@@ -821,7 +823,11 @@ function useLocalDispatchState(input: {
   );
   const activeLocalDispatch = serverAcknowledgedLocalDispatch ? null : localDispatch;
   const beginLocalDispatch = useCallback(
-    (options?: { preparingWorktree?: boolean; submissionIntent?: ComposerSubmissionIntent }) => {
+    (options?: {
+      messageId?: MessageId;
+      preparingWorktree?: boolean;
+      submissionIntent?: ComposerSubmissionIntent;
+    }) => {
       const preparingWorktree = Boolean(options?.preparingWorktree);
       setLocalDispatch((current) => {
         const active = serverAcknowledgedLocalDispatch ? null : current;
@@ -7906,12 +7912,13 @@ export default function ChatView(props: ChatViewProps) {
       abortQueuedReplay();
       return;
     }
+    const messageIdForSend = newMessageId();
     beginLocalDispatch({
+      messageId: messageIdForSend,
       preparingWorktree: Boolean(baseBranchForWorktree),
       submissionIntent: resolvedSubmissionIntent,
     });
 
-    const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const turnAttachmentsPromise = Promise.all(
       composerAttachmentsSnapshot.map(async (attachment) => {
@@ -9824,8 +9831,14 @@ export default function ChatView(props: ChatViewProps) {
                             <MessageQueuePanel
                               key={`${environmentId}:${activeThread.id}`}
                               queue={activeThread.messageQueue}
-                              providerLabel="agent"
-                              disabled={activeEnvironmentUnavailable !== null}
+                              providerLabel={
+                                serverConfig?.providers.find(
+                                  (provider) =>
+                                    provider.instanceId === activeThread.modelSelection.instanceId,
+                                )?.displayName ?? "agent"
+                              }
+                              disabled={activeEnvironmentUnavailable}
+                              onCompose={() => composerRef.current?.focusAtEnd()}
                               onUpdate={async (update) => {
                                 const result = await updateMessageQueue({
                                   environmentId,

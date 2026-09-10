@@ -1978,6 +1978,70 @@ describe("startNewThreadForProject", () => {
 });
 
 describe("hasServerAcknowledgedLocalDispatch", () => {
+  it("unlocks each queued follow-up without waiting for the running turn to change", () => {
+    const runningTurn = { ...completedTurn, state: "running" as const, completedAt: null };
+    const session = {
+      ...readySession,
+      status: "running" as const,
+      activeTurnId: runningTurn.turnId,
+    };
+    const thread = makeThread({ latestTurn: runningTurn, session });
+    const firstId = MessageId.make("queued-first");
+    const secondId = MessageId.make("queued-second");
+    const entry = (id: MessageId) => ({
+      id,
+      text: "Follow up",
+      attachments: [],
+      runtimeMode: "approval-required" as const,
+      interactionMode: "default" as const,
+      createdAt: completedTurn.requestedAt,
+      deliveryMode: "after-turn" as const,
+      status: "queued" as const,
+    });
+    const messageQueue = { revision: 1, paused: false, entries: [entry(firstId)] };
+    const state = {
+      phase: "running" as const,
+      latestTurn: runningTurn,
+      session,
+      latestUserMessageId: null,
+      hasPendingApproval: false,
+      hasPendingUserInput: false,
+      threadError: null,
+      messageQueue,
+    };
+    expect(
+      hasServerAcknowledgedLocalDispatch({
+        ...state,
+        localDispatch: createLocalDispatchSnapshot(thread, { messageId: firstId }),
+      }),
+    ).toBe(true);
+    const secondDispatch = createLocalDispatchSnapshot(
+      { ...thread, messageQueue },
+      { messageId: secondId },
+    );
+    expect(hasServerAcknowledgedLocalDispatch({ ...state, localDispatch: secondDispatch })).toBe(
+      false,
+    );
+    expect(
+      hasServerAcknowledgedLocalDispatch({
+        ...state,
+        localDispatch: secondDispatch,
+        messageQueue: { ...messageQueue, revision: 2, paused: true },
+      }),
+    ).toBe(false);
+    expect(
+      hasServerAcknowledgedLocalDispatch({
+        ...state,
+        localDispatch: secondDispatch,
+        messageQueue: {
+          revision: 3,
+          paused: true,
+          entries: [...messageQueue.entries, entry(secondId)],
+        },
+      }),
+    ).toBe(true);
+  });
+
   it("does not acknowledge unchanged server state", () => {
     const localDispatch = createLocalDispatchSnapshot(
       makeThread({ latestTurn: completedTurn, session: readySession }),
