@@ -466,7 +466,13 @@ export function makeP3HomebrewUpdateTransport(input: {
         cause: new Error("No P3 Code update is available."),
       });
     }
-    if (stagedVersion === targetVersion) return;
+    if (stagedVersion === targetVersion) {
+      // A repeat check (startup after web-ui, menu, timer) already reset the UI
+      // to 0% via `update-available`; without this it sits at 0% forever.
+      emit("download-progress", { percent: 100 });
+      emit("update-downloaded", { version: targetVersion, releaseNotes: [] });
+      return;
+    }
 
     const brewPath = resolveExecutablePath({
       name: "brew",

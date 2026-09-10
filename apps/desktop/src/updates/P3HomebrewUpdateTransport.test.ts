@@ -219,7 +219,14 @@ describe("P3HomebrewUpdateTransport checks", () => {
           "repos/Exowatt-Labs/p3code/releases/latest",
         );
         assert.notInclude(commandArguments.flat().join(" "), "pingdotgg/t3code");
-        assert.deepEqual(events, ["available", "ready", "available", "available"]);
+        assert.deepEqual(events, [
+          "available",
+          "ready",
+          "available",
+          "ready",
+          "available",
+          "ready",
+        ]);
       }),
     );
   });
