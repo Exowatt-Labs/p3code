@@ -16,20 +16,18 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  ArrowDown,
-  ArrowUp,
   ChevronDown,
   ChevronRight,
   GripVertical,
+  MoreHorizontal,
   Pause,
-  Pencil,
   Play,
-  Send,
-  Square,
+  Plus,
   X,
 } from "lucide-react";
 import type { ClientOrchestrationCommand, MessageQueue, QueuedMessage } from "@t3tools/contracts";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 type Update = Extract<
   ClientOrchestrationCommand,
@@ -40,6 +38,7 @@ interface Props {
   providerLabel: string;
   disabled?: boolean;
   onUpdate: (update: Update) => Promise<boolean>;
+  onCompose: () => void;
 }
 
 function QueueRow({
@@ -76,182 +75,159 @@ function QueueRow({
         index + offset,
       ),
     });
+  const moveDisabled = (offset: number) => {
+    const neighbor = entries[index + offset];
+    return !neighbor || !["queued", "failed"].includes(neighbor.status);
+  };
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className="rounded-md border border-border/60 bg-background px-2 py-2"
+      className="flex items-start gap-1.5 rounded px-1 py-1.5 hover:bg-muted/50"
     >
-      <div className="flex items-start gap-2">
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          disabled={disabled || !editable}
-          aria-label={`Move queued message ${index + 1}`}
-          className="mt-0.5 touch-none text-muted-foreground disabled:opacity-30"
-        >
-          <GripVertical className="size-4" />
-        </button>
-        <div className="min-w-0 flex-1">
-          {editing ? (
-            <>
-              <textarea
-                aria-label="Edit queued message"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                className="min-h-20 w-full rounded border border-border bg-background p-2 text-sm"
-              />
-              <div className="mt-1 flex gap-2">
-                <Button
-                  size="xs"
-                  disabled={disabled || (!text.trim() && entry.attachments.length === 0)}
-                  onClick={() => {
-                    void onUpdate({ action: "edit", messageId: entry.id, text }).then((ok) => {
-                      if (ok) setEditing(false);
-                    });
-                  }}
-                >
-                  Save
-                </Button>
-                <Button size="xs" variant="ghost" onClick={() => setEditing(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </>
-          ) : (
-            <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm">
-              {entry.text || "Attached files"}
-            </p>
-          )}
-          {entry.attachments.length > 0 && (
-            <p className="mt-1 truncate text-xs text-muted-foreground">
-              {entry.attachments.map((attachment) => attachment.name).join(", ")}
-            </p>
-          )}
-          <p
-            role={entry.status === "failed" ? "alert" : undefined}
-            className={`mt-1 text-xs ${entry.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}
-          >
-            {entry.status === "failed"
-              ? (entry.error ?? "Could not send")
-              : entry.status === "sending"
-                ? `Sending to ${providerLabel}…`
-                : entry.status === "waiting"
-                  ? `Waiting for ${providerLabel} to pick up this message`
-                  : entry.deliveryMode === "after-turn"
-                    ? "After the current task"
-                    : entry.deliveryMode === "interrupt"
-                      ? "Stop and send"
-                      : "At the next step"}
-          </p>
-        </div>
-        {editable && !editing && (
-          <div className="flex shrink-0 items-center gap-0.5">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              title="Edit message"
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        disabled={disabled || !editable || editing}
+        aria-label={`Move queued message ${index + 1}`}
+        className="mt-1 touch-none text-muted-foreground disabled:opacity-30"
+      >
+        <GripVertical className="size-3.5" />
+      </button>
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <>
+            <textarea
               aria-label="Edit queued message"
-              disabled={disabled}
-              onClick={() => {
-                setText(entry.text);
-                setEditing(true);
-              }}
-            >
-              <Pencil className="size-3.5" />
-            </Button>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              title="Remove message"
-              aria-label="Remove queued message"
-              disabled={disabled}
-              onClick={() => update({ action: "remove", messageId: entry.id })}
-            >
-              <X className="size-3.5" />
-            </Button>
-          </div>
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              className="min-h-16 w-full rounded border border-border bg-background p-2 text-sm"
+            />
+            <div className="mt-1 flex gap-1">
+              <Button
+                size="xs"
+                disabled={disabled || (!text.trim() && entry.attachments.length === 0)}
+                onClick={() => {
+                  void onUpdate({ action: "edit", messageId: entry.id, text }).then((ok) => {
+                    if (ok) setEditing(false);
+                  });
+                }}
+              >
+                Save
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="truncate text-sm">{entry.text || "Attached files"}</p>
         )}
+        <p
+          role={entry.status === "failed" ? "alert" : undefined}
+          className={`line-clamp-2 text-xs ${entry.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {entry.status === "failed"
+            ? (entry.error ?? "Could not send")
+            : entry.status === "sending"
+              ? `Sending to ${providerLabel}…`
+              : entry.status === "waiting"
+                ? `Waiting for ${providerLabel} to pick up this message`
+                : entry.deliveryMode === "after-turn"
+                  ? "After the current task"
+                  : entry.deliveryMode === "interrupt"
+                    ? "Stop and send"
+                    : "At the next step"}
+          {entry.attachments.length > 0 &&
+            ` · ${entry.attachments.length} attachment${entry.attachments.length === 1 ? "" : "s"}`}
+        </p>
       </div>
       {editable && !editing && (
-        <div className="ml-6 mt-2 flex flex-wrap items-center gap-1">
+        <div className="flex shrink-0 items-center">
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={`Actions for queued message ${index + 1}`}
+                  disabled={disabled}
+                />
+              }
+            >
+              <MoreHorizontal className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end" side="top">
+              <MenuItem
+                onClick={() => {
+                  setText(entry.text);
+                  setEditing(true);
+                }}
+              >
+                Edit message
+              </MenuItem>
+              <MenuItem
+                onClick={() =>
+                  update({ action: "send", messageId: entry.id, deliveryMode: "steer" })
+                }
+              >
+                Send now
+              </MenuItem>
+              <MenuItem
+                onClick={() =>
+                  update({ action: "send", messageId: entry.id, deliveryMode: "interrupt" })
+                }
+              >
+                Stop and send
+              </MenuItem>
+              {entry.status === "failed" && (
+                <MenuItem
+                  onClick={() =>
+                    update({ action: "send", messageId: entry.id, deliveryMode: "after-turn" })
+                  }
+                >
+                  Retry in queue
+                </MenuItem>
+              )}
+              <MenuItem disabled={moveDisabled(-1)} onClick={() => move(-1)}>
+                Move up
+              </MenuItem>
+              <MenuItem disabled={moveDisabled(1)} onClick={() => move(1)}>
+                Move down
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
           <Button
-            size="xs"
-            variant="outline"
-            disabled={disabled}
-            title="Deliver at the agent's next safe step"
-            onClick={() => update({ action: "send", messageId: entry.id, deliveryMode: "steer" })}
-          >
-            <Send className="size-3" />
-            Send now
-          </Button>
-          <Button
-            size="xs"
+            size="icon-xs"
             variant="ghost"
+            aria-label={`Remove queued message ${index + 1}`}
             disabled={disabled}
-            title="Cancel current work, then send this message"
-            onClick={() =>
-              update({ action: "send", messageId: entry.id, deliveryMode: "interrupt" })
-            }
+            onClick={() => update({ action: "remove", messageId: entry.id })}
           >
-            <Square className="size-3" />
-            Stop and send
+            <X className="size-3.5" />
           </Button>
-          {entry.status === "failed" && (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={disabled}
-              onClick={() =>
-                update({ action: "send", messageId: entry.id, deliveryMode: "after-turn" })
-              }
-            >
-              Retry in queue
-            </Button>
-          )}
-          <div className="ml-auto flex">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label="Move message up"
-              disabled={
-                disabled ||
-                index === 0 ||
-                !["queued", "failed"].includes(entries[index - 1]?.status ?? "")
-              }
-              onClick={() => move(-1)}
-            >
-              <ArrowUp className="size-3" />
-            </Button>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label="Move message down"
-              disabled={
-                disabled ||
-                index === entries.length - 1 ||
-                !["queued", "failed"].includes(entries[index + 1]?.status ?? "")
-              }
-              onClick={() => move(1)}
-            >
-              <ArrowDown className="size-3" />
-            </Button>
-          </div>
         </div>
       )}
     </li>
   );
 }
 
-export function MessageQueuePanel({ queue, providerLabel, disabled = false, onUpdate }: Props) {
-  const [expanded, setExpanded] = useState(true);
+export function MessageQueuePanel({
+  queue,
+  providerLabel,
+  disabled = false,
+  onUpdate,
+  onCompose,
+}: Props) {
+  const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   if (queue.entries.length === 0) return null;
+  const failedCount = queue.entries.filter((entry) => entry.status === "failed").length;
   const update: Props["onUpdate"] = async (value) => {
     if (busy || disabled) return false;
     setBusy(true);
@@ -264,28 +240,58 @@ export function MessageQueuePanel({ queue, providerLabel, disabled = false, onUp
   return (
     <section
       aria-label="Message queue"
-      className="mb-2 rounded-lg border border-border bg-muted/30 p-2"
+      className="mb-1 rounded-md border border-border/60 bg-muted/30 px-1.5 py-1"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-1">
         <button
           type="button"
+          aria-label={`${queue.entries.length} queued messages`}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
-          className="flex items-center gap-1.5 text-xs font-medium"
+          className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs"
         >
-          {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-          {queue.entries.length} in queue{queue.paused ? " · Paused" : ""}
+          {expanded ? (
+            <ChevronDown className="size-3.5 shrink-0" />
+          ) : (
+            <ChevronRight className="size-3.5 shrink-0" />
+          )}
+          <span className="shrink-0 font-medium">
+            {queue.entries.length} in queue{queue.paused ? " · Paused" : ""}
+          </span>
+          {failedCount > 0 ? (
+            <span className="truncate text-destructive">{failedCount} need attention</span>
+          ) : (
+            !expanded && (
+              <span className="truncate text-muted-foreground">
+                {queue.entries[0]?.text || "Attached files"}
+              </span>
+            )
+          )}
         </button>
         <Button
-          size="xs"
+          size="icon-xs"
           variant="ghost"
+          aria-label={queue.paused ? "Resume queue" : "Pause queue"}
+          title={queue.paused ? "Resume queue" : "Pause queue"}
           disabled={disabled || busy}
           onClick={() => {
             void update({ action: "pause", paused: !queue.paused });
           }}
         >
           {queue.paused ? <Play className="size-3" /> : <Pause className="size-3" />}
-          {queue.paused ? "Resume" : "Pause"}
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label="Add another message to queue"
+          disabled={disabled}
+          onClick={() => {
+            setExpanded(false);
+            onCompose();
+          }}
+        >
+          <Plus className="size-3" />
+          Add
         </Button>
       </div>
       {expanded && (
@@ -305,7 +311,7 @@ export function MessageQueuePanel({ queue, providerLabel, disabled = false, onUp
             items={queue.entries.map((entry) => entry.id)}
             strategy={verticalListSortingStrategy}
           >
-            <ol className="mt-1 max-h-72 space-y-1.5 overflow-y-auto">
+            <ol className="mt-1 max-h-44 overflow-y-auto border-t border-border/50 pt-1">
               {queue.entries.map((entry, index) => (
                 <QueueRow
                   key={entry.id}
