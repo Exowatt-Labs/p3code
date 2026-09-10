@@ -810,13 +810,18 @@ export const ThreadDetailScreen = memo(function ThreadDetailScreen(props: Thread
                     threadId={props.selectedThread.id}
                     queue={props.messageQueue}
                     disabled={props.connectionStateLabel !== "connected"}
+                    onCompose={() => composerEditorRef.current?.focus()}
                   />
                 )}
                 <ThreadComposer
                   editorRef={composerEditorRef}
                   draftMessage={props.draftMessage}
                   draftAttachments={props.draftAttachments}
-                  placeholder="Ask the repo agent, or run a command…"
+                  placeholder={
+                    props.messageQueue?.entries.length
+                      ? "Add another message to the queue…"
+                      : "Ask the repo agent, or run a command…"
+                  }
                   contentMaxWidth={contentMaxWidth}
                   connectionState={props.connectionStateLabel}
                   connectionError={props.connectionError}

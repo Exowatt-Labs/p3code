@@ -6990,6 +6990,120 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
     }).pipe(Effect.provide(NodeHttpServer.layerTest), TestClock.withLive),
   );
 
+  for (const delivery of ["live", "replay"] as const) {
+    it.effect(`delivers queued messages and queue edits over the ${delivery} thread stream`, () =>
+      Effect.gen(function* () {
+        const liveEvents = yield* PubSub.unbounded<OrchestrationEvent>();
+        const base = {
+          aggregateKind: "thread" as const,
+          aggregateId: defaultThreadId,
+          occurredAt: "2026-01-01T00:00:01.000Z",
+          commandId: null,
+          causationEventId: null,
+          correlationId: null,
+          metadata: {},
+        };
+        const queued = {
+          id: MessageId.make("queued-1"),
+          text: "First follow-up",
+          attachments: [],
+          modelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "default" },
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          createdAt: base.occurredAt,
+          deliveryMode: "after-turn" as const,
+          status: "queued" as const,
+        };
+        const queueEvents = [
+          {
+            ...base,
+            sequence: 2,
+            eventId: EventId.make("queue-added"),
+            type: "thread.message-queue.updated" as const,
+            payload: {
+              threadId: defaultThreadId,
+              messageQueue: { revision: 1, paused: false, entries: [queued] },
+              updatedAt: base.occurredAt,
+            },
+          },
+          {
+            ...base,
+            sequence: 3,
+            eventId: EventId.make("queue-edited"),
+            type: "thread.message-queue.updated" as const,
+            payload: {
+              threadId: defaultThreadId,
+              messageQueue: {
+                revision: 2,
+                paused: true,
+                entries: [queued, { ...queued, id: MessageId.make("queued-2"), text: "Another" }],
+              },
+              updatedAt: base.occurredAt,
+            },
+          },
+        ] satisfies ReadonlyArray<OrchestrationEvent>;
+        // An unrelated detail event bounds the live assertion even if queue
+        // events are accidentally filtered out of the websocket subscription.
+        const boundary = {
+          ...base,
+          sequence: 4,
+          eventId: EventId.make("queue-test-boundary"),
+          type: "thread.message-sent",
+          payload: {
+            threadId: defaultThreadId,
+            messageId: MessageId.make("queue-boundary-message"),
+            role: "assistant",
+            text: "Still working",
+            turnId: null,
+            streaming: false,
+            createdAt: base.occurredAt,
+            updatedAt: base.occurredAt,
+          },
+        } satisfies OrchestrationEvent;
+        yield* buildAppUnderTest({
+          layers: {
+            orchestrationEngine: {
+              latestSequence: Effect.succeed(3),
+              readEvents: () =>
+                delivery === "replay" ? Stream.fromIterable(queueEvents) : Stream.empty,
+              streamDomainEvents: Stream.fromPubSub(liveEvents),
+            },
+          },
+        });
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const items = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            client[ORCHESTRATION_WS_METHODS.subscribeThread]({
+              threadId: defaultThreadId,
+              afterSequence: 1,
+              requestCompletionMarker: true,
+            }).pipe(
+              Stream.tap((item) =>
+                item.kind === "synchronized" && delivery === "live"
+                  ? PubSub.publishAll(liveEvents, [...queueEvents, boundary])
+                  : Effect.void,
+              ),
+              Stream.takeUntil((item) =>
+                delivery === "replay"
+                  ? item.kind === "synchronized"
+                  : item.kind === "event" && item.event.sequence === boundary.sequence,
+              ),
+              Stream.runCollect,
+            ),
+          ),
+        );
+        assert.deepEqual(
+          items.flatMap((item) =>
+            item.kind === "event" && item.event.type === "thread.message-queue.updated"
+              ? [item.event]
+              : [],
+          ),
+          queueEvents,
+        );
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    );
+  }
+
   it.effect("coalesces buffered live tool updates to the latest state", () =>
     Effect.gen(function* () {
       const thread = makeDefaultOrchestrationReadModel().threads[0]!;
