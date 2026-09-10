@@ -915,6 +915,7 @@ export async function waitForStartedServerThread(
 
 export interface LocalDispatchSnapshot {
   startedAt: string;
+  messageId?: MessageId;
   preparingWorktree: boolean;
   submissionIntent: ComposerSubmissionIntent;
   latestUserMessageId: ChatMessage["id"] | null;
@@ -947,6 +948,7 @@ export function latestTurnStartFailureId(
 export function createLocalDispatchSnapshot(
   activeThread: Thread | undefined,
   options?: {
+    messageId?: MessageId;
     preparingWorktree?: boolean;
     submissionIntent?: ComposerSubmissionIntent;
   },
@@ -956,6 +958,7 @@ export function createLocalDispatchSnapshot(
   const latestUserMessage = activeThread?.messages.findLast((message) => message.role === "user");
   return {
     startedAt: new Date().toISOString(),
+    ...(options?.messageId ? { messageId: options.messageId } : {}),
     preparingWorktree: Boolean(options?.preparingWorktree),
     submissionIntent: options?.submissionIntent ?? "foreground",
     latestUserMessageId: latestUserMessage?.id ?? null,
@@ -974,6 +977,7 @@ export function hasServerAcknowledgedLocalDispatch(input: {
   phase: SessionPhase;
   latestTurn: Thread["latestTurn"] | null;
   latestUserMessageId: ChatMessage["id"] | null;
+  messageQueue?: Thread["messageQueue"];
   session: Thread["session"] | null;
   hasPendingApproval: boolean;
   hasPendingUserInput: boolean;
@@ -982,6 +986,11 @@ export function hasServerAcknowledgedLocalDispatch(input: {
 }): boolean {
   if (!input.localDispatch) {
     return false;
+  }
+  // Enqueueing is acknowledged when this message is saved, not when it runs.
+  // A previous queued message or a queue edit must not acknowledge a new send.
+  if (input.messageQueue?.entries.some((entry) => entry.id === input.localDispatch?.messageId)) {
+    return true;
   }
   if (input.hasPendingApproval || input.hasPendingUserInput || Boolean(input.threadError)) {
     return true;
