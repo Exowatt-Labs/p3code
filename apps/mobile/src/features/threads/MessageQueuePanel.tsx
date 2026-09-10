@@ -60,7 +60,7 @@ function Row({
     void update({ action: "reorder", messageIds: ids });
   };
   return (
-    <View className="gap-2 rounded-xl border border-adaptive-neutral-200-white-a6 p-3">
+    <View className="gap-1 rounded-lg border border-adaptive-neutral-200-white-a6 p-2">
       {editing ? (
         <TextInput
           accessibilityLabel="Edit queued message"
@@ -70,7 +70,7 @@ function Row({
           className="min-h-16 rounded-lg bg-adaptive-neutral-200-800 p-2 text-adaptive-neutral-950-50"
         />
       ) : (
-        <Text numberOfLines={3} className="text-sm text-adaptive-neutral-950-50">
+        <Text numberOfLines={2} className="text-sm text-adaptive-neutral-950-50">
           {entry.text || "Attached files"}
         </Text>
       )}
@@ -177,13 +177,15 @@ export function MessageQueuePanel({
   environmentId,
   threadId,
   disabled,
+  onCompose,
 }: {
   queue: MessageQueue;
   environmentId: EnvironmentId;
   threadId: ThreadId;
   disabled: boolean;
+  onCompose: () => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const updateQueue = useAtomCommand(threadEnvironment.updateMessageQueue);
   if (!queue.entries.length) return null;
@@ -208,17 +210,24 @@ export function MessageQueuePanel({
     }
   };
   return (
-    <View className="mx-3 mb-2 gap-2 rounded-2xl border border-adaptive-neutral-200-white-a6 bg-adaptive-neutral-100-900 p-3">
-      <View className="flex-row items-center justify-between">
+    <View className="mx-3 mb-1 gap-1 rounded-lg border border-adaptive-neutral-200-white-a6 bg-adaptive-neutral-100-900 px-2 py-1">
+      <View className="flex-row items-center gap-2">
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded }}
           onPress={() => setExpanded(!expanded)}
-          className="py-2"
+          className="min-w-0 flex-1 py-1"
         >
-          <Text className="font-t3-bold text-sm text-adaptive-neutral-950-50">
+          <Text numberOfLines={1} className="font-t3-bold text-xs text-adaptive-neutral-950-50">
             {queue.entries.length} in queue{queue.paused ? " · Paused" : ""} {expanded ? "⌃" : "⌄"}
           </Text>
+          {!expanded && (
+            <Text numberOfLines={1} className="text-xs text-adaptive-neutral-600-400">
+              {queue.entries.some((entry) => entry.status === "failed")
+                ? "Delivery needs attention"
+                : queue.entries[0]?.text || "Attached files"}
+            </Text>
+          )}
         </Pressable>
         <Action
           label={queue.paused ? "Resume" : "Pause"}
@@ -227,10 +236,18 @@ export function MessageQueuePanel({
             void update({ action: "pause", paused: !queue.paused });
           }}
         />
+        <Action
+          label="+ Add"
+          onPress={() => {
+            setExpanded(false);
+            onCompose();
+          }}
+          disabled={disabled}
+        />
       </View>
       {expanded && (
         <ScrollView
-          style={{ maxHeight: 230 }}
+          style={{ maxHeight: 180 }}
           keyboardShouldPersistTaps="handled"
           nestedScrollEnabled
           contentContainerStyle={{ gap: 8 }}
