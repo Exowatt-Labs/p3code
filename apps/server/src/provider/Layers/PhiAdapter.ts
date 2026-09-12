@@ -60,6 +60,11 @@ import {
   phiRecordString,
 } from "../phi/PhiRpc.ts";
 import {
+  phiDefaultThinkingLevel,
+  phiSupportedThinkingLevels,
+  type PhiThinkingLevel,
+} from "../phi/PhiThinkingLevels.ts";
+import {
   isTerminalPhiSubagentStatus,
   PHI_SUBAGENT_LOST_MESSAGE,
   PHI_SUBAGENT_RESULTS_MESSAGE,
@@ -178,6 +183,22 @@ interface PhiSessionContext {
   session: ProviderSession;
   nativeDefaultModel: { readonly provider: string; readonly modelId: string } | undefined;
   currentModel: string;
+  /** Last thinking level P3 asserted (or Phi announced) for this session. */
+  currentThinkingLevel: string | undefined;
+  /**
+   * Phi changed the model (or the level it runs at) behind P3's back in a way
+   * a slug comparison cannot see, so the next selection must be re-asserted
+   * even when P3 already believes Phi is on the requested model. Set by the
+   * `error_fallback` family only: those reroutes are host-managed and clamp
+   * the thinking level, while a refusal escalation is sticky by design.
+   */
+  modelAssertionStale: boolean;
+  /**
+   * Slug -> thinking levels the model supports, read once per session from
+   * Phi's model list. Present (possibly empty) once the lookup has been tried,
+   * so a Phi that cannot answer is not asked again every turn.
+   */
+  modelThinkingLevels: Map<string, ReadonlyArray<PhiThinkingLevel>> | undefined;
   activeTurn: PhiActiveTurn | undefined;
   drainingInterruptedTurn: boolean;
   readonly pendingUi: Map<ApprovalRequestId, PhiPendingUi>;
@@ -352,6 +373,20 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         ? Effect.succeed(ctx)
         : Effect.fail(new ProviderAdapterSessionNotFoundError({ provider: PROVIDER, threadId }));
     };
+
+    /**
+     * Record the model Phi is really running (a fallback it chose itself, a
+     * restore, or a selection P3 just applied). `currentModel` is what makes
+     * `applyModelSelection` decide anything, and `session.model` is what the
+     * thread displays, so both have to follow Phi or the thread lies about
+     * which model answered.
+     */
+    const adoptPhiModel = (ctx: PhiSessionContext, slug: string) =>
+      Effect.gen(function* () {
+        if (!slug || ctx.currentModel === slug) return;
+        ctx.currentModel = slug;
+        ctx.session = { ...ctx.session, model: slug, updatedAt: yield* nowIso };
+      });
 
     // The workspace-state ask has no Phi request behind it, so nothing else
     // resolves it. A request nobody can answer any more must not stay open,
@@ -1064,15 +1099,32 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             const requestedRef = requestedModel
               ? `${requestedProvider ? `${requestedProvider}/` : ""}${requestedModel}`
               : undefined;
-            if (phiRecordString(message, "stopReason") === "error") {
+            // The gateway's `responseModel` is the only proof of what actually
+            // answered. It rides failed messages too (older Phi builds omit it
+            // there), and an error attributed to the wrong model is exactly the
+            // confusion this notice exists to prevent.
+            const servedModel = phiRecordString(message, "responseModel");
+            const served =
+              requestedModel && servedModel && !phiModelsMatch(requestedModel, servedModel)
+                ? servedModel
+                : undefined;
+            const failed = phiRecordString(message, "stopReason") === "error";
+            if (failed) {
               // Phi records the gateway's full error body on the message and
               // keeps going (auto-retry, ponytail). Without this the error
               // was an empty assistant bubble and the turn reported success.
               const errorText =
                 phiRecordString(message, "errorMessage")?.trim() || "Phi model request failed.";
-              const fullMessage = `Phi model request failed${
-                requestedRef ? ` (${requestedRef})` : ""
-              }: ${errorText}`;
+              // Newer Phi builds already prefix the body with the attribution
+              // (`exowatt/terra (gateway served claude-fable-5): ...`, phi #44).
+              // Prefixing again would print both models twice in one line.
+              const attribution =
+                !requestedRef || errorText.includes(requestedRef)
+                  ? ""
+                  : served
+                    ? ` (requested ${requestedRef}, served ${served})`
+                    : ` (${requestedRef})`;
+              const fullMessage = `Phi model request failed${attribution}: ${errorText}`;
               active.lastModelError = fullMessage;
               yield* emit({
                 ...(yield* eventBase(ctx, active.turnId)),
@@ -1081,20 +1133,23 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               });
             } else {
               active.lastModelError = undefined;
-              const servedModel = phiRecordString(message, "responseModel");
-              if (requestedModel && servedModel && !phiModelsMatch(requestedModel, servedModel)) {
-                const noticeKey = `${requestedModel}->${servedModel}`;
-                if (!active.servedModelNotices.has(noticeKey)) {
-                  active.servedModelNotices.add(noticeKey);
-                  yield* emit({
-                    ...(yield* eventBase(ctx, active.turnId)),
-                    type: "runtime.warning",
-                    payload: {
-                      message: `Model downgraded: requested ${requestedRef}, gateway served ${servedModel}`,
-                      detail: { requested: requestedRef, served: servedModel },
-                    },
-                  });
-                }
+            }
+            // Only on the success branch: a failed message already names both
+            // models in its error, and a second row saying the same thing is
+            // noise. "Served by", not "downgraded" - a gateway alias mapping
+            // onto its upstream is normal, not a demotion.
+            if (served && requestedModel && !failed) {
+              const noticeKey = `${requestedModel}->${served}`;
+              if (!active.servedModelNotices.has(noticeKey)) {
+                active.servedModelNotices.add(noticeKey);
+                yield* emit({
+                  ...(yield* eventBase(ctx, active.turnId)),
+                  type: "runtime.warning",
+                  payload: {
+                    message: `Model served by ${served}: requested ${requestedRef}`,
+                    detail: { requested: requestedRef, served },
+                  },
+                });
               }
             }
             yield* emit({
@@ -1197,15 +1252,69 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           case "error_fallback_exhausted":
           case "error_fallback_restored": {
             // Model fallback is Phi-internal (`from`/`to` are `provider/id`
-            // refs); surface it without touching turn bookkeeping.
+            // refs) but it is not P3-invisible: Phi can keep running the
+            // fallback model. Adopt it as the session's model so the thread
+            // stops claiming the model the user picked.
             const target = phiRecordString(record, "to");
+            const fromModel = phiRecordString(record, "from");
+            // `error_fallback` carries `reason`; `refusal_fallback` carries
+            // `explanation` + `category` instead (phi agent-session.ts), so
+            // reading only `reason` lost the why on every refusal.
+            const reason =
+              phiRecordString(record, "reason") ??
+              phiRecordString(record, "explanation") ??
+              phiRecordString(record, "category");
+            const restored = type.endsWith("_restored");
+            const exhausted = type.endsWith("_exhausted");
+            // phi #44 reports the level the reroute actually applied (it
+            // clamps to the fallback model's supported set); adopting it keeps
+            // P3's cache honest so the next selection re-sends what is needed.
+            const appliedLevel = phiRecordString(record, "thinkingLevel");
+            if (appliedLevel) ctx.currentThinkingLevel = appliedLevel;
+            // An error reroute is host-managed in RPC mode and clamps the
+            // level, so P3 must re-assert its selection next turn even when the
+            // slug it believes in never changed. A refusal escalation is sticky
+            // in phi by design: adopt it, but do not force it back.
+            if (type.startsWith("error_fallback")) ctx.modelAssertionStale = true;
+            const previousModel = ctx.currentModel;
+            if (target) yield* adoptPhiModel(ctx, target);
+            const triedModels = phiRecordField(record, "tried");
+            const tried = Array.isArray(triedModels)
+              ? triedModels.filter((entry): entry is string => typeof entry === "string")
+              : [];
+            // `*_exhausted` carries `from` + `tried[]` and no `to`: there is no
+            // model to name, so say what actually happened instead.
+            const message = exhausted
+              ? `Phi exhausted its fallback chain after ${fromModel ?? (previousModel || "the selected model")}${
+                  tried.length > 0 ? ` (tried: ${tried.join(", ")})` : ""
+                }`
+              : target
+                ? restored
+                  ? `Phi restored ${target} after its fallback`
+                  : `Phi rerouted to ${target}`
+                : `Phi fallback: ${type}`;
             yield* emit({
               ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
               type: "runtime.warning",
               payload: {
-                message: target ? `Phi rerouted to ${target}` : `Phi fallback: ${type}`,
+                message,
+                detail: {
+                  event: type,
+                  ...((fromModel ?? previousModel) ? { from: fromModel ?? previousModel } : {}),
+                  ...(target ? { to: target } : {}),
+                  ...(reason ? { reason } : {}),
+                  ...(tried.length > 0 ? { tried } : {}),
+                },
               },
             });
+            const rerouteFrom = fromModel ?? (previousModel || undefined);
+            if (target && rerouteFrom && rerouteFrom !== target) {
+              yield* emit({
+                ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
+                type: "model.rerouted",
+                payload: { fromModel: rerouteFrom, toModel: target, reason: reason ?? type },
+              });
+            }
             return;
           }
           case "agent_end":
@@ -1229,8 +1338,13 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             if (!ctx.activeTurn) yield* surfaceWorkspaceState(ctx);
             return;
           }
-          // `set_thinking_level`/`set_model` announce the effective level.
-          case "thinking_level_changed":
+          // `set_thinking_level`/`set_model` announce the effective level;
+          // remembering it keeps P3 from re-asserting a level Phi already has.
+          case "thinking_level_changed": {
+            const level = phiRecordString(record, "thinkingLevel");
+            if (level) ctx.currentThinkingLevel = level;
+            return;
+          }
           case "bash_execution_update":
           case "auto_retry_end":
           case "summarization_retry_attempt_start":
@@ -1261,6 +1375,53 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         Effect.forever,
       );
 
+    /**
+     * Thinking levels the target model supports, read once per session from
+     * Phi's model list. Phi is mid-migration between `thinkingLevels` and
+     * `thinkingLevelMap`; `phiSupportedThinkingLevels` reads whichever it got.
+     * A Phi that cannot answer leaves the map empty and P3 simply does not
+     * derive a default.
+     */
+    const modelThinkingLevels = (
+      ctx: PhiSessionContext,
+      slug: string,
+    ): Effect.Effect<ReadonlyArray<PhiThinkingLevel>> =>
+      Effect.gen(function* () {
+        if (!ctx.modelThinkingLevels) {
+          const catalog = new Map<string, ReadonlyArray<PhiThinkingLevel>>();
+          const response = yield* ctx.rpc
+            .request({ type: "get_available_models" })
+            .pipe(Effect.orElseSucceed(() => undefined));
+          const models = phiRecordField(response, "models");
+          if (!Array.isArray(models)) {
+            // Cache the empty catalog as a sentinel so one unanswerable probe
+            // does not repeat every turn - but say so, because from here on P3
+            // silently stops deriving thinking levels for this session.
+            yield* Effect.logWarning(
+              "Phi RPC: no model list; thinking levels will not be derived",
+              {
+                threadId: ctx.threadId,
+              },
+            );
+          }
+          if (Array.isArray(models)) {
+            for (const entry of models) {
+              if (!isRecord(entry)) continue;
+              const provider = phiRecordString(entry, "provider");
+              const modelId = phiRecordString(entry, "id");
+              if (!provider || !modelId) continue;
+              catalog.set(
+                `${provider}/${modelId}`,
+                entry.reasoning === true ? phiSupportedThinkingLevels(entry) : [],
+              );
+            }
+          }
+          // Memoised either way: one attempt per session.
+          ctx.modelThinkingLevels = catalog;
+        }
+        return ctx.modelThinkingLevels.get(slug) ?? [];
+      });
+
     const applyModelSelection = (
       ctx: PhiSessionContext,
       selection: ModelSelection | undefined,
@@ -1286,7 +1447,17 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           });
         }
         const targetSlug = `${target.provider}/${target.modelId}`;
-        if (ctx.currentModel !== targetSlug) {
+        const previousModel = ctx.currentModel;
+        // Re-assert when P3's cache disagrees with Phi, or when Phi changed
+        // something the cache cannot see (an error reroute clamps the thinking
+        // level even if it lands back on the same model). `set_model` is *not*
+        // free: phi's AgentSession.setModel appends a `model_change` entry to
+        // the session JSONL on every call, and an unconditional re-assert also
+        // fights phi's sticky refusal escalation - it would put the model that
+        // just refused back in front of the same prompt, once per turn.
+        const needsAssertion = ctx.currentModel !== targetSlug || ctx.modelAssertionStale;
+        ctx.modelAssertionStale = false;
+        if (needsAssertion) {
           yield* ctx.rpc
             .request({
               type: "set_model",
@@ -1305,18 +1476,15 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                   }),
               ),
             );
-          const previousModel = ctx.currentModel;
+        }
+        if (previousModel !== targetSlug) {
           ctx.currentModel = targetSlug;
           // `turn.started` reports `session.model`; keep it in step with what
           // was just set so the chat never claims one model while Phi runs
           // another. Announce the switch once the session is live (start-up
           // selection is not a change the user needs told about).
           ctx.session = { ...ctx.session, model: targetSlug, updatedAt: yield* nowIso };
-          if (
-            previousModel &&
-            previousModel !== targetSlug &&
-            ctx.session.status !== "connecting"
-          ) {
+          if (previousModel && ctx.session.status !== "connecting") {
             yield* emit({
               ...(yield* eventBase(ctx, ctx.activeTurn?.turnId)),
               type: "runtime.warning",
@@ -1328,10 +1496,26 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           }
         }
         // Exowatt: the Command Center relay never thinks, whatever the picker says.
-        const thinkingLevel = isExowattRelayModelSelection(selection)
+        const relay = isExowattRelayModelSelection(selection);
+        const selectedLevel = relay
           ? "off"
           : getModelSelectionStringOptionValue(selection, "thinkingLevel");
-        if (thinkingLevel) {
+        // `set_model` and `set_thinking_level` are separate RPCs, and Phi keeps
+        // the session's level across a model switch. A selection without a
+        // level therefore used to leak the previous model's level onto the new
+        // one - the gateway answers that with `Invalid effort level`. Resolve
+        // the new model's own default instead and send it alongside, but only
+        // when the model actually moved: deriving a level on every turn would
+        // overwrite the level the user set on the Phi side with P3's guess.
+        const thinkingLevel =
+          selectedLevel ??
+          (needsAssertion
+            ? phiDefaultThinkingLevel(yield* modelThinkingLevels(ctx, targetSlug))
+            : undefined);
+        // A model switch re-clamps the level on Phi's side, so it is always
+        // re-sent there; an unchanged model only needs the RPC when the level
+        // P3 last saw differs from the one being asked for.
+        if (thinkingLevel && (needsAssertion || thinkingLevel !== ctx.currentThinkingLevel)) {
           yield* ctx.rpc.request({ type: "set_thinking_level", level: thinkingLevel }).pipe(
             Effect.mapError(
               (cause) =>
@@ -1343,6 +1527,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 }),
             ),
           );
+          ctx.currentThinkingLevel = thinkingLevel;
         }
       });
 
@@ -1476,6 +1661,9 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           },
           nativeDefaultModel: stateModel,
           currentModel: stateModel ? `${stateModel.provider}/${stateModel.modelId}` : "",
+          currentThinkingLevel: undefined,
+          modelAssertionStale: false,
+          modelThinkingLevels: undefined,
           activeTurn: undefined,
           drainingInterruptedTurn: false,
           pendingInputDeliveries: [],
@@ -1617,8 +1805,12 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             issue: "Phi turns require text input or at least one attachment.",
           });
         }
-        yield* applyModelSelection(ctx, input.modelSelection);
         const steering = ctx.activeTurn !== undefined;
+        // A steer joins the turn Phi is already running: switching the model
+        // (or its thinking level) underneath that loop changes what answers the
+        // rest of it, and can yank a rerouted turn back onto the model that
+        // just failed. Model changes land with the next turn instead.
+        if (!steering) yield* applyModelSelection(ctx, input.modelSelection);
         const turnId = ctx.activeTurn?.turnId ?? TurnId.make(yield* uuid);
         if (!ctx.activeTurn) {
           yield* supersedeWorkspaceState(ctx);

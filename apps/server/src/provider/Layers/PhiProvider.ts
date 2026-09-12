@@ -34,6 +34,11 @@ import {
   supportsPhiLiveModelSync,
 } from "../phi/PhiRpc.ts";
 import {
+  phiDefaultThinkingLevel,
+  phiSupportedThinkingLevels,
+  type PhiThinkingLevel,
+} from "../phi/PhiThinkingLevels.ts";
+import {
   buildServerProvider,
   isCommandMissingCause,
   providerModelsFromSettings,
@@ -71,7 +76,6 @@ const EXOWATT_AGENT_PROFILE_DESCRIPTOR: ProviderOptionDescriptor = {
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [EXOWATT_AGENT_PROFILE_DESCRIPTOR],
 });
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const RPC_DISCOVERY_TIMEOUT_MS = 20_000;
 
@@ -101,14 +105,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function phiThinkingCapabilities(model: Record<string, unknown>): ModelCapabilities {
   if (model.reasoning !== true) return EMPTY_CAPABILITIES;
-  const advertised = phiRecordField(model, "thinkingLevels");
-  const levels = Array.isArray(advertised)
-    ? advertised.filter(
-        (value): value is (typeof THINKING_LEVELS)[number] =>
-          typeof value === "string" && THINKING_LEVELS.includes(value as never),
-      )
-    : [...THINKING_LEVELS];
+  const levels = phiSupportedThinkingLevels(model);
   if (levels.length === 0) return EMPTY_CAPABILITIES;
+  // The offered default has to be a level this model actually supports;
+  // pinning `medium` on a model without it produced gateway `Invalid effort
+  // level` errors.
+  const defaultLevel: PhiThinkingLevel | undefined = phiDefaultThinkingLevel(levels);
   return createModelCapabilities({
     optionDescriptors: [
       {
@@ -118,9 +120,9 @@ function phiThinkingCapabilities(model: Record<string, unknown>): ModelCapabilit
         options: levels.map((level) => ({
           id: level,
           label: level === "off" ? "Off" : level[0]!.toUpperCase() + level.slice(1),
-          ...(level === "medium" ? { isDefault: true } : {}),
+          ...(level === defaultLevel ? { isDefault: true } : {}),
         })),
-        ...(levels.includes("medium") ? { currentValue: "medium" } : {}),
+        ...(defaultLevel ? { currentValue: defaultLevel } : {}),
       },
       EXOWATT_AGENT_PROFILE_DESCRIPTOR,
     ],
