@@ -97,6 +97,7 @@ export default defineConfig({
       "~": NodeURL.fileURLToPath(new URL("./apps/web/src", import.meta.url)),
     },
   },
+  assetsInclude: ["**/*.wasm", "**/*.wasm?inline"],
   test: {
     environment: "node",
     // Fixture subprocesses must not inherit the outer task runner’s cache policy.
