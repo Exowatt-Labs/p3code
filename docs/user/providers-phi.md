@@ -90,9 +90,10 @@ session.
 - cancellation and model changes between turns
 - Phi's inherited/default model plus its provider-qualified model catalog
 - automatic model reroutes: when Phi falls back to another model (a refusal or a gateway error) the
-  work log says which model took over, the thread's model label follows it instead of continuing to
-  claim the model you picked, and your next message puts your choice back. Errors name both the
-  requested and the served model, so a failure is never attributed to the wrong one.
+  work log names the model that took over and why. Your next message puts your choice back, so one
+  reroute never silently redefines the session. Errors name both the requested and the served model,
+  so a failure is never attributed to the wrong one. The model picker keeps showing your selection
+  throughout — it is what the next turn runs on.
 - thinking level follows the model: switching models sends the new model's own supported level, so a
   level the previous model allowed is not carried onto one that rejects it
 - P3 runtime modes, with safe read tools allowed automatically and other tools routed through P3
