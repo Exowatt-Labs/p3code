@@ -372,6 +372,8 @@ describe("PhiAdapter", () => {
         },
       });
 
+      // The model list is read once per session to resolve the target model's
+      // own default thinking level.
       assert.deepStrictEqual(fake.requested, [
         {
           type: "set_model",
@@ -379,6 +381,7 @@ describe("PhiAdapter", () => {
           modelId: "claude-fable-5-1",
           persist: false,
         },
+        { type: "get_available_models" },
       ]);
       assert.deepStrictEqual(fake.sent, []);
       assert.equal(session.model, "anthropic/claude-fable-5-1");
@@ -428,6 +431,7 @@ describe("PhiAdapter", () => {
             modelId: "claude-fable-5-1",
             persist: false,
           },
+          { type: "get_available_models" },
           { type: "prompt", message: "hello" },
         ]);
         assert.deepStrictEqual(fake.sent, []);
@@ -613,6 +617,588 @@ describe("PhiAdapter", () => {
         false,
       );
       assert.equal(fake.wasTerminated(), false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("adopts the model Phi rerouted itself to and re-asserts the user's choice", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-fallback-model-sync-test");
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("phi"),
+        model: "exowatt/terra",
+      };
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+        modelSelection,
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello", modelSelection });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "error_fallback",
+        reason: "429: rate limited",
+        from: "exowatt/terra",
+        to: "anthropic/claude-fable-5",
+        rung: 1,
+        chainLength: 2,
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      // The thread reports the model Phi is really running, not the label the
+      // user picked - and says so in the work log.
+      assert.equal((yield* adapter.listSessions())[0]?.model, "anthropic/claude-fable-5");
+      const warnings = events.filter((event) => event.type === "runtime.warning");
+      assert.deepStrictEqual(
+        warnings.map((event) => event.payload.message),
+        ["Phi rerouted to anthropic/claude-fable-5"],
+      );
+      assert.deepStrictEqual(warnings[0]?.payload.detail, {
+        event: "error_fallback",
+        from: "exowatt/terra",
+        to: "anthropic/claude-fable-5",
+        reason: "429: rate limited",
+      });
+      const rerouted = events.find((event) => event.type === "model.rerouted");
+      assert.deepStrictEqual(rerouted?.payload, {
+        fromModel: "exowatt/terra",
+        toModel: "anthropic/claude-fable-5",
+        reason: "429: rate limited",
+      });
+
+      // The next turn re-asserts the user's model instead of trusting a cache
+      // that the fallback invalidated.
+      fake.requested.length = 0;
+      yield* adapter.sendTurn({ threadId, input: "again", modelSelection });
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "set_model"),
+        [{ type: "set_model", provider: "exowatt", modelId: "terra", persist: false }],
+      );
+      assert.equal((yield* adapter.listSessions())[0]?.model, "exowatt/terra");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("adopts the model Phi restores when its fallback ends", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-fallback-restore-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* Queue.offer(fake.events, {
+        type: "error_fallback",
+        reason: "500: upstream",
+        from: "anthropic/claude-sonnet",
+        to: "openai/gpt-5",
+        rung: 1,
+        chainLength: 1,
+      });
+      // Phi's restore only carries the model it went back to.
+      yield* Queue.offer(fake.events, {
+        type: "error_fallback_restored",
+        to: "anthropic/claude-sonnet",
+      });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      assert.equal((yield* adapter.listSessions())[0]?.model, "anthropic/claude-sonnet");
+      assert.deepStrictEqual(
+        events
+          .filter((event) => event.type === "runtime.warning")
+          .map((event) => event.payload.message),
+        ["Phi rerouted to openai/gpt-5", "Phi restored anthropic/claude-sonnet after its fallback"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("does not re-send set_model when nothing about the model changed", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const threadId = ThreadId.make("phi-model-assertion-idempotence-test");
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("phi"),
+        model: "exowatt/terra",
+      };
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+        modelSelection,
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello", modelSelection });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      // Phi's setModel appends a `model_change` entry to the session JSONL on
+      // every call, so re-asserting a model Phi is already on is not free.
+      fake.requested.length = 0;
+      yield* adapter.sendTurn({ threadId, input: "again", modelSelection });
+      assert.deepStrictEqual(
+        fake.requested.filter(
+          (record) => record.type === "set_model" || record.type === "set_thinking_level",
+        ),
+        [],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("re-asserts the selection after a reroute that ended on the same model", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const threadId = ThreadId.make("phi-model-assertion-stale-test");
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("phi"),
+        model: "exowatt/terra",
+      };
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+        modelSelection,
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello", modelSelection });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      // Phi rerouted and came back by itself: the slug P3 caches never moved,
+      // but the reroute clamped the thinking level on the way (phi #44), so the
+      // cache alone cannot tell that the session needs setting up again.
+      yield* Queue.offer(fake.events, {
+        type: "error_fallback",
+        reason: "503: upstream",
+        from: "exowatt/terra",
+        to: "anthropic/claude-fable-5",
+        thinkingLevel: "high",
+        rung: 1,
+        chainLength: 1,
+      });
+      yield* Queue.offer(fake.events, {
+        type: "error_fallback_restored",
+        to: "exowatt/terra",
+        thinkingLevel: "medium",
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      assert.equal((yield* adapter.listSessions())[0]?.model, "exowatt/terra");
+      fake.requested.length = 0;
+      yield* adapter.sendTurn({ threadId, input: "again", modelSelection });
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "set_model"),
+        [{ type: "set_model", provider: "exowatt", modelId: "terra", persist: false }],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("does not change the model underneath a turn a steer joins", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const threadId = ThreadId.make("phi-steer-model-selection-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      fake.requested.length = 0;
+      // Same turn still running: the steer rides along, it does not reconfigure
+      // the agent loop that is answering it.
+      yield* adapter.sendTurn({
+        threadId,
+        input: "actually, stop",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-fable-5-1",
+        },
+      });
+      assert.deepStrictEqual(
+        fake.requested.filter(
+          (record) => record.type === "set_model" || record.type === "set_thinking_level",
+        ),
+        [],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("explains a refusal escalation and an exhausted fallback chain", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-refusal-fallback-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      // A refusal carries `category` + `explanation`, never `reason`.
+      yield* Queue.offer(fake.events, {
+        type: "refusal_fallback",
+        category: "safety",
+        explanation: "declined to write the exploit",
+        from: "anthropic/claude-sonnet",
+        to: "exowatt/sol",
+        rung: 1,
+        chainLength: 2,
+      });
+      // An exhausted chain names no model at all: only `from` and `tried`.
+      yield* Queue.offer(fake.events, {
+        type: "refusal_fallback_exhausted",
+        category: "safety",
+        explanation: undefined,
+        from: "exowatt/sol",
+        tried: ["anthropic/claude-sonnet", "exowatt/sol"],
+      });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      const warnings = events.filter((event) => event.type === "runtime.warning");
+      assert.deepStrictEqual(
+        warnings.map((event) => event.payload.message),
+        [
+          "Phi rerouted to exowatt/sol",
+          "Phi exhausted its fallback chain after exowatt/sol (tried: anthropic/claude-sonnet, exowatt/sol)",
+        ],
+      );
+      assert.deepStrictEqual(warnings[0]?.payload.detail, {
+        event: "refusal_fallback",
+        from: "anthropic/claude-sonnet",
+        to: "exowatt/sol",
+        reason: "declined to write the exploit",
+      });
+      assert.deepStrictEqual(warnings[1]?.payload.detail, {
+        event: "refusal_fallback_exhausted",
+        from: "exowatt/sol",
+        reason: "safety",
+        tried: ["anthropic/claude-sonnet", "exowatt/sol"],
+      });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reads Phi's model list once per session", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      let modelListReads = 0;
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) => {
+          if (record.type !== "get_available_models") {
+            return fake.connection.request(record, timeoutMs);
+          }
+          modelListReads += 1;
+          return Effect.succeed({
+            models: [
+              { provider: "exowatt", id: "terra", reasoning: true },
+              { provider: "exowatt", id: "sol", reasoning: true },
+            ],
+          });
+        },
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      const threadId = ThreadId.make("phi-model-list-memoisation-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      fake.requested.length = 0;
+
+      for (const model of ["exowatt/terra", "exowatt/sol", "exowatt/terra"]) {
+        yield* adapter.setModelSelection!({
+          threadId,
+          modelSelection: { instanceId: ProviderInstanceId.make("phi"), model },
+        });
+      }
+
+      assert.equal(modelListReads, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("sends no thinking level when Phi cannot list its models", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      let modelListReads = 0;
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) => {
+          if (record.type !== "get_available_models") {
+            return fake.connection.request(record, timeoutMs);
+          }
+          modelListReads += 1;
+          return Effect.fail(
+            new PhiRpcError({ operation: "get_available_models", detail: "injected failure" }),
+          );
+        },
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      const threadId = ThreadId.make("phi-model-list-failure-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      fake.requested.length = 0;
+
+      // A failed probe is cached too: guessing a level is what sent the gateway
+      // an effort it rejects, and asking again every turn is no better.
+      for (const model of ["exowatt/terra", "exowatt/sol"]) {
+        yield* adapter.setModelSelection!({
+          threadId,
+          modelSelection: { instanceId: ProviderInstanceId.make("phi"), model },
+        });
+      }
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "set_thinking_level"),
+        [],
+      );
+      assert.equal(modelListReads, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("sends the target model's default thinking level when the pick carries none", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) =>
+          record.type === "get_available_models"
+            ? Effect.succeed({
+                models: [
+                  {
+                    provider: "exowatt",
+                    id: "terra",
+                    reasoning: true,
+                    // No `medium`: the old hard-coded default was rejected by
+                    // the gateway as an invalid effort level.
+                    thinkingLevelMap: { minimal: null, low: null, medium: null, high: "high" },
+                  },
+                  { provider: "exowatt", id: "sol", reasoning: false },
+                ],
+              })
+            : fake.connection.request(record, timeoutMs),
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      const threadId = ThreadId.make("phi-thinking-default-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      fake.requested.length = 0;
+
+      yield* adapter.setModelSelection!({
+        threadId,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "exowatt/terra",
+          options: [{ id: "thinkingLevel", value: "high" }],
+        },
+      });
+      // An explicit pick is sent as-is.
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "set_thinking_level"),
+        [{ type: "set_thinking_level", level: "high" }],
+      );
+
+      fake.requested.length = 0;
+      yield* adapter.setModelSelection!({
+        threadId,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "exowatt/sol",
+        },
+      });
+      // A non-reasoning model has no level to derive, so nothing leaks.
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "set_thinking_level"),
+        [],
+      );
+
+      fake.requested.length = 0;
+      yield* adapter.setModelSelection!({
+        threadId,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "exowatt/terra",
+        },
+      });
+      // Back on a reasoning model with no explicit pick: send the level the
+      // model supports rather than leaving the previous one in place.
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "set_thinking_level"),
+        [{ type: "set_thinking_level", level: "high" }],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("names the served model when a Phi model request fails on a fallback", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-error-served-model-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          content: [],
+          provider: "exowatt",
+          model: "terra",
+          responseModel: "claude-fable-5",
+          stopReason: "error",
+          errorMessage: "400: Invalid effort level",
+        },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      const errors = events.filter((event) => event.type === "runtime.error");
+      assert.deepStrictEqual(
+        errors.map((event) => event.payload.message),
+        [
+          "Phi model request failed (requested exowatt/terra, served claude-fable-5): 400: Invalid effort level",
+        ],
+      );
+      // No second row: the error already names both models.
+      assert.deepStrictEqual(
+        events
+          .filter((event) => event.type === "runtime.warning")
+          .map((event) => event.payload.message),
+        [],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("does not re-attribute an error Phi already attributed", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-error-attribution-once-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      // Phi (#44) prefixes the provider body itself.
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          content: [],
+          provider: "exowatt",
+          model: "terra",
+          responseModel: "claude-fable-5",
+          stopReason: "error",
+          errorMessage: "exowatt/terra (gateway served claude-fable-5): 400: Invalid effort level",
+        },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      assert.deepStrictEqual(
+        events
+          .filter((event) => event.type === "runtime.error")
+          .map((event) => event.payload.message),
+        [
+          "Phi model request failed: exowatt/terra (gateway served claude-fable-5): 400: Invalid effort level",
+        ],
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1431,7 +2017,7 @@ describe("PhiAdapter", () => {
       const warnings = events.filter((event) => event.type === "runtime.warning");
       assert.deepStrictEqual(
         warnings.map((event) => event.payload.message),
-        ["Model downgraded: requested exowatt/fable, gateway served opus"],
+        ["Model served by opus: requested exowatt/fable"],
       );
       assert.deepStrictEqual(warnings[0]?.payload.detail, {
         requested: "exowatt/fable",
