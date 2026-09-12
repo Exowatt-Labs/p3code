@@ -113,6 +113,77 @@ describe("PhiProvider", () => {
     ]);
   });
 
+  describe("thinking levels", () => {
+    const thinkingOptions = (model: Record<string, unknown>) => {
+      const descriptor = phiModelsFromRpc({
+        models: [model],
+      })[1]?.capabilities?.optionDescriptors?.find((option) => option.id === "thinkingLevel");
+      return descriptor?.type === "select" ? descriptor : undefined;
+    };
+
+    it("prefers the advertised thinkingLevels list", () => {
+      const descriptor = thinkingOptions({
+        provider: "exowatt",
+        id: "terra",
+        reasoning: true,
+        thinkingLevels: ["off", "low", "high"],
+      });
+      expect(descriptor?.options.map((option) => option.id)).toEqual(["off", "low", "high"]);
+      // `medium` is unsupported here, so the default must not be `medium`.
+      expect(descriptor?.currentValue).toBe("high");
+      expect(descriptor?.options.filter((option) => option.isDefault).map((o) => o.id)).toEqual([
+        "high",
+      ]);
+    });
+
+    it("derives levels from the tristate thinkingLevelMap when there is no list", () => {
+      const descriptor = thinkingOptions({
+        provider: "exowatt",
+        id: "sol",
+        reasoning: true,
+        // Absent keys: standard levels stay supported, xhigh/max stay opt-in.
+        thinkingLevelMap: { minimal: null, low: null, max: "max" },
+      });
+      expect(descriptor?.options.map((option) => option.id)).toEqual([
+        "off",
+        "medium",
+        "high",
+        "max",
+      ]);
+      expect(descriptor?.currentValue).toBe("medium");
+    });
+
+    it("falls back to the full set only when the model describes neither", () => {
+      const descriptor = thinkingOptions({ provider: "exowatt", id: "luna", reasoning: true });
+      expect(descriptor?.options.map((option) => option.id)).toEqual([
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+      ]);
+      expect(descriptor?.currentValue).toBe("medium");
+    });
+
+    it("drops the thinking option when every level is unsupported", () => {
+      const model = phiModelsFromRpc({
+        models: [
+          {
+            provider: "exowatt",
+            id: "mute",
+            reasoning: true,
+            thinkingLevels: [],
+          },
+        ],
+      })[1];
+      expect(model?.capabilities?.optionDescriptors?.map((option) => option.id)).toEqual([
+        "agentProfile",
+      ]);
+    });
+  });
+
   it("deduplicates RPC models and appends custom model slugs", () => {
     const models = phiModelsFromRpc(
       {
