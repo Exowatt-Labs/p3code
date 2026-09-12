@@ -522,9 +522,10 @@ function parseUserInputQuestions(
           };
         })
         .filter((option): option is UserInputQuestion["options"][number] => option !== null);
-      if (options.length === 0) {
-        return null;
-      }
+      // A question with no options is a free-text ask, not a malformed one:
+      // Phi's ask_user sends these. Dropping it hid the answer card while the
+      // server still counted the request as open, so the thread wedged with
+      // every typed message queued behind a question nobody could answer.
       return {
         id: question.id,
         header: question.header,
