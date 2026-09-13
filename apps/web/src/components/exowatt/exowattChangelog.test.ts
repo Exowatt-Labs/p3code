@@ -71,16 +71,39 @@ describe("exowattChangelog", () => {
     });
   });
 
+  it("hides an empty next entry from the rendered feed", () => {
+    const view = resolveExowattChangelogView(
+      [
+        { version: EXOWATT_CHANGELOG_NEXT_VERSION, upstream: "0.0.40", items: [] },
+        { version: "0.0.40-exowatt.52", date: "2026-09-12", upstream: "0.0.40", items: ["Base."] },
+        { version: "0.0.38-exowatt.51", date: "2026-09-12", upstream: "0.0.38", items: ["Older."] },
+      ],
+      "0.0.40-exowatt.52",
+      false,
+    );
+    expect(view.map((entry) => entry.release.version)).toEqual([
+      "0.0.40-exowatt.52",
+      "0.0.38-exowatt.51",
+    ]);
+    expect(view[0]?.upstreamBump).toBe(true);
+  });
+
   it("keeps the shipped feed newest-first with one next entry on top", () => {
     expect(EXOWATT_CHANGELOG[0]?.version).toBe(EXOWATT_CHANGELOG_NEXT_VERSION);
+    // `next` may carry bullets between releases; the release pipeline empties it.
+    expect(Array.isArray(EXOWATT_CHANGELOG[0]?.items)).toBe(true);
+    expect(EXOWATT_CHANGELOG[0]?.date).toBeUndefined();
+    expect(EXOWATT_CHANGELOG[0]?.upstream).toBe(EXOWATT_CHANGELOG[1]?.upstream);
     const numbered = EXOWATT_CHANGELOG.slice(1).map((release) => release.version);
     expect(numbered.filter((version) => version === EXOWATT_CHANGELOG_NEXT_VERSION)).toEqual([]);
     for (let index = 1; index < numbered.length; index += 1) {
       expect(compareExowattVersions(numbered[index - 1]!, numbered[index]!)).toBeGreaterThan(0);
     }
     for (const release of EXOWATT_CHANGELOG) {
-      expect(release.items.length).toBeGreaterThan(0);
-      if (release.version !== EXOWATT_CHANGELOG_NEXT_VERSION) {
+      if (release.version === EXOWATT_CHANGELOG_NEXT_VERSION) {
+        expect(release.date).toBeUndefined();
+      } else {
+        expect(release.items.length).toBeGreaterThan(0);
         expect(release.date).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
       }
     }
