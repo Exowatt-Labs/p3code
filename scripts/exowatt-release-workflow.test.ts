@@ -69,8 +69,16 @@ it("stamps one release version into the app bundle, updater, and published asset
   assert.include(stamp.run ?? "", 'echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"');
 
   const stampIndex = release.steps.indexOf(stamp);
+  const finalize = stepNamed("Finalize Exowatt changelog");
+  assert.equal(finalize.id, "finalize_changelog");
+  assert.include(finalize.run ?? "", "scripts/exowatt-changelog-finalize.ts");
+  assert.include(finalize.run ?? "", '--version "${RELVER}"');
+  assert.include(finalize.run ?? "", '--upstream "${TAG#v}"');
+  assert.include(finalize.run ?? "", 'git commit -m "exowatt: changelog: finalize ${RELVER}"');
   const buildIndex = release.steps.indexOf(stepNamed("Build unsigned arm64 DMG"));
-  assert.isBelow(stampIndex, buildIndex);
+  const finalizeIndex = release.steps.indexOf(finalize);
+  assert.isBelow(stampIndex, finalizeIndex);
+  assert.isBelow(finalizeIndex, buildIndex);
 
   const publish = stepNamed("Publish release");
   assert.equal(publish.env?.RELVER, "${{ steps.release_version.outputs.relver }}");
@@ -91,8 +99,9 @@ it("never rewrites exowatt/main when the stack is already on the upstream tag", 
   assert.isAbove(forcedRebuild, -1);
   assert.isAbove(rebaseCall, forcedRebuild);
 
-  const push = stepNamed("Push rebased patch branch") as WorkflowStep & { readonly if?: string };
+  const push = stepNamed("Push release patch branch") as WorkflowStep & { readonly if?: string };
   assert.include(String(push.if), "steps.rebase.outputs.rebased == 'true'");
+  assert.include(String(push.if), "steps.finalize_changelog.outputs.changed == 'true'");
   assert.include(String(push.run), "--force-with-lease");
 });
 

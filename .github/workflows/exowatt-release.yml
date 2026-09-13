@@ -163,6 +163,26 @@ jobs:
           node scripts/update-release-package-versions.ts "${RELVER}"
           echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
 
+      - name: Finalize Exowatt changelog
+        if: steps.rebase.outputs.skip != 'true'
+        id: finalize_changelog
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          RELVER: ${{ steps.release_version.outputs.relver }}
+        run: |
+          set -euo pipefail
+          node scripts/exowatt-changelog-finalize.ts \
+            --version "${RELVER}" \
+            --upstream "${TAG#v}" \
+            --date "$(date -u +%F)"
+          if git diff --quiet -- apps/web/src/components/exowatt/exowattChangelog.ts; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          else
+            git add apps/web/src/components/exowatt/exowattChangelog.ts
+            git commit -m "exowatt: changelog: finalize ${RELVER}"
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Cache resource monitor
         if: steps.rebase.outputs.skip != 'true'
         id: resource_monitor_cache
@@ -236,10 +256,11 @@ jobs:
           echo "sha256=${SHA}" >> "${GITHUB_OUTPUT}"
           echo "phi_version=${PHI_VERSION}" >> "${GITHUB_OUTPUT}"
 
-      # Only after a real rebase onto a new upstream tag; forced rebuilds of an
-      # already-based stack ship HEAD as-is and leave exowatt/main untouched.
-      - name: Push rebased patch branch
-        if: steps.rebase.outputs.skip != 'true' && steps.rebase.outputs.rebased == 'true'
+      # Push a real rebase or the changelog commit made for a forced rebuild.
+      - name: Push release patch branch
+        if: >-
+          steps.rebase.outputs.skip != 'true' &&
+          (steps.rebase.outputs.rebased == 'true' || steps.finalize_changelog.outputs.changed == 'true')
         run: git push --force-with-lease origin HEAD:exowatt/main
 
       - name: Bump Homebrew cask
