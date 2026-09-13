@@ -32,6 +32,7 @@ import {
   workLogEntryIsToolLike,
   type TimelineEntry,
   type WorkLogEntry,
+  type WorkspaceState,
 } from "../../session-logic";
 import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
 import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
@@ -566,6 +567,12 @@ type MessagesTimelineRowContent =
       note: ExowattCommandCenterNote;
     }
   | {
+      kind: "workspace-state";
+      id: string;
+      createdAt: string;
+      workspaceState: WorkspaceState;
+    }
+  | {
       kind: "message";
       id: string;
       createdAt: string;
@@ -969,6 +976,11 @@ function deriveTurnFolds(input: {
       : group.entries.length;
     for (const [index, entry] of group.entries.entries()) {
       if (entry.id === group.terminalEntry?.id) {
+        continue;
+      }
+      // Session state is the durable end-of-turn handoff, never hidden under
+      // “Worked for …”.
+      if (entry.kind === "workspace-state") {
         continue;
       }
       const isCompaction =
@@ -1996,6 +2008,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "agent-note":
       return a.note === (b as typeof a).note;
+
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "work": {
       const bw = b as typeof a;

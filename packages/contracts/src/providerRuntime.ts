@@ -178,6 +178,7 @@ const RequestOpenedType = Schema.Literal("request.opened");
 const RequestResolvedType = Schema.Literal("request.resolved");
 const UserInputRequestedType = Schema.Literal("user-input.requested");
 const UserInputResolvedType = Schema.Literal("user-input.resolved");
+const WorkspaceStateRecordedType = Schema.Literal("workspace-state.recorded");
 const TaskStartedType = Schema.Literal("task.started");
 const TaskProgressType = Schema.Literal("task.progress");
 const TaskUpdatedType = Schema.Literal("task.updated");
@@ -508,6 +509,18 @@ const UserInputResolvedPayload = Schema.Struct({
   answers: UnknownRecordSchema,
 });
 export type UserInputResolvedPayload = typeof UserInputResolvedPayload.Type;
+
+/** Exowatt: Phi's persisted summary of how a settled turn ended. */
+const WorkspaceStateRecordedPayload = Schema.Struct({
+  endState: Schema.Literals(["complete", "awaiting-human", "mid-work", "blocked-approval"]),
+  question: Schema.optional(TrimmedNonEmptyStringSchema),
+  openItems: Schema.Array(TrimmedNonEmptyStringSchema),
+  feadsEpic: Schema.optional(TrimmedNonEmptyStringSchema),
+  /** Optional so persisted records from before request correlation still decode. */
+  requestId: Schema.optional(RuntimeRequestId),
+  recordedAt: IsoDateTime,
+});
+export type WorkspaceStateRecordedPayload = typeof WorkspaceStateRecordedPayload.Type;
 
 /**
  * Typed per-task usage rollup. Field names match the orchestration-v2 subagent
@@ -999,6 +1012,14 @@ const ProviderRuntimeUserInputResolvedEvent = Schema.Struct({
 export type ProviderRuntimeUserInputResolvedEvent =
   typeof ProviderRuntimeUserInputResolvedEvent.Type;
 
+const ProviderRuntimeWorkspaceStateRecordedEvent = Schema.Struct({
+  ...ProviderRuntimeEventBase.fields,
+  type: WorkspaceStateRecordedType,
+  payload: WorkspaceStateRecordedPayload,
+});
+export type ProviderRuntimeWorkspaceStateRecordedEvent =
+  typeof ProviderRuntimeWorkspaceStateRecordedEvent.Type;
+
 const ProviderRuntimeTaskStartedEvent = Schema.Struct({
   ...ProviderRuntimeEventBase.fields,
   type: TaskStartedType,
@@ -1188,6 +1209,7 @@ export const ProviderRuntimeEventV2 = Schema.Union([
   ProviderRuntimeRequestResolvedEvent,
   ProviderRuntimeUserInputRequestedEvent,
   ProviderRuntimeUserInputResolvedEvent,
+  ProviderRuntimeWorkspaceStateRecordedEvent,
   ProviderRuntimeTaskStartedEvent,
   ProviderRuntimeTaskProgressEvent,
   ProviderRuntimeTaskUpdatedEvent,

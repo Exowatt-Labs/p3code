@@ -3874,7 +3874,8 @@ export default function ChatView(props: ChatViewProps) {
       previous?.threadKey === activeThreadKey ? previous.projection : null,
     );
     timelineProjectionRef.current = { threadKey: activeThreadKey, projection };
-    return projection.entries;
+    // Exowatt: Phi session-state cards land in the timeline by time.
+    return mergeWorkspaceStateTimelineEntries(projection.entries, workspaceStates);
   }, [
     activeThreadKey,
     anchoredTimelineMessages,
@@ -3987,6 +3988,7 @@ export default function ChatView(props: ChatViewProps) {
       storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
     };
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
+  const isRelay = activeThread != null && isRelayThread(activeThread);
   const commandCenterDigests = useMemo(
     () =>
       isRelay ? deriveExowattCommandCenterDigests(threadActivities) : EMPTY_COMMAND_CENTER_DIGESTS,
