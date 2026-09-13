@@ -410,6 +410,37 @@ describe("ProviderRuntimeIngestion", () => {
     expect(thread.session?.lastError).toBe("turn failed");
   });
 
+  it("persists a workspace-state runtime event in a reloaded activity snapshot", async () => {
+    const harness = await createHarness();
+    harness.emit({
+      type: "workspace-state.recorded",
+      eventId: asEventId("evt-workspace-state"),
+      provider: ProviderDriverKind.make("phi"),
+      threadId: asThreadId("thread-1"),
+      turnId: asTurnId("turn-1"),
+      createdAt: "2026-01-01T00:00:00.000Z",
+      payload: {
+        endState: "awaiting-human",
+        question: "Ship it?",
+        openItems: ["Review CI"],
+        recordedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+
+    await waitForThread(harness.readModel, (thread) =>
+      thread.activities.some((activity) => activity.id === "evt-workspace-state"),
+    );
+    const reloaded = await harness.readModel();
+    const activity = reloaded.threads
+      .find((thread) => thread.id === asThreadId("thread-1"))
+      ?.activities.find((entry) => entry.id === "evt-workspace-state");
+    expect(activity).toMatchObject({
+      kind: "workspace-state.recorded",
+      turnId: "turn-1",
+      payload: { endState: "awaiting-human", question: "Ship it?", openItems: ["Review CI"] },
+    });
+  });
+
   it("applies provider session.state.changed transitions directly", async () => {
     const harness = await createHarness();
     const waitingAt = "2026-01-01T00:00:00.000Z";

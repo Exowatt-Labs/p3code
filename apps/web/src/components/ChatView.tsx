@@ -95,6 +95,7 @@ import {
 import {
   derivePendingApprovals,
   derivePendingUserInputs,
+  deriveLatestWorkspaceState,
   deriveWorkspaceStates,
   derivePhase,
   deriveTimelineEntries,
@@ -2541,7 +2542,10 @@ function ChatViewContent(props: ChatViewProps) {
     () => deriveWorkspaceStates(threadActivities),
     [threadActivities],
   );
-  const latestWorkspaceState = workspaceStates.at(-1) ?? null;
+  const latestWorkspaceState = useMemo(
+    () => deriveLatestWorkspaceState(threadActivities),
+    [threadActivities],
+  );
   // Native subagent fold: memoized by activity-list identity, shared by the
   // Agents surface, live strip, and workflow cards. v2Projection is null
   // until orchestration-v2 lands (source precedence lives in the derive).

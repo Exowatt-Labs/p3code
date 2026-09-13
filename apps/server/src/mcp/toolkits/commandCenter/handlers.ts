@@ -273,17 +273,34 @@ function newestFirst(
 }
 
 const WORKSPACE_STATE_ACTIVITY_KIND = "workspace-state.recorded";
+const TURN_STARTED_ACTIVITY_KIND = "turn.started";
+
+function compareActivitiesByOrder(
+  left: OrchestrationThreadActivity,
+  right: OrchestrationThreadActivity,
+): number {
+  if (
+    left.sequence !== undefined &&
+    right.sequence !== undefined &&
+    left.sequence !== right.sequence
+  ) {
+    return left.sequence - right.sequence;
+  }
+  if (left.sequence !== undefined && right.sequence === undefined) return 1;
+  if (left.sequence === undefined && right.sequence !== undefined) return -1;
+  return left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
+}
 
 function commandCenterLatestWorkspaceState(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): CommandCenterWorkspaceState | null {
-  const activity = activities
-    .filter((entry) => entry.kind === WORKSPACE_STATE_ACTIVITY_KIND)
-    .toSorted(
-      (left, right) =>
-        left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
-    )
-    .at(-1);
+  const ordered = [...activities].toSorted(compareActivitiesByOrder);
+  const latestTurnStarted = ordered.findLast((entry) => entry.kind === TURN_STARTED_ACTIVITY_KIND);
+  if (!latestTurnStarted?.turnId) return null;
+  const activity = ordered.findLast(
+    (entry) =>
+      entry.kind === WORKSPACE_STATE_ACTIVITY_KIND && entry.turnId === latestTurnStarted.turnId,
+  );
   const payload = activity ? asRecord(activity.payload) : null;
   const endState = nonEmptyString(payload?.endState);
   const recordedAt = nonEmptyString(payload?.recordedAt);
@@ -586,7 +603,9 @@ const readStatus = (tool: CommandCenterToolName, threadId: ThreadId) =>
     const pendingRequests = yield* readPendingRequests(tool, shell);
     const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
     const detail = yield* snapshots
-      .getThreadDetailById(threadId, { activityKinds: [WORKSPACE_STATE_ACTIVITY_KIND] })
+      .getThreadDetailById(threadId, {
+        activityKinds: [WORKSPACE_STATE_ACTIVITY_KIND, TURN_STARTED_ACTIVITY_KIND],
+      })
       .pipe(Effect.mapError((cause) => toolError(tool, threadId, cause.message)));
     return commandCenterThreadStatus(
       shell,
@@ -886,6 +905,7 @@ const threadTranscript = Effect.fn("CommandCenterToolkit.thread_transcript")(fun
 
 const SUMMARY_ACTIVITY_KINDS: ReadonlyArray<string> = [
   WORKSPACE_STATE_ACTIVITY_KIND,
+  TURN_STARTED_ACTIVITY_KIND,
   "task.completed",
   ...Object.values(EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS),
 ];

@@ -485,6 +485,8 @@ const WorkspaceStateRecordedPayload = Schema.Struct({
   question: Schema.optional(TrimmedNonEmptyStringSchema),
   openItems: Schema.Array(TrimmedNonEmptyStringSchema),
   feadsEpic: Schema.optional(TrimmedNonEmptyStringSchema),
+  /** Optional so persisted records from before request correlation still decode. */
+  requestId: Schema.optional(RuntimeRequestId),
   recordedAt: IsoDateTime,
 });
 export type WorkspaceStateRecordedPayload = typeof WorkspaceStateRecordedPayload.Type;

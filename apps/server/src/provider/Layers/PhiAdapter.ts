@@ -487,6 +487,13 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         const record = ctx.workspaceState;
         ctx.workspaceState = undefined;
         if (!record) return;
+        // Allocate first so the durable record can identify exactly the
+        // synthetic question row it replaces in the timeline.
+        const requestId =
+          record.endState === "awaiting-human" && !ctx.awaitingHuman
+            ? ApprovalRequestId.make(yield* uuid)
+            : undefined;
+        if (requestId) ctx.awaitingHuman = { requestId };
         const recordedAt = yield* nowIso;
         yield* emit({
           ...(yield* eventBase(ctx, turnId)),
@@ -496,12 +503,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             ...(record.question ? { question: record.question } : {}),
             openItems: record.openItems,
             ...(record.feadsEpic ? { feadsEpic: record.feadsEpic } : {}),
+            ...(requestId ? { requestId: RuntimeRequestId.make(requestId) } : {}),
             recordedAt,
           },
         });
-        if (record.endState !== "awaiting-human" || ctx.awaitingHuman) return;
-        const requestId = ApprovalRequestId.make(yield* uuid);
-        ctx.awaitingHuman = { requestId };
+        if (!requestId) return;
         yield* emit({
           ...(yield* eventBase(ctx)),
           type: "user-input.requested",

@@ -2161,11 +2161,13 @@ describe("PhiAdapter", () => {
         endState: "awaiting-human",
         question: "Promote 0.83.0 to LKG, or hold for the CI fix?",
         openItems: [],
+        requestId: workspaceState.payload.requestId,
         recordedAt: workspaceState.payload.recordedAt,
       });
       const requested = events.at(-1);
       assert.equal(requested?.type, "user-input.requested");
       if (requested?.type !== "user-input.requested") return;
+      assert.equal(workspaceState.payload.requestId, requested.requestId);
       // The ask outlives the turn: no turn id, so it is not tied to a settled turn.
       assert.equal(requested.turnId, undefined);
       assert.deepStrictEqual(requested.payload.questions, [

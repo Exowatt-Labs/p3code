@@ -832,10 +832,13 @@ export function deriveWorkLogEntries(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): WorkLogEntry[] {
   const ordered = [...activities].toSorted(compareActivitiesByOrder);
-  const hasPhiAwaitingHumanState = ordered.some((activity) => {
-    if (activity.kind !== "workspace-state.recorded") return false;
-    return asRecord(activity.payload)?.endState === "awaiting-human";
-  });
+  const workspaceStateRequestIds = new Set(
+    ordered.flatMap((activity) => {
+      if (activity.kind !== "workspace-state.recorded") return [];
+      const requestId = asTrimmedString(asRecord(activity.payload)?.requestId);
+      return requestId ? [requestId] : [];
+    }),
+  );
   const entries: DerivedWorkLogEntry[] = [];
   for (const activity of ordered) {
     if (activity.tone !== "error" && isWorktreeSetupActivity(activity.kind)) continue;
@@ -843,7 +846,12 @@ export function deriveWorkLogEntries(
     if (activity.kind === "workspace-state.recorded") continue;
     // Phi renders its question in the Session state card instead of the
     // generic lifecycle row; the composer still derives and answers it.
-    if (hasPhiAwaitingHumanState && activity.kind === "user-input.requested") continue;
+    if (
+      activity.kind === "user-input.requested" &&
+      workspaceStateRequestIds.has(asTrimmedString(asRecord(activity.payload)?.requestId) ?? "")
+    ) {
+      continue;
+    }
     // Agent task.started rows are CTA seeds: they carry the true spawn turn,
     // which is the batch key (completions of background subagents arrive
     // under later synthetic turns and must not start new batches). They
@@ -1831,7 +1839,7 @@ function compareActivityLifecycleRank(kind: string): number {
 export function deriveWorkspaceStates(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): WorkspaceState[] {
-  return activities.flatMap((activity) => {
+  return [...activities].toSorted(compareActivitiesByOrder).flatMap((activity) => {
     if (activity.kind !== "workspace-state.recorded") return [];
     const payload = asRecord(activity.payload);
     const endState = payload?.endState;
@@ -1862,6 +1870,21 @@ export function deriveWorkspaceStates(
       },
     ];
   });
+}
+
+/** A record is current only while its own turn is the most recently started one. */
+export function deriveLatestWorkspaceState(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): WorkspaceState | null {
+  const latestTurnStarted = [...activities]
+    .toSorted(compareActivitiesByOrder)
+    .findLast((activity) => activity.kind === "turn.started");
+  if (!latestTurnStarted?.turnId) return null;
+  return (
+    deriveWorkspaceStates(activities).findLast(
+      (workspaceState) => workspaceState.turnId === latestTurnStarted.turnId,
+    ) ?? null
+  );
 }
 
 export function deriveTimelineEntries(
