@@ -31,6 +31,8 @@ export interface PhiWorkspaceStateRecord {
   readonly endState: PhiWorkspaceEndState;
   /** Contract `question`: the exact decision requested; present iff `awaiting-human`. */
   readonly question: string | undefined;
+  readonly openItems: ReadonlyArray<string>;
+  readonly feadsEpic: string | undefined;
   readonly source: "tool" | "classifier" | undefined;
   readonly ts: number | undefined;
 }
@@ -54,11 +56,22 @@ export function phiWorkspaceStateFromData(data: unknown): PhiWorkspaceStateRecor
   const endState = phiRecordString(data, "end_state");
   if (!endState || !isEndState(endState)) return undefined;
   const question = phiRecordString(data, "question")?.trim();
+  const rawOpenItems = phiRecordField(data, "open_items");
+  const openItems = Array.isArray(rawOpenItems)
+    ? rawOpenItems
+        .flatMap((item) => (typeof item === "string" ? [item.trim()] : []))
+        .filter((item) => item.length > 0)
+    : [];
+  const feads = phiRecordField(data, "feads");
+  const feadsEpic =
+    phiRecordString(data, "feads_epic")?.trim() ?? phiRecordString(feads, "epic")?.trim();
   const source = phiRecordString(data, "source");
   const ts = phiRecordField(data, "ts");
   return {
     endState,
     question: question && question.length > 0 ? question : undefined,
+    openItems,
+    feadsEpic: feadsEpic && feadsEpic.length > 0 ? feadsEpic : undefined,
     source: source === "tool" || source === "classifier" ? source : undefined,
     ts: typeof ts === "number" && Number.isFinite(ts) ? ts : undefined,
   };

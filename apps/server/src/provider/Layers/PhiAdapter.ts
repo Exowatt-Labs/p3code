@@ -479,17 +479,35 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         yield* clearAwaitingHuman(ctx, {});
       });
 
-    // Maps the settled turn's `workspace-state` record onto the thread: only
-    // `awaiting-human` is actionable, and it becomes a pending user-input
-    // request with the contract's `question` as the prompt. Emitted after
-    // `turn.completed`, without a turn id, so the ask outlives the turn.
-    const surfaceWorkspaceState = (ctx: PhiSessionContext) =>
+    // Persist every settled turn's workspace-state as a timeline activity.
+    // `awaiting-human` additionally remains a pending user-input request, so
+    // answering it still follows the existing provider lifecycle.
+    const surfaceWorkspaceState = (ctx: PhiSessionContext, turnId?: TurnId) =>
       Effect.gen(function* () {
         const record = ctx.workspaceState;
         ctx.workspaceState = undefined;
-        if (!record || record.endState !== "awaiting-human" || ctx.awaitingHuman) return;
-        const requestId = ApprovalRequestId.make(yield* uuid);
-        ctx.awaitingHuman = { requestId };
+        if (!record) return;
+        // Allocate first so the durable record can identify exactly the
+        // synthetic question row it replaces in the timeline.
+        const requestId =
+          record.endState === "awaiting-human" && !ctx.awaitingHuman
+            ? ApprovalRequestId.make(yield* uuid)
+            : undefined;
+        if (requestId) ctx.awaitingHuman = { requestId };
+        const recordedAt = yield* nowIso;
+        yield* emit({
+          ...(yield* eventBase(ctx, turnId)),
+          type: "workspace-state.recorded",
+          payload: {
+            endState: record.endState,
+            ...(record.question ? { question: record.question } : {}),
+            openItems: record.openItems,
+            ...(record.feadsEpic ? { feadsEpic: record.feadsEpic } : {}),
+            ...(requestId ? { requestId: RuntimeRequestId.make(requestId) } : {}),
+            recordedAt,
+          },
+        });
+        if (!requestId) return;
         yield* emit({
           ...(yield* eventBase(ctx)),
           type: "user-input.requested",
@@ -1008,7 +1026,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 }
               : { state: "completed", stopReason: "stop" },
         });
-        yield* surfaceWorkspaceState(ctx);
+        yield* surfaceWorkspaceState(ctx, active.turnId);
       });
 
     const processRecord = (ctx: PhiSessionContext, record: PhiRpcRecord) =>
