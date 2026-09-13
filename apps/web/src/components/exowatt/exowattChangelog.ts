@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
+    items: [],
+  },
+  {
+    version: "0.0.40-exowatt.55",
+    date: "2026-09-13",
+    upstream: "0.0.40",
     items: [
       "Follow-ups on long Phi threads no longer fail with a 30-second timeout while Phi compacts its context before replying; you see the compaction instead.",
     ],
