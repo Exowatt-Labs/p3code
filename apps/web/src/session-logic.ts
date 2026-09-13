@@ -988,6 +988,7 @@ function reuseTimelineEntries(
 export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
   input: TimelineEntriesInput,
   previous: TimelineEntriesProjection | null = null,
+  workspaceStates: ReadonlyArray<WorkspaceState> = [],
 ): TimelineEntriesProjection {
   const reused = previous === null ? null : reuseTimelineEntries(input, previous);
   if (reused !== null) return { input, entries: reused };

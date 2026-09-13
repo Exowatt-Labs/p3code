@@ -5,7 +5,7 @@
 // use the same packer from scripts/build-desktop-artifact.ts.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EXOWATT_DEV_SERVER_VERSION_PREFIX } from "@t3tools/contracts";
+import { EXOWATT_DEV_SERVER_VERSION_PREFIX } from "@t3tools/shared/exowatt";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

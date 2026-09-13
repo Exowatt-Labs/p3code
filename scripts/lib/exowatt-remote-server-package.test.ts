@@ -4,7 +4,7 @@ import * as NodeZlib from "node:zlib";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { EXOWATT_P3_SERVER_COMPAT } from "@t3tools/contracts";
+import { EXOWATT_P3_SERVER_COMPAT } from "@t3tools/shared/exowatt";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
