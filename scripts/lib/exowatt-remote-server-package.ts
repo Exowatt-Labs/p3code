@@ -12,7 +12,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import {
   EXOWATT_P3_SERVER_COMPAT,
   EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY,
-} from "@t3tools/contracts";
+} from "@t3tools/shared/exowatt";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 
 import serverPackageJson from "../../apps/server/package.json" with { type: "json" };

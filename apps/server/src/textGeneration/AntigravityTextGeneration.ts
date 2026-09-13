@@ -25,6 +25,7 @@ import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
+  buildSubagentIconPrompt,
   buildThreadTitlePrompt,
 } from "./TextGenerationPrompts.ts";
 import {
@@ -405,10 +406,20 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
       };
     });
 
+  const generateSubagentIcon: TextGeneration.TextGeneration["Service"]["generateSubagentIcon"] =
+    Effect.fn("AntigravityTextGeneration.generateSubagentIcon")(function* (input) {
+      return yield* runAntigravityJson({
+        operation: "generateSubagentIcon",
+        ...buildSubagentIconPrompt(input),
+        modelSelection: input.modelSelection,
+      });
+    });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
+    generateSubagentIcon,
   } satisfies TextGeneration.TextGeneration["Service"];
 });

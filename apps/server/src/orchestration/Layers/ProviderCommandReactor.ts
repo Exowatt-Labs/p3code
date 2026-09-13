@@ -628,7 +628,7 @@ const make = Effect.gen(function* () {
     }
     selectingSubagentIcons.add(selectionKey);
 
-    const thread = yield* resolveThread(input.threadId);
+    const thread = yield* resolveThreadDetail(input.threadId);
     if (!thread) {
       return;
     }
@@ -805,7 +805,7 @@ const make = Effect.gen(function* () {
        */
       readonly thread?: OrchestrationThread;
     }) {
-      const thread = input.thread ?? (yield* resolveThread(input.threadId));
+      const thread = input.thread ?? (yield* resolveThreadDetail(input.threadId));
       if (!thread || !exowattThreadNeedsIcon(thread)) {
         return;
       }
@@ -854,7 +854,7 @@ const make = Effect.gen(function* () {
       // Re-read before writing: a live thread may have gained an icon while Luna
       // was thinking. Archived threads are not readable here, so they rely on
       // the in-flight set above for de-duplication.
-      const current = yield* resolveThread(input.threadId);
+      const current = yield* resolveThreadDetail(input.threadId);
       if (current?.icon != null) {
         return;
       }
@@ -2388,7 +2388,7 @@ const make = Effect.gen(function* () {
     switch (event.type) {
       case "thread.message-queue.updated":
       case "thread.session-set": {
-        const thread = yield* resolveThread(event.payload.threadId);
+        const thread = yield* resolveThreadDetail(event.payload.threadId);
         if (!thread?.messageQueue?.entries.length) return;
         if (
           event.type === "thread.session-set" &&
@@ -2543,7 +2543,7 @@ const make = Effect.gen(function* () {
       const startupShell = yield* projectionSnapshotQuery.getShellSnapshot();
       return yield* Effect.forEach(
         startupShell.threads.filter((thread) => (thread.messageQueueCount ?? 0) > 0),
-        (thread) => resolveThread(thread.id),
+        (thread) => resolveThreadDetail(thread.id),
       );
     }).pipe(
       Effect.catchCause((cause) =>

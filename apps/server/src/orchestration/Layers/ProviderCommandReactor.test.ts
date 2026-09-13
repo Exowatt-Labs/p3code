@@ -355,7 +355,7 @@ describe("ProviderCommandReactor", () => {
         }),
       ),
     );
-    const generateSubagentIcon = vi.fn<TextGenerationShape["generateSubagentIcon"]>((_) =>
+    const generateSubagentIcon = vi.fn<TextGeneration["Service"]["generateSubagentIcon"]>((_) =>
       input?.iconSelectionResult !== undefined
         ? Effect.succeed({ icon: input.iconSelectionResult })
         : Effect.fail(

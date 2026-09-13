@@ -15,6 +15,10 @@
       "types": "./src/composerPullRequestMatches.ts",
       "import": "./src/composerPullRequestMatches.ts"
     },
+    "./exowatt": {
+      "types": "./src/exowatt.ts",
+      "import": "./src/exowatt.ts"
+    },
     "./productBranding": {
       "types": "./src/productBranding.ts",
       "import": "./src/productBranding.ts"

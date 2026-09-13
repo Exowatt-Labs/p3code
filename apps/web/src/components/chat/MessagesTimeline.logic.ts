@@ -917,20 +917,28 @@ export function deriveMessagesTimelineRows(input: {
   commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
   commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
 }): MessagesTimelineRow[] {
-  const turnDiffSummaryByAssistantMessageId = new Map<MessageId, TurnDiffSummary>();
-  for (const summary of input.turnDiffSummaries) {
-    if (summary.assistantMessageId) {
-      turnDiffSummaryByAssistantMessageId.set(summary.assistantMessageId, summary);
+  const turnDiffSummaries = input.turnDiffSummaries ?? [];
+  const supportsConversationRollback = input.supportsConversationRollback ?? false;
+  const turnDiffSummaryByAssistantMessageId = new Map(
+    input.turnDiffSummaryByAssistantMessageId ?? [],
+  );
+  if (input.turnDiffSummaryByAssistantMessageId === undefined) {
+    for (const summary of turnDiffSummaries) {
+      if (summary.assistantMessageId) {
+        turnDiffSummaryByAssistantMessageId.set(summary.assistantMessageId, summary);
+      }
     }
   }
-  const revertTurnCountByUserMessageId = buildRevertTurnCountByUserMessageId({
-    supportsConversationRollback: input.supportsConversationRollback,
-    timelineEntries: input.timelineEntries,
-    turnDiffSummaryByAssistantMessageId,
-    inferredCheckpointTurnCountByTurnId: input.supportsConversationRollback
-      ? inferCheckpointTurnCountByTurnId(input.turnDiffSummaries)
-      : {},
-  });
+  const revertTurnCountByUserMessageId =
+    input.revertTurnCountByUserMessageId ??
+    buildRevertTurnCountByUserMessageId({
+      supportsConversationRollback,
+      timelineEntries: input.timelineEntries,
+      turnDiffSummaryByAssistantMessageId,
+      inferredCheckpointTurnCountByTurnId: input.supportsConversationRollback
+        ? inferCheckpointTurnCountByTurnId(turnDiffSummaries)
+        : {},
+    });
   const nextRows: MessagesTimelineRow[] = [];
   const durationStartByMessageId = computeMessageDurationStart(
     input.timelineEntries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
