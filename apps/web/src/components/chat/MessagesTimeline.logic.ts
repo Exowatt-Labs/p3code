@@ -28,6 +28,7 @@ import {
   workLogEntryIsToolLike,
   type TimelineEntry,
   type WorkLogEntry,
+  type WorkspaceState,
 } from "../../session-logic";
 import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
 import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
@@ -420,6 +421,12 @@ export type MessagesTimelineRow =
       note: ExowattCommandCenterNote;
     }
   | {
+      kind: "workspace-state";
+      id: string;
+      createdAt: string;
+      workspaceState: WorkspaceState;
+    }
+  | {
       kind: "message";
       id: string;
       createdAt: string;
@@ -612,6 +619,9 @@ function timelineEntryTurnId(entry: TimelineEntry): TurnId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.turnId;
   }
+  if (entry.kind === "workspace-state") {
+    return entry.workspaceState.turnId;
+  }
   return entry.kind === "work" ? (entry.entry.turnId ?? null) : null;
 }
 
@@ -693,9 +703,11 @@ function deriveTurnFolds(input: {
       entry.kind === "message" &&
       (entry.message.role === "assistant" || entry.message.role === "reasoning")
         ? (entry.message.turnId ?? null)
-        : entry.kind === "work"
-          ? (entry.entry.turnId ?? null)
-          : null;
+        : entry.kind === "workspace-state"
+          ? entry.workspaceState.turnId
+          : entry.kind === "work"
+            ? (entry.entry.turnId ?? null)
+            : null;
     if (!turnId) {
       continue;
     }
@@ -750,6 +762,11 @@ function deriveTurnFolds(input: {
     ).length;
     for (const [index, entry] of group.entries.entries()) {
       if (entry.id === group.terminalEntry?.id) {
+        continue;
+      }
+      // Session state is the durable end-of-turn handoff, never hidden under
+      // “Worked for …”.
+      if (entry.kind === "workspace-state") {
         continue;
       }
       const isCompaction =
@@ -1390,6 +1407,16 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    if (timelineEntry.kind === "workspace-state") {
+      nextRows.push({
+        kind: "workspace-state",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        workspaceState: timelineEntry.workspaceState,
+      });
+      continue;
+    }
+
     const assistantResponseStillInProgress =
       timelineEntry.message.role === "assistant" &&
       timelineEntry.message.turnId !== null &&
@@ -1678,6 +1705,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "agent-note":
       return a.note === (b as typeof a).note;
+
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "work": {
       const bw = b as typeof a;

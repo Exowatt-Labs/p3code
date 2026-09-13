@@ -184,6 +184,12 @@ export type TimelineEntry =
       kind: "work";
       createdAt: string;
       entry: WorkLogEntry;
+    }
+  | {
+      id: string;
+      kind: "workspace-state";
+      createdAt: string;
+      workspaceState: WorkspaceState;
     };
 
 export interface TimelineEntriesProjection {
@@ -1696,6 +1702,15 @@ function timelineEntryFromWork(workEntry: WorkLogEntry): TimelineEntry {
   };
 }
 
+function timelineEntryFromWorkspaceState(workspaceState: WorkspaceState): TimelineEntry {
+  return {
+    id: workspaceState.id,
+    kind: "workspace-state",
+    createdAt: workspaceState.createdAt,
+    workspaceState,
+  };
+}
+
 function compareTimelineEntriesByCreatedAt(left: TimelineEntry, right: TimelineEntry): number {
   return left.createdAt.localeCompare(right.createdAt);
 }
@@ -1708,6 +1723,8 @@ function timelineEntrySourceOrder(entry: TimelineEntry): number {
       return 1;
     case "work":
       return 2;
+    case "workspace-state":
+      return 3;
   }
 }
 
@@ -1958,8 +1975,27 @@ export function deriveTimelineEntries(
   messages: ReadonlyArray<ChatMessage>,
   proposedPlans: ReadonlyArray<ProposedPlan>,
   workEntries: ReadonlyArray<WorkLogEntry>,
+  workspaceStates: ReadonlyArray<WorkspaceState> = [],
 ): TimelineEntry[] {
-  return deriveTimelineEntriesWithState(messages, proposedPlans, workEntries).entries;
+  return mergeWorkspaceStateTimelineEntries(
+    deriveTimelineEntriesWithState(messages, proposedPlans, workEntries).entries,
+    workspaceStates,
+  );
+}
+
+/**
+ * Exowatt: Phi workspace-state cards join an already derived timeline by
+ * time, so the incremental projection ChatView keeps stays untouched.
+ */
+export function mergeWorkspaceStateTimelineEntries(
+  entries: TimelineEntry[],
+  workspaceStates: ReadonlyArray<WorkspaceState>,
+): TimelineEntry[] {
+  if (workspaceStates.length === 0) return entries;
+  return [
+    ...entries,
+    ...workspaceStates.map(timelineEntryFromWorkspaceState),
+  ].toSorted(compareTimelineEntriesByCreatedAt);
 }
 
 export function inferCheckpointTurnCountByTurnId(
@@ -1987,4 +2023,66 @@ export function derivePhase(session: ThreadSession | null): SessionPhase {
   if (session.status === "starting") return "connecting";
   if (session.status === "running") return "running";
   return "ready";
+}
+
+
+export interface WorkspaceState {
+  id: string;
+  turnId: TurnId | null;
+  createdAt: string;
+  endState: "complete" | "awaiting-human" | "mid-work" | "blocked-approval";
+  question: string | null;
+  openItems: ReadonlyArray<string>;
+  feadsEpic: string | null;
+  recordedAt: string;
+}
+
+export function deriveWorkspaceStates(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): WorkspaceState[] {
+  return [...activities].toSorted(compareActivitiesByOrder).flatMap((activity) => {
+    if (activity.kind !== "workspace-state.recorded") return [];
+    const payload = asRecord(activity.payload);
+    const endState = payload?.endState;
+    const recordedAt = asTrimmedString(payload?.recordedAt);
+    if (
+      !recordedAt ||
+      (endState !== "complete" &&
+        endState !== "awaiting-human" &&
+        endState !== "mid-work" &&
+        endState !== "blocked-approval")
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: activity.id,
+        turnId: activity.turnId,
+        createdAt: activity.createdAt,
+        endState,
+        question: asTrimmedString(payload?.question),
+        openItems: Array.isArray(payload?.openItems)
+          ? payload.openItems.flatMap((item) =>
+              typeof item === "string" && item.trim() ? [item.trim()] : [],
+            )
+          : [],
+        feadsEpic: asTrimmedString(payload?.feadsEpic),
+        recordedAt,
+      },
+    ];
+  });
+}
+
+export function deriveLatestWorkspaceState(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): WorkspaceState | null {
+  const latestTurnStarted = [...activities]
+    .toSorted(compareActivitiesByOrder)
+    .findLast((activity) => activity.kind === "turn.started");
+  if (!latestTurnStarted?.turnId) return null;
+  return (
+    deriveWorkspaceStates(activities).findLast(
+      (workspaceState) => workspaceState.turnId === latestTurnStarted.turnId,
+    ) ?? null
+  );
 }
