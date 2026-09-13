@@ -90,8 +90,10 @@ describe("exowattChangelog", () => {
 
   it("keeps the shipped feed newest-first with one next entry on top", () => {
     expect(EXOWATT_CHANGELOG[0]?.version).toBe(EXOWATT_CHANGELOG_NEXT_VERSION);
-    expect(EXOWATT_CHANGELOG[0]?.items).toEqual([]);
-    expect(EXOWATT_CHANGELOG[0]?.upstream).toBe("0.0.40");
+    // `next` may carry bullets between releases; the release pipeline empties it.
+    expect(Array.isArray(EXOWATT_CHANGELOG[0]?.items)).toBe(true);
+    expect(EXOWATT_CHANGELOG[0]?.date).toBeUndefined();
+    expect(EXOWATT_CHANGELOG[0]?.upstream).toBe(EXOWATT_CHANGELOG[1]?.upstream);
     const numbered = EXOWATT_CHANGELOG.slice(1).map((release) => release.version);
     expect(numbered.filter((version) => version === EXOWATT_CHANGELOG_NEXT_VERSION)).toEqual([]);
     for (let index = 1; index < numbered.length; index += 1) {
@@ -99,7 +101,7 @@ describe("exowattChangelog", () => {
     }
     for (const release of EXOWATT_CHANGELOG) {
       if (release.version === EXOWATT_CHANGELOG_NEXT_VERSION) {
-        expect(release.items).toEqual([]);
+        expect(release.date).toBeUndefined();
       } else {
         expect(release.items.length).toBeGreaterThan(0);
         expect(release.date).toMatch(/^\d{4}-\d{2}-\d{2}$/u);

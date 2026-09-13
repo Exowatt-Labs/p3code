@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
-    items: [],
+    items: [
+      "What's new now gets one entry per release: the release pipeline stamps the pending entry with its version and date, so the newest entry is always the build you just installed. Releases 29 through 52, which had been merged into a single ever-changing entry, are split back out.",
+    ],
   },
   {
     version: "0.0.40-exowatt.52",
