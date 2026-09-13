@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
+    items: [],
+  },
+  {
+    version: "0.0.40-exowatt.54",
+    date: "2026-09-13",
+    upstream: "0.0.40",
     items: [
       "The release pipeline now pushes its own changelog and rebase commits to exowatt/main again; this entry confirms the path works end to end.",
     ],
