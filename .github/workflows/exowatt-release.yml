@@ -261,7 +261,24 @@ jobs:
         if: >-
           steps.rebase.outputs.skip != 'true' &&
           (steps.rebase.outputs.rebased == 'true' || steps.finalize_changelog.outputs.changed == 'true')
-        run: git push --force-with-lease origin HEAD:exowatt/main
+        env:
+          # Write deploy key with DeployKey bypass on the exowatt/main ruleset.
+          # GITHUB_TOKEN cannot bypass the required "PR Check" status, and GitHub
+          # does not allow the Actions app itself as a ruleset bypass actor.
+          DEPLOY_KEY: ${{ secrets.EXOWATT_MAIN_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_KEY:-}" ]; then
+            echo "::error::EXOWATT_MAIN_DEPLOY_KEY secret not set; cannot push exowatt/main past the ruleset."
+            exit 1
+          fi
+          KEY_FILE="$(mktemp)"
+          printf '%s\n' "${DEPLOY_KEY}" > "${KEY_FILE}"
+          chmod 600 "${KEY_FILE}"
+          trap 'rm -f "${KEY_FILE}"' EXIT
+          GIT_SSH_COMMAND="ssh -i ${KEY_FILE} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git push --force-with-lease="exowatt/main:$(git rev-parse origin/exowatt/main)" \
+              "git@github.com:${GITHUB_REPOSITORY}.git" HEAD:exowatt/main
 
       - name: Bump Homebrew cask
         if: steps.rebase.outputs.skip != 'true'
