@@ -136,6 +136,17 @@ export interface PendingApproval {
 const isProviderRequestKind = Schema.is(ProviderRequestKind);
 const isProviderApprovalOption = Schema.is(ProviderApprovalOption);
 
+export interface WorkspaceState {
+  id: string;
+  turnId: TurnId | null;
+  createdAt: string;
+  endState: "complete" | "awaiting-human" | "mid-work" | "blocked-approval";
+  question: string | null;
+  openItems: ReadonlyArray<string>;
+  feadsEpic: string | null;
+  recordedAt: string;
+}
+
 export interface PendingUserInput {
   requestId: ApprovalRequestId;
   createdAt: string;
@@ -175,6 +186,12 @@ export type TimelineEntry =
       kind: "proposed-plan";
       createdAt: string;
       proposedPlan: ProposedPlan;
+    }
+  | {
+      id: string;
+      kind: "workspace-state";
+      createdAt: string;
+      workspaceState: WorkspaceState;
     }
   | {
       id: string;
@@ -815,10 +832,18 @@ export function deriveWorkLogEntries(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): WorkLogEntry[] {
   const ordered = [...activities].toSorted(compareActivitiesByOrder);
+  const hasPhiAwaitingHumanState = ordered.some((activity) => {
+    if (activity.kind !== "workspace-state.recorded") return false;
+    return asRecord(activity.payload)?.endState === "awaiting-human";
+  });
   const entries: DerivedWorkLogEntry[] = [];
   for (const activity of ordered) {
     if (activity.tone !== "error" && isWorktreeSetupActivity(activity.kind)) continue;
     if (activity.kind === "tool.started") continue;
+    if (activity.kind === "workspace-state.recorded") continue;
+    // Phi renders its question in the Session state card instead of the
+    // generic lifecycle row; the composer still derives and answers it.
+    if (hasPhiAwaitingHumanState && activity.kind === "user-input.requested") continue;
     // Agent task.started rows are CTA seeds: they carry the true spawn turn,
     // which is the batch key (completions of background subagents arrive
     // under later synthetic turns and must not start new batches). They
@@ -1803,10 +1828,47 @@ function compareActivityLifecycleRank(kind: string): number {
   return 1;
 }
 
+export function deriveWorkspaceStates(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): WorkspaceState[] {
+  return activities.flatMap((activity) => {
+    if (activity.kind !== "workspace-state.recorded") return [];
+    const payload = asRecord(activity.payload);
+    const endState = payload?.endState;
+    const recordedAt = asTrimmedString(payload?.recordedAt);
+    if (
+      !recordedAt ||
+      (endState !== "complete" &&
+        endState !== "awaiting-human" &&
+        endState !== "mid-work" &&
+        endState !== "blocked-approval")
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: activity.id,
+        turnId: activity.turnId,
+        createdAt: activity.createdAt,
+        endState,
+        question: asTrimmedString(payload?.question),
+        openItems: Array.isArray(payload?.openItems)
+          ? payload.openItems.flatMap((item) =>
+              typeof item === "string" && item.trim() ? [item.trim()] : [],
+            )
+          : [],
+        feadsEpic: asTrimmedString(payload?.feadsEpic),
+        recordedAt,
+      },
+    ];
+  });
+}
+
 export function deriveTimelineEntries(
   messages: ReadonlyArray<ChatMessage>,
   proposedPlans: ReadonlyArray<ProposedPlan>,
   workEntries: ReadonlyArray<WorkLogEntry>,
+  workspaceStates: ReadonlyArray<WorkspaceState> = [],
 ): TimelineEntry[] {
   const messageRows: TimelineEntry[] = messages.map((message) => ({
     id: message.id,
@@ -1826,8 +1888,14 @@ export function deriveTimelineEntries(
     createdAt: entry.createdAt,
     entry,
   }));
-  return [...messageRows, ...proposedPlanRows, ...workRows].toSorted((a, b) =>
-    a.createdAt.localeCompare(b.createdAt),
+  const workspaceStateRows: TimelineEntry[] = workspaceStates.map((workspaceState) => ({
+    id: workspaceState.id,
+    kind: "workspace-state",
+    createdAt: workspaceState.createdAt,
+    workspaceState,
+  }));
+  return [...messageRows, ...proposedPlanRows, ...workRows, ...workspaceStateRows].toSorted(
+    (a, b) => a.createdAt.localeCompare(b.createdAt),
   );
 }
 

@@ -44,12 +44,14 @@ import {
   WorkspaceBreadcrumbSeparator,
 } from "../WorkspaceBreadcrumb";
 import { cn } from "~/lib/utils";
+import { type WorkspaceState } from "../../session-logic";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   draftId?: DraftId;
   activeThreadTitle: string;
+  latestWorkspaceState: WorkspaceState | null;
   /** Drafts have no server thread yet, so the title carries no action menu. */
   isServerThread: boolean;
   activeProjectName: string | undefined;
@@ -119,6 +121,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   draftId,
   activeThreadTitle,
+  latestWorkspaceState,
   isServerThread,
   activeProjectName,
   activeProjectCwd,
@@ -370,6 +373,24 @@ export const ChatHeader = memo(function ChatHeader({
             </Tooltip>
           )}
         </WorkspaceBreadcrumbItem>
+        {latestWorkspaceState ? (
+          <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground @2xl/header-actions:inline-flex">
+            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+              {latestWorkspaceState.endState === "complete"
+                ? "Complete"
+                : latestWorkspaceState.endState === "awaiting-human"
+                  ? "Awaiting you"
+                  : latestWorkspaceState.endState === "mid-work"
+                    ? "Mid-work"
+                    : "Blocked on approval"}
+            </span>
+            <span className="max-w-56 truncate">
+              {latestWorkspaceState.question ??
+                latestWorkspaceState.openItems[0] ??
+                "Session state"}
+            </span>
+          </span>
+        ) : null}
       </WorkspaceBreadcrumb>
       <div
         data-chat-header-actions
