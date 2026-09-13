@@ -12,6 +12,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
+import * as DesktopUpdateTransport from "./DesktopUpdateTransport.ts";
 
 /** Shared DesktopUpdates test harness: a fully stubbed updater layer whose
     electron-updater events are driven by hand via `emit`. Used by
@@ -29,6 +30,7 @@ export interface UpdatesHarnessOptions {
   readonly setDisableDifferentialDownload?: Effect.Effect<void>;
   readonly downloadUpdate?: Effect.Effect<void>;
   readonly quitAndInstall?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError>;
+  readonly previousInstallFailure?: string | null;
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
   readonly env?: Record<string, string | undefined>;
@@ -38,7 +40,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let checkCount = 0;
   let quitAndInstallCount = 0;
   let downloadCount = 0;
-  let allowDowngrade = false;
   let fullChangelog = false;
   const feedUrls: ElectronUpdater.ElectronUpdaterFeedUrl[] = [];
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
@@ -62,36 +63,39 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     }
   };
 
-  const updaterLayer = Layer.succeed(ElectronUpdater.ElectronUpdater, {
-    setFeedURL: (options) =>
+  const updaterLayer = Layer.succeed(DesktopUpdateTransport.DesktopUpdateTransport, {
+    disabledReason: Effect.succeed(null),
+    previousInstallFailure: Effect.succeed(options.previousInstallFailure ?? null),
+    setChannel: (channel) =>
       Effect.sync(() => {
-        feedUrls.push(options);
+        fullChangelog = channel === "nightly";
       }),
-    setAutoDownload: () => Effect.void,
-    setAutoInstallOnAppQuit: () => Effect.void,
-    setChannel: () => Effect.void,
-    setAllowPrerelease: () => Effect.void,
-    allowDowngrade: Effect.sync(() => allowDowngrade),
-    setAllowDowngrade: (value) =>
+    checkForUpdates: () =>
       Effect.sync(() => {
-        allowDowngrade = value;
-      }),
-    setFullChangelog: (value) =>
-      Effect.sync(() => {
-        fullChangelog = value;
-      }),
-    setDisableDifferentialDownload: () => options.setDisableDifferentialDownload ?? Effect.void,
-    checkForUpdates: Effect.sync(() => {
-      checkCount += 1;
-    }).pipe(Effect.andThen(options.checkForUpdates ?? Effect.void)),
+        checkCount += 1;
+      }).pipe(
+        Effect.andThen(options.checkForUpdates ?? Effect.void),
+        Effect.mapError(
+          (cause) => new DesktopUpdateTransport.DesktopUpdateTransportCheckError({ cause }),
+        ),
+      ),
     downloadUpdate: Effect.sync(() => {
       downloadCount += 1;
-    }).pipe(Effect.andThen(options.downloadUpdate ?? Effect.void)),
-    quitAndInstall: () =>
-      Effect.sync(() => {
-        quitAndInstallCount += 1;
-        installSteps.push("quitAndInstall");
-      }).pipe(Effect.andThen(options.quitAndInstall ?? Effect.void)),
+    }).pipe(
+      Effect.andThen(options.downloadUpdate ?? Effect.void),
+      Effect.mapError(
+        (cause) => new DesktopUpdateTransport.DesktopUpdateTransportDownloadError({ cause }),
+      ),
+    ),
+    quitAndInstall: Effect.sync(() => {
+      quitAndInstallCount += 1;
+      installSteps.push("quitAndInstall");
+    }).pipe(
+      Effect.andThen(options.quitAndInstall ?? Effect.void),
+      Effect.mapError(
+        (cause) => new DesktopUpdateTransport.DesktopUpdateTransportInstallError({ cause }),
+      ),
+    ),
     on: (eventName, listener) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -102,7 +106,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
             removeListener(eventName, listener as unknown as (...args: readonly unknown[]) => void);
           }),
       ).pipe(Effect.asVoid),
-  } satisfies ElectronUpdater.ElectronUpdater["Service"]);
+  } satisfies DesktopUpdateTransport.DesktopUpdateTransport["Service"]);
 
   const windowLayer = Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected BrowserWindow creation"),

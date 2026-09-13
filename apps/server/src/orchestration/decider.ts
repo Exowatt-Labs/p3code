@@ -1286,7 +1286,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
         thread.session?.status === "running" ||
         thread.session?.status === "starting" ||
         hasQueuedTurnStartForThread(thread, DateTime.formatIso(yield* DateTime.now)) ||
-        hasOpenBlockingRequest(thread);
+        openRequests(thread).size > 0;
       const result = yield* Effect.try({
         try: () =>
           command.type === "thread.message-queue.update"

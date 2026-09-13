@@ -232,11 +232,8 @@ describe("ProviderInstanceRegistryLive — multi-instance codex slice", () => {
     Layer.provideMerge(TestHttpClientLive),
     Layer.provideMerge(Layer.succeed(ProviderEventLoggers, NoOpProviderEventLoggers)),
     Layer.provideMerge(ModelManifest.layerTest),
-<<<<<<< HEAD
     Layer.provideMerge(CodexResetCredit.layerTest),
-=======
     Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
->>>>>>> 997860d30 (exowatt(phi): wire HarnessLaunchEnvironment where harness spawns can see it (#114))
   );
 
   it.live("boots two independent codex instances from a ProviderInstanceConfigMap", () =>
@@ -464,11 +461,8 @@ describe("ProviderInstanceRegistryLive — all drivers slice", () => {
     Layer.provideMerge(TestHttpClientLive),
     Layer.provideMerge(Layer.succeed(ProviderEventLoggers, NoOpProviderEventLoggers)),
     Layer.provideMerge(ModelManifest.layerTest),
-<<<<<<< HEAD
     Layer.provideMerge(CodexResetCredit.layerTest),
-=======
     Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
->>>>>>> 997860d30 (exowatt(phi): wire HarnessLaunchEnvironment where harness spawns can see it (#114))
   );
 
   it.live("boots one instance of every shipped driver from a single config map", () =>

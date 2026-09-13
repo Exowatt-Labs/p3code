@@ -62,6 +62,7 @@ import {
   AssetWorkspaceContextResolutionError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  EditorId,
   ThreadId,
   type TerminalAttachStreamEvent,
   type TerminalError,
@@ -77,6 +78,10 @@ import { RpcSerialization, RpcServer } from "effect/unstable/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServerConfigSnapshot from "./serverConfigSnapshot.ts";
+import {
+  resolveAvailableEditorsForConfig,
+  resolveFileManagerRevealKindForConfig,
+} from "./serverConfigSnapshot.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";

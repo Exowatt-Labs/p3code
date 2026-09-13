@@ -140,7 +140,10 @@ function makeFakeCodexAdapter(
   provider: ProviderDriverKind = CODEX_DRIVER,
   supportsConversationRollbackOrOptions?:
     | boolean
-    | { readonly standaloneModelSelection?: boolean; readonly supportsConversationRollback?: boolean },
+    | {
+        readonly standaloneModelSelection?: boolean;
+        readonly supportsConversationRollback?: boolean;
+      },
 ) {
   const supportsConversationRollback =
     typeof supportsConversationRollbackOrOptions === "boolean"
@@ -455,7 +458,9 @@ function makeProviderServiceLayer(
   } = {},
 ) {
   const codex = makeFakeCodexAdapter(CODEX_DRIVER, {
-    supportsConversationRollback: input.supportsConversationRollback,
+    ...(input.supportsConversationRollback === undefined
+      ? {}
+      : { supportsConversationRollback: input.supportsConversationRollback }),
     standaloneModelSelection: input.standaloneModelSelection ?? true,
   });
   const claude = makeFakeCodexAdapter(CLAUDE_AGENT_DRIVER);
@@ -2017,6 +2022,9 @@ routing.layer("ProviderServiceLive routing", (it) => {
       });
       yield* Fiber.join(retryFiber);
       yield* provider.stopSession({ threadId });
+    }),
+  );
+
   it.effect("rejects standalone model selection when the adapter capability is absent", () =>
     Effect.gen(function* () {
       const provider = yield* ProviderService.ProviderService;
@@ -4740,13 +4748,14 @@ describe("agent browser access", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("withholds and revokes MCP credentials when the project disables browser access", () =>
+  it.effect("keeps thread tools when the project disables browser access", () =>
     Effect.gen(function* () {
       const threadId = asThreadId("thread-project-browser-off");
       revokedThreads.length = 0;
       const issued = yield* startSessionWith(true, threadId, false);
-      assert.deepEqual(issued, []);
-      assert.deepEqual(revokedThreads, [threadId]);
+      assert.deepEqual([...issued], [threadId]);
+      assert.deepEqual(issued.grantedCapabilities, [["command-center"]]);
+      assert.deepEqual(revokedThreads, []);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

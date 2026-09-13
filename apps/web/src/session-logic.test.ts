@@ -11,6 +11,8 @@ import { resolveWorkEntryToolPresentation } from "@t3tools/client-runtime/work-l
 
 import {
   createMessageAttachmentPreviewProjector,
+  derivePendingApprovals,
+  derivePendingUserInputs,
   deriveActiveWorkStartedAt,
   deriveActivePlanState,
   deriveTimelineEntries,
@@ -319,6 +321,7 @@ describe("derivePendingUserInputs", () => {
       {
         requestId: "req-user-input-1",
         createdAt: "2026-02-23T00:00:01.000Z",
+        dismissible: false,
         questions: [
           {
             id: "sandbox_mode",
@@ -364,6 +367,7 @@ describe("derivePendingUserInputs", () => {
       {
         requestId: "req-user-input-free-text",
         createdAt: "2026-02-23T00:00:01.000Z",
+        dismissible: false,
         questions: [
           {
             id: "value",

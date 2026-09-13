@@ -110,8 +110,6 @@ import {
 } from "../composer-logic";
 import {
   createMessageAttachmentPreviewProjector,
-  derivePendingApprovals,
-  derivePendingUserInputs,
   deriveLatestWorkspaceState,
   deriveWorkspaceStates,
   derivePhase,
@@ -3106,7 +3104,12 @@ export default function ChatView(props: ChatViewProps) {
           serverAttachmentUrlById.get(attachment.id),
         ),
       );
-  }, [projectServerMessagePreviews, serverAttachmentUrlById, serverMessages, activeThread?.messageQueue]);
+  }, [
+    projectServerMessagePreviews,
+    serverAttachmentUrlById,
+    serverMessages,
+    activeThread?.messageQueue,
+  ]);
   useEffect(() => {
     if (typeof Image === "undefined" || displayServerMessages.length === 0) {
       return;
@@ -3240,16 +3243,24 @@ export default function ChatView(props: ChatViewProps) {
     threadKey: string | null;
     projection: TimelineEntriesProjection;
   } | null>(null);
-  const timelineEntries = useMemo(
-    () =>
-      deriveTimelineEntries(
-        timelineMessages,
-        activeThread?.proposedPlans ?? [],
-        workLogEntries,
-        workspaceStates,
-      ),
-    [activeThread?.proposedPlans, timelineMessages, workLogEntries, workspaceStates],
-  );
+  const timelineEntries = useMemo(() => {
+    const previous = timelineProjectionRef.current;
+    const projection = deriveTimelineEntriesWithState(
+      timelineMessages,
+      activeThread?.proposedPlans ?? [],
+      workLogEntries,
+      previous?.threadKey === activeThreadKey ? previous.projection : null,
+      workspaceStates,
+    );
+    timelineProjectionRef.current = { threadKey: activeThreadKey, projection };
+    return projection.entries;
+  }, [
+    activeThreadKey,
+    activeThread?.proposedPlans,
+    timelineMessages,
+    workLogEntries,
+    workspaceStates,
+  ]);
   const isRelay = activeThread != null && isRelayThread(activeThread);
   const commandCenterDigests = useMemo(
     () =>
