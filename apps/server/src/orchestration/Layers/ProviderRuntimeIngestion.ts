@@ -557,6 +557,21 @@ export function runtimeEventToActivities(
       ];
     }
 
+    case "workspace-state.recorded": {
+      return [
+        {
+          id: event.eventId,
+          createdAt: event.createdAt,
+          tone: "info",
+          kind: "workspace-state.recorded",
+          summary: "Session state",
+          payload: event.payload,
+          turnId: toTurnId(event.turnId) ?? null,
+          ...maybeSequence,
+        },
+      ];
+    }
+
     case "task.started": {
       return [
         {

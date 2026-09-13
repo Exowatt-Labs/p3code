@@ -110,6 +110,10 @@ import {
 } from "../composer-logic";
 import {
   createMessageAttachmentPreviewProjector,
+  derivePendingApprovals,
+  derivePendingUserInputs,
+  deriveLatestWorkspaceState,
+  deriveWorkspaceStates,
   derivePhase,
   deriveTimelineEntriesWithState,
   deriveActiveWorkStartedAt,
@@ -2734,6 +2738,14 @@ export default function ChatView(props: ChatViewProps) {
     [threadActivities],
   );
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
+  const workspaceStates = useMemo(
+    () => deriveWorkspaceStates(threadActivities),
+    [threadActivities],
+  );
+  const latestWorkspaceState = useMemo(
+    () => deriveLatestWorkspaceState(threadActivities),
+    [threadActivities],
+  );
   // Native subagent fold: memoized by activity-list identity, shared by the
   // Agents surface, live strip, and workflow cards. v2Projection is null
   // until orchestration-v2 lands (source precedence lives in the derive).
@@ -3228,23 +3240,17 @@ export default function ChatView(props: ChatViewProps) {
     threadKey: string | null;
     projection: TimelineEntriesProjection;
   } | null>(null);
-  const timelineEntries = useMemo(() => {
-    const previous = timelineProjectionRef.current;
-    const projection = deriveTimelineEntriesWithState(
-      timelineMessages,
-      activeThread?.proposedPlans ?? [],
-      workLogEntries,
-      previous?.threadKey === activeThreadKey ? previous.projection : null,
-    );
-    timelineProjectionRef.current = { threadKey: activeThreadKey, projection };
-    return projection.entries;
-  }, [
-    timelineProjectionRef,
-    activeThreadKey,
-    activeThread?.proposedPlans,
-    timelineMessages,
-    workLogEntries,
-  ]);
+  const timelineEntries = useMemo(
+    () =>
+      deriveTimelineEntries(
+        timelineMessages,
+        activeThread?.proposedPlans ?? [],
+        workLogEntries,
+        workspaceStates,
+      ),
+    [activeThread?.proposedPlans, timelineMessages, workLogEntries, workspaceStates],
+  );
+  const isRelay = activeThread != null && isRelayThread(activeThread);
   const commandCenterDigests = useMemo(
     () =>
       isRelay ? deriveExowattCommandCenterDigests(threadActivities) : EMPTY_COMMAND_CENTER_DIGESTS,
@@ -8110,6 +8116,7 @@ export default function ChatView(props: ChatViewProps) {
             activeThreadId={activeThread.id}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
+            latestWorkspaceState={latestWorkspaceState}
             isServerThread={isServerThread}
             activeProjectName={activeProject?.title}
             activeProjectCwd={activeProject?.workspaceRoot ?? null}
