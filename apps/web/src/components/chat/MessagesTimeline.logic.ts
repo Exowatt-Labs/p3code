@@ -42,6 +42,7 @@ import {
   workLogEntryIsToolLike,
   type TimelineEntry,
   type WorkLogEntry,
+  type WorkspaceState,
 } from "../../session-logic";
 import {
   type ChatMessage,
@@ -605,6 +606,12 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       note: ExowattCommandCenterNote;
+    }
+  | {
+      kind: "workspace-state";
+      id: string;
+      createdAt: string;
+      workspaceState: WorkspaceState;
     }
   | {
       kind: "message";
@@ -2420,6 +2427,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "agent-note":
       return a.note === (b as typeof a).note;
+
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "work": {
       const bw = b as typeof a;

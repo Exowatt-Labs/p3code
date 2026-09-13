@@ -144,7 +144,7 @@ export const ThreadTranscriptTool = Tool.make("thread_transcript", {
 
 export const ThreadSummariesTool = Tool.make("thread_summaries", {
   description:
-    "The summaries a thread already produced, without running a model: the assistant's final message of the latest turn, the digests its subagents and workflows reported when they finished, and the relay work log of what it did to other threads. Read-only.",
+    "The summaries a thread already produced, without running a model: the assistant's final message of the latest turn, latestWorkspaceState (the latest turn's endState, question, openItems, feadsEpic, and recordedAt; null once another turn starts), the digests its subagents and workflows reported when they finished, and the relay work log of what it did to other threads. pendingRequests remains authoritative for actionable questions. Read-only.",
   parameters: CommandCenterSummariesInput,
   success: CommandCenterSummariesResult,
   failure: CommandCenterToolError,
@@ -157,7 +157,7 @@ export const ThreadSummariesTool = Tool.make("thread_summaries", {
 
 export const ThreadStatusTool = Tool.make("thread_status", {
   description:
-    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. `pendingRequests` lists what it is waiting on, in its own words. Read-only.",
+    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. latestWorkspaceState contains the latest turn's endState, question, openItems, feadsEpic, and recordedAt, and is null once another turn starts. `pendingRequests` remains authoritative for actionable questions and lists what it is waiting on, in its own words. Read-only.",
   parameters: CommandCenterThreadTargetInput,
   success: CommandCenterThreadStatus,
   failure: CommandCenterToolError,

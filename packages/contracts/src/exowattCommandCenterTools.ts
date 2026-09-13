@@ -102,6 +102,16 @@ export const CommandCenterPendingRequest = Schema.Struct({
 });
 export type CommandCenterPendingRequest = typeof CommandCenterPendingRequest.Type;
 
+/** Latest durable Phi workspace-state recorded for a thread, if Phi supplied one. */
+export const CommandCenterWorkspaceState = Schema.Struct({
+  endState: Schema.Literals(["complete", "awaiting-human", "mid-work", "blocked-approval"]),
+  question: Schema.NullOr(TrimmedNonEmptyString),
+  openItems: Schema.Array(TrimmedNonEmptyString),
+  feadsEpic: Schema.NullOr(TrimmedNonEmptyString),
+  recordedAt: IsoDateTime,
+});
+export type CommandCenterWorkspaceState = typeof CommandCenterWorkspaceState.Type;
+
 const commandCenterThreadSummaryFields = {
   threadId: ThreadId,
   projectId: ProjectId,
@@ -124,6 +134,7 @@ export type CommandCenterThreadSummary = typeof CommandCenterThreadSummary.Type;
 export const CommandCenterThreadStatus = Schema.Struct({
   ...commandCenterThreadSummaryFields,
   pendingRequests: Schema.Array(CommandCenterPendingRequest),
+  latestWorkspaceState: Schema.NullOr(CommandCenterWorkspaceState),
 }).annotate({
   description:
     "A compact view of one thread: where it stands and whether it is waiting on the user.",
@@ -300,6 +311,7 @@ export const CommandCenterSummariesResult = Schema.Struct({
   /** The assistant's final message of the latest turn, when it has one. */
   latestAssistantText: Schema.NullOr(Schema.String),
   latestAssistantTruncated: Schema.Boolean,
+  latestWorkspaceState: Schema.NullOr(CommandCenterWorkspaceState),
   /** Newest first. */
   taskCompletions: Schema.Array(CommandCenterTaskCompletion),
   /** Newest first. */

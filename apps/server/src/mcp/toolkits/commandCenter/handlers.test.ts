@@ -741,6 +741,73 @@ describe("Command Center read tools", () => {
   );
 });
 
+describe("Phi workspace state command-center output", () => {
+  it.effect("returns only the latest turn's workspace state in status and summaries", () =>
+    Effect.gen(function* () {
+      const state = {
+        id: EventId.make("workspace-state"),
+        tone: "info" as const,
+        kind: "workspace-state.recorded",
+        summary: "Session state",
+        payload: {
+          endState: "awaiting-human",
+          question: "Deploy it?",
+          openItems: ["Review CI"],
+          feadsEpic: "forca-zaa",
+          recordedAt: "2026-09-03T11:45:00.000Z",
+        },
+        turnId: TurnId.make("turn-1"),
+        createdAt: "2026-09-03T11:45:00.000Z",
+        sequence: 2,
+      } satisfies OrchestrationThreadActivity;
+      const turnOne = {
+        id: EventId.make("turn-one"),
+        tone: "info" as const,
+        kind: "turn.started",
+        summary: "Turn started",
+        payload: {},
+        turnId: TurnId.make("turn-1"),
+        createdAt: "2026-09-03T11:40:00.000Z",
+        sequence: 1,
+      } satisfies OrchestrationThreadActivity;
+      const harness = yield* makeHarness({ activities: { [WORKER_ID]: [state, turnOne] } });
+      const status = yield* commandCenterHandlers
+        .thread_status({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      const summaries = yield* commandCenterHandlers
+        .thread_summaries({ threadId: WORKER_ID })
+        .pipe(Effect.provide(harness.layer));
+      const expected = {
+        endState: "awaiting-human" as const,
+        question: "Deploy it?",
+        openItems: ["Review CI"],
+        feadsEpic: "forca-zaa",
+        recordedAt: "2026-09-03T11:45:00.000Z",
+      };
+      assert.deepStrictEqual(status.latestWorkspaceState, expected);
+      assert.deepStrictEqual(summaries.latestWorkspaceState, expected);
+
+      const superseded = {
+        ...turnOne,
+        id: EventId.make("turn-two"),
+        turnId: TurnId.make("turn-2"),
+        sequence: 3,
+      };
+      const laterHarness = yield* makeHarness({
+        activities: { [WORKER_ID]: [state, turnOne, superseded] },
+      });
+      const laterStatus = yield* commandCenterHandlers
+        .thread_status({ threadId: WORKER_ID })
+        .pipe(Effect.provide(laterHarness.layer));
+      const laterSummaries = yield* commandCenterHandlers
+        .thread_summaries({ threadId: WORKER_ID })
+        .pipe(Effect.provide(laterHarness.layer));
+      assert.strictEqual(laterStatus.latestWorkspaceState, null);
+      assert.strictEqual(laterSummaries.latestWorkspaceState, null);
+    }),
+  );
+});
+
 describe("Command Center toolkit handlers", () => {
   it.effect("refuses every tool without the command-center capability", () =>
     Effect.gen(function* () {

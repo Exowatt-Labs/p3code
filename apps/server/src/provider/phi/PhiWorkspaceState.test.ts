@@ -31,6 +31,8 @@ describe("Phi workspace-state record", () => {
     expect(record).toEqual({
       endState: "awaiting-human",
       question: "Promote to LKG, or hold?",
+      openItems: ["docs"],
+      feadsEpic: "forca-xxx",
       source: "tool",
       ts: 1788314333146,
     });

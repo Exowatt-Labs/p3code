@@ -30,6 +30,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.0.38",
     title: "The Command Center is gone",
     items: [
+      "Phi threads now show a Session state card after each reply, including decisions needed from you, open items, and the related Feads epic. The latest state stays in the header, and answering a question starts the next turn.",
       "Queued messages now appear immediately in a compact strip above the composer, including for Phi. Expand it to edit, reorder, or send a message, or choose Add and keep typing. Saving one message frees the composer so you can queue several follow-ups, including while paused. Queue controls now stay enabled while connected.",
       "Messages sent while an agent works stay in a visible queue. Edit, reorder, remove, pause, or send them immediately; Phi shows when a message has actually entered its conversation, and keeps failed deliveries available to retry. The queue stays with the thread across reconnects and devices.",
       "Phi threads no longer hide which model actually answered. When Phi reroutes itself \u2014 a refusal, or a gateway error \u2014 the work log names the model that took over and why, and your next message puts your choice back, so one reroute never quietly redefines the session. The thinking level now travels with the model, so switching models no longer sends a level the new model rejects, and a failed request names both the model you asked for and the one that served it.",
