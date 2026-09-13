@@ -136,8 +136,43 @@ export interface PhiRpcConnection {
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * Phi acknowledges a prompt only after pre-prompt work, including automatic
+ * context compaction, has finished. That LLM summarisation can take minutes;
+ * process death is already reported through `transportDown`, so a short
+ * timeout buys nothing for prompts (including steering prompts).
+ */
+export const PHI_PROMPT_ACK_TIMEOUT_MS = 10 * 60_000;
 const TERMINATION_GRACE = Duration.seconds(1);
 const PHI_ERROR_DETAIL_MAX_CHARS = 200;
+
+export function phiRpcRequestTimeoutMs(record: PhiRpcRecord, timeoutMs?: number): number {
+  return (
+    timeoutMs ??
+    (record["type"] === "prompt" ? PHI_PROMPT_ACK_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS)
+  );
+}
+
+export function awaitPhiRpcResponse(
+  response: Effect.Effect<unknown, PhiRpcError>,
+  transportDown: Effect.Effect<never, PhiRpcError>,
+  record: PhiRpcRecord,
+  timeoutMs?: number,
+): Effect.Effect<unknown, PhiRpcError> {
+  const resolvedTimeoutMs = phiRpcRequestTimeoutMs(record, timeoutMs);
+  return Effect.raceFirst(response, transportDown).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(resolvedTimeoutMs),
+      orElse: () =>
+        Effect.fail(
+          new PhiRpcError({
+            operation: String(record["type"] ?? "request"),
+            detail: `timed out after ${resolvedTimeoutMs}ms`,
+          }),
+        ),
+    }),
+  );
+}
 
 interface PendingPhiRequest {
   readonly deferred: Deferred.Deferred<unknown, PhiRpcError>;
@@ -402,10 +437,7 @@ export const makePhiRpcConnection = Effect.fnUntraced(function* (options: PhiRpc
       }
     });
 
-  const request = (
-    record: PhiRpcRecord,
-    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
-  ): Effect.Effect<unknown, PhiRpcError> =>
+  const request = (record: PhiRpcRecord, timeoutMs?: number): Effect.Effect<unknown, PhiRpcError> =>
     Effect.gen(function* () {
       const id = `p3-${nextRequestId++}`;
       const deferred = yield* Deferred.make<unknown, PhiRpcError>();
@@ -413,17 +445,12 @@ export const makePhiRpcConnection = Effect.fnUntraced(function* (options: PhiRpc
       yield* send({ ...record, id }).pipe(
         Effect.tapError(() => Effect.sync(() => pendingRequests.delete(id))),
       );
-      return yield* Effect.raceFirst(Deferred.await(deferred), Deferred.await(transportDown)).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(timeoutMs),
-          orElse: () =>
-            Effect.fail(
-              new PhiRpcError({
-                operation: String(record["type"] ?? "request"),
-                detail: `timed out after ${timeoutMs}ms`,
-              }),
-            ),
-        }),
+      return yield* awaitPhiRpcResponse(
+        Deferred.await(deferred),
+        Deferred.await(transportDown),
+        record,
+        timeoutMs,
+      ).pipe(
         Effect.onInterrupt(() => Effect.sync(() => pendingRequests.delete(id))),
         Effect.onError(() => Effect.sync(() => pendingRequests.delete(id))),
       );

@@ -1,10 +1,18 @@
-import { describe, expect, it } from "vite-plus/test";
+import { assert, describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
+  awaitPhiRpcResponse,
+  PHI_PROMPT_ACK_TIMEOUT_MS,
   parsePhiCliVersion,
   parsePhiModelSlug,
   phiRecordNumber,
   phiRecordString,
+  phiRpcRequestTimeoutMs,
   splitPhiJsonlChunks,
 } from "./PhiRpc.ts";
 
@@ -39,4 +47,25 @@ describe("PhiRpc", () => {
     ]);
     expect(splitPhiJsonlChunks('{"type":"tw', 'o"}\n\n')).toEqual([['{"type":"two"}'], ""]);
   });
+
+  it.effect("keeps prompt acknowledgements pending past 30 seconds", () =>
+    Effect.gen(function* () {
+      const response = yield* Deferred.make<unknown, never>();
+      const transportDown = yield* Deferred.make<never, never>();
+      const request = yield* awaitPhiRpcResponse(
+        Deferred.await(response),
+        Deferred.await(transportDown),
+        { type: "prompt" },
+      ).pipe(Effect.forkChild);
+
+      yield* TestClock.adjust("31 seconds");
+      expect(request.pollUnsafe()).toBeUndefined();
+
+      yield* TestClock.adjust(PHI_PROMPT_ACK_TIMEOUT_MS - 31_000 + 1);
+      const result = yield* Effect.exit(Fiber.join(request));
+      assert(Exit.isFailure(result));
+      expect(result.cause.toString()).toContain(`timed out after ${PHI_PROMPT_ACK_TIMEOUT_MS}ms`);
+      expect(phiRpcRequestTimeoutMs({ type: "get_state" })).toBe(30_000);
+    }),
+  );
 });
