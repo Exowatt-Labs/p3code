@@ -3,7 +3,8 @@ import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 
 import { assert, it } from "@effect/vitest";
-import { parse } from "yaml";
+import * as Schema from "effect/Schema";
+import { fromYaml } from "@t3tools/shared/schemaYaml";
 
 interface WorkflowStep {
   readonly env?: Record<string, unknown>;
@@ -26,7 +27,9 @@ interface ReleaseWorkflow {
 const workflowPath = NodeURL.fileURLToPath(
   new URL("../.github/workflows/exowatt-release.yml", import.meta.url),
 );
-const workflow = parse(NodeFS.readFileSync(workflowPath, "utf8")) as ReleaseWorkflow;
+const workflow = Schema.decodeUnknownSync(fromYaml(Schema.Unknown))(
+  NodeFS.readFileSync(workflowPath, "utf8"),
+) as ReleaseWorkflow;
 const release = workflow.jobs.release;
 
 function stepNamed(name: string): WorkflowStep {

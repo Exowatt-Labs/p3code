@@ -30,7 +30,11 @@ import {
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import type { ServerProviderDraft } from "../providerSnapshot.ts";
 import {
-  makeStaticProviderMaintenanceResolver,
+  makeCachedProviderMaintenanceResolution,
+  makeManualOnlyProviderMaintenanceCapabilities,
+  makeProviderMaintenanceCapabilities,
+  normalizeCommandPath,
+  type ProviderMaintenanceCapabilitiesResolver,
   resolveProviderMaintenanceCapabilitiesEffect,
 } from "../providerMaintenance.ts";
 import {
@@ -61,16 +65,56 @@ const PHI_UPDATE_SCRIPT = [
   'if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch -arm64 sh "$installer"; else sh "$installer"; fi',
   'rm -f "$installer"',
 ].join("; ");
-const UPDATE = makeStaticProviderMaintenanceResolver({
-  provider: DRIVER_KIND,
-  packageName: PHI_VERSIONS_MANIFEST_URL,
-  update: {
-    command: `curl -fsSL ${PHI_INSTALLER_URL} | sh`,
-    executable: "sh",
-    args: ["-c", PHI_UPDATE_SCRIPT],
-    lockKey: "phi",
-  },
-});
+const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
+  resolve: (context) =>
+    Effect.gen(function* () {
+      const manualOnly = makeManualOnlyProviderMaintenanceCapabilities({
+        provider: DRIVER_KIND,
+        packageName: PHI_VERSIONS_MANIFEST_URL,
+      });
+      if (context === null || context.platform === "win32") {
+        return manualOnly;
+      }
+
+      // The curl installer owns ~/.local/share/phi/phi (or PHI_INSTALL_DIR/phi)
+      // and stamps the install with phi-version.json. Do not offer an update for
+      // an arbitrary binaryPath: re-running the installer would update a
+      // different executable than the one the user selected.
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = context.env.HOME?.trim();
+      const configuredInstallDir = context.env.PHI_INSTALL_DIR?.trim();
+      const installDir =
+        configuredInstallDir || (home ? path.join(home, ".local", "share", "phi") : null);
+      if (installDir === null) {
+        return manualOnly;
+      }
+      const installerBinary = path.join(installDir, "phi");
+      if (normalizeCommandPath(context.realCommandPath) !== normalizeCommandPath(installerBinary)) {
+        return manualOnly;
+      }
+      const hasInstallerStamp = yield* fileSystem
+        .exists(path.join(installDir, "phi-version.json"))
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!hasInstallerStamp) {
+        return manualOnly;
+      }
+
+      return makeProviderMaintenanceCapabilities({
+        provider: DRIVER_KIND,
+        packageName: PHI_VERSIONS_MANIFEST_URL,
+        updateExecutable: "sh",
+        updateArgs: ["-c", PHI_UPDATE_SCRIPT],
+        updateLockKey: "phi",
+        updateCommand: `curl -fsSL ${PHI_INSTALLER_URL} | sh`,
+        platform: context.platform,
+        env: {
+          ...context.env,
+          PHI_INSTALL_DIR: installDir,
+        },
+      });
+    }),
+};
 
 export type PhiDriverEnv =
   | BackgroundPolicy.BackgroundPolicy
@@ -112,6 +156,8 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
     Effect.gen(function* () {
       const crypto = yield* Crypto.Crypto;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const httpClient = yield* HttpClient.HttpClient;
       const serverSettings = yield* ServerSettingsService;
       const { cwd } = yield* ServerConfig;
@@ -128,10 +174,16 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         continuationGroupKey: continuationIdentity.continuationKey,
       });
       const effectiveConfig = { ...config, enabled } satisfies PhiSettings;
-      const maintenanceCapabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
-        binaryPath: effectiveConfig.binaryPath,
-        env: processEnv,
-      });
+      const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
+        resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
+          binaryPath: effectiveConfig.binaryPath,
+          env: processEnv,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
+      );
       // Exowatt: the probe learns the installed Phi version; the adapter asks it
       // before mid-thread set_model. Unknown (probe not run yet) means yes.
       const probedVersion = yield* Ref.make<string | null>(null);
@@ -154,7 +206,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       );
       const snapshotSettings = makeProviderSnapshotSettingsSource(effectiveConfig, serverSettings);
       const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<PhiSettings>>({
-        maintenanceCapabilities,
+        resolveMaintenance,
         getSettings: snapshotSettings.getSettings,
         streamSettings: snapshotSettings.streamSettings,
         haveSettingsChanged: haveProviderSnapshotSettingsChanged,
@@ -162,24 +214,31 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
           buildInitialPhiProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
         // Exowatt: the probe brings a Phi below RECOMMENDED_PHI_VERSION up to
         // date itself (re-running the Forca installer) before reporting on it.
-        checkProvider: checkPhiProviderStatus(effectiveConfig, processEnv, cwd, {
-          maintenanceCapabilities,
-          httpClient,
-          attemptedVersions: new Set<string>(),
-        }).pipe(
+        checkProvider: resolveMaintenance().pipe(
+          Effect.flatMap((maintenanceCapabilities) =>
+            checkPhiProviderStatus(effectiveConfig, processEnv, cwd, {
+              maintenanceCapabilities,
+              httpClient,
+              attemptedVersions: new Set<string>(),
+            }),
+          ),
           Effect.tap((snapshot) => Ref.set(probedVersion, snapshot.version)),
           Effect.map(stampIdentity),
           Effect.provideService(Crypto.Crypto, crypto),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         ),
         enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
-          enrichPhiSnapshot({
-            snapshot: currentSnapshot,
-            maintenanceCapabilities,
-            enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
-            publishSnapshot,
-            httpClient,
-          }),
+          resolveMaintenance().pipe(
+            Effect.flatMap((maintenanceCapabilities) =>
+              enrichPhiSnapshot({
+                snapshot: currentSnapshot,
+                maintenanceCapabilities,
+                enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
+                publishSnapshot,
+                httpClient,
+              }),
+            ),
+          ),
       }).pipe(
         Effect.mapError(
           (cause) =>
