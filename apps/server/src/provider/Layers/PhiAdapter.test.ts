@@ -12,6 +12,7 @@ import {
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
@@ -129,6 +130,68 @@ describe("PhiAdapter", () => {
       const receipt = yield* Deferred.await(consumed);
       assert.equal(receipt.type, "input.consumed");
       if (receipt.type === "input.consumed") assert.equal(receipt.payload.messageId, messageId);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("shows compaction that starts before Phi begins streaming", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const promptAck = yield* Deferred.make<void>();
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) =>
+          record.type === "prompt"
+            ? Deferred.await(promptAck).pipe(Effect.as({}))
+            : fake.connection.request(record, timeoutMs),
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      const compactionStarted = yield* Deferred.make<ProviderRuntimeEvent>();
+      const compactionCompleted = yield* Deferred.make<ProviderRuntimeEvent>();
+      yield* Stream.runForEach(adapter.streamEvents, (event) => {
+        if (event.type === "item.started" && event.payload.itemType === "context_compaction") {
+          return Deferred.succeed(compactionStarted, event);
+        }
+        if (event.type === "item.completed" && event.payload.itemType === "context_compaction") {
+          return Deferred.succeed(compactionCompleted, event);
+        }
+        return Effect.void;
+      }).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-pre-stream-compaction");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      const turnFiber = yield* adapter
+        .sendTurn({ threadId, input: "long follow-up" })
+        .pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+
+      // sendTurn has opened the P3 turn before waiting for Phi's prompt ack;
+      // compaction can therefore be rendered before agent_start/streaming.
+      yield* Queue.offer(fake.events, { type: "compaction_start" });
+      const started = yield* Deferred.await(compactionStarted);
+      assert.ok(started.turnId);
+      if (started.type === "item.started") {
+        assert.equal(started.payload.title, "Compacting context");
+      }
+
+      yield* Queue.offer(fake.events, { type: "compaction_end" });
+      const completed = yield* Deferred.await(compactionCompleted);
+      assert.equal(completed.turnId, started.turnId);
+      if (completed.type === "item.completed") {
+        assert.equal(completed.payload.status, "completed");
+        assert.equal(completed.payload.title, "Context compacted");
+      }
+
+      yield* Deferred.succeed(promptAck, undefined);
+      const turn = yield* Fiber.join(turnFiber);
+      assert.equal(turn.turnId, started.turnId);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -1824,13 +1887,11 @@ describe("PhiAdapter", () => {
         (event) => event.type === "task.updated" || event.type === "task.completed",
       );
       assert.deepStrictEqual(
-        terminal.map(
-          (event): ReadonlyArray<string | undefined> => [
-            event.type,
-            event.payload.taskId,
-            event.payload.status,
-          ],
-        ),
+        terminal.map((event): ReadonlyArray<string | undefined> => [
+          event.type,
+          event.payload.taskId,
+          event.payload.status,
+        ]),
         [
           ["task.updated", "unknown-run", "interrupted"],
           ["task.completed", "unknown-run", "stopped"],
