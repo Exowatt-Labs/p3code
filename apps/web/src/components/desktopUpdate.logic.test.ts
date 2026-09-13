@@ -199,7 +199,7 @@ describe("desktop update UI helpers", () => {
 
   it("builds the release history URL", () => {
     expect(getDesktopUpdateReleaseHistoryUrl()).toBe(
-      "https://github.com/pingdotgg/t3code/releases",
+      "https://github.com/Exowatt-Labs/p3code/releases",
     );
   });
 

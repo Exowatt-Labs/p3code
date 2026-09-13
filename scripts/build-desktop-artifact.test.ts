@@ -614,6 +614,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
         undefined,
         false,
+        undefined,
         true,
       );
       const linux = yield* createBuildConfig(

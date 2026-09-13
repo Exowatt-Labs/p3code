@@ -16,6 +16,8 @@ import { replaceComposerContextReferences } from "@t3tools/shared/composerContex
 import * as Schema from "effect/Schema";
 import {
   DndContext,
+  PointerSensor,
+  closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -23,7 +25,12 @@ import {
   type DragStartEvent,
   type Modifier,
 } from "@dnd-kit/core";
-import { SortableContext, useSortable } from "@dnd-kit/sortable";
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -189,6 +196,7 @@ import {
   isSidebarThreadWorking,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
+  planPinnedReorder,
   planSidebarThreadDrop,
   reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
@@ -682,6 +690,24 @@ function SortableThreadRow(props: {
     [listeners, setNodeRef, transform, transition, isDragging, props.contextDrag],
   );
   return props.children(bag);
+}
+
+// Pinned rows in the legacy pinned block use a dedicated bag because the
+// section has its own reorder sensor and ordering state.
+type SortablePinnedRowBag = Pick<
+  ReturnType<typeof useSortable>,
+  "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
+>;
+
+function SortablePinnedThreadRow(props: {
+  id: string;
+  children: (bag: SortablePinnedRowBag) => ReactNode;
+}) {
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: props.id,
+    animateLayoutChanges: animateSidebarLayoutChanges,
+  });
+  return props.children({ listeners, setNodeRef, transform, transition, isDragging });
 }
 
 // Unsent work shares one look: the new-thread draft rows and thread rows
@@ -1742,9 +1768,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   ) : null;
 
   if (variant === "slim") {
-    // P3 compact density renders pinned cards as slim rows too, so the
-    // sortable bag applies here exactly as on the card root below.
-    const slimSortable = props.sortable;
     return (
       <li
         data-thread-item
@@ -2708,6 +2731,7 @@ export default function Sidebar() {
   } | null>(null);
   const {
     pinnedThreads,
+    reorderablePinnedKeys,
     draggableThreadKeys,
     activeReorderableThreadKeys,
     activeThreads,
@@ -2854,6 +2878,11 @@ export default function Sidebar() {
     threads,
     workingShelfEnabled,
   ]);
+
+  const attachListAutoAnimateRef = useCallback((node: HTMLUListElement | null) => {
+    if (!node) return;
+    autoAnimate(node, { duration: 150, easing: "ease-out" });
+  }, []);
 
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
@@ -3400,6 +3429,13 @@ export default function Sidebar() {
     listMotionRef.current = node === null ? null : createSidebarListMotion(node);
     listMotionRef.current?.update(false);
   }, []);
+  const attachThreadListRef = useCallback(
+    (node: HTMLUListElement | null) => {
+      attachListMotionRef(node);
+      attachListAutoAnimateRef(node);
+    },
+    [attachListAutoAnimateRef, attachListMotionRef],
+  );
 
   // Hold the chosen section and order until every key write arrives. This
   // also covers first-time ordering, which assigns keys to keyless neighbors.
@@ -3425,6 +3461,21 @@ export default function Sidebar() {
       setDragState(null);
     }
   }, []);
+  // win) and ANY membership change (new pin, unpin, snooze/wake) also
+  // release it: the override can't say where members it never saw belong,
+  // and holding it would launder a stale order into later drags.
+  const pinnedDndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+  );
+  const [optimisticPinnedOrder, setOptimisticPinnedOrder] = useState<{
+    readonly order: readonly string[];
+    /** pinOrderKey per thread as of the drop — the baseline that tells a
+        concurrent client's write apart from one of our own landing. */
+    readonly keysAtDrop: ReadonlyMap<string, string | null>;
+    /** The keys this drop writes (one per planned assignment). The
+        override holds until all of them appear in canonical state. */
+    readonly assignedKeys: ReadonlyMap<string, string>;
+  } | null>(null);
   const orderedPinnedThreads = useMemo(() => {
     if (optimisticPinnedOrder === null) return pinnedThreads;
     return orderItemsByPreferredIds({
@@ -4130,6 +4181,72 @@ export default function Sidebar() {
       unsnoozeThread,
       workingShelfEnabled,
     ],
+  );
+  const handlePinnedDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const activeKey = String(event.active.id);
+      const overKey = event.over === null ? null : String(event.over.id);
+      if (overKey === null || activeKey === overKey) return;
+      const reorderable = orderedPinnedThreads.filter((thread) =>
+        reorderablePinnedKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+      );
+      const keys = reorderable.map((thread) =>
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      );
+      const fromIndex = keys.indexOf(activeKey);
+      const toIndex = keys.indexOf(overKey);
+      if (fromIndex === -1 || toIndex === -1) return;
+      const newOrder = arrayMove([...keys], fromIndex, toIndex);
+      const threadByKey = new Map(reorderable.map((thread, index) => [keys[index]!, thread]));
+      const keysAtDrop = new Map(
+        reorderable.map((thread, index) => [keys[index]!, thread.pinOrderKey ?? null]),
+      );
+      const assignments = planPinnedReorder({
+        orderedIds: newOrder,
+        keysById: keysAtDrop,
+        movedId: activeKey,
+      });
+      if (assignments.length === 0) return;
+      setOptimisticPinnedOrder({
+        order: newOrder,
+        keysAtDrop,
+        assignedKeys: new Map(
+          assignments.map((assignment) => [assignment.id, assignment.orderKey]),
+        ),
+      });
+      void (async () => {
+        // Sequential, stop on first failure. There is deliberately no
+        // rollback: every key write is a complete, valid placement on its
+        // own, so a partial materialization leaves a sensible order (and
+        // the next drag repairs the rest) — unwinding writes across
+        // servers would trade that for real inconsistency windows.
+        for (const assignment of assignments) {
+          const thread = threadByKey.get(assignment.id);
+          if (thread === undefined) continue;
+          const result = await reorderPinnedThread(
+            scopeThreadRef(thread.environmentId, thread.id),
+            assignment.orderKey,
+          );
+          if (result._tag === "Failure") {
+            // Any failure — interrupted included — releases the override:
+            // a key that never lands would otherwise hold it until some
+            // unrelated world change came along.
+            setOptimisticPinnedOrder(null);
+            if (isAtomCommandInterrupted(result)) return;
+            const error = squashAtomCommandFailure(result);
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: "Failed to reorder pinned threads",
+                description: error instanceof Error ? error.message : "An error occurred.",
+              }),
+            );
+            return;
+          }
+        }
+      })();
+    },
+    [orderedPinnedThreads, reorderPinnedThread, reorderablePinnedKeys],
   );
   // One snooze per thread at a time — same double-dispatch guard as settle.
   const snoozingThreadKeysRef = useRef(new Set<string>());
@@ -5429,57 +5546,192 @@ export default function Sidebar() {
                       for (const thread of stream.visibleSnoozed) {
                         items.push(renderThreadRow(thread, "snoozed"));
                       }
-                    }
-                    if (stream.settled.length > 0) {
-                      items.push(
-                        <li
-                          key={`${sectionKey}:settled-shelf-header`}
-                          data-thread-selection-safe
-                          className="list-none"
-                        >
-                          <button
-                            type="button"
-                            onClick={toggleSettledShelf}
-                            aria-expanded={settledShelfExpanded}
-                            data-testid="sidebar-settled-shelf-toggle"
-                            className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
-                          >
-                            <span className="text-xs font-medium text-muted-foreground/50">
-                              {settledShelfExpanded
-                                ? "Settled"
-                                : `Settled (${stream.settled.length})`}
-                            </span>
-                            <span className="h-px flex-1 bg-sidebar-border/60" />
-                            <ChevronDownIcon
+                      // Draft block above everything, then the pinned block:
+                      // full cards above the inbox, closed by a thin divider (the
+                      // pin glyphs carry the meaning, so no header text). Both
+                      // vanish entirely at count 0.
+                      // Pinned rows render in the one shared pinned order; only
+                      // reorder-capable rows register as sortable (legacy-server
+                      // pins render in place as plain rows).
+                      const items: ReactNode[] = [
+                        <SidebarDraftBlock
+                          key="draft-sessions"
+                          projectTitleByKey={projectTitleByKey}
+                          projectDisplayNameByKey={projectDisplayNameByKey}
+                          projectCwdByKey={projectCwdByKey}
+                          projectFaviconPathByKey={projectFaviconPathByKey}
+                          projectIconByKey={projectIconByKey}
+                          scopedProjectKeys={scopedProjectKeys}
+                          routeDraftId={routeDraftIdForRows}
+                          onNavigateToDraft={navigateToDraft}
+                        />,
+                      ];
+                      // P3: one pass per section (a single untitled one unless
+                      // grouped by project); shelves inside a section keep
+                      // upstream's order and chrome.
+                      for (const stream of streamSections) {
+                        const sectionKey = stream.projectKey ?? "all";
+                        if (stream.projectKey !== null && stream.title !== null) {
+                          items.push(
+                            <ExowattSidebarProjectSectionHeader
+                              key={`${sectionKey}:section-header`}
+                              projectKey={stream.projectKey}
+                              title={stream.title}
+                              threadCount={stream.threadCount}
+                              collapsed={stream.collapsed}
+                              onToggle={toggleProjectCollapsed}
+                            />,
+                          );
+                          if (stream.collapsed) continue;
+                        }
+                        if (stream.pinned.length > 0) {
+                          items.push(
+                            <li key={`${sectionKey}:pinned-dnd`} className="list-none">
+                              <DndContext
+                                sensors={pinnedDndSensors}
+                                collisionDetection={closestCenter}
+                                modifiers={[
+                                  restrictToVerticalAxis,
+                                  restrictToFirstScrollableAncestor,
+                                ]}
+                                onDragEnd={handlePinnedDragEnd}
+                              >
+                                <SortableContext
+                                  items={stream.pinned
+                                    .map((thread) =>
+                                      scopedThreadKey(
+                                        scopeThreadRef(thread.environmentId, thread.id),
+                                      ),
+                                    )
+                                    .filter((threadKey) => reorderablePinnedKeys.has(threadKey))}
+                                  strategy={verticalListSortingStrategy}
+                                >
+                                  <ul
+                                    role="list"
+                                    aria-label="Pinned threads"
+                                    className="flex flex-col gap-px"
+                                  >
+                                    {stream.pinned.map((thread) => {
+                                      const threadKey = scopedThreadKey(
+                                        scopeThreadRef(thread.environmentId, thread.id),
+                                      );
+                                      if (!reorderablePinnedKeys.has(threadKey)) {
+                                        return renderThreadRow(thread, "pinned");
+                                      }
+                                      return (
+                                        <SortablePinnedThreadRow key={threadKey} id={threadKey}>
+                                          {(bag) => renderThreadRow(thread, "pinned", bag)}
+                                        </SortablePinnedThreadRow>
+                                      );
+                                    })}
+                                  </ul>
+                                </SortableContext>
+                              </DndContext>
+                            </li>,
+                          );
+                          items.push(
+                            <li
+                              key={`${sectionKey}:pinned-divider`}
                               aria-hidden
-                              className={cn(
-                                "size-3 text-muted-foreground/50 transition-transform",
-                                settledShelfExpanded && "rotate-180",
-                              )}
-                            />
-                          </button>
-                        </li>,
-                      );
-                    }
-                    for (const thread of stream.renderedSettled) {
-                      items.push(renderThreadRow(thread, "settled"));
-                    }
-                  }
-                  return items;
-                })()}
-                {settledShelfExpanded && hiddenSettledCount > 0 ? (
-                  <li className="list-none">
-                    <button
-                      type="button"
-                      onClick={showMoreSettled}
-                      className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground/55 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                    >
-                      <PlusIcon aria-hidden className="size-4 shrink-0" />
-                      Show {Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT)} more
-                    </button>
-                  </li>
-                ) : null}
-              </ul>
+                              data-testid="sidebar-pinned-divider"
+                              className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
+                            />,
+                          );
+                        }
+                        for (const thread of stream.active) {
+                          items.push(renderThreadRow(thread, "active"));
+                        }
+                        // Snoozed shelf: between the inbox and Settled — out of the
+                        // way, never gone. The header always renders while anything
+                        // is snoozed (the count is the whole footprint when
+                        // collapsed); rows only when expanded. Vanishes entirely at
+                        // count 0.
+                        if (stream.snoozed.length > 0) {
+                          items.push(
+                            <li
+                              key={`${sectionKey}:snoozed-shelf-header`}
+                              data-thread-selection-safe
+                              className="list-none"
+                            >
+                              <button
+                                type="button"
+                                onClick={toggleSnoozedShelf}
+                                aria-expanded={snoozedShelfExpanded}
+                                data-testid="sidebar-snoozed-shelf-toggle"
+                                className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
+                              >
+                                <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                                  {snoozedShelfExpanded
+                                    ? "Snoozed"
+                                    : `Snoozed (${stream.snoozed.length})`}
+                                </span>
+                                <span className="h-px flex-1 bg-blue-500/20 dark:bg-blue-400/15" />
+                                <ChevronDownIcon
+                                  aria-hidden
+                                  className={cn(
+                                    "size-3 text-blue-600 transition-transform dark:text-blue-400",
+                                    snoozedShelfExpanded && "rotate-180",
+                                  )}
+                                />
+                              </button>
+                            </li>,
+                          );
+                          for (const thread of stream.visibleSnoozed) {
+                            items.push(renderThreadRow(thread, "snoozed"));
+                          }
+                        }
+                        if (stream.settled.length > 0) {
+                          items.push(
+                            <li
+                              key={`${sectionKey}:settled-shelf-header`}
+                              data-thread-selection-safe
+                              className="list-none"
+                            >
+                              <button
+                                type="button"
+                                onClick={toggleSettledShelf}
+                                aria-expanded={settledShelfExpanded}
+                                data-testid="sidebar-settled-shelf-toggle"
+                                className="mb-1 mt-3 flex w-full cursor-pointer items-center gap-2 px-2.5 text-left"
+                              >
+                                <span className="text-xs font-medium text-muted-foreground/50">
+                                  {settledShelfExpanded
+                                    ? "Settled"
+                                    : `Settled (${stream.settled.length})`}
+                                </span>
+                                <span className="h-px flex-1 bg-sidebar-border/60" />
+                                <ChevronDownIcon
+                                  aria-hidden
+                                  className={cn(
+                                    "size-3 text-muted-foreground/50 transition-transform",
+                                    settledShelfExpanded && "rotate-180",
+                                  )}
+                                />
+                              </button>
+                            </li>,
+                          );
+                        }
+                        for (const thread of stream.renderedSettled) {
+                          items.push(renderThreadRow(thread, "settled"));
+                        }
+                      }
+                      return items;
+                    })()}
+                    {settledShelfExpanded && hiddenSettledCount > 0 ? (
+                      <li className="list-none">
+                        <button
+                          type="button"
+                          onClick={showMoreSettled}
+                          className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground/55 hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                        >
+                          <PlusIcon aria-hidden className="size-4 shrink-0" />
+                          Show {Math.min(hiddenSettledCount, SETTLED_TAIL_PAGE_COUNT)} more
+                        </button>
+                      </li>
+                    ) : null}
+                  </ul>
+                </SortableContext>
+              </DndContext>
             </TooltipProvider>
           ) : null}
           {!isSearchingThreads &&

@@ -263,6 +263,26 @@ beforeAll(async () => {
 const ACTIVE_THREAD_ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 const MESSAGE_CREATED_AT = "2026-03-17T19:12:28.000Z";
 
+function codexFeedbackMessage(
+  submission: { id: MessageId; command: string; status: "uploading" | "sent"; feedbackId?: string },
+  role: "user" | "assistant" = "user",
+) {
+  return {
+    id: submission.id,
+    role,
+    text:
+      role === "user"
+        ? submission.command
+        : submission.status === "uploading"
+          ? "Sending feedback to OpenAI..."
+          : `Feedback sent to OpenAI. Thread ID: ${submission.feedbackId}`,
+    turnId: null,
+    streaming: false,
+    createdAt: MESSAGE_CREATED_AT,
+    updatedAt: MESSAGE_CREATED_AT,
+  } as const;
+}
+
 function buildProps() {
   return {
     isWorking: false,

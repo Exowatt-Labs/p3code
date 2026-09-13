@@ -124,6 +124,7 @@ describe("SSH health-check preference", () => {
     const ssh = DesktopSshEnvironment.DesktopSshEnvironment.of({
       runRemoteOperation: () => Effect.die("Unexpected remote operation"),
       discoverHosts: () => Effect.succeed([]),
+      resolveHost: () => Effect.die("Unexpected SSH host resolution"),
       disconnectEnvironment: () => Effect.void,
       ensureEnvironment: (target, options) =>
         Effect.sync(() => {
