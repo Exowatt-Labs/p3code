@@ -2146,9 +2146,23 @@ describe("PhiAdapter", () => {
           "turn.started",
           "item.completed",
           "turn.completed",
+          "workspace-state.recorded",
           "user-input.requested",
         ],
       );
+      const workspaceState = events.at(-2);
+      assert.equal(workspaceState?.type, "workspace-state.recorded");
+      if (workspaceState?.type !== "workspace-state.recorded") return;
+      assert.equal(
+        workspaceState.turnId,
+        events.findLast((event) => event.type === "turn.completed")?.turnId,
+      );
+      assert.deepStrictEqual(workspaceState.payload, {
+        endState: "awaiting-human",
+        question: "Promote 0.83.0 to LKG, or hold for the CI fix?",
+        openItems: [],
+        recordedAt: workspaceState.payload.recordedAt,
+      });
       const requested = events.at(-1);
       assert.equal(requested?.type, "user-input.requested");
       if (requested?.type !== "user-input.requested") return;
@@ -2170,10 +2184,10 @@ describe("PhiAdapter", () => {
       });
       yield* Effect.yieldNow;
       assert.deepStrictEqual(
-        events.slice(6).map((event) => event.type),
+        events.slice(7).map((event) => event.type),
         ["user-input.resolved", "turn.started"],
       );
-      const resolved = events[6];
+      const resolved = events[7];
       assert.equal(resolved?.type, "user-input.resolved");
       if (resolved?.type !== "user-input.resolved") return;
       assert.equal(resolved.requestId, requested.requestId);
@@ -2321,6 +2335,7 @@ describe("PhiAdapter", () => {
         false,
       );
       assert.equal(events.filter((event) => event.type === "turn.completed").length, 5);
+      assert.equal(events.filter((event) => event.type === "workspace-state.recorded").length, 3);
       assert.equal(fake.wasTerminated(), false);
     }).pipe(Effect.provide(testLayer)),
   );

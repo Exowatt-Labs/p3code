@@ -52,6 +52,7 @@ import {
   type CommandCenterUpdateProjectInput,
   type CommandCenterWorkLogEntry,
   type CommandCenterWorkLogPayload,
+  type CommandCenterWorkspaceState,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
@@ -162,8 +163,9 @@ export function commandCenterThreadSummary(
 export function commandCenterThreadStatus(
   shell: OrchestrationThreadShell,
   pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
+  latestWorkspaceState: CommandCenterWorkspaceState | null = null,
 ): CommandCenterThreadStatus {
-  return { ...commandCenterThreadSummary(shell), pendingRequests };
+  return { ...commandCenterThreadSummary(shell), pendingRequests, latestWorkspaceState };
 }
 
 /**
@@ -268,6 +270,41 @@ function newestFirst(
     (left, right) =>
       right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id),
   );
+}
+
+const WORKSPACE_STATE_ACTIVITY_KIND = "workspace-state.recorded";
+
+function commandCenterLatestWorkspaceState(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): CommandCenterWorkspaceState | null {
+  const activity = activities
+    .filter((entry) => entry.kind === WORKSPACE_STATE_ACTIVITY_KIND)
+    .toSorted(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+    )
+    .at(-1);
+  const payload = activity ? asRecord(activity.payload) : null;
+  const endState = nonEmptyString(payload?.endState);
+  const recordedAt = nonEmptyString(payload?.recordedAt);
+  if (
+    !endState ||
+    !recordedAt ||
+    !["complete", "awaiting-human", "mid-work", "blocked-approval"].includes(endState)
+  ) {
+    return null;
+  }
+  return {
+    endState: endState as CommandCenterWorkspaceState["endState"],
+    question: nonEmptyString(payload?.question),
+    openItems: Array.isArray(payload?.openItems)
+      ? payload.openItems.flatMap((item) =>
+          typeof item === "string" && item.trim() ? [item.trim()] : [],
+        )
+      : [],
+    feadsEpic: nonEmptyString(payload?.feadsEpic),
+    recordedAt,
+  };
 }
 
 const PENDING_REQUEST_ACTIVITY_KINDS: ReadonlyArray<string> = [
@@ -546,7 +583,16 @@ const readPendingRequests = (tool: CommandCenterToolName, shell: OrchestrationTh
 const readStatus = (tool: CommandCenterToolName, threadId: ThreadId) =>
   Effect.gen(function* () {
     const shell = yield* readShell(tool, threadId);
-    return commandCenterThreadStatus(shell, yield* readPendingRequests(tool, shell));
+    const pendingRequests = yield* readPendingRequests(tool, shell);
+    const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+    const detail = yield* snapshots
+      .getThreadDetailById(threadId, { activityKinds: [WORKSPACE_STATE_ACTIVITY_KIND] })
+      .pipe(Effect.mapError((cause) => toolError(tool, threadId, cause.message)));
+    return commandCenterThreadStatus(
+      shell,
+      pendingRequests,
+      Option.isSome(detail) ? commandCenterLatestWorkspaceState(detail.value.activities) : null,
+    );
   });
 
 const dispatch = (
@@ -839,6 +885,7 @@ const threadTranscript = Effect.fn("CommandCenterToolkit.thread_transcript")(fun
 });
 
 const SUMMARY_ACTIVITY_KINDS: ReadonlyArray<string> = [
+  WORKSPACE_STATE_ACTIVITY_KIND,
   "task.completed",
   ...Object.values(EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS),
 ];
@@ -877,6 +924,7 @@ const threadSummaries = Effect.fn("CommandCenterToolkit.thread_summaries")(funct
     latestTurn,
     latestAssistantText: latestText?.text ?? null,
     latestAssistantTruncated: latestText?.truncated ?? false,
+    latestWorkspaceState: commandCenterLatestWorkspaceState(detail.value.activities),
     taskCompletions: commandCenterTaskCompletions(detail.value.activities, { limit, maxChars }),
     workLog: commandCenterWorkLog(detail.value.activities, limit),
   };
