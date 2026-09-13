@@ -4,10 +4,8 @@
  * app rather than for git: what changed for them, not which files moved.
  *
  * Convention (see exowatt/README.md → "Changelog"): a user-visible `exowatt:`
- * PR adds its bullet to the top entry. That entry has `version: "next"` until a
- * release ships; the page labels it with the running build's version as soon
- * as that build is newer than the latest numbered entry below it, so nobody
- * has to come back and rename it.
+ * PR adds its bullet to the top entry. The release workflow renames that entry
+ * when the release ships and starts a fresh, empty `next` entry above it.
  */
 
 export const EXOWATT_CHANGELOG_NEXT_VERSION = "next";
@@ -27,22 +25,90 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
+    upstream: "0.0.40",
+    items: [],
+  },
+  {
+    version: "0.0.40-exowatt.52",
+    date: "2026-09-12",
+    upstream: "0.0.40",
+    title: "Upstream 0.0.40 base",
+    items: ["Rebased on T3 Code 0.0.40."],
+  },
+  {
+    version: "0.0.38-exowatt.51",
+    date: "2026-09-12",
     upstream: "0.0.38",
-    title: "The Command Center is gone",
+    title: "Session state and model routing",
     items: [
       "Phi threads now show a Session state card after each reply, including decisions needed from you, open items, and the related Feads epic. The latest state stays in the header, and answering a question starts the next turn.",
-      "Queued messages now appear immediately in a compact strip above the composer, including for Phi. Expand it to edit, reorder, or send a message, or choose Add and keep typing. Saving one message frees the composer so you can queue several follow-ups, including while paused. Queue controls now stay enabled while connected.",
-      "Messages sent while an agent works stay in a visible queue. Edit, reorder, remove, pause, or send them immediately; Phi shows when a message has actually entered its conversation, and keeps failed deliveries available to retry. The queue stays with the thread across reconnects and devices.",
       "Phi threads no longer hide which model actually answered. When Phi reroutes itself \u2014 a refusal, or a gateway error \u2014 the work log names the model that took over and why, and your next message puts your choice back, so one reroute never quietly redefines the session. The thinking level now travels with the model, so switching models no longer sends a level the new model rejects, and a failed request names both the model you asked for and the one that served it.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.48",
+    date: "2026-09-10",
+    upstream: "0.0.38",
+    title: "Queue composition",
+    items: [
+      "Queued messages now appear immediately in a compact strip above the composer, including for Phi. Expand it to edit, reorder, or send a message, or choose Add and keep typing. Saving one message frees the composer so you can queue several follow-ups, including while paused. Queue controls now stay enabled while connected.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.44",
+    date: "2026-09-09",
+    upstream: "0.0.38",
+    title: "Persistent message queue",
+    items: [
+      "Messages sent while an agent works stay in a visible queue. Edit, reorder, remove, pause, or send them immediately; Phi shows when a message has actually entered its conversation, and keeps failed deliveries available to retry. The queue stays with the thread across reconnects and devices.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.36",
+    date: "2026-09-05",
+    upstream: "0.0.38",
+    title: "Pets",
+    items: [
       "Pets: Romeo now keeps you company while your agent works. Open Customize → Pets to change his size, turn him off, or import another pet.",
-      "The Command Center page and its right-hand rail are removed, one release after they shipped: they repeated what the sidebar already shows. Agents is the flat list of agents across threads again. Next up, in small steps: the sidebar itself will say which threads need you and let you act from there, and any thread can be made the main thread that listens to the others and settles them.",
-      "Nothing underneath is lost. The relay role on Phi models, the thread_* tools it uses, listeners, the keep-alive watchdog, who-dispatched-what, and the one-line digest and work-log rows in a relay thread's chat all stay; only the page around them is gone.",
-      "Automation can create a real sidebar thread with `t3 thread start`, select its model and thinking level, and safely resume an exact existing Phi session without editing P3's database.",
-      "Coding agents connected with a `t3 agent token` credential now see only the tools they can actually call. The browser-preview tools that need an in-app agent session no longer appear in their tool list, so Cursor and Claude Code stop trying them.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.32",
+    date: "2026-09-04",
+    upstream: "0.0.38",
+    title: "Feads Agentwatch and My board",
+    items: [
       "Customize \u203a MCP opens with Exowatt connectors: P3 itself, the feads board, and daily team activity, each with an Add to Phi / Claude Code / Cursor button. Adding P3 mints its own agent token for you, feads asks for yours once, and both are written as an Authorization header next to the URL. Codex and Grok keep their MCP servers in a file with nowhere to put that header, so P3 says so there instead of leaving a connector that cannot sign in.",
       "Settings → Integrations has a feads card: paste the agent token feads issued you, pick the server and an optional default board, and press Test to see which actor feads knows you as. The token stays in the server's secret store and is never sent back to the app; a headless server can set P3_FEADS_TOKEN (and P3_FEADS_URL, P3_FEADS_BOARD) instead. This is the groundwork for Agentwatch and your own board on the Agents page.",
       "Agents opens with Agentwatch from feads: one line per person or agent active on the board, the beads they hold (click one to open it in the feads dashboard), how long since they were last seen, their flare, and how many P3 sessions and subagents they are running; everyone registered but idle folds into a single footer line. Each section of the page collapses and remembers it. Until feads opens Agentwatch to agents the section says so in one sentence.",
       "Under Agentwatch, My board is your own slice of feads: In progress lists the beads you hold, stalest first with how long since each was touched; Needs me lists the mentions, assignments, comments on your beads and finished dependencies waiting on you, each with its snippet and an Ack button that clears it in feads on the spot (the row comes back with a note if feads refuses). Rows open the bead in the feads dashboard.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.31",
+    date: "2026-09-04",
+    upstream: "0.0.38",
+    items: [
+      "Coding agents connected with a `t3 agent token` credential now see only the tools they can actually call. The browser-preview tools that need an in-app agent session no longer appear in their tool list, so Cursor and Claude Code stop trying them.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.30",
+    date: "2026-09-04",
+    upstream: "0.0.38",
+    title: "The Command Center is gone",
+    items: [
+      "The Command Center page and its right-hand rail are removed, one release after they shipped: they repeated what the sidebar already shows. Agents is the flat list of agents across threads again. Next up, in small steps: the sidebar itself will say which threads need you and let you act from there, and any thread can be made the main thread that listens to the others and settles them.",
+      "Nothing underneath is lost. The relay role on Phi models, the thread_* tools it uses, listeners, the keep-alive watchdog, who-dispatched-what, and the one-line digest and work-log rows in a relay thread's chat all stay; only the page around them is gone.",
+    ],
+  },
+  {
+    version: "0.0.38-exowatt.29",
+    date: "2026-09-04",
+    upstream: "0.0.38",
+    title: "Headless Phi threads",
+    items: [
+      "Automation can create a real sidebar thread with `t3 thread start`, select its model and thinking level, and safely resume an exact existing Phi session without editing P3's database.",
     ],
   },
   {
@@ -312,7 +378,10 @@ export function resolveExowattChangelogView(
     (latestNumbered === undefined ||
       compareExowattVersions(runningVersion, latestNumbered.version) > 0);
 
-  return releases.map((release, index) => {
+  const visibleReleases = releases.filter(
+    (release) => release.version !== EXOWATT_CHANGELOG_NEXT_VERSION || release.items.length > 0,
+  );
+  return visibleReleases.map((release, index) => {
     const isNext = release.version === EXOWATT_CHANGELOG_NEXT_VERSION;
     const resolvedVersion =
       isNext && runningIsNewerThanLatest && runningVersion !== null ? runningVersion : null;
@@ -324,7 +393,7 @@ export function resolveExowattChangelogView(
       (isNext
         ? resolvedVersion !== null
         : compareExowattVersions(release.version, runningVersion) === 0);
-    const previous = releases[index + 1];
+    const previous = visibleReleases[index + 1];
     return {
       release,
       versionLabel,
