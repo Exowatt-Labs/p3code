@@ -40,8 +40,19 @@ import { SubagentIcon } from "~/components/SubagentIcon";
 import {
   EXOWATT_SUBAGENT_STATUS_LABELS,
   ExowattIconStatusIndicator,
+  ExowattStatusLight,
   resolveExowattSubagentStatus,
 } from "~/components/ExowattIconStatusIndicator";
+
+function StatusDot({ status }: { status: RuntimeSubagent["status"] }) {
+  return (
+    <ExowattStatusLight
+      status={resolveExowattSubagentStatus(status)}
+      label={EXOWATT_SUBAGENT_STATUS_LABELS[status]}
+      compact
+    />
+  );
+}
 
 function formatElapsedSeconds(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));

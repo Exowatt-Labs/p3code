@@ -130,8 +130,6 @@ import {
 } from "../composer-logic";
 import {
   createMessageAttachmentPreviewProjector,
-  derivePendingApprovals,
-  derivePendingUserInputs,
   deriveLatestWorkspaceState,
   deriveWorkspaceStates,
   derivePhase,
@@ -3526,7 +3524,12 @@ export default function ChatView(props: ChatViewProps) {
           serverAttachmentUrlById.get(attachment.id),
         ),
       );
-  }, [projectServerMessagePreviews, serverAttachmentUrlById, serverMessages, activeThread?.messageQueue]);
+  }, [
+    projectServerMessagePreviews,
+    serverAttachmentUrlById,
+    serverMessages,
+    activeThread?.messageQueue,
+  ]);
   useEffect(() => {
     if (typeof Image === "undefined" || displayServerMessages.length === 0) {
       return;

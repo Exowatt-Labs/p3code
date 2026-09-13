@@ -141,7 +141,10 @@ function makeFakeCodexAdapter(
   provider: ProviderDriverKind = CODEX_DRIVER,
   supportsConversationRollbackOrOptions?:
     | boolean
-    | { readonly standaloneModelSelection?: boolean; readonly supportsConversationRollback?: boolean },
+    | {
+        readonly standaloneModelSelection?: boolean;
+        readonly supportsConversationRollback?: boolean;
+      },
 ) {
   const supportsConversationRollback =
     typeof supportsConversationRollbackOrOptions === "boolean"
@@ -457,7 +460,9 @@ function makeProviderServiceLayer(
   } = {},
 ) {
   const codex = makeFakeCodexAdapter(CODEX_DRIVER, {
-    supportsConversationRollback: input.supportsConversationRollback,
+    ...(input.supportsConversationRollback === undefined
+      ? {}
+      : { supportsConversationRollback: input.supportsConversationRollback }),
     standaloneModelSelection: input.standaloneModelSelection ?? true,
   });
   const claude = makeFakeCodexAdapter(CLAUDE_AGENT_DRIVER);
@@ -2187,6 +2192,9 @@ routing.layer("ProviderServiceLive routing", (it) => {
       });
       yield* Fiber.join(retryFiber);
       yield* provider.stopSession({ threadId });
+    }),
+  );
+
   it.effect("rejects standalone model selection when the adapter capability is absent", () =>
     Effect.gen(function* () {
       const provider = yield* ProviderService.ProviderService;

@@ -715,11 +715,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         onContextMenu={handleRowContextMenu}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-          <ExowattSidebarThreadIcon
-            thread={thread}
-            projectCwd={threadProjectCwd ?? props.projectCwd}
-            faviconPath={threadProject?.faviconPath}
-          />
+          <ExowattSidebarThreadIcon thread={thread} />
           {prStatus && pr && (
             <Tooltip>
               <TooltipTrigger

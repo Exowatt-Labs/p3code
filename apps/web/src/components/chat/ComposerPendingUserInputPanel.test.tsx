@@ -75,6 +75,7 @@ describe("ComposerPendingUserInputPanel", () => {
           {
             requestId: ApprovalRequestId.make("request-free-text"),
             createdAt: "2026-08-15T00:00:00.000Z",
+            dismissible: false,
             questions: [
               {
                 id: "value",
@@ -91,6 +92,7 @@ describe("ComposerPendingUserInputPanel", () => {
         questionIndex={0}
         onToggleOption={() => {}}
         onAdvance={() => {}}
+        onDismiss={() => {}}
       />,
     );
 
