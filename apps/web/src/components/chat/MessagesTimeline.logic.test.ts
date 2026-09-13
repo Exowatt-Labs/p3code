@@ -291,6 +291,70 @@ describe("resolveAssistantMessageCopyState", () => {
 });
 
 describe("deriveMessagesTimelineRows", () => {
+  it("keeps a session state card visible after its settled turn folds", () => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "tool-entry",
+          kind: "work",
+          createdAt: "2026-01-01T00:00:01Z",
+          entry: {
+            id: "tool-entry",
+            createdAt: "2026-01-01T00:00:01Z",
+            label: "Ran tests",
+            tone: "tool",
+            turnId: TurnId.make("turn-1"),
+          },
+        },
+        {
+          id: "assistant-entry",
+          kind: "message",
+          createdAt: "2026-01-01T00:00:02Z",
+          message: {
+            id: "assistant-1" as never,
+            role: "assistant",
+            text: "Ready.",
+            turnId: TurnId.make("turn-1"),
+            createdAt: "2026-01-01T00:00:02Z",
+            updatedAt: "2026-01-01T00:00:02Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "workspace-state-entry",
+          kind: "workspace-state",
+          createdAt: "2026-01-01T00:00:03Z",
+          workspaceState: {
+            id: "workspace-state-entry",
+            turnId: TurnId.make("turn-1"),
+            createdAt: "2026-01-01T00:00:03Z",
+            endState: "awaiting-human",
+            question: "Ship it?",
+            openItems: ["Review release notes"],
+            feadsEpic: "forca-zaa",
+            recordedAt: "2026-01-01T00:00:03Z",
+          },
+        },
+      ],
+      latestTurn: {
+        turnId: TurnId.make("turn-1"),
+        state: "completed",
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:00:03Z",
+      },
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    });
+
+    expect(rows.map((row) => row.kind)).toEqual(["turn-fold", "message", "workspace-state"]);
+    expect(rows.at(-1)).toMatchObject({
+      kind: "workspace-state",
+      workspaceState: { question: "Ship it?" },
+    });
+  });
+
   it("inserts explicit Command Center digests into timeline order", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [

@@ -95,6 +95,8 @@ import {
 import {
   derivePendingApprovals,
   derivePendingUserInputs,
+  deriveLatestWorkspaceState,
+  deriveWorkspaceStates,
   derivePhase,
   deriveTimelineEntries,
   deriveActiveWorkStartedAt,
@@ -2536,6 +2538,14 @@ function ChatViewContent(props: ChatViewProps) {
     [threadActivities],
   );
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
+  const workspaceStates = useMemo(
+    () => deriveWorkspaceStates(threadActivities),
+    [threadActivities],
+  );
+  const latestWorkspaceState = useMemo(
+    () => deriveLatestWorkspaceState(threadActivities),
+    [threadActivities],
+  );
   // Native subagent fold: memoized by activity-list identity, shared by the
   // Agents surface, live strip, and workflow cards. v2Projection is null
   // until orchestration-v2 lands (source precedence lives in the derive).
@@ -2999,8 +3009,13 @@ function ChatViewContent(props: ChatViewProps) {
   ]);
   const timelineEntries = useMemo(
     () =>
-      deriveTimelineEntries(timelineMessages, activeThread?.proposedPlans ?? [], workLogEntries),
-    [activeThread?.proposedPlans, timelineMessages, workLogEntries],
+      deriveTimelineEntries(
+        timelineMessages,
+        activeThread?.proposedPlans ?? [],
+        workLogEntries,
+        workspaceStates,
+      ),
+    [activeThread?.proposedPlans, timelineMessages, workLogEntries, workspaceStates],
   );
   // Exowatt: a relay thread's chat carries the digest rows its listeners
   // report and the dashed notes for its own forwards / supervision. Gated on
@@ -7448,6 +7463,7 @@ function ChatViewContent(props: ChatViewProps) {
             activeThreadId={activeThread.id}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
+            latestWorkspaceState={latestWorkspaceState}
             isServerThread={isServerThread}
             activeProjectName={activeProject?.title}
             activeProjectCwd={activeProject?.workspaceRoot ?? null}

@@ -11,6 +11,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveActiveWorkStartedAt,
   deriveActivePlanState,
+  deriveLatestWorkspaceState,
+  deriveWorkspaceStates,
   derivePendingApprovals,
   derivePendingUserInputs,
   deriveTimelineEntries,
@@ -2383,6 +2385,76 @@ describe("rerun workflows", () => {
     const spawnRows = entries.filter((entry) => entry.agentSpawn !== undefined);
     expect(spawnRows.map((row) => row.agentSpawn!.workflowId)).toEqual(["wf-run1", "wf-run2"]);
     expect(spawnRows.map((row) => row.turnId)).toEqual(["turn-1", "turn-2"]);
+  });
+});
+
+describe("Phi workspace state", () => {
+  it("suppresses only the user-input row correlated by requestId", () => {
+    const entries = deriveWorkLogEntries([
+      makeActivity({
+        id: "state",
+        kind: "workspace-state.recorded",
+        sequence: 2,
+        payload: {
+          endState: "awaiting-human",
+          requestId: "phi-question",
+          openItems: [],
+          recordedAt: "2026-02-23T00:00:02.000Z",
+        },
+      }),
+      makeActivity({
+        id: "phi-input",
+        kind: "user-input.requested",
+        sequence: 3,
+        payload: { requestId: "phi-question", questions: [] },
+      }),
+      makeActivity({
+        id: "other-input",
+        kind: "user-input.requested",
+        sequence: 4,
+        payload: { requestId: "other-question", questions: [] },
+      }),
+    ]);
+
+    expect(entries.map((entry) => entry.id)).toEqual(["other-input"]);
+  });
+
+  it("uses sequence to find a current record and tolerates legacy payloads", () => {
+    const activities = [
+      makeActivity({
+        id: "turn-one",
+        kind: "turn.started",
+        turnId: "turn-1",
+        sequence: 10,
+      }),
+      makeActivity({
+        id: "state-one",
+        kind: "workspace-state.recorded",
+        turnId: "turn-1",
+        sequence: 11,
+        payload: {
+          // Older stored records predate the optional requestId/open-items additions.
+          endState: "complete",
+          recordedAt: "2026-02-23T00:00:01.000Z",
+        },
+      }),
+      makeActivity({
+        id: "turn-two",
+        kind: "turn.started",
+        turnId: "turn-2",
+        sequence: 12,
+      }),
+      makeActivity({
+        id: "legacy-invalid",
+        kind: "workspace-state.recorded",
+        turnId: "turn-2",
+        sequence: 13,
+        payload: { endState: "unknown", openItems: [] },
+      }),
+    ];
+
+    expect(deriveWorkspaceStates(activities)).toMatchObject([{ id: "state-one", openItems: [] }]);
+    expect(deriveLatestWorkspaceState(activities)).toBeNull();
   });
 });
 

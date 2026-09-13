@@ -19,6 +19,7 @@ import {
   workLogEntryIsToolLike,
   type TimelineEntry,
   type WorkLogEntry,
+  type WorkspaceState,
 } from "../../session-logic";
 import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
 import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
@@ -241,6 +242,12 @@ export type MessagesTimelineRow =
       note: ExowattCommandCenterNote;
     }
   | {
+      kind: "workspace-state";
+      id: string;
+      createdAt: string;
+      workspaceState: WorkspaceState;
+    }
+  | {
       kind: "message";
       id: string;
       createdAt: string;
@@ -389,6 +396,9 @@ function timelineEntryTurnId(entry: TimelineEntry): TurnId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.turnId;
   }
+  if (entry.kind === "workspace-state") {
+    return entry.workspaceState.turnId;
+  }
   return entry.kind === "work" ? (entry.entry.turnId ?? null) : null;
 }
 
@@ -434,9 +444,11 @@ function deriveTurnFolds(input: {
     const turnId =
       entry.kind === "message" && entry.message.role === "assistant"
         ? (entry.message.turnId ?? null)
-        : entry.kind === "work"
-          ? (entry.entry.turnId ?? null)
-          : null;
+        : entry.kind === "workspace-state"
+          ? entry.workspaceState.turnId
+          : entry.kind === "work"
+            ? (entry.entry.turnId ?? null)
+            : null;
     if (!turnId) {
       continue;
     }
@@ -478,9 +490,11 @@ function deriveTurnFolds(input: {
       if (entry.id === group.terminalEntry?.id) {
         continue;
       }
-      // Agent-spawn CTA rows never fold: workflows outlive their launching
-      // turn (dynamic spawns, background execution), and folding the CTA
-      // when the turn settles makes a still-running fleet invisible.
+      // Session state is the durable end-of-turn handoff, never hidden under
+      // “Worked for …”. Agent-spawn CTAs likewise outlive their launching turn.
+      if (entry.kind === "workspace-state") {
+        continue;
+      }
       if (entry.kind === "work" && entry.entry.agentSpawn !== undefined) {
         continue;
       }
@@ -809,6 +823,16 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    if (timelineEntry.kind === "workspace-state") {
+      nextRows.push({
+        kind: "workspace-state",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        workspaceState: timelineEntry.workspaceState,
+      });
+      continue;
+    }
+
     const assistantTurnStillInProgress =
       timelineEntry.message.role === "assistant" &&
       unsettledTurnId !== null &&
@@ -917,6 +941,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "agent-note":
       return a.note === (b as typeof a).note;
+
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "work": {
       const bw = b as typeof a;
