@@ -28,8 +28,10 @@ describe("PhiAdapter real binary", () => {
         const adapter = yield* makePhiAdapter(decodePhiSettings({}));
         const completed = yield* Deferred.make<void>();
         const text: string[] = [];
+        const usage: unknown[] = [];
         yield* Stream.runForEach(adapter.streamEvents, (event) => {
           if (event.type === "content.delta") text.push(event.payload.delta);
+          if (event.type === "thread.token-usage.updated") usage.push(event.payload.usage);
           if (event.type === "turn.completed") return Deferred.succeed(completed, undefined);
           return Effect.void;
         }).pipe(Effect.forkChild);
@@ -52,6 +54,15 @@ describe("PhiAdapter real binary", () => {
         });
         yield* Deferred.await(completed).pipe(Effect.timeout("90 seconds"));
         assert.match(text.join(""), /P3_PHI_OK/);
+        // Exowatt: the real Phi reports usage on every assistant message, with
+        // a cache split and the model's context window as the ceiling.
+        assert.ok(usage.length >= 1, "expected a thread.token-usage.updated event");
+        const last = usage.at(-1) as Record<string, unknown>;
+        assert.ok(typeof last.usedTokens === "number" && last.usedTokens > 0);
+        assert.ok(typeof last.lastCachedInputTokens === "number");
+        assert.ok(typeof last.lastCacheWriteTokens === "number");
+        assert.ok(typeof last.maxTokens === "number" && last.maxTokens > 0, "contextWindow");
+        assert.ok(typeof last.requestedModel === "string");
         yield* adapter.stopAll();
       }).pipe(Effect.scoped, Effect.provide(testLayer), TestClock.withLive),
   );
