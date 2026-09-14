@@ -320,6 +320,7 @@ import {
   renderProviderTraitsPicker,
 } from "./composerProviderState";
 import { ContextWindowMeter, ContextWindowMeterPlaceholder } from "./ContextWindowMeter";
+import { ModelCacheIndicator } from "./ModelCacheIndicator";
 import {
   providerSupportsManualCompaction,
   resolveContextWindowModelDisplayName,
@@ -1384,6 +1385,14 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
 }) {
   return (
     <>
+      {props.activeContextWindow ? (
+        // Exowatt: served model + prompt-cache hit rate, left of the meter.
+        <ModelCacheIndicator
+          usage={props.activeContextWindow}
+          requestedModelDisplayName={props.activeThreadModelDisplayName}
+          compact={props.compact}
+        />
+      ) : null}
       {props.activeContextWindow ? (
         <ContextWindowMeter
           usage={props.activeContextWindow}
