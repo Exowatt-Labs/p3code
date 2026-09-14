@@ -54,8 +54,16 @@ export const EXOWATT_REMOTE_SERVER_INSTALL_SENTINEL = ".install-complete";
  */
 export const EXOWATT_LEGACY_P3_SERVER_COMPAT = "p3.1";
 
-/** Markers that identify a running server as a P3 build (see decide below). */
-export const EXOWATT_SERVER_COMMAND_MARKERS = [`/${EXOWATT_REMOTE_SERVER_ROOT}/`, "-exowatt."];
+/**
+ * Markers that identify a running server as a P3 build (see decide below):
+ * an SSH-installed server, a versioned CLI, or the P3 Code desktop app's own
+ * server when the remote is a Mac someone is also using directly.
+ */
+export const EXOWATT_SERVER_COMMAND_MARKERS = [
+  `/${EXOWATT_REMOTE_SERVER_ROOT}/`,
+  "-exowatt.",
+  "/P3 Code.app/Contents/",
+];
 
 export interface ExowattRemoteServerPackageSource {
   readonly version: string;
