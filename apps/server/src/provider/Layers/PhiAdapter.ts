@@ -13,6 +13,7 @@ import {
   RuntimeRequestId,
   RuntimeTaskId,
   ThreadId,
+  type ThreadTokenUsageSnapshot,
   TurnId,
   EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
 } from "@t3tools/contracts";
@@ -57,6 +58,7 @@ import {
   type PhiRpcSpawnOptions,
   PhiRpcError,
   phiRecordField,
+  phiRecordNumber,
   phiRecordString,
 } from "../phi/PhiRpc.ts";
 import {
@@ -199,6 +201,13 @@ interface PhiSessionContext {
    * so a Phi that cannot answer is not asked again every turn.
    */
   modelThinkingLevels: Map<string, ReadonlyArray<PhiThinkingLevel>> | undefined;
+  /**
+   * Exowatt: `contextWindow` of the model Phi is on (from `get_state` at start
+   * and every `set_model` answer), so the composer meter has a ceiling.
+   */
+  contextWindowTokens: number | undefined;
+  /** Exowatt: running token totals across the session's assistant messages. */
+  readonly usageTotals: PhiUsageTotals;
   activeTurn: PhiActiveTurn | undefined;
   drainingInterruptedTurn: boolean;
   readonly pendingUi: Map<ApprovalRequestId, PhiPendingUi>;
@@ -293,11 +302,86 @@ function parseResumeCursor(value: unknown): { readonly sessionPath: string } | u
     : undefined;
 }
 
-function modelFromState(value: unknown): { provider: string; modelId: string } | undefined {
+function modelFromState(
+  value: unknown,
+): { provider: string; modelId: string; contextWindow: number | undefined } | undefined {
   const model = readRecord(value, "model");
   const provider = model ? phiRecordString(model, "provider") : undefined;
   const modelId = model ? phiRecordString(model, "id") : undefined;
-  return provider && modelId ? { provider, modelId } : undefined;
+  return provider && modelId
+    ? { provider, modelId, contextWindow: phiContextWindow(model) }
+    : undefined;
+}
+
+/** `contextWindow` of a Phi Model object, when it is a usable positive integer. */
+function phiContextWindow(model: unknown): number | undefined {
+  const value = phiRecordNumber(model, "contextWindow");
+  return value !== undefined && value > 0 ? Math.floor(value) : undefined;
+}
+
+interface PhiUsageTotals {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+  total: number;
+}
+
+function nonNegativeCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+/**
+ * Exowatt: one assistant message's `usage` ({input, output, cacheRead,
+ * cacheWrite, totalTokens}) folded into the session totals and shaped as the
+ * context-window snapshot the composer meter reads. `input` is the uncached
+ * part of the prompt; the prompt size is input + cacheRead + cacheWrite, and
+ * what the next request will carry is that plus the output. Returns undefined
+ * when the message reports no tokens at all (errors, empty retries).
+ */
+export function phiTokenUsageSnapshot(input: {
+  readonly usage: unknown;
+  readonly totals: PhiUsageTotals;
+  readonly contextWindow: number | undefined;
+  readonly requestedModel: string | undefined;
+  readonly servedModel: string | undefined;
+}): ThreadTokenUsageSnapshot | undefined {
+  const usage = input.usage;
+  if (!isRecord(usage)) return undefined;
+  const lastInput = nonNegativeCount(usage.input);
+  const lastCacheRead = nonNegativeCount(usage.cacheRead);
+  const lastCacheWrite = nonNegativeCount(usage.cacheWrite);
+  const lastOutput = nonNegativeCount(usage.output);
+  const reported = nonNegativeCount(usage.totalTokens);
+  const lastTotal =
+    reported > 0 ? reported : lastInput + lastCacheRead + lastCacheWrite + lastOutput;
+  if (lastTotal <= 0) return undefined;
+
+  const totals = input.totals;
+  totals.input += lastInput;
+  totals.cacheRead += lastCacheRead;
+  totals.cacheWrite += lastCacheWrite;
+  totals.output += lastOutput;
+  totals.total += lastTotal;
+
+  const maxTokens = input.contextWindow;
+  const usedTokens = maxTokens !== undefined ? Math.min(lastTotal, maxTokens) : lastTotal;
+  return {
+    usedTokens,
+    lastUsedTokens: usedTokens,
+    ...(totals.total > usedTokens ? { totalProcessedTokens: totals.total } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+    inputTokens: totals.input,
+    cachedInputTokens: totals.cacheRead,
+    cacheWriteTokens: totals.cacheWrite,
+    outputTokens: totals.output,
+    lastInputTokens: lastInput,
+    lastCachedInputTokens: lastCacheRead,
+    lastCacheWriteTokens: lastCacheWrite,
+    lastOutputTokens: lastOutput,
+    ...(input.requestedModel ? { requestedModel: input.requestedModel } : {}),
+    ...(input.servedModel ? { servedModel: input.servedModel } : {}),
+  };
 }
 
 function normalizeModelId(value: string): string {
@@ -1170,6 +1254,25 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 });
               }
             }
+            // Exowatt: every assistant message carries the request's token
+            // usage; surface it so the composer shows context size, the
+            // prompt-cache hit rate and the model that actually answered.
+            const tokenUsage = failed
+              ? undefined
+              : phiTokenUsageSnapshot({
+                  usage: message.usage,
+                  totals: ctx.usageTotals,
+                  contextWindow: ctx.contextWindowTokens,
+                  requestedModel: requestedRef,
+                  servedModel,
+                });
+            if (tokenUsage) {
+              yield* emit({
+                ...(yield* eventBase(ctx, active.turnId)),
+                type: "thread.token-usage.updated",
+                payload: { usage: tokenUsage },
+              });
+            }
             yield* emit({
               ...(yield* eventBase(ctx, active.turnId)),
               type: "item.completed",
@@ -1476,7 +1579,9 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         const needsAssertion = ctx.currentModel !== targetSlug || ctx.modelAssertionStale;
         ctx.modelAssertionStale = false;
         if (needsAssertion) {
-          yield* ctx.rpc
+          // The answer is the full Model object; its `contextWindow` is the
+          // ceiling the composer meter shows for this thread from now on.
+          const selected = yield* ctx.rpc
             .request({
               type: "set_model",
               provider: target.provider,
@@ -1494,6 +1599,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                   }),
               ),
             );
+          ctx.contextWindowTokens = phiContextWindow(selected) ?? ctx.contextWindowTokens;
         }
         if (previousModel !== targetSlug) {
           ctx.currentModel = targetSlug;
@@ -1682,6 +1788,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           currentThinkingLevel: undefined,
           modelAssertionStale: false,
           modelThinkingLevels: undefined,
+          contextWindowTokens: stateModel?.contextWindow,
+          usageTotals: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, total: 0 },
           activeTurn: undefined,
           drainingInterruptedTurn: false,
           pendingInputDeliveries: [],

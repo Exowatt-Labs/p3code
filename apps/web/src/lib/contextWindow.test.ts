@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import { EventId, type OrchestrationThreadActivity, TurnId } from "@t3tools/contracts";
 
-import { deriveLatestContextWindowSnapshot, formatContextWindowTokens } from "./contextWindow";
+import {
+  computeCacheHitRate,
+  deriveLastRequestCacheHitRate,
+  deriveLatestContextWindowSnapshot,
+  deriveSessionCacheHitRate,
+  formatContextWindowTokens,
+  formatServedModelName,
+  servedModelMatchesRequested,
+} from "./contextWindow";
 
 function makeActivity(id: string, kind: string, payload: unknown): OrchestrationThreadActivity {
   return {
@@ -82,5 +90,64 @@ describe("contextWindow", () => {
 
     expect(snapshot?.usedTokens).toBe(81_659);
     expect(snapshot?.totalProcessedTokens).toBe(748_126);
+  });
+});
+
+describe("contextWindow cache and served model (exowatt)", () => {
+  it("reads cache-write and model fields from the snapshot payload", () => {
+    const snapshot = deriveLatestContextWindowSnapshot([
+      makeActivity("activity-1", "context-window.updated", {
+        usedTokens: 52_915,
+        maxTokens: 200_000,
+        lastInputTokens: 2,
+        lastCachedInputTokens: 51_678,
+        lastCacheWriteTokens: 1_086,
+        inputTokens: 6,
+        cachedInputTokens: 51_678,
+        cacheWriteTokens: 52_764,
+        requestedModel: "exowatt/fable",
+        servedModel: "claude-fable-5-1",
+      }),
+    ]);
+    expect(snapshot?.lastCacheWriteTokens).toBe(1_086);
+    expect(snapshot?.cacheWriteTokens).toBe(52_764);
+    expect(snapshot?.requestedModel).toBe("exowatt/fable");
+    expect(snapshot?.servedModel).toBe("claude-fable-5-1");
+    expect(Math.round(deriveLastRequestCacheHitRate(snapshot!) ?? -1)).toBe(98);
+    expect(Math.round(deriveSessionCacheHitRate(snapshot!) ?? -1)).toBe(49);
+  });
+
+  it("leaves the new fields null when the payload omits them", () => {
+    const snapshot = deriveLatestContextWindowSnapshot([
+      makeActivity("activity-1", "context-window.updated", { usedTokens: 1_000 }),
+    ]);
+    expect(snapshot?.servedModel).toBeNull();
+    expect(snapshot?.requestedModel).toBeNull();
+    expect(snapshot?.lastCacheWriteTokens).toBeNull();
+    expect(deriveLastRequestCacheHitRate(snapshot!)).toBeNull();
+  });
+
+  it("computes the cache hit rate as cached over the whole prompt", () => {
+    expect(
+      computeCacheHitRate({ inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 51_678 }),
+    ).toBe(0);
+    expect(
+      computeCacheHitRate({ inputTokens: 50, cachedInputTokens: 50, cacheWriteTokens: 0 }),
+    ).toBe(50);
+    expect(computeCacheHitRate({ inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0 })).toBe(
+      null,
+    );
+    expect(
+      computeCacheHitRate({ inputTokens: 10, cachedInputTokens: null, cacheWriteTokens: 0 }),
+    ).toBe(null);
+  });
+
+  it("shortens served model ids and matches families like the server does", () => {
+    expect(formatServedModelName("exowatt/fable")).toBe("fable");
+    expect(formatServedModelName("claude-fable-5-1")).toBe("claude-fable-5-1");
+    expect(formatServedModelName("  ")).toBeNull();
+    expect(servedModelMatchesRequested("exowatt/fable", "claude-fable-5-1")).toBe(true);
+    expect(servedModelMatchesRequested("exowatt/fable", "opus")).toBe(false);
+    expect(servedModelMatchesRequested(null, "opus")).toBe(true);
   });
 });
