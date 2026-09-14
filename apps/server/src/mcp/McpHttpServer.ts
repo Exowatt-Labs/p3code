@@ -2,6 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+  EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -110,8 +111,45 @@ export const filterMcpToolsListJson = (
     (tool) =>
       !isRecord(tool) || typeof tool.name !== "string" || isMcpToolVisibleToScope(scope, tool.name),
   );
-  if (visible.length === tools.length) return null;
-  return JSON.stringify({ ...parsed, result: { ...parsed.result, tools: visible } });
+  const variant =
+    scope.principal === "provider-session" && scope.agentProfile === "relay"
+      ? EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay
+      : EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator;
+  let metadataChanged = false;
+  const rewritten = visible.map((tool) => {
+    if (!isRecord(tool) || typeof tool.name !== "string") return tool;
+    const descriptions =
+      tool.name === "thread_forward"
+        ? {
+            description: variant.threadForward,
+            textDescription: variant.threadForwardText,
+          }
+        : tool.name === "thread_create"
+          ? {
+              description: variant.threadCreate,
+              textDescription: variant.threadCreateText,
+            }
+          : undefined;
+    if (!descriptions) return tool;
+    metadataChanged = true;
+    const inputSchema = isRecord(tool.inputSchema) ? tool.inputSchema : undefined;
+    const properties =
+      inputSchema && isRecord(inputSchema.properties) ? inputSchema.properties : {};
+    const textProperty = isRecord(properties.text) ? properties.text : {};
+    return {
+      ...tool,
+      description: descriptions.description,
+      inputSchema: {
+        ...inputSchema,
+        properties: {
+          ...properties,
+          text: { ...textProperty, description: descriptions.textDescription },
+        },
+      },
+    };
+  });
+  if (visible.length === tools.length && !metadataChanged) return null;
+  return JSON.stringify({ ...parsed, result: { ...parsed.result, tools: rewritten } });
 };
 
 /**

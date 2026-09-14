@@ -19,6 +19,8 @@ export interface McpCredentialRequest {
    * only capability; Command Center relay sessions add `"command-center"`.
    */
   readonly capabilities?: ReadonlyArray<McpInvocationContext.McpCapability>;
+  /** Set only for the Command Center relay; ordinary provider sessions default to standard. */
+  readonly agentProfile?: McpInvocationContext.McpAgentProfile;
 }
 
 export interface McpIssuedCredential {
@@ -134,6 +136,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         threadId: ThreadId.make(request.threadId),
         providerSessionId,
         providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
+        agentProfile: request.agentProfile ?? "standard",
         capabilities: new Set(request.capabilities ?? ["preview"]),
         issuedAt,
       };
