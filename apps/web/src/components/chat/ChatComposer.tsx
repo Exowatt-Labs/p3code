@@ -274,7 +274,7 @@ import {
   renderProviderTraitsPicker,
 } from "./composerProviderState";
 import { ContextWindowMeter, ContextWindowMeterPlaceholder } from "./ContextWindowMeter";
-import { ModelCacheIndicator } from "./ModelCacheIndicator";
+import { ModelCacheIndicator, shouldShowModelCacheIndicator } from "./ModelCacheIndicator";
 import {
   providerSupportsManualCompaction,
   resolveContextWindowModelDisplayName,
@@ -1153,6 +1153,12 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
   compact: boolean;
   activeContextWindow: ContextWindowSnapshot | null;
   reserveContextWindowMeter: boolean;
+  /**
+   * Exowatt: the same snapshot, not gated by the context-window-meter setting.
+   * Which model answered and how much of the prompt was cached is always
+   * worth a glance on Phi threads; the ring stays opt-in like upstream.
+   */
+  modelCacheUsage: ContextWindowSnapshot | null;
   activeThreadModelDisplayName: string | null;
   isPreparingWorktree: boolean;
   pendingAction: {
@@ -1183,10 +1189,10 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
 }) {
   return (
     <>
-      {props.activeContextWindow ? (
+      {props.modelCacheUsage ? (
         // Exowatt: served model + prompt-cache hit rate, left of the meter.
         <ModelCacheIndicator
-          usage={props.activeContextWindow}
+          usage={props.modelCacheUsage}
           requestedModelDisplayName={props.activeThreadModelDisplayName}
           compact={props.compact}
         />
@@ -4728,6 +4734,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // collapse. Both leave the footer unrendered, so the strip is the only place
   // to see or change the model without expanding the composer.
   const composerControlsInStrip = isComposerResting || isComposerCollapsedMobile;
+  // Exowatt: see ComposerFooterPrimaryActions.modelCacheUsage.
+  const showModelCacheIndicator = shouldShowModelCacheIndicator(activeContextWindow);
   const composerControlsVisibleInStrip = composerControlsInStrip && restingControlsVisible;
   const composerControlsHidden = composerControlsInStrip && !restingControlsVisible;
   if (composerControlsHidden && isComposerModelPickerOpen) {
@@ -6689,12 +6697,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   "relative",
                   isComposerResting && "flex min-w-0 items-center gap-1",
                   isComposerResting &&
+                    !showModelCacheIndicator &&
                     ((settings.contextWindowMeterEnabled && activeContextWindow) ||
                     reserveContextWindowMeter
                       ? "pr-28"
                       : showComposerAttachAction
                         ? "pr-20"
                         : "pr-12"),
+                  // Exowatt: the compact cache chip ("98% cached") sits left of
+                  // the ring and needs its own room in the resting layout.
+                  isComposerResting &&
+                    showModelCacheIndicator &&
+                    (settings.contextWindowMeterEnabled && activeContextWindow
+                      ? "pr-48"
+                      : showComposerAttachAction
+                        ? "pr-40"
+                        : "pr-32"),
                 )}
               >
                 {previewFile ? (
@@ -6910,6 +6928,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       settings.contextWindowMeterEnabled ? activeContextWindow : null
                     }
                     reserveContextWindowMeter={reserveContextWindowMeter}
+                    modelCacheUsage={activeContextWindow}
                     activeThreadModelDisplayName={activeThreadModelDisplayName}
                     pendingAction={pendingPrimaryAction}
                     isRunning={phase === "running"}
