@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS } from "@t3tools/contracts";
 
 import {
   P3_PHI_THREAD_TOOL_PREFIX,
@@ -33,6 +34,25 @@ describe("PhiP3ExtensionSource thread tools", () => {
       expect(tool.description.length).toBeGreaterThan(0);
       expect((tool.inputSchema as { type?: string }).type).toBe("object");
     }
+  });
+
+  it("uses the coordinator contract for the baked thread tools", () => {
+    const forward = PHI_P3_THREAD_TOOL_CATALOG.find((tool) => tool.name === "thread_forward");
+    const create = PHI_P3_THREAD_TOOL_CATALOG.find((tool) => tool.name === "thread_create");
+    expect(forward?.description).toBe(
+      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForward,
+    );
+    expect(create?.description).toBe(
+      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreate,
+    );
+    expect(
+      (forward?.inputSchema as { properties: { text: { description: string } } }).properties.text
+        .description,
+    ).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForwardText);
+    expect(
+      (create?.inputSchema as { properties: { text: { description: string } } }).properties.text
+        .description,
+    ).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreateText);
   });
 
   it("registers the bridged tools under the p3_ prefix only when the adapter says so", () => {

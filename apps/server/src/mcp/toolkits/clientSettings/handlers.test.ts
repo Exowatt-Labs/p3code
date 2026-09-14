@@ -25,6 +25,7 @@ const providerSession: McpInvocationScope = {
   threadId: ThreadId.make("thread-relay"),
   providerSessionId: "provider-session-1",
   providerInstanceId: ProviderInstanceId.make("phi"),
+  agentProfile: "standard",
   capabilities: new Set(["command-center"]),
   issuedAt: 1,
 };

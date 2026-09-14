@@ -67,12 +67,15 @@ it.effect("grants the requested capabilities and defaults to preview", () =>
       threadId: ThreadId.make("thread-relay"),
       providerInstanceId: ProviderInstanceId.make("phi"),
       capabilities: ["command-center"],
+      agentProfile: "relay",
     });
     const bearer = (header: string) => header.replace(/^Bearer\s+/, "");
     const plainScope = yield* registry.resolve(bearer(plain.config.authorizationHeader));
     const relayScope = yield* registry.resolve(bearer(relay.config.authorizationHeader));
     expect([...(plainScope?.capabilities ?? [])]).toEqual(["preview"]);
+    expect(plainScope?.agentProfile).toBe("standard");
     expect([...(relayScope?.capabilities ?? [])]).toEqual(["command-center"]);
+    expect(relayScope?.agentProfile).toBe("relay");
   }),
 );
 

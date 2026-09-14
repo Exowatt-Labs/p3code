@@ -30,6 +30,7 @@ const scope = {
   threadId: ThreadId.make("thread-1"),
   providerSessionId: "provider-session-1",
   providerInstanceId: ProviderInstanceId.make("codex"),
+  agentProfile: "standard" as const,
   capabilities: new Set(["preview"] as const),
   issuedAt: 1,
 };

@@ -4533,6 +4533,7 @@ describe("agent browser access", () => {
           : undefined;
       const issued: Array<ThreadId> = [];
       const grantedCapabilities: Array<ReadonlyArray<string> | undefined> = [];
+      const requestedProfiles: Array<string | undefined> = [];
       const codex = makeFakeCodexAdapter();
       const providerAdapterLayer = Layer.succeed(
         ProviderAdapterRegistry.ProviderAdapterRegistry,
@@ -4593,6 +4594,7 @@ describe("agent browser access", () => {
           Effect.sync(() => {
             issued.push(request.threadId);
             grantedCapabilities.push(request.capabilities);
+            requestedProfiles.push(request.agentProfile);
             return undefined;
           }),
         revokeMcpCredential: (revoked) => Effect.sync(() => void revokedThreads.push(revoked)),
@@ -4632,7 +4634,7 @@ describe("agent browser access", () => {
         });
       }).pipe(Effect.provide(providerLayer));
 
-      return Object.assign(issued, { grantedCapabilities });
+      return Object.assign(issued, { grantedCapabilities, requestedProfiles });
     });
 
   const relaySelection: ModelSelection = {
@@ -4720,6 +4722,7 @@ describe("agent browser access", () => {
 
       assert.deepEqual([...issued], [threadId]);
       assert.deepEqual(issued.grantedCapabilities, [["command-center"]]);
+      assert.deepEqual(issued.requestedProfiles, ["relay"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -4745,6 +4748,7 @@ describe("agent browser access", () => {
       );
 
       assert.deepEqual(issued.grantedCapabilities, [["preview"]]);
+      assert.deepEqual(issued.requestedProfiles, [undefined]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
