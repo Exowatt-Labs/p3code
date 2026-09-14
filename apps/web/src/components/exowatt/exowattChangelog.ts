@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
+    items: [],
+  },
+  {
+    version: "0.0.40-exowatt.59",
+    date: "2026-09-14",
+    upstream: "0.0.40",
     items: [
       'Phi threads now show, at the bottom right of the composer, the model that actually answered and how much of the last prompt came from the cache (for example "claude-fable-5-1 · 94% cached"). It turns amber when the gateway served a different model than the one you picked. Hover for the requested vs served model, the last request\'s cached / written / uncached split, and the session average. The context-window ring next to it now works for Phi threads too; it stays opt-in under Settings → Chat, while the model and cache readout is always on.',
     ],
