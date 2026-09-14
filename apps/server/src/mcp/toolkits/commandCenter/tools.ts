@@ -2,10 +2,10 @@
 //
 // Two kinds of caller share it: a relay agent acting on other threads without
 // planning, and an outside coding agent holding a `t3 agent token` session.
-// Descriptions are written for the relay — pass the user's words through,
-// wait on threads, surface what needs the user — and the read tools return
-// what the server already knows. Nothing here runs a model on the user's
-// behalf. Tool names are a wire contract; keep them stable.
+// The base descriptions preserve the relay's verbatim contract; the MCP
+// response layer gives coordinating agents a brief-authoring variant. The read
+// tools return what the server already knows. Nothing here runs a model on the
+// user's behalf. Tool names are a wire contract; keep them stable.
 //
 // Between them the tools cover every thread and project action the UI offers,
 // so an agent -- outside or in-app -- is never worse off than the sidebar's
@@ -18,6 +18,7 @@ import {
   CommandCenterCreateProjectResult,
   CommandCenterCreateThreadInput,
   CommandCenterCreateThreadResult,
+  EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS,
   CommandCenterDeleteProjectInput,
   CommandCenterDeleteThreadInput,
   CommandCenterDiffInput,
@@ -208,8 +209,7 @@ export const ThreadDiffTool = Tool.make("thread_diff", {
   .annotate(Tool.Idempotent, true);
 
 export const ThreadForwardTool = Tool.make("thread_forward", {
-  description:
-    "Send the user's message to another thread as a new user turn. Pass the text verbatim: do not summarize, rephrase, or add instructions of your own. The receiving thread does its own planning.",
+  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForward,
   parameters: CommandCenterForwardInput,
   success: CommandCenterForwardResult,
   failure: CommandCenterToolError,
@@ -219,8 +219,7 @@ export const ThreadForwardTool = Tool.make("thread_forward", {
   .annotate(Tool.Destructive, false);
 
 export const ThreadCreateTool = Tool.make("thread_create", {
-  description:
-    "Start a new thread for the user's request and send the request as its first message, verbatim. Optionally pick the model, start it in plan mode, or point it at a branch or worktree; omit those to take the project's defaults. Returns the new thread id; follow up with thread_listen to wait on it.",
+  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreate,
   parameters: CommandCenterCreateThreadInput,
   success: CommandCenterCreateThreadResult,
   failure: CommandCenterToolError,

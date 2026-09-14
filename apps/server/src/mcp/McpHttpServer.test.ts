@@ -8,6 +8,7 @@ import {
   AuthOrchestrationReadScope,
   AuthSessionId,
   EnvironmentId,
+  EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS,
   PreviewTabId,
   ProviderInstanceId,
   ThreadId,
@@ -39,6 +40,7 @@ const invocation = {
   threadId,
   providerSessionId: "provider-session-mcp-test",
   providerInstanceId: ProviderInstanceId.make("codex"),
+  agentProfile: "standard" as const,
   capabilities: new Set(["preview"] as const),
   issuedAt: 1,
 };
@@ -228,6 +230,7 @@ const providerInvocation: McpInvocationContext.McpProviderSessionScope = {
   threadId,
   providerSessionId: "provider-session-mcp-test",
   providerInstanceId: ProviderInstanceId.make("codex"),
+  agentProfile: "standard",
   capabilities: new Set(["preview"] as const),
   issuedAt: 1,
 };
@@ -350,6 +353,71 @@ it("filters tools/list responses for environment sessions and leaves everything 
   expect(
     McpHttpServer.filterMcpToolsListJson(environmentInvocation, "not json at all {tools"),
   ).toBeNull();
+});
+
+it("rewrites thread forwarding contracts for relay and coordinator scopes", () => {
+  const toolsList = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 6,
+    result: {
+      tools: [
+        {
+          name: "thread_forward",
+          description: "original",
+          inputSchema: {
+            type: "object",
+            properties: { text: { type: "string", description: "original text" } },
+          },
+        },
+        {
+          name: "thread_create",
+          description: "original",
+          inputSchema: {
+            type: "object",
+            properties: { text: { type: "string", description: "original text" } },
+          },
+        },
+      ],
+    },
+  });
+  const readDescriptions = (scope: McpInvocationContext.McpInvocationScope) => {
+    const filtered = McpHttpServer.filterMcpToolsListJson(scope, toolsList);
+    expect(filtered).not.toBeNull();
+    const result = JSON.parse(filtered ?? "{}").result.tools as Array<{
+      name: string;
+      description: string;
+      inputSchema: { properties: { text: { description: string } } };
+    }>;
+    return Object.fromEntries(
+      result.map((tool) => [
+        tool.name,
+        [tool.description, tool.inputSchema.properties.text.description],
+      ]),
+    );
+  };
+
+  expect(readDescriptions({ ...providerInvocation, agentProfile: "relay" })).toEqual({
+    thread_forward: [
+      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForward,
+      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForwardText,
+    ],
+    thread_create: [
+      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreate,
+      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreateText,
+    ],
+  });
+  for (const scope of [providerInvocation, environmentInvocation]) {
+    expect(readDescriptions(scope)).toEqual({
+      thread_forward: [
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForward,
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForwardText,
+      ],
+      thread_create: [
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreate,
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreateText,
+      ],
+    });
+  }
 });
 
 it.effect.each([
