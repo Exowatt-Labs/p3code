@@ -147,6 +147,11 @@ describe("exowatt remote server decision", () => {
     assert.equal(decision.kind, "ready");
     assert.isTrue(isExowattServerCommand(`node ${installedEntry(TEST_VERSION)} serve`));
     assert.isTrue(isExowattServerCommand("t3 0.0.37-exowatt.12 serve"));
+    assert.isTrue(
+      isExowattServerCommand(
+        "/Applications/P3 Code.app/Contents/MacOS/P3 Code /Applications/P3 Code.app/Contents/Resources/app.asar/apps/server/dist/bin.mjs --bootstrap-fd 3",
+      ),
+    );
     assert.isFalse(isExowattServerCommand("node /usr/lib/node_modules/t3/dist/bin.mjs serve"));
   });
 });
