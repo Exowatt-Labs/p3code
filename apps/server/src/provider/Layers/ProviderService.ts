@@ -989,10 +989,16 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       // harness) unless the user turned them off; a Command Center relay
       // session always gets the capability, since the thread_* tools are its
       // whole job. Browser access stays its own switch.
-      if ((yield* agentThreadToolsEnabled) || isExowattRelayModelSelection(modelSelection)) {
+      const relay = isExowattRelayModelSelection(modelSelection);
+      if ((yield* agentThreadToolsEnabled) || relay) {
         capabilities.add(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY);
       }
-      const credential = yield* issueMcpCredential({ threadId, providerInstanceId, capabilities });
+      const credential = yield* issueMcpCredential({
+        threadId,
+        providerInstanceId,
+        capabilities,
+        ...(relay ? { agentProfile: "relay" as const } : {}),
+      });
       if (credential) {
         const deviceEnvironment = capabilities.has("device")
           ? yield* agentDeviceEnvironment

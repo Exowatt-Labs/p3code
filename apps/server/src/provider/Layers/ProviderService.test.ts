@@ -5157,7 +5157,11 @@ describe("agent browser access", () => {
     Effect.gen(function* () {
       const enableAgentBrowserAccess = typeof access === "boolean" ? access : access.browser;
       const enableAgentDeviceAccess = typeof access === "boolean" ? access : access.device;
-      const issued: Array<{ threadId: ThreadId; capabilities: ReadonlyArray<string> }> = [];
+      const issued: Array<{
+        threadId: ThreadId;
+        capabilities: ReadonlyArray<string>;
+        agentProfile?: string;
+      }> = [];
       const modelSelection = options?.modelSelection;
       const codex = makeFakeCodexAdapter();
       const providerAdapterLayer = Layer.succeed(
@@ -5224,6 +5228,7 @@ describe("agent browser access", () => {
             issued.push({
               threadId: request.threadId,
               capabilities: [...request.capabilities].toSorted(),
+              ...(request.agentProfile ? { agentProfile: request.agentProfile } : {}),
             });
             return undefined;
           }),
@@ -5349,7 +5354,9 @@ describe("agent browser access", () => {
         enableAgentThreadTools: false,
       });
 
-      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "pull-requests"] }]);
+      assert.deepEqual(issued, [
+        { threadId, agentProfile: "relay", capabilities: ["command-center", "pull-requests"] },
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5362,7 +5369,11 @@ describe("agent browser access", () => {
       });
 
       assert.deepEqual(issued, [
-        { threadId, capabilities: ["command-center", "device", "preview", "pull-requests"] },
+        {
+          threadId,
+          agentProfile: "relay",
+          capabilities: ["command-center", "device", "preview", "pull-requests"],
+        },
       ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
