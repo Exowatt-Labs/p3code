@@ -1204,6 +1204,11 @@ export function deriveMessagesTimelineRows(input: {
     }
 
     if (timelineEntry.kind === "workspace-state") {
+      // The end state and question already read in the assistant's final
+      // message and in the header line; the card earns its place only when it
+      // carries something those do not (open items, the tracking epic).
+      const { workspaceState } = timelineEntry;
+      if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
       nextRows.push({
         kind: "workspace-state",
         id: timelineEntry.id,
