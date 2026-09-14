@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
+    items: [],
+  },
+  {
+    version: "0.0.40-exowatt.60",
+    date: "2026-09-14",
+    upstream: "0.0.40",
     items: [
       "The context-window ring is on by default for every provider: a small circle next to the send button (and the Phi model/cache chip) fills as Claude, Codex, or Phi use up the window; hover for the numbers and the Compact button. Turn it off under Settings → Chat if you prefer the old quiet footer.",
     ],
