@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 import { Tool } from "effect/unstable/ai";
+import { EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS } from "@t3tools/contracts";
 
 import { ClientSettingsToolkit } from "../../mcp/toolkits/clientSettings/tools.ts";
 import { CommandCenterToolkit } from "../../mcp/toolkits/commandCenter/tools.ts";
@@ -34,17 +35,60 @@ export interface PhiP3ThreadToolDefinition {
  * drift. Relay sessions use Phi's native MCP client instead (see
  * PhiRelayProfile), so they are not double-registered.
  */
+const coordinatorInputSchema = (inputSchema: unknown, textDescription: string): unknown => {
+  if (typeof inputSchema !== "object" || inputSchema === null || Array.isArray(inputSchema)) {
+    return inputSchema;
+  }
+  const schema = inputSchema as Record<string, unknown>;
+  const properties =
+    typeof schema.properties === "object" &&
+    schema.properties !== null &&
+    !Array.isArray(schema.properties)
+      ? (schema.properties as Record<string, unknown>)
+      : {};
+  const text =
+    typeof properties.text === "object" &&
+    properties.text !== null &&
+    !Array.isArray(properties.text)
+      ? (properties.text as Record<string, unknown>)
+      : {};
+  return {
+    ...schema,
+    properties: {
+      ...properties,
+      text: { ...text, description: textDescription },
+    },
+  };
+};
+
 export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition> = [
   ...Object.values(CommandCenterToolkit.tools),
   ...Object.values(SettingsToolkit.tools),
   ...Object.values(HarnessToolkit.tools),
   ...Object.values(ClientSettingsToolkit.tools),
-].map((tool) => ({
-  name: tool.name,
-  title: Context.getOption(tool.annotations, Tool.Title).pipe(Option.getOrElse(() => tool.name)),
-  description: Tool.getDescription(tool) ?? "",
-  inputSchema: Tool.getJsonSchema(tool),
-}));
+].map((tool) => {
+  const inputSchema = Tool.getJsonSchema(tool);
+  const variant =
+    tool.name === "thread_forward"
+      ? {
+          description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForward,
+          textDescription: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForwardText,
+        }
+      : tool.name === "thread_create"
+        ? {
+            description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreate,
+            textDescription: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreateText,
+          }
+        : undefined;
+  return {
+    name: tool.name,
+    title: Context.getOption(tool.annotations, Tool.Title).pipe(Option.getOrElse(() => tool.name)),
+    description: variant?.description ?? Tool.getDescription(tool) ?? "",
+    inputSchema: variant
+      ? coordinatorInputSchema(inputSchema, variant.textDescription)
+      : inputSchema,
+  };
+});
 
 /**
  * Source materialized beside P3's runtime data and loaded explicitly by Phi.

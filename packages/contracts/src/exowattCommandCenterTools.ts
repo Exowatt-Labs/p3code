@@ -324,17 +324,45 @@ export const CommandCenterThreadTargetInput = Schema.Struct({
 });
 export type CommandCenterThreadTargetInput = typeof CommandCenterThreadTargetInput.Type;
 
+/**
+ * The relay profile passes the user's words through unchanged; ordinary agents
+ * need a self-contained brief because the receiving thread has no caller
+ * conversation context. The MCP HTTP layer selects the appropriate wording
+ * while these schemas retain the relay contract used by native MCP clients.
+ */
+export const EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS = {
+  relay: {
+    threadForward:
+      "Send the user's message to another thread as a new user turn. Pass the text verbatim: do not summarize, rephrase, or add instructions of your own. The receiving thread does its own planning.",
+    threadCreate:
+      "Start a new thread for the user's request and send the request as its first message, verbatim. Optionally pick the model, start it in plan mode, or point it at a branch or worktree; omit those to take the project's defaults. Returns the new thread id; follow up with thread_listen to wait on it.",
+    threadForwardText:
+      "The user's message, verbatim. Do not summarize, rephrase, or add instructions.",
+    threadCreateText: "The user's request, verbatim, as the new thread's first message.",
+  },
+  coordinator: {
+    threadForward:
+      "Send a message to another thread as a new user turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the origin and shown as 'via <thread title>'.",
+    threadCreate:
+      "Start a new thread with a first user turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the origin and shown as 'via <thread title>'.",
+    threadForwardText:
+      "Self-contained brief for the receiving thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
+    threadCreateText:
+      "Self-contained brief for the new thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
+  },
+} as const;
+
 export const CommandCenterForwardInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread that should receive the message." }),
   text: TrimmedNonEmptyString.annotate({
-    description: "The user's message, verbatim. Do not summarize, rephrase, or add instructions.",
+    description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForwardText,
   }),
 });
 export type CommandCenterForwardInput = typeof CommandCenterForwardInput.Type;
 
 export const CommandCenterCreateThreadInput = Schema.Struct({
   text: TrimmedNonEmptyString.annotate({
-    description: "The user's request, verbatim, as the new thread's first message.",
+    description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreateText,
   }),
   title: Schema.optional(
     TrimmedNonEmptyString.annotate({

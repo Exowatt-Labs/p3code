@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
-    items: [],
+    items: [
+      "Agents coordinating other threads now write a proper brief for the thread they hand work to instead of copying your message word for word; the Command Center relay still passes your words through unchanged.",
+    ],
   },
   {
     version: "0.0.40-exowatt.55",

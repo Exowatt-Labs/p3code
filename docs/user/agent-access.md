@@ -84,15 +84,15 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 
 **Running work**
 
-| Tool               | What it does                                                                                                                |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `thread_create`    | Start a thread in a project with a first message (`text`; model, plan mode, branch and worktree optional).                  |
-| `thread_forward`   | Send a message (`text`) to an existing thread.                                                                              |
-| `thread_respond`   | Answer a pending approval or question.                                                                                      |
-| `thread_listen`    | Block until a thread finishes its current turn (or times out).                                                              |
-| `thread_supervise` | Keep a thread alive: nudge it if it stalls, restart it once if it crashes (with `thread_release` and `thread_unsupervise`). |
-| `thread_interrupt` | Stop the turn a thread is running, the way the composer's stop button does.                                                 |
-| `thread_stop`      | Shut down a thread's provider session without archiving it.                                                                 |
+| Tool               | What it does                                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thread_create`    | Start a thread in a project with a first message (`text`; the agent writes a brief for the receiving thread; model, plan mode, branch and worktree optional). |
+| `thread_forward`   | Send a message (`text`) to an existing thread; the agent writes a brief for the receiving thread.                                                             |
+| `thread_respond`   | Answer a pending approval or question.                                                                                                                        |
+| `thread_listen`    | Block until a thread finishes its current turn (or times out).                                                                                                |
+| `thread_supervise` | Keep a thread alive: nudge it if it stalls, restart it once if it crashes (with `thread_release` and `thread_unsupervise`).                                   |
+| `thread_interrupt` | Stop the turn a thread is running, the way the composer's stop button does.                                                                                   |
+| `thread_stop`      | Shut down a thread's provider session without archiving it.                                                                                                   |
 
 **Organizing threads**
 

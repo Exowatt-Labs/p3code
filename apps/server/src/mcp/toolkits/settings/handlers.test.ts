@@ -129,6 +129,7 @@ function providerSessionScope(): McpInvocationScope {
     threadId: ThreadId.make("thread-1"),
     providerSessionId: "session-1",
     providerInstanceId: PHI,
+    agentProfile: "standard",
     capabilities: new Set(["command-center"]),
     issuedAt: 0,
   };
