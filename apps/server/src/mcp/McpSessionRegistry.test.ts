@@ -93,6 +93,7 @@ it.effect("grants command-center when a relay session asks for it", () =>
       threadId: ThreadId.make("thread-relay"),
       providerInstanceId: ProviderInstanceId.make("phi"),
       capabilities: new Set(["command-center"]),
+      agentProfile: "relay",
     });
     const bearer = (header: string) => header.replace(/^Bearer\s+/, "");
     const relayScope = yield* registry.resolve(bearer(relay.config.authorizationHeader));
@@ -100,6 +101,7 @@ it.effect("grants command-center when a relay session asks for it", () =>
       "command-center",
       "pull-requests",
     ]);
+    expect(relayScope?.agentProfile).toBe("relay");
   }),
 );
 
