@@ -8,6 +8,7 @@ import {
   ModelCacheIndicator,
   formatCacheHitRate,
   resolveModelCacheIndicatorModel,
+  shouldShowModelCacheIndicator,
 } from "./ModelCacheIndicator";
 
 vi.mock("../ui/popover", () => ({
@@ -55,9 +56,9 @@ describe("ModelCacheIndicator", () => {
     expect(markup).toContain("98%");
     expect(markup).toContain("cached");
     expect(markup).not.toContain('data-model-mismatch="true"');
-    // Popover body
+    // Popover body names the concrete requested id, not the picker label.
     expect(markup).toContain("Requested");
-    expect(markup).toContain("Fable");
+    expect(markup).toContain("fable");
     expect(markup).toContain("Session average");
   });
 
@@ -78,7 +79,7 @@ describe("ModelCacheIndicator", () => {
     expect(resolveModelCacheIndicatorModel({ usage, requestedModelDisplayName: "Fable" })).toEqual({
       label: "opus",
       served: "opus",
-      requested: "Fable",
+      requested: "fable",
       mismatch: true,
     });
   });
@@ -108,5 +109,20 @@ describe("ModelCacheIndicator", () => {
     expect(formatCacheHitRate(4.26)).toBe("4.3%");
     expect(formatCacheHitRate(97.9)).toBe("98%");
     expect(formatCacheHitRate(99.7)).toBe("100%");
+  });
+});
+
+describe("shouldShowModelCacheIndicator", () => {
+  it("is true with a served model or a cache split, false otherwise", () => {
+    expect(shouldShowModelCacheIndicator(null)).toBe(false);
+    expect(shouldShowModelCacheIndicator(phiUsage)).toBe(true);
+    expect(
+      shouldShowModelCacheIndicator(
+        snapshot({ usedTokens: 10, lastInputTokens: 4, lastCachedInputTokens: 0 }),
+      ),
+    ).toBe(true);
+    expect(
+      shouldShowModelCacheIndicator(snapshot({ usedTokens: 100_000, maxTokens: 1_000_000 })),
+    ).toBe(false);
   });
 });
