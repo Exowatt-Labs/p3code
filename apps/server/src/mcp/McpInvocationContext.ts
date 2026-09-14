@@ -59,6 +59,7 @@ export interface McpProviderSessionScope extends McpInvocationScopeBase {
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
+  readonly agentProfile: McpAgentProfile;
 }
 
 /**
