@@ -36,14 +36,29 @@ export function resolveModelCacheIndicatorModel(input: {
   readonly mismatch: boolean;
 } {
   const served = formatServedModelName(input.usage.servedModel);
+  // The adapter's `requestedModel` is the concrete id Phi asked the gateway
+  // for (e.g. `claude-fable-5-1` behind "Phi default"), so it beats the
+  // picker's display name whenever it is known.
   const requested =
-    input.requestedModelDisplayName?.trim() ||
     formatServedModelName(input.usage.requestedModel) ||
+    input.requestedModelDisplayName?.trim() ||
     null;
   const mismatch =
     served !== null &&
     !servedModelMatchesRequested(input.usage.requestedModel ?? requested, input.usage.servedModel);
   return { label: served ?? requested, served, requested, mismatch };
+}
+
+/**
+ * Whether the chip has anything to show for a snapshot: a served model, or a
+ * cache split for the last request (or, failing that, the session totals).
+ */
+export function shouldShowModelCacheIndicator(usage: ContextWindowSnapshot | null): boolean {
+  if (!usage) return false;
+  return (
+    formatServedModelName(usage.servedModel) !== null ||
+    deriveLastRequestCacheHitRate(usage) !== null
+  );
 }
 
 export function ModelCacheIndicator(props: {
@@ -60,7 +75,7 @@ export function ModelCacheIndicator(props: {
 
   // Nothing to say: a provider that reports neither the served model nor any
   // cache split (Claude's snapshot, for one) keeps the footer as it was.
-  if (!model.served && lastRateLabel === null) {
+  if (!shouldShowModelCacheIndicator(usage)) {
     return null;
   }
 
