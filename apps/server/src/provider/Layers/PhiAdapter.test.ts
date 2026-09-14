@@ -34,7 +34,7 @@ function makeFakePhiConnection() {
     const requested: PhiRpcRecord[] = [];
     let terminated = false;
     const state = {
-      model: { provider: "anthropic", id: "claude-sonnet" },
+      model: { provider: "anthropic", id: "claude-sonnet", contextWindow: 200_000 },
       isStreaming: false,
       sessionFile: "/tmp/phi-session.jsonl",
       sessionId: "phi-session",
@@ -2098,6 +2098,107 @@ describe("PhiAdapter", () => {
         discard: true,
       });
       assert.equal(events.filter((event) => event.type === "runtime.warning").length, 2);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reports each assistant message's token usage with cache split and served model", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-token-usage-test");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      const assistant = (usage: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+        Queue.offer(fake.events, {
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "ok" }],
+            provider: "exowatt",
+            model: "fable",
+            stopReason: "toolUse",
+            usage,
+            ...extra,
+          },
+        });
+      yield* adapter.sendTurn({ threadId, input: "hello" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      // First request writes the whole prompt to cache; nothing read yet.
+      yield* assistant(
+        { input: 4, output: 164, cacheRead: 0, cacheWrite: 51_678, totalTokens: 51_846 },
+        { responseModel: "claude-fable-5-1" },
+      );
+      // Second request reads it back.
+      yield* assistant({
+        input: 2,
+        output: 149,
+        cacheRead: 51_678,
+        cacheWrite: 1_086,
+        totalTokens: 52_915,
+      });
+      // A failed message reports nothing usable and must not emit usage.
+      yield* Queue.offer(fake.events, {
+        type: "message_end",
+        message: {
+          role: "assistant",
+          content: [],
+          provider: "exowatt",
+          model: "fable",
+          stopReason: "error",
+          errorMessage: "429: rate limited",
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+        },
+      });
+      yield* Queue.offer(fake.events, { type: "agent_settled" });
+      yield* Effect.forEach(Array.from({ length: 10 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+
+      const usage = events.filter((event) => event.type === "thread.token-usage.updated");
+      assert.equal(usage.length, 2);
+      assert.deepStrictEqual(usage[0]?.payload.usage, {
+        usedTokens: 51_846,
+        lastUsedTokens: 51_846,
+        maxTokens: 200_000,
+        inputTokens: 4,
+        cachedInputTokens: 0,
+        cacheWriteTokens: 51_678,
+        outputTokens: 164,
+        lastInputTokens: 4,
+        lastCachedInputTokens: 0,
+        lastCacheWriteTokens: 51_678,
+        lastOutputTokens: 164,
+        requestedModel: "exowatt/fable",
+        servedModel: "claude-fable-5-1",
+      });
+      assert.deepStrictEqual(usage[1]?.payload.usage, {
+        usedTokens: 52_915,
+        lastUsedTokens: 52_915,
+        totalProcessedTokens: 104_761,
+        maxTokens: 200_000,
+        inputTokens: 6,
+        cachedInputTokens: 51_678,
+        cacheWriteTokens: 52_764,
+        outputTokens: 313,
+        lastInputTokens: 2,
+        lastCachedInputTokens: 51_678,
+        lastCacheWriteTokens: 1_086,
+        lastOutputTokens: 149,
+        requestedModel: "exowatt/fable",
+      });
+      assert.equal(usage[0]?.turnId !== undefined, true);
     }).pipe(Effect.provide(testLayer)),
   );
 

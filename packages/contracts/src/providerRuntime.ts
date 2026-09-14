@@ -279,6 +279,14 @@ export const ThreadTokenUsageSnapshot = Schema.Struct({
   durationMs: Schema.optional(NonNegativeInt),
   compactsAutomatically: Schema.optional(Schema.Boolean),
   autoCompactThreshold: Schema.optional(PositiveInt),
+  // Exowatt: prompt-cache writes and the model that actually answered, so the
+  // composer can show the cache hit rate and the served model for Phi threads.
+  cacheWriteTokens: Schema.optional(NonNegativeInt),
+  lastCacheWriteTokens: Schema.optional(NonNegativeInt),
+  /** Model the request asked for (`provider/model`). */
+  requestedModel: Schema.optional(TrimmedNonEmptyStringSchema),
+  /** Model the gateway reported serving the last request, when it said. */
+  servedModel: Schema.optional(TrimmedNonEmptyStringSchema),
 });
 export type ThreadTokenUsageSnapshot = typeof ThreadTokenUsageSnapshot.Type;
 
