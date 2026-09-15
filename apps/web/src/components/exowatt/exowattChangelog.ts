@@ -28,6 +28,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.0.40",
     items: [
       "P3's general thread and project MCP tools now use the Threads toolkit name; the public thread_* and project_* tools stay unchanged.",
+      "Customize → MCP can now add FluxBots to a harness with a personal FluxBots token.",
     ],
   },
   {
