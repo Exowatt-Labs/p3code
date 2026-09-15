@@ -3,6 +3,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import type { ExowattThreadOriginSummary } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import type { EnvironmentMachineKind } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -441,6 +442,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind;
+  readonly relationshipOrigin: ExowattThreadOriginSummary | null;
+  readonly relationshipCreatedCount: number;
   /** A message for this thread is waiting in the outbox. */
   readonly hasQueuedMessages?: boolean;
   readonly searchMatch?: EnvironmentThreadSearchMatch;
@@ -500,6 +503,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const subtitleParts = [props.environmentLabel, thread.branch].filter((part): part is string =>
     Boolean(part),
   );
+  const relationshipLabel = [
+    props.relationshipOrigin ? `via ${props.relationshipOrigin.title ?? "another thread"}` : null,
+    props.relationshipCreatedCount > 0 ? `↳ ${props.relationshipCreatedCount}` : null,
+  ]
+    .filter((label): label is string => label !== null)
+    .join(" · ");
 
   const backgroundColor = compact ? screenColor : drawerColor;
   const effectivePressedBackground = selected
@@ -569,7 +578,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   ) : null;
 
   const subtitleRow =
-    subtitleParts.length > 0 || pr !== null ? (
+    subtitleParts.length > 0 || relationshipLabel.length > 0 || pr !== null ? (
       <View className="mt-px flex-row items-center gap-1.5">
         {subtitleParts.length > 0 ? (
           <>
@@ -598,6 +607,17 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               {subtitleParts.join(" · ")}
             </Text>
           </>
+        ) : null}
+        {relationshipLabel ? (
+          <Text
+            className={cn(
+              "shrink text-xs",
+              selected ? "text-user-bubble-foreground-muted" : "text-foreground-muted",
+            )}
+            numberOfLines={1}
+          >
+            {relationshipLabel}
+          </Text>
         ) : null}
         {pr !== null ? (
           <View className="flex-row items-center gap-0.5">
