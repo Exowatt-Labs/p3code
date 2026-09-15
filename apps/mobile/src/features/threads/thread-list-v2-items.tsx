@@ -462,6 +462,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly project: EnvironmentProject | null;
   readonly projectTitle?: string;
   readonly providerInstance: ThreadRowProviderInstance | null;
+  readonly relationshipOrigin: ExowattThreadOriginSummary | null;
+  readonly relationshipCreatedCount: number;
   /** Which machine hosts the thread. Null when only one environment is
       connected — repeating the same label on every row is noise. Mirrors
       the web sidebar's remote-environment cloud icon, but as text since
@@ -965,7 +967,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           >
             {thread.session.lastError}
           </Text>
-        ) : thread.branch || props.environmentLabel ? (
+        ) : thread.branch || props.environmentLabel || relationshipLabel ? (
           /* "branch · machine" share one truncating line. The machine sits
              last so a tight fit cuts the repetitive label, not the branch —
              and machine-only fills the row for non-git projects. The glyph
@@ -1019,6 +1021,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                     : rowAppearance.tertiaryIconTintClassName
                 }
               />
+            ) : null}
+            {relationshipLabel ? (
+              <Text
+                className={cn(
+                  "shrink text-xs",
+                  selected ? "text-user-bubble-foreground-muted" : "text-foreground-muted",
+                )}
+                numberOfLines={1}
+              >
+                {relationshipLabel}
+              </Text>
             ) : null}
           </View>
         ) : (
