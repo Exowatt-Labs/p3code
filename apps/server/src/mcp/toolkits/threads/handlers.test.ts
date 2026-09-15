@@ -802,7 +802,7 @@ describe("Threads toolkit handlers", () => {
       const error = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
-      assert.strictEqual(error._tag, "ThreadsToolError");
+      assert.strictEqual(error._tag, "CommandCenterToolError");
       assert.strictEqual(error.tool, "thread_status");
       assert.include(error.detail, "command-center");
       assert.deepStrictEqual(yield* recorded(harness.commands), []);
