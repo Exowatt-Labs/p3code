@@ -2993,6 +2993,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const isCard =
                           section === "active" || section === "pinned" || section === "working";
                         const rowVariant = isCard ? "card" : "slim";
+                        const relationshipOrigin = threadRelationships.originOf(
+                          thread.environmentId,
+                          thread.id,
+                        );
+                        const relationshipOriginThread = relationshipOrigin
+                          ? threadRelationships.threadById(
+                              thread.environmentId,
+                              relationshipOrigin.threadId,
+                            )
+                          : null;
+                        const relationshipCreatedBy = threadRelationships.createdBy(
+                          thread.environmentId,
+                          thread.id,
+                        );
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -3070,6 +3084,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
+                            relationshipOrigin={relationshipOrigin}
+                            relationshipOriginThread={relationshipOriginThread}
+                            relationshipCreatedBy={relationshipCreatedBy}
+                            relationshipDensity={exowattDensity}
+                            relationshipProjectTitleByKey={projectTitleByKey}
+                            onRelationshipNavigate={navigateRelationshipThread}
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??
                               EMPTY_PROVIDER_ENTRIES
