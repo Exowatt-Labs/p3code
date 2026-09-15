@@ -128,6 +128,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattFeadsMyIssues]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFeadsInbox]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFeadsAckNotifications]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFeadsOpenThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeVcsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
