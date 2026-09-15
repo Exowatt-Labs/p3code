@@ -83,6 +83,7 @@ import * as Stream from "effect/Stream";
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
 import * as OrchestrationEngine from "../../../orchestration/Services/OrchestrationEngine.ts";
 import * as ProjectionSnapshotQuery from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { startThreadWithMessage } from "../../../orchestration/StartThreadWithMessage.ts";
 import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { ThreadsToolkit } from "./tools.ts";
@@ -1135,14 +1136,9 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
   const messageId = yield* newId(MessageId.make);
   const title = input.title ?? deriveThreadTitle(input.text);
   const createdAt = yield* nowIso;
-  // `thread.turn.start.bootstrap` is expanded by the WebSocket layer, not the
-  // engine, so a direct engine dispatch has to issue the two commands itself:
-  // create the thread (stamped with the relay as origin), then start its
-  // first turn. The id is fresh, so there is no prior incarnation to drain.
-  const origin = callerOrigin(invocation);
-  yield* dispatch("thread_create", threadId, {
-    type: "thread.create",
-    commandId: yield* newCommandId("create-thread"),
+  // Shared with the feads "Open as P3 thread" action; the relay is stamped as
+  // origin so the UI can attribute the thread and its first turn.
+  const { sequence } = yield* startThreadWithMessage({
     threadId,
     projectId,
     title,
@@ -1151,20 +1147,12 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
     interactionMode,
     branch: input.branch ?? null,
     worktreePath: input.worktreePath ?? null,
-    ...origin,
+    messageId,
+    text: input.text,
+    ...callerOrigin(invocation),
     createdAt,
-  });
-  const { sequence } = yield* dispatch("thread_create", threadId, {
-    type: "thread.turn.start",
-    commandId: yield* newCommandId("create-turn"),
-    threadId,
-    message: { messageId, role: "user", text: input.text, attachments: [] },
-    modelSelection,
-    runtimeMode,
-    interactionMode,
-    ...origin,
-    createdAt,
-  });
+    commandSource: "command-center",
+  }).pipe(Effect.mapError((cause) => toolError("thread_create", threadId, cause.message)));
   yield* logWork("command-center.dispatched", { targetThreadId: threadId, targetTitle: title });
   return { threadId, title, messageId, sequence };
 });
