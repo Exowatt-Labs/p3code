@@ -180,6 +180,10 @@ import {
   ExowattSidebarThreadIcon,
   resolveExowattSidebarThreadIconName,
 } from "./exowatt/ExowattSidebarThreadIcon";
+import {
+  ExowattSidebarRelationshipChip,
+  type ExowattSidebarRelationshipThread,
+} from "./exowatt/ExowattSidebarRelationshipChip";
 import { SubagentIcon } from "./SubagentIcon";
 import { buildThreadActionMenuItems } from "./threadActionMenu.logic";
 import {
@@ -1170,6 +1174,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   // P3 compact density: tiny muted project label before the title on slim
   // rows (null when grouped by project or scoped to one project).
   exowattProjectPrefix?: string | null | undefined;
+  relationshipOrigin: ExowattThreadOriginSummary | null;
+  relationshipOriginThread: SidebarThreadSummary | null;
+  relationshipCreatedBy: ReadonlyArray<SidebarThreadSummary>;
+  relationshipDensity: "compact" | "comfortable";
+  relationshipProjectTitleByKey: ReadonlyMap<string, string>;
+  onRelationshipNavigate: (thread: ExowattSidebarRelationshipThread) => void;
   providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
@@ -1820,6 +1830,16 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
               </span>
             ) : null}
             {title}
+            {/* LegacySidebar intentionally has no relationship chip; this is the modern surface. */}
+            <ExowattSidebarRelationshipChip
+              origin={props.relationshipOrigin}
+              originThread={props.relationshipOriginThread}
+              createdBy={props.relationshipCreatedBy}
+              currentProjectId={thread.projectId}
+              density={props.relationshipDensity}
+              projectTitleByKey={props.relationshipProjectTitleByKey}
+              onNavigate={props.onRelationshipNavigate}
+            />
             {pinIndicator}
             {terminalStatusIcon}
             {isRegeneratingTitle ? (
@@ -2114,8 +2134,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
                 </span>
               )}
             </div>
-            <div className="mt-1 flex min-w-0">
+            <div className="mt-1 flex min-w-0 items-center gap-1.5">
               {title}
+              <ExowattSidebarRelationshipChip
+                origin={props.relationshipOrigin}
+                originThread={props.relationshipOriginThread}
+                createdBy={props.relationshipCreatedBy}
+                currentProjectId={thread.projectId}
+                density={props.relationshipDensity}
+                projectTitleByKey={props.relationshipProjectTitleByKey}
+                onNavigate={props.onRelationshipNavigate}
+              />
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
                   Regenerating title
@@ -2638,6 +2667,18 @@ export default function Sidebar() {
             ),
           ),
     [scopedProjectGroup],
+  );
+  const threadRelationships = useMemo(
+    () =>
+      buildExowattThreadRelationships(
+        threads.filter(
+          (thread) =>
+            thread.archivedAt === null &&
+            (scopedProjectKeys === null ||
+              scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+        ),
+      ),
+    [scopedProjectKeys, threads],
   );
   // A persisted scope whose project is gone falls back to all projects, but
   // only after every catalog environment has a live project snapshot. Cached
@@ -3177,6 +3218,13 @@ export default function Sidebar() {
       }
     },
     [clearPendingFileDrop, navigateToThread, queuePendingFileDrop, router],
+  );
+  const navigateRelationshipThread = useCallback(
+    (targetThread: ExowattSidebarRelationshipThread) =>
+      navigateToThread(
+        scopeThreadRef(targetThread.environmentId as EnvironmentId, targetThread.id as ThreadId),
+      ),
+    [navigateToThread],
   );
 
   const navigateToDraft = useCallback(
@@ -5255,6 +5303,20 @@ export default function Sidebar() {
                         const isCard =
                           section === "active" || section === "pinned" || section === "working";
                         const rowVariant = isCard ? "card" : "slim";
+                        const relationshipOrigin = threadRelationships.originOf(
+                          thread.environmentId,
+                          thread.id,
+                        );
+                        const relationshipOriginThread = relationshipOrigin
+                          ? threadRelationships.threadById(
+                              thread.environmentId,
+                              relationshipOrigin.threadId,
+                            )
+                          : null;
+                        const relationshipCreatedBy = threadRelationships.createdBy(
+                          thread.environmentId,
+                          thread.id,
+                        );
                         return (
                           <SidebarThreadRow
                             // Fade between card and compact rows while the outer
@@ -5325,6 +5387,12 @@ export default function Sidebar() {
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
+                            relationshipOrigin={relationshipOrigin}
+                            relationshipOriginThread={relationshipOriginThread}
+                            relationshipCreatedBy={relationshipCreatedBy}
+                            relationshipDensity={exowattDensity}
+                            relationshipProjectTitleByKey={projectTitleByKey}
+                            onRelationshipNavigate={navigateRelationshipThread}
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??
                               EMPTY_PROVIDER_ENTRIES
