@@ -152,15 +152,8 @@ import {
   type PendingUserInputDraftAnswer,
 } from "../pendingUserInput";
 import { useUiStateStore } from "../uiStateStore";
-import {
-  deriveExowattThreadsDigests,
-  type ExowattThreadsDigest,
-} from "../state/exowattThreadsDigests.logic";
-import {
-  deriveExowattThreadsNotes,
-  type ExowattThreadsNote,
-} from "../state/exowattThreadsNotes.logic";
-import { isRelayThread } from "../state/exowattRelayThread";
+import { deriveExowattThreadsDigests } from "../state/exowattThreadsDigests.logic";
+import { deriveExowattThreadsNotes } from "../state/exowattThreadsNotes.logic";
 import {
   latestWorkspaceMutationId,
   useWorkspaceMutationRefresh,
@@ -548,8 +541,6 @@ import {
 
 const EMPTY_ACTIVITIES: OrchestrationThreadActivity[] = [];
 const EMPTY_QUEUED_MESSAGES: QueuedComposerMessage[] = [];
-const EMPTY_THREADS_DIGESTS: ReadonlyArray<ExowattThreadsDigest> = [];
-const EMPTY_THREADS_NOTES: ReadonlyArray<ExowattThreadsNote> = [];
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -3752,14 +3743,13 @@ export default function ChatView(props: ChatViewProps) {
       storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
     };
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
-  const isRelay = activeThread != null && isRelayThread(activeThread);
   const threadsDigests = useMemo(
-    () => (isRelay ? deriveExowattThreadsDigests(threadActivities) : EMPTY_THREADS_DIGESTS),
-    [isRelay, threadActivities],
+    () => deriveExowattThreadsDigests(threadActivities),
+    [threadActivities],
   );
   const threadsNotes = useMemo(
-    () => (isRelay ? deriveExowattThreadsNotes(threadActivities) : EMPTY_THREADS_NOTES),
-    [isRelay, threadActivities],
+    () => deriveExowattThreadsNotes(threadActivities),
+    [threadActivities],
   );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =

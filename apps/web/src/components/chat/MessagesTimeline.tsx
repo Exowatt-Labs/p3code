@@ -453,7 +453,7 @@ interface MessagesTimelineProps {
   onSteerQueuedMessage?: (id: string) => void;
   steerQueuedMessageShortcutLabel?: string | null;
   onRemoveQueuedMessage?: (id: string) => void;
-  /** Listener digests and work-log notes; only a relay thread's chat passes them. */
+  /** Listener digests and work-log notes for this thread. */
   threadsDigests?: ReadonlyArray<ExowattThreadsDigest>;
   threadsNotes?: ReadonlyArray<ExowattThreadsNote>;
 }
@@ -2262,10 +2262,10 @@ function AgentNoteTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agen
   );
 }
 
-/** "via Threads" under a user message another thread's relay forwarded here. */
+/** "via Threads" under a user message another thread forwarded here. */
 function ForwardedViaCaption({ origin }: { origin: NonNullable<ChatMessage["origin"]> }) {
   const ctx = use(TimelineRowCtx);
-  const relay = useThreadShell({
+  const sourceThread = useThreadShell({
     environmentId: ctx.activeThreadEnvironmentId,
     threadId: origin.threadId,
   });
@@ -2274,7 +2274,7 @@ function ForwardedViaCaption({ origin }: { origin: NonNullable<ChatMessage["orig
       data-forwarded-via
       className="max-w-[80%] truncate pe-1 text-[11px] text-muted-foreground/70"
     >
-      via {relay?.title ?? "another thread"}
+      via {sourceThread?.title ?? "another thread"}
     </p>
   );
 }
