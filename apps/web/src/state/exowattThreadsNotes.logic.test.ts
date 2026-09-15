@@ -1,7 +1,7 @@
 import { EventId, type OrchestrationThreadActivity } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveExowattCommandCenterNotes } from "./exowattCommandCenterNotes.logic";
+import { deriveExowattThreadsNotes } from "./exowattThreadsNotes.logic";
 
 const NOW = Date.parse("2026-09-03T18:00:00.000Z");
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
@@ -26,9 +26,9 @@ function activity(
 
 const target = { targetThreadId: "readme", targetTitle: "Update README" };
 
-describe("deriveExowattCommandCenterNotes", () => {
+describe("deriveExowattThreadsNotes", () => {
   it("lists the relay's work and the supervisor's interventions in time order, tones intact", () => {
-    const notes = deriveExowattCommandCenterNotes([
+    const notes = deriveExowattThreadsNotes([
       activity("supervision.hold", "Gave up on Update README", {}, iso(-10_000), "error"),
       activity("command-center.dispatched", 'Dispatched "Update README"', target, iso(-60_000)),
       activity("tool.completed", "mcp_p3_thread_create", {}, iso(-59_000)),
@@ -56,7 +56,7 @@ describe("deriveExowattCommandCenterNotes", () => {
       at: number,
       outcome?: string,
     ) => activity(kind, summary, { ...target, listenId, ...(outcome ? { outcome } : {}) }, iso(at));
-    const notes = deriveExowattCommandCenterNotes([
+    const notes = deriveExowattThreadsNotes([
       listen("command-center.listen.started", 'Listening to "Update README"', "l1", -90_000),
       listen(
         "command-center.listen.ended",
@@ -91,8 +91,6 @@ describe("deriveExowattCommandCenterNotes", () => {
   });
 
   it("is empty for a thread with no relay or supervisor activity", () => {
-    expect(
-      deriveExowattCommandCenterNotes([activity("task.completed", "done", {}, iso(0))]),
-    ).toEqual([]);
+    expect(deriveExowattThreadsNotes([activity("task.completed", "done", {}, iso(0))])).toEqual([]);
   });
 });

@@ -91,7 +91,7 @@ describe("PhiProvider", () => {
     ]);
   });
 
-  it("offers the Command Center relay role on every model (Exowatt)", () => {
+  it("offers the Threads relay role on every model (Exowatt)", () => {
     const models = phiModelsFromRpc(
       { models: [{ provider: "openai", id: "luna", name: "Luna", reasoning: true }] },
       ["openrouter/custom"],

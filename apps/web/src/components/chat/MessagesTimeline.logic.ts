@@ -34,8 +34,8 @@ import {
   type WorkLogEntry,
   type WorkspaceState,
 } from "../../session-logic";
-import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
-import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
+import type { ExowattThreadsDigest } from "../../state/exowattThreadsDigests.logic";
+import type { ExowattThreadsNote } from "../../state/exowattThreadsNotes.logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import {
   type MessageId,
@@ -558,13 +558,13 @@ type MessagesTimelineRowContent =
       kind: "agent-digest";
       id: string;
       createdAt: string;
-      digest: ExowattCommandCenterDigest;
+      digest: ExowattThreadsDigest;
     }
   | {
       kind: "agent-note";
       id: string;
       createdAt: string;
-      note: ExowattCommandCenterNote;
+      note: ExowattThreadsNote;
     }
   | {
       kind: "workspace-state";

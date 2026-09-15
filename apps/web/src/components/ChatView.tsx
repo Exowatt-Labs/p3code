@@ -3989,14 +3989,12 @@ export default function ChatView(props: ChatViewProps) {
     };
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
   const isRelay = activeThread != null && isRelayThread(activeThread);
-  const commandCenterDigests = useMemo(
-    () =>
-      isRelay ? deriveExowattCommandCenterDigests(threadActivities) : EMPTY_COMMAND_CENTER_DIGESTS,
+  const threadsDigests = useMemo(
+    () => (isRelay ? deriveExowattThreadsDigests(threadActivities) : EMPTY_THREADS_DIGESTS),
     [isRelay, threadActivities],
   );
-  const commandCenterNotes = useMemo(
-    () =>
-      isRelay ? deriveExowattCommandCenterNotes(threadActivities) : EMPTY_COMMAND_CENTER_NOTES,
+  const threadsNotes = useMemo(
+    () => (isRelay ? deriveExowattThreadsNotes(threadActivities) : EMPTY_THREADS_NOTES),
     [isRelay, threadActivities],
   );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);

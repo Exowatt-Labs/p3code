@@ -200,7 +200,7 @@ describe("buildTraitsTriggerDisplay", () => {
   });
 });
 
-describe("buildTraitsTriggerDisplay for the Command Center relay", () => {
+describe("buildTraitsTriggerDisplay for the Threads relay", () => {
   const thinking = selectDescriptor(
     "thinkingLevel",
     [
@@ -214,7 +214,7 @@ describe("buildTraitsTriggerDisplay for the Command Center relay", () => {
       "agentProfile",
       [
         { id: "standard", label: "Standard agent", isDefault: true },
-        { id: "relay", label: "Command Center relay" },
+        { id: "relay", label: "Threads relay" },
       ],
       currentValue,
     );
@@ -227,7 +227,7 @@ describe("buildTraitsTriggerDisplay for the Command Center relay", () => {
         primarySelectDescriptorId: "thinkingLevel",
         ultrathinkPromptControlled: false,
       }),
-    ).toEqual({ label: "Thinking off · Command Center relay", showFastModeIcon: false });
+    ).toEqual({ label: "Thinking off · Threads relay", showFastModeIcon: false });
   });
 
   it("leaves a standard agent's thinking level alone", () => {

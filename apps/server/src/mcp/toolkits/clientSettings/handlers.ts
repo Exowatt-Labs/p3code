@@ -10,7 +10,7 @@ import {
   type ClientSettingsPushGetResult,
   ClientSettingsToolError,
   type ClientSettingsToolName,
-  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+  EXOWATT_THREADS_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,10 +28,10 @@ const toolError = (tool: ClientSettingsToolName, detail: string) =>
 const requireP3Access = (tool: ClientSettingsToolName) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY)) {
+    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
       return yield* toolError(
         tool,
-        `MCP credential does not grant the ${EXOWATT_COMMAND_CENTER_MCP_CAPABILITY} capability`,
+        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`,
       );
     }
     return invocation;
