@@ -75,7 +75,6 @@ import * as AnalyticsService from "../../telemetry/AnalyticsService.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
-import { isExowattRelayModelSelection } from "../phi/PhiRelayProfile.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ProjectionSnapshotQuery from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 const isModelSelection = Schema.is(ModelSelection);
@@ -753,20 +752,13 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     ),
   );
 
-  const prepareMcpSession = (
-    threadId: ThreadId,
-    providerInstanceId: ProviderInstanceId,
-    modelSelection?: ModelSelection,
-  ) =>
+  const prepareMcpSession = (threadId: ThreadId, providerInstanceId: ProviderInstanceId) =>
     Effect.gen(function* () {
       // Exowatt: every session gets the P3 tools (threads, projects, settings,
-      // harness) unless the user turned them off; a Threads relay
-      // session always gets the capability, since the thread_* tools are its
-      // whole job. Browser access stays its own switch.
-      const relay = isExowattRelayModelSelection(modelSelection);
+      // harness) when the setting is on. Browser access stays its own switch.
       const capabilities: Array<McpInvocationContext.McpCapability> = [];
       if (yield* agentBrowserAccessEnabled(threadId)) capabilities.push("preview");
-      if ((yield* agentThreadToolsEnabled) || relay) {
+      if (yield* agentThreadToolsEnabled) {
         capabilities.push(EXOWATT_THREADS_MCP_CAPABILITY);
       }
       if (capabilities.length === 0) {
@@ -784,7 +776,6 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         threadId,
         providerInstanceId,
         capabilities,
-        ...(relay ? { agentProfile: "relay" as const } : {}),
       });
       if (credential) {
         yield* Effect.sync(() => McpProviderSession.setMcpProviderSession(credential.config));
@@ -1074,7 +1065,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       const persistedCwd = readPersistedCwd(input.binding.runtimePayload);
       const persistedModelSelection = readPersistedModelSelection(input.binding.runtimePayload);
 
-      yield* prepareMcpSession(input.binding.threadId, bindingInstanceId, persistedModelSelection);
+      yield* prepareMcpSession(input.binding.threadId, bindingInstanceId);
       const resumed = yield* adapter
         .startSession({
           threadId: input.binding.threadId,
@@ -1305,7 +1296,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         }
         const adapter = yield* registry.getByInstance(resolvedInstanceId);
         yield* clearTurnAnalyticsSession(resolvedInstanceId, threadId);
-        yield* prepareMcpSession(threadId, resolvedInstanceId, input.modelSelection);
+        yield* prepareMcpSession(threadId, resolvedInstanceId);
         const session = yield* adapter
           .startSession({
             ...input,

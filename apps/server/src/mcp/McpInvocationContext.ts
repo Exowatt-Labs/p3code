@@ -8,14 +8,10 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-// Exowatt: "command-center" is granted to Threads relay sessions (see
-// toolkits/threads) and to environment-auth bearer sessions that hold
-// `orchestration:operate` (McpHttpServer). Provider sessions also carry their
-// agent profile so tools/list can describe relay and coordinator behavior
-// correctly.
+// Exowatt: "command-center" is granted to provider sessions when thread tools
+// are enabled and to environment-auth bearer sessions that hold
+// `orchestration:operate` (McpHttpServer).
 export type McpCapability = "preview" | "command-center";
-export type McpAgentProfile = "relay" | "standard";
-
 interface McpInvocationScopeBase {
   readonly environmentId: EnvironmentId;
   readonly capabilities: ReadonlySet<McpCapability>;
@@ -28,7 +24,6 @@ export interface McpProviderSessionScope extends McpInvocationScopeBase {
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
-  readonly agentProfile: McpAgentProfile;
 }
 
 /**

@@ -54,8 +54,8 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
   }),
 );
 
-// Exowatt: relay sessions carry the command-center capability; everything
-// else keeps upstream's preview-only default.
+// Exowatt: command-center is an explicit capability; the registry no longer
+// carries no role marker.
 it.effect("grants the requested capabilities and defaults to preview", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry(() => 1_000);
@@ -63,19 +63,16 @@ it.effect("grants the requested capabilities and defaults to preview", () =>
       threadId: ThreadId.make("thread-plain"),
       providerInstanceId: ProviderInstanceId.make("phi"),
     });
-    const relay = yield* registry.issue({
-      threadId: ThreadId.make("thread-relay"),
+    const threads = yield* registry.issue({
+      threadId: ThreadId.make("thread-threads"),
       providerInstanceId: ProviderInstanceId.make("phi"),
       capabilities: ["command-center"],
-      agentProfile: "relay",
     });
     const bearer = (header: string) => header.replace(/^Bearer\s+/, "");
     const plainScope = yield* registry.resolve(bearer(plain.config.authorizationHeader));
-    const relayScope = yield* registry.resolve(bearer(relay.config.authorizationHeader));
+    const threadsScope = yield* registry.resolve(bearer(threads.config.authorizationHeader));
     expect([...(plainScope?.capabilities ?? [])]).toEqual(["preview"]);
-    expect(plainScope?.agentProfile).toBe("standard");
-    expect([...(relayScope?.capabilities ?? [])]).toEqual(["command-center"]);
-    expect(relayScope?.agentProfile).toBe("relay");
+    expect([...(threadsScope?.capabilities ?? [])]).toEqual(["command-center"]);
   }),
 );
 

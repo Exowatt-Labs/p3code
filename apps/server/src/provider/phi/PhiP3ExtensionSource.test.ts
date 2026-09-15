@@ -39,26 +39,22 @@ describe("PhiP3ExtensionSource thread tools", () => {
   it("uses the coordinator contract for the baked thread tools", () => {
     const forward = PHI_P3_THREAD_TOOL_CATALOG.find((tool) => tool.name === "thread_forward");
     const create = PHI_P3_THREAD_TOOL_CATALOG.find((tool) => tool.name === "thread_create");
-    expect(forward?.description).toBe(
-      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForward,
-    );
-    expect(create?.description).toBe(
-      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreate,
-    );
+    expect(forward?.description).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForward);
+    expect(create?.description).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreate);
     expect(
       (forward?.inputSchema as { properties: { text: { description: string } } }).properties.text
         .description,
-    ).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForwardText);
+    ).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForwardText);
     expect(
       (create?.inputSchema as { properties: { text: { description: string } } }).properties.text
         .description,
-    ).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreateText);
+    ).toBe(EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreateText);
   });
 
   it("registers the bridged tools under the p3_ prefix only when the adapter says so", () => {
     expect(PHI_P3_EXTENSION_SOURCE).toContain(`process.env["${P3_PHI_THREAD_TOOLS_ENV}"] === "1"`);
     expect(PHI_P3_EXTENSION_SOURCE).toContain(`"${P3_PHI_THREAD_TOOL_PREFIX}"`);
-    expect(PHI_P3_EXTENSION_SOURCE).toContain('agentProfile !== "relay" && threadToolsEnabled');
+    expect(PHI_P3_EXTENSION_SOURCE).toContain("threadToolsEnabled && endpoint && authorization");
     // The catalog rides along as data, so the extension needs no runtime fetch.
     expect(PHI_P3_EXTENSION_SOURCE).toContain('"name":"thread_list"');
     // Tool calls go through a real MCP handshake, not bare tools/call posts.
