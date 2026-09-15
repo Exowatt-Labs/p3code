@@ -4533,7 +4533,6 @@ describe("agent browser access", () => {
           : undefined;
       const issued: Array<ThreadId> = [];
       const grantedCapabilities: Array<ReadonlyArray<string> | undefined> = [];
-      const requestedProfiles: Array<string | undefined> = [];
       const codex = makeFakeCodexAdapter();
       const providerAdapterLayer = Layer.succeed(
         ProviderAdapterRegistry.ProviderAdapterRegistry,
@@ -4594,7 +4593,6 @@ describe("agent browser access", () => {
           Effect.sync(() => {
             issued.push(request.threadId);
             grantedCapabilities.push(request.capabilities);
-            requestedProfiles.push(request.agentProfile);
             return undefined;
           }),
         revokeMcpCredential: (revoked) => Effect.sync(() => void revokedThreads.push(revoked)),
@@ -4634,10 +4632,12 @@ describe("agent browser access", () => {
         });
       }).pipe(Effect.provide(providerLayer));
 
-      return Object.assign(issued, { grantedCapabilities, requestedProfiles });
+      return Object.assign(issued, { grantedCapabilities });
     });
 
-  const relaySelection: ModelSelection = {
+  // Existing threads may retain the removed role in their persisted model
+  // selection. It is an unknown option and must not change capability grants.
+  const legacyRelaySelection: ModelSelection = {
     instanceId: codexInstanceId,
     model: "luna",
     options: [{ id: "agentProfile", value: "relay" }],
@@ -4711,47 +4711,18 @@ describe("agent browser access", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  // Exowatt: the Threads relay needs its thread_* tools even when the
-  // user has switched agent browser access off, and only relay sessions may
-  // carry the capability that unlocks them.
-  it.effect("grants command-center to a relay session even with everything switched off", () =>
-    Effect.gen(function* () {
-      const threadId = asThreadId("thread-relay-browser-off");
-
-      const issued = yield* startSessionWith(false, threadId, relaySelection, false);
-
-      assert.deepEqual([...issued], [threadId]);
-      assert.deepEqual(issued.grantedCapabilities, [["command-center"]]);
-      assert.deepEqual(issued.requestedProfiles, ["relay"]);
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("grants both capabilities to a relay session with browser access on", () =>
+  it.effect("ignores a legacy relay role when thread tools are switched off", () =>
     Effect.gen(function* () {
       const issued = yield* startSessionWith(
         true,
-        asThreadId("thread-relay-browser-on"),
-        relaySelection,
-      );
-
-      assert.deepEqual(issued.grantedCapabilities, [["preview", "command-center"]]);
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("never grants command-center to a standard session once thread tools are off", () =>
-    Effect.gen(function* () {
-      const issued = yield* startSessionWith(
-        true,
-        asThreadId("thread-standard"),
-        { ...relaySelection, options: [{ id: "agentProfile", value: "standard" }] },
+        asThreadId("thread-legacy-relay"),
+        legacyRelaySelection,
         false,
       );
 
       assert.deepEqual(issued.grantedCapabilities, [["preview"]]);
-      assert.deepEqual(issued.requestedProfiles, [undefined]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
-
   it.effect("keeps thread tools when the project disables browser access", () =>
     Effect.gen(function* () {
       const threadId = asThreadId("thread-project-browser-off");

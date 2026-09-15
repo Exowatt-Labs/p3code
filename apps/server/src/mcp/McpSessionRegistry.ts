@@ -16,11 +16,9 @@ export interface McpCredentialRequest {
   readonly providerInstanceId: ProviderInstanceId;
   /**
    * Exowatt: capabilities to grant. Defaults to `["preview"]`, upstream's
-   * only capability; Threads relay sessions add `"command-center"`.
+   * only capability; thread-tool-enabled sessions add `"command-center"`.
    */
   readonly capabilities?: ReadonlyArray<McpInvocationContext.McpCapability>;
-  /** Set only for the Threads relay; ordinary provider sessions default to standard. */
-  readonly agentProfile?: McpInvocationContext.McpAgentProfile;
 }
 
 export interface McpIssuedCredential {
@@ -136,7 +134,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         threadId: ThreadId.make(request.threadId),
         providerSessionId,
         providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
-        agentProfile: request.agentProfile ?? "standard",
         capabilities: new Set(request.capabilities ?? ["preview"]),
         issuedAt,
       };

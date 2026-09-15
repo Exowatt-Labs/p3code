@@ -69,7 +69,6 @@ function providerSession(): McpInvocationScope {
     threadId: ThreadId.make("thread-1"),
     providerSessionId: "session-1",
     providerInstanceId: ProviderInstanceId.make("phi"),
-    agentProfile: "standard",
     capabilities: new Set(["command-center"]),
     issuedAt: 0,
   };
