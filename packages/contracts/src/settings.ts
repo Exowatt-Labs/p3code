@@ -558,6 +558,10 @@ export function migrateLegacyClientSettingsInput(input: unknown): unknown {
       rest["exowatt.sidebarGroupByProject"] = true;
     }
   }
+  // Upstream's context-meter switch defaulted off and was persisted as such
+  // for every user, so its stored value says nothing about what they wanted.
+  // Drop it; `exowatt.contextWindowMeterHidden` is the only opt-out that counts.
+  delete rest.contextWindowMeterEnabled;
   return rest;
 }
 // Accepts any persisted input at runtime (retired keys included), but is typed

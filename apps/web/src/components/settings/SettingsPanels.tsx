@@ -711,7 +711,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
-      contextWindowMeterEnabled: DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled,
+      "exowatt.contextWindowMeterHidden":
+        DEFAULT_UNIFIED_SETTINGS["exowatt.contextWindowMeterHidden"],
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
@@ -1990,9 +1991,9 @@ function LegacyFeaturesSection() {
               description="Shows how full the context window is as a small ring next to the send button, for every provider."
               control={
                 <Switch
-                  checked={settings.contextWindowMeterEnabled}
+                  checked={!settings["exowatt.contextWindowMeterHidden"]}
                   onCheckedChange={(checked) =>
-                    updateSettings({ contextWindowMeterEnabled: Boolean(checked) })
+                    updateSettings({ "exowatt.contextWindowMeterHidden": !checked })
                   }
                   aria-label="Context window indicator"
                 />

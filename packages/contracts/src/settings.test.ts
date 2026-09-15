@@ -680,16 +680,21 @@ describe("ClientSettings sidebar", () => {
 });
 
 describe("ClientSettings context window meter", () => {
-  it("defaults on (Exowatt) and preserves an explicit opt-out", () => {
-    expect(decodeClientSettings({}).contextWindowMeterEnabled).toBe(true);
+  it("is shown by default and ignores the retired upstream switch on disk", () => {
+    expect(decodeClientSettings({})["exowatt.contextWindowMeterHidden"]).toBe(false);
+    // Upstream persisted its off-default for everyone; that value must not hide the ring.
+    const legacyOff = decodeClientSettings({ contextWindowMeterEnabled: false });
+    expect(legacyOff["exowatt.contextWindowMeterHidden"]).toBe(false);
+    expect(legacyOff.contextWindowMeterEnabled).toBe(true);
     expect(
-      decodeClientSettings({ contextWindowMeterEnabled: false }).contextWindowMeterEnabled,
-    ).toBe(false);
-    expect(
-      decodeClientSettings({ contextWindowMeterEnabled: true }).contextWindowMeterEnabled,
+      decodeClientSettings({ "exowatt.contextWindowMeterHidden": true })[
+        "exowatt.contextWindowMeterHidden"
+      ],
     ).toBe(true);
     expect(
-      decodeClientSettingsPatch({ contextWindowMeterEnabled: true }).contextWindowMeterEnabled,
+      decodeClientSettingsPatch({ "exowatt.contextWindowMeterHidden": true })[
+        "exowatt.contextWindowMeterHidden"
+      ],
     ).toBe(true);
   });
 });
