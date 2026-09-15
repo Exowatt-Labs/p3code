@@ -1459,7 +1459,7 @@ describe("PhiAdapter", () => {
                 usage: { input: 0, output: 0, turns: 0, toolCalls: 0, cost: 0 },
                 timeline: [],
                 finalText: "",
-                // Exowatt: a Command Center listener names the thread it watches.
+                // Exowatt: a Threads listener names the thread it watches.
                 monitorTarget: { threadId: "thread-watched" },
               },
             ],
@@ -2726,8 +2726,8 @@ describe("PhiAdapter", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  // Exowatt: the Command Center relay profile is applied at launch.
-  describe("Command Center relay profile", () => {
+  // Exowatt: the Threads relay profile is applied at launch.
+  describe("Threads relay profile", () => {
     const relaySelection = {
       instanceId: ProviderInstanceId.make("phi"),
       model: "openai/luna",

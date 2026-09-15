@@ -1,6 +1,6 @@
-// Exowatt distro: MCP tool contracts for the Command Center relay.
+// Exowatt distro: MCP tool contracts for the Threads relay.
 //
-// A Command Center thread runs a relay agent (Luna, thinking off) whose only
+// A Threads thread runs a relay agent (Luna, thinking off) whose only
 // job is to pass the user's words and decisions to other threads and to wait
 // on them. These schemas describe the `thread_*` and `project_*` tools that
 // agent, its listener subagents, and outside coding agents holding an agent
@@ -40,11 +40,11 @@ import {
 } from "./orchestration.ts";
 import { SubagentIconName } from "./subagentIcons.ts";
 
-/** MCP capability a credential must carry to call the Command Center tools. */
-export const EXOWATT_COMMAND_CENTER_MCP_CAPABILITY = "command-center";
+/** MCP capability a credential must carry to call the Threads tools. */
+export const EXOWATT_THREADS_MCP_CAPABILITY = "command-center";
 
 /**
- * Phi model option that turns a thread into the Command Center relay. It rides
+ * Phi model option that turns a thread into the Threads relay. It rides
  * `ModelSelection.options` so it persists with the thread, shows up in the
  * composer's traits picker with no extra UI, and reaches the provider adapter
  * on every session start.
@@ -66,7 +66,7 @@ export const EXOWATT_RELAY_AGENT_PROFILE: ExowattAgentProfile = "relay";
  * - `idle`: no turn has run yet, or the last one was interrupted.
  * - `archived`: the thread is archived; nothing more will happen.
  */
-export const CommandCenterThreadState = Schema.Literals([
+export const ThreadsThreadState = Schema.Literals([
   "running",
   "needs-you",
   "failed",
@@ -74,23 +74,18 @@ export const CommandCenterThreadState = Schema.Literals([
   "idle",
   "archived",
 ]);
-export type CommandCenterThreadState = typeof CommandCenterThreadState.Type;
+export type ThreadsThreadState = typeof ThreadsThreadState.Type;
 
 /** The three states a listener returns on; `timeout` means "still going". */
-export const CommandCenterMilestone = Schema.Literals([
-  "finished",
-  "needs-you",
-  "failed",
-  "timeout",
-]);
-export type CommandCenterMilestone = typeof CommandCenterMilestone.Type;
+export const ThreadsMilestone = Schema.Literals(["finished", "needs-you", "failed", "timeout"]);
+export type ThreadsMilestone = typeof ThreadsMilestone.Type;
 
 /**
  * One thing a thread is waiting on the user for, in the words the thread
  * used. The relay shows it verbatim and passes the user's answer back with
  * `thread_respond`.
  */
-export const CommandCenterPendingRequest = Schema.Struct({
+export const ThreadsPendingRequest = Schema.Struct({
   requestId: ApprovalRequestId,
   kind: Schema.Literals(["approval", "question"]),
   /** What the thread asked: the approval detail or the question text(s). */
@@ -100,23 +95,23 @@ export const CommandCenterPendingRequest = Schema.Struct({
   /** Question ids to key `answers` by; empty for approvals. */
   questionIds: Schema.Array(TrimmedNonEmptyString),
 });
-export type CommandCenterPendingRequest = typeof CommandCenterPendingRequest.Type;
+export type ThreadsPendingRequest = typeof ThreadsPendingRequest.Type;
 
 /** Latest durable Phi workspace-state recorded for a thread, if Phi supplied one. */
-export const CommandCenterWorkspaceState = Schema.Struct({
+export const ThreadsWorkspaceState = Schema.Struct({
   endState: Schema.Literals(["complete", "awaiting-human", "mid-work", "blocked-approval"]),
   question: Schema.NullOr(TrimmedNonEmptyString),
   openItems: Schema.Array(TrimmedNonEmptyString),
   feadsEpic: Schema.NullOr(TrimmedNonEmptyString),
   recordedAt: IsoDateTime,
 });
-export type CommandCenterWorkspaceState = typeof CommandCenterWorkspaceState.Type;
+export type ThreadsWorkspaceState = typeof ThreadsWorkspaceState.Type;
 
-const commandCenterThreadSummaryFields = {
+const threadsThreadSummaryFields = {
   threadId: ThreadId,
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
-  state: CommandCenterThreadState,
+  state: ThreadsThreadState,
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   sessionStatus: Schema.NullOr(TrimmedNonEmptyString),
   sessionError: Schema.NullOr(TrimmedNonEmptyString),
@@ -128,18 +123,18 @@ const commandCenterThreadSummaryFields = {
 } as const;
 
 /** One row of `thread_list`: the status without the (per-thread) pending requests. */
-export const CommandCenterThreadSummary = Schema.Struct(commandCenterThreadSummaryFields);
-export type CommandCenterThreadSummary = typeof CommandCenterThreadSummary.Type;
+export const ThreadsThreadSummary = Schema.Struct(threadsThreadSummaryFields);
+export type ThreadsThreadSummary = typeof ThreadsThreadSummary.Type;
 
-export const CommandCenterThreadStatus = Schema.Struct({
-  ...commandCenterThreadSummaryFields,
-  pendingRequests: Schema.Array(CommandCenterPendingRequest),
-  latestWorkspaceState: Schema.NullOr(CommandCenterWorkspaceState),
+export const ThreadsThreadStatus = Schema.Struct({
+  ...threadsThreadSummaryFields,
+  pendingRequests: Schema.Array(ThreadsPendingRequest),
+  latestWorkspaceState: Schema.NullOr(ThreadsWorkspaceState),
 }).annotate({
   description:
     "A compact view of one thread: where it stands and whether it is waiting on the user.",
 });
-export type CommandCenterThreadStatus = typeof CommandCenterThreadStatus.Type;
+export type ThreadsThreadStatus = typeof ThreadsThreadStatus.Type;
 
 /**
  * Everything the thread header, sidebar row and composer show about one
@@ -147,9 +142,9 @@ export type CommandCenterThreadStatus = typeof CommandCenterThreadStatus.Type;
  * works (branch / worktree / linked PR), and the shelf flags the sidebar
  * sorts by. Read-only companion to `thread_update`.
  */
-export const CommandCenterThreadDetail = Schema.Struct({
-  ...commandCenterThreadSummaryFields,
-  pendingRequests: Schema.Array(CommandCenterPendingRequest),
+export const ThreadsThreadDetail = Schema.Struct({
+  ...threadsThreadSummaryFields,
+  pendingRequests: Schema.Array(ThreadsPendingRequest),
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -174,28 +169,28 @@ export const CommandCenterThreadDetail = Schema.Struct({
 }).annotate({
   description: "Every field the P3 thread header and sidebar row render for one thread.",
 });
-export type CommandCenterThreadDetail = typeof CommandCenterThreadDetail.Type;
+export type ThreadsThreadDetail = typeof ThreadsThreadDetail.Type;
 
-export const CommandCenterProject = Schema.Struct({
+export const ThreadsProject = Schema.Struct({
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
   defaultModelSelection: Schema.NullOr(ModelSelection),
   updatedAt: IsoDateTime,
 });
-export type CommandCenterProject = typeof CommandCenterProject.Type;
+export type ThreadsProject = typeof ThreadsProject.Type;
 
-export const CommandCenterProjectListResult = Schema.Struct({
-  projects: Schema.Array(CommandCenterProject),
+export const ThreadsProjectListResult = Schema.Struct({
+  projects: Schema.Array(ThreadsProject),
 });
-export type CommandCenterProjectListResult = typeof CommandCenterProjectListResult.Type;
+export type ThreadsProjectListResult = typeof ThreadsProjectListResult.Type;
 
-export const CommandCenterThreadListInput = Schema.Struct({
+export const ThreadsThreadListInput = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({ description: "Only threads in this project. Defaults to every project." }),
   ),
   state: Schema.optional(
-    Schema.Array(CommandCenterThreadState).annotate({
+    Schema.Array(ThreadsThreadState).annotate({
       description:
         'Only threads in these states, e.g. ["needs-you"]. Defaults to every active state; include `archived` to see archived threads.',
     }),
@@ -206,16 +201,16 @@ export const CommandCenterThreadListInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterThreadListInput = typeof CommandCenterThreadListInput.Type;
+export type ThreadsThreadListInput = typeof ThreadsThreadListInput.Type;
 
-export const CommandCenterThreadListResult = Schema.Struct({
-  threads: Schema.Array(CommandCenterThreadSummary),
+export const ThreadsThreadListResult = Schema.Struct({
+  threads: Schema.Array(ThreadsThreadSummary),
   /** Threads that matched before `limit` was applied. */
   total: NonNegativeInt,
 });
-export type CommandCenterThreadListResult = typeof CommandCenterThreadListResult.Type;
+export type ThreadsThreadListResult = typeof ThreadsThreadListResult.Type;
 
-export const CommandCenterTranscriptInput = Schema.Struct({
+export const ThreadsTranscriptInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to read." }),
   turnLimit: Schema.optional(
     PositiveInt.annotate({
@@ -233,9 +228,9 @@ export const CommandCenterTranscriptInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterTranscriptInput = typeof CommandCenterTranscriptInput.Type;
+export type ThreadsTranscriptInput = typeof ThreadsTranscriptInput.Type;
 
-export const CommandCenterTranscriptMessage = Schema.Struct({
+export const ThreadsTranscriptMessage = Schema.Struct({
   messageId: MessageId,
   role: OrchestrationMessageRole,
   text: Schema.String,
@@ -246,23 +241,23 @@ export const CommandCenterTranscriptMessage = Schema.Struct({
   originThreadId: Schema.NullOr(ThreadId),
   createdAt: IsoDateTime,
 });
-export type CommandCenterTranscriptMessage = typeof CommandCenterTranscriptMessage.Type;
+export type ThreadsTranscriptMessage = typeof ThreadsTranscriptMessage.Type;
 
-export const CommandCenterTranscriptResult = Schema.Struct({
+export const ThreadsTranscriptResult = Schema.Struct({
   threadId: ThreadId,
   title: TrimmedNonEmptyString,
-  state: CommandCenterThreadState,
+  state: ThreadsThreadState,
   /** Oldest first within the page. */
-  messages: Schema.Array(CommandCenterTranscriptMessage),
+  messages: Schema.Array(ThreadsTranscriptMessage),
   page: Schema.Struct({
     /** Pass back as `beforeCursor` for the next older page; null when fully read. */
     beforeCursor: Schema.NullOr(TrimmedNonEmptyString),
     hasMore: Schema.Boolean,
   }),
 });
-export type CommandCenterTranscriptResult = typeof CommandCenterTranscriptResult.Type;
+export type ThreadsTranscriptResult = typeof ThreadsTranscriptResult.Type;
 
-export const CommandCenterSummariesInput = Schema.Struct({
+export const ThreadsSummariesInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to summarize." }),
   limit: Schema.optional(
     PositiveInt.annotate({
@@ -276,10 +271,10 @@ export const CommandCenterSummariesInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterSummariesInput = typeof CommandCenterSummariesInput.Type;
+export type ThreadsSummariesInput = typeof ThreadsSummariesInput.Type;
 
 /** A subagent / workflow task that finished, with the digest it reported. */
-export const CommandCenterTaskCompletion = Schema.Struct({
+export const ThreadsTaskCompletion = Schema.Struct({
   taskId: TrimmedNonEmptyString,
   status: Schema.Literals(["completed", "failed", "stopped"]),
   title: Schema.NullOr(TrimmedNonEmptyString),
@@ -290,10 +285,10 @@ export const CommandCenterTaskCompletion = Schema.Struct({
   turnId: Schema.NullOr(TurnId),
   createdAt: IsoDateTime,
 });
-export type CommandCenterTaskCompletion = typeof CommandCenterTaskCompletion.Type;
+export type ThreadsTaskCompletion = typeof ThreadsTaskCompletion.Type;
 
 /** One relay work-log row: what this thread did to another thread. */
-export const CommandCenterWorkLogEntry = Schema.Struct({
+export const ThreadsWorkLogEntry = Schema.Struct({
   kind: TrimmedNonEmptyString,
   summary: TrimmedNonEmptyString,
   targetThreadId: Schema.NullOr(ThreadId),
@@ -301,28 +296,28 @@ export const CommandCenterWorkLogEntry = Schema.Struct({
   outcome: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
 });
-export type CommandCenterWorkLogEntry = typeof CommandCenterWorkLogEntry.Type;
+export type ThreadsWorkLogEntry = typeof ThreadsWorkLogEntry.Type;
 
-export const CommandCenterSummariesResult = Schema.Struct({
+export const ThreadsSummariesResult = Schema.Struct({
   threadId: ThreadId,
   title: TrimmedNonEmptyString,
-  state: CommandCenterThreadState,
+  state: ThreadsThreadState,
   latestTurn: Schema.NullOr(OrchestrationLatestTurn),
   /** The assistant's final message of the latest turn, when it has one. */
   latestAssistantText: Schema.NullOr(Schema.String),
   latestAssistantTruncated: Schema.Boolean,
-  latestWorkspaceState: Schema.NullOr(CommandCenterWorkspaceState),
+  latestWorkspaceState: Schema.NullOr(ThreadsWorkspaceState),
   /** Newest first. */
-  taskCompletions: Schema.Array(CommandCenterTaskCompletion),
+  taskCompletions: Schema.Array(ThreadsTaskCompletion),
   /** Newest first. */
-  workLog: Schema.Array(CommandCenterWorkLogEntry),
+  workLog: Schema.Array(ThreadsWorkLogEntry),
 });
-export type CommandCenterSummariesResult = typeof CommandCenterSummariesResult.Type;
+export type ThreadsSummariesResult = typeof ThreadsSummariesResult.Type;
 
-export const CommandCenterThreadTargetInput = Schema.Struct({
+export const ThreadsThreadTargetInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to act on." }),
 });
-export type CommandCenterThreadTargetInput = typeof CommandCenterThreadTargetInput.Type;
+export type ThreadsThreadTargetInput = typeof ThreadsThreadTargetInput.Type;
 
 /**
  * The relay profile passes the user's words through unchanged; ordinary agents
@@ -352,15 +347,15 @@ export const EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS = {
   },
 } as const;
 
-export const CommandCenterForwardInput = Schema.Struct({
+export const ThreadsForwardInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread that should receive the message." }),
   text: TrimmedNonEmptyString.annotate({
     description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForwardText,
   }),
 });
-export type CommandCenterForwardInput = typeof CommandCenterForwardInput.Type;
+export type ThreadsForwardInput = typeof ThreadsForwardInput.Type;
 
-export const CommandCenterCreateThreadInput = Schema.Struct({
+export const ThreadsCreateThreadInput = Schema.Struct({
   text: TrimmedNonEmptyString.annotate({
     description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreateText,
   }),
@@ -405,9 +400,9 @@ export const CommandCenterCreateThreadInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterCreateThreadInput = typeof CommandCenterCreateThreadInput.Type;
+export type ThreadsCreateThreadInput = typeof ThreadsCreateThreadInput.Type;
 
-export const CommandCenterUpdateInput = Schema.Struct({
+export const ThreadsUpdateInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to change." }),
   title: Schema.optional(TrimmedNonEmptyString.annotate({ description: "New title." })),
   modelSelection: Schema.optional(
@@ -472,9 +467,9 @@ export const CommandCenterUpdateInput = Schema.Struct({
     ),
   ),
 });
-export type CommandCenterUpdateInput = typeof CommandCenterUpdateInput.Type;
+export type ThreadsUpdateInput = typeof ThreadsUpdateInput.Type;
 
-export const CommandCenterRespondInput = Schema.Struct({
+export const ThreadsRespondInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread that asked." }),
   requestId: Schema.optional(
     ApprovalRequestId.annotate({
@@ -493,26 +488,26 @@ export const CommandCenterRespondInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterRespondInput = typeof CommandCenterRespondInput.Type;
+export type ThreadsRespondInput = typeof ThreadsRespondInput.Type;
 
-export const CommandCenterSupervisionPolicyInput = Schema.Struct({
+export const ThreadsSupervisionPolicyInput = Schema.Struct({
   idleThresholdMs: Schema.optional(PositiveInt),
   maxSessionRestarts: Schema.optional(NonNegativeInt),
   maxFailuresPerStep: Schema.optional(PositiveInt),
 });
-export type CommandCenterSupervisionPolicyInput = typeof CommandCenterSupervisionPolicyInput.Type;
+export type ThreadsSupervisionPolicyInput = typeof ThreadsSupervisionPolicyInput.Type;
 
-export const CommandCenterSuperviseInput = Schema.Struct({
+export const ThreadsSuperviseInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to keep alive." }),
   policy: Schema.optional(
-    CommandCenterSupervisionPolicyInput.annotate({
+    ThreadsSupervisionPolicyInput.annotate({
       description: "Overrides for the default policy. Omit to use the defaults.",
     }),
   ),
 });
-export type CommandCenterSuperviseInput = typeof CommandCenterSuperviseInput.Type;
+export type ThreadsSuperviseInput = typeof ThreadsSuperviseInput.Type;
 
-export const CommandCenterListenInput = Schema.Struct({
+export const ThreadsListenInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to wait on." }),
   timeoutMs: Schema.optional(
     PositiveInt.annotate({
@@ -521,18 +516,18 @@ export const CommandCenterListenInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterListenInput = typeof CommandCenterListenInput.Type;
+export type ThreadsListenInput = typeof ThreadsListenInput.Type;
 
 /**
  * `confirm` on the destructive tools. Spelled as a literal `true` so a model
  * cannot delete anything by passing the id alone, and so the refusal shows up
  * as a schema error naming the field.
  */
-const CommandCenterConfirmField = Schema.Literal(true).annotate({
+const ThreadsConfirmField = Schema.Literal(true).annotate({
   description: "Must be exactly true. This action cannot be undone.",
 });
 
-export const CommandCenterInterruptInput = Schema.Struct({
+export const ThreadsInterruptInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread whose running turn should stop." }),
   turnId: Schema.optional(
     TurnId.annotate({
@@ -541,15 +536,15 @@ export const CommandCenterInterruptInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterInterruptInput = typeof CommandCenterInterruptInput.Type;
+export type ThreadsInterruptInput = typeof ThreadsInterruptInput.Type;
 
-export const CommandCenterDeleteThreadInput = Schema.Struct({
+export const ThreadsDeleteThreadInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to delete, permanently." }),
-  confirm: CommandCenterConfirmField,
+  confirm: ThreadsConfirmField,
 });
-export type CommandCenterDeleteThreadInput = typeof CommandCenterDeleteThreadInput.Type;
+export type ThreadsDeleteThreadInput = typeof ThreadsDeleteThreadInput.Type;
 
-export const CommandCenterPinInput = Schema.Struct({
+export const ThreadsPinInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to pin." }),
   orderKey: Schema.optional(
     TrimmedNonEmptyString.annotate({
@@ -558,27 +553,27 @@ export const CommandCenterPinInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterPinInput = typeof CommandCenterPinInput.Type;
+export type ThreadsPinInput = typeof ThreadsPinInput.Type;
 
-export const CommandCenterPinReorderInput = Schema.Struct({
+export const ThreadsPinReorderInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The pinned thread to move." }),
   orderKey: TrimmedNonEmptyString.annotate({
     description:
       "The thread's new slot: a key that sorts (plain string comparison) between the two threads it should land between. Only this thread's key changes.",
   }),
 });
-export type CommandCenterPinReorderInput = typeof CommandCenterPinReorderInput.Type;
+export type ThreadsPinReorderInput = typeof ThreadsPinReorderInput.Type;
 
-export const CommandCenterSnoozeInput = Schema.Struct({
+export const ThreadsSnoozeInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to snooze." }),
   snoozedUntil: IsoDateTime.annotate({
     description:
       "ISO timestamp to snooze until, e.g. 2026-09-10T09:00:00.000Z. The thread hides from the active list until then.",
   }),
 });
-export type CommandCenterSnoozeInput = typeof CommandCenterSnoozeInput.Type;
+export type ThreadsSnoozeInput = typeof ThreadsSnoozeInput.Type;
 
-export const CommandCenterSearchInput = Schema.Struct({
+export const ThreadsSearchInput = Schema.Struct({
   query: TrimmedString.check(Schema.isMinLength(2), Schema.isMaxLength(200)).annotate({
     description: "Text to look for in thread titles, user messages and assistant replies.",
   }),
@@ -588,16 +583,16 @@ export const CommandCenterSearchInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterSearchInput = typeof CommandCenterSearchInput.Type;
+export type ThreadsSearchInput = typeof ThreadsSearchInput.Type;
 
-export const CommandCenterSearchResult = Schema.Struct({
+export const ThreadsSearchResult = Schema.Struct({
   /**
    * One row per matching thread, with the snippet that matched. Follow up with
    * `thread_detail` or `thread_transcript` for the thread itself.
    */
   matches: Schema.Array(OrchestrationThreadSearchMatch),
 });
-export type CommandCenterSearchResult = typeof CommandCenterSearchResult.Type;
+export type ThreadsSearchResult = typeof ThreadsSearchResult.Type;
 
 /**
  * Which checkpoint range to diff. Exactly one of the three forms:
@@ -607,7 +602,7 @@ export type CommandCenterSearchResult = typeof CommandCenterSearchResult.Type;
  * - `full: true` with `toTurnCount` (or `turnCount`): the thread's whole
  *   change set, turn 0 → that turn.
  */
-export const CommandCenterDiffInput = Schema.Struct({
+export const ThreadsDiffInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to diff." }),
   turnCount: Schema.optional(
     PositiveInt.annotate({
@@ -640,9 +635,9 @@ export const CommandCenterDiffInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterDiffInput = typeof CommandCenterDiffInput.Type;
+export type ThreadsDiffInput = typeof ThreadsDiffInput.Type;
 
-export const CommandCenterDiffResult = Schema.Struct({
+export const ThreadsDiffResult = Schema.Struct({
   threadId: ThreadId,
   /** The range actually diffed, after the input form was resolved. */
   fromTurnCount: NonNegativeInt,
@@ -654,19 +649,19 @@ export const CommandCenterDiffResult = Schema.Struct({
   /** true when the patch was cut at `maxChars`; narrow the range to see the rest. */
   truncated: Schema.Boolean,
 });
-export type CommandCenterDiffResult = typeof CommandCenterDiffResult.Type;
+export type ThreadsDiffResult = typeof ThreadsDiffResult.Type;
 
-export const CommandCenterRevertInput = Schema.Struct({
+export const ThreadsRevertInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to roll back." }),
   turnCount: NonNegativeInt.annotate({
     description:
       "Restore the workspace to this turn's checkpoint. 0 is the state the thread started from. Later turns' file changes are discarded.",
   }),
-  confirm: CommandCenterConfirmField,
+  confirm: ThreadsConfirmField,
 });
-export type CommandCenterRevertInput = typeof CommandCenterRevertInput.Type;
+export type ThreadsRevertInput = typeof ThreadsRevertInput.Type;
 
-export const CommandCenterCreateProjectInput = Schema.Struct({
+export const ThreadsCreateProjectInput = Schema.Struct({
   title: TrimmedNonEmptyString.annotate({
     description: "Project name, as it should read in the sidebar.",
   }),
@@ -686,9 +681,9 @@ export const CommandCenterCreateProjectInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterCreateProjectInput = typeof CommandCenterCreateProjectInput.Type;
+export type ThreadsCreateProjectInput = typeof ThreadsCreateProjectInput.Type;
 
-export const CommandCenterUpdateProjectInput = Schema.Struct({
+export const ThreadsUpdateProjectInput = Schema.Struct({
   projectId: ProjectId.annotate({ description: "The project to change." }),
   title: Schema.optional(TrimmedNonEmptyString.annotate({ description: "New project name." })),
   workspaceRoot: Schema.optional(
@@ -719,79 +714,79 @@ export const CommandCenterUpdateProjectInput = Schema.Struct({
     }),
   ),
 });
-export type CommandCenterUpdateProjectInput = typeof CommandCenterUpdateProjectInput.Type;
+export type ThreadsUpdateProjectInput = typeof ThreadsUpdateProjectInput.Type;
 
-export const CommandCenterDeleteProjectInput = Schema.Struct({
+export const ThreadsDeleteProjectInput = Schema.Struct({
   projectId: ProjectId.annotate({ description: "The project to delete, permanently." }),
   force: Schema.optional(
     Schema.Boolean.annotate({
       description: "true deletes the project even when it still has threads.",
     }),
   ),
-  confirm: CommandCenterConfirmField,
+  confirm: ThreadsConfirmField,
 });
-export type CommandCenterDeleteProjectInput = typeof CommandCenterDeleteProjectInput.Type;
+export type ThreadsDeleteProjectInput = typeof ThreadsDeleteProjectInput.Type;
 
 /** Every mutation returns the sequence of the event it produced. */
-export const CommandCenterMutationResult = Schema.Struct({
+export const ThreadsMutationResult = Schema.Struct({
   threadId: ThreadId,
   sequence: NonNegativeInt,
 });
-export type CommandCenterMutationResult = typeof CommandCenterMutationResult.Type;
+export type ThreadsMutationResult = typeof ThreadsMutationResult.Type;
 
 /** Every project mutation returns the sequence of the event it produced. */
-export const CommandCenterProjectMutationResult = Schema.Struct({
+export const ThreadsProjectMutationResult = Schema.Struct({
   projectId: ProjectId,
   sequence: NonNegativeInt,
 });
-export type CommandCenterProjectMutationResult = typeof CommandCenterProjectMutationResult.Type;
+export type ThreadsProjectMutationResult = typeof ThreadsProjectMutationResult.Type;
 
-export const CommandCenterCreateProjectResult = Schema.Struct({
+export const ThreadsCreateProjectResult = Schema.Struct({
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   /** The normalized absolute root the server settled on. */
   workspaceRoot: TrimmedNonEmptyString,
   sequence: NonNegativeInt,
 });
-export type CommandCenterCreateProjectResult = typeof CommandCenterCreateProjectResult.Type;
+export type ThreadsCreateProjectResult = typeof ThreadsCreateProjectResult.Type;
 
-export const CommandCenterForwardResult = Schema.Struct({
+export const ThreadsForwardResult = Schema.Struct({
   threadId: ThreadId,
   messageId: MessageId,
   sequence: NonNegativeInt,
 });
-export type CommandCenterForwardResult = typeof CommandCenterForwardResult.Type;
+export type ThreadsForwardResult = typeof ThreadsForwardResult.Type;
 
-export const CommandCenterCreateThreadResult = Schema.Struct({
+export const ThreadsCreateThreadResult = Schema.Struct({
   threadId: ThreadId,
   title: TrimmedNonEmptyString,
   messageId: MessageId,
   sequence: NonNegativeInt,
 });
-export type CommandCenterCreateThreadResult = typeof CommandCenterCreateThreadResult.Type;
+export type ThreadsCreateThreadResult = typeof ThreadsCreateThreadResult.Type;
 
-export const CommandCenterListenResult = Schema.Struct({
+export const ThreadsListenResult = Schema.Struct({
   threadId: ThreadId,
-  milestone: CommandCenterMilestone,
+  milestone: ThreadsMilestone,
   /**
    * One human-readable line, e.g. `finished — "Update README"`. A listener
    * running with thinking off reports this verbatim instead of restating the
    * status record.
    */
   summary: TrimmedNonEmptyString,
-  status: CommandCenterThreadStatus,
+  status: ThreadsThreadStatus,
   waitedMs: NonNegativeInt,
 });
-export type CommandCenterListenResult = typeof CommandCenterListenResult.Type;
+export type ThreadsListenResult = typeof ThreadsListenResult.Type;
 
 /**
- * Work log the Command Center tools leave on the *relay* thread: one activity
+ * Work log the Threads tools leave on the *relay* thread: one activity
  * per thing the relay did to another thread. The UI derives "dispatched by",
  * "watched by", "forwarded" and the chat's quiet work-log rows from these, so
  * neither side polls. `listen.started`/`listen.ended` pair up by `listenId`;
  * a started row with no ended row is a listener still attached.
  */
-export const EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS = {
+export const EXOWATT_THREADS_ACTIVITY_KINDS = {
   dispatched: "command-center.dispatched",
   forwarded: "command-center.forwarded",
   responded: "command-center.responded",
@@ -801,17 +796,14 @@ export const EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS = {
   listenStarted: "command-center.listen.started",
   listenEnded: "command-center.listen.ended",
 } as const;
-export type ExowattCommandCenterActivityKind =
-  (typeof EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS)[keyof typeof EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS];
+export type ExowattThreadsActivityKind =
+  (typeof EXOWATT_THREADS_ACTIVITY_KINDS)[keyof typeof EXOWATT_THREADS_ACTIVITY_KINDS];
 
 /** How a `thread_listen` call ended: a milestone, or the call was cut off. */
-export const CommandCenterListenOutcome = Schema.Union([
-  CommandCenterMilestone,
-  Schema.Literal("interrupted"),
-]);
-export type CommandCenterListenOutcome = typeof CommandCenterListenOutcome.Type;
+export const ThreadsListenOutcome = Schema.Union([ThreadsMilestone, Schema.Literal("interrupted")]);
+export type ThreadsListenOutcome = typeof ThreadsListenOutcome.Type;
 
-export const CommandCenterWorkLogPayload = Schema.Struct({
+export const ThreadsWorkLogPayload = Schema.Struct({
   targetThreadId: ThreadId,
   targetTitle: TrimmedNonEmptyString,
   /** `forwarded`: the message that landed on the target. */
@@ -821,11 +813,11 @@ export const CommandCenterWorkLogPayload = Schema.Struct({
   /** `listen.*`: pairs a started row with its ended row. */
   listenId: Schema.optional(TrimmedNonEmptyString),
   /** `listen.ended`: why the listener let go. */
-  outcome: Schema.optional(CommandCenterListenOutcome),
+  outcome: Schema.optional(ThreadsListenOutcome),
 });
-export type CommandCenterWorkLogPayload = typeof CommandCenterWorkLogPayload.Type;
+export type ThreadsWorkLogPayload = typeof ThreadsWorkLogPayload.Type;
 
-export const CommandCenterToolName = Schema.Literals([
+export const ThreadsToolName = Schema.Literals([
   "project_list",
   "project_create",
   "project_update",
@@ -855,12 +847,14 @@ export const CommandCenterToolName = Schema.Literals([
   "thread_unsupervise",
   "thread_listen",
 ]);
-export type CommandCenterToolName = typeof CommandCenterToolName.Type;
+export type ThreadsToolName = typeof ThreadsToolName.Type;
 
-export class CommandCenterToolError extends Schema.TaggedErrorClass<CommandCenterToolError>()(
+// Keep the legacy runtime discriminator so errors created through either the
+// Threads name or the deprecated CommandCenter alias remain decodable.
+export class ThreadsToolError extends Schema.TaggedErrorClass<ThreadsToolError>()(
   "CommandCenterToolError",
   {
-    tool: CommandCenterToolName,
+    tool: ThreadsToolName,
     threadId: Schema.NullOr(ThreadId),
     detail: Schema.String,
   },
@@ -869,3 +863,159 @@ export class CommandCenterToolError extends Schema.TaggedErrorClass<CommandCente
     return `${this.tool} failed${this.threadId ? ` for thread ${this.threadId}` : ""}: ${this.detail}`;
   }
 }
+
+// Backwards-compatible aliases for downstream forks. Remove after one release.
+/** @deprecated Use EXOWATT_THREADS_MCP_CAPABILITY. */
+export const EXOWATT_COMMAND_CENTER_MCP_CAPABILITY = EXOWATT_THREADS_MCP_CAPABILITY;
+/** @deprecated Use EXOWATT_THREADS_ACTIVITY_KINDS. */
+export const EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS = EXOWATT_THREADS_ACTIVITY_KINDS;
+
+/** @deprecated Use ThreadsThreadState. */
+export const CommandCenterThreadState = ThreadsThreadState;
+export type CommandCenterThreadState = ThreadsThreadState;
+/** @deprecated Use ThreadsMilestone. */
+export const CommandCenterMilestone = ThreadsMilestone;
+export type CommandCenterMilestone = ThreadsMilestone;
+/** @deprecated Use ThreadsPendingRequest. */
+export const CommandCenterPendingRequest = ThreadsPendingRequest;
+export type CommandCenterPendingRequest = ThreadsPendingRequest;
+/** @deprecated Use ThreadsWorkspaceState. */
+export const CommandCenterWorkspaceState = ThreadsWorkspaceState;
+export type CommandCenterWorkspaceState = ThreadsWorkspaceState;
+/** @deprecated Use ThreadsThreadSummary. */
+export const CommandCenterThreadSummary = ThreadsThreadSummary;
+export type CommandCenterThreadSummary = ThreadsThreadSummary;
+/** @deprecated Use ThreadsThreadStatus. */
+export const CommandCenterThreadStatus = ThreadsThreadStatus;
+export type CommandCenterThreadStatus = ThreadsThreadStatus;
+/** @deprecated Use ThreadsThreadDetail. */
+export const CommandCenterThreadDetail = ThreadsThreadDetail;
+export type CommandCenterThreadDetail = ThreadsThreadDetail;
+/** @deprecated Use ThreadsProject. */
+export const CommandCenterProject = ThreadsProject;
+export type CommandCenterProject = ThreadsProject;
+/** @deprecated Use ThreadsProjectListResult. */
+export const CommandCenterProjectListResult = ThreadsProjectListResult;
+export type CommandCenterProjectListResult = ThreadsProjectListResult;
+/** @deprecated Use ThreadsThreadListInput. */
+export const CommandCenterThreadListInput = ThreadsThreadListInput;
+export type CommandCenterThreadListInput = ThreadsThreadListInput;
+/** @deprecated Use ThreadsThreadListResult. */
+export const CommandCenterThreadListResult = ThreadsThreadListResult;
+export type CommandCenterThreadListResult = ThreadsThreadListResult;
+/** @deprecated Use ThreadsTranscriptInput. */
+export const CommandCenterTranscriptInput = ThreadsTranscriptInput;
+export type CommandCenterTranscriptInput = ThreadsTranscriptInput;
+/** @deprecated Use ThreadsTranscriptMessage. */
+export const CommandCenterTranscriptMessage = ThreadsTranscriptMessage;
+export type CommandCenterTranscriptMessage = ThreadsTranscriptMessage;
+/** @deprecated Use ThreadsTranscriptResult. */
+export const CommandCenterTranscriptResult = ThreadsTranscriptResult;
+export type CommandCenterTranscriptResult = ThreadsTranscriptResult;
+/** @deprecated Use ThreadsSummariesInput. */
+export const CommandCenterSummariesInput = ThreadsSummariesInput;
+export type CommandCenterSummariesInput = ThreadsSummariesInput;
+/** @deprecated Use ThreadsTaskCompletion. */
+export const CommandCenterTaskCompletion = ThreadsTaskCompletion;
+export type CommandCenterTaskCompletion = ThreadsTaskCompletion;
+/** @deprecated Use ThreadsWorkLogEntry. */
+export const CommandCenterWorkLogEntry = ThreadsWorkLogEntry;
+export type CommandCenterWorkLogEntry = ThreadsWorkLogEntry;
+/** @deprecated Use ThreadsSummariesResult. */
+export const CommandCenterSummariesResult = ThreadsSummariesResult;
+export type CommandCenterSummariesResult = ThreadsSummariesResult;
+/** @deprecated Use ThreadsThreadTargetInput. */
+export const CommandCenterThreadTargetInput = ThreadsThreadTargetInput;
+export type CommandCenterThreadTargetInput = ThreadsThreadTargetInput;
+/** @deprecated Use ThreadsForwardInput. */
+export const CommandCenterForwardInput = ThreadsForwardInput;
+export type CommandCenterForwardInput = ThreadsForwardInput;
+/** @deprecated Use ThreadsCreateThreadInput. */
+export const CommandCenterCreateThreadInput = ThreadsCreateThreadInput;
+export type CommandCenterCreateThreadInput = ThreadsCreateThreadInput;
+/** @deprecated Use ThreadsUpdateInput. */
+export const CommandCenterUpdateInput = ThreadsUpdateInput;
+export type CommandCenterUpdateInput = ThreadsUpdateInput;
+/** @deprecated Use ThreadsRespondInput. */
+export const CommandCenterRespondInput = ThreadsRespondInput;
+export type CommandCenterRespondInput = ThreadsRespondInput;
+/** @deprecated Use ThreadsSupervisionPolicyInput. */
+export const CommandCenterSupervisionPolicyInput = ThreadsSupervisionPolicyInput;
+export type CommandCenterSupervisionPolicyInput = ThreadsSupervisionPolicyInput;
+/** @deprecated Use ThreadsSuperviseInput. */
+export const CommandCenterSuperviseInput = ThreadsSuperviseInput;
+export type CommandCenterSuperviseInput = ThreadsSuperviseInput;
+/** @deprecated Use ThreadsListenInput. */
+export const CommandCenterListenInput = ThreadsListenInput;
+export type CommandCenterListenInput = ThreadsListenInput;
+/** @deprecated Use ThreadsInterruptInput. */
+export const CommandCenterInterruptInput = ThreadsInterruptInput;
+export type CommandCenterInterruptInput = ThreadsInterruptInput;
+/** @deprecated Use ThreadsDeleteThreadInput. */
+export const CommandCenterDeleteThreadInput = ThreadsDeleteThreadInput;
+export type CommandCenterDeleteThreadInput = ThreadsDeleteThreadInput;
+/** @deprecated Use ThreadsPinInput. */
+export const CommandCenterPinInput = ThreadsPinInput;
+export type CommandCenterPinInput = ThreadsPinInput;
+/** @deprecated Use ThreadsPinReorderInput. */
+export const CommandCenterPinReorderInput = ThreadsPinReorderInput;
+export type CommandCenterPinReorderInput = ThreadsPinReorderInput;
+/** @deprecated Use ThreadsSnoozeInput. */
+export const CommandCenterSnoozeInput = ThreadsSnoozeInput;
+export type CommandCenterSnoozeInput = ThreadsSnoozeInput;
+/** @deprecated Use ThreadsSearchInput. */
+export const CommandCenterSearchInput = ThreadsSearchInput;
+export type CommandCenterSearchInput = ThreadsSearchInput;
+/** @deprecated Use ThreadsSearchResult. */
+export const CommandCenterSearchResult = ThreadsSearchResult;
+export type CommandCenterSearchResult = ThreadsSearchResult;
+/** @deprecated Use ThreadsDiffInput. */
+export const CommandCenterDiffInput = ThreadsDiffInput;
+export type CommandCenterDiffInput = ThreadsDiffInput;
+/** @deprecated Use ThreadsDiffResult. */
+export const CommandCenterDiffResult = ThreadsDiffResult;
+export type CommandCenterDiffResult = ThreadsDiffResult;
+/** @deprecated Use ThreadsRevertInput. */
+export const CommandCenterRevertInput = ThreadsRevertInput;
+export type CommandCenterRevertInput = ThreadsRevertInput;
+/** @deprecated Use ThreadsCreateProjectInput. */
+export const CommandCenterCreateProjectInput = ThreadsCreateProjectInput;
+export type CommandCenterCreateProjectInput = ThreadsCreateProjectInput;
+/** @deprecated Use ThreadsUpdateProjectInput. */
+export const CommandCenterUpdateProjectInput = ThreadsUpdateProjectInput;
+export type CommandCenterUpdateProjectInput = ThreadsUpdateProjectInput;
+/** @deprecated Use ThreadsDeleteProjectInput. */
+export const CommandCenterDeleteProjectInput = ThreadsDeleteProjectInput;
+export type CommandCenterDeleteProjectInput = ThreadsDeleteProjectInput;
+/** @deprecated Use ThreadsMutationResult. */
+export const CommandCenterMutationResult = ThreadsMutationResult;
+export type CommandCenterMutationResult = ThreadsMutationResult;
+/** @deprecated Use ThreadsProjectMutationResult. */
+export const CommandCenterProjectMutationResult = ThreadsProjectMutationResult;
+export type CommandCenterProjectMutationResult = ThreadsProjectMutationResult;
+/** @deprecated Use ThreadsCreateProjectResult. */
+export const CommandCenterCreateProjectResult = ThreadsCreateProjectResult;
+export type CommandCenterCreateProjectResult = ThreadsCreateProjectResult;
+/** @deprecated Use ThreadsForwardResult. */
+export const CommandCenterForwardResult = ThreadsForwardResult;
+export type CommandCenterForwardResult = ThreadsForwardResult;
+/** @deprecated Use ThreadsCreateThreadResult. */
+export const CommandCenterCreateThreadResult = ThreadsCreateThreadResult;
+export type CommandCenterCreateThreadResult = ThreadsCreateThreadResult;
+/** @deprecated Use ThreadsListenResult. */
+export const CommandCenterListenResult = ThreadsListenResult;
+export type CommandCenterListenResult = ThreadsListenResult;
+/** @deprecated Use ExowattThreadsActivityKind. */
+export type ExowattCommandCenterActivityKind = ExowattThreadsActivityKind;
+/** @deprecated Use ThreadsListenOutcome. */
+export const CommandCenterListenOutcome = ThreadsListenOutcome;
+export type CommandCenterListenOutcome = ThreadsListenOutcome;
+/** @deprecated Use ThreadsWorkLogPayload. */
+export const CommandCenterWorkLogPayload = ThreadsWorkLogPayload;
+export type CommandCenterWorkLogPayload = ThreadsWorkLogPayload;
+/** @deprecated Use ThreadsToolName. */
+export const CommandCenterToolName = ThreadsToolName;
+export type CommandCenterToolName = ThreadsToolName;
+/** @deprecated Use ThreadsToolError. */
+export const CommandCenterToolError = ThreadsToolError;
+export type CommandCenterToolError = ThreadsToolError;

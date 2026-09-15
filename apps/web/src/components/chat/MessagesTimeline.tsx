@@ -88,8 +88,8 @@ import {
   workLogEntryIsToolLike,
 } from "../../session-logic";
 import { useThreadShell } from "../../state/entities";
-import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
-import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
+import type { ExowattThreadsDigest } from "../../state/exowattThreadsDigests.logic";
+import type { ExowattThreadsNote } from "../../state/exowattThreadsNotes.logic";
 import {
   type ChatMessage,
   type ChatFileAttachment,
@@ -356,8 +356,8 @@ function TimelineListFooter({ composerInset }: { readonly composerInset: number 
   );
 }
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
-const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
-const EMPTY_COMMAND_CENTER_NOTES: ReadonlyArray<ExowattCommandCenterNote> = [];
+const EMPTY_THREADS_DIGESTS: ReadonlyArray<ExowattThreadsDigest> = [];
+const EMPTY_THREADS_NOTES: ReadonlyArray<ExowattThreadsNote> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
   on: {
@@ -454,8 +454,8 @@ interface MessagesTimelineProps {
   steerQueuedMessageShortcutLabel?: string | null;
   onRemoveQueuedMessage?: (id: string) => void;
   /** Listener digests and work-log notes; only a relay thread's chat passes them. */
-  commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
-  commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
+  threadsDigests?: ReadonlyArray<ExowattThreadsDigest>;
+  threadsNotes?: ReadonlyArray<ExowattThreadsNote>;
 }
 
 // ---------------------------------------------------------------------------
@@ -512,8 +512,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onSteerQueuedMessage = NOOP_QUEUED_MESSAGE_ACTION,
   steerQueuedMessageShortcutLabel = null,
   onRemoveQueuedMessage = NOOP_QUEUED_MESSAGE_ACTION,
-  commandCenterDigests = EMPTY_COMMAND_CENTER_DIGESTS,
-  commandCenterNotes = EMPTY_COMMAND_CENTER_NOTES,
+  threadsDigests = EMPTY_THREADS_DIGESTS,
+  threadsNotes = EMPTY_THREADS_NOTES,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -738,8 +738,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         liveAgentTaskIds,
         worktreeSetup,
         queuedMessages,
-        commandCenterDigests,
-        commandCenterNotes,
+        threadsDigests,
+        threadsNotes,
       },
       previous?.threadKey === listIdentityKey && previous.workspaceRoot === workspaceRoot
         ? previous.projection
@@ -763,8 +763,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     liveAgentTaskIds,
     worktreeSetup,
     queuedMessages,
-    commandCenterDigests,
-    commandCenterNotes,
+    threadsDigests,
+    threadsNotes,
   ]);
   const rows = useStableRows(rawRows, listIdentityKey);
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
@@ -2217,7 +2217,7 @@ function AgentDigestTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "ag
             ? "border-border"
             : "border-blue-500/50",
       )}
-      data-command-center-digest-tone={digest.tone}
+      data-threads-digest-tone={digest.tone}
     >
       <div className="mb-1 flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
         <span className="truncate font-medium text-foreground">{digest.title}</span>
@@ -2251,8 +2251,8 @@ function AgentNoteTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agen
           ? "border-red-500/60 text-red-600 dark:text-red-400"
           : "border-border text-muted-foreground",
       )}
-      data-command-center-note-kind={note.kind}
-      data-command-center-note-tone={note.tone}
+      data-threads-note-kind={note.kind}
+      data-threads-note-tone={note.tone}
     >
       <span className="min-w-0 truncate">{note.text}</span>
       <span className="ms-auto shrink-0 tabular-nums text-muted-foreground/70">
@@ -2262,7 +2262,7 @@ function AgentNoteTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agen
   );
 }
 
-/** "via Command Center" under a user message another thread's relay forwarded here. */
+/** "via Threads" under a user message another thread's relay forwarded here. */
 function ForwardedViaCaption({ origin }: { origin: NonNullable<ChatMessage["origin"]> }) {
   const ctx = use(TimelineRowCtx);
   const relay = useThreadShell({

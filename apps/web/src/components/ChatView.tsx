@@ -153,13 +153,13 @@ import {
 } from "../pendingUserInput";
 import { useUiStateStore } from "../uiStateStore";
 import {
-  deriveExowattCommandCenterDigests,
-  type ExowattCommandCenterDigest,
-} from "../state/exowattCommandCenterDigests.logic";
+  deriveExowattThreadsDigests,
+  type ExowattThreadsDigest,
+} from "../state/exowattThreadsDigests.logic";
 import {
-  deriveExowattCommandCenterNotes,
-  type ExowattCommandCenterNote,
-} from "../state/exowattCommandCenterNotes.logic";
+  deriveExowattThreadsNotes,
+  type ExowattThreadsNote,
+} from "../state/exowattThreadsNotes.logic";
 import { isRelayThread } from "../state/exowattRelayThread";
 import {
   latestWorkspaceMutationId,
@@ -548,8 +548,8 @@ import {
 
 const EMPTY_ACTIVITIES: OrchestrationThreadActivity[] = [];
 const EMPTY_QUEUED_MESSAGES: QueuedComposerMessage[] = [];
-const EMPTY_COMMAND_CENTER_DIGESTS: ReadonlyArray<ExowattCommandCenterDigest> = [];
-const EMPTY_COMMAND_CENTER_NOTES: ReadonlyArray<ExowattCommandCenterNote> = [];
+const EMPTY_THREADS_DIGESTS: ReadonlyArray<ExowattThreadsDigest> = [];
+const EMPTY_THREADS_NOTES: ReadonlyArray<ExowattThreadsNote> = [];
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_USAGE_LIMIT_SOURCES: UsageLimitSourceSnapshots = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -3753,14 +3753,12 @@ export default function ChatView(props: ChatViewProps) {
     };
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
   const isRelay = activeThread != null && isRelayThread(activeThread);
-  const commandCenterDigests = useMemo(
-    () =>
-      isRelay ? deriveExowattCommandCenterDigests(threadActivities) : EMPTY_COMMAND_CENTER_DIGESTS,
+  const threadsDigests = useMemo(
+    () => (isRelay ? deriveExowattThreadsDigests(threadActivities) : EMPTY_THREADS_DIGESTS),
     [isRelay, threadActivities],
   );
-  const commandCenterNotes = useMemo(
-    () =>
-      isRelay ? deriveExowattCommandCenterNotes(threadActivities) : EMPTY_COMMAND_CENTER_NOTES,
+  const threadsNotes = useMemo(
+    () => (isRelay ? deriveExowattThreadsNotes(threadActivities) : EMPTY_THREADS_NOTES),
     [isRelay, threadActivities],
   );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
@@ -9727,8 +9725,8 @@ export default function ChatView(props: ChatViewProps) {
                   paintOnlyDisplayedTimeline ? noopHeldRevert : onRevertTimelineTurn
                 }
                 isRevertingCheckpoint={!paintOnlyDisplayedTimeline && isRevertingCheckpoint}
-                commandCenterDigests={commandCenterDigests}
-                commandCenterNotes={commandCenterNotes}
+                threadsDigests={threadsDigests}
+                threadsNotes={threadsNotes}
                 onUseArtifactTemplate={useArtifactTemplate}
                 onImageExpand={onExpandTimelineImage}
                 onFileOpen={paintOnlyDisplayedTimeline ? noopHeldAttachment : openFileAttachment}

@@ -479,7 +479,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Agent P3 tools",
     to: "/settings/integrations",
     searchTerms: [
-      "mcp p3 threads projects settings harness forward listen create agents sessions command center",
+      "mcp p3 threads projects settings harness forward listen create agents sessions threads",
     ],
   },
   {

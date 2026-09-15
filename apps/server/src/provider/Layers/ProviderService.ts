@@ -12,7 +12,7 @@
 import {
   EventId,
   MessageId,
-  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+  EXOWATT_THREADS_MCP_CAPABILITY,
   ModelSelection,
   NonNegativeInt,
   ProviderInterruptTurnInput,
@@ -960,12 +960,12 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     Effect.gen(function* () {
       const capabilities = yield* agentAccessCapabilities(threadId);
       // Exowatt: every session gets the P3 tools (threads, projects, settings,
-      // harness) unless the user turned them off; a Command Center relay
+      // harness) unless the user turned them off; a Threads relay
       // session always gets the capability, since the thread_* tools are its
       // whole job. Browser access stays its own switch.
       const relay = isExowattRelayModelSelection(modelSelection);
       if ((yield* agentThreadToolsEnabled) || relay) {
-        capabilities.add(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY);
+        capabilities.add(EXOWATT_THREADS_MCP_CAPABILITY);
       }
       const credential = yield* issueMcpCredential({
         threadId,

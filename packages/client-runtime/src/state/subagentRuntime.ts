@@ -86,7 +86,7 @@ export interface RuntimeSubagent {
   readonly phases: ReadonlyArray<SubagentWorkflowPhase>;
   readonly runHandles: SubagentRunHandles | null;
   /**
-   * Exowatt: the thread this agent is listening to (Command Center relay
+   * Exowatt: the thread this agent is listening to (Threads relay
    * listeners). Null for ordinary subagents.
    */
   readonly monitorTargetThreadId: string | null;
