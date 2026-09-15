@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
+    items: [],
+  },
+  {
+    version: "0.0.40-exowatt.62",
+    date: "2026-09-15",
+    upstream: "0.0.40",
     items: [
       "If you updated to .60 and still did not see the context-window ring: upstream's off switch had been saved to disk for everyone, so the new default never applied. This build ignores that stale value; the ring shows for Claude, Codex, and Phi, and Settings → General → Context window indicator is the only way to hide it.",
       "P3's general thread and project MCP tools now use the Threads toolkit name; the public thread_* and project_* tools stay unchanged.",
