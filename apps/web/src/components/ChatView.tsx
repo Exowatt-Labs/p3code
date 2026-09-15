@@ -3988,14 +3988,13 @@ export default function ChatView(props: ChatViewProps) {
       storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
     };
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
-  const isRelay = activeThread != null && isRelayThread(activeThread);
   const threadsDigests = useMemo(
-    () => (isRelay ? deriveExowattThreadsDigests(threadActivities) : EMPTY_THREADS_DIGESTS),
-    [isRelay, threadActivities],
+    () => deriveExowattThreadsDigests(threadActivities),
+    [threadActivities],
   );
   const threadsNotes = useMemo(
-    () => (isRelay ? deriveExowattThreadsNotes(threadActivities) : EMPTY_THREADS_NOTES),
-    [isRelay, threadActivities],
+    () => deriveExowattThreadsNotes(threadActivities),
+    [threadActivities],
   );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =

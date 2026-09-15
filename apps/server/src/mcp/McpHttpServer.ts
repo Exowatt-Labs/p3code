@@ -140,10 +140,7 @@ export const filterMcpToolsListJson = (
     (tool) =>
       !isRecord(tool) || typeof tool.name !== "string" || isMcpToolVisibleToScope(scope, tool.name),
   );
-  const variant =
-    scope.principal === "provider-session" && scope.agentProfile === "relay"
-      ? EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay
-      : EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator;
+  const variant = EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS;
   let metadataChanged = false;
   const rewritten = visible.map((tool) => {
     if (!isRecord(tool) || typeof tool.name !== "string") return tool;
@@ -888,9 +885,9 @@ export const DeviceToolkitRegistrationLive = Layer.mergeAll(
   DeviceScreenshotRegistrationLive,
 );
 
-// Exowatt: Threads relay tools. Registered for every session; each
-// handler checks the "command-center" capability on the credential, so an
-// ordinary provider session that lists them gets a clear refusal, not access.
+// Exowatt: Threads coordination tools. Registered for every session; each
+// handler checks the "command-center" capability on the credential, so a
+// provider session that lists them gets a clear refusal, not access.
 export const ThreadsToolkitRegistrationLive = McpServer.toolkit(ThreadsToolkit).pipe(
   Layer.provide(ThreadsToolkitHandlersLive),
 );

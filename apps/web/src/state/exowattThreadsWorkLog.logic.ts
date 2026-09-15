@@ -1,10 +1,10 @@
 /**
- * Exowatt Threads: the relay's work log, read off its own activities.
+ * Exowatt Threads: a thread's work log, read off its own activities.
  *
- * The server leaves one `command-center.*` activity on the relay thread for
- * each thing it did to another thread (see `EXOWATT_THREADS_ACTIVITY_KINDS`
- * in contracts). This module decodes those rows for the dashed notes the
- * relay's chat shows. Pure; no RPC.
+ * The server leaves one `command-center.*` activity on the originating thread
+ * for each thing it did to another thread (see
+ * `EXOWATT_THREADS_ACTIVITY_KINDS` in contracts). This module decodes those
+ * rows for the dashed notes the chat shows. Pure; no RPC.
  */
 import {
   ThreadsWorkLogPayload,
@@ -45,7 +45,7 @@ function activityOrder(
   return left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
 }
 
-/** The relay's work log in the order it happened. Rows that fail to decode are dropped. */
+/** The thread's work log in the order it happened. Rows that fail to decode are dropped. */
 export function deriveThreadsWorkLog(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): ReadonlyArray<ExowattThreadsWorkLogEntry> {

@@ -132,7 +132,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         threadId: ThreadId.make(request.threadId),
         providerSessionId,
         providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
-        agentProfile: request.agentProfile ?? "standard",
         capabilities: new Set<McpInvocationContext.McpCapability>([
           "orchestration",
           "worktree",
