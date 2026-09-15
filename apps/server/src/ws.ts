@@ -95,6 +95,7 @@ import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
+import * as FeadsOpenThread from "./feads/FeadsOpenThread.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -2663,6 +2664,12 @@ const makeWsRpcLayer = (
           observeRpcEffect(
             WS_METHODS.exowattFeadsAckNotifications,
             feadsBridge.ackNotifications(input),
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.exowattFeadsOpenThread]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattFeadsOpenThread,
+            FeadsOpenThread.openBeadThread(input),
             { "rpc.aggregate": "server" },
           ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
