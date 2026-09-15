@@ -16,8 +16,6 @@ export interface McpCredentialRequest {
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
   readonly capabilities: ReadonlySet<McpInvocationContext.McpCapability>;
-  /** Set only for the Threads relay; ordinary provider sessions default to standard. */
-  readonly agentProfile?: McpInvocationContext.McpAgentProfile;
 }
 
 export interface McpIssuedCredential {
@@ -128,7 +126,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         threadId: ThreadId.make(request.threadId),
         providerSessionId,
         providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
-        agentProfile: request.agentProfile ?? "standard",
         capabilities: new Set<McpInvocationContext.McpCapability>([
           "pull-requests",
           ...request.capabilities,

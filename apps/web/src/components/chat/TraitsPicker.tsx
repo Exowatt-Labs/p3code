@@ -1,6 +1,4 @@
 import {
-  EXOWATT_AGENT_PROFILE_OPTION_ID,
-  EXOWATT_RELAY_AGENT_PROFILE,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderOptionDescriptor,
@@ -489,18 +487,7 @@ export function buildTraitsTriggerDisplay(input: {
   let fastModeFallbackLabel: string | null = null;
   let speedIcon: "fast" | "ultrafast" | null = null;
   const labels: Array<string> = [];
-  // Exowatt: the Threads relay forces thinking off at launch, whatever
-  // the thinking descriptor says. Say so instead of the level that is ignored.
-  const isRelay = input.descriptors.some(
-    (descriptor) =>
-      descriptor.id === EXOWATT_AGENT_PROFILE_OPTION_ID &&
-      getProviderOptionCurrentValue(descriptor) === EXOWATT_RELAY_AGENT_PROFILE,
-  );
   for (const descriptor of input.descriptors) {
-    if (isRelay && descriptor.id === input.primarySelectDescriptorId) {
-      labels.push("Thinking off");
-      continue;
-    }
     if (descriptor.id === "fastMode" && descriptor.type === "boolean") {
       speedIcon = descriptor.currentValue === true ? "fast" : null;
       fastModeFallbackLabel = speedIcon ? "Fast" : "Normal";

@@ -1540,7 +1540,7 @@ export function deriveMessagesTimelineRows(input: {
     });
   });
   // Threads rows are interleaved by time: a listener's report card and
-  // the relay's one-line notes land between the turns they happened during.
+  // one-line notes land between the turns they happened during.
   const insertByTime = (row: MessagesTimelineRow & { createdAt: string }) => {
     const insertAt = rows.findIndex(
       (existing) => existing.createdAt === null || existing.createdAt > row.createdAt,

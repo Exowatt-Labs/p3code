@@ -53,7 +53,6 @@ import { TextGeneration } from "../../textGeneration/TextGeneration.ts";
 import { ProviderAuthService } from "../../provider/Services/ProviderAuthService.ts";
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
-import { relayProfileChanged } from "../../provider/phi/PhiRelayProfile.ts";
 import {
   phiSessionPathFromResumeCursor,
   validatePhiSessionAdoption,
@@ -1181,22 +1180,12 @@ const make = Effect.gen(function* () {
         preferredProvider === "claudeAgent" &&
         requestedModelSelection !== undefined &&
         !Equal.equals(previousModelSelection, requestedModelSelection);
-      // Exowatt: the Command Center relay profile is applied at launch (env,
-      // MCP config, extension behaviour), so flipping it needs a fresh session.
-      const shouldRestartForRelayProfileChange =
-        requestedModelSelection !== undefined &&
-        relayProfileChanged(
-          previousModelSelection ?? thread.modelSelection,
-          requestedModelSelection,
-        );
-
       if (
         !runtimeModeChanged &&
         !cwdChanged &&
         !instanceChanged &&
         !shouldRestartForModelChange &&
-        !shouldRestartForModelSelectionChange &&
-        !shouldRestartForRelayProfileChange
+        !shouldRestartForModelSelectionChange
       ) {
         yield* refreshWorkspaceSnapshot;
         return existingSessionThreadId;
@@ -1222,7 +1211,6 @@ const make = Effect.gen(function* () {
         instanceChanged,
         shouldRestartForModelChange,
         shouldRestartForModelSelectionChange,
-        shouldRestartForRelayProfileChange,
         hasResumeCursor: resumeCursor !== undefined,
       });
       const restartedSession = yield* startProviderSession(

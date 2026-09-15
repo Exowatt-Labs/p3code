@@ -1,6 +1,4 @@
 import {
-  EXOWATT_AGENT_PROFILE_OPTION_ID,
-  EXOWATT_RELAY_AGENT_PROFILE,
   type ModelCapabilities,
   type PhiSettings,
   type ProviderOptionDescriptor,
@@ -58,24 +56,7 @@ const PHI_PRESENTATION = {
   badgeLabel: "Stable Adapter",
   showInteractionModeToggle: false,
 } as const;
-// Exowatt: every Phi model can run as the Threads relay. The option
-// rides ModelSelection.options, so the composer's traits picker shows it with
-// no extra UI and the adapter sees it on every session start.
-const EXOWATT_AGENT_PROFILE_DESCRIPTOR: ProviderOptionDescriptor = {
-  id: EXOWATT_AGENT_PROFILE_OPTION_ID,
-  label: "Role",
-  description:
-    "Threads relay: passes your messages and decisions to other threads verbatim and waits on them. Thinking off, no planning, no file or shell tools.",
-  type: "select",
-  options: [
-    { id: "standard", label: "Standard", isDefault: true },
-    { id: EXOWATT_RELAY_AGENT_PROFILE, label: "Threads relay" },
-  ],
-  currentValue: "standard",
-};
-const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
-  optionDescriptors: [EXOWATT_AGENT_PROFILE_DESCRIPTOR],
-});
+const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({ optionDescriptors: [] });
 const VERSION_PROBE_TIMEOUT_MS = 4_000;
 const RPC_DISCOVERY_TIMEOUT_MS = 20_000;
 
@@ -124,7 +105,6 @@ function phiThinkingCapabilities(model: Record<string, unknown>): ModelCapabilit
         })),
         ...(defaultLevel ? { currentValue: defaultLevel } : {}),
       },
-      EXOWATT_AGENT_PROFILE_DESCRIPTOR,
     ],
   });
 }

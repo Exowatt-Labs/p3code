@@ -3850,50 +3850,6 @@ describe("ProviderCommandReactor", () => {
     });
   });
 
-  // Exowatt: the Command Center relay profile is applied at launch, so a
-  // Codex-style "reuse the session" is wrong when the role flips.
-  it("restarts the provider session when the relay agent profile flips", async () => {
-    const harness = await createHarness();
-    const now = "2026-01-01T00:00:00.000Z";
-    const turn = (suffix: string, profile: "standard" | "relay") =>
-      harness.engine.dispatch({
-        type: "thread.turn.start",
-        commandId: CommandId.make(`cmd-turn-start-relay-${suffix}`),
-        threadId: ThreadId.make("thread-1"),
-        message: {
-          messageId: asMessageId(`user-message-relay-${suffix}`),
-          role: "user",
-          text: `turn ${suffix}`,
-          attachments: [],
-        },
-        modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5-codex", [
-          { id: "agentProfile", value: profile },
-        ]),
-        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-        runtimeMode: "approval-required",
-        createdAt: now,
-      });
-
-    await Effect.runPromise(turn("1", "standard"));
-    await waitFor(() => harness.sendTurn.mock.calls.length === 1);
-    expect(harness.startSession.mock.calls.length).toBe(1);
-
-    // Same profile again: the session is reused.
-    await Effect.runPromise(turn("2", "standard"));
-    await waitFor(() => harness.sendTurn.mock.calls.length === 2);
-    expect(harness.startSession.mock.calls.length).toBe(1);
-
-    // Switching to the relay role restarts.
-    await Effect.runPromise(turn("3", "relay"));
-    await waitFor(() => harness.sendTurn.mock.calls.length === 3);
-    await waitFor(() => harness.startSession.mock.calls.length === 2);
-    expect(harness.startSession.mock.calls[1]?.[1]).toMatchObject({
-      modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5-codex", [
-        { id: "agentProfile", value: "relay" },
-      ]),
-    });
-  });
-
   it("restarts the provider session when runtime mode is updated on the thread", async () => {
     const harness = await createHarness();
     const now = "2026-01-01T00:00:00.000Z";
