@@ -22,12 +22,21 @@ export interface FeadsHttpRequest {
   readonly url: string;
   readonly token: string;
   readonly body?: unknown;
+  /**
+   * Extra request headers, applied last so they win: the MCP door needs its
+   * session id and an `Accept` that also allows `text/event-stream`.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface FeadsHttpResponse {
   readonly status: number;
   /** Parsed JSON body, or `null` when the body was empty or not JSON (404 pages are HTML). */
   readonly json: unknown;
+  /** The body verbatim — the MCP door answers with an SSE stream, not JSON. */
+  readonly text: string;
+  /** Lower-cased response headers; the MCP session id arrives in one. */
+  readonly headers: Readonly<Record<string, string>>;
 }
 
 export class FeadsHttpError extends Schema.TaggedErrorClass<FeadsHttpError>()("FeadsHttpError", {
@@ -69,13 +78,21 @@ export const make = Effect.gen(function* () {
       input.body === undefined
         ? (self: HttpClientRequest.HttpClientRequest) => self
         : HttpClientRequest.bodyJsonUnsafe(input.body),
+      input.headers === undefined
+        ? (self: HttpClientRequest.HttpClientRequest) => self
+        : HttpClientRequest.setHeaders(input.headers),
     );
     return httpClient.execute(prepared).pipe(
       Effect.flatMap((response) =>
         response.text.pipe(
           Effect.map(
             (text) =>
-              ({ status: response.status, json: parseFeadsJson(text) }) satisfies FeadsHttpResponse,
+              ({
+                status: response.status,
+                json: parseFeadsJson(text),
+                text,
+                headers: response.headers,
+              }) satisfies FeadsHttpResponse,
           ),
         ),
       ),
@@ -110,9 +127,20 @@ export const layer = Layer.effect(FeadsHttpClient, make);
 
 export const layerFetch = layer.pipe(Layer.provide(FetchHttpClient.layer));
 
+/**
+ * What a fixture has to say. `text` and `headers` default to empty, so a test
+ * only spells out the parts the code under test actually reads.
+ */
+export interface FeadsHttpFixture {
+  readonly status: number;
+  readonly json: unknown;
+  readonly text?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
 /** Test double: answers each request from a routing function over the URL path. */
 export function layerFromFixtures(
-  respond: (input: FeadsHttpRequest) => FeadsHttpResponse | FeadsHttpError,
+  respond: (input: FeadsHttpRequest) => FeadsHttpFixture | FeadsHttpError,
   onRequest?: (input: FeadsHttpRequest) => void,
 ) {
   return Layer.succeed(
@@ -122,7 +150,14 @@ export function layerFromFixtures(
         Effect.suspend(() => {
           onRequest?.(input);
           const result = respond(input);
-          return isFeadsHttpError(result) ? Effect.fail(result) : Effect.succeed(result);
+          return isFeadsHttpError(result)
+            ? Effect.fail(result)
+            : Effect.succeed({
+                status: result.status,
+                json: result.json,
+                text: result.text ?? "",
+                headers: result.headers ?? {},
+              } satisfies FeadsHttpResponse);
         }),
     }),
   );

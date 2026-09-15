@@ -24,6 +24,8 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import type { FeadsBeadComment, FeadsBeadDetail } from "./FeadsBeadBrief.ts";
+
 export type FeedOutcome<T> =
   | { readonly kind: "ok"; readonly actor: string | null; readonly data: T }
   /** 404: the route does not exist on this feads yet. */
@@ -144,6 +146,30 @@ const WireNotifications = Schema.Struct({
   unhandled_count: opt(Schema.Number),
 });
 
+const WireComment = Schema.Struct({
+  author: opt(Schema.String),
+  actor: opt(Schema.String),
+  text: opt(Schema.String),
+  body: opt(Schema.String),
+  created_at: opt(WireTime),
+});
+
+/** What the MCP `comments` tool returns: the list itself, or one wrapping it. */
+const WireCommentList = Schema.Array(WireComment);
+const WireCommentEnvelope = Schema.Struct({ comments: opt(WireCommentList) });
+
+/**
+ * What the MCP `show` tool returns: an issue row plus the long-form fields the
+ * board listing does not carry. Same snake_case names as `/api/issues`, so the
+ * row half is decoded by the same mapper.
+ */
+const WireBead = Schema.Struct({
+  ...WireIssue.fields,
+  description: opt(Schema.String),
+  acceptance_criteria: opt(Schema.String),
+  design: opt(Schema.String),
+});
+
 const WireAck = Schema.Struct({
   ...WireEnvelope.fields,
   acknowledged: opt(Schema.Number),
@@ -157,6 +183,9 @@ const decodeAgentwatchWire = Schema.decodeUnknownOption(WireAgentwatch);
 const decodeIssuesWire = Schema.decodeUnknownOption(WireIssues);
 const decodeNotificationsWire = Schema.decodeUnknownOption(WireNotifications);
 const decodeAckWire = Schema.decodeUnknownOption(WireAck);
+const decodeBeadWire = Schema.decodeUnknownOption(WireBead);
+const decodeCommentListWire = Schema.decodeUnknownOption(WireCommentList);
+const decodeCommentEnvelopeWire = Schema.decodeUnknownOption(WireCommentEnvelope);
 
 type Nullish<T> = T | null | undefined;
 
@@ -397,6 +426,49 @@ export function decodeAck(status: number, json: unknown): FeedOutcome<ExowattFea
     num(wire.value.updated) ??
     num(wire.value.acked);
   return { kind: "ok", actor: str(wire.value.actor), data: { ok: true, count } };
+}
+
+function mapComment(row: typeof WireComment.Type): FeadsBeadComment {
+  return {
+    author: str(row.author) ?? str(row.actor),
+    text: str(row.text) ?? str(row.body) ?? "",
+    createdAt: wireTimeToIso(row.created_at),
+  };
+}
+
+export interface DecodedBead {
+  /** The same shape the listing produces, so the brief has one fact source. */
+  readonly issue: ExowattFeadsIssue;
+  readonly detail: FeadsBeadDetail;
+}
+
+/**
+ * The MCP `show` payload. `null` when it is not a bead — the caller then falls
+ * back to whatever the poller knows, rather than failing the thread.
+ */
+export function decodeBeadShow(json: unknown): DecodedBead | null {
+  const wire = decodeBeadWire(json);
+  if (Option.isNone(wire)) return null;
+  return {
+    issue: mapIssue(wire.value),
+    detail: {
+      description: str(wire.value.description),
+      acceptanceCriteria: str(wire.value.acceptance_criteria),
+      design: str(wire.value.design),
+    },
+  };
+}
+
+/** The MCP `comments` payload, oldest first as feads returns it. */
+export function decodeBeadComments(json: unknown): ReadonlyArray<FeadsBeadComment> {
+  const list = decodeCommentListWire(json);
+  const envelope = Option.isSome(list) ? Option.none() : decodeCommentEnvelopeWire(json);
+  const rows: ReadonlyArray<typeof WireComment.Type> = Option.isSome(list)
+    ? list.value
+    : Option.isSome(envelope)
+      ? (envelope.value.comments ?? [])
+      : [];
+  return rows.map(mapComment).filter((comment) => comment.text.length > 0);
 }
 
 export const FEADS_AGENTWATCH_PATH = "/api/agentwatch";
