@@ -5477,7 +5477,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   isComposerResting && "flex min-w-0 items-center gap-1",
                   isComposerResting &&
                     !showModelCacheIndicator &&
-                    (settings.contextWindowMeterEnabled && activeContextWindow
+                    (!settings["exowatt.contextWindowMeterHidden"] && activeContextWindow
                       ? "pr-28"
                       : showComposerAttachAction
                         ? "pr-20"
@@ -5486,7 +5486,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   // the ring and needs its own room in the resting layout.
                   isComposerResting &&
                     showModelCacheIndicator &&
-                    (settings.contextWindowMeterEnabled && activeContextWindow
+                    (!settings["exowatt.contextWindowMeterHidden"] && activeContextWindow
                       ? "pr-48"
                       : showComposerAttachAction
                         ? "pr-40"
@@ -5662,7 +5662,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <ComposerFooterPrimaryActions
                     compact={isComposerResting || isComposerPrimaryActionsCompact}
                     activeContextWindow={
-                      settings.contextWindowMeterEnabled ? activeContextWindow : null
+                      settings["exowatt.contextWindowMeterHidden"] ? null : activeContextWindow
                     }
                     modelCacheUsage={activeContextWindow}
                     activeThreadModelDisplayName={activeThreadModelDisplayName}
