@@ -1120,7 +1120,7 @@ describe("deriveMessagesTimelineRows", () => {
     ]);
   });
 
-  it("inserts explicit Command Center digests into timeline order", () => {
+  it("inserts explicit Threads digests into timeline order", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [
         {
@@ -1152,9 +1152,9 @@ describe("deriveMessagesTimelineRows", () => {
           },
         },
       ],
-      commandCenterDigests: [
+      threadsDigests: [
         {
-          id: "command-center-digest:listener",
+          id: "threads-digest:listener",
           taskId: "listener",
           title: "release-listener",
           role: "listener",
@@ -1173,7 +1173,7 @@ describe("deriveMessagesTimelineRows", () => {
 
     expect(rows.map((row) => row.id)).toEqual([
       "user-entry",
-      "command-center-digest:listener",
+      "threads-digest:listener",
       "assistant-entry",
     ]);
     expect(rows[1]).toMatchObject({
@@ -1182,7 +1182,7 @@ describe("deriveMessagesTimelineRows", () => {
     });
   });
 
-  it("interleaves Command Center notes with digests by time", () => {
+  it("interleaves Threads notes with digests by time", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [
         {
@@ -1200,9 +1200,9 @@ describe("deriveMessagesTimelineRows", () => {
           },
         },
       ],
-      commandCenterDigests: [
+      threadsDigests: [
         {
-          id: "command-center-digest:listener",
+          id: "threads-digest:listener",
           taskId: "listener",
           title: "wait-for-readme",
           role: null,
@@ -1213,16 +1213,16 @@ describe("deriveMessagesTimelineRows", () => {
           createdAt: "2026-01-01T00:00:30Z",
         },
       ],
-      commandCenterNotes: [
+      threadsNotes: [
         {
-          id: "command-center-note:dispatched",
+          id: "threads-note:dispatched",
           kind: "work",
           text: 'Dispatched "Update README"',
           tone: "info",
           createdAt: "2026-01-01T00:00:05Z",
         },
         {
-          id: "command-center-note:hold",
+          id: "threads-note:hold",
           kind: "supervision",
           text: "Gave up on Update README",
           tone: "error",
@@ -1237,9 +1237,9 @@ describe("deriveMessagesTimelineRows", () => {
 
     expect(rows.map((row) => row.id)).toEqual([
       "user-entry",
-      "command-center-note:dispatched",
-      "command-center-digest:listener",
-      "command-center-note:hold",
+      "threads-note:dispatched",
+      "threads-digest:listener",
+      "threads-note:hold",
     ]);
     expect(rows[3]).toMatchObject({ kind: "agent-note", note: { tone: "error" } });
   });

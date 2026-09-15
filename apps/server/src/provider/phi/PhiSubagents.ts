@@ -56,7 +56,7 @@ export interface PhiSubagentSnapshot {
   /**
    * Exowatt: the P3 thread this run is listening to, when the run declared
    * one (`monitorTarget: { threadId }` on the run / superview agent record).
-   * Set by Command Center relay listeners; absent for ordinary subagents.
+   * Set by Threads relay listeners; absent for ordinary subagents.
    */
   readonly monitorTargetThreadId: string | undefined;
 }

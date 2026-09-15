@@ -1,15 +1,15 @@
 import type { OrchestrationThreadActivity, TurnId } from "@t3tools/contracts";
 
-export type ExowattCommandCenterDigestTone = "info" | "muted" | "error";
+export type ExowattThreadsDigestTone = "info" | "muted" | "error";
 
-export interface ExowattCommandCenterDigest {
+export interface ExowattThreadsDigest {
   readonly id: string;
   readonly taskId: string;
   readonly title: string;
   readonly role: string | null;
   readonly model: string | null;
   readonly text: string;
-  readonly tone: ExowattCommandCenterDigestTone;
+  readonly tone: ExowattThreadsDigestTone;
   readonly turnId: TurnId | null;
   readonly createdAt: string;
 }
@@ -41,14 +41,14 @@ function activityOrder(
 function digestTone(
   activity: OrchestrationThreadActivity,
   status: unknown,
-): ExowattCommandCenterDigestTone {
+): ExowattThreadsDigestTone {
   if (activity.tone === "error" || status === "failed") return "error";
   if (status === "stopped" || status === "cancelled" || status === "interrupted") return "muted";
   return "info";
 }
 
 /**
- * Project persisted agent completions into report cards for the Command Center.
+ * Project persisted agent completions into report cards for the Threads.
  *
  * `resultOrigin: "subagent-results"` is the explicit Phi source marker;
  * `agentKind: "agent"` is the server's authoritative task classification.
@@ -56,10 +56,10 @@ function digestTone(
  * Phi may emit a bare completion followed by an enriched result; the latest
  * non-empty result wins per task.
  */
-export function deriveExowattCommandCenterDigests(
+export function deriveExowattThreadsDigests(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
-): ReadonlyArray<ExowattCommandCenterDigest> {
-  const byTaskId = new Map<string, ExowattCommandCenterDigest>();
+): ReadonlyArray<ExowattThreadsDigest> {
+  const byTaskId = new Map<string, ExowattThreadsDigest>();
 
   for (const activity of [...activities].sort(activityOrder)) {
     if (activity.kind !== "task.completed") continue;
@@ -83,7 +83,7 @@ export function deriveExowattCommandCenterDigests(
 
     const title = text(payload.title) ?? text(payload.role) ?? "Subagent";
     byTaskId.set(taskId, {
-      id: `command-center-digest:${taskId}`,
+      id: `threads-digest:${taskId}`,
       taskId,
       title,
       role: text(payload.role),

@@ -15,7 +15,7 @@ import {
   ThreadId,
   type ThreadTokenUsageSnapshot,
   TurnId,
-  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+  EXOWATT_THREADS_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as Crypto from "effect/Crypto";
@@ -162,7 +162,7 @@ interface PhiSubagentTrack {
   task: string | undefined;
   model: string | undefined;
   agentName: string | undefined;
-  /** Exowatt: the P3 thread this run listens to (Command Center relay). */
+  /** Exowatt: the P3 thread this run listens to (Threads relay). */
   monitorTargetThreadId: string | undefined;
   started: boolean;
   completed: boolean;
@@ -224,7 +224,7 @@ export interface PhiAdapterOptions {
   readonly environment?: NodeJS.ProcessEnv;
   readonly instanceId?: ProviderInstanceId;
   readonly runtimeExtensionPath?: string;
-  /** Exowatt: path of the Phi MCP config handed to Command Center relay sessions. */
+  /** Exowatt: path of the Phi MCP config handed to Threads relay sessions. */
   readonly relayMcpConfigPath?: string;
   readonly makeConnection?: (
     options: PhiRpcSpawnOptions,
@@ -1619,7 +1619,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             });
           }
         }
-        // Exowatt: the Command Center relay never thinks, whatever the picker says.
+        // Exowatt: the Threads relay never thinks, whatever the picker says.
         const relay = isExowattRelayModelSelection(selection);
         const selectedLevel = relay
           ? "off"
@@ -1720,7 +1720,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                   P3_PHI_MCP_ENDPOINT: mcpSession.endpoint,
                   P3_PHI_MCP_AUTHORIZATION: mcpSession.authorizationHeader,
                   [P3_PHI_THREAD_TOOLS_ENV]: mcpSession.capabilities.includes(
-                    EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+                    EXOWATT_THREADS_MCP_CAPABILITY,
                   )
                     ? "1"
                     : "0",

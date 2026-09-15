@@ -4,7 +4,7 @@ import { Tool } from "effect/unstable/ai";
 import { EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS } from "@t3tools/contracts";
 
 import { ClientSettingsToolkit } from "../../mcp/toolkits/clientSettings/tools.ts";
-import { CommandCenterToolkit } from "../../mcp/toolkits/commandCenter/tools.ts";
+import { ThreadsToolkit } from "../../mcp/toolkits/threads/tools.ts";
 import { HarnessToolkit } from "../../mcp/toolkits/harness/tools.ts";
 import { SettingsToolkit } from "../../mcp/toolkits/settings/tools.ts";
 import {
@@ -62,7 +62,7 @@ const coordinatorInputSchema = (inputSchema: unknown, textDescription: string): 
 };
 
 export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition> = [
-  ...Object.values(CommandCenterToolkit.tools),
+  ...Object.values(ThreadsToolkit.tools),
   ...Object.values(SettingsToolkit.tools),
   ...Object.values(HarnessToolkit.tools),
   ...Object.values(ClientSettingsToolkit.tools),
@@ -96,7 +96,7 @@ export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition
  * It keeps Phi's own ~/.pi/agent discovery enabled while adding two P3-owned
  * boundaries: runtime-mode approval enforcement and scoped P3 browser tools.
  *
- * Exowatt: when the session is a Command Center relay (P3_PHI_AGENT_PROFILE
+ * Exowatt: when the session is a Threads relay (P3_PHI_AGENT_PROFILE
  * is "relay") it also installs the relay system prompt and narrows the active
  * tools to the relay's own P3 MCP thread tools plus subagents. The relay values are baked
  * in at materialization time so the extension needs nothing at runtime beyond

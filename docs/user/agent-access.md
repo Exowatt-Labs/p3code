@@ -6,7 +6,7 @@ Use this when you want a coding agent — Claude Code, a Cursor agent, or a scri
 
 Every agent session P3 starts — Phi, Codex, Claude Code, Cursor, Grok, OpenCode — is connected to this server's MCP endpoint automatically, with the same tools an agent token gets (section 4): threads and projects, server and client settings, harness configuration, feads. An agent running inside a thread can reconfigure the environment it runs on. Nothing to set up. Codex, Claude Code, Cursor, Grok and OpenCode see the tools on the `t3-code` MCP server; Phi sees them as `p3_thread_list`, `p3_settings_update`, and so on. Destructive tools (`thread_delete`, `thread_revert`, `project_delete`) take `confirm: true`, so an agent has to mean it.
 
-Settings › Integrations › **Agent P3 tools** switches this off for sessions started from then on. The Command Center relay keeps its thread tools regardless, and **Agent browser access** stays its own switch.
+Settings › Integrations › **Agent P3 tools** switches this off for sessions started from then on. The Threads relay keeps its thread tools regardless, and **Agent browser access** stays its own switch.
 
 The rest of this page is for agents running _outside_ P3: Claude Code or Cursor in a terminal, a script, another machine.
 
