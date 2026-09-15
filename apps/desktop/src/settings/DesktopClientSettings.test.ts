@@ -34,7 +34,10 @@ const clientSettings: ClientSettings = {
   confirmThreadArchive: true,
   confirmThreadDelete: false,
   confirmThreadUnpin: false,
-  contextWindowMeterEnabled: false,
+  // The retired upstream switch is dropped on read, so only its default
+  // round-trips; the Exowatt opt-out is the key that persists.
+  contextWindowMeterEnabled: true,
+  "exowatt.contextWindowMeterHidden": true,
   composerCollapseOnScroll: true,
   dismissedProviderUpdateNotificationKeys: [],
   diffFilesCollapsed: true,

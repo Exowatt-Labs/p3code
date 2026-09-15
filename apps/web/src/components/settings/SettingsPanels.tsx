@@ -517,7 +517,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       ...(settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior
         ? ["Follow-up behavior"]
         : []),
-      ...(settings.contextWindowMeterEnabled !== DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled
+      ...(settings["exowatt.contextWindowMeterHidden"] !==
+      DEFAULT_UNIFIED_SETTINGS["exowatt.contextWindowMeterHidden"]
         ? ["Context window indicator"]
         : []),
       ...(settings.responseStreamingMode !== DEFAULT_UNIFIED_SETTINGS.responseStreamingMode
@@ -593,7 +594,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.diffLayout,
       settings.proactivePanelsEnabled,
       settings.environmentIdentificationMode,
-      settings.contextWindowMeterEnabled,
+      settings["exowatt.contextWindowMeterHidden"],
       settings.fontFamilyCode,
       settings.fontFamilyComposer,
       settings.fontFamilySans,
@@ -706,7 +707,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
-      contextWindowMeterEnabled: DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled,
+      "exowatt.contextWindowMeterHidden":
+        DEFAULT_UNIFIED_SETTINGS["exowatt.contextWindowMeterHidden"],
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
@@ -2039,9 +2041,9 @@ function LegacyFeaturesSection() {
               description="Shows how full the context window is as a small ring next to the send button, for every provider."
               control={
                 <Switch
-                  checked={settings.contextWindowMeterEnabled}
+                  checked={!settings["exowatt.contextWindowMeterHidden"]}
                   onCheckedChange={(checked) =>
-                    updateSettings({ contextWindowMeterEnabled: Boolean(checked) })
+                    updateSettings({ "exowatt.contextWindowMeterHidden": !checked })
                   }
                   aria-label="Context window indicator"
                 />

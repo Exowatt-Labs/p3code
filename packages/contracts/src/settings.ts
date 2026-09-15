@@ -501,10 +501,16 @@ export const ClientSettingsSchema = Schema.Struct({
   // default UI; this beta flag restores it (plus the /plan and /default slash
   // commands) for users who still rely on the old workflow.
   planModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  // Context window meter. Upstream hides it by default; Exowatt shows the ring
-  // next to the send button for every provider (Claude, Codex, Phi) and keeps
-  // the Settings switch as the opt-out.
+  // Retired upstream switch for the context-window meter. Upstream defaulted it
+  // off and the desktop app wrote that default back to disk for everyone, so a
+  // persisted value carries no intent; `migrateLegacyClientSettingsInput`
+  // drops it and the ring is governed by `exowatt.contextWindowMeterHidden`.
   contextWindowMeterEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Exowatt: the context-window ring next to the send button is on for every
+  // provider (Claude, Codex, Phi); this is the opt-out.
+  "exowatt.contextWindowMeterHidden": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   // Desktop resting composer: scrolling an existing thread's conversation
   // settles the composer into its single-line layout. Losing focus never does.
   composerCollapseOnScroll: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -607,6 +613,10 @@ export function migrateLegacyClientSettingsInput(input: unknown): unknown {
       rest["exowatt.sidebarGroupByProject"] = true;
     }
   }
+  // Upstream's context-meter switch defaulted off and was persisted as such
+  // for every user, so its stored value says nothing about what they wanted.
+  // Drop it; `exowatt.contextWindowMeterHidden` is the only opt-out that counts.
+  delete rest.contextWindowMeterEnabled;
   return rest;
 }
 // Accepts any persisted input at runtime (retired keys included), but is typed
@@ -691,6 +701,7 @@ export const ClientSettingsPatch = Schema.Struct({
   ),
   planModeEnabled: Schema.optionalKey(Schema.Boolean),
   contextWindowMeterEnabled: Schema.optionalKey(Schema.Boolean),
+  "exowatt.contextWindowMeterHidden": Schema.optionalKey(Schema.Boolean),
   composerCollapseOnScroll: Schema.optionalKey(Schema.Boolean),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
