@@ -27,6 +27,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
     items: [
+      "P3's general thread and project MCP tools now use the Threads toolkit name; the public thread_* and project_* tools stay unchanged.",
       "Customize → MCP can now add FluxBots to a harness with a personal FluxBots token.",
       "Any bead in /agents → My board now has an “Open as thread” button: pick a project and P3 starts a thread whose first message is a brief built from the bead itself — its description, acceptance criteria, design, recent comments, labels and dashboard link — and tells the agent to keep the bead honest. The bead gets a comment back naming the new thread; if feads refuses that, you get a toast and the thread still opens anyway.",
     ],

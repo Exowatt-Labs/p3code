@@ -39,7 +39,7 @@ import {
   type ExowattHarnessMcpToggleResult,
   HarnessToolError,
   type HarnessToolName,
-  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+  EXOWATT_THREADS_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import { normalizeMcpUrl } from "@t3tools/shared/mcpUrl";
 import * as Effect from "effect/Effect";
@@ -85,11 +85,11 @@ const toolError = (tool: HarnessToolName, harness: ExowattHarnessId | null, deta
 export const requireP3Access = (tool: HarnessToolName) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY)) {
+    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
       return yield* toolError(
         tool,
         null,
-        `MCP credential does not grant the ${EXOWATT_COMMAND_CENTER_MCP_CAPABILITY} capability; harness tools need it.`,
+        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; harness tools need it.`,
       );
     }
     return invocation;

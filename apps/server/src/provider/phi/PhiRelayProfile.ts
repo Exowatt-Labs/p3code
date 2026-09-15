@@ -1,4 +1,4 @@
-// Exowatt distro: the Command Center relay profile for Phi sessions.
+// Exowatt distro: the Threads relay profile for Phi sessions.
 //
 // A relay thread runs a small model with thinking off whose only job is to
 // pass the user's words and decisions to other threads and wait on them. This
@@ -79,7 +79,7 @@ export const PHI_RELAY_MCP_CONFIG = JSON.stringify(
  * threads. Installed by the P3 Phi extension via `before_agent_start`.
  */
 const T = phiRelayToolName;
-export const PHI_RELAY_SYSTEM_PROMPT = `You are the Command Center relay. You do not plan, think, summarize, or decide. You pass the user's words and decisions to other threads and you wait on those threads.
+export const PHI_RELAY_SYSTEM_PROMPT = `You are the Threads relay. You do not plan, think, summarize, or decide. You pass the user's words and decisions to other threads and you wait on those threads.
 
 Rules:
 - A user message may end with a <route_to> block. It is the user's routing choice, not part of their words: forward everything above the block, verbatim, to each thread listed as "(thread <id>)" with ${T("thread_forward")}; if the block says "new thread", start one with ${T("thread_create")} using the text above the block as the first message. Never include the block itself in what you forward.

@@ -1,4 +1,4 @@
-// Exowatt distro: the thread MCP toolkit (born as the Command Center relay's).
+// Exowatt distro: the thread MCP toolkit (born as the Threads relay's).
 //
 // Two kinds of caller share it: a relay agent acting on other threads without
 // planning, and an outside coding agent holding a `t3 agent token` session.
@@ -10,47 +10,47 @@
 // Between them the tools cover every thread and project action the UI offers,
 // so an agent -- outside or in-app -- is never worse off than the sidebar's
 // context menu. The ones that destroy work (`thread_delete`, `thread_revert`,
-// `project_delete`) take `confirm: true`; the Command Center relay is pinned to
+// `project_delete`) take `confirm: true`; the Threads relay is pinned to
 // its thread tools by the Phi extension so a relayed prompt is never one
 // injection away from them.
 import {
-  CommandCenterCreateProjectInput,
-  CommandCenterCreateProjectResult,
-  CommandCenterCreateThreadInput,
-  CommandCenterCreateThreadResult,
+  ThreadsCreateProjectInput,
+  ThreadsCreateProjectResult,
+  ThreadsCreateThreadInput,
+  ThreadsCreateThreadResult,
   EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS,
-  CommandCenterDeleteProjectInput,
-  CommandCenterDeleteThreadInput,
-  CommandCenterDiffInput,
-  CommandCenterDiffResult,
-  CommandCenterForwardInput,
-  CommandCenterForwardResult,
-  CommandCenterInterruptInput,
-  CommandCenterListenInput,
-  CommandCenterListenResult,
-  CommandCenterMutationResult,
-  CommandCenterPinInput,
-  CommandCenterPinReorderInput,
-  CommandCenterProjectListResult,
-  CommandCenterProjectMutationResult,
-  CommandCenterRespondInput,
-  CommandCenterRevertInput,
-  CommandCenterSearchInput,
-  CommandCenterSearchResult,
-  CommandCenterSnoozeInput,
-  CommandCenterSummariesInput,
-  CommandCenterSummariesResult,
-  CommandCenterSuperviseInput,
-  CommandCenterThreadDetail,
-  CommandCenterThreadListInput,
-  CommandCenterThreadListResult,
-  CommandCenterThreadStatus,
-  CommandCenterThreadTargetInput,
-  CommandCenterToolError,
-  CommandCenterTranscriptInput,
-  CommandCenterTranscriptResult,
-  CommandCenterUpdateInput,
-  CommandCenterUpdateProjectInput,
+  ThreadsDeleteProjectInput,
+  ThreadsDeleteThreadInput,
+  ThreadsDiffInput,
+  ThreadsDiffResult,
+  ThreadsForwardInput,
+  ThreadsForwardResult,
+  ThreadsInterruptInput,
+  ThreadsListenInput,
+  ThreadsListenResult,
+  ThreadsMutationResult,
+  ThreadsPinInput,
+  ThreadsPinReorderInput,
+  ThreadsProjectListResult,
+  ThreadsProjectMutationResult,
+  ThreadsRespondInput,
+  ThreadsRevertInput,
+  ThreadsSearchInput,
+  ThreadsSearchResult,
+  ThreadsSnoozeInput,
+  ThreadsSummariesInput,
+  ThreadsSummariesResult,
+  ThreadsSuperviseInput,
+  ThreadsThreadDetail,
+  ThreadsThreadListInput,
+  ThreadsThreadListResult,
+  ThreadsThreadStatus,
+  ThreadsThreadTargetInput,
+  ThreadsToolError,
+  ThreadsTranscriptInput,
+  ThreadsTranscriptResult,
+  ThreadsUpdateInput,
+  ThreadsUpdateProjectInput,
 } from "@t3tools/contracts";
 import { Tool, Toolkit } from "effect/unstable/ai";
 
@@ -74,8 +74,8 @@ export const ProjectListTool = Tool.make("project_list", {
   description:
     "List the projects on this server with their ids and default models. Use the id for thread_create.projectId. Read-only.",
   parameters: Tool.EmptyParams,
-  success: CommandCenterProjectListResult,
-  failure: CommandCenterToolError,
+  success: ThreadsProjectListResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "List projects")
@@ -86,9 +86,9 @@ export const ProjectListTool = Tool.make("project_list", {
 export const ProjectCreateTool = Tool.make("project_create", {
   description:
     "Add a project rooted at a directory on this server, so threads can be created in it. Give it a default model unless every thread_create will name one.",
-  parameters: CommandCenterCreateProjectInput,
-  success: CommandCenterCreateProjectResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsCreateProjectInput,
+  success: ThreadsCreateProjectResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Create project")
@@ -97,9 +97,9 @@ export const ProjectCreateTool = Tool.make("project_create", {
 export const ProjectUpdateTool = Tool.make("project_update", {
   description:
     "Change a project's settings — everything in the Project Settings dialog: name, workspace root, default model, default thread environment, favicon, and the script list. Pass only the fields to change; `scripts` replaces the whole list, so read it from project_list first.",
-  parameters: CommandCenterUpdateProjectInput,
-  success: CommandCenterProjectMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsUpdateProjectInput,
+  success: ThreadsProjectMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Update project settings")
@@ -109,9 +109,9 @@ export const ProjectUpdateTool = Tool.make("project_update", {
 export const ProjectDeleteTool = Tool.make("project_delete", {
   description:
     "Delete a project. Destructive and permanent: pass `confirm: true`, and `force: true` when it still has threads. Ask the user first.",
-  parameters: CommandCenterDeleteProjectInput,
-  success: CommandCenterProjectMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsDeleteProjectInput,
+  success: ThreadsProjectMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Delete project")
@@ -120,9 +120,9 @@ export const ProjectDeleteTool = Tool.make("project_delete", {
 export const ThreadListTool = Tool.make("thread_list", {
   description:
     'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"]` is what the user must look at. Read-only.',
-  parameters: CommandCenterThreadListInput,
-  success: CommandCenterThreadListResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadListInput,
+  success: ThreadsThreadListResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "List threads")
@@ -133,9 +133,9 @@ export const ThreadListTool = Tool.make("thread_list", {
 export const ThreadTranscriptTool = Tool.make("thread_transcript", {
   description:
     "Read a thread's messages, one page of turns at a time, newest turns first. Pass `page.beforeCursor` back to read older turns. Read-only.",
-  parameters: CommandCenterTranscriptInput,
-  success: CommandCenterTranscriptResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsTranscriptInput,
+  success: ThreadsTranscriptResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Read thread transcript")
@@ -146,9 +146,9 @@ export const ThreadTranscriptTool = Tool.make("thread_transcript", {
 export const ThreadSummariesTool = Tool.make("thread_summaries", {
   description:
     "The summaries a thread already produced, without running a model: the assistant's final message of the latest turn, latestWorkspaceState (the latest turn's endState, question, openItems, feadsEpic, and recordedAt; null once another turn starts), the digests its subagents and workflows reported when they finished, and the relay work log of what it did to other threads. pendingRequests remains authoritative for actionable questions. Read-only.",
-  parameters: CommandCenterSummariesInput,
-  success: CommandCenterSummariesResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsSummariesInput,
+  success: ThreadsSummariesResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Get thread summaries")
@@ -159,9 +159,9 @@ export const ThreadSummariesTool = Tool.make("thread_summaries", {
 export const ThreadStatusTool = Tool.make("thread_status", {
   description:
     "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. latestWorkspaceState contains the latest turn's endState, question, openItems, feadsEpic, and recordedAt, and is null once another turn starts. `pendingRequests` remains authoritative for actionable questions and lists what it is waiting on, in its own words. Read-only.",
-  parameters: CommandCenterThreadTargetInput,
-  success: CommandCenterThreadStatus,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadTargetInput,
+  success: ThreadsThreadStatus,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Get thread status")
@@ -172,9 +172,9 @@ export const ThreadStatusTool = Tool.make("thread_status", {
 export const ThreadSearchTool = Tool.make("thread_search", {
   description:
     "Find threads by text, across titles, the user's messages and the assistant's replies. Returns the snippet that matched per thread; follow up with thread_detail or thread_transcript. Read-only.",
-  parameters: CommandCenterSearchInput,
-  success: CommandCenterSearchResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsSearchInput,
+  success: ThreadsSearchResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Search threads")
@@ -185,9 +185,9 @@ export const ThreadSearchTool = Tool.make("thread_search", {
 export const ThreadDetailTool = Tool.make("thread_detail", {
   description:
     "Everything about one thread that thread_status leaves out: its model, permission and interaction modes, branch, worktree, linked pull request, whether it is pinned, snoozed, settled or archived, its icon, who dispatched it, and what it is waiting on. Read this before thread_update. Read-only.",
-  parameters: CommandCenterThreadTargetInput,
-  success: CommandCenterThreadDetail,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadTargetInput,
+  success: ThreadsThreadDetail,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Get thread detail")
@@ -198,9 +198,9 @@ export const ThreadDetailTool = Tool.make("thread_detail", {
 export const ThreadDiffTool = Tool.make("thread_diff", {
   description:
     "Read the code a thread changed, as a unified diff between its turn checkpoints. Pass `turnCount` for one turn, `fromTurnCount` + `toTurnCount` for a range, or `full: true` with `toTurnCount` for everything the thread changed. The patch is truncated at `maxChars` (20000 by default) and says so. Read-only.",
-  parameters: CommandCenterDiffInput,
-  success: CommandCenterDiffResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsDiffInput,
+  success: ThreadsDiffResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Read thread diff")
@@ -210,9 +210,9 @@ export const ThreadDiffTool = Tool.make("thread_diff", {
 
 export const ThreadForwardTool = Tool.make("thread_forward", {
   description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForward,
-  parameters: CommandCenterForwardInput,
-  success: CommandCenterForwardResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsForwardInput,
+  success: ThreadsForwardResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Forward message to thread")
@@ -220,9 +220,9 @@ export const ThreadForwardTool = Tool.make("thread_forward", {
 
 export const ThreadCreateTool = Tool.make("thread_create", {
   description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreate,
-  parameters: CommandCenterCreateThreadInput,
-  success: CommandCenterCreateThreadResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsCreateThreadInput,
+  success: ThreadsCreateThreadResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Create thread")
@@ -231,9 +231,9 @@ export const ThreadCreateTool = Tool.make("thread_create", {
 export const ThreadUpdateTool = Tool.make("thread_update", {
   description:
     "Change a thread without sending it a message: rename it (or `regenerateTitle: true` to have the server re-derive one), switch its model, permission mode or interaction mode for the next turn, set its icon, branch or worktree, pin or unpin it, snooze it until a time or wake it, settle or unsettle it, archive or restore it. Pass only the fields to change. Does not interrupt a running turn.",
-  parameters: CommandCenterUpdateInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsUpdateInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Update thread")
@@ -243,9 +243,9 @@ export const ThreadUpdateTool = Tool.make("thread_update", {
 export const ThreadRespondTool = Tool.make("thread_respond", {
   description:
     "Pass the user's answer to a thread that is waiting on them. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Only relay what the user actually said; never decide for them.",
-  parameters: CommandCenterRespondInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsRespondInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Respond on the user's behalf")
@@ -254,9 +254,9 @@ export const ThreadRespondTool = Tool.make("thread_respond", {
 export const ThreadInterruptTool = Tool.make("thread_interrupt", {
   description:
     "Stop the turn a thread is running, the way the composer's stop button does. The thread keeps its session and history, so it can be sent a new message right after. Pass `turnId` to be sure you are stopping the turn you looked at.",
-  parameters: CommandCenterInterruptInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsInterruptInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Interrupt running turn")
@@ -265,9 +265,9 @@ export const ThreadInterruptTool = Tool.make("thread_interrupt", {
 export const ThreadStopTool = Tool.make("thread_stop", {
   description:
     "Shut down a thread's provider session, freeing the model process, without archiving the thread or losing its history. The next message starts a fresh session. Use thread_interrupt to stop just the running turn.",
-  parameters: CommandCenterThreadTargetInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadTargetInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Stop provider session")
@@ -277,9 +277,9 @@ export const ThreadStopTool = Tool.make("thread_stop", {
 export const ThreadDeleteTool = Tool.make("thread_delete", {
   description:
     "Delete a thread and its history. Destructive and permanent — there is no undo and no archive to restore from; prefer thread_update with `archived: true`. Pass `confirm: true`. Ask the user first.",
-  parameters: CommandCenterDeleteThreadInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsDeleteThreadInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Delete thread")
@@ -288,9 +288,9 @@ export const ThreadDeleteTool = Tool.make("thread_delete", {
 export const ThreadPinTool = Tool.make("thread_pin", {
   description:
     "Pin a thread to the top of the sidebar. Pass `orderKey` to place it in the pinned order; omit it to let the block fall back to creation order.",
-  parameters: CommandCenterPinInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsPinInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Pin thread")
@@ -299,9 +299,9 @@ export const ThreadPinTool = Tool.make("thread_pin", {
 
 export const ThreadUnpinTool = Tool.make("thread_unpin", {
   description: "Unpin a thread, returning it to the ordinary sidebar list.",
-  parameters: CommandCenterThreadTargetInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadTargetInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Unpin thread")
@@ -311,9 +311,9 @@ export const ThreadUnpinTool = Tool.make("thread_unpin", {
 export const ThreadPinReorderTool = Tool.make("thread_pin_reorder", {
   description:
     "Move an already-pinned thread within the pinned order by writing its `orderKey`. Pinned threads sort by plain string comparison of these keys, so only this thread changes — read the neighbours' keys from thread_detail and pick one that sorts between them.",
-  parameters: CommandCenterPinReorderInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsPinReorderInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Reorder pinned thread")
@@ -323,9 +323,9 @@ export const ThreadPinReorderTool = Tool.make("thread_pin_reorder", {
 export const ThreadSnoozeTool = Tool.make("thread_snooze", {
   description:
     "Hide a thread from the active list until a time you name (`snoozedUntil`, ISO). Nothing is stopped or lost; the thread simply stops asking for attention until then.",
-  parameters: CommandCenterSnoozeInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsSnoozeInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Snooze thread")
@@ -334,9 +334,9 @@ export const ThreadSnoozeTool = Tool.make("thread_snooze", {
 
 export const ThreadUnsnoozeTool = Tool.make("thread_unsnooze", {
   description: "Wake a snoozed thread now, before its snooze time.",
-  parameters: CommandCenterThreadTargetInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadTargetInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Wake snoozed thread")
@@ -346,9 +346,9 @@ export const ThreadUnsnoozeTool = Tool.make("thread_unsnooze", {
 export const ThreadRevertTool = Tool.make("thread_revert", {
   description:
     "Roll a thread's workspace back to one of its turn checkpoints, discarding every file change made after it. Destructive: read thread_diff first, pass `confirm: true`, and only when the user asked.",
-  parameters: CommandCenterRevertInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsRevertInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Revert to checkpoint")
@@ -357,9 +357,9 @@ export const ThreadRevertTool = Tool.make("thread_revert", {
 export const ThreadSuperviseTool = Tool.make("thread_supervise", {
   description:
     "Put a thread under server-side supervision so it is nudged if it stalls and restarted once if it crashes. Also releases an existing hold. Quiet by default: nothing is emitted unless something goes wrong.",
-  parameters: CommandCenterSuperviseInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsSuperviseInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Supervise thread")
@@ -369,9 +369,9 @@ export const ThreadSuperviseTool = Tool.make("thread_supervise", {
 export const ThreadReleaseTool = Tool.make("thread_release", {
   description:
     "Release a supervision hold after the user has looked at a thread that failed repeatedly, keeping its current policy. Use only when the user asks.",
-  parameters: CommandCenterThreadTargetInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadTargetInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Release supervision hold")
@@ -380,9 +380,9 @@ export const ThreadReleaseTool = Tool.make("thread_release", {
 
 export const ThreadUnsuperviseTool = Tool.make("thread_unsupervise", {
   description: "Stop supervising a thread. Safe to call on a thread that is not supervised.",
-  parameters: CommandCenterThreadTargetInput,
-  success: CommandCenterMutationResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsThreadTargetInput,
+  success: ThreadsMutationResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Stop supervising thread")
@@ -392,16 +392,16 @@ export const ThreadUnsuperviseTool = Tool.make("thread_unsupervise", {
 export const ThreadListenTool = Tool.make("thread_listen", {
   description:
     "Wait on a thread until it reaches a milestone: finished, needs-you, or failed. Blocks until then or until timeoutMs elapses, in which case it returns `timeout` and you should call it again. Stay attached until a real milestone; do not report progress in between.",
-  parameters: CommandCenterListenInput,
-  success: CommandCenterListenResult,
-  failure: CommandCenterToolError,
+  parameters: ThreadsListenInput,
+  success: ThreadsListenResult,
+  failure: ThreadsToolError,
   dependencies,
 })
   .annotate(Tool.Title, "Wait for thread milestone")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
-export const CommandCenterToolkit = Toolkit.make(
+export const ThreadsToolkit = Toolkit.make(
   ProjectListTool,
   ProjectCreateTool,
   ProjectUpdateTool,
@@ -431,3 +431,6 @@ export const CommandCenterToolkit = Toolkit.make(
   ThreadUnsuperviseTool,
   ThreadListenTool,
 );
+
+/** @deprecated Use ThreadsToolkit. */
+export const CommandCenterToolkit = ThreadsToolkit;

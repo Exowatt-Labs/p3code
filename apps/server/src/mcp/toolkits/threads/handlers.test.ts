@@ -9,7 +9,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnId,
-  type CommandCenterToolError,
+  type ThreadsToolError,
   type OrchestrationCommand,
   type OrchestrationEvent,
   type OrchestrationLatestTurn,
@@ -43,14 +43,14 @@ import {
   type McpProviderSessionScope,
 } from "../../McpInvocationContext.ts";
 import {
-  COMMAND_CENTER_LISTEN_MAX_MS,
-  commandCenterDiffRange,
-  commandCenterHandlers,
-  commandCenterListenSummary,
-  commandCenterNormalizeAnswers,
-  commandCenterThreadDetail,
-  commandCenterThreadState,
-  commandCenterThreadStatus,
+  THREADS_LISTEN_MAX_MS,
+  threadsDiffRange,
+  threadsHandlers,
+  threadsListenSummary,
+  threadsNormalizeAnswers,
+  threadsThreadDetail,
+  threadsThreadState,
+  threadsThreadStatus,
   deriveThreadTitle,
 } from "./handlers.ts";
 
@@ -89,7 +89,7 @@ function makeThread(
   return {
     id,
     projectId: PROJECT_ID,
-    title: id === RELAY_ID ? "Command Center" : "Release watcher",
+    title: id === RELAY_ID ? "Threads" : "Release watcher",
     modelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "luna" },
     runtimeMode: "full-access",
     interactionMode: "default",
@@ -200,7 +200,7 @@ function requestActivity(
   };
 }
 
-const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: HarnessOptions = {}) {
+const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessOptions = {}) {
   const commands = yield* Ref.make<ReadonlyArray<OrchestrationCommand>>([]);
   const threads = yield* Ref.make<ReadonlyArray<OrchestrationThreadShell>>(
     options.threads ?? [makeThread(RELAY_ID), makeThread(WORKER_ID)],
@@ -393,35 +393,30 @@ const makeHarness = Effect.fn("makeCommandCenterHarness")(function* (options: Ha
 
 const recorded = (commands: Ref.Ref<ReadonlyArray<OrchestrationCommand>>) => Ref.get(commands);
 
-describe("commandCenterThreadState", () => {
+describe("threadsThreadState", () => {
   it("classifies a thread from the relay's point of view", () => {
-    assert.strictEqual(commandCenterThreadState(makeThread(WORKER_ID)), "finished");
+    assert.strictEqual(threadsThreadState(makeThread(WORKER_ID)), "finished");
+    assert.strictEqual(threadsThreadState(makeThread(WORKER_ID, { latestTurn: null })), "idle");
     assert.strictEqual(
-      commandCenterThreadState(makeThread(WORKER_ID, { latestTurn: null })),
-      "idle",
-    );
-    assert.strictEqual(
-      commandCenterThreadState(
+      threadsThreadState(
         makeThread(WORKER_ID, { latestTurn: latestTurn({ state: "running", completedAt: null }) }),
       ),
       "running",
     );
     assert.strictEqual(
-      commandCenterThreadState(makeThread(WORKER_ID, { hasPendingApprovals: true })),
+      threadsThreadState(makeThread(WORKER_ID, { hasPendingApprovals: true })),
       "needs-you",
     );
     assert.strictEqual(
-      commandCenterThreadState(makeThread(WORKER_ID, { hasActionableProposedPlan: true })),
+      threadsThreadState(makeThread(WORKER_ID, { hasActionableProposedPlan: true })),
       "needs-you",
     );
     assert.strictEqual(
-      commandCenterThreadState(
-        makeThread(WORKER_ID, { latestTurn: latestTurn({ state: "error" }) }),
-      ),
+      threadsThreadState(makeThread(WORKER_ID, { latestTurn: latestTurn({ state: "error" }) })),
       "failed",
     );
     assert.strictEqual(
-      commandCenterThreadState(
+      threadsThreadState(
         makeThread(WORKER_ID, {
           supervision: {
             supervisorThreadId: RELAY_ID,
@@ -437,17 +432,14 @@ describe("commandCenterThreadState", () => {
       ),
       "failed",
     );
-    assert.strictEqual(
-      commandCenterThreadState(makeThread(WORKER_ID, { archivedAt: NOW })),
-      "archived",
-    );
+    assert.strictEqual(threadsThreadState(makeThread(WORKER_ID, { archivedAt: NOW })), "archived");
   });
 
   it("ranks needing the user above a running session", () => {
     // A question asked mid-turn is still a milestone: the thread is stuck on
     // the human, not working.
     assert.strictEqual(
-      commandCenterThreadState(
+      threadsThreadState(
         makeThread(WORKER_ID, {
           hasPendingUserInput: true,
           latestTurn: latestTurn({ state: "running", completedAt: null }),
@@ -472,28 +464,25 @@ describe("deriveThreadTitle", () => {
   });
 });
 
-describe("commandCenterListenSummary", () => {
+describe("threadsListenSummary", () => {
   it("says the milestone, the thread, and only what the user must act on", () => {
     const status = (overrides: Partial<OrchestrationThreadShell>) =>
-      commandCenterThreadStatus(makeThread(WORKER_ID, { title: "Update README", ...overrides }));
+      threadsThreadStatus(makeThread(WORKER_ID, { title: "Update README", ...overrides }));
+    assert.strictEqual(threadsListenSummary("finished", status({})), 'finished — "Update README"');
     assert.strictEqual(
-      commandCenterListenSummary("finished", status({})),
-      'finished — "Update README"',
-    );
-    assert.strictEqual(
-      commandCenterListenSummary("needs-you", status({ hasPendingApprovals: true })),
+      threadsListenSummary("needs-you", status({ hasPendingApprovals: true })),
       'needs-you — "Update README": waiting for an approval',
     );
     assert.strictEqual(
-      commandCenterListenSummary("needs-you", status({ hasPendingUserInput: true })),
+      threadsListenSummary("needs-you", status({ hasPendingUserInput: true })),
       'needs-you — "Update README": waiting for an answer',
     );
     assert.strictEqual(
-      commandCenterListenSummary("needs-you", status({ hasActionableProposedPlan: true })),
+      threadsListenSummary("needs-you", status({ hasActionableProposedPlan: true })),
       'needs-you — "Update README": has a plan to review',
     );
     assert.strictEqual(
-      commandCenterListenSummary(
+      threadsListenSummary(
         "failed",
         status({
           session: {
@@ -510,7 +499,7 @@ describe("commandCenterListenSummary", () => {
       'failed — "Update README": boom',
     );
     assert.strictEqual(
-      commandCenterListenSummary(
+      threadsListenSummary(
         "timeout",
         status({ latestTurn: latestTurn({ state: "running", completedAt: null }) }),
       ),
@@ -519,7 +508,7 @@ describe("commandCenterListenSummary", () => {
   });
 });
 
-describe("commandCenterNormalizeAnswers", () => {
+describe("threadsNormalizeAnswers", () => {
   const request = {
     requestId: ApprovalRequestId.make("q"),
     kind: "question" as const,
@@ -529,16 +518,13 @@ describe("commandCenterNormalizeAnswers", () => {
   };
   it("keeps matching ids, matches names case-insensitively, and leaves the rest alone", () => {
     assert.deepStrictEqual(
-      commandCenterNormalizeAnswers({ "Which fruit?": "Pear", Count: 3, other: 1 }, request),
+      threadsNormalizeAnswers({ "Which fruit?": "Pear", Count: 3, other: 1 }, request),
       { "Which fruit?": "Pear", count: 3, other: 1 },
     );
   });
   it("lands any key on the only question", () => {
     assert.deepStrictEqual(
-      commandCenterNormalizeAnswers(
-        { fruit: "Pear" },
-        { ...request, questionIds: ["Which fruit?"] },
-      ),
+      threadsNormalizeAnswers({ fruit: "Pear" }, { ...request, questionIds: ["Which fruit?"] }),
       { "Which fruit?": "Pear" },
     );
   });
@@ -562,13 +548,11 @@ function message(
   };
 }
 
-describe("Command Center read tools", () => {
+describe("Threads read tools", () => {
   it.effect("project_list names the projects with their default model", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const result = yield* commandCenterHandlers
-        .project_list({})
-        .pipe(Effect.provide(harness.layer));
+      const result = yield* threadsHandlers.project_list({}).pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(result.projects, [
         {
           projectId: PROJECT_ID,
@@ -591,7 +575,7 @@ describe("Command Center read tools", () => {
           makeThread(ARCHIVED_ID, { archivedAt: NOW, updatedAt: "2026-09-03T13:00:00.000Z" }),
         ],
       });
-      const all = yield* commandCenterHandlers.thread_list({}).pipe(Effect.provide(harness.layer));
+      const all = yield* threadsHandlers.thread_list({}).pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(
         all.threads.map((thread) => [thread.threadId, thread.state]),
         [
@@ -601,7 +585,7 @@ describe("Command Center read tools", () => {
       );
       assert.strictEqual(all.total, 2);
 
-      const needsYou = yield* commandCenterHandlers
+      const needsYou = yield* threadsHandlers
         .thread_list({ state: ["needs-you"], projectId: PROJECT_ID })
         .pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(
@@ -609,7 +593,7 @@ describe("Command Center read tools", () => {
         [WORKER_ID],
       );
 
-      const archived = yield* commandCenterHandlers
+      const archived = yield* threadsHandlers
         .thread_list({ state: ["archived"], limit: 1 })
         .pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(
@@ -631,7 +615,7 @@ describe("Command Center read tools", () => {
           ],
         },
       });
-      const page = yield* commandCenterHandlers
+      const page = yield* threadsHandlers
         .thread_transcript({ threadId: WORKER_ID, maxChars: 10 })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(page.title, "Release watcher");
@@ -645,7 +629,7 @@ describe("Command Center read tools", () => {
       assert.strictEqual(page.messages[0]?.originThreadId, RELAY_ID);
       assert.deepStrictEqual(page.page, { beforeCursor: "cursor-older", hasMore: true });
 
-      const older = yield* commandCenterHandlers
+      const older = yield* threadsHandlers
         .thread_transcript({ threadId: WORKER_ID, beforeCursor: "cursor-older" })
         .pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(
@@ -654,7 +638,7 @@ describe("Command Center read tools", () => {
       );
       assert.deepStrictEqual(older.page, { beforeCursor: null, hasMore: false });
 
-      const missing = yield* commandCenterHandlers
+      const missing = yield* threadsHandlers
         .thread_transcript({ threadId: ThreadId.make("thread-missing") })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(missing.tool, "thread_transcript");
@@ -709,7 +693,7 @@ describe("Command Center read tools", () => {
           ],
         },
       });
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_summaries({ threadId: WORKER_ID, maxChars: 20 })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.state, "finished");
@@ -772,10 +756,10 @@ describe("Phi workspace state command-center output", () => {
         sequence: 1,
       } satisfies OrchestrationThreadActivity;
       const harness = yield* makeHarness({ activities: { [WORKER_ID]: [state, turnOne] } });
-      const status = yield* commandCenterHandlers
+      const status = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
-      const summaries = yield* commandCenterHandlers
+      const summaries = yield* threadsHandlers
         .thread_summaries({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       const expected = {
@@ -797,10 +781,10 @@ describe("Phi workspace state command-center output", () => {
       const laterHarness = yield* makeHarness({
         activities: { [WORKER_ID]: [state, turnOne, superseded] },
       });
-      const laterStatus = yield* commandCenterHandlers
+      const laterStatus = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(laterHarness.layer));
-      const laterSummaries = yield* commandCenterHandlers
+      const laterSummaries = yield* threadsHandlers
         .thread_summaries({ threadId: WORKER_ID })
         .pipe(Effect.provide(laterHarness.layer));
       assert.strictEqual(laterStatus.latestWorkspaceState, null);
@@ -809,13 +793,13 @@ describe("Phi workspace state command-center output", () => {
   );
 });
 
-describe("Command Center toolkit handlers", () => {
+describe("Threads toolkit handlers", () => {
   it.effect("refuses every tool without the command-center capability", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
         invocation: scope({ capabilities: new Set(["preview"]) }),
       });
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(error._tag, "CommandCenterToolError");
@@ -830,7 +814,7 @@ describe("Command Center toolkit handlers", () => {
       const harness = yield* makeHarness({
         threads: [makeThread(RELAY_ID), makeThread(WORKER_ID, { hasPendingApprovals: true })],
       });
-      const status = yield* commandCenterHandlers
+      const status = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(status.state, "needs-you");
@@ -875,7 +859,7 @@ describe("Command Center toolkit handlers", () => {
           ],
         },
       });
-      const status = yield* commandCenterHandlers
+      const status = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(status.pendingRequests, [
@@ -895,7 +879,7 @@ describe("Command Center toolkit handlers", () => {
         },
       ]);
       assert.strictEqual(
-        commandCenterListenSummary("needs-you", status),
+        threadsListenSummary("needs-you", status),
         'needs-you — "Release watcher": waiting for an approval — pnpm publish (Allow once); Which colour do you prefer? (Blue / Green)',
       );
     }),
@@ -908,7 +892,7 @@ describe("Command Center toolkit handlers", () => {
           [WORKER_ID]: [requestActivity("approval.requested", "approval-1", { detail: "x" })],
         },
       });
-      const status = yield* commandCenterHandlers
+      const status = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       // The shell says nothing is pending, so stale activities are not consulted.
@@ -919,7 +903,7 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_status fails cleanly for an unknown thread", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .thread_status({ threadId: ThreadId.make("thread-missing") })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(error.threadId, "thread-missing");
@@ -935,7 +919,7 @@ describe("Command Center toolkit handlers", () => {
           makeThread(WORKER_ID, { runtimeMode: "approval-required", interactionMode: "plan" }),
         ],
       });
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_forward({ threadId: WORKER_ID, text: "  ship it, but run the tests first  " })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.threadId, WORKER_ID);
@@ -960,7 +944,7 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_forward refuses to talk to itself", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .thread_forward({ threadId: RELAY_ID, text: "hello" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(error.detail, "itself");
@@ -971,7 +955,7 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_create creates the thread, then starts its first turn", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_create({ text: "Add a retry to the uploader\n\nIt drops files on flaky wifi." })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.title, "Add a retry to the uploader");
@@ -1008,12 +992,12 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_create honours an explicit title and rejects an unknown project", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_create({ text: "do the thing", title: "Thing" })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.title, "Thing");
 
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .thread_create({ text: "do the thing", projectId: ProjectId.make("project-missing") })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(error.detail, "project-missing");
@@ -1024,13 +1008,13 @@ describe("Command Center toolkit handlers", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
       // No calling thread to borrow a project from.
-      const missing = yield* commandCenterHandlers
+      const missing = yield* threadsHandlers
         .thread_create({ text: "do the thing" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(missing.detail, "projectId is required");
       assert.deepStrictEqual(yield* recorded(harness.commands), []);
 
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_create({
           text: "do the thing",
           projectId: PROJECT_ID,
@@ -1059,10 +1043,10 @@ describe("Command Center toolkit handlers", () => {
   it.effect("an environment session forwards and supervises without a relay thread", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_forward({ threadId: WORKER_ID, text: "ship it" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_supervise({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       const commands = yield* recorded(harness.commands);
@@ -1082,12 +1066,12 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_update maps each field onto its own orchestration command", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const nothing = yield* commandCenterHandlers
+      const nothing = yield* threadsHandlers
         .thread_update({ threadId: WORKER_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(nothing.detail, "at least one");
 
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_update({
           threadId: WORKER_ID,
           title: "Release watcher v2",
@@ -1112,7 +1096,7 @@ describe("Command Center toolkit handlers", () => {
       assert.isUndefined(meta.regenerateTitle);
       assert.strictEqual(runtime.runtimeMode, "approval-required");
 
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_update({ threadId: WORKER_ID, settled: false, archived: false })
         .pipe(Effect.provide(harness.layer));
       const [unsettle, unarchive] = (yield* recorded(harness.commands)).slice(4);
@@ -1124,7 +1108,7 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_update carries the shell fields the thread header owns", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_update({
           threadId: WORKER_ID,
           regenerateTitle: true,
@@ -1163,7 +1147,7 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_update reverses pin and snooze, and refuses title with regenerateTitle", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_update({ threadId: WORKER_ID, pinned: false, snoozedUntil: null })
         .pipe(Effect.provide(harness.layer));
       const commands = yield* recorded(harness.commands);
@@ -1177,7 +1161,7 @@ describe("Command Center toolkit handlers", () => {
 
       // The command schema forbids the pair and a direct engine dispatch skips
       // that decode, so the handler has to refuse it.
-      const conflict = yield* commandCenterHandlers
+      const conflict = yield* threadsHandlers
         .thread_update({ threadId: WORKER_ID, title: "Renamed", regenerateTitle: true })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(conflict.detail, "not both");
@@ -1189,7 +1173,7 @@ describe("Command Center toolkit handlers", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       const explicit = { instanceId: ProviderInstanceId.make("phi"), model: "fable" };
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_create({
           text: "ship the thing",
           modelSelection: explicit,
@@ -1215,13 +1199,13 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_interrupt and thread_stop are the two ways to stop work", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_interrupt({ threadId: WORKER_ID, turnId: TurnId.make("turn-1") })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_interrupt({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_stop({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       const commands = yield* recorded(harness.commands);
@@ -1248,22 +1232,22 @@ describe("Command Center toolkit handlers", () => {
   it.effect("the pin and snooze tools map onto their own commands", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_pin({ threadId: WORKER_ID, orderKey: "a0" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_pin({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_pin_reorder({ threadId: WORKER_ID, orderKey: "a5" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_unpin({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_snooze({ threadId: WORKER_ID, snoozedUntil: "2026-09-11T08:00:00.000Z" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_unsnooze({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       const commands = yield* recorded(harness.commands);
@@ -1300,10 +1284,10 @@ describe("Command Center toolkit handlers", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       const requestId = ApprovalRequestId.make("request-1");
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, requestId, decision: "accept" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, requestId, answers: { q1: "blue" } })
         .pipe(Effect.provide(harness.layer));
 
@@ -1329,10 +1313,10 @@ describe("Command Center toolkit handlers", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       const requestId = ApprovalRequestId.make("request-1");
-      const neither = yield* commandCenterHandlers
+      const neither = yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, requestId })
         .pipe(Effect.flip, Effect.provide(harness.layer));
-      const both = yield* commandCenterHandlers
+      const both = yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, requestId, decision: "decline", answers: {} })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(neither.detail, "decision");
@@ -1355,7 +1339,7 @@ describe("Command Center toolkit handlers", () => {
       });
       // The relay keyed its answer by a word of its own; the thread's question
       // id is what the provider callback needs.
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, answers: { paint: "Green" } })
         .pipe(Effect.provide(harness.layer));
       const [command] = yield* recorded(harness.commands);
@@ -1366,7 +1350,7 @@ describe("Command Center toolkit handlers", () => {
       assert.deepStrictEqual(command.answers, { colour: "Green" });
 
       // No pending approval: an approval decision has nothing to land on.
-      const none = yield* commandCenterHandlers
+      const none = yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, decision: "accept" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(none.detail, "no pending approval");
@@ -1384,7 +1368,7 @@ describe("Command Center toolkit handlers", () => {
           ],
         },
       });
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, decision: "accept" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(error.detail, "approval-1");
@@ -1396,7 +1380,7 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_supervise sets supervision with the relay as supervisor", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_supervise({ threadId: WORKER_ID, policy: { idleThresholdMs: 60_000 } })
         .pipe(Effect.provide(harness.layer));
       const [command] = yield* recorded(harness.commands);
@@ -1410,7 +1394,7 @@ describe("Command Center toolkit handlers", () => {
         policy: { idleThresholdMs: 60_000 },
       });
 
-      const self = yield* commandCenterHandlers
+      const self = yield* threadsHandlers
         .thread_supervise({ threadId: RELAY_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(self.detail, "itself");
@@ -1437,7 +1421,7 @@ describe("Command Center toolkit handlers", () => {
           }),
         ],
       });
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_release({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       const [command] = yield* recorded(harness.commands);
@@ -1452,12 +1436,12 @@ describe("Command Center toolkit handlers", () => {
   it.effect("thread_release refuses an unsupervised thread; thread_unsupervise clears", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .thread_release({ threadId: WORKER_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(error.detail, "not supervised");
 
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_unsupervise({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       const [command] = yield* recorded(harness.commands);
@@ -1470,7 +1454,7 @@ describe("Command Center toolkit handlers", () => {
       const harness = yield* makeHarness({
         threads: [makeThread(RELAY_ID), makeThread(WORKER_ID, { hasPendingUserInput: true })],
       });
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_listen({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.milestone, "needs-you");
@@ -1490,7 +1474,7 @@ describe("Command Center toolkit handlers", () => {
       });
       const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID), running] });
 
-      const fiber = yield* commandCenterHandlers
+      const fiber = yield* threadsHandlers
         .thread_listen({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer), Effect.forkChild);
 
@@ -1520,7 +1504,7 @@ describe("Command Center toolkit handlers", () => {
       });
       const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID), running] });
 
-      const fiber = yield* commandCenterHandlers
+      const fiber = yield* threadsHandlers
         .thread_listen({ threadId: WORKER_ID, timeoutMs: 90_000 })
         .pipe(Effect.provide(harness.layer), Effect.forkChild);
       yield* TestClock.adjust(90_000);
@@ -1538,20 +1522,20 @@ describe("Command Center toolkit handlers", () => {
         latestTurn: latestTurn({ state: "running", completedAt: null }),
       });
       const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID), running] });
-      const fiber = yield* commandCenterHandlers
-        .thread_listen({ threadId: WORKER_ID, timeoutMs: COMMAND_CENTER_LISTEN_MAX_MS * 10 })
+      const fiber = yield* threadsHandlers
+        .thread_listen({ threadId: WORKER_ID, timeoutMs: THREADS_LISTEN_MAX_MS * 10 })
         .pipe(Effect.provide(harness.layer), Effect.forkChild);
-      yield* TestClock.adjust(COMMAND_CENTER_LISTEN_MAX_MS);
+      yield* TestClock.adjust(THREADS_LISTEN_MAX_MS);
       const result = yield* Fiber.join(fiber);
       assert.strictEqual(result.milestone, "timeout");
-      assert.strictEqual(result.waitedMs, COMMAND_CENTER_LISTEN_MAX_MS);
+      assert.strictEqual(result.waitedMs, THREADS_LISTEN_MAX_MS);
     }),
   );
 
   it.effect("thread_listen surfaces a thread that disappears as a tool error", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID)] });
-      const error: CommandCenterToolError = yield* commandCenterHandlers
+      const error: ThreadsToolError = yield* threadsHandlers
         .thread_listen({ threadId: WORKER_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(error.tool, "thread_listen");
@@ -1559,7 +1543,7 @@ describe("Command Center toolkit handlers", () => {
   );
 });
 
-describe("Command Center work log", () => {
+describe("Threads work log", () => {
   const workLog = (commands: ReadonlyArray<OrchestrationCommand>) =>
     commands.flatMap((command) =>
       command.type === "thread.activity.append"
@@ -1571,19 +1555,19 @@ describe("Command Center work log", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       const requestId = ApprovalRequestId.make("request-1");
-      const created = yield* commandCenterHandlers
+      const created = yield* threadsHandlers
         .thread_create({ text: "Update the README" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_forward({ threadId: WORKER_ID, text: "ship it" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_respond({ threadId: WORKER_ID, requestId, decision: "accept" })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_supervise({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_unsupervise({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
 
@@ -1624,7 +1608,7 @@ describe("Command Center work log", () => {
       });
       const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID), running] });
 
-      const fiber = yield* commandCenterHandlers
+      const fiber = yield* threadsHandlers
         .thread_listen({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer), Effect.forkChild);
       yield* TestClock.adjust(1_000);
@@ -1658,7 +1642,7 @@ describe("Command Center work log", () => {
         latestTurn: latestTurn({ state: "running", completedAt: null }),
       });
       const harness = yield* makeHarness({ threads: [makeThread(RELAY_ID), running] });
-      const fiber = yield* commandCenterHandlers
+      const fiber = yield* threadsHandlers
         .thread_listen({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer), Effect.forkChild);
       yield* TestClock.adjust(1_000);
@@ -1682,7 +1666,7 @@ describe("Command Center work log", () => {
       const harness = yield* makeHarness({
         dispatchFailure: (command) => command.type === "thread.activity.append",
       });
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_forward({ threadId: WORKER_ID, text: "ship it" })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.threadId, WORKER_ID);
@@ -1690,7 +1674,7 @@ describe("Command Center work log", () => {
   );
 });
 
-describe("Command Center thread reads", () => {
+describe("Threads thread reads", () => {
   it.effect("thread_detail reports every field the thread header renders", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
@@ -1724,7 +1708,7 @@ describe("Command Center thread reads", () => {
           ],
         },
       });
-      const detail = yield* commandCenterHandlers
+      const detail = yield* threadsHandlers
         .thread_detail({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(detail.state, "needs-you");
@@ -1749,9 +1733,9 @@ describe("Command Center thread reads", () => {
     }),
   );
 
-  it("commandCenterThreadDetail leaves the optional shell fields as nulls", () => {
+  it("threadsThreadDetail leaves the optional shell fields as nulls", () => {
     // A shell from a pre-pin, pre-snooze server omits those keys entirely.
-    const detail = commandCenterThreadDetail(makeThread(WORKER_ID));
+    const detail = threadsThreadDetail(makeThread(WORKER_ID));
     assert.isFalse(detail.pinned);
     assert.isNull(detail.pinOrderKey);
     assert.isNull(detail.snoozedUntil);
@@ -1764,7 +1748,7 @@ describe("Command Center thread reads", () => {
   it.effect("thread_search passes the query and limit to the projection", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const found = yield* commandCenterHandlers
+      const found = yield* threadsHandlers
         .thread_search({ query: "retry", limit: 5 })
         .pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(
@@ -1774,9 +1758,7 @@ describe("Command Center thread reads", () => {
       assert.deepStrictEqual(yield* Ref.get(harness.searchCalls), [{ query: "retry", limit: 5 }]);
 
       // Omitted limit stays omitted, so the projection applies its own default.
-      yield* commandCenterHandlers
-        .thread_search({ query: "retry" })
-        .pipe(Effect.provide(harness.layer));
+      yield* threadsHandlers.thread_search({ query: "retry" }).pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual((yield* Ref.get(harness.searchCalls))[1], {
         query: "retry",
         limit: undefined,
@@ -1785,41 +1767,43 @@ describe("Command Center thread reads", () => {
   );
 });
 
-describe("commandCenterDiffRange", () => {
+describe("threadsDiffRange", () => {
   it("resolves the three input forms and names an ambiguous one", () => {
-    assert.deepStrictEqual(commandCenterDiffRange({ threadId: WORKER_ID, turnCount: 3 }), {
+    assert.deepStrictEqual(threadsDiffRange({ threadId: WORKER_ID, turnCount: 3 }), {
       fromTurnCount: 2,
       toTurnCount: 3,
       full: false,
     });
     assert.deepStrictEqual(
-      commandCenterDiffRange({ threadId: WORKER_ID, fromTurnCount: 1, toTurnCount: 4 }),
+      threadsDiffRange({ threadId: WORKER_ID, fromTurnCount: 1, toTurnCount: 4 }),
       { fromTurnCount: 1, toTurnCount: 4, full: false },
     );
-    assert.deepStrictEqual(
-      commandCenterDiffRange({ threadId: WORKER_ID, full: true, toTurnCount: 4 }),
-      { fromTurnCount: 0, toTurnCount: 4, full: true },
-    );
+    assert.deepStrictEqual(threadsDiffRange({ threadId: WORKER_ID, full: true, toTurnCount: 4 }), {
+      fromTurnCount: 0,
+      toTurnCount: 4,
+      full: true,
+    });
     // `full` with turnCount reads it as the endpoint rather than one turn.
-    assert.deepStrictEqual(
-      commandCenterDiffRange({ threadId: WORKER_ID, full: true, turnCount: 4 }),
-      { fromTurnCount: 0, toTurnCount: 4, full: true },
-    );
+    assert.deepStrictEqual(threadsDiffRange({ threadId: WORKER_ID, full: true, turnCount: 4 }), {
+      fromTurnCount: 0,
+      toTurnCount: 4,
+      full: true,
+    });
 
-    const both = commandCenterDiffRange({ threadId: WORKER_ID, turnCount: 3, toTurnCount: 4 });
+    const both = threadsDiffRange({ threadId: WORKER_ID, turnCount: 3, toTurnCount: 4 });
     assert.include("error" in both ? both.error : "", "not both");
-    const fullWithFrom = commandCenterDiffRange({
+    const fullWithFrom = threadsDiffRange({
       threadId: WORKER_ID,
       full: true,
       fromTurnCount: 1,
       toTurnCount: 4,
     });
     assert.include("error" in fullWithFrom ? fullWithFrom.error : "", "drop fromTurnCount");
-    const fullWithoutEnd = commandCenterDiffRange({ threadId: WORKER_ID, full: true });
+    const fullWithoutEnd = threadsDiffRange({ threadId: WORKER_ID, full: true });
     assert.include("error" in fullWithoutEnd ? fullWithoutEnd.error : "", "toTurnCount");
-    const nothing = commandCenterDiffRange({ threadId: WORKER_ID });
+    const nothing = threadsDiffRange({ threadId: WORKER_ID });
     assert.include("error" in nothing ? nothing.error : "", "pass turnCount");
-    const backwards = commandCenterDiffRange({
+    const backwards = threadsDiffRange({
       threadId: WORKER_ID,
       fromTurnCount: 4,
       toTurnCount: 1,
@@ -1832,7 +1816,7 @@ describe("thread_diff", () => {
   it.effect("reads one turn, a range, or the whole thread", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ diff: "diff --git a/x b/x\n+one\n" });
-      const turn = yield* commandCenterHandlers
+      const turn = yield* threadsHandlers
         .thread_diff({ threadId: WORKER_ID, turnCount: 3, ignoreWhitespace: false })
         .pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual(
@@ -1841,7 +1825,7 @@ describe("thread_diff", () => {
       );
       assert.strictEqual(turn.diff, "diff --git a/x b/x\n+one\n");
 
-      const whole = yield* commandCenterHandlers
+      const whole = yield* threadsHandlers
         .thread_diff({ threadId: WORKER_ID, full: true, toTurnCount: 3 })
         .pipe(Effect.provide(harness.layer));
       assert.deepStrictEqual([whole.fromTurnCount, whole.toTurnCount, whole.full], [0, 3, true]);
@@ -1868,7 +1852,7 @@ describe("thread_diff", () => {
   it.effect("bounds the patch at maxChars and says it did", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ diff: "+".repeat(5_000) });
-      const bounded = yield* commandCenterHandlers
+      const bounded = yield* threadsHandlers
         .thread_diff({ threadId: WORKER_ID, turnCount: 1, maxChars: 100 })
         .pipe(Effect.provide(harness.layer));
       assert.isTrue(bounded.truncated);
@@ -1876,7 +1860,7 @@ describe("thread_diff", () => {
       assert.isTrue(bounded.diff.endsWith("…"));
 
       // The default budget is generous enough that the same patch fits.
-      const whole = yield* commandCenterHandlers
+      const whole = yield* threadsHandlers
         .thread_diff({ threadId: WORKER_ID, turnCount: 1 })
         .pipe(Effect.provide(harness.layer));
       assert.isFalse(whole.truncated);
@@ -1887,7 +1871,7 @@ describe("thread_diff", () => {
   it.effect("refuses an ambiguous range without touching the checkpoint store", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .thread_diff({ threadId: WORKER_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(error.tool, "thread_diff");
@@ -1897,20 +1881,20 @@ describe("thread_diff", () => {
   );
 });
 
-describe("Command Center destructive tools", () => {
+describe("Threads destructive tools", () => {
   // A relay session holds the command-center capability, so only the principal
   // check stands between a prompt-injected in-app agent and the user's work.
   it.effect("thread_delete works for a thread's own agent and refuses an unconfirmed caller", () =>
     Effect.gen(function* () {
       // Exowatt: an in-app agent may act on its environment; confirm is the guard.
       const relay = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_delete({ threadId: WORKER_ID, confirm: true })
         .pipe(Effect.provide(relay.layer));
       assert.strictEqual((yield* recorded(relay.commands)).length, 1);
 
       const outside = yield* makeHarness({ invocation: environmentSessionScope() });
-      const unconfirmed = yield* commandCenterHandlers
+      const unconfirmed = yield* threadsHandlers
         .thread_delete({ threadId: WORKER_ID, confirm: false as unknown as true })
         .pipe(Effect.flip, Effect.provide(outside.layer));
       assert.include(unconfirmed.detail, "confirm: true");
@@ -1921,7 +1905,7 @@ describe("Command Center destructive tools", () => {
   it.effect("thread_delete dispatches thread.delete for a confirmed outside agent", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .thread_delete({ threadId: WORKER_ID, confirm: true })
         .pipe(Effect.provide(harness.layer));
       assert.strictEqual(result.threadId, WORKER_ID);
@@ -1937,13 +1921,13 @@ describe("Command Center destructive tools", () => {
     Effect.gen(function* () {
       // Exowatt: an in-app agent may act on its environment; confirm is the guard.
       const relay = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_revert({ threadId: WORKER_ID, turnCount: 2, confirm: true })
         .pipe(Effect.provide(relay.layer));
       assert.strictEqual((yield* recorded(relay.commands)).length, 1);
 
       const outside = yield* makeHarness({ invocation: environmentSessionScope() });
-      const unconfirmed = yield* commandCenterHandlers
+      const unconfirmed = yield* threadsHandlers
         .thread_revert({ threadId: WORKER_ID, turnCount: 2, confirm: false as unknown as true })
         .pipe(Effect.flip, Effect.provide(outside.layer));
       assert.include(unconfirmed.detail, "confirm: true");
@@ -1954,7 +1938,7 @@ describe("Command Center destructive tools", () => {
   it.effect("thread_revert names the checkpoint to restore", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .thread_revert({ threadId: WORKER_ID, turnCount: 2, confirm: true })
         .pipe(Effect.provide(harness.layer));
       const [revert] = yield* recorded(harness.commands);
@@ -1970,13 +1954,13 @@ describe("Command Center destructive tools", () => {
     Effect.gen(function* () {
       // Exowatt: an in-app agent may act on its environment; confirm is the guard.
       const relay = yield* makeHarness();
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .project_delete({ projectId: PROJECT_ID, confirm: true })
         .pipe(Effect.provide(relay.layer));
       assert.strictEqual((yield* recorded(relay.commands)).length, 1);
 
       const outside = yield* makeHarness({ invocation: environmentSessionScope() });
-      const unconfirmed = yield* commandCenterHandlers
+      const unconfirmed = yield* threadsHandlers
         .project_delete({ projectId: PROJECT_ID, confirm: false as unknown as true })
         .pipe(Effect.flip, Effect.provide(outside.layer));
       assert.include(unconfirmed.detail, "confirm: true");
@@ -1987,14 +1971,14 @@ describe("Command Center destructive tools", () => {
   it.effect("project_delete passes force through and refuses an unknown project", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
-      yield* commandCenterHandlers
+      yield* threadsHandlers
         .project_delete({ projectId: PROJECT_ID, force: true, confirm: true })
         .pipe(Effect.provide(harness.layer));
       const [remove] = yield* recorded(harness.commands);
       if (remove?.type !== "project.delete") assert.fail("expected project.delete");
       assert.strictEqual(remove.force, true);
 
-      const missing = yield* commandCenterHandlers
+      const missing = yield* threadsHandlers
         .project_delete({ projectId: ProjectId.make("project-missing"), confirm: true })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(missing.detail, "project-missing");
@@ -2003,19 +1987,19 @@ describe("Command Center destructive tools", () => {
   );
 });
 
-describe("Command Center project tools", () => {
+describe("Threads project tools", () => {
   it.effect("project_create and project_update refuse a credential without the capability", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({
         invocation: scope({ capabilities: new Set(["preview"]) }),
       });
-      const created = yield* commandCenterHandlers
+      const created = yield* threadsHandlers
         .project_create({ title: "New", workspaceRoot: "/workspace/new" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(created.tool, "project_create");
       assert.include(created.detail, "command-center");
 
-      const updated = yield* commandCenterHandlers
+      const updated = yield* threadsHandlers
         .project_update({ projectId: PROJECT_ID, title: "Renamed" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(updated.tool, "project_update");
@@ -2031,7 +2015,7 @@ describe("Command Center project tools", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
       const model = { instanceId: ProviderInstanceId.make("phi"), model: "opus" };
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .project_create({
           title: "Lightspeed",
           workspaceRoot: "/workspace/lightspeed/",
@@ -2061,7 +2045,7 @@ describe("Command Center project tools", () => {
         invocation: environmentSessionScope(),
         missingWorkspaceRoots: ["/workspace/nope"],
       });
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .project_create({ title: "Nope", workspaceRoot: "/workspace/nope" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.strictEqual(error.tool, "project_create");
@@ -2073,12 +2057,12 @@ describe("Command Center project tools", () => {
   it.effect("project_update carries the whole settings dialog, nulls included", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
-      const nothing = yield* commandCenterHandlers
+      const nothing = yield* threadsHandlers
         .project_update({ projectId: PROJECT_ID })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(nothing.detail, "at least one");
 
-      const result = yield* commandCenterHandlers
+      const result = yield* threadsHandlers
         .project_update({
           projectId: PROJECT_ID,
           title: "Exowatt Core",
@@ -2117,7 +2101,7 @@ describe("Command Center project tools", () => {
   it.effect("project_update refuses an unknown project before dispatching", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ invocation: environmentSessionScope() });
-      const error = yield* commandCenterHandlers
+      const error = yield* threadsHandlers
         .project_update({ projectId: ProjectId.make("project-missing"), title: "Nope" })
         .pipe(Effect.flip, Effect.provide(harness.layer));
       assert.include(error.detail, "project-missing");

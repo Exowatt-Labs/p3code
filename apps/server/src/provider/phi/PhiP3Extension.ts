@@ -19,7 +19,7 @@ export const materializePhiP3Extension = Effect.fn("materializePhiP3Extension")(
 });
 
 /**
- * Exowatt: Phi MCP client config for Command Center relay sessions. Holds only
+ * Exowatt: Phi MCP client config for Threads relay sessions. Holds only
  * `${ENV}` references (no secrets), so one file serves every relay session.
  */
 export const materializePhiRelayMcpConfig = Effect.fn("materializePhiRelayMcpConfig")(function* () {

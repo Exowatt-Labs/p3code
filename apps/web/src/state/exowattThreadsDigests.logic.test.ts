@@ -1,7 +1,7 @@
 import type { OrchestrationThreadActivity } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveExowattCommandCenterDigests } from "./exowattCommandCenterDigests.logic";
+import { deriveExowattThreadsDigests } from "./exowattThreadsDigests.logic";
 
 function completion(input: {
   id: string;
@@ -41,10 +41,10 @@ function completion(input: {
   } as unknown as OrchestrationThreadActivity;
 }
 
-describe("deriveExowattCommandCenterDigests", () => {
+describe("deriveExowattThreadsDigests", () => {
   it("projects successful agent completions with source metadata", () => {
     expect(
-      deriveExowattCommandCenterDigests([
+      deriveExowattThreadsDigests([
         completion({
           id: "done",
           taskId: "release-watcher",
@@ -57,7 +57,7 @@ describe("deriveExowattCommandCenterDigests", () => {
       ]),
     ).toEqual([
       {
-        id: "command-center-digest:release-watcher",
+        id: "threads-digest:release-watcher",
         taskId: "release-watcher",
         title: "release-watcher",
         role: "listener",
@@ -71,7 +71,7 @@ describe("deriveExowattCommandCenterDigests", () => {
   });
 
   it("derives tone only from lifecycle facts", () => {
-    const digests = deriveExowattCommandCenterDigests([
+    const digests = deriveExowattThreadsDigests([
       completion({
         id: "failed",
         taskId: "notarizer",
@@ -97,7 +97,7 @@ describe("deriveExowattCommandCenterDigests", () => {
 
   it("ignores unmarked results, background tasks, workflow containers, and empty completions", () => {
     expect(
-      deriveExowattCommandCenterDigests([
+      deriveExowattThreadsDigests([
         completion({
           id: "ordinary",
           taskId: "ordinary-agent",
@@ -122,7 +122,7 @@ describe("deriveExowattCommandCenterDigests", () => {
   });
 
   it("uses the later enriched completion once per task", () => {
-    const digests = deriveExowattCommandCenterDigests([
+    const digests = deriveExowattThreadsDigests([
       completion({ id: "bare", taskId: "watcher", sequence: 1 }),
       completion({
         id: "enriched",

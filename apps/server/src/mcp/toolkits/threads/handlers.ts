@@ -1,4 +1,4 @@
-// Exowatt distro: handlers for the Command Center relay toolkit.
+// Exowatt distro: handlers for the Threads relay toolkit.
 //
 // Every mutation is one existing orchestration command stamped with the
 // calling thread as `origin`, so the UI can attribute forwarded turns and new
@@ -8,58 +8,58 @@
 // instead of narrating progress.
 import {
   ApprovalRequestId,
-  type CommandCenterCreateProjectInput,
-  type CommandCenterCreateProjectResult,
-  type CommandCenterCreateThreadInput,
-  type CommandCenterCreateThreadResult,
-  type CommandCenterDeleteProjectInput,
-  type CommandCenterDeleteThreadInput,
-  type CommandCenterDiffInput,
-  type CommandCenterDiffResult,
-  type CommandCenterForwardInput,
-  type CommandCenterForwardResult,
-  type CommandCenterInterruptInput,
-  type CommandCenterListenInput,
-  type CommandCenterListenResult,
-  type CommandCenterMilestone,
-  type CommandCenterMutationResult,
-  type CommandCenterPendingRequest,
-  type CommandCenterPinInput,
-  type CommandCenterPinReorderInput,
-  type CommandCenterProjectListResult,
-  type CommandCenterProjectMutationResult,
-  type CommandCenterRespondInput,
-  type CommandCenterRevertInput,
-  type CommandCenterSearchInput,
-  type CommandCenterSearchResult,
-  type CommandCenterSnoozeInput,
-  type CommandCenterSummariesInput,
-  type CommandCenterSummariesResult,
-  type CommandCenterSuperviseInput,
-  type CommandCenterTaskCompletion,
-  type CommandCenterThreadDetail,
-  type CommandCenterThreadListInput,
-  type CommandCenterThreadListResult,
-  type CommandCenterThreadState,
-  type CommandCenterThreadStatus,
-  type CommandCenterThreadSummary,
-  type CommandCenterThreadTargetInput,
-  CommandCenterToolError,
-  type CommandCenterToolName,
-  type CommandCenterTranscriptInput,
-  type CommandCenterTranscriptResult,
-  type CommandCenterUpdateInput,
-  type CommandCenterUpdateProjectInput,
-  type CommandCenterWorkLogEntry,
-  type CommandCenterWorkLogPayload,
-  type CommandCenterWorkspaceState,
+  type ThreadsCreateProjectInput,
+  type ThreadsCreateProjectResult,
+  type ThreadsCreateThreadInput,
+  type ThreadsCreateThreadResult,
+  type ThreadsDeleteProjectInput,
+  type ThreadsDeleteThreadInput,
+  type ThreadsDiffInput,
+  type ThreadsDiffResult,
+  type ThreadsForwardInput,
+  type ThreadsForwardResult,
+  type ThreadsInterruptInput,
+  type ThreadsListenInput,
+  type ThreadsListenResult,
+  type ThreadsMilestone,
+  type ThreadsMutationResult,
+  type ThreadsPendingRequest,
+  type ThreadsPinInput,
+  type ThreadsPinReorderInput,
+  type ThreadsProjectListResult,
+  type ThreadsProjectMutationResult,
+  type ThreadsRespondInput,
+  type ThreadsRevertInput,
+  type ThreadsSearchInput,
+  type ThreadsSearchResult,
+  type ThreadsSnoozeInput,
+  type ThreadsSummariesInput,
+  type ThreadsSummariesResult,
+  type ThreadsSuperviseInput,
+  type ThreadsTaskCompletion,
+  type ThreadsThreadDetail,
+  type ThreadsThreadListInput,
+  type ThreadsThreadListResult,
+  type ThreadsThreadState,
+  type ThreadsThreadStatus,
+  type ThreadsThreadSummary,
+  type ThreadsThreadTargetInput,
+  ThreadsToolError,
+  type ThreadsToolName,
+  type ThreadsTranscriptInput,
+  type ThreadsTranscriptResult,
+  type ThreadsUpdateInput,
+  type ThreadsUpdateProjectInput,
+  type ThreadsWorkLogEntry,
+  type ThreadsWorkLogPayload,
+  type ThreadsWorkspaceState,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   EventId,
-  EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS,
-  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
-  type ExowattCommandCenterActivityKind,
+  EXOWATT_THREADS_ACTIVITY_KINDS,
+  EXOWATT_THREADS_MCP_CAPABILITY,
+  type ExowattThreadsActivityKind,
   MessageId,
   type OrchestrationCommand,
   type OrchestrationEvent,
@@ -86,10 +86,12 @@ import * as ProjectionSnapshotQuery from "../../../orchestration/Services/Projec
 import { startThreadWithMessage } from "../../../orchestration/StartThreadWithMessage.ts";
 import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import { CommandCenterToolkit } from "./tools.ts";
+import { ThreadsToolkit } from "./tools.ts";
 
 /** Longest a single `thread_listen` call parks before returning `timeout`. */
-export const COMMAND_CENTER_LISTEN_MAX_MS = 10 * 60 * 1_000;
+export const THREADS_LISTEN_MAX_MS = 10 * 60 * 1_000;
+/** @deprecated Use THREADS_LISTEN_MAX_MS. */
+export const COMMAND_CENTER_LISTEN_MAX_MS = THREADS_LISTEN_MAX_MS;
 /** Re-read the shell at least this often even when no event arrives. */
 const LISTEN_SAFETY_POLL_MS = 30_000;
 /** How long to wait for the projection to catch up to an observed event. */
@@ -102,7 +104,7 @@ const DEFAULT_SUMMARY_LIMIT = 20;
 const DEFAULT_MAX_CHARS = 4_000;
 /** Diffs are code, not prose: a bigger budget, still bounded. */
 const DEFAULT_DIFF_MAX_CHARS = 20_000;
-const ACTIVE_THREAD_STATES: ReadonlyArray<CommandCenterThreadState> = [
+const ACTIVE_THREAD_STATES: ReadonlyArray<ThreadsThreadState> = [
   "running",
   "needs-you",
   "failed",
@@ -121,9 +123,7 @@ type Deps =
  * Where a thread stands from the relay's point of view. Pure, so the tests and
  * `thread_listen` share one definition of "milestone".
  */
-export function commandCenterThreadState(
-  shell: OrchestrationThreadShell,
-): CommandCenterThreadState {
+export function threadsThreadState(shell: OrchestrationThreadShell): ThreadsThreadState {
   if (shell.archivedAt !== null) return "archived";
   if (shell.supervision?.hold != null) return "failed";
   if (shell.hasPendingApprovals || shell.hasPendingUserInput || shell.hasActionableProposedPlan) {
@@ -142,14 +142,12 @@ export function commandCenterThreadState(
   return "idle";
 }
 
-export function commandCenterThreadSummary(
-  shell: OrchestrationThreadShell,
-): CommandCenterThreadSummary {
+export function threadsThreadSummary(shell: OrchestrationThreadShell): ThreadsThreadSummary {
   return {
     threadId: shell.id,
     projectId: shell.projectId,
     title: shell.title,
-    state: commandCenterThreadState(shell),
+    state: threadsThreadState(shell),
     latestTurn: shell.latestTurn,
     sessionStatus: shell.session?.status ?? null,
     sessionError: shell.session?.lastError ?? null,
@@ -161,12 +159,12 @@ export function commandCenterThreadSummary(
   };
 }
 
-export function commandCenterThreadStatus(
+export function threadsThreadStatus(
   shell: OrchestrationThreadShell,
-  pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
-  latestWorkspaceState: CommandCenterWorkspaceState | null = null,
-): CommandCenterThreadStatus {
-  return { ...commandCenterThreadSummary(shell), pendingRequests, latestWorkspaceState };
+  pendingRequests: ReadonlyArray<ThreadsPendingRequest> = [],
+  latestWorkspaceState: ThreadsWorkspaceState | null = null,
+): ThreadsThreadStatus {
+  return { ...threadsThreadSummary(shell), pendingRequests, latestWorkspaceState };
 }
 
 /**
@@ -174,12 +172,12 @@ export function commandCenterThreadStatus(
  * `settled` and `archived` are the derived booleans the UI actually renders,
  * not the raw stamps and overrides behind them.
  */
-export function commandCenterThreadDetail(
+export function threadsThreadDetail(
   shell: OrchestrationThreadShell,
-  pendingRequests: ReadonlyArray<CommandCenterPendingRequest> = [],
-): CommandCenterThreadDetail {
+  pendingRequests: ReadonlyArray<ThreadsPendingRequest> = [],
+): ThreadsThreadDetail {
   return {
-    ...commandCenterThreadStatus(shell, pendingRequests),
+    ...threadsThreadStatus(shell, pendingRequests),
     modelSelection: shell.modelSelection,
     runtimeMode: shell.runtimeMode,
     interactionMode: shell.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -207,7 +205,7 @@ export function truncateText(
     : { text: `${text.slice(0, maxChars).trimEnd()}…`, truncated: true };
 }
 
-const TASK_COMPLETION_STATUSES: ReadonlyArray<CommandCenterTaskCompletion["status"]> = [
+const TASK_COMPLETION_STATUSES: ReadonlyArray<ThreadsTaskCompletion["status"]> = [
   "completed",
   "failed",
   "stopped",
@@ -218,10 +216,10 @@ const TASK_COMPLETION_STATUSES: ReadonlyArray<CommandCenterTaskCompletion["statu
  * newest first. `resultOrigin` is `subagent-results` when the digest is the
  * provider's own result report rather than a progress line.
  */
-export function commandCenterTaskCompletions(
+export function threadsTaskCompletions(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
   options: { readonly limit: number; readonly maxChars: number },
-): ReadonlyArray<CommandCenterTaskCompletion> {
+): ReadonlyArray<ThreadsTaskCompletion> {
   return newestFirst(activities)
     .filter((activity) => activity.kind === "task.completed")
     .slice(0, options.limit)
@@ -243,10 +241,10 @@ export function commandCenterTaskCompletions(
 }
 
 /** The relay work log this thread left (see `logWork`), newest first. */
-export function commandCenterWorkLog(
+export function threadsWorkLog(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
   limit: number,
-): ReadonlyArray<CommandCenterWorkLogEntry> {
+): ReadonlyArray<ThreadsWorkLogEntry> {
   return newestFirst(activities)
     .filter((activity) => activity.kind.startsWith("command-center."))
     .slice(0, limit)
@@ -292,9 +290,9 @@ function compareActivitiesByOrder(
   return left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
 }
 
-function commandCenterLatestWorkspaceState(
+function threadsLatestWorkspaceState(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
-): CommandCenterWorkspaceState | null {
+): ThreadsWorkspaceState | null {
   const ordered = [...activities].toSorted(compareActivitiesByOrder);
   const latestTurnStarted = ordered.findLast((entry) => entry.kind === TURN_STARTED_ACTIVITY_KIND);
   if (!latestTurnStarted?.turnId) return null;
@@ -313,7 +311,7 @@ function commandCenterLatestWorkspaceState(
     return null;
   }
   return {
-    endState: endState as CommandCenterWorkspaceState["endState"],
+    endState: endState as ThreadsWorkspaceState["endState"],
     question: nonEmptyString(payload?.question),
     openItems: Array.isArray(payload?.openItems)
       ? payload.openItems.flatMap((item) =>
@@ -348,10 +346,10 @@ function nonEmptyString(value: unknown): string | null {
  * matching `*.resolved` (or a respond failure that names the request as
  * stale/unknown) closes it. Order is the order asked.
  */
-export function commandCenterPendingRequests(
+export function threadsPendingRequests(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
-): ReadonlyArray<CommandCenterPendingRequest> {
-  const open = new Map<string, CommandCenterPendingRequest>();
+): ReadonlyArray<ThreadsPendingRequest> {
+  const open = new Map<string, ThreadsPendingRequest>();
   const ordered = [...activities].toSorted(
     (left, right) =>
       left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
@@ -437,9 +435,9 @@ export function commandCenterPendingRequests(
  * match pass through; an unknown key lands on the header it names, or on the
  * only question when there is just one.
  */
-export function commandCenterNormalizeAnswers(
+export function threadsNormalizeAnswers(
   answers: ProviderUserInputAnswers,
-  request: CommandCenterPendingRequest,
+  request: ThreadsPendingRequest,
 ): ProviderUserInputAnswers {
   const ids = request.questionIds;
   if (ids.length === 0) return answers;
@@ -457,9 +455,9 @@ export function commandCenterNormalizeAnswers(
 }
 
 /** A listener returns on these; `running`/`idle` keep it attached. */
-export function commandCenterMilestone(
-  state: CommandCenterThreadState,
-): Exclude<CommandCenterMilestone, "timeout"> | null {
+export function threadsMilestone(
+  state: ThreadsThreadState,
+): Exclude<ThreadsMilestone, "timeout"> | null {
   switch (state) {
     case "finished":
     case "archived":
@@ -478,9 +476,9 @@ export function commandCenterMilestone(
  * The one line a listener reports. Written for a relay with thinking off: the
  * milestone first, then the thread, then only what the user needs to act on.
  */
-export function commandCenterListenSummary(
-  milestone: CommandCenterMilestone,
-  status: CommandCenterThreadStatus,
+export function threadsListenSummary(
+  milestone: ThreadsMilestone,
+  status: ThreadsThreadStatus,
 ): string {
   const head = `${milestone} — "${status.title}"`;
   switch (milestone) {
@@ -527,8 +525,8 @@ function eventThreadId(event: OrchestrationEvent): string | null {
   return event.aggregateKind === "thread" ? event.aggregateId : null;
 }
 
-const toolError = (tool: CommandCenterToolName, threadId: ThreadId | null, detail: string) =>
-  new CommandCenterToolError({ tool, threadId, detail });
+const toolError = (tool: ThreadsToolName, threadId: ThreadId | null, detail: string) =>
+  new ThreadsToolError({ tool, threadId, detail });
 
 /**
  * `origin` for commands issued on behalf of the caller: the relay thread when
@@ -540,14 +538,14 @@ const callerOrigin = (
 ): { readonly origin?: { readonly threadId: ThreadId } } =>
   invocation.principal === "provider-session" ? { origin: { threadId: invocation.threadId } } : {};
 
-const requireCapability = (tool: CommandCenterToolName) =>
+const requireCapability = (tool: ThreadsToolName) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_COMMAND_CENTER_MCP_CAPABILITY)) {
+    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
       return yield* toolError(
         tool,
         null,
-        `MCP credential does not grant the ${EXOWATT_COMMAND_CENTER_MCP_CAPABILITY} capability.`,
+        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability.`,
       );
     }
     return invocation;
@@ -557,16 +555,12 @@ const requireCapability = (tool: CommandCenterToolName) =>
  * `confirm: true` is a schema literal, so it cannot be omitted — this guards
  * the value a hand-built JSON payload could still get wrong.
  */
-const requireConfirmed = (
-  tool: CommandCenterToolName,
-  threadId: ThreadId | null,
-  confirm: boolean,
-) =>
+const requireConfirmed = (tool: ThreadsToolName, threadId: ThreadId | null, confirm: boolean) =>
   confirm === true
     ? Effect.void
     : toolError(tool, threadId, "pass confirm: true to carry out this irreversible action");
 
-const readShell = (tool: CommandCenterToolName, threadId: ThreadId) =>
+const readShell = (tool: ThreadsToolName, threadId: ThreadId) =>
   Effect.gen(function* () {
     const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
     const shell = yield* snapshots
@@ -583,22 +577,22 @@ const readShell = (tool: CommandCenterToolName, threadId: ThreadId) =>
  * request activities and skipped entirely unless the shell says something is
  * pending, so `thread_listen`'s poll stays cheap.
  */
-const readPendingRequests = (tool: CommandCenterToolName, shell: OrchestrationThreadShell) =>
+const readPendingRequests = (tool: ThreadsToolName, shell: OrchestrationThreadShell) =>
   Effect.gen(function* () {
     if (!shell.hasPendingApprovals && !shell.hasPendingUserInput) {
-      return [] as ReadonlyArray<CommandCenterPendingRequest>;
+      return [] as ReadonlyArray<ThreadsPendingRequest>;
     }
     const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
     const detail = yield* snapshots
       .getThreadDetailById(shell.id, { activityKinds: PENDING_REQUEST_ACTIVITY_KINDS })
       .pipe(Effect.mapError((cause) => toolError(tool, shell.id, cause.message)));
     return Option.isSome(detail)
-      ? commandCenterPendingRequests(detail.value.activities)
-      : ([] as ReadonlyArray<CommandCenterPendingRequest>);
+      ? threadsPendingRequests(detail.value.activities)
+      : ([] as ReadonlyArray<ThreadsPendingRequest>);
   });
 
 /** Status with the thread's open approvals and questions attached. */
-const readStatus = (tool: CommandCenterToolName, threadId: ThreadId) =>
+const readStatus = (tool: ThreadsToolName, threadId: ThreadId) =>
   Effect.gen(function* () {
     const shell = yield* readShell(tool, threadId);
     const pendingRequests = yield* readPendingRequests(tool, shell);
@@ -608,15 +602,15 @@ const readStatus = (tool: CommandCenterToolName, threadId: ThreadId) =>
         activityKinds: [WORKSPACE_STATE_ACTIVITY_KIND, TURN_STARTED_ACTIVITY_KIND],
       })
       .pipe(Effect.mapError((cause) => toolError(tool, threadId, cause.message)));
-    return commandCenterThreadStatus(
+    return threadsThreadStatus(
       shell,
       pendingRequests,
-      Option.isSome(detail) ? commandCenterLatestWorkspaceState(detail.value.activities) : null,
+      Option.isSome(detail) ? threadsLatestWorkspaceState(detail.value.activities) : null,
     );
   });
 
 const dispatch = (
-  tool: CommandCenterToolName,
+  tool: ThreadsToolName,
   // null for the project tools, whose failures name the project in `detail`.
   threadId: ThreadId | null,
   command: OrchestrationCommand,
@@ -636,9 +630,9 @@ const newId = <A>(make: (uuid: string) => A) => Effect.sync(() => make(NodeCrypt
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
 /** The one-line summary of a work-log row, as the chat shows it. */
-export function commandCenterWorkLogSummary(
-  kind: ExowattCommandCenterActivityKind,
-  payload: CommandCenterWorkLogPayload,
+export function threadsWorkLogSummary(
+  kind: ExowattThreadsActivityKind,
+  payload: ThreadsWorkLogPayload,
 ): string {
   const title = `"${payload.targetTitle}"`;
   switch (kind) {
@@ -674,8 +668,8 @@ export function commandCenterWorkLogSummary(
  * no thread (an environment bearer session) has nowhere to log; skipped.
  */
 const logWork = (
-  kind: ExowattCommandCenterActivityKind,
-  payload: CommandCenterWorkLogPayload,
+  kind: ExowattThreadsActivityKind,
+  payload: ThreadsWorkLogPayload,
   options: { readonly tone?: "info" | "error" } = {},
 ) =>
   Effect.gen(function* () {
@@ -691,7 +685,7 @@ const logWork = (
         id: yield* newId(EventId.make),
         tone: options.tone ?? "info",
         kind,
-        summary: commandCenterWorkLogSummary(kind, payload),
+        summary: threadsWorkLogSummary(kind, payload),
         payload,
         turnId: null,
         createdAt,
@@ -700,13 +694,13 @@ const logWork = (
     });
   }).pipe(
     Effect.catchCause((cause) =>
-      Effect.logWarning("command center work log append failed", { kind, cause }),
+      Effect.logWarning("threads work log append failed", { kind, cause }),
     ),
   );
 
-const projectList = Effect.fn("CommandCenterToolkit.project_list")(function* (
+const projectList = Effect.fn("ThreadsToolkit.project_list")(function* (
   _input: Record<string, never>,
-): Effect.fn.Return<CommandCenterProjectListResult, CommandCenterToolError, Deps> {
+): Effect.fn.Return<ThreadsProjectListResult, ThreadsToolError, Deps> {
   yield* requireCapability("project_list");
   const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
   const shell = yield* snapshots
@@ -730,7 +724,7 @@ const projectList = Effect.fn("CommandCenterToolkit.project_list")(function* (
  * rooted the same way one made in the UI is.
  */
 const normalizeWorkspaceRoot = (
-  tool: CommandCenterToolName,
+  tool: ThreadsToolName,
   workspaceRoot: string,
   options: { readonly createIfMissing?: boolean } = {},
 ) =>
@@ -741,7 +735,7 @@ const normalizeWorkspaceRoot = (
       .pipe(Effect.mapError((cause) => toolError(tool, null, cause.message)));
   });
 
-const readProject = (tool: CommandCenterToolName, projectId: ProjectId) =>
+const readProject = (tool: ThreadsToolName, projectId: ProjectId) =>
   Effect.gen(function* () {
     const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
     const project = yield* snapshots
@@ -753,9 +747,9 @@ const readProject = (tool: CommandCenterToolName, projectId: ProjectId) =>
     return project.value;
   });
 
-const projectCreate = Effect.fn("CommandCenterToolkit.project_create")(function* (
-  input: CommandCenterCreateProjectInput,
-): Effect.fn.Return<CommandCenterCreateProjectResult, CommandCenterToolError, Deps> {
+const projectCreate = Effect.fn("ThreadsToolkit.project_create")(function* (
+  input: ThreadsCreateProjectInput,
+): Effect.fn.Return<ThreadsCreateProjectResult, ThreadsToolError, Deps> {
   yield* requireCapability("project_create");
   const workspaceRoot = yield* normalizeWorkspaceRoot("project_create", input.workspaceRoot, {
     createIfMissing: input.createWorkspaceRootIfMissing === true,
@@ -774,9 +768,9 @@ const projectCreate = Effect.fn("CommandCenterToolkit.project_create")(function*
   return { projectId, title: input.title, workspaceRoot, sequence };
 });
 
-const projectUpdate = Effect.fn("CommandCenterToolkit.project_update")(function* (
-  input: CommandCenterUpdateProjectInput,
-): Effect.fn.Return<CommandCenterProjectMutationResult, CommandCenterToolError, Deps> {
+const projectUpdate = Effect.fn("ThreadsToolkit.project_update")(function* (
+  input: ThreadsUpdateProjectInput,
+): Effect.fn.Return<ThreadsProjectMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("project_update");
   const { projectId } = input;
   if (
@@ -816,9 +810,9 @@ const projectUpdate = Effect.fn("CommandCenterToolkit.project_update")(function*
   return { projectId, sequence };
 });
 
-const projectDelete = Effect.fn("CommandCenterToolkit.project_delete")(function* (
-  input: CommandCenterDeleteProjectInput,
-): Effect.fn.Return<CommandCenterProjectMutationResult, CommandCenterToolError, Deps> {
+const projectDelete = Effect.fn("ThreadsToolkit.project_delete")(function* (
+  input: ThreadsDeleteProjectInput,
+): Effect.fn.Return<ThreadsProjectMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("project_delete");
   yield* requireConfirmed("project_delete", null, input.confirm);
   yield* readProject("project_delete", input.projectId);
@@ -831,12 +825,12 @@ const projectDelete = Effect.fn("CommandCenterToolkit.project_delete")(function*
   return { projectId: input.projectId, sequence };
 });
 
-const threadList = Effect.fn("CommandCenterToolkit.thread_list")(function* (
-  input: CommandCenterThreadListInput,
-): Effect.fn.Return<CommandCenterThreadListResult, CommandCenterToolError, Deps> {
+const threadList = Effect.fn("ThreadsToolkit.thread_list")(function* (
+  input: ThreadsThreadListInput,
+): Effect.fn.Return<ThreadsThreadListResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_list");
   const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
-  const states = new Set<CommandCenterThreadState>(input.state ?? ACTIVE_THREAD_STATES);
+  const states = new Set<ThreadsThreadState>(input.state ?? ACTIVE_THREAD_STATES);
   // Archived shells live in their own snapshot so the UI never bootstraps
   // them; only read it when the caller asked for archived threads.
   const wantsActive = ACTIVE_THREAD_STATES.some((state) => states.has(state));
@@ -852,7 +846,7 @@ const threadList = Effect.fn("CommandCenterToolkit.thread_list")(function* (
     : null;
   const matched = [...(active?.threads ?? []), ...(archived?.threads ?? [])]
     .filter((shell) => input.projectId === undefined || shell.projectId === input.projectId)
-    .map(commandCenterThreadSummary)
+    .map(threadsThreadSummary)
     .filter((summary) => states.has(summary.state))
     .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   return {
@@ -861,9 +855,9 @@ const threadList = Effect.fn("CommandCenterToolkit.thread_list")(function* (
   };
 });
 
-const threadTranscript = Effect.fn("CommandCenterToolkit.thread_transcript")(function* (
-  input: CommandCenterTranscriptInput,
-): Effect.fn.Return<CommandCenterTranscriptResult, CommandCenterToolError, Deps> {
+const threadTranscript = Effect.fn("ThreadsToolkit.thread_transcript")(function* (
+  input: ThreadsTranscriptInput,
+): Effect.fn.Return<ThreadsTranscriptResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_transcript");
   const shell = yield* readShell("thread_transcript", input.threadId);
   const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
@@ -883,7 +877,7 @@ const threadTranscript = Effect.fn("CommandCenterToolkit.thread_transcript")(fun
   return {
     threadId: shell.id,
     title: shell.title,
-    state: commandCenterThreadState(shell),
+    state: threadsThreadState(shell),
     messages: snapshot.value.thread.messages.map((message) => {
       const bounded = truncateText(message.text, maxChars);
       return {
@@ -908,12 +902,12 @@ const SUMMARY_ACTIVITY_KINDS: ReadonlyArray<string> = [
   WORKSPACE_STATE_ACTIVITY_KIND,
   TURN_STARTED_ACTIVITY_KIND,
   "task.completed",
-  ...Object.values(EXOWATT_COMMAND_CENTER_ACTIVITY_KINDS),
+  ...Object.values(EXOWATT_THREADS_ACTIVITY_KINDS),
 ];
 
-const threadSummaries = Effect.fn("CommandCenterToolkit.thread_summaries")(function* (
-  input: CommandCenterSummariesInput,
-): Effect.fn.Return<CommandCenterSummariesResult, CommandCenterToolError, Deps> {
+const threadSummaries = Effect.fn("ThreadsToolkit.thread_summaries")(function* (
+  input: ThreadsSummariesInput,
+): Effect.fn.Return<ThreadsSummariesResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_summaries");
   const shell = yield* readShell("thread_summaries", input.threadId);
   const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
@@ -941,34 +935,34 @@ const threadSummaries = Effect.fn("CommandCenterToolkit.thread_summaries")(funct
   return {
     threadId: shell.id,
     title: shell.title,
-    state: commandCenterThreadState(shell),
+    state: threadsThreadState(shell),
     latestTurn,
     latestAssistantText: latestText?.text ?? null,
     latestAssistantTruncated: latestText?.truncated ?? false,
-    latestWorkspaceState: commandCenterLatestWorkspaceState(detail.value.activities),
-    taskCompletions: commandCenterTaskCompletions(detail.value.activities, { limit, maxChars }),
-    workLog: commandCenterWorkLog(detail.value.activities, limit),
+    latestWorkspaceState: threadsLatestWorkspaceState(detail.value.activities),
+    taskCompletions: threadsTaskCompletions(detail.value.activities, { limit, maxChars }),
+    workLog: threadsWorkLog(detail.value.activities, limit),
   };
 });
 
-const threadStatus = Effect.fn("CommandCenterToolkit.thread_status")(function* (
-  input: CommandCenterThreadTargetInput,
-): Effect.fn.Return<CommandCenterThreadStatus, CommandCenterToolError, Deps> {
+const threadStatus = Effect.fn("ThreadsToolkit.thread_status")(function* (
+  input: ThreadsThreadTargetInput,
+): Effect.fn.Return<ThreadsThreadStatus, ThreadsToolError, Deps> {
   yield* requireCapability("thread_status");
   return yield* readStatus("thread_status", input.threadId);
 });
 
-const threadDetail = Effect.fn("CommandCenterToolkit.thread_detail")(function* (
-  input: CommandCenterThreadTargetInput,
-): Effect.fn.Return<CommandCenterThreadDetail, CommandCenterToolError, Deps> {
+const threadDetail = Effect.fn("ThreadsToolkit.thread_detail")(function* (
+  input: ThreadsThreadTargetInput,
+): Effect.fn.Return<ThreadsThreadDetail, ThreadsToolError, Deps> {
   yield* requireCapability("thread_detail");
   const shell = yield* readShell("thread_detail", input.threadId);
-  return commandCenterThreadDetail(shell, yield* readPendingRequests("thread_detail", shell));
+  return threadsThreadDetail(shell, yield* readPendingRequests("thread_detail", shell));
 });
 
-const threadSearch = Effect.fn("CommandCenterToolkit.thread_search")(function* (
-  input: CommandCenterSearchInput,
-): Effect.fn.Return<CommandCenterSearchResult, CommandCenterToolError, Deps> {
+const threadSearch = Effect.fn("ThreadsToolkit.thread_search")(function* (
+  input: ThreadsSearchInput,
+): Effect.fn.Return<ThreadsSearchResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_search");
   const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
   // The projection bounds the scan and the response itself; pass the caller's
@@ -982,7 +976,7 @@ const threadSearch = Effect.fn("CommandCenterToolkit.thread_search")(function* (
 });
 
 /** The checkpoint range one `thread_diff` call resolves to. */
-export interface CommandCenterDiffRange {
+export interface ThreadsDiffRange {
   readonly fromTurnCount: number;
   readonly toTurnCount: number;
   readonly full: boolean;
@@ -992,9 +986,9 @@ export interface CommandCenterDiffRange {
  * Resolve the three accepted input forms onto one range, or say why the input
  * is ambiguous. Pure, so the rules are tested without a checkpoint store.
  */
-export function commandCenterDiffRange(
-  input: CommandCenterDiffInput,
-): CommandCenterDiffRange | { readonly error: string } {
+export function threadsDiffRange(
+  input: ThreadsDiffInput,
+): ThreadsDiffRange | { readonly error: string } {
   if (input.full === true) {
     if (input.fromTurnCount !== undefined) {
       return {
@@ -1029,11 +1023,11 @@ export function commandCenterDiffRange(
   return { fromTurnCount: input.fromTurnCount, toTurnCount: input.toTurnCount, full: false };
 }
 
-const threadDiff = Effect.fn("CommandCenterToolkit.thread_diff")(function* (
-  input: CommandCenterDiffInput,
-): Effect.fn.Return<CommandCenterDiffResult, CommandCenterToolError, Deps> {
+const threadDiff = Effect.fn("ThreadsToolkit.thread_diff")(function* (
+  input: ThreadsDiffInput,
+): Effect.fn.Return<ThreadsDiffResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_diff");
-  const range = commandCenterDiffRange(input);
+  const range = threadsDiffRange(input);
   if ("error" in range) {
     return yield* toolError("thread_diff", input.threadId, range.error);
   }
@@ -1068,9 +1062,9 @@ const threadDiff = Effect.fn("CommandCenterToolkit.thread_diff")(function* (
   };
 });
 
-const threadForward = Effect.fn("CommandCenterToolkit.thread_forward")(function* (
-  input: CommandCenterForwardInput,
-): Effect.fn.Return<CommandCenterForwardResult, CommandCenterToolError, Deps> {
+const threadForward = Effect.fn("ThreadsToolkit.thread_forward")(function* (
+  input: ThreadsForwardInput,
+): Effect.fn.Return<ThreadsForwardResult, ThreadsToolError, Deps> {
   const invocation = yield* requireCapability("thread_forward");
   if (input.threadId === invocation.threadId) {
     return yield* toolError(
@@ -1099,9 +1093,9 @@ const threadForward = Effect.fn("CommandCenterToolkit.thread_forward")(function*
   return { threadId: input.threadId, messageId, sequence };
 });
 
-const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
-  input: CommandCenterCreateThreadInput,
-): Effect.fn.Return<CommandCenterCreateThreadResult, CommandCenterToolError, Deps> {
+const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
+  input: ThreadsCreateThreadInput,
+): Effect.fn.Return<ThreadsCreateThreadResult, ThreadsToolError, Deps> {
   const invocation = yield* requireCapability("thread_create");
   // A relay thread inherits its own project, model fallback and runtime mode;
   // a caller with no thread has to name the project and gets the defaults.
@@ -1163,9 +1157,9 @@ const threadCreate = Effect.fn("CommandCenterToolkit.thread_create")(function* (
   return { threadId, title, messageId, sequence };
 });
 
-const threadUpdate = Effect.fn("CommandCenterToolkit.thread_update")(function* (
-  input: CommandCenterUpdateInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadUpdate = Effect.fn("ThreadsToolkit.thread_update")(function* (
+  input: ThreadsUpdateInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_update");
   const { threadId } = input;
   // Everything `thread.meta.update` carries in one command.
@@ -1288,9 +1282,9 @@ const threadUpdate = Effect.fn("CommandCenterToolkit.thread_update")(function* (
   return { threadId, sequence };
 });
 
-const threadInterrupt = Effect.fn("CommandCenterToolkit.thread_interrupt")(function* (
-  input: CommandCenterInterruptInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadInterrupt = Effect.fn("ThreadsToolkit.thread_interrupt")(function* (
+  input: ThreadsInterruptInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_interrupt");
   const { sequence } = yield* dispatch("thread_interrupt", input.threadId, {
     type: "thread.turn.interrupt",
@@ -1302,9 +1296,9 @@ const threadInterrupt = Effect.fn("CommandCenterToolkit.thread_interrupt")(funct
   return { threadId: input.threadId, sequence };
 });
 
-const threadStop = Effect.fn("CommandCenterToolkit.thread_stop")(function* (
-  input: CommandCenterThreadTargetInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadStop = Effect.fn("ThreadsToolkit.thread_stop")(function* (
+  input: ThreadsThreadTargetInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_stop");
   const { sequence } = yield* dispatch("thread_stop", input.threadId, {
     type: "thread.session.stop",
@@ -1315,9 +1309,9 @@ const threadStop = Effect.fn("CommandCenterToolkit.thread_stop")(function* (
   return { threadId: input.threadId, sequence };
 });
 
-const threadDelete = Effect.fn("CommandCenterToolkit.thread_delete")(function* (
-  input: CommandCenterDeleteThreadInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadDelete = Effect.fn("ThreadsToolkit.thread_delete")(function* (
+  input: ThreadsDeleteThreadInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_delete");
   yield* requireConfirmed("thread_delete", input.threadId, input.confirm);
   // No shell read first: an archived thread is deletable too, and the decider
@@ -1330,9 +1324,9 @@ const threadDelete = Effect.fn("CommandCenterToolkit.thread_delete")(function* (
   return { threadId: input.threadId, sequence };
 });
 
-const threadPin = Effect.fn("CommandCenterToolkit.thread_pin")(function* (
-  input: CommandCenterPinInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadPin = Effect.fn("ThreadsToolkit.thread_pin")(function* (
+  input: ThreadsPinInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_pin");
   const { sequence } = yield* dispatch("thread_pin", input.threadId, {
     type: "thread.pin",
@@ -1343,9 +1337,9 @@ const threadPin = Effect.fn("CommandCenterToolkit.thread_pin")(function* (
   return { threadId: input.threadId, sequence };
 });
 
-const threadUnpin = Effect.fn("CommandCenterToolkit.thread_unpin")(function* (
-  input: CommandCenterThreadTargetInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadUnpin = Effect.fn("ThreadsToolkit.thread_unpin")(function* (
+  input: ThreadsThreadTargetInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_unpin");
   const { sequence } = yield* dispatch("thread_unpin", input.threadId, {
     type: "thread.unpin",
@@ -1355,9 +1349,9 @@ const threadUnpin = Effect.fn("CommandCenterToolkit.thread_unpin")(function* (
   return { threadId: input.threadId, sequence };
 });
 
-const threadPinReorder = Effect.fn("CommandCenterToolkit.thread_pin_reorder")(function* (
-  input: CommandCenterPinReorderInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadPinReorder = Effect.fn("ThreadsToolkit.thread_pin_reorder")(function* (
+  input: ThreadsPinReorderInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_pin_reorder");
   const { sequence } = yield* dispatch("thread_pin_reorder", input.threadId, {
     type: "thread.pin.reorder",
@@ -1368,9 +1362,9 @@ const threadPinReorder = Effect.fn("CommandCenterToolkit.thread_pin_reorder")(fu
   return { threadId: input.threadId, sequence };
 });
 
-const threadSnooze = Effect.fn("CommandCenterToolkit.thread_snooze")(function* (
-  input: CommandCenterSnoozeInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadSnooze = Effect.fn("ThreadsToolkit.thread_snooze")(function* (
+  input: ThreadsSnoozeInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_snooze");
   const { sequence } = yield* dispatch("thread_snooze", input.threadId, {
     type: "thread.snooze",
@@ -1381,9 +1375,9 @@ const threadSnooze = Effect.fn("CommandCenterToolkit.thread_snooze")(function* (
   return { threadId: input.threadId, sequence };
 });
 
-const threadUnsnooze = Effect.fn("CommandCenterToolkit.thread_unsnooze")(function* (
-  input: CommandCenterThreadTargetInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadUnsnooze = Effect.fn("ThreadsToolkit.thread_unsnooze")(function* (
+  input: ThreadsThreadTargetInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_unsnooze");
   // Commands only ever carry "user": timer and activity wakes are decided
   // server-side (see ThreadUnsnoozeCommand).
@@ -1396,9 +1390,9 @@ const threadUnsnooze = Effect.fn("CommandCenterToolkit.thread_unsnooze")(functio
   return { threadId: input.threadId, sequence };
 });
 
-const threadRevert = Effect.fn("CommandCenterToolkit.thread_revert")(function* (
-  input: CommandCenterRevertInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadRevert = Effect.fn("ThreadsToolkit.thread_revert")(function* (
+  input: ThreadsRevertInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_revert");
   yield* requireConfirmed("thread_revert", input.threadId, input.confirm);
   const { sequence } = yield* dispatch("thread_revert", input.threadId, {
@@ -1411,9 +1405,9 @@ const threadRevert = Effect.fn("CommandCenterToolkit.thread_revert")(function* (
   return { threadId: input.threadId, sequence };
 });
 
-const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function* (
-  input: CommandCenterRespondInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadRespond = Effect.fn("ThreadsToolkit.thread_respond")(function* (
+  input: ThreadsRespondInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_respond");
   const status = yield* readStatus("thread_respond", input.threadId);
   if (input.decision !== undefined && input.answers !== undefined) {
@@ -1462,7 +1456,7 @@ const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function*
             requestId,
             answers:
               request !== undefined
-                ? commandCenterNormalizeAnswers(input.answers, request)
+                ? threadsNormalizeAnswers(input.answers, request)
                 : input.answers,
             createdAt: yield* nowIso,
           }
@@ -1483,9 +1477,9 @@ const threadRespond = Effect.fn("CommandCenterToolkit.thread_respond")(function*
   return { threadId: input.threadId, sequence };
 });
 
-const threadSupervise = Effect.fn("CommandCenterToolkit.thread_supervise")(function* (
-  input: CommandCenterSuperviseInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadSupervise = Effect.fn("ThreadsToolkit.thread_supervise")(function* (
+  input: ThreadsSuperviseInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   const invocation = yield* requireCapability("thread_supervise");
   if (input.threadId === invocation.threadId) {
     return yield* toolError("thread_supervise", input.threadId, "a thread cannot supervise itself");
@@ -1505,9 +1499,9 @@ const threadSupervise = Effect.fn("CommandCenterToolkit.thread_supervise")(funct
   return { threadId: input.threadId, sequence };
 });
 
-const threadRelease = Effect.fn("CommandCenterToolkit.thread_release")(function* (
-  input: CommandCenterThreadTargetInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadRelease = Effect.fn("ThreadsToolkit.thread_release")(function* (
+  input: ThreadsThreadTargetInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   const invocation = yield* requireCapability("thread_release");
   const shell = yield* readShell("thread_release", input.threadId);
   if (shell.supervision == null) {
@@ -1529,9 +1523,9 @@ const threadRelease = Effect.fn("CommandCenterToolkit.thread_release")(function*
   return { threadId: input.threadId, sequence };
 });
 
-const threadUnsupervise = Effect.fn("CommandCenterToolkit.thread_unsupervise")(function* (
-  input: CommandCenterThreadTargetInput,
-): Effect.fn.Return<CommandCenterMutationResult, CommandCenterToolError, Deps> {
+const threadUnsupervise = Effect.fn("ThreadsToolkit.thread_unsupervise")(function* (
+  input: ThreadsThreadTargetInput,
+): Effect.fn.Return<ThreadsMutationResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_unsupervise");
   const target = yield* readShell("thread_unsupervise", input.threadId);
   const { sequence } = yield* dispatch("thread_unsupervise", input.threadId, {
@@ -1562,15 +1556,12 @@ const awaitProjection = (sequence: number) =>
     }
   });
 
-const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
-  input: CommandCenterListenInput,
-): Effect.fn.Return<CommandCenterListenResult, CommandCenterToolError, Deps> {
+const threadListen = Effect.fn("ThreadsToolkit.thread_listen")(function* (
+  input: ThreadsListenInput,
+): Effect.fn.Return<ThreadsListenResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_listen");
   const engine = yield* OrchestrationEngine.OrchestrationEngineService;
-  const timeoutMs = Math.min(
-    input.timeoutMs ?? COMMAND_CENTER_LISTEN_MAX_MS,
-    COMMAND_CENTER_LISTEN_MAX_MS,
-  );
+  const timeoutMs = Math.min(input.timeoutMs ?? THREADS_LISTEN_MAX_MS, THREADS_LISTEN_MAX_MS);
   const startedAt = yield* Clock.currentTimeMillis;
   const deadline = startedAt + timeoutMs;
 
@@ -1579,7 +1570,7 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
   // "watched by" for a listener that is gone.
   const target = yield* readShell("thread_listen", input.threadId);
   const listenId = NodeCrypto.randomUUID();
-  const logPayload: CommandCenterWorkLogPayload = {
+  const logPayload: ThreadsWorkLogPayload = {
     targetThreadId: input.threadId,
     targetTitle: target.title,
     listenId,
@@ -1602,13 +1593,13 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
 
       while (true) {
         const status = yield* readStatus("thread_listen", input.threadId);
-        const milestone = commandCenterMilestone(status.state);
+        const milestone = threadsMilestone(status.state);
         const now = yield* Clock.currentTimeMillis;
         if (milestone !== null) {
           return {
             threadId: input.threadId,
             milestone,
-            summary: commandCenterListenSummary(milestone, status),
+            summary: threadsListenSummary(milestone, status),
             status,
             waitedMs: now - startedAt,
           };
@@ -1618,7 +1609,7 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
           return {
             threadId: input.threadId,
             milestone: "timeout" as const,
-            summary: commandCenterListenSummary("timeout", status),
+            summary: threadsListenSummary("timeout", status),
             status,
             waitedMs: now - startedAt,
           };
@@ -1646,7 +1637,7 @@ const threadListen = Effect.fn("CommandCenterToolkit.thread_listen")(function* (
   );
 });
 
-export const commandCenterHandlers = {
+export const threadsHandlers = {
   project_list: projectList,
   project_create: projectCreate,
   project_update: projectUpdate,
@@ -1675,6 +1666,9 @@ export const commandCenterHandlers = {
   thread_release: threadRelease,
   thread_unsupervise: threadUnsupervise,
   thread_listen: threadListen,
-} satisfies Parameters<typeof CommandCenterToolkit.toLayer>[0];
+} satisfies Parameters<typeof ThreadsToolkit.toLayer>[0];
 
-export const CommandCenterToolkitHandlersLive = CommandCenterToolkit.toLayer(commandCenterHandlers);
+export const ThreadsToolkitHandlersLive = ThreadsToolkit.toLayer(threadsHandlers);
+
+/** @deprecated Use ThreadsToolkitHandlersLive. */
+export const CommandCenterToolkitHandlersLive = ThreadsToolkitHandlersLive;
