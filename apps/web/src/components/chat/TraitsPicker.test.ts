@@ -251,48 +251,6 @@ describe("buildTraitsTriggerDisplay", () => {
   });
 });
 
-describe("buildTraitsTriggerDisplay for the Threads relay", () => {
-  const thinking = selectDescriptor(
-    "thinkingLevel",
-    [
-      { id: "off", label: "Off" },
-      { id: "medium", label: "Medium", isDefault: true },
-    ],
-    "medium",
-  );
-  const role = (currentValue: string) =>
-    selectDescriptor(
-      "agentProfile",
-      [
-        { id: "standard", label: "Standard agent", isDefault: true },
-        { id: "relay", label: "Threads relay" },
-      ],
-      currentValue,
-    );
-
-  it("says thinking is off for a relay instead of the ignored level", () => {
-    expect(
-      buildTraitsTriggerDisplay({
-        provider: ProviderDriverKind.make("phi"),
-        descriptors: [thinking, role("relay")],
-        primarySelectDescriptorId: "thinkingLevel",
-        ultrathinkPromptControlled: false,
-      }),
-    ).toEqual({ label: "Thinking off · Threads relay", showFastModeIcon: false });
-  });
-
-  it("leaves a standard agent's thinking level alone", () => {
-    expect(
-      buildTraitsTriggerDisplay({
-        provider: ProviderDriverKind.make("phi"),
-        descriptors: [thinking, role("standard")],
-        primarySelectDescriptorId: "thinkingLevel",
-        ultrathinkPromptControlled: false,
-      }),
-    ).toEqual({ label: "Medium · Standard agent", showFastModeIcon: false });
-  });
-});
-
 describe("buildUnavailableModelOptionDescriptors", () => {
   it("shows only saved values without inventing alternatives", () => {
     expect(

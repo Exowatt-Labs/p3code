@@ -102,16 +102,15 @@ it.effect("always grants pull-requests and gates browser and device access indep
   }),
 );
 
-// Exowatt: relay sessions carry the command-center capability on top of the
-// pull-requests grant every session gets.
-it.effect("grants command-center when a relay session asks for it", () =>
+// Exowatt: command-center is an explicit capability on top of the
+// pull-requests grant every session gets; there is no role marker.
+it.effect("grants command-center when a session asks for it", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry(() => 1_000);
     const relay = yield* registry.issue({
       threadId: ThreadId.make("thread-relay"),
       providerInstanceId: ProviderInstanceId.make("phi"),
       capabilities: new Set(["command-center"]),
-      agentProfile: "relay",
     });
     const bearer = (header: string) => header.replace(/^Bearer\s+/, "");
     const relayScope = yield* registry.resolve(bearer(relay.config.authorizationHeader));
@@ -119,7 +118,6 @@ it.effect("grants command-center when a relay session asks for it", () =>
       "command-center",
       "pull-requests",
     ]);
-    expect(relayScope?.agentProfile).toBe("relay");
   }),
 );
 

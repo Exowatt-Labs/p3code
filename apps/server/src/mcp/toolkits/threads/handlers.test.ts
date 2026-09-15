@@ -117,7 +117,6 @@ function scope(overrides: Partial<McpProviderSessionScope> = {}): McpInvocationS
     threadId: RELAY_ID,
     providerSessionId: "session-1",
     providerInstanceId: ProviderInstanceId.make("phi"),
-    agentProfile: "standard",
     capabilities: new Set(["command-center"]),
     issuedAt: 0,
     ...overrides,

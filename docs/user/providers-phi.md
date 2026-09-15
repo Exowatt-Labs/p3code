@@ -99,7 +99,7 @@ session.
 - P3 runtime modes, with safe read tools allowed automatically and other tools routed through P3
   approval
 - P3 preview/browser tools through a session-scoped extension
-- P3 tools (`p3_thread_list`, `p3_thread_create`, `p3_thread_forward`, `p3_settings_update`, `p3_harness_mcp_add`, …) through the same extension, on by default (Settings › Integrations › Agent P3 tools)
+- P3 tools (`p3_thread_list`, `p3_thread_create`, `p3_thread_forward`, `p3_settings_update`, `p3_harness_mcp_add`, …) through the same extension, on by default (Settings › Integrations › Agent P3 tools). Every ordinary Phi thread can coordinate other threads; older stored model selections that contain the removed relay option continue as ordinary sessions.
 - hard failure and process termination on malformed or desynchronized RPC traffic
 - Phi's end-of-turn hand-back: when Phi records that it is waiting on your decision, the thread
   shows that question as pending input and the thread is flagged as needing you. Your answer is

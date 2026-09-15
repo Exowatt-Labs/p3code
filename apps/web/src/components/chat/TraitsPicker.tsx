@@ -572,18 +572,7 @@ export function buildTraitsTriggerDisplay(input: {
   let speedLabel: string | null = null;
   let reasoningLabelIndex = -1;
   const labels: Array<string> = [];
-  // Exowatt: the Threads relay forces thinking off at launch, whatever
-  // the thinking descriptor says. Say so instead of the level that is ignored.
-  const isRelay = input.descriptors.some(
-    (descriptor) =>
-      descriptor.id === EXOWATT_AGENT_PROFILE_OPTION_ID &&
-      getProviderOptionCurrentValue(descriptor) === EXOWATT_RELAY_AGENT_PROFILE,
-  );
   for (const descriptor of input.descriptors) {
-    if (isRelay && descriptor.id === input.primarySelectDescriptorId) {
-      labels.push("Thinking off");
-      continue;
-    }
     if (descriptor.id === "fastMode" && descriptor.type === "boolean") {
       speedLabel = descriptor.currentValue === true ? "Fast" : null;
       fastModeFallbackLabel = speedLabel ?? "Normal";

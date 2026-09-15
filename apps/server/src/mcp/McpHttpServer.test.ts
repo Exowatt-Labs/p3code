@@ -283,7 +283,6 @@ const providerInvocation: McpInvocationContext.McpProviderSessionScope = {
   threadId,
   providerSessionId: "provider-session-mcp-test",
   providerInstanceId: ProviderInstanceId.make("codex"),
-  agentProfile: "standard",
   capabilities: new Set(["preview"] as const),
   issuedAt: 1,
 };
@@ -408,7 +407,7 @@ it("filters tools/list responses for environment sessions and leaves everything 
   ).toBeNull();
 });
 
-it("rewrites thread forwarding contracts for relay and coordinator scopes", () => {
+it("rewrites thread forwarding contracts with coordinator wording", () => {
   const toolsList = JSON.stringify({
     jsonrpc: "2.0",
     id: 6,
@@ -449,25 +448,15 @@ it("rewrites thread forwarding contracts for relay and coordinator scopes", () =
     );
   };
 
-  expect(readDescriptions({ ...providerInvocation, agentProfile: "relay" })).toEqual({
-    thread_forward: [
-      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForward,
-      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForwardText,
-    ],
-    thread_create: [
-      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreate,
-      EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreateText,
-    ],
-  });
   for (const scope of [providerInvocation, environmentInvocation]) {
     expect(readDescriptions(scope)).toEqual({
       thread_forward: [
-        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForward,
-        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForwardText,
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForward,
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForwardText,
       ],
       thread_create: [
-        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreate,
-        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreateText,
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreate,
+        EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreateText,
       ],
     });
   }
