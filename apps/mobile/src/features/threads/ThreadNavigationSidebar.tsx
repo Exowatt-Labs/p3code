@@ -4,6 +4,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { buildExowattThreadRelationships } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import {
   threadSearchMatchKey,
   type EnvironmentThreadSearchMatch,
@@ -281,6 +282,20 @@ function ThreadNavigationSidebarPane(
             ),
           ),
     [selectedProjectScope],
+  );
+  const threadRelationships = useMemo(
+    () =>
+      buildExowattThreadRelationships(
+        threads.filter(
+          (thread) =>
+            thread.archivedAt === null &&
+            (options.selectedEnvironmentId === null ||
+              thread.environmentId === options.selectedEnvironmentId) &&
+            (selectedProjectRefs === null ||
+              selectedProjectRefs.has(scopedProjectKey(thread.environmentId, thread.projectId))),
+        ),
+      ),
+    [options.selectedEnvironmentId, selectedProjectRefs, threads],
   );
   const scopedProjects = useMemo(
     () =>
@@ -912,6 +927,10 @@ function ThreadNavigationSidebarPane(
               project={projectByKey.get(scopeKey) ?? null}
               projectTitle={projectTitleByProjectKey.get(scopeKey)}
               providerInstance={resolveThreadProviderInstance(serverConfigs, thread)}
+              relationshipOrigin={threadRelationships.originOf(thread.environmentId, thread.id)}
+              relationshipCreatedCount={
+                threadRelationships.createdBy(thread.environmentId, thread.id).length
+              }
               environmentLabel={
                 Object.keys(savedConnectionsById).length > 1
                   ? (savedConnectionsById[thread.environmentId]?.environmentLabel ?? null)
@@ -1037,6 +1056,10 @@ function ThreadNavigationSidebarPane(
                 savedConnectionsById[thread.environmentId]?.environmentLabel ?? null
               }
               environmentMachine={machineByEnvironmentId.get(thread.environmentId)}
+              relationshipOrigin={threadRelationships.originOf(thread.environmentId, thread.id)}
+              relationshipCreatedCount={
+                threadRelationships.createdBy(thread.environmentId, thread.id).length
+              }
               isLast={item.isLast}
               searchMatch={threadSearchMatchByKey.get(
                 threadSearchMatchKey({
@@ -1104,6 +1127,7 @@ function ThreadNavigationSidebarPane(
       serverConfigs,
       shelfPreferencesLoaded,
       threadSearchMatchByKey,
+      threadRelationships,
       titleRegenerationEnvironmentIds,
       settleThread,
       settlementEnvironmentIds,
