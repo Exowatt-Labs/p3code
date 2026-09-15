@@ -849,8 +849,10 @@ export const ThreadsToolName = Schema.Literals([
 ]);
 export type ThreadsToolName = typeof ThreadsToolName.Type;
 
+// Keep the legacy runtime discriminator so errors created through either the
+// Threads name or the deprecated CommandCenter alias remain decodable.
 export class ThreadsToolError extends Schema.TaggedErrorClass<ThreadsToolError>()(
-  "ThreadsToolError",
+  "CommandCenterToolError",
   {
     tool: ThreadsToolName,
     threadId: Schema.NullOr(ThreadId),
