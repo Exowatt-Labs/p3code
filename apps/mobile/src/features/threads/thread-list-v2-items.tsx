@@ -5,6 +5,7 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import type { EnvironmentMachineKind } from "@t3tools/contracts";
 import { canSnooze, resolveSnoozePresets } from "@t3tools/client-runtime/state/thread-settled";
+import type { ExowattThreadOriginSummary } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import { resolveSettledThreadTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { MenuAction } from "@react-native-menu/menu";
 import { memo, useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
@@ -349,6 +350,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly snoozePresetMinute: string;
   readonly project: EnvironmentProject | null;
   readonly projectTitle?: string;
+  readonly relationshipOrigin: ExowattThreadOriginSummary | null;
+  readonly relationshipCreatedCount: number;
   readonly providerDriver: string | null;
   /** Which machine hosts the thread. Null when only one environment is
       connected — repeating the same label on every row is noise. Mirrors
@@ -445,6 +448,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     variant === "slim" && !snoozedRow ? resolveSettledThreadTimestamp(thread) : null;
   const timeLabel =
     settledTimestamp !== null ? relativeTime(settledTimestamp) : threadTimeLabel(thread);
+  const relationshipLabel = [
+    props.relationshipOrigin ? `via ${props.relationshipOrigin.title ?? "another thread"}` : null,
+    props.relationshipCreatedCount > 0 ? `↳ ${props.relationshipCreatedCount}` : null,
+  ]
+    .filter((label): label is string => label !== null)
+    .join(" · ");
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRegenerateTitle = useCallback(
@@ -765,7 +774,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           >
             {thread.session.lastError}
           </Text>
-        ) : thread.branch || props.environmentLabel ? (
+        ) : thread.branch || props.environmentLabel || relationshipLabel ? (
           /* "branch · machine" share one truncating line. The machine sits
              last so a tight fit cuts the repetitive label, not the branch —
              and machine-only fills the row for non-git projects. The glyph
@@ -811,6 +820,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                   selected ? "accent-user-bubble-foreground-muted" : "accent-foreground-tertiary"
                 }
               />
+            ) : null}
+            {relationshipLabel ? (
+              <Text
+                className={cn(
+                  "shrink text-xs",
+                  selected ? "text-user-bubble-foreground-muted" : "text-foreground-muted",
+                )}
+                numberOfLines={1}
+              >
+                {relationshipLabel}
+              </Text>
             ) : null}
           </View>
         ) : (

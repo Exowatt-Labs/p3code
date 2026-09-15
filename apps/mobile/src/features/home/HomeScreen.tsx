@@ -8,6 +8,7 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { buildExowattThreadRelationships } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import {
   threadSearchMatchKey,
   type EnvironmentThreadSearchMatch,
@@ -490,6 +491,25 @@ export function HomeScreen(props: HomeScreenProps) {
           ),
     [v2ScopedProjectGroup],
   );
+  const relationshipProjectKeys = threadListV2Enabled
+    ? v2ScopedProjectKeys
+    : selectedProjectRefKeys;
+  const threadRelationships = useMemo(
+    () =>
+      buildExowattThreadRelationships(
+        props.threads.filter(
+          (thread) =>
+            thread.archivedAt === null &&
+            (props.selectedEnvironmentId === null ||
+              thread.environmentId === props.selectedEnvironmentId) &&
+            (relationshipProjectKeys === null ||
+              relationshipProjectKeys.has(
+                scopedProjectKey(thread.environmentId, thread.projectId),
+              )),
+        ),
+      ),
+    [props.selectedEnvironmentId, props.threads, relationshipProjectKeys],
+  );
   // Thread List v2 (beta): one flat list in creation order, no grouping.
   // Settled threads collapse into a recency tail below the card block.
   // Settled threads stay in the live shell stream (settled ≠ archived), so
@@ -840,6 +860,10 @@ export function HomeScreen(props: HomeScreenProps) {
           projectTitle={v2ProjectTitleByProjectKey.get(
             scopedProjectKey(thread.environmentId, thread.projectId),
           )}
+          relationshipOrigin={threadRelationships.originOf(thread.environmentId, thread.id)}
+          relationshipCreatedCount={
+            threadRelationships.createdBy(thread.environmentId, thread.id).length
+          }
           providerDriver={
             serverConfigs
               .get(thread.environmentId)
@@ -921,6 +945,7 @@ export function HomeScreen(props: HomeScreenProps) {
       snoozeEnvironmentIds,
       threadListV2Items,
       threadSearchMatchByKey,
+      threadRelationships,
       titleRegenerationEnvironmentIds,
       toggleSettledShelf,
       toggleSnoozedShelf,
@@ -1012,6 +1037,10 @@ export function HomeScreen(props: HomeScreenProps) {
                 props.savedConnectionsById[thread.environmentId]?.environmentLabel ?? null
               }
               environmentMachine={machineByEnvironmentId.get(thread.environmentId)}
+              relationshipOrigin={threadRelationships.originOf(thread.environmentId, thread.id)}
+              relationshipCreatedCount={
+                threadRelationships.createdBy(thread.environmentId, thread.id).length
+              }
               isLast={item.isLast}
               searchMatch={threadSearchMatchByKey.get(
                 threadSearchMatchKey({
@@ -1058,6 +1087,7 @@ export function HomeScreen(props: HomeScreenProps) {
       props.searchQuery,
       props.savedConnectionsById,
       threadSearchMatchByKey,
+      threadRelationships,
       titleRegenerationEnvironmentIds,
       updateGroupDisplay,
     ],
