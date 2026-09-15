@@ -159,14 +159,21 @@ describe("connectorHarnessActions", () => {
 
   it("refuses a token-bearing connector on a harness with nowhere to keep the token", () => {
     const actions = connectorHarnessActions({
-      entry: entry("feads"),
-      url: "https://feads.apps.exowatt.com/mcp",
+      entry: entry("fluxbots"),
+      url: "https://fluxbots.dev.exowatt.com/mcp",
       inventories: [inventory("codex", { supportsHttpHeaders: false })],
     });
 
     const state = actions[0]?.state;
     assert.equal(state?.kind, "unavailable");
     assert.match(state?.kind === "unavailable" ? state.reason : "", /by hand/);
+
+    const feadsActions = connectorHarnessActions({
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
+      inventories: [inventory("codex", { supportsHttpHeaders: false })],
+    });
+    assert.equal(feadsActions[0]?.state.kind, "unavailable");
   });
 
   it("names every blocked harness in one sentence", () => {
@@ -222,22 +229,22 @@ describe("connectorHarnessActions", () => {
 });
 
 describe("buildConnectorAddInput", () => {
-  it("writes the bearer token as an Authorization header", () => {
+  it("writes the FluxBots token as an Authorization header", () => {
     const input = buildConnectorAddInput({
-      entry: entry("feads"),
+      entry: entry("fluxbots"),
       harness: "phi",
-      url: "https://feads.apps.exowatt.com/mcp",
-      token: "  fdsa_abc  ",
+      url: "https://fluxbots.dev.exowatt.com/mcp",
+      token: "  fxb_secret  ",
     });
 
     assert.deepEqual(input, {
       harness: "phi",
-      name: "feads",
+      name: "fluxbots",
       transport: "http",
-      url: "https://feads.apps.exowatt.com/mcp",
+      url: "https://fluxbots.dev.exowatt.com/mcp",
       args: [],
       env: [],
-      headers: [{ name: "Authorization", value: "Bearer fdsa_abc" }],
+      headers: [{ name: "Authorization", value: "Bearer fxb_secret" }],
     });
   });
 
