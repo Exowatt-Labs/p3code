@@ -52,6 +52,14 @@ export function createExowattFeadsEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    // One bead becomes one thread; serial with the rest so a double click cannot
+    // start two turns against the same board row.
+    openThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exowatt:feads-open-thread",
+      tag: WS_METHODS.exowattFeadsOpenThread,
+      scheduler,
+      concurrency,
+    }),
     configure: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exowatt:feads-configure",
       tag: WS_METHODS.exowattFeadsConfigure,

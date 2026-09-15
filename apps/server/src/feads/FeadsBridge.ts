@@ -16,7 +16,9 @@ import {
   type ExowattFeadsAgentwatchSnapshot,
   ExowattFeadsError,
   type ExowattFeadsInboxSnapshot,
+  type ExowattFeadsIssue,
   type ExowattFeadsMyIssuesSnapshot,
+  type ExowattFeadsNotification,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -35,13 +37,17 @@ import {
   subscribeBeforeSnapshot,
   type SnapshotSubscription,
 } from "../utils/subscribeBeforeSnapshot.ts";
+import type { FeadsBeadDetail } from "./FeadsBeadBrief.ts";
 import { type FeadsResolvedConfig, redactFeadsSecrets } from "./FeadsConfig.ts";
 import * as FeadsHttp from "./FeadsHttp.ts";
 import { nextPollDelayMs } from "./FeadsPollSchedule.ts";
 import * as FeadsService from "./FeadsService.ts";
+import * as FeadsMcp from "./FeadsMcp.ts";
 import {
   decodeAck,
   decodeAgentwatch,
+  decodeBeadComments,
+  decodeBeadShow,
   decodeIssues,
   decodeNotifications,
   FEADS_ACK_PATH,
@@ -72,12 +78,40 @@ export class FeadsBridge extends Context.Service<
     readonly ackNotifications: (
       input: ExowattFeadsAckInput,
     ) => Effect.Effect<ExowattFeadsAckResult, ExowattFeadsError>;
+    /**
+     * Everything the poller and feads' MCP door know about one bead, for the
+     * brief a P3 thread starts from. Never fails: a bead nobody has heard of
+     * yields ids and nothing else.
+     */
+    readonly readBead: (issueId: string) => Effect.Effect<FeadsBeadContext>;
+    /**
+     * Leave a comment on a bead, over feads' MCP door. Best effort by design —
+     * a bead that cannot be annotated still got its thread — so the outcome is
+     * data, not a failure.
+     */
+    readonly commentOnBead: (input: {
+      readonly issueId: string;
+      readonly text: string;
+    }) => Effect.Effect<FeadsCommentOutcome>;
     /** Wake the loop so the next poll happens now (no-op while unconfigured). */
     readonly pollNow: Effect.Effect<void>;
     /** Run one poll against the current configuration, synchronously. Tests. */
     readonly pollOnce: Effect.Effect<void>;
   }
 >()("t3/feads/FeadsBridge") {}
+
+/** What the server knows about one bead, plus where its dashboard lives. */
+export interface FeadsBeadContext {
+  readonly issueId: string;
+  readonly baseUrl: string;
+  readonly issue: ExowattFeadsIssue | null;
+  readonly notification: ExowattFeadsNotification | null;
+  readonly detail: FeadsBeadDetail | null;
+}
+
+export type FeadsCommentOutcome =
+  | { readonly kind: "posted" }
+  | { readonly kind: "failed"; readonly error: string };
 
 export interface FeadsBridgeOptions {
   /** Jitter source in `[0, 1)`; defaults to `Random.next`. Tests pin it. */
@@ -312,6 +346,79 @@ export const make = Effect.fn("FeadsBridge.make")(function* (options: FeadsBridg
       return outcome.data;
     });
 
+  /** The MCP door, with this bridge's HTTP client already supplied. */
+  const callMcp = (
+    target: FeadsMcp.FeadsMcpTarget,
+    calls: ReadonlyArray<FeadsMcp.FeadsMcpCall>,
+  ): Effect.Effect<ReadonlyArray<FeadsMcp.FeadsMcpOutcome>> =>
+    FeadsMcp.callFeadsMcpTools(target, calls).pipe(
+      Effect.provideService(FeadsHttp.FeadsHttpClient, http),
+    );
+
+  /**
+   * The bead as feads itself describes it: the `show` and `comments` tools on
+   * its MCP door, in one session. Forgiven anything — an unreachable door must
+   * not stop a thread from opening with the listing-only brief.
+   */
+  const readBeadOverMcp = (
+    issueId: string,
+    token: string,
+    baseUrl: string,
+  ): Effect.Effect<{
+    readonly issue: ExowattFeadsIssue | null;
+    readonly detail: FeadsBeadDetail | null;
+  }> =>
+    Effect.gen(function* () {
+      const [shown, listed] = yield* callMcp({ baseUrl, token }, [
+        { name: "show", arguments: { issue_id: issueId } },
+        { name: "comments", arguments: { issue_id: issueId } },
+      ]);
+      const bead = shown?.kind === "ok" ? decodeBeadShow(shown.json) : null;
+      const comments = listed?.kind === "ok" ? decodeBeadComments(listed.json) : [];
+      if (bead === null) {
+        return { issue: null, detail: comments.length === 0 ? null : { comments } };
+      }
+      return { issue: bead.issue, detail: { ...bead.detail, comments } };
+    });
+
+  const readBead: FeadsBridge["Service"]["readBead"] = (issueId) =>
+    Effect.gen(function* () {
+      const config = yield* feads.resolvedConfig;
+      const issues = yield* Ref.get(myIssuesRef);
+      const inbox = yield* Ref.get(inboxRef);
+      const listed = issues.issues.find((row) => row.id === issueId) ?? null;
+      // The newest row mentioning the bead: its snippet is why it turned up.
+      const notification =
+        inbox.notifications.find((row) => row.issueId === issueId) ??
+        inbox.notifications.find((row) => row.relatedIssue === issueId) ??
+        null;
+      const fromFeads =
+        config.token === null
+          ? { issue: null, detail: null }
+          : yield* readBeadOverMcp(issueId, config.token, config.baseUrl);
+      return {
+        issueId,
+        baseUrl: config.baseUrl,
+        // feads' own row is richer than the listing (and the listing route may
+        // not exist at all), so it wins when both are there.
+        issue: fromFeads.issue ?? listed,
+        notification,
+        detail: fromFeads.detail,
+      };
+    });
+
+  const commentOnBead: FeadsBridge["Service"]["commentOnBead"] = ({ issueId, text }) =>
+    Effect.gen(function* () {
+      const config = yield* feads.resolvedConfig;
+      if (config.token === null) return { kind: "failed", error: "not_configured" } as const;
+      const [outcome] = yield* callMcp({ baseUrl: config.baseUrl, token: config.token }, [
+        { name: "comment", arguments: { issue_id: issueId, text } },
+      ]);
+      return outcome?.kind === "ok"
+        ? ({ kind: "posted" } as const)
+        : ({ kind: "failed", error: outcome?.error ?? "no_response" } as const);
+    });
+
   // Configuration changes reset everything and wake the loop; the loop itself
   // idles on the wake queue while no token is configured.
   const { latest: initialConfig, changes: configChanges } = yield* feads.subscribeConfig;
@@ -343,6 +450,8 @@ export const make = Effect.fn("FeadsBridge.make")(function* (options: FeadsBridg
     subscribeMyIssues: subscribeBeforeSnapshot(myIssuesChanges, Ref.get(myIssuesRef), mutex),
     subscribeInbox: subscribeBeforeSnapshot(inboxChanges, Ref.get(inboxRef), mutex),
     ackNotifications,
+    readBead,
+    commentOnBead,
     pollNow,
     pollOnce,
   });
