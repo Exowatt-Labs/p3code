@@ -208,7 +208,7 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    // Exowatt: keep-alive / crash-guard supervision (Command Center duties).
+    // Exowatt: keep-alive / crash-guard supervision (Threads duties).
     setSupervision: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:supervision-set",
       execute: (input: SetThreadSupervisionInput) => setThreadSupervision(input),

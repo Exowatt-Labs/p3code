@@ -987,7 +987,7 @@ function AgentP3ToolsSetting() {
       status={
         settings.enableAgentP3Tools
           ? undefined
-          : "Applies to sessions started from now on; a running agent keeps the tools it was given. The Command Center relay keeps its thread tools either way."
+          : "Applies to sessions started from now on; a running agent keeps the tools it was given. The Threads relay keeps its thread tools either way."
       }
       resetAction={
         settings.enableAgentP3Tools !== DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools ? (

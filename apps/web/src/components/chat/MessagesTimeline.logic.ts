@@ -563,13 +563,13 @@ type MessagesTimelineRowContent =
       kind: "agent-digest";
       id: string;
       createdAt: string;
-      digest: ExowattCommandCenterDigest;
+      digest: ExowattThreadsDigest;
     }
   | {
       kind: "agent-note";
       id: string;
       createdAt: string;
-      note: ExowattCommandCenterNote;
+      note: ExowattThreadsNote;
     }
   | {
       kind: "workspace-state";

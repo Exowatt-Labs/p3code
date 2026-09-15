@@ -572,7 +572,7 @@ export function buildTraitsTriggerDisplay(input: {
   let speedLabel: string | null = null;
   let reasoningLabelIndex = -1;
   const labels: Array<string> = [];
-  // Exowatt: the Command Center relay forces thinking off at launch, whatever
+  // Exowatt: the Threads relay forces thinking off at launch, whatever
   // the thinking descriptor says. Say so instead of the level that is ignored.
   const isRelay = input.descriptors.some(
     (descriptor) =>
