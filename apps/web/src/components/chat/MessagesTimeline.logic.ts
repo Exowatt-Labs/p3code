@@ -28,8 +28,8 @@ import {
   type WorkLogEntry,
   type WorkspaceState,
 } from "../../session-logic";
-import type { ExowattCommandCenterDigest } from "../../state/exowattCommandCenterDigests.logic";
-import type { ExowattCommandCenterNote } from "../../state/exowattCommandCenterNotes.logic";
+import type { ExowattThreadsDigest } from "../../state/exowattThreadsDigests.logic";
+import type { ExowattThreadsNote } from "../../state/exowattThreadsNotes.logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import { type MessageId, type OrchestrationLatestTurn, type TurnId } from "@t3tools/contracts";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
@@ -333,13 +333,13 @@ export type MessagesTimelineRow =
       kind: "agent-digest";
       id: string;
       createdAt: string;
-      digest: ExowattCommandCenterDigest;
+      digest: ExowattThreadsDigest;
     }
   | {
       kind: "agent-note";
       id: string;
       createdAt: string;
-      note: ExowattCommandCenterNote;
+      note: ExowattThreadsNote;
     }
   | {
       kind: "workspace-state";
@@ -859,8 +859,8 @@ export function deriveMessagesTimelineRows(input: {
   turnDiffSummaryByAssistantMessageId?: ReadonlyMap<MessageId, TurnDiffSummary>;
   revertTurnCountByUserMessageId?: ReadonlyMap<MessageId, number>;
   supportsConversationRollback?: boolean;
-  commandCenterDigests?: ReadonlyArray<ExowattCommandCenterDigest>;
-  commandCenterNotes?: ReadonlyArray<ExowattCommandCenterNote>;
+  threadsDigests?: ReadonlyArray<ExowattThreadsDigest>;
+  threadsNotes?: ReadonlyArray<ExowattThreadsNote>;
 }): MessagesTimelineRow[] {
   const turnDiffSummaries = input.turnDiffSummaries ?? [];
   const supportsConversationRollback = input.supportsConversationRollback ?? false;
@@ -1266,7 +1266,7 @@ export function deriveMessagesTimelineRows(input: {
     });
   }
 
-  // Command Center rows are interleaved by time: a listener's report card and
+  // Threads rows are interleaved by time: a listener's report card and
   // the relay's one-line notes land between the turns they happened during.
   const insertByTime = (row: MessagesTimelineRow & { createdAt: string }) => {
     const insertAt = nextRows.findIndex(
@@ -1275,10 +1275,10 @@ export function deriveMessagesTimelineRows(input: {
     if (insertAt === -1) nextRows.push(row);
     else nextRows.splice(insertAt, 0, row);
   };
-  for (const digest of input.commandCenterDigests ?? []) {
+  for (const digest of input.threadsDigests ?? []) {
     insertByTime({ kind: "agent-digest", id: digest.id, createdAt: digest.createdAt, digest });
   }
-  for (const note of input.commandCenterNotes ?? []) {
+  for (const note of input.threadsNotes ?? []) {
     insertByTime({ kind: "agent-note", id: note.id, createdAt: note.createdAt, note });
   }
 

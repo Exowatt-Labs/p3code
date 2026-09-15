@@ -1,7 +1,7 @@
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
+  EXOWATT_THREADS_MCP_CAPABILITY,
   EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -25,8 +25,8 @@ import { isMcpToolVisibleToScope } from "./McpToolVisibility.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import { ClientSettingsToolkitHandlersLive } from "./toolkits/clientSettings/handlers.ts";
 import { ClientSettingsToolkit } from "./toolkits/clientSettings/tools.ts";
-import { CommandCenterToolkitHandlersLive } from "./toolkits/commandCenter/handlers.ts";
-import { CommandCenterToolkit } from "./toolkits/commandCenter/tools.ts";
+import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
+import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 import { HarnessToolkitHandlersLive } from "./toolkits/harness/handlers.ts";
 import { HarnessToolkit } from "./toolkits/harness/tools.ts";
 import {
@@ -205,9 +205,7 @@ export const environmentSessionMcpScope = (input: {
         threadId: null,
         sessionId: input.session.sessionId,
         subject: input.session.subject,
-        capabilities: new Set<McpInvocationContext.McpCapability>([
-          EXOWATT_COMMAND_CENTER_MCP_CAPABILITY,
-        ]),
+        capabilities: new Set<McpInvocationContext.McpCapability>([EXOWATT_THREADS_MCP_CAPABILITY]),
         issuedAt: input.issuedAt,
       }
     : "insufficient_scope";
@@ -408,12 +406,15 @@ export const PreviewToolkitRegistrationLive = Layer.mergeAll(
   PreviewSnapshotRegistrationLive,
 );
 
-// Exowatt: Command Center relay tools. Registered for every session; each
+// Exowatt: Threads relay tools. Registered for every session; each
 // handler checks the "command-center" capability on the credential, so an
 // ordinary provider session that lists them gets a clear refusal, not access.
-export const CommandCenterToolkitRegistrationLive = McpServer.toolkit(CommandCenterToolkit).pipe(
-  Layer.provide(CommandCenterToolkitHandlersLive),
+export const ThreadsToolkitRegistrationLive = McpServer.toolkit(ThreadsToolkit).pipe(
+  Layer.provide(ThreadsToolkitHandlersLive),
 );
+
+/** @deprecated Use ThreadsToolkitRegistrationLive. */
+export const CommandCenterToolkitRegistrationLive = ThreadsToolkitRegistrationLive;
 
 // Exowatt: client-settings push. Each handler requires the "command-center"
 // capability, which every P3-issued credential carries.
@@ -443,7 +444,7 @@ const McpTransportLive = McpServer.layerHttp({
 
 export const layer = Layer.mergeAll(
   PreviewToolkitRegistrationLive,
-  CommandCenterToolkitRegistrationLive,
+  ThreadsToolkitRegistrationLive,
   ClientSettingsToolkitRegistrationLive,
   HarnessToolkitRegistrationLive,
   SettingsToolkitRegistrationLive,

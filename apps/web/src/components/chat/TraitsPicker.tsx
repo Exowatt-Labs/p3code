@@ -497,7 +497,7 @@ export function buildTraitsTriggerDisplay(input: {
   let fastModeFallbackLabel: string | null = null;
   let fastModeEnabled = false;
   const labels: Array<string> = [];
-  // Exowatt: the Command Center relay forces thinking off at launch, whatever
+  // Exowatt: the Threads relay forces thinking off at launch, whatever
   // the thinking descriptor says. Say so instead of the level that is ignored.
   const isRelay = input.descriptors.some(
     (descriptor) =>

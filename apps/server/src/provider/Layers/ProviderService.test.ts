@@ -4711,7 +4711,7 @@ describe("agent browser access", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  // Exowatt: the Command Center relay needs its thread_* tools even when the
+  // Exowatt: the Threads relay needs its thread_* tools even when the
   // user has switched agent browser access off, and only relay sessions may
   // carry the capability that unlocks them.
   it.effect("grants command-center to a relay session even with everything switched off", () =>

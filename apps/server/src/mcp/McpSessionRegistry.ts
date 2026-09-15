@@ -16,10 +16,10 @@ export interface McpCredentialRequest {
   readonly providerInstanceId: ProviderInstanceId;
   /**
    * Exowatt: capabilities to grant. Defaults to `["preview"]`, upstream's
-   * only capability; Command Center relay sessions add `"command-center"`.
+   * only capability; Threads relay sessions add `"command-center"`.
    */
   readonly capabilities?: ReadonlyArray<McpInvocationContext.McpCapability>;
-  /** Set only for the Command Center relay; ordinary provider sessions default to standard. */
+  /** Set only for the Threads relay; ordinary provider sessions default to standard. */
   readonly agentProfile?: McpInvocationContext.McpAgentProfile;
 }
 

@@ -1,5 +1,5 @@
 /**
- * Exowatt Command Center: the quiet one-line notes in a relay's chat.
+ * Exowatt Threads: the quiet one-line notes in a relay's chat.
  *
  * Two sources, both server-written activities on this thread:
  * - the relay's own work log (`command-center.*`): dispatched, forwarded,
@@ -15,15 +15,15 @@
 import type { OrchestrationThreadActivity } from "@t3tools/contracts";
 
 import {
-  deriveCommandCenterWorkLog,
-  type ExowattCommandCenterWorkLogEntry,
-} from "./exowattCommandCenterWorkLog.logic";
+  deriveThreadsWorkLog,
+  type ExowattThreadsWorkLogEntry,
+} from "./exowattThreadsWorkLog.logic";
 
-export type ExowattCommandCenterNoteKind = "work" | "supervision";
+export type ExowattThreadsNoteKind = "work" | "supervision";
 
-export interface ExowattCommandCenterNote {
+export interface ExowattThreadsNote {
   readonly id: string;
-  readonly kind: ExowattCommandCenterNoteKind;
+  readonly kind: ExowattThreadsNoteKind;
   readonly text: string;
   readonly tone: "info" | "error";
   readonly createdAt: string;
@@ -36,9 +36,9 @@ const SUPERVISION_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 function workLogNotes(
-  workLog: ReadonlyArray<ExowattCommandCenterWorkLogEntry>,
-): ReadonlyArray<ExowattCommandCenterNote> {
-  const notes: ExowattCommandCenterNote[] = [];
+  workLog: ReadonlyArray<ExowattThreadsWorkLogEntry>,
+): ReadonlyArray<ExowattThreadsNote> {
+  const notes: ExowattThreadsNote[] = [];
   // Targets a listener is logically attached to; a timeout keeps it attached.
   const attached = new Set<string>();
   for (const entry of workLog) {
@@ -51,7 +51,7 @@ function workLogNotes(
       attached.delete(target);
     }
     notes.push({
-      id: `command-center-note:${entry.id}`,
+      id: `threads-note:${entry.id}`,
       kind: "work",
       text: entry.summary,
       tone: entry.tone,
@@ -61,16 +61,14 @@ function workLogNotes(
   return notes;
 }
 
-export function deriveExowattCommandCenterNotes(
+export function deriveExowattThreadsNotes(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
-): ReadonlyArray<ExowattCommandCenterNote> {
-  const notes: ExowattCommandCenterNote[] = [
-    ...workLogNotes(deriveCommandCenterWorkLog(activities)),
-  ];
+): ReadonlyArray<ExowattThreadsNote> {
+  const notes: ExowattThreadsNote[] = [...workLogNotes(deriveThreadsWorkLog(activities))];
   for (const activity of activities) {
     if (!SUPERVISION_KINDS.has(activity.kind)) continue;
     notes.push({
-      id: `command-center-note:${activity.id}`,
+      id: `threads-note:${activity.id}`,
       kind: "supervision",
       text: activity.summary,
       tone: activity.tone === "error" ? "error" : "info",
