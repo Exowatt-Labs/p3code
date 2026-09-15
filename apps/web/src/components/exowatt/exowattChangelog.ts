@@ -26,7 +26,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
-    items: [],
+    items: ["Customize → MCP can now add FluxBots to a harness with a personal FluxBots token."],
   },
   {
     version: "0.0.40-exowatt.60",
