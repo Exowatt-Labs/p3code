@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ExowattHarnessId } from "./exowattHarnessConfig.ts";
 
-export const ExowattConnectorId = Schema.Literals(["p3", "feads", "team-activity"]);
+export const ExowattConnectorId = Schema.Literals(["p3", "feads", "team-activity", "fluxbots"]);
 export type ExowattConnectorId = typeof ExowattConnectorId.Type;
 
 /**
@@ -81,6 +81,20 @@ export const EXOWATT_CONNECTOR_CATALOG: ReadonlyArray<ExowattConnectorCatalogEnt
     description: "Daily team activity from feads and GitHub.",
     url: "https://team-activity.mcp.exowatt.com/mcp",
     auth: { kind: "none" },
+  },
+  {
+    id: "fluxbots",
+    serverName: "fluxbots",
+    title: "FluxBots",
+    description:
+      "Talk to your FluxBots, read their threads, and create tickets and routines from a coding session.",
+    url: "https://fluxbots.dev.exowatt.com/mcp",
+    auth: {
+      kind: "user-token",
+      fieldLabel: "FluxBots personal token",
+      placeholder: "fxb_…",
+      help: "Mint it in Lightspeed → Agents → Connect; P3 writes it into the selected harness's MCP config as an Authorization header and keeps no copy; revoke it in Lightspeed.",
+    },
   },
 ];
 
