@@ -2103,7 +2103,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [activeThreadModelSelection, modelOptionsByInstance],
   );
   const reserveContextWindowMeter = shouldReserveContextWindowMeter({
-    meterEnabled: settings.contextWindowMeterEnabled,
+    meterEnabled: !settings["exowatt.contextWindowMeterHidden"],
     detailLoading: props.threadSyncPhase === "loading",
     threadStarted: threadShellHasStarted(props.activeThreadShell),
     providerReportsContextWindow: selectedProviderStatus
@@ -6698,7 +6698,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   isComposerResting && "flex min-w-0 items-center gap-1",
                   isComposerResting &&
                     !showModelCacheIndicator &&
-                    ((settings.contextWindowMeterEnabled && activeContextWindow) ||
+                    ((!settings["exowatt.contextWindowMeterHidden"] && activeContextWindow) ||
                     reserveContextWindowMeter
                       ? "pr-28"
                       : showComposerAttachAction
@@ -6708,7 +6708,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   // the ring and needs its own room in the resting layout.
                   isComposerResting &&
                     showModelCacheIndicator &&
-                    (settings.contextWindowMeterEnabled && activeContextWindow
+                    (!settings["exowatt.contextWindowMeterHidden"] && activeContextWindow
                       ? "pr-48"
                       : showComposerAttachAction
                         ? "pr-40"
@@ -6925,7 +6925,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <ComposerFooterPrimaryActions
                     compact={isComposerResting || isComposerPrimaryActionsCompact}
                     activeContextWindow={
-                      settings.contextWindowMeterEnabled ? activeContextWindow : null
+                      settings["exowatt.contextWindowMeterHidden"] ? null : activeContextWindow
                     }
                     reserveContextWindowMeter={reserveContextWindowMeter}
                     modelCacheUsage={activeContextWindow}
