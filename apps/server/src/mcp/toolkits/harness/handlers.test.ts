@@ -506,9 +506,11 @@ describe("connector catalog join", () => {
 
   it("only offers a token-bearing connector where the header can live", () => {
     const feads = catalogEntry("feads");
+    const fluxbots = catalogEntry("fluxbots");
     const teamActivity = catalogEntry("team-activity");
     const toml = inventory({ harness: "codex", label: "Codex", supportsHttpHeaders: false });
     assert.strictEqual(connectorAvailableIn(toml, feads, feads.url), false);
+    assert.strictEqual(connectorAvailableIn(toml, fluxbots, fluxbots.url), false);
     assert.strictEqual(connectorAvailableIn(toml, teamActivity, teamActivity.url), true);
     assert.strictEqual(connectorAvailableIn(inventory(), feads, feads.url), true);
     // No url means no entry worth writing, whatever the harness supports.
@@ -575,6 +577,18 @@ describe("connector_list", () => {
         "opencode",
       ]);
 
+      const fluxbots = result.connectors.find((connector) => connector.connector === "fluxbots");
+      assert.deepStrictEqual(fluxbots?.configuredIn, []);
+      assert.strictEqual(fluxbots?.needsToken, true);
+      assert.deepStrictEqual(fluxbots?.availableIn, [
+        "phi",
+        "codex",
+        "claude",
+        "cursor",
+        "grok",
+        "opencode",
+      ]);
+
       const teamActivity = result.connectors.find(
         (connector) => connector.connector === "team-activity",
       );
@@ -617,6 +631,24 @@ describe("connector_add", () => {
         ["feads"],
       );
       // P3 minted nothing: the token was the caller's.
+      assert.deepStrictEqual(yield* Ref.get(harness.issuedLabels), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("writes FluxBots with the caller's token and no P3 token session", () =>
+    Effect.gen(function* () {
+      const home = yield* temporaryHome();
+      const harness = yield* makeHarness({ home });
+      const result = yield* harnessHandlers
+        .connector_add({ connector: "fluxbots", harness: "cursor", token: "fxb_secret" })
+        .pipe(Effect.provide(harness.layer));
+
+      assert.strictEqual(result.url, "https://fluxbots.dev.exowatt.com/mcp");
+      assert.strictEqual(result.tokenSessionId, null);
+      const written = yield* Effect.promise(() =>
+        NodeFSP.readFile(NodePath.join(home, ".cursor", "mcp.json"), "utf8"),
+      );
+      assert.include(written, "Bearer fxb_secret");
       assert.deepStrictEqual(yield* Ref.get(harness.issuedLabels), []);
     }).pipe(Effect.scoped),
   );
