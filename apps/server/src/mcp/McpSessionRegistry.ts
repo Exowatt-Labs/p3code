@@ -16,7 +16,7 @@ export interface McpCredentialRequest {
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
   readonly capabilities: ReadonlySet<McpInvocationContext.McpCapability>;
-  /** Set only for the Command Center relay; ordinary provider sessions default to standard. */
+  /** Set only for the Threads relay; ordinary provider sessions default to standard. */
   readonly agentProfile?: McpInvocationContext.McpAgentProfile;
 }
 

@@ -9,8 +9,8 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
-// Exowatt: "command-center" is granted to Command Center relay sessions (see
-// toolkits/commandCenter) and to environment-auth bearer sessions that hold
+// Exowatt: "command-center" is granted to Threads relay sessions (see
+// toolkits/threads) and to environment-auth bearer sessions that hold
 // `orchestration:operate` (McpHttpServer). Provider sessions also carry their
 // agent profile so tools/list can describe relay and coordinator behavior
 // correctly.

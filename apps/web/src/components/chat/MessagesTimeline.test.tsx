@@ -550,9 +550,9 @@ describe("MessagesTimeline", () => {
       <MessagesTimeline
         {...buildProps()}
         timelineEntries={[]}
-        commandCenterDigests={[
+        threadsDigests={[
           {
-            id: "command-center-digest:release-listener",
+            id: "threads-digest:release-listener",
             taskId: "release-listener",
             title: "release-listener",
             role: "listener",
@@ -566,7 +566,7 @@ describe("MessagesTimeline", () => {
       />,
     );
 
-    expect(markup).toContain('data-command-center-digest-tone="info"');
+    expect(markup).toContain('data-threads-digest-tone="info"');
     expect(markup).toContain("release-listener");
     expect(markup).toContain("Luna");
     expect(markup).toContain("The release checks passed.");
