@@ -1,8 +1,8 @@
-// Exowatt distro: handlers for the Threads relay toolkit.
+// Exowatt distro: handlers for the Threads coordination toolkit.
 //
 // Every mutation is one existing orchestration command stamped with the
 // calling thread as `origin`, so the UI can attribute forwarded turns and new
-// threads to the relay. `thread_listen` is the push half of "push, not poll":
+// threads to the originating thread. `thread_listen` is the push half of "push, not poll":
 // it parks on the engine's domain-event stream and returns only when the
 // watched thread reaches a milestone, so a listener subagent stays attached
 // instead of narrating progress.
@@ -120,7 +120,7 @@ type Deps =
   | WorkspacePaths.WorkspacePaths;
 
 /**
- * Where a thread stands from the relay's point of view. Pure, so the tests and
+ * Where a thread stands from an agent's point of view. Pure, so the tests and
  * `thread_listen` share one definition of "milestone".
  */
 export function threadsThreadState(shell: OrchestrationThreadShell): ThreadsThreadState {
@@ -240,7 +240,7 @@ export function threadsTaskCompletions(
     });
 }
 
-/** The relay work log this thread left (see `logWork`), newest first. */
+/** The work log this thread left (see `logWork`), newest first. */
 export function threadsWorkLog(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
   limit: number,
@@ -429,9 +429,9 @@ export function threadsPendingRequests(
 }
 
 /**
- * Re-key a relay's answers onto the question ids the thread actually used.
- * Providers use free-form ids (Claude uses the question text), and a relay
- * with thinking off tends to key by a word like `fruit`. Ids that already
+ * Re-key an agent's answers onto the question ids the thread actually used.
+ * Providers use free-form ids (Claude uses the question text), and a coordinator
+ * may key by a word like `fruit`. Ids that already
  * match pass through; an unknown key lands on the header it names, or on the
  * only question when there is just one.
  */
@@ -473,8 +473,8 @@ export function threadsMilestone(
 }
 
 /**
- * The one line a listener reports. Written for a relay with thinking off: the
- * milestone first, then the thread, then only what the user needs to act on.
+ * The one line a listener reports: the milestone first, then the thread, then
+ * only what the user needs to act on.
  */
 export function threadsListenSummary(
   milestone: ThreadsMilestone,
@@ -529,8 +529,8 @@ const toolError = (tool: ThreadsToolName, threadId: ThreadId | null, detail: str
   new ThreadsToolError({ tool, threadId, detail });
 
 /**
- * `origin` for commands issued on behalf of the caller: the relay thread when
- * there is one. An environment bearer session has no thread to point at, so
+ * `origin` for commands issued on behalf of the caller: the originating thread
+ * when there is one. An environment bearer session has no thread to point at, so
  * its threads and turns read as created by hand.
  */
 const callerOrigin = (
@@ -662,9 +662,9 @@ export function threadsWorkLogSummary(
 }
 
 /**
- * Leave a work-log activity on the relay thread. Best effort: the tool's own
+ * Leave a work-log activity on the originating thread. Best effort: the tool's own
  * command already succeeded, so a failure here is logged and swallowed rather
- * than reported back to the relay as if its request had failed. A caller with
+ * than reported back to the caller as if its request had failed. A caller with
  * no thread (an environment bearer session) has nowhere to log; skipped.
  */
 const logWork = (
@@ -1097,7 +1097,7 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
   input: ThreadsCreateThreadInput,
 ): Effect.fn.Return<ThreadsCreateThreadResult, ThreadsToolError, Deps> {
   const invocation = yield* requireCapability("thread_create");
-  // A relay thread inherits its own project, model fallback and runtime mode;
+  // A coordinating thread inherits its own project, model fallback and runtime mode;
   // a caller with no thread has to name the project and gets the defaults.
   const caller =
     invocation.principal === "provider-session"
@@ -1119,8 +1119,8 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
     return yield* toolError("thread_create", null, `project ${projectId} not found`);
   }
   // An explicit modelSelection wins; otherwise new worker threads get the
-  // project's default, not the relay's own (the relay runs a small,
-  // thinking-off model that should never plan).
+  // project's default, not the caller's own, so the new worker can use its
+  // intended model and thinking level.
   const modelSelection =
     input.modelSelection ?? project.value.defaultModelSelection ?? caller?.modelSelection;
   if (modelSelection === undefined || modelSelection === null) {
@@ -1136,8 +1136,8 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
   const messageId = yield* newId(MessageId.make);
   const title = input.title ?? deriveThreadTitle(input.text);
   const createdAt = yield* nowIso;
-  // Shared with the feads "Open as P3 thread" action; the relay is stamped as
-  // origin so the UI can attribute the thread and its first turn.
+  // Shared with the feads "Open as P3 thread" action; the originating thread
+  // is stamped so the UI can attribute the thread and its first turn.
   const { sequence } = yield* startThreadWithMessage({
     threadId,
     projectId,
@@ -1417,8 +1417,8 @@ const threadRespond = Effect.fn("ThreadsToolkit.thread_respond")(function* (
       "pass either decision (approval) or answers (question), not both",
     );
   }
-  // A relay with thinking off should not have to carry ids around: when the
-  // thread has exactly one open request, that is the one being answered.
+  // When the thread has exactly one open request, callers should not have to
+  // carry its id around: that is the one being answered.
   const wanted = input.decision !== undefined ? "approval" : "question";
   const candidates = status.pendingRequests.filter((request) => request.kind === wanted);
   const request =

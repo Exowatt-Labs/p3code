@@ -26,7 +26,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
-    items: [],
+    items: ["The relay Role is gone; coordinate other threads from any ordinary thread."],
   },
   {
     version: "0.0.40-exowatt.62",

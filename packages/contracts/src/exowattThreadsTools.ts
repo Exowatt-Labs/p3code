@@ -1,13 +1,9 @@
-// Exowatt distro: MCP tool contracts for the Threads relay.
+// Exowatt distro: MCP tool contracts for Threads coordination.
 //
-// A Threads thread runs a relay agent (Luna, thinking off) whose only
-// job is to pass the user's words and decisions to other threads and to wait
-// on them. These schemas describe the `thread_*` and `project_*` tools that
-// agent, its listener subagents, and outside coding agents holding an agent
-// token call back into the P3 server with — every thread and project action
-// the UI offers. They are deliberately thin: every mutation maps onto one
-// existing orchestration command, and every read is a projection of the thread
-// shell the UI already renders.
+// These schemas describe the `thread_*` and `project_*` tools that in-app and
+// outside coding agents use to coordinate through P3. They are deliberately
+// thin: every mutation maps onto one existing orchestration command, and every
+// read is a projection of the thread shell the UI already renders.
 import * as Schema from "effect/Schema";
 
 import {
@@ -44,22 +40,11 @@ import { SubagentIconName } from "./subagentIcons.ts";
 export const EXOWATT_THREADS_MCP_CAPABILITY = "command-center";
 
 /**
- * Phi model option that turns a thread into the Threads relay. It rides
- * `ModelSelection.options` so it persists with the thread, shows up in the
- * composer's traits picker with no extra UI, and reaches the provider adapter
- * on every session start.
- */
-export const EXOWATT_AGENT_PROFILE_OPTION_ID = "agentProfile";
-export const ExowattAgentProfile = Schema.Literals(["standard", "relay"]);
-export type ExowattAgentProfile = typeof ExowattAgentProfile.Type;
-export const EXOWATT_RELAY_AGENT_PROFILE: ExowattAgentProfile = "relay";
-
-/**
- * Where a thread stands from a relay's point of view.
+ * Where a thread stands from an agent's point of view.
  *
  * - `running`: a turn is in flight (or the session is starting).
  * - `needs-you`: waiting on a human — an approval, a question, or a plan to
- *   accept. The relay surfaces it; it never answers on its own.
+ *   accept. The agent surfaces it; it never answers on its own.
  * - `failed`: the latest turn or session errored, or the supervisor gave up
  *   and put the thread on hold.
  * - `finished`: the latest turn completed and nothing is pending.
@@ -82,7 +67,7 @@ export type ThreadsMilestone = typeof ThreadsMilestone.Type;
 
 /**
  * One thing a thread is waiting on the user for, in the words the thread
- * used. The relay shows it verbatim and passes the user's answer back with
+ * used. The agent shows it verbatim and passes the user's answer back with
  * `thread_respond`.
  */
 export const ThreadsPendingRequest = Schema.Struct({
@@ -287,7 +272,7 @@ export const ThreadsTaskCompletion = Schema.Struct({
 });
 export type ThreadsTaskCompletion = typeof ThreadsTaskCompletion.Type;
 
-/** One relay work-log row: what this thread did to another thread. */
+/** One work-log row: what this thread did to another thread. */
 export const ThreadsWorkLogEntry = Schema.Struct({
   kind: TrimmedNonEmptyString,
   summary: TrimmedNonEmptyString,
@@ -319,45 +304,28 @@ export const ThreadsThreadTargetInput = Schema.Struct({
 });
 export type ThreadsThreadTargetInput = typeof ThreadsThreadTargetInput.Type;
 
-/**
- * The relay profile passes the user's words through unchanged; ordinary agents
- * need a self-contained brief because the receiving thread has no caller
- * conversation context. The MCP HTTP layer selects the appropriate wording
- * while these schemas retain the relay contract used by native MCP clients.
- */
 export const EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS = {
-  relay: {
-    threadForward:
-      "Send the user's message to another thread as a new user turn. Pass the text verbatim: do not summarize, rephrase, or add instructions of your own. The receiving thread does its own planning.",
-    threadCreate:
-      "Start a new thread for the user's request and send the request as its first message, verbatim. Optionally pick the model, start it in plan mode, or point it at a branch or worktree; omit those to take the project's defaults. Returns the new thread id; follow up with thread_listen to wait on it.",
-    threadForwardText:
-      "The user's message, verbatim. Do not summarize, rephrase, or add instructions.",
-    threadCreateText: "The user's request, verbatim, as the new thread's first message.",
-  },
-  coordinator: {
-    threadForward:
-      "Send a message to another thread as a new user turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the origin and shown as 'via <thread title>'.",
-    threadCreate:
-      "Start a new thread with a first user turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the origin and shown as 'via <thread title>'.",
-    threadForwardText:
-      "Self-contained brief for the receiving thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
-    threadCreateText:
-      "Self-contained brief for the new thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
-  },
+  threadForward:
+    "Send a message to another thread as a new user turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the origin and shown as 'via <thread title>'.",
+  threadCreate:
+    "Start a new thread with a first user turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the origin and shown as 'via <thread title>'.",
+  threadForwardText:
+    "Self-contained brief for the receiving thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
+  threadCreateText:
+    "Self-contained brief for the new thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
 } as const;
 
 export const ThreadsForwardInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread that should receive the message." }),
   text: TrimmedNonEmptyString.annotate({
-    description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForwardText,
+    description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForwardText,
   }),
 });
 export type ThreadsForwardInput = typeof ThreadsForwardInput.Type;
 
 export const ThreadsCreateThreadInput = Schema.Struct({
   text: TrimmedNonEmptyString.annotate({
-    description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreateText,
+    description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreateText,
   }),
   title: Schema.optional(
     TrimmedNonEmptyString.annotate({
@@ -780,8 +748,8 @@ export const ThreadsListenResult = Schema.Struct({
 export type ThreadsListenResult = typeof ThreadsListenResult.Type;
 
 /**
- * Work log the Threads tools leave on the *relay* thread: one activity
- * per thing the relay did to another thread. The UI derives "dispatched by",
+ * Work log the Threads tools leave on the originating thread: one activity
+ * per thing it did to another thread. The UI derives "dispatched by",
  * "watched by", "forwarded" and the chat's quiet work-log rows from these, so
  * neither side polls. `listen.started`/`listen.ended` pair up by `listenId`;
  * a started row with no ended row is a listener still attached.

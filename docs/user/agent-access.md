@@ -6,7 +6,7 @@ Use this when you want a coding agent — Claude Code, a Cursor agent, or a scri
 
 Every agent session P3 starts — Phi, Codex, Claude Code, Cursor, Grok, OpenCode — is connected to this server's MCP endpoint automatically, with the same tools an agent token gets (section 4): threads and projects, server and client settings, harness configuration, feads. An agent running inside a thread can reconfigure the environment it runs on. Nothing to set up. Codex, Claude Code, Cursor, Grok and OpenCode see the tools on the `t3-code` MCP server; Phi sees them as `p3_thread_list`, `p3_settings_update`, and so on. Destructive tools (`thread_delete`, `thread_revert`, `project_delete`) take `confirm: true`, so an agent has to mean it.
 
-Settings › Integrations › **Agent P3 tools** switches this off for sessions started from then on. The Threads relay keeps its thread tools regardless, and **Agent browser access** stays its own switch.
+Settings › Integrations › **Agent P3 tools** switches this off for sessions started from then on. **Agent browser access** stays its own switch.
 
 The rest of this page is for agents running _outside_ P3: Claude Code or Cursor in a terminal, a script, another machine.
 
@@ -71,16 +71,16 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 
 **Reading threads**
 
-| Tool                | What it does                                                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `project_list`      | Projects on this server (needed for `thread_create`).                                                                        |
-| `thread_list`       | Threads, filtered by state (`needs-you`, `running`, `idle`, `archived`, …) or project.                                       |
-| `thread_search`     | Find threads by text across titles, your messages and the replies.                                                           |
-| `thread_status`     | Where one thread stands, and what it is waiting on you for.                                                                  |
-| `thread_detail`     | The rest of the thread: model, permission and interaction modes, branch, worktree, linked PR, pinned/snoozed/settled.        |
-| `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                 |
-| `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, relay work-log entries, and the latest assistant turn. |
-| `thread_diff`       | The code a thread changed, as a diff between its turn checkpoints — one turn, a range, or everything.                        |
+| Tool                | What it does                                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `project_list`      | Projects on this server (needed for `thread_create`).                                                                         |
+| `thread_list`       | Threads, filtered by state (`needs-you`, `running`, `idle`, `archived`, …) or project.                                        |
+| `thread_search`     | Find threads by text across titles, your messages and the replies.                                                            |
+| `thread_status`     | Where one thread stands, and what it is waiting on you for.                                                                   |
+| `thread_detail`     | The rest of the thread: model, permission and interaction modes, branch, worktree, linked PR, pinned/snoozed/settled.         |
+| `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                  |
+| `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, thread work-log entries, and the latest assistant turn. |
+| `thread_diff`       | The code a thread changed, as a diff between its turn checkpoints — one turn, a range, or everything.                         |
 
 **Running work**
 

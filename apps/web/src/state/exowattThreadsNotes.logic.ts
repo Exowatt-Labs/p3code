@@ -1,12 +1,12 @@
 /**
- * Exowatt Threads: the quiet one-line notes in a relay's chat.
+ * Exowatt Threads: quiet one-line notes in a thread's chat.
  *
  * Two sources, both server-written activities on this thread:
- * - the relay's own work log (`command-center.*`): dispatched, forwarded,
+ * - the thread's work log (`command-center.*`): dispatched, forwarded,
  *   answered, listening, and how each listener let go;
  * - the supervisor's interventions (`supervision.resume|restart|hold`),
  *   which the supervisor writes on both the thread it acted on and the
- *   relay that asked for supervision.
+ *   thread that asked for supervision.
  *
  * Listener re-attaches are folded away: a listener that times out and
  * re-attaches is still one listener, so the chat shows "Listening to X" once

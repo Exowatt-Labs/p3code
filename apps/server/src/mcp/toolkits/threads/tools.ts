@@ -1,18 +1,14 @@
-// Exowatt distro: the thread MCP toolkit (born as the Threads relay's).
-//
-// Two kinds of caller share it: a relay agent acting on other threads without
-// planning, and an outside coding agent holding a `t3 agent token` session.
-// The base descriptions preserve the relay's verbatim contract; the MCP
-// response layer gives coordinating agents a brief-authoring variant. The read
-// tools return what the server already knows. Nothing here runs a model on the
-// user's behalf. Tool names are a wire contract; keep them stable.
+// Exowatt distro: the thread MCP toolkit. It is shared by in-app and outside
+// coding agents holding a `t3 agent token` session. The read tools return what
+// the server already knows. Nothing here runs a model on the user's behalf.
+// Tool names are a wire contract; keep them stable.
 //
 // Between them the tools cover every thread and project action the UI offers,
 // so an agent -- outside or in-app -- is never worse off than the sidebar's
 // context menu. The ones that destroy work (`thread_delete`, `thread_revert`,
-// `project_delete`) take `confirm: true`; the Threads relay is pinned to
-// its thread tools by the Phi extension so a relayed prompt is never one
-// injection away from them.
+// `project_delete`) take `confirm: true`; the Phi extension exposes the same
+// guarded surface, so a coordinated prompt is never one injection away from
+// destructive tools.
 import {
   ThreadsCreateProjectInput,
   ThreadsCreateProjectResult,
@@ -145,7 +141,7 @@ export const ThreadTranscriptTool = Tool.make("thread_transcript", {
 
 export const ThreadSummariesTool = Tool.make("thread_summaries", {
   description:
-    "The summaries a thread already produced, without running a model: the assistant's final message of the latest turn, latestWorkspaceState (the latest turn's endState, question, openItems, feadsEpic, and recordedAt; null once another turn starts), the digests its subagents and workflows reported when they finished, and the relay work log of what it did to other threads. pendingRequests remains authoritative for actionable questions. Read-only.",
+    "The summaries a thread already produced, without running a model: the assistant's final message of the latest turn, latestWorkspaceState (the latest turn's endState, question, openItems, feadsEpic, and recordedAt; null once another turn starts), the digests its subagents and workflows reported when they finished, and the thread work log of what it did to other threads. pendingRequests remains authoritative for actionable questions. Read-only.",
   parameters: ThreadsSummariesInput,
   success: ThreadsSummariesResult,
   failure: ThreadsToolError,
@@ -209,7 +205,7 @@ export const ThreadDiffTool = Tool.make("thread_diff", {
   .annotate(Tool.Idempotent, true);
 
 export const ThreadForwardTool = Tool.make("thread_forward", {
-  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadForward,
+  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForward,
   parameters: ThreadsForwardInput,
   success: ThreadsForwardResult,
   failure: ThreadsToolError,
@@ -219,7 +215,7 @@ export const ThreadForwardTool = Tool.make("thread_forward", {
   .annotate(Tool.Destructive, false);
 
 export const ThreadCreateTool = Tool.make("thread_create", {
-  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.relay.threadCreate,
+  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreate,
   parameters: ThreadsCreateThreadInput,
   success: ThreadsCreateThreadResult,
   failure: ThreadsToolError,
@@ -242,7 +238,7 @@ export const ThreadUpdateTool = Tool.make("thread_update", {
 
 export const ThreadRespondTool = Tool.make("thread_respond", {
   description:
-    "Pass the user's answer to a thread that is waiting on them. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Only relay what the user actually said; never decide for them.",
+    "Pass the user's answer to a thread that is waiting on them. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Only pass through what the user actually said; never decide for them.",
   parameters: ThreadsRespondInput,
   success: ThreadsMutationResult,
   failure: ThreadsToolError,

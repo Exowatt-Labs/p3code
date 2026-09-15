@@ -7,12 +7,6 @@ import { ClientSettingsToolkit } from "../../mcp/toolkits/clientSettings/tools.t
 import { ThreadsToolkit } from "../../mcp/toolkits/threads/tools.ts";
 import { HarnessToolkit } from "../../mcp/toolkits/harness/tools.ts";
 import { SettingsToolkit } from "../../mcp/toolkits/settings/tools.ts";
-import {
-  P3_PHI_AGENT_PROFILE_ENV,
-  PHI_RELAY_ACTIVE_MCP_TOOL_NAMES,
-  PHI_RELAY_ALLOWED_TOOLS,
-  PHI_RELAY_SYSTEM_PROMPT,
-} from "./PhiRelayProfile.ts";
 
 /** Env var the adapter sets to "1" when the session's credential carries the thread toolkit. */
 export const P3_PHI_THREAD_TOOLS_ENV = "P3_PHI_THREAD_TOOLS";
@@ -27,13 +21,11 @@ export interface PhiP3ThreadToolDefinition {
 }
 
 /**
- * Exowatt: the P3 tools a regular (non-relay) Phi session gets, bridged by
- * the extension over plain HTTP to P3's `/mcp`: threads and projects,
- * settings, harness configuration and client-settings push -- the same surface
- * an outside agent token gets. Baked in at materialization time from the same
- * `Tool` definitions the MCP server registers, so names and schemas cannot
- * drift. Relay sessions use Phi's native MCP client instead (see
- * PhiRelayProfile), so they are not double-registered.
+ * Exowatt: the P3 tools a Phi session gets, bridged by the extension over
+ * plain HTTP to P3's `/mcp`: threads and projects, settings, harness
+ * configuration and client-settings push -- the same surface an outside agent
+ * token gets. Baked in at materialization time from the same `Tool` definitions
+ * the MCP server registers, so names and schemas cannot drift.
  */
 const coordinatorInputSchema = (inputSchema: unknown, textDescription: string): unknown => {
   if (typeof inputSchema !== "object" || inputSchema === null || Array.isArray(inputSchema)) {
@@ -71,13 +63,13 @@ export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition
   const variant =
     tool.name === "thread_forward"
       ? {
-          description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForward,
-          textDescription: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadForwardText,
+          description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForward,
+          textDescription: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForwardText,
         }
       : tool.name === "thread_create"
         ? {
-            description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreate,
-            textDescription: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.coordinator.threadCreateText,
+            description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreate,
+            textDescription: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreateText,
           }
         : undefined;
   return {
@@ -96,23 +88,12 @@ export const PHI_P3_THREAD_TOOL_CATALOG: ReadonlyArray<PhiP3ThreadToolDefinition
  * It keeps Phi's own ~/.pi/agent discovery enabled while adding two P3-owned
  * boundaries: runtime-mode approval enforcement and scoped P3 browser tools.
  *
- * Exowatt: when the session is a Threads relay (P3_PHI_AGENT_PROFILE
- * is "relay") it also installs the relay system prompt and narrows the active
- * tools to the relay's own P3 MCP thread tools plus subagents. The relay values are baked
- * in at materialization time so the extension needs nothing at runtime beyond
- * the env the adapter already sets.
  */
 export const PHI_P3_EXTENSION_SOURCE = String.raw`
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 const runtimeMode = process.env.P3_PHI_RUNTIME_MODE ?? "approval-required";
-const agentProfile = process.env[${JSON.stringify(P3_PHI_AGENT_PROFILE_ENV)}];
-const RELAY_SYSTEM_PROMPT = ${JSON.stringify(PHI_RELAY_SYSTEM_PROMPT)};
-const RELAY_ALLOWED_TOOLS = new Set([
-  ...${JSON.stringify(PHI_RELAY_ALLOWED_TOOLS)},
-  ...${JSON.stringify(PHI_RELAY_ACTIVE_MCP_TOOL_NAMES)},
-]);
 const endpoint = process.env.P3_PHI_MCP_ENDPOINT;
 const authorization = process.env.P3_PHI_MCP_AUTHORIZATION;
 const threadToolsEnabled = process.env[${JSON.stringify(P3_PHI_THREAD_TOOLS_ENV)}] === "1";
@@ -241,26 +222,6 @@ function toolResult(value: unknown) {
   };
 }
 
-function relayToolNames(phi: ExtensionAPI): string[] {
-  return phi
-    .getAllTools()
-    .map((tool) => tool.name)
-    .filter((name) => RELAY_ALLOWED_TOOLS.has(name));
-}
-
-function installRelayProfile(phi: ExtensionAPI) {
-  // Re-apply on every turn: bridged MCP tools register after session start,
-  // and nothing else may widen the relay's tool list.
-  const restrict = () => {
-    phi.setActiveTools(relayToolNames(phi));
-  };
-  phi.on("session_start", restrict);
-  phi.on("before_agent_start", async () => {
-    restrict();
-    return { systemPrompt: RELAY_SYSTEM_PROMPT };
-  });
-}
-
 function installThreadTools(phi: ExtensionAPI) {
   for (const tool of THREAD_TOOLS) {
     phi.registerTool({
@@ -276,10 +237,7 @@ function installThreadTools(phi: ExtensionAPI) {
 }
 
 export default function (phi: ExtensionAPI) {
-  if (agentProfile === "relay") installRelayProfile(phi);
-  // Exowatt: regular sessions get the P3 thread tools bridged here; the relay
-  // already has them through Phi's native MCP client as mcp_p3_*.
-  if (agentProfile !== "relay" && threadToolsEnabled && endpoint && authorization) {
+  if (threadToolsEnabled && endpoint && authorization) {
     installThreadTools(phi);
   }
 
