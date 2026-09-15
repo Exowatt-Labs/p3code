@@ -8,6 +8,7 @@
  *
  * @module ExowattMyBoardPanel
  */
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 
@@ -28,6 +29,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { ExowattAgentsSectionHeader } from "./ExowattAgentsSectionHeader";
+import { ExowattOpenBeadThreadMenu } from "./ExowattOpenBeadThreadMenu";
 import {
   FeadsUnconfiguredSentence,
   openFeadsLink,
@@ -79,22 +81,34 @@ function ListStateSentence<Row>({
 
 const InProgressRow = memo(function InProgressRow({
   row,
+  environmentId,
 }: {
   readonly row: ExowattMyBoardIssueRow;
+  readonly environmentId: EnvironmentId | null;
 }) {
   return (
-    <li data-my-board-issue={row.id}>
+    <li
+      data-my-board-issue={row.id}
+      className="group grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2"
+    >
       <button
         type="button"
         onClick={() => openFeadsLink(row.url)}
         aria-label={`Open ${row.id} in feads`}
-        className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-md px-2 py-1 text-left hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
+        className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 rounded-md px-2 py-1 text-left hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:outline-none"
       >
         <span className="min-w-0 truncate text-sm">{row.label}</span>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {[row.ageLabel, row.blocked ? "blocked" : null].filter(Boolean).join(" · ")}
         </span>
       </button>
+      {environmentId === null ? null : (
+        <ExowattOpenBeadThreadMenu
+          environmentId={environmentId}
+          issueId={row.id}
+          label={row.label}
+        />
+      )}
     </li>
   );
 });
@@ -103,10 +117,12 @@ const NeedsMeRow = memo(function NeedsMeRow({
   row,
   onAck,
   acking,
+  environmentId,
 }: {
   readonly row: ExowattMyBoardNeedsMeRow;
   readonly onAck: (id: string) => void;
   readonly acking: boolean;
+  readonly environmentId: EnvironmentId | null;
 }) {
   const heading = [row.actor, row.typeLabel].filter(Boolean).join(" ");
   const title = row.issueTitle ?? row.issueId ?? heading;
@@ -132,15 +148,24 @@ const NeedsMeRow = memo(function NeedsMeRow({
           <span className="block truncate text-xs text-muted-foreground">{row.snippet}</span>
         ) : null}
       </button>
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        disabled={acking}
-        onClick={() => onAck(row.id)}
-        aria-label={`Acknowledge: ${title}`}
-      >
-        Ack
-      </Button>
+      <span className="flex shrink-0 items-center gap-1">
+        {environmentId !== null && row.issueId !== null ? (
+          <ExowattOpenBeadThreadMenu
+            environmentId={environmentId}
+            issueId={row.issueId}
+            label={title}
+          />
+        ) : null}
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={acking}
+          onClick={() => onAck(row.id)}
+          aria-label={`Acknowledge: ${title}`}
+        >
+          Ack
+        </Button>
+      </span>
     </li>
   );
 });
@@ -247,7 +272,7 @@ export function ExowattMyBoardPanel({
                 {view.inProgress.rows.length > 0 ? (
                   <ul className="max-h-[40vh] overflow-y-auto overscroll-y-contain">
                     {view.inProgress.rows.map((row) => (
-                      <InProgressRow key={row.id} row={row} />
+                      <InProgressRow key={row.id} row={row} environmentId={environmentId} />
                     ))}
                   </ul>
                 ) : null}
@@ -267,6 +292,7 @@ export function ExowattMyBoardPanel({
                         row={row}
                         onAck={acknowledge}
                         acking={acking.has(row.id)}
+                        environmentId={environmentId}
                       />
                     ))}
                   </ul>

@@ -4,6 +4,9 @@
 // what the web client is allowed to see.
 import * as Schema from "effect/Schema";
 
+import { ProjectId, ThreadId } from "./baseSchemas.ts";
+import { ModelSelection } from "./orchestration.ts";
+
 export const EXOWATT_FEADS_DEFAULT_BASE_URL = "https://feads.apps.exowatt.com";
 
 /**
@@ -220,3 +223,27 @@ export const ExowattFeadsAckResult = Schema.Struct({
   count: Schema.NullOr(Schema.Number),
 });
 export type ExowattFeadsAckResult = typeof ExowattFeadsAckResult.Type;
+
+// ---------------------------------------------------------------------------
+// Open as P3 thread: a bead becomes a thread whose first message is the brief
+// the server built for it. The client picks the bead and the project; the brief
+// itself is never assembled client-side, so an MCP tool can reuse the builder.
+// ---------------------------------------------------------------------------
+
+export const ExowattFeadsOpenThreadInput = Schema.Struct({
+  issueId: Schema.String,
+  projectId: ProjectId,
+  /** Defaults to the project's model, then the server's. */
+  modelSelection: Schema.optionalKey(ModelSelection),
+});
+export type ExowattFeadsOpenThreadInput = typeof ExowattFeadsOpenThreadInput.Type;
+
+export const ExowattFeadsOpenThreadResult = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  /** Whether the "opened as a P3 thread" comment reached the bead. */
+  commentPosted: Schema.Boolean,
+  /** Why it did not, in feads' own words. Null when the comment landed. */
+  commentError: Schema.NullOr(Schema.String),
+});
+export type ExowattFeadsOpenThreadResult = typeof ExowattFeadsOpenThreadResult.Type;

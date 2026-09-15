@@ -4,6 +4,8 @@ import { AGENTWATCH_FIXTURE, ISSUES_FIXTURE, NOTIFICATIONS_FIXTURE } from "./fea
 import {
   decodeAck,
   decodeAgentwatch,
+  decodeBeadComments,
+  decodeBeadShow,
   decodeIssues,
   decodeNotifications,
   subagentCount,
@@ -201,5 +203,70 @@ describe("decodeAck", () => {
     expect(decodeAck(200, { ok: true })).toMatchObject({ data: { ok: true, count: null } });
     expect(decodeAck(401, null)).toEqual({ kind: "unauthorized", error: "not_identified" });
     expect(decodeAck(404, null)).toEqual({ kind: "missing" });
+  });
+});
+
+describe("decodeBeadShow", () => {
+  // Shape of the MCP `show` tool's payload, abridged.
+  const SHOWN = {
+    id: "forca-oru",
+    title: "Open a bead as a P3 thread",
+    description: "Beads filed by outside agents need a way into a coding thread.",
+    design: null,
+    acceptance_criteria: "- A button on the row",
+    status: "open",
+    priority: 2,
+    issue_type: "task",
+    assignee: "tim-phi",
+    labels: ["feads", "p3code"],
+    created_at: "2026-09-15T00:45:26Z",
+    updated_at: "2026-09-15T00:45:26Z",
+    closed_at: null,
+  };
+
+  it("maps the row the same way the listing does and keeps the long-form fields", () => {
+    const bead = decodeBeadShow(SHOWN);
+    expect(bead?.issue).toMatchObject({
+      id: "forca-oru",
+      title: "Open a bead as a P3 thread",
+      status: "open",
+      priority: 2,
+      issueType: "task",
+      assignee: "tim-phi",
+      labels: ["feads", "p3code"],
+      blockedBy: [],
+    });
+    expect(bead?.detail).toEqual({
+      description: "Beads filed by outside agents need a way into a coding thread.",
+      acceptanceCriteria: "- A button on the row",
+      design: null,
+    });
+  });
+
+  it("is null for anything that is not a bead", () => {
+    expect(decodeBeadShow({ error: "not found" })).toBeNull();
+    expect(decodeBeadShow("forca-oru")).toBeNull();
+    expect(decodeBeadShow(null)).toBeNull();
+  });
+});
+
+describe("decodeBeadComments", () => {
+  it("reads a bare list or a wrapped one, dropping empty rows", () => {
+    const rows = [
+      { author: "tim-phi", text: "Survey results", created_at: "2026-09-15T00:49:07Z" },
+      { actor: "luna", body: "picked it up" },
+      { author: "ghost", text: "   " },
+    ];
+    expect(decodeBeadComments(rows)).toEqual([
+      { author: "tim-phi", text: "Survey results", createdAt: "2026-09-15T00:49:07.000Z" },
+      { author: "luna", text: "picked it up", createdAt: null },
+    ]);
+    expect(decodeBeadComments({ comments: rows })).toHaveLength(2);
+  });
+
+  it("is empty for anything unreadable", () => {
+    expect(decodeBeadComments(null)).toEqual([]);
+    expect(decodeBeadComments("nope")).toEqual([]);
+    expect(decodeBeadComments({})).toEqual([]);
   });
 });

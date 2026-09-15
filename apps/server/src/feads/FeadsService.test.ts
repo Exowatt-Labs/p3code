@@ -54,7 +54,7 @@ function makeMemorySecretStore(initial: Readonly<Record<string, string>> = {}) {
   return { layer, values };
 }
 
-const identityOk = (actor: string): FeadsHttp.FeadsHttpResponse => ({
+const identityOk = (actor: string): FeadsHttp.FeadsHttpFixture => ({
   status: 200,
   json: { ok: true, actor, notifications: [], unread_count: 0 },
 });
@@ -62,7 +62,7 @@ const identityOk = (actor: string): FeadsHttp.FeadsHttpResponse => ({
 function makeLayer(options: {
   readonly secrets?: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly respond?: (input: FeadsHttp.FeadsHttpRequest) => FeadsHttp.FeadsHttpResponse;
+  readonly respond?: (input: FeadsHttp.FeadsHttpRequest) => FeadsHttp.FeadsHttpFixture;
   readonly requests?: FeadsHttp.FeadsHttpRequest[];
 }) {
   const store = makeMemorySecretStore(options.secrets);
@@ -165,7 +165,7 @@ describe("FeadsService", () => {
   it.effect("test() resolves the actor through the identity probe and records failures", () =>
     Effect.gen(function* () {
       const requests: FeadsHttp.FeadsHttpRequest[] = [];
-      let answer: FeadsHttp.FeadsHttpResponse = identityOk("collin-cursor");
+      let answer: FeadsHttp.FeadsHttpFixture = identityOk("collin-cursor");
       const { layer } = makeLayer({
         env: { P3_FEADS_TOKEN: "fdsa_env" },
         respond: () => answer,

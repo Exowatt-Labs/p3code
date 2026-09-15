@@ -24,7 +24,7 @@ const memorySecretStore = Layer.succeed(
 
 type Responder = (
   input: FeadsHttp.FeadsHttpRequest,
-) => FeadsHttp.FeadsHttpResponse | FeadsHttp.FeadsHttpError;
+) => FeadsHttp.FeadsHttpFixture | FeadsHttp.FeadsHttpError;
 
 const pathOf = (url: string) => new URL(url).pathname + new URL(url).search;
 
