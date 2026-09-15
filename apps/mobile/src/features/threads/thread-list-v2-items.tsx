@@ -1063,6 +1063,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 }
               />
             ) : null}
+            {relationshipLabel ? (
+              <Text
+                className={cn(
+                  "shrink text-xs",
+                  selected ? "text-user-bubble-foreground-muted" : "text-foreground-muted",
+                )}
+                numberOfLines={1}
+              >
+                {relationshipLabel}
+              </Text>
+            ) : null}
           </View>
         ) : (
           <View className="flex-1" />

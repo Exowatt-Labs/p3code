@@ -2157,6 +2157,16 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               </span>
             ) : null}
             {title}
+            {/* LegacySidebar intentionally has no relationship chip; this is the modern surface. */}
+            <ExowattSidebarRelationshipChip
+              origin={props.relationshipOrigin}
+              originThread={props.relationshipOriginThread}
+              createdBy={props.relationshipCreatedBy}
+              currentProjectId={thread.projectId}
+              density={props.relationshipDensity}
+              projectTitleByKey={props.relationshipProjectTitleByKey}
+              onNavigate={props.onRelationshipNavigate}
+            />
             {pinIndicator}
             {terminalStatusIcon}
             {isRegeneratingTitle ? (
@@ -2462,8 +2472,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               )}
               {props.sweepAction !== null ? dragDestination : null}
             </div>
-            <div className="mt-1 flex min-w-0">
+            <div className="mt-1 flex min-w-0 items-center gap-1.5">
               {title}
+              <ExowattSidebarRelationshipChip
+                origin={props.relationshipOrigin}
+                originThread={props.relationshipOriginThread}
+                createdBy={props.relationshipCreatedBy}
+                currentProjectId={thread.projectId}
+                density={props.relationshipDensity}
+                projectTitleByKey={props.relationshipProjectTitleByKey}
+                onNavigate={props.onRelationshipNavigate}
+              />
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
                   Regenerating title
@@ -4844,6 +4863,20 @@ export default function Sidebar() {
                         const isCard =
                           section === "active" || section === "pinned" || section === "working";
                         const rowVariant = isCard ? "card" : "slim";
+                        const relationshipOrigin = threadRelationships.originOf(
+                          thread.environmentId,
+                          thread.id,
+                        );
+                        const relationshipOriginThread = relationshipOrigin
+                          ? threadRelationships.threadById(
+                              thread.environmentId,
+                              relationshipOrigin.threadId,
+                            )
+                          : null;
+                        const relationshipCreatedBy = threadRelationships.createdBy(
+                          thread.environmentId,
+                          thread.id,
+                        );
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -4917,6 +4950,12 @@ export default function Sidebar() {
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
+                            relationshipOrigin={relationshipOrigin}
+                            relationshipOriginThread={relationshipOriginThread}
+                            relationshipCreatedBy={relationshipCreatedBy}
+                            relationshipDensity={exowattDensity}
+                            relationshipProjectTitleByKey={projectTitleByKey}
+                            onRelationshipNavigate={navigateRelationshipThread}
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??
                               EMPTY_PROVIDER_ENTRIES
