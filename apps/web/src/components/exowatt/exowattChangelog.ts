@@ -27,6 +27,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
     items: [
+      "If you updated to .60 and still did not see the context-window ring: upstream's off switch had been saved to disk for everyone, so the new default never applied. This build ignores that stale value; the ring shows for Claude, Codex, and Phi, and Settings → General → Context window indicator is the only way to hide it.",
       "P3's general thread and project MCP tools now use the Threads toolkit name; the public thread_* and project_* tools stay unchanged.",
       "Sidebar rows now show where a thread came from (via <steward thread>) and how many threads it dispatched (↳ N); hover for the list with jump links.",
       "Customize → MCP can now add FluxBots to a harness with a personal FluxBots token.",
