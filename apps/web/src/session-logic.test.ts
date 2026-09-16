@@ -13,6 +13,7 @@ import {
   createMessageAttachmentPreviewProjector,
   derivePendingApprovals,
   derivePendingUserInputs,
+  deriveLatestWorkspaceState,
   deriveActiveWorkStartedAt,
   deriveActivePlanState,
   deriveTimelineEntries,
@@ -252,6 +253,56 @@ describe("derivePendingApprovals", () => {
 });
 
 describe("derivePendingUserInputs", () => {
+  it("keeps awaiting-human in the timeline without putting the composer in answer mode", () => {
+    const activities = [
+      makeActivity({
+        id: "turn-started",
+        createdAt: "2026-02-23T00:00:00.000Z",
+        kind: "turn.started",
+        turnId: "turn-1",
+        sequence: 1,
+      }),
+      makeActivity({
+        id: "awaiting-human",
+        createdAt: "2026-02-23T00:00:01.000Z",
+        kind: "workspace-state.recorded",
+        summary: "Session state",
+        tone: "info",
+        turnId: "turn-1",
+        sequence: 2,
+        payload: {
+          endState: "awaiting-human",
+          question: "Ship it?",
+          openItems: [],
+          requestId: "legacy-passive-request",
+          recordedAt: "2026-02-23T00:00:01.000Z",
+        },
+      }),
+      makeActivity({
+        id: "legacy-passive-question",
+        createdAt: "2026-02-23T00:00:01.100Z",
+        kind: "user-input.requested",
+        summary: "User input requested",
+        tone: "info",
+        payload: {
+          requestId: "legacy-passive-request",
+          questions: [
+            {
+              id: "value",
+              header: "Decision",
+              question: "Ship it?",
+              options: [],
+              multiSelect: false,
+            },
+          ],
+        },
+      }),
+    ];
+
+    expect(deriveLatestWorkspaceState(activities)?.endState).toBe("awaiting-human");
+    expect(derivePendingUserInputs(activities)).toEqual([]);
+  });
+
   it("tracks open structured prompts and removes resolved ones", () => {
     const activities: OrchestrationThreadActivity[] = [
       makeActivity({

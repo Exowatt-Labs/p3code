@@ -3400,6 +3400,145 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
         },
       ]);
 
+      yield* appendAndProject({
+        type: "thread.activity-appended",
+        eventId: EventId.make("evt-shell-summary-user-input-resolved"),
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-shell-summary"),
+        occurredAt: "2026-03-01T08:00:05.100Z",
+        commandId: CommandId.make("cmd-shell-summary-user-input-resolved"),
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          threadId: ThreadId.make("thread-shell-summary"),
+          activity: {
+            id: EventId.make("activity-shell-summary-user-input-resolved"),
+            tone: "info",
+            kind: "user-input.resolved",
+            summary: "User input submitted",
+            payload: { requestId: "user-input-request-shell-summary-1" },
+            turnId: TurnId.make("turn-shell-summary-1"),
+            createdAt: "2026-03-01T08:00:05.100Z",
+          },
+        },
+      });
+      yield* appendAndProject({
+        type: "thread.session-set",
+        eventId: EventId.make("evt-shell-summary-active-turn-1"),
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-shell-summary"),
+        occurredAt: "2026-03-01T08:00:05.200Z",
+        commandId: CommandId.make("cmd-shell-summary-active-turn-1"),
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          threadId: ThreadId.make("thread-shell-summary"),
+          session: {
+            threadId: ThreadId.make("thread-shell-summary"),
+            status: "ready",
+            providerName: "phi",
+            runtimeMode: "approval-required",
+            activeTurnId: TurnId.make("turn-shell-summary-1"),
+            lastError: null,
+            updatedAt: "2026-03-01T08:00:05.200Z",
+          },
+        },
+      });
+      yield* appendAndProject({
+        type: "thread.activity-appended",
+        eventId: EventId.make("evt-shell-summary-awaiting-human"),
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-shell-summary"),
+        occurredAt: "2026-03-01T08:00:05.300Z",
+        commandId: CommandId.make("cmd-shell-summary-awaiting-human"),
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          threadId: ThreadId.make("thread-shell-summary"),
+          activity: {
+            id: EventId.make("activity-shell-summary-awaiting-human"),
+            tone: "info",
+            kind: "workspace-state.recorded",
+            summary: "Session state",
+            payload: {
+              endState: "awaiting-human",
+              question: "Ship it?",
+              openItems: [],
+              requestId: "legacy-passive-request",
+              recordedAt: "2026-03-01T08:00:05.300Z",
+            },
+            turnId: TurnId.make("turn-shell-summary-1"),
+            createdAt: "2026-03-01T08:00:05.300Z",
+          },
+        },
+      });
+      yield* appendAndProject({
+        type: "thread.activity-appended",
+        eventId: EventId.make("evt-shell-summary-legacy-passive-question"),
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-shell-summary"),
+        occurredAt: "2026-03-01T08:00:05.350Z",
+        commandId: CommandId.make("cmd-shell-summary-legacy-passive-question"),
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          threadId: ThreadId.make("thread-shell-summary"),
+          activity: {
+            id: EventId.make("activity-shell-summary-legacy-passive-question"),
+            tone: "info",
+            kind: "user-input.requested",
+            summary: "User input requested",
+            payload: {
+              requestId: "legacy-passive-request",
+              questions: [
+                {
+                  id: "value",
+                  header: "Decision",
+                  question: "Ship it?",
+                  options: [],
+                  multiSelect: false,
+                },
+              ],
+            },
+            turnId: null,
+            createdAt: "2026-03-01T08:00:05.350Z",
+          },
+        },
+      });
+      // The old synthetic question does not add a second pending-input count.
+      assert.equal((yield* readSummary)[0]?.pendingUserInputCount, 1);
+
+      // A normal next turn supersedes the passive hand-back without a
+      // user-input.resolved activity.
+      yield* appendAndProject({
+        type: "thread.session-set",
+        eventId: EventId.make("evt-shell-summary-active-turn-2"),
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-shell-summary"),
+        occurredAt: "2026-03-01T08:00:05.400Z",
+        commandId: CommandId.make("cmd-shell-summary-active-turn-2"),
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          threadId: ThreadId.make("thread-shell-summary"),
+          session: {
+            threadId: ThreadId.make("thread-shell-summary"),
+            status: "running",
+            providerName: "phi",
+            runtimeMode: "approval-required",
+            activeTurnId: TurnId.make("turn-shell-summary-2"),
+            lastError: null,
+            updatedAt: "2026-03-01T08:00:05.400Z",
+          },
+        },
+      });
+      assert.equal((yield* readSummary)[0]?.pendingUserInputCount, 0);
+
       // Summary refreshes must not decode message bodies or attachment metadata.
       yield* sql`
         UPDATE projection_thread_messages
@@ -3464,7 +3603,7 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
           metadata: {},
           payload: {
             threadId: ThreadId.make("thread-shell-summary"),
-            turnId: TurnId.make("turn-shell-summary-1"),
+            turnId: TurnId.make("turn-shell-summary-2"),
             checkpointTurnCount: 1,
             checkpointRef: CheckpointRef.make("refs/t3/checkpoints/thread-shell-summary/1"),
             status: "ready",
@@ -3495,7 +3634,7 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
           {
             latestUserMessageAt: "2026-03-01T08:00:02.000Z",
             pendingApprovalCount: 1,
-            pendingUserInputCount: 1,
+            pendingUserInputCount: 0,
             hasActionableProposedPlan: 1,
           },
         ]);

@@ -238,7 +238,7 @@ export const ThreadUpdateTool = Tool.make("thread_update", {
 
 export const ThreadRespondTool = Tool.make("thread_respond", {
   description:
-    "Pass the user's answer to a thread that is waiting on them. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Only pass through what the user actually said; never decide for them.",
+    "Pass the user's answer to a thread that has a real pending approval or question. For an approval pass `decision`; for a question pass `answers` keyed by question id (see thread_status.pendingRequests). `requestId` may be omitted when the thread has exactly one pending request. Phi `awaiting-human` hand-backs have no pending request: use thread_forward to start the next turn with the user's text. Only pass through what the user actually said; never decide for them.",
   parameters: ThreadsRespondInput,
   success: ThreadsMutationResult,
   failure: ThreadsToolError,
