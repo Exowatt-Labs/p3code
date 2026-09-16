@@ -26,8 +26,14 @@ export function resolveExowattSidebarRowProjectPrefix(input: {
   readonly groupByProject: boolean;
   readonly scopedToOneProject: boolean;
   readonly projectTitle: string | null;
+  /** Nested rows can be rendered under another project's grouped section. */
+  readonly forceCompact?: boolean;
 }): string | null {
-  if (input.density !== "compact" || input.groupByProject || input.scopedToOneProject) {
+  if (
+    input.density !== "compact" ||
+    (!input.forceCompact && input.groupByProject) ||
+    (!input.forceCompact && input.scopedToOneProject)
+  ) {
     return null;
   }
   if (input.projectTitle === null) return null;
