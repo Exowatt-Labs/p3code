@@ -1645,6 +1645,7 @@ pending_approval_requests AS (
           SELECT
             activity.activity_id,
             activity.kind,
+            json_extract(activity.payload_json, '$.requestId') AS request_id,
             ROW_NUMBER() OVER (
               PARTITION BY json_extract(activity.payload_json, '$.requestId')
               ORDER BY activity.created_at DESC, activity.activity_id DESC
@@ -1670,6 +1671,16 @@ pending_approval_requests AS (
             )
             AND json_extract(activity.payload_json, '$.requestId') IS NOT NULL
         ),
+        passive_workspace_states AS (
+          SELECT workspace.activity_id
+          FROM user_input_lifecycle AS input
+          CROSS JOIN projection_thread_activities AS workspace
+          WHERE input.request_order = 1
+            AND input.kind = 'user-input.requested'
+            AND workspace.thread_id = ${threadId}
+            AND workspace.kind = 'workspace-state.recorded'
+            AND json_extract(workspace.payload_json, '$.requestId') = input.request_id
+        ),
         pinned_activity_ids AS (
           SELECT activity_id
           FROM pending_approval_activities
@@ -1679,6 +1690,9 @@ pending_approval_requests AS (
           FROM user_input_lifecycle
           WHERE request_order = 1
             AND kind = 'user-input.requested'
+          UNION ALL
+          SELECT activity_id
+          FROM passive_workspace_states
         )
   `;
 
