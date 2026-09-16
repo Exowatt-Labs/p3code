@@ -67,6 +67,7 @@ import {
   type OrchestrationThreadShell,
   ProjectId,
   ThreadId,
+  type TurnId,
   type OrchestrationThreadActivity,
   type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
@@ -272,8 +273,6 @@ function newestFirst(
 }
 
 const WORKSPACE_STATE_ACTIVITY_KIND = "workspace-state.recorded";
-const TURN_STARTED_ACTIVITY_KIND = "turn.started";
-
 function compareActivitiesByOrder(
   left: OrchestrationThreadActivity,
   right: OrchestrationThreadActivity,
@@ -292,13 +291,12 @@ function compareActivitiesByOrder(
 
 function threadsLatestWorkspaceState(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
+  latestTurnId: TurnId | null,
 ): ThreadsWorkspaceState | null {
+  if (latestTurnId === null) return null;
   const ordered = [...activities].toSorted(compareActivitiesByOrder);
-  const latestTurnStarted = ordered.findLast((entry) => entry.kind === TURN_STARTED_ACTIVITY_KIND);
-  if (!latestTurnStarted?.turnId) return null;
   const activity = ordered.findLast(
-    (entry) =>
-      entry.kind === WORKSPACE_STATE_ACTIVITY_KIND && entry.turnId === latestTurnStarted.turnId,
+    (entry) => entry.kind === WORKSPACE_STATE_ACTIVITY_KIND && entry.turnId === latestTurnId,
   );
   const payload = activity ? asRecord(activity.payload) : null;
   const endState = nonEmptyString(payload?.endState);
@@ -330,6 +328,7 @@ const PENDING_REQUEST_ACTIVITY_KINDS: ReadonlyArray<string> = [
   "user-input.requested",
   "user-input.resolved",
   "provider.user-input.respond.failed",
+  WORKSPACE_STATE_ACTIVITY_KIND,
 ];
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -350,6 +349,13 @@ export function threadsPendingRequests(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): ReadonlyArray<ThreadsPendingRequest> {
   const open = new Map<string, ThreadsPendingRequest>();
+  const passiveUserInputIds = new Set(
+    activities.flatMap((activity) => {
+      if (activity.kind !== WORKSPACE_STATE_ACTIVITY_KIND) return [];
+      const requestId = nonEmptyString(asRecord(activity.payload)?.requestId);
+      return requestId ? [requestId] : [];
+    }),
+  );
   const ordered = [...activities].toSorted(
     (left, right) =>
       left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
@@ -381,6 +387,7 @@ export function threadsPendingRequests(
         break;
       }
       case "user-input.requested": {
+        if (passiveUserInputIds.has(requestId)) break;
         const questions = Array.isArray(payload.questions)
           ? payload.questions.flatMap((question) => {
               const record = asRecord(question);
@@ -599,13 +606,15 @@ const readStatus = (tool: ThreadsToolName, threadId: ThreadId) =>
     const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
     const detail = yield* snapshots
       .getThreadDetailById(threadId, {
-        activityKinds: [WORKSPACE_STATE_ACTIVITY_KIND, TURN_STARTED_ACTIVITY_KIND],
+        activityKinds: [WORKSPACE_STATE_ACTIVITY_KIND],
       })
       .pipe(Effect.mapError((cause) => toolError(tool, threadId, cause.message)));
     return threadsThreadStatus(
       shell,
       pendingRequests,
-      Option.isSome(detail) ? threadsLatestWorkspaceState(detail.value.activities) : null,
+      Option.isSome(detail)
+        ? threadsLatestWorkspaceState(detail.value.activities, shell.latestTurn?.turnId ?? null)
+        : null,
     );
   });
 
@@ -900,7 +909,6 @@ const threadTranscript = Effect.fn("ThreadsToolkit.thread_transcript")(function*
 
 const SUMMARY_ACTIVITY_KINDS: ReadonlyArray<string> = [
   WORKSPACE_STATE_ACTIVITY_KIND,
-  TURN_STARTED_ACTIVITY_KIND,
   "task.completed",
   ...Object.values(EXOWATT_THREADS_ACTIVITY_KINDS),
 ];
@@ -939,7 +947,10 @@ const threadSummaries = Effect.fn("ThreadsToolkit.thread_summaries")(function* (
     latestTurn,
     latestAssistantText: latestText?.text ?? null,
     latestAssistantTruncated: latestText?.truncated ?? false,
-    latestWorkspaceState: threadsLatestWorkspaceState(detail.value.activities),
+    latestWorkspaceState: threadsLatestWorkspaceState(
+      detail.value.activities,
+      shell.latestTurn?.turnId ?? null,
+    ),
     taskCompletions: threadsTaskCompletions(detail.value.activities, { limit, maxChars }),
     workLog: threadsWorkLog(detail.value.activities, limit),
   };

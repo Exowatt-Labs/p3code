@@ -738,6 +738,7 @@ describe("Phi workspace state command-center output", () => {
           question: "Deploy it?",
           openItems: ["Review CI"],
           feadsEpic: "forca-zaa",
+          requestId: "legacy-passive-request",
           recordedAt: "2026-09-03T11:45:00.000Z",
         },
         turnId: TurnId.make("turn-1"),
@@ -754,7 +755,31 @@ describe("Phi workspace state command-center output", () => {
         createdAt: "2026-09-03T11:40:00.000Z",
         sequence: 1,
       } satisfies OrchestrationThreadActivity;
-      const harness = yield* makeHarness({ activities: { [WORKER_ID]: [state, turnOne] } });
+      const legacyPassiveQuestion = {
+        id: EventId.make("legacy-passive-question"),
+        tone: "info" as const,
+        kind: "user-input.requested",
+        summary: "User input requested",
+        payload: {
+          requestId: "legacy-passive-request",
+          questions: [
+            {
+              id: "value",
+              header: "Decision",
+              question: "Deploy it?",
+              options: [],
+              multiSelect: false,
+            },
+          ],
+        },
+        turnId: null,
+        createdAt: "2026-09-03T11:45:01.000Z",
+        sequence: 3,
+      } satisfies OrchestrationThreadActivity;
+      const harness = yield* makeHarness({
+        threads: [makeThread(RELAY_ID), makeThread(WORKER_ID, { hasPendingUserInput: true })],
+        activities: { [WORKER_ID]: [state, turnOne, legacyPassiveQuestion] },
+      });
       const status = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
@@ -768,6 +793,8 @@ describe("Phi workspace state command-center output", () => {
         feadsEpic: "forca-zaa",
         recordedAt: "2026-09-03T11:45:00.000Z",
       };
+      assert.strictEqual(status.state, "needs-you");
+      assert.deepStrictEqual(status.pendingRequests, []);
       assert.deepStrictEqual(status.latestWorkspaceState, expected);
       assert.deepStrictEqual(summaries.latestWorkspaceState, expected);
 
@@ -778,6 +805,12 @@ describe("Phi workspace state command-center output", () => {
         sequence: 3,
       };
       const laterHarness = yield* makeHarness({
+        threads: [
+          makeThread(RELAY_ID),
+          makeThread(WORKER_ID, {
+            latestTurn: latestTurn({ turnId: TurnId.make("turn-2") }),
+          }),
+        ],
         activities: { [WORKER_ID]: [state, turnOne, superseded] },
       });
       const laterStatus = yield* threadsHandlers
