@@ -87,7 +87,6 @@ import {
 import {
   type PhiWorkspaceStateRecord,
   phiWorkspaceStateFromEntryAppended,
-  phiWorkspaceStateQuestion,
 } from "../phi/PhiWorkspaceState.ts";
 import type { PhiAdapterShape } from "../Services/PhiAdapter.ts";
 
@@ -132,16 +131,6 @@ function activeAssistantItemId(active: PhiActiveTurn): RuntimeItemId {
 interface PhiPendingUi {
   readonly phiRequestId: string;
   readonly method: "confirm" | "select" | "input" | "editor";
-}
-
-/**
- * The workspace-state contract's `awaiting-human` hand-back, surfaced as a P3
- * pending user-input request once the turn has settled. Unlike `pendingUi`
- * there is no Phi request behind it: answering it starts the next turn with
- * the answer as the prompt, and any other new turn supersedes it.
- */
-interface PhiAwaitingHuman {
-  readonly requestId: ApprovalRequestId;
 }
 
 /**
@@ -208,7 +197,6 @@ interface PhiSessionContext {
   readonly pendingUi: Map<ApprovalRequestId, PhiPendingUi>;
   /** Latest `workspace-state` record of the active turn, applied at settle. */
   workspaceState: PhiWorkspaceStateRecord | undefined;
-  awaitingHuman: PhiAwaitingHuman | undefined;
   readonly subagents: Map<string, PhiSubagentTrack>;
   readonly turns: Array<{ id: TurnId; items: Array<unknown> }>;
   eventFiber: Fiber.Fiber<void, never> | undefined;
@@ -463,28 +451,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         ctx.session = { ...ctx.session, model: slug, updatedAt: yield* nowIso };
       });
 
-    // The workspace-state ask has no Phi request behind it, so nothing else
-    // resolves it. A request nobody can answer any more must not stay open,
-    // or the thread can never be settled (same rule as the Claude adapter).
-    const clearAwaitingHuman = (ctx: PhiSessionContext, answers: Record<string, unknown>) =>
-      Effect.gen(function* () {
-        const awaiting = ctx.awaitingHuman;
-        if (!awaiting) return;
-        ctx.awaitingHuman = undefined;
-        yield* emit({
-          ...(yield* eventBase(ctx)),
-          type: "user-input.resolved",
-          requestId: RuntimeRequestId.make(awaiting.requestId),
-          payload: { answers },
-        });
-      });
-
     const stopContext = (ctx: PhiSessionContext) =>
       Effect.gen(function* () {
         if (ctx.stopped) return;
         ctx.stopped = true;
         sessions.delete(ctx.threadId);
-        yield* clearAwaitingHuman(ctx, {});
         for (const [requestId, pending] of ctx.pendingUi) {
           ctx.pendingUi.delete(requestId);
           yield* ctx.rpc
@@ -506,7 +477,6 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     ) =>
       Effect.gen(function* () {
         if (ctx.stopped) return;
-        yield* clearAwaitingHuman(ctx, {});
         const active = ctx.activeTurn;
         if (active) {
           active.errorMessage = message;
@@ -549,26 +519,19 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     // moment a new turn starts in the session, however that turn began. A
     // record stashed by a turn that never settled (interrupted) is dropped too.
     const supersedeWorkspaceState = (ctx: PhiSessionContext) =>
-      Effect.gen(function* () {
+      Effect.sync(() => {
         ctx.workspaceState = undefined;
-        yield* clearAwaitingHuman(ctx, {});
       });
 
     // Persist every settled turn's workspace-state as a timeline activity.
-    // `awaiting-human` additionally remains a pending user-input request, so
-    // answering it still follows the existing provider lifecycle.
+    // `awaiting-human` is a passive hand-back rather than a blocking question:
+    // the projection keeps the thread in needs-you while the composer remains
+    // a normal next-turn composer.
     const surfaceWorkspaceState = (ctx: PhiSessionContext, turnId?: TurnId) =>
       Effect.gen(function* () {
         const record = ctx.workspaceState;
         ctx.workspaceState = undefined;
         if (!record) return;
-        // Allocate first so the durable record can identify exactly the
-        // synthetic question row it replaces in the timeline.
-        const requestId =
-          record.endState === "awaiting-human" && !ctx.awaitingHuman
-            ? ApprovalRequestId.make(yield* uuid)
-            : undefined;
-        if (requestId) ctx.awaitingHuman = { requestId };
         const recordedAt = yield* nowIso;
         yield* emit({
           ...(yield* eventBase(ctx, turnId)),
@@ -578,25 +541,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             ...(record.question ? { question: record.question } : {}),
             openItems: record.openItems,
             ...(record.feadsEpic ? { feadsEpic: record.feadsEpic } : {}),
-            ...(requestId ? { requestId: RuntimeRequestId.make(requestId) } : {}),
             recordedAt,
-          },
-        });
-        if (!requestId) return;
-        yield* emit({
-          ...(yield* eventBase(ctx)),
-          type: "user-input.requested",
-          requestId: RuntimeRequestId.make(requestId),
-          payload: {
-            questions: [
-              {
-                id: "value",
-                header: "Decision",
-                question: phiWorkspaceStateQuestion(record),
-                options: [],
-                multiSelect: false,
-              },
-            ],
           },
         });
       });
@@ -1771,7 +1716,6 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           pendingInputDeliveries: [],
           pendingUi: new Map(),
           workspaceState: undefined,
-          awaitingHuman: undefined,
           subagents: new Map(),
           turns: [],
           eventFiber: undefined,
@@ -2098,16 +2042,6 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     ) =>
       Effect.gen(function* () {
         const ctx = yield* requireSession(threadId);
-        if (ctx.awaitingHuman?.requestId === requestId) {
-          // The human answered the workspace-state question: the answer is
-          // the next prompt, so the resolve is followed by a normal turn.
-          yield* clearAwaitingHuman(ctx, answers);
-          const answer = answers["value"];
-          const text = typeof answer === "string" ? answer.trim() : "";
-          if (text.length === 0) return;
-          yield* sendTurn({ threadId, input: text });
-          return;
-        }
         const pending = ctx.pendingUi.get(requestId);
         if (!pending || pending.method === "confirm") {
           return yield* new ProviderAdapterRequestError({

@@ -88,6 +88,14 @@ function isStaleRequestFailureDetail(payload: Record<string, unknown> | null): b
 // while the agent works, so they must not expire with the activity window.
 function openRequests(thread: Pick<OrchestrationThread, "activities">) {
   const requests = new Map<string, OrchestrationThreadActivity>();
+  const passiveUserInputIds = new Set(
+    thread.activities.flatMap((activity) => {
+      if (activity.kind !== "workspace-state.recorded" || !Predicate.isObject(activity.payload)) {
+        return [];
+      }
+      return typeof activity.payload.requestId === "string" ? [activity.payload.requestId] : [];
+    }),
+  );
   for (const activity of thread.activities) {
     const payload =
       typeof activity.payload === "object" && activity.payload !== null
@@ -95,7 +103,10 @@ function openRequests(thread: Pick<OrchestrationThread, "activities">) {
         : null;
     const requestId = typeof payload?.requestId === "string" ? payload.requestId : null;
     if (requestId === null) continue;
-    if (activity.kind === "approval.requested" || activity.kind === "user-input.requested") {
+    if (
+      activity.kind === "approval.requested" ||
+      (activity.kind === "user-input.requested" && !passiveUserInputIds.has(requestId))
+    ) {
       requests.set(requestId, activity);
     } else if (activity.kind === "approval.resolved" || activity.kind === "user-input.resolved") {
       requests.delete(requestId);
@@ -108,6 +119,18 @@ function openRequests(thread: Pick<OrchestrationThread, "activities">) {
     }
   }
   return requests;
+}
+
+function latestTurnAwaitsHuman(
+  thread: Pick<OrchestrationThread, "activities" | "latestTurn">,
+): boolean {
+  const latestTurnId = thread.latestTurn?.turnId;
+  if (latestTurnId === undefined) return false;
+  const workspaceState = thread.activities.findLast(
+    (activity) => activity.kind === "workspace-state.recorded" && activity.turnId === latestTurnId,
+  );
+  if (!Predicate.isObject(workspaceState?.payload)) return false;
+  return workspaceState.payload.endState === "awaiting-human";
 }
 
 /** Apply the shared shell-level rule to the detailed command read model. */
@@ -546,6 +569,9 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
         return yield* new OrchestrationThreadSettleBlockedError({ threadId: command.threadId });
       }
       const pendingRequests = openRequests(thread);
+      if (latestTurnAwaitsHuman(thread)) {
+        return yield* new OrchestrationThreadSettleBlockedError({ threadId: command.threadId });
+      }
       // Manual settlement dismisses async questions without answering them.
       // Native callbacks and approvals still need a response or interruption.
       if (

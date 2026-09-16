@@ -42,7 +42,10 @@ import {
   type ProjectionTurn,
   ProjectionTurnRepository,
 } from "../../persistence/Services/ProjectionTurns.ts";
-import { ProjectionThreadRepository } from "../../persistence/Services/ProjectionThreads.ts";
+import {
+  type ProjectionThread,
+  ProjectionThreadRepository,
+} from "../../persistence/Services/ProjectionThreads.ts";
 import { ProjectionPendingApprovalRepositoryLive } from "../../persistence/Layers/ProjectionPendingApprovals.ts";
 import { ProjectionProjectRepositoryLive } from "../../persistence/Layers/ProjectionProjects.ts";
 import { ProjectionStateRepositoryLive } from "../../persistence/Layers/ProjectionState.ts";
@@ -152,6 +155,7 @@ function shouldRefreshThreadShellSummary(event: OrchestrationEvent): boolean {
     case "user-input.requested":
     case "user-input.resolved":
     case "provider.user-input.respond.failed":
+    case "workspace-state.recorded":
       return true;
     default:
       return false;
@@ -160,27 +164,54 @@ function shouldRefreshThreadShellSummary(event: OrchestrationEvent): boolean {
 
 function derivePendingUserInputCountFromActivities(
   activities: ReadonlyArray<ProjectionThreadActivity>,
+  latestTurnId: ProjectionThread["latestTurnId"],
 ): number {
   const openRequestIds = new Set<string>();
-  const ordered = [...activities].toSorted(
-    (left, right) =>
-      left.createdAt.localeCompare(right.createdAt) ||
-      left.activityId.localeCompare(right.activityId),
+  const passiveRequestIds = new Set(
+    activities.flatMap((activity) => {
+      if (activity.kind !== "workspace-state.recorded") return [];
+      const payload =
+        typeof activity.payload === "object" && activity.payload !== null
+          ? (activity.payload as Record<string, unknown>)
+          : null;
+      return typeof payload?.requestId === "string" ? [payload.requestId] : [];
+    }),
   );
+  let latestWorkspaceState: string | null = null;
+  const ordered = [...activities].toSorted((left, right) => {
+    if (
+      left.sequence !== undefined &&
+      right.sequence !== undefined &&
+      left.sequence !== right.sequence
+    ) {
+      return left.sequence - right.sequence;
+    }
+    if (left.sequence !== undefined && right.sequence === undefined) return 1;
+    if (left.sequence === undefined && right.sequence !== undefined) return -1;
+    return (
+      left.createdAt.localeCompare(right.createdAt) ||
+      left.activityId.localeCompare(right.activityId)
+    );
+  });
 
   for (const activity of ordered) {
-    const requestId = extractActivityRequestId(activity.payload);
-    if (requestId === null) {
-      continue;
-    }
     const payload =
       typeof activity.payload === "object" && activity.payload !== null
         ? (activity.payload as Record<string, unknown>)
         : null;
+    if (activity.kind === "workspace-state.recorded") {
+      if (latestTurnId !== null && activity.turnId === latestTurnId) {
+        latestWorkspaceState = typeof payload?.endState === "string" ? payload.endState : null;
+      }
+      continue;
+    }
+
+    const requestId = extractActivityRequestId(activity.payload);
+    if (requestId === null) continue;
     const detail = typeof payload?.detail === "string" ? payload.detail.toLowerCase() : null;
 
     if (activity.kind === "user-input.requested") {
-      openRequestIds.add(requestId);
+      if (!passiveRequestIds.has(requestId)) openRequestIds.add(requestId);
       continue;
     }
 
@@ -201,7 +232,7 @@ function derivePendingUserInputCountFromActivities(
     }
   }
 
-  return openRequestIds.size;
+  return openRequestIds.size + (latestWorkspaceState === "awaiting-human" ? 1 : 0);
 }
 
 function retainProjectionMessagesAfterRevert(
@@ -590,7 +621,10 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
           projectionPendingApprovalRepository.countPendingByThreadId({ threadId }),
         ]);
 
-      const pendingUserInputCount = derivePendingUserInputCountFromActivities(activities);
+      const pendingUserInputCount = derivePendingUserInputCountFromActivities(
+        activities,
+        existingRow.value.latestTurnId,
+      );
 
       yield* projectionThreadRepository.upsert({
         ...existingRow.value,
