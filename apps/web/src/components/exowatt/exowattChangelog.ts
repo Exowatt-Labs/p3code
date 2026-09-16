@@ -26,7 +26,10 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
-    items: ["The relay Role is gone; coordinate other threads from any ordinary thread."],
+    items: [
+      "When a Phi turn hands control back to you, the composer stays a normal composer: paste screenshots or attachments, see queued messages, and send your next turn without an answer form taking over.",
+      "The relay Role is gone; coordinate other threads from any ordinary thread.",
+    ],
   },
   {
     version: "0.0.40-exowatt.62",
