@@ -3398,22 +3398,37 @@ export default function Sidebar() {
   );
   const nestedStreamSections = useMemo(
     () =>
-      streamSections.map((stream, index) => {
+      streamSections.flatMap((stream, index) => {
         const shelves = nestedSidebar.sections[index]!.shelves;
-        return {
-          ...stream,
-          ...shelves,
-          // Cross-project children move with their origin, so keep grouped
-          // section counts aligned with the rows now rendered there.
-          threadCount:
-            shelves.pinned.length +
-            shelves.active.length +
-            shelves.snoozed.length +
-            shelves.settled.length,
-        };
+        // Cross-project children move with their origin, so keep grouped
+        // section counts aligned with the rows now rendered there.
+        const threadCount =
+          shelves.pinned.length +
+          shelves.active.length +
+          shelves.snoozed.length +
+          shelves.settled.length;
+        // Pre-nesting sections are never empty (exowattSidebarSections drops
+        // them), so zero here means every thread moved under an origin in
+        // another section: drop the header rather than render an empty one.
+        if (threadCount === 0) return [];
+        return [{ ...stream, ...shelves, threadCount }];
       }),
     [nestedSidebar.sections, streamSections],
   );
+  // Nested pinned rows stay in the SortableContext so dnd-kit measures them,
+  // but they are never reorder participants: neither a drag source nor a
+  // drop target (their position is derived from their origin).
+  const nestedPinnedKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const section of nestedSidebar.sections) {
+      for (const row of section.shelves.pinned) {
+        if (row.depth > 0) {
+          keys.add(scopedThreadKey(scopeThreadRef(row.thread.environmentId, row.thread.id)));
+        }
+      }
+    }
+    return keys;
+  }, [nestedSidebar.sections]);
   const nestedRowByKey = useMemo(() => {
     const rows = new Map<string, SidebarNestedRow<EnvironmentThreadShell>>();
     for (const section of nestedStreamSections) {
@@ -4007,9 +4022,11 @@ export default function Sidebar() {
       const activeKey = String(event.active.id);
       const overKey = event.over === null ? null : String(event.over.id);
       if (overKey === null || activeKey === overKey) return;
-      const reorderable = orderedPinnedThreads.filter((thread) =>
-        reorderablePinnedKeys.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
-      );
+      if (nestedPinnedKeys.has(activeKey) || nestedPinnedKeys.has(overKey)) return;
+      const reorderable = orderedPinnedThreads.filter((thread) => {
+        const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+        return reorderablePinnedKeys.has(key) && !nestedPinnedKeys.has(key);
+      });
       const keys = reorderable.map((thread) =>
         scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
       );
@@ -4066,7 +4083,7 @@ export default function Sidebar() {
         }
       })();
     },
-    [orderedPinnedThreads, reorderPinnedThread, reorderablePinnedKeys],
+    [nestedPinnedKeys, orderedPinnedThreads, reorderPinnedThread, reorderablePinnedKeys],
   );
   // One snooze per thread at a time — same double-dispatch guard as settle.
   const snoozingThreadKeysRef = useRef(new Set<string>());
