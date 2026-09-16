@@ -13,6 +13,12 @@ export type SidebarNestingShelves<T> = Readonly<Record<SidebarNestingShelfName, 
 
 export interface SidebarNestingSection<T> {
   readonly shelves: SidebarNestingShelves<T>;
+  /**
+   * A collapsed (hidden) project section. Rows never nest across a collapsed
+   * boundary: a child in a collapsed section stays hidden there, and a child
+   * in a visible section never moves under an origin that is hidden.
+   */
+  readonly collapsed?: boolean;
 }
 
 export interface SidebarNestedRow<T> {
@@ -91,10 +97,18 @@ export function buildSidebarNesting<T>(input: {
     const parentByKey = new Map<string, string | null>();
     for (const [key, location] of locations) {
       const originKey = input.originKeyOf(location.thread);
-      parentByKey.set(
-        key,
-        originKey !== null && originKey !== key && locations.has(originKey) ? originKey : null,
-      );
+      const origin = originKey === null || originKey === key ? undefined : locations.get(originKey);
+      if (origin === undefined) {
+        parentByKey.set(key, null);
+        continue;
+      }
+      // Cross-section nesting moves the row into the origin's section, so it
+      // must not cross a collapsed boundary in either direction.
+      const crossesCollapsedSection =
+        origin.section !== location.section &&
+        (input.sections[origin.section]?.collapsed === true ||
+          input.sections[location.section]?.collapsed === true);
+      parentByKey.set(key, crossesCollapsedSection ? null : originKey!);
     }
     const rootByKey = new Map<string, string>();
     for (const key of locations.keys()) {

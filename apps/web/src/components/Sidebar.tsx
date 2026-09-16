@@ -3365,6 +3365,7 @@ export default function Sidebar() {
     () =>
       buildSidebarNesting({
         sections: streamSections.map((stream) => ({
+          collapsed: stream.collapsed,
           shelves: {
             pinned: stream.pinned,
             active: stream.active,

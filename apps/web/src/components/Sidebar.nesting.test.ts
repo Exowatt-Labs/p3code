@@ -20,10 +20,17 @@ const emptyShelves = (): SidebarNestingShelves<Thread> => ({
 
 function nest(
   threadsBySection: readonly (readonly Thread[])[],
-  options: { enabled?: boolean; collapsed?: readonly string[] } = {},
+  options: {
+    enabled?: boolean;
+    collapsed?: readonly string[];
+    collapsedSections?: readonly number[];
+  } = {},
 ) {
   return buildSidebarNesting({
-    sections: threadsBySection.map((active) => ({ shelves: { ...emptyShelves(), active } })),
+    sections: threadsBySection.map((active, index) => ({
+      shelves: { ...emptyShelves(), active },
+      collapsed: options.collapsedSections?.includes(index) ?? false,
+    })),
     enabled: options.enabled ?? true,
     collapsedKeys: new Set(options.collapsed ?? []),
     keyOf: (thread) => thread.id,
@@ -87,6 +94,44 @@ describe("buildSidebarNesting", () => {
       "cross-project-child",
     ]);
     expect(activeRows(result, 1)).toHaveLength(0);
+  });
+
+  it("never nests across a collapsed project section", () => {
+    // A child inside a collapsed section must stay hidden there rather than
+    // resurfacing under its origin in a visible section.
+    const childHidden = nest(
+      [
+        [{ id: "parent", project: "a", origin: null }],
+        [{ id: "child", project: "b", origin: "parent" }],
+      ],
+      { collapsedSections: [1] },
+    );
+    expect(activeRows(childHidden, 0).map((row) => row.thread.id)).toEqual(["parent"]);
+    expect(activeRows(childHidden, 1).map((row) => row.thread.id)).toEqual(["child"]);
+    expect(activeRows(childHidden, 1)[0]!.depth).toBe(0);
+
+    // A visible child must not move under an origin whose section is collapsed.
+    const originHidden = nest(
+      [
+        [{ id: "parent", project: "a", origin: null }],
+        [{ id: "child", project: "b", origin: "parent" }],
+      ],
+      { collapsedSections: [0] },
+    );
+    expect(activeRows(originHidden, 0).map((row) => row.thread.id)).toEqual(["parent"]);
+    expect(activeRows(originHidden, 1).map((row) => row.thread.id)).toEqual(["child"]);
+
+    // Same-section nesting is unaffected by that section being collapsed.
+    const sameSection = nest(
+      [
+        [
+          { id: "parent", project: "a", origin: null },
+          { id: "child", project: "a", origin: "parent" },
+        ],
+      ],
+      { collapsedSections: [0] },
+    );
+    expect(activeRows(sameSection).map((row) => row.depth)).toEqual([0, 1]);
   });
 
   it("leaves absent origins flat", () => {
