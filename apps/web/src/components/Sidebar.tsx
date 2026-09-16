@@ -2114,6 +2114,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_36px]",
+          props.relationshipNested && "ps-4",
           sortable?.isDragging && "relative z-20",
         )}
       >
@@ -2292,6 +2293,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       {...(fileDropHandlers ?? {})}
       className={cn(
         "list-none py-0.5 [content-visibility:auto] [contain-intrinsic-size:auto_78px]",
+        props.relationshipNested && "ps-4",
         sortable?.isDragging && "relative z-20",
       )}
     >
@@ -2318,7 +2320,24 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <div className="relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)">
             <div className="flex h-5 min-w-0 items-center gap-1.5">
               {draftIndicator}
-              <ExowattSidebarThreadIcon thread={thread} />
+              <ExowattSidebarThreadIcon
+                thread={thread}
+                statusLightOverride={
+                  props.relationshipStatusRollup?.needsYou
+                    ? "cancelled"
+                    : props.relationshipStatusRollup?.running
+                      ? "running"
+                      : undefined
+                }
+                statusLightLabel={
+                  props.relationshipStatusRollup?.needsYou
+                    ? "Needs you"
+                    : props.relationshipStatusRollup?.running
+                      ? "Running"
+                      : undefined
+                }
+              />
+              {relationshipDisclosure}
               {props.projectDisplayName ? (
                 <span
                   className={cn(
@@ -3573,13 +3592,15 @@ export default function Sidebar() {
   };
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
-      list: readonly EnvironmentThreadShell[],
+      list: readonly SidebarNestedRow<EnvironmentThreadShell>[],
       section: SidebarSection,
     ): SidebarListItem[] =>
-      list.map((thread) => {
+      list.map(({ thread }) => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
+    const flatShelves = nestedStreamSections[0];
+    if (!flatShelves) return [];
     if (
       pinnedThreads.length +
         activeThreads.length +
@@ -3591,10 +3612,10 @@ export default function Sidebar() {
       return [];
     }
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
-    const pinnedRows = rowsOf(pinnedThreads, "pinned");
+    const pinnedRows = rowsOf(flatShelves.pinned, "pinned");
     items.push(...pinnedRows);
     items.push({ kind: "marker", marker: "pinned-divider" });
-    const activeRows = rowsOf(activeThreads, "active");
+    const activeRows = rowsOf(flatShelves.active, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
     if (workingThreads.length > 0) {
@@ -3603,10 +3624,10 @@ export default function Sidebar() {
     }
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
-      items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
+      items.push(...rowsOf(flatShelves.visibleSnoozed, "snoozed"));
     }
     items.push({ kind: "marker", marker: "settled-header" });
-    const settledRows = rowsOf(renderedSettledThreads, "settled");
+    const settledRows = rowsOf(flatShelves.renderedSettled, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
     items.push(...settledRows);
     return items;
@@ -4877,6 +4898,18 @@ export default function Sidebar() {
                           thread.environmentId,
                           thread.id,
                         );
+                        const nestingRow = nestedRow ?? {
+                          thread,
+                          depth: 0 as const,
+                          parentKey: null,
+                          hasChildren: false,
+                        };
+                        const threadProjectKey = `${thread.environmentId}:${thread.projectId}`;
+                        const nestedOutsideHomeProject =
+                          nestingRow.depth === 1 &&
+                          renderedProjectKey !== null &&
+                          exowattSidebarProjectKeyByPhysicalProject.get(threadProjectKey) !==
+                            renderedProjectKey;
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -4955,6 +4988,15 @@ export default function Sidebar() {
                             relationshipCreatedBy={relationshipCreatedBy}
                             relationshipDensity={exowattDensity}
                             relationshipProjectTitleByKey={projectTitleByKey}
+                            relationshipNested={nestingRow.depth === 1}
+                            relationshipHasChildren={nestingRow.hasChildren}
+                            relationshipChildrenCollapsed={collapsedRelationshipKeys.has(threadKey)}
+                            relationshipStatusRollup={
+                              collapsedRelationshipKeys.has(threadKey)
+                                ? (nestedSidebar.statusRollupByKey.get(threadKey) ?? null)
+                                : null
+                            }
+                            onToggleRelationshipChildren={toggleRelationshipCollapsed}
                             onRelationshipNavigate={navigateRelationshipThread}
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??
@@ -5175,7 +5217,7 @@ export default function Sidebar() {
                       // P3: one pass per section (a single untitled one unless
                       // grouped by project); shelves inside a section keep
                       // upstream's order and chrome.
-                      for (const stream of streamSections) {
+                      for (const stream of nestedStreamSections) {
                         const sectionKey = stream.projectKey ?? "all";
                         if (stream.projectKey !== null && stream.title !== null) {
                           items.push(
@@ -5204,12 +5246,17 @@ export default function Sidebar() {
                               >
                                 <SortableContext
                                   items={stream.pinned
-                                    .map((thread) =>
-                                      scopedThreadKey(
-                                        scopeThreadRef(thread.environmentId, thread.id),
+                                    .map((row) => ({
+                                      row,
+                                      threadKey: scopedThreadKey(
+                                        scopeThreadRef(row.thread.environmentId, row.thread.id),
                                       ),
+                                    }))
+                                    .filter(
+                                      ({ row, threadKey }) =>
+                                        row.depth > 0 || reorderablePinnedKeys.has(threadKey),
                                     )
-                                    .filter((threadKey) => reorderablePinnedKeys.has(threadKey))}
+                                    .map(({ threadKey }) => threadKey)}
                                   strategy={verticalListSortingStrategy}
                                 >
                                   <ul
@@ -5217,16 +5264,40 @@ export default function Sidebar() {
                                     aria-label="Pinned threads"
                                     className="flex flex-col gap-px"
                                   >
-                                    {stream.pinned.map((thread) => {
+                                    {stream.pinned.map((row) => {
+                                      const thread = row.thread;
                                       const threadKey = scopedThreadKey(
                                         scopeThreadRef(thread.environmentId, thread.id),
                                       );
-                                      if (!reorderablePinnedKeys.has(threadKey)) {
-                                        return renderThreadRow(thread, "pinned");
+                                      if (
+                                        !reorderablePinnedKeys.has(threadKey) &&
+                                        row.depth === 0
+                                      ) {
+                                        return renderThreadRow(
+                                          thread,
+                                          "pinned",
+                                          undefined,
+                                          row,
+                                          stream.projectKey,
+                                        );
                                       }
                                       return (
-                                        <SortablePinnedThreadRow key={threadKey} id={threadKey}>
-                                          {(bag) => renderThreadRow(thread, "pinned", bag)}
+                                        <SortablePinnedThreadRow
+                                          key={threadKey}
+                                          id={threadKey}
+                                          disabled={
+                                            row.depth > 0 || !reorderablePinnedKeys.has(threadKey)
+                                          }
+                                        >
+                                          {(bag) =>
+                                            renderThreadRow(
+                                              thread,
+                                              "pinned",
+                                              bag,
+                                              row,
+                                              stream.projectKey,
+                                            )
+                                          }
                                         </SortablePinnedThreadRow>
                                       );
                                     })}
@@ -5244,8 +5315,16 @@ export default function Sidebar() {
                             />,
                           );
                         }
-                        for (const thread of stream.active) {
-                          items.push(renderThreadRow(thread, "active"));
+                        for (const row of stream.active) {
+                          items.push(
+                            renderThreadRow(
+                              row.thread,
+                              "active",
+                              undefined,
+                              row,
+                              stream.projectKey,
+                            ),
+                          );
                         }
                         // Snoozed shelf: between the inbox and Settled — out of the
                         // way, never gone. The header always renders while anything
@@ -5282,8 +5361,16 @@ export default function Sidebar() {
                               </button>
                             </li>,
                           );
-                          for (const thread of stream.visibleSnoozed) {
-                            items.push(renderThreadRow(thread, "snoozed"));
+                          for (const row of stream.visibleSnoozed) {
+                            items.push(
+                              renderThreadRow(
+                                row.thread,
+                                "snoozed",
+                                undefined,
+                                row,
+                                stream.projectKey,
+                              ),
+                            );
                           }
                         }
                         if (stream.settled.length > 0) {
@@ -5317,8 +5404,16 @@ export default function Sidebar() {
                             </li>,
                           );
                         }
-                        for (const thread of stream.renderedSettled) {
-                          items.push(renderThreadRow(thread, "settled"));
+                        for (const row of stream.renderedSettled) {
+                          items.push(
+                            renderThreadRow(
+                              row.thread,
+                              "settled",
+                              undefined,
+                              row,
+                              stream.projectKey,
+                            ),
+                          );
                         }
                       }
                       return items;

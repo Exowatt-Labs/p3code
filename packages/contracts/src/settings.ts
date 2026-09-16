@@ -499,6 +499,9 @@ export const ClientSettingsSchema = Schema.Struct({
   "exowatt.sidebarGroupByProject": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  "exowatt.sidebarNestDispatched": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   "exowatt.sidebarProjectSort": ExowattSidebarProjectSort.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT)),
   ),
