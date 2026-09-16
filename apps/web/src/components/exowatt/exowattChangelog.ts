@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
+    items: [],
+  },
+  {
+    version: "0.0.40-exowatt.63",
+    date: "2026-09-16",
+    upstream: "0.0.40",
     items: [
       "When a Phi turn hands control back to you, the composer stays a normal composer: paste screenshots or attachments, see queued messages, and send your next turn without an answer form taking over.",
       "Sidebar relationship chips are now compact glyphs (↖ means an origin, ↳ N means dispatched threads), so long steward titles keep their space; hover for details. Customize → Sidebar can also nest visible dispatched threads under their origin, with collapsible parents that roll up needs-you and running status.",
