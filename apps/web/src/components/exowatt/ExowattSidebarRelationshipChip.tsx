@@ -118,7 +118,10 @@ export function ExowattSidebarRelationshipChip(props: {
             data-exowatt-relationship-chip=""
             aria-label={`Thread relationships: ${props.origin ? `via ${originLabel}` : ""}${props.createdBy.length > 0 ? `, dispatched ${props.createdBy.length}` : ""}`}
             className={cn(
-              "inline-flex min-w-0 shrink items-center gap-1 truncate whitespace-nowrap rounded-sm text-muted-foreground/75 outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              // Relationship metadata must never compete with the thread title
+              // for flex space. The popover carries the full titles; inline is
+              // deliberately limited to these fixed-width status glyphs.
+              "inline-flex w-10 max-w-10 shrink-0 items-center justify-end gap-0.5 overflow-hidden rounded-sm text-muted-foreground/75 outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
               props.density === "compact" ? "text-[10px]" : "text-[11px]",
             )}
             // Match the row's other nested controls: the chip owns both clicks
@@ -129,9 +132,11 @@ export function ExowattSidebarRelationshipChip(props: {
           />
         }
       >
-        {props.origin ? <span className="truncate">via {originLabel}</span> : null}
+        {props.origin ? <span aria-hidden>↖</span> : null}
         {props.createdBy.length > 0 ? (
-          <span className="shrink-0 tabular-nums">↳ {props.createdBy.length}</span>
+          <span aria-hidden className="tabular-nums">
+            ↳ {props.createdBy.length}
+          </span>
         ) : null}
       </PopoverTrigger>
       {hasPopup ? (
