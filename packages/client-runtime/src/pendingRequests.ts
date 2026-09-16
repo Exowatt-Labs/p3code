@@ -120,6 +120,15 @@ function isStaleRequestFailure(
 
 /** Reduces request state once for web, desktop, and mobile. Layout stays with each client. */
 export function derivePendingRequests(activities: ReadonlyArray<OrchestrationThreadActivity>) {
+  // Older Phi versions paired awaiting-human workspace state with a synthetic
+  // question. Keep those durable events passive after upgrading too.
+  const passiveUserInputIds = new Set(
+    activities.flatMap((activity) => {
+      if (activity.kind !== "workspace-state.recorded") return [];
+      const payload = Predicate.isObject(activity.payload) ? activity.payload : undefined;
+      return payload && isRequestId(payload.requestId) ? [payload.requestId] : [];
+    }),
+  );
   const approvals = new Map<ApprovalRequestId, PendingApproval>();
   const userInputs = new Map<ApprovalRequestId, PendingUserInput>();
   const closedApprovals = new Set<ApprovalRequestId>();
@@ -159,7 +168,7 @@ export function derivePendingRequests(activities: ReadonlyArray<OrchestrationThr
         ...(options.length > 0 ? { options } : {}),
       });
     } else if (activity.kind === "user-input.requested") {
-      if (closedUserInputs.has(requestId)) continue;
+      if (closedUserInputs.has(requestId) || passiveUserInputIds.has(requestId)) continue;
       const questions = parseQuestions(payload.questions);
       if (questions.length === 0) continue;
       userInputs.set(requestId, {

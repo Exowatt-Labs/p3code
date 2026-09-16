@@ -5,6 +5,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  TurnId,
   type OrchestrationEvent,
   type OrchestrationReadModel,
   type OrchestrationSession,
@@ -32,6 +33,7 @@ function makeReadModel(
     readonly pinnedAt?: string | null;
     readonly snoozedUntil?: string | null;
     readonly snoozedAt?: string | null;
+    readonly latestTurn?: OrchestrationThread["latestTurn"];
   } = {},
 ): OrchestrationReadModel {
   return {
@@ -47,7 +49,7 @@ function makeReadModel(
         interactionMode: "default",
         branch: null,
         worktreePath: null,
-        latestTurn: null,
+        latestTurn: lifecycle.latestTurn ?? null,
         createdAt: NOW,
         updatedAt: NOW,
         archivedAt,
@@ -318,6 +320,71 @@ it.layer(NodeServices.layer)("settled thread decider", (it) => {
         _tag: "OrchestrationThreadSettleBlockedError",
         threadId: ThreadId.make("thread-1"),
         message: SETTLE_BLOCKED_MESSAGE,
+      });
+    }),
+  );
+
+  it.effect("rejects settling a latest turn whose workspace state awaits the human", () =>
+    Effect.gen(function* () {
+      const turnId = TurnId.make("turn-awaiting-human");
+      const error = yield* decideOrchestrationCommand({
+        command: {
+          type: "thread.settle",
+          commandId: CommandId.make("cmd-settle-awaiting-human"),
+          threadId: ThreadId.make("thread-1"),
+        },
+        readModel: makeReadModel(
+          null,
+          null,
+          null,
+          [
+            {
+              id: EventId.make("activity-awaiting-human"),
+              tone: "info",
+              kind: "workspace-state.recorded",
+              summary: "Session state",
+              payload: { endState: "awaiting-human", requestId: "legacy-passive-request" },
+              turnId,
+              createdAt: NOW,
+            },
+            {
+              id: EventId.make("activity-legacy-passive-question"),
+              tone: "info",
+              kind: "user-input.requested",
+              summary: "User input requested",
+              payload: {
+                requestId: "legacy-passive-request",
+                questions: [
+                  {
+                    id: "value",
+                    header: "Decision",
+                    question: "Ship it?",
+                    options: [],
+                    multiSelect: false,
+                  },
+                ],
+              },
+              turnId: null,
+              createdAt: NOW,
+            },
+          ],
+          [],
+          {
+            latestTurn: {
+              turnId,
+              state: "completed",
+              requestedAt: NOW,
+              startedAt: NOW,
+              completedAt: NOW,
+              assistantMessageId: null,
+            },
+          },
+        ),
+      }).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        _tag: "OrchestrationThreadSettleBlockedError",
+        threadId: ThreadId.make("thread-1"),
       });
     }),
   );
