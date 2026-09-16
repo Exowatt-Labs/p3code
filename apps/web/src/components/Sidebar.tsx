@@ -1710,13 +1710,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
-      list: readonly EnvironmentThreadShell[],
+      list: readonly SidebarNestedRow<EnvironmentThreadShell>[],
       section: SidebarSection,
     ): SidebarListItem[] =>
-      list.map((thread) => {
+      list.map(({ thread }) => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
+    const flatShelves = nestedStreamSections[0];
+    if (!flatShelves) return [];
     if (
       pinnedThreads.length +
         activeThreads.length +
@@ -1728,10 +1730,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return [];
     }
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
-    const pinnedRows = rowsOf(pinnedThreads, "pinned");
+    const pinnedRows = rowsOf(flatShelves.pinned, "pinned");
     items.push(...pinnedRows);
     items.push({ kind: "marker", marker: "pinned-divider" });
-    const activeRows = rowsOf(activeThreads, "active");
+    const activeRows = rowsOf(flatShelves.active, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
     if (workingThreads.length > 0) {
@@ -1740,10 +1742,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
-      items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
+      items.push(...rowsOf(flatShelves.visibleSnoozed, "snoozed"));
     }
     items.push({ kind: "marker", marker: "settled-header" });
-    const settledRows = rowsOf(renderedSettledThreads, "settled");
+    const settledRows = rowsOf(flatShelves.renderedSettled, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
     items.push(...settledRows);
     return items;
@@ -3007,6 +3009,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread.environmentId,
                           thread.id,
                         );
+                        const nestingRow = nestedRow ?? {
+                          thread,
+                          depth: 0 as const,
+                          parentKey: null,
+                          hasChildren: false,
+                        };
+                        const threadProjectKey = `${thread.environmentId}:${thread.projectId}`;
+                        const nestedOutsideHomeProject =
+                          nestingRow.depth === 1 &&
+                          renderedProjectKey !== null &&
+                          exowattSidebarProjectKeyByPhysicalProject.get(threadProjectKey) !==
+                            renderedProjectKey;
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -3089,6 +3103,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             relationshipCreatedBy={relationshipCreatedBy}
                             relationshipDensity={exowattDensity}
                             relationshipProjectTitleByKey={projectTitleByKey}
+                            relationshipNested={nestingRow.depth === 1}
+                            relationshipHasChildren={nestingRow.hasChildren}
+                            relationshipChildrenCollapsed={collapsedRelationshipKeys.has(threadKey)}
+                            relationshipStatusRollup={
+                              collapsedRelationshipKeys.has(threadKey)
+                                ? (nestedSidebar.statusRollupByKey.get(threadKey) ?? null)
+                                : null
+                            }
+                            onToggleRelationshipChildren={toggleRelationshipCollapsed}
                             onRelationshipNavigate={navigateRelationshipThread}
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??

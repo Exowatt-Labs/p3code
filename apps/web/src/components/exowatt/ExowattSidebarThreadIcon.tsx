@@ -9,6 +9,7 @@ import type { SidebarThreadSummary } from "../../types";
 import {
   ExowattIconStatusIndicator,
   resolveExowattThreadStatus,
+  type ExowattStatusLightState,
 } from "../ExowattIconStatusIndicator";
 import { resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { SubagentIcon } from "../SubagentIcon";
@@ -46,6 +47,8 @@ export function resolveExowattSidebarThreadIconName(thread: {
 export function ExowattSidebarThreadIcon({
   thread,
   className,
+  statusLightOverride,
+  statusLightLabel,
 }: {
   readonly thread: Pick<
     SidebarThreadSummary,
@@ -59,14 +62,19 @@ export function ExowattSidebarThreadIcon({
   >;
   /** Extra classes for the icon slot, e.g. the settled-row dimming treatment. */
   readonly className?: string;
+  /** Collapsed relationship parents surface hidden child activity here. */
+  readonly statusLightOverride?: ExowattStatusLightState | undefined;
+  readonly statusLightLabel?: string | undefined;
 }) {
-  const statusLight = resolveExowattThreadStatus({
-    sidebarStatus: resolveSidebarThreadStatus(thread),
-    latestTurnState: thread.latestTurn?.state ?? null,
-  });
+  const statusLight =
+    statusLightOverride ??
+    resolveExowattThreadStatus({
+      sidebarStatus: resolveSidebarThreadStatus(thread),
+      latestTurnState: thread.latestTurn?.state ?? null,
+    });
   const iconName = resolveExowattSidebarThreadIconName(thread);
   return (
-    <ExowattIconStatusIndicator status={statusLight} compact>
+    <ExowattIconStatusIndicator status={statusLight} label={statusLightLabel} compact>
       <span
         className={cn("shrink-0", className)}
         data-exowatt-sidebar-thread-icon={iconName ?? "default"}

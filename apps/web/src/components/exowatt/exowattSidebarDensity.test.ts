@@ -44,6 +44,17 @@ describe("resolveExowattSidebarRowProjectPrefix", () => {
     expect(resolveExowattSidebarRowProjectPrefix({ ...base, scopedToOneProject: true })).toBeNull();
   });
 
+  it("restores the label for a nested row rendered in another project section", () => {
+    expect(
+      resolveExowattSidebarRowProjectPrefix({
+        ...base,
+        groupByProject: true,
+        forceCompact: true,
+        projectTitle: "MBX2 · Worker project",
+      }),
+    ).toBe("Worker project");
+  });
+
   it("never labels comfortable cards (they carry the project line already)", () => {
     expect(resolveExowattSidebarRowProjectPrefix({ ...base, density: "comfortable" })).toBeNull();
   });

@@ -280,6 +280,19 @@ export function ExowattCustomizeAppearancePage() {
             }
           />
           <SettingsRow
+            title="Nest dispatched threads under their origin"
+            description="Show visible dispatched threads directly below the thread that created them, with collapsible parent rows."
+            control={
+              <Switch
+                aria-label="Nest dispatched threads under their origin"
+                checked={settings["exowatt.sidebarNestDispatched"]}
+                onCheckedChange={(checked) =>
+                  updateSettings({ "exowatt.sidebarNestDispatched": checked })
+                }
+              />
+            }
+          />
+          <SettingsRow
             title="Default thread sort"
             description="Set the initial ordering used by the thread sidebar."
             control={

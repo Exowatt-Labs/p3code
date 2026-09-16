@@ -104,7 +104,7 @@ export function ExowattIconStatusIndicator({
   children,
 }: {
   readonly status: ExowattStatusLightState;
-  readonly label?: string;
+  readonly label?: string | undefined;
   readonly compact?: boolean;
   readonly className?: string;
   readonly children: ReactNode;
