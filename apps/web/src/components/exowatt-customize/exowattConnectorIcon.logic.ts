@@ -36,7 +36,7 @@ import {
 } from "simple-icons";
 
 /** Claude Code's prefix for connectors that come from the person's claude.ai account. */
-export const CLAUDE_AI_CONNECTOR_PREFIX = "claude.ai ";
+const CLAUDE_AI_CONNECTOR_PREFIX = "claude.ai ";
 
 export type ExowattConnectorGlyph =
   /** A brand mark: `path` is a 24×24 SVG path, `hex` the brand color without `#`. */
@@ -112,7 +112,7 @@ export function connectorDisplayName(name: string): string {
     : name;
 }
 
-export function connectorHostname(url: string | null | undefined): string | null {
+function connectorHostname(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
     return new URL(url).hostname.toLowerCase();
