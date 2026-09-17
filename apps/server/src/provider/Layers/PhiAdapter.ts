@@ -42,6 +42,7 @@ import {
   ProviderAdapterValidationError,
 } from "../Errors.ts";
 import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
+import { type P3FeadsCredential, phiFeadsEnvironment } from "../phi/PhiFeadsEnvironment.ts";
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
 import { materializePhiP3Extension } from "../phi/PhiP3Extension.ts";
 import { P3_PHI_THREAD_TOOLS_ENV } from "../phi/PhiP3ExtensionSource.ts";
@@ -227,6 +228,12 @@ export interface PhiAdapterOptions {
    * the driver answers from the provider probe's version.
    */
   readonly supportsLiveModelSync?: Effect.Effect<boolean>;
+  /**
+   * Exowatt: the feads credential forwarded to Phi so its Agentwatch presence
+   * publisher can report P3 sessions. The Phi driver passes what
+   * `FeadsService` resolved (Settings or `P3_FEADS_TOKEN`).
+   */
+  readonly feadsCredential?: Effect.Effect<P3FeadsCredential | undefined>;
 }
 
 const SUBAGENT_DESCRIPTION_MAX_CHARS = 1_000;
@@ -400,6 +407,11 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     const sessions = new Map<ThreadId, PhiSessionContext>();
     const environment = options.environment ?? harnessEnvironment;
     const connectionFactory = options.makeConnection ?? makePhiRpcConnection;
+    // The driver supplies this from `FeadsService`; an adapter built without
+    // it still launches Phi, just with whatever credential the captured
+    // environment already carried.
+    const feadsCredential: Effect.Effect<P3FeadsCredential | undefined> =
+      options.feadsCredential ?? Effect.succeed(undefined);
     const resolvedLaunchArgs = resolvePhiLaunchArgs(settings.launchArgs);
 
     const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -1635,11 +1647,15 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           Effect.option,
           Effect.map((listener) => (listener._tag === "Some" ? listener.value : undefined)),
         );
+        // Exowatt: read per session, so re-configuring the feads token in
+        // Settings takes effect on the next thread instead of at restart.
+        const p3Feads = yield* feadsCredential;
         const launch = buildPhiRpcLaunch({
           binaryPath: settings.binaryPath,
           launchArgs: resolvedLaunchArgs.args,
           environment: {
             ...environment,
+            ...phiFeadsEnvironment({ environment, p3Feads }),
             P3_PHI_RUNTIME_MODE: input.runtimeMode,
             PHI_MCP_BROWSER_AUTH: "1",
             ...(mcpSession
