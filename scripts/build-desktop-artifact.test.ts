@@ -26,6 +26,7 @@ import {
   DESKTOP_EXTRA_RESOURCES,
   LINUX_BROWSER_SECRET_EXTRA_RESOURCES,
   MAC_FILE_EXCLUSIONS,
+  MAC_MICROPHONE_USAGE_DESCRIPTION,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
   InvalidMockUpdateServerPortError,
@@ -690,6 +691,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         iconTextSize: 12,
       });
       assert.deepStrictEqual((mac.mac as Record<string, unknown>).target, ["dmg", "zip"]);
+      assert.deepStrictEqual((mac.mac as Record<string, unknown>).extendInfo, {
+        NSMicrophoneUsageDescription: MAC_MICROPHONE_USAGE_DESCRIPTION,
+      });
       assert.deepStrictEqual((macDmgOnly.mac as Record<string, unknown>).target, ["dmg"]);
       // Linux must register the renderer schemes so the generated .desktop
       // entry advertises MimeType=x-scheme-handler/t3code; for OAuth deep links.
