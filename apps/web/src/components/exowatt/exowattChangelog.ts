@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
-    items: [],
+    items: [
+      "Thread search now finds phrases in titles, user messages, and assistant replies, including multi-word searches that span line breaks and repeated or Unicode whitespace.",
+    ],
   },
   {
     version: "0.0.40-exowatt.63",

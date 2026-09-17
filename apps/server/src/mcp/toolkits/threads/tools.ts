@@ -167,7 +167,7 @@ export const ThreadStatusTool = Tool.make("thread_status", {
 
 export const ThreadSearchTool = Tool.make("thread_search", {
   description:
-    "Find threads by text, across titles, the user's messages and the assistant's replies. Returns the snippet that matched per thread; follow up with thread_detail or thread_transcript. Read-only.",
+    "Find active threads by text in the title, any user message, or any assistant reply. Matching is case-insensitive, normalizes repeated and Unicode whitespace, and accepts phrases across transcript line breaks. Returns the snippet that matched per thread and identifies the source as title, user, or assistant; follow up with thread_detail or thread_transcript. Read-only.",
   parameters: ThreadsSearchInput,
   success: ThreadsSearchResult,
   failure: ThreadsToolError,

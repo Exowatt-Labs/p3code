@@ -1943,7 +1943,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     }),
   );
 
-  it.effect("searches active user messages and canonical assistant outputs", () =>
+  it.effect("searches active user and assistant transcript text", () =>
     Effect.gen(function* () {
       const snapshotQuery = yield* ProjectionSnapshotQuery;
       const sql = yield* SqlClient.SqlClient;
@@ -2000,7 +2000,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
           (
             'thread-active',
             'project-search',
-            'Literal 100% fix',
+            'Title-only searchable phrase',
             '{"provider":"codex","model":"gpt-5-codex"}',
             'full-access',
             'default',
@@ -2113,7 +2113,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
             'thread-active',
             'turn-active',
             'assistant',
-            'Interim needle must not be searchable.',
+            'Interim needle is searchable in the assistant transcript.',
             0,
             '2026-05-01T00:00:14.000Z',
             '2026-05-01T00:00:14.000Z'
@@ -2137,6 +2137,40 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
             0,
             '2026-05-01T00:00:16.000Z',
             '2026-05-01T00:00:16.000Z'
+          )
+      `;
+
+      yield* sql`
+        INSERT INTO projection_thread_messages (
+          message_id,
+          thread_id,
+          turn_id,
+          role,
+          text,
+          is_streaming,
+          created_at,
+          updated_at
+        )
+        VALUES
+          (
+            'message-reported-user',
+            'thread-active',
+            NULL,
+            'user',
+            'secrets\r\nbridge\t\tpopulate-secrets\u00a0ready',
+            0,
+            '2026-05-01T00:00:10.000Z',
+            '2026-05-01T00:00:10.000Z'
+          ),
+          (
+            'message-reported-assistant',
+            'thread-active',
+            'turn-active',
+            'assistant',
+            'Cowork\r\n\r\ndeploy-app\t\tpreflight\u2003now',
+            0,
+            '2026-05-01T00:00:09.000Z',
+            '2026-05-01T00:00:09.000Z'
           )
       `;
 
@@ -2165,6 +2199,12 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
         )
       `;
 
+      const title = yield* snapshotQuery.searchThreads({ query: "Title-only searchable phrase" });
+      assert.deepStrictEqual(
+        title.matches.map((match) => [match.threadId, match.source, match.snippet]),
+        [[ThreadId.make("thread-active"), "title", "Title-only searchable phrase"]],
+      );
+
       const literalPercent = yield* snapshotQuery.searchThreads({ query: "100%" });
       assert.deepStrictEqual(
         literalPercent.matches.map((match) => [match.threadId, match.source]),
@@ -2178,15 +2218,28 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       const assistant = yield* snapshotQuery.searchThreads({ query: "FINAL NEEDLE" });
       assert.equal(assistant.matches[0]?.source, "assistant");
 
+      assert.deepStrictEqual(
+        (yield* snapshotQuery.searchThreads({
+          query: "Cowork deploy-app preflight now",
+        })).matches.map((match) => [match.threadId, match.source, match.snippet]),
+        [[ThreadId.make("thread-active"), "assistant", "Cowork deploy-app preflight now"]],
+      );
+      assert.deepStrictEqual(
+        (yield* snapshotQuery.searchThreads({
+          query: "secrets bridge populate-secrets ready",
+        })).matches.map((match) => [match.threadId, match.source, match.snippet]),
+        [[ThreadId.make("thread-active"), "user", "secrets bridge populate-secrets ready"]],
+      );
+
       const deduped = yield* snapshotQuery.searchThreads({ query: "needle" });
       assert.deepStrictEqual(
         deduped.matches.map((match) => [match.threadId, match.source]),
         [[ThreadId.make("thread-active"), "user"]],
       );
 
-      assert.deepStrictEqual(
-        (yield* snapshotQuery.searchThreads({ query: "interim needle" })).matches,
-        [],
+      assert.equal(
+        (yield* snapshotQuery.searchThreads({ query: "interim needle" })).matches[0]?.source,
+        "assistant",
       );
       assert.deepStrictEqual(
         (yield* snapshotQuery.searchThreads({ query: "system needle" })).matches,
