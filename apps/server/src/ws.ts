@@ -1306,6 +1306,11 @@ const layerWsRpc = (
           }).pipe(Effect.as(DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL)),
         ),
       );
+      // Phi's binary and the Claude Code CLI, for MCP runtime status and login.
+      const harnessCliOptions = serverSettings.getSettings.pipe(
+        Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
+        Effect.orElseSucceed(() => ExowattHarnessConfig.harnessCliOptionsFromSettings(undefined)),
+      );
       const sourceControlRepositories =
         yield* SourceControlRepositoryService.SourceControlRepositoryService;
       const withPullRequestViewer = pullRequests.withRoutingCredential;
