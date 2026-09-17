@@ -35,6 +35,7 @@ import {
   type ThreadsSnoozeInput,
   type ThreadsSummariesInput,
   type ThreadsSummariesResult,
+  type ThreadsSummariesToolResult,
   type ThreadsSuperviseInput,
   type ThreadsTaskCompletion,
   type ThreadsThreadDetail,
@@ -838,6 +839,12 @@ const threadList = Effect.fn("ThreadsToolkit.thread_list")(function* (
   input: ThreadsThreadListInput,
 ): Effect.fn.Return<ThreadsThreadListResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_list");
+  // Capture the read boundary before loading the snapshots. A caller can pass
+  // this back as `updatedAfter` without missing updates that happen during the
+  // snapshot read.
+  const serverTime = yield* nowIso;
+  const updatedAfterMs =
+    input.updatedAfter === undefined ? undefined : Date.parse(input.updatedAfter);
   const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
   const states = new Set<ThreadsThreadState>(input.state ?? ACTIVE_THREAD_STATES);
   // Archived shells live in their own snapshot so the UI never bootstraps
@@ -857,10 +864,23 @@ const threadList = Effect.fn("ThreadsToolkit.thread_list")(function* (
     .filter((shell) => input.projectId === undefined || shell.projectId === input.projectId)
     .map(threadsThreadSummary)
     .filter((summary) => states.has(summary.state))
+    .filter(
+      (summary) =>
+        updatedAfterMs === undefined ||
+        [
+          summary.updatedAt,
+          summary.latestTurn?.requestedAt,
+          summary.latestTurn?.completedAt ?? undefined,
+        ].some((timestamp) => timestamp !== undefined && Date.parse(timestamp) > updatedAfterMs),
+    )
     .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  const limit = input.limit ?? DEFAULT_LIST_LIMIT;
   return {
-    threads: matched.slice(0, input.limit ?? DEFAULT_LIST_LIMIT),
+    threads: matched.slice(0, limit),
     total: matched.length,
+    hasMore: matched.length > limit,
+    updatedAfter: input.updatedAfter ?? null,
+    serverTime,
   };
 });
 
@@ -913,47 +933,69 @@ const SUMMARY_ACTIVITY_KINDS: ReadonlyArray<string> = [
   ...Object.values(EXOWATT_THREADS_ACTIVITY_KINDS),
 ];
 
+const summarizeThread = (
+  threadId: ThreadId,
+  limit: number,
+  maxChars: number,
+): Effect.Effect<ThreadsSummariesResult, ThreadsToolError, Deps> =>
+  Effect.gen(function* () {
+    const shell = yield* readShell("thread_summaries", threadId);
+    const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+    const detail = yield* snapshots
+      .getThreadDetailById(threadId, { activityKinds: SUMMARY_ACTIVITY_KINDS })
+      .pipe(Effect.mapError((cause) => toolError("thread_summaries", threadId, cause.message)));
+    if (Option.isNone(detail)) {
+      return yield* toolError("thread_summaries", threadId, "thread not found or archived");
+    }
+    const latestTurn = shell.latestTurn;
+    // The turn's final assistant message when the turn has settled; while it is
+    // still streaming, the latest assistant message of that turn.
+    const messages = detail.value.messages;
+    const latestAssistant =
+      latestTurn === null
+        ? undefined
+        : (messages.find((message) => message.id === latestTurn.assistantMessageId) ??
+          messages.findLast(
+            (message) => message.role === "assistant" && message.turnId === latestTurn.turnId,
+          ));
+    const latestText =
+      latestAssistant === undefined ? null : truncateText(latestAssistant.text, maxChars);
+    return {
+      threadId: shell.id,
+      title: shell.title,
+      state: threadsThreadState(shell),
+      latestTurn,
+      latestAssistantText: latestText?.text ?? null,
+      latestAssistantTruncated: latestText?.truncated ?? false,
+      latestWorkspaceState: threadsLatestWorkspaceState(
+        detail.value.activities,
+        shell.latestTurn?.turnId ?? null,
+      ),
+      taskCompletions: threadsTaskCompletions(detail.value.activities, { limit, maxChars }),
+      workLog: threadsWorkLog(detail.value.activities, limit),
+    };
+  });
+
 const threadSummaries = Effect.fn("ThreadsToolkit.thread_summaries")(function* (
   input: ThreadsSummariesInput,
-): Effect.fn.Return<ThreadsSummariesResult, ThreadsToolError, Deps> {
+): Effect.fn.Return<ThreadsSummariesToolResult, ThreadsToolError, Deps> {
   yield* requireCapability("thread_summaries");
-  const shell = yield* readShell("thread_summaries", input.threadId);
-  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
-  const detail = yield* snapshots
-    .getThreadDetailById(input.threadId, { activityKinds: SUMMARY_ACTIVITY_KINDS })
-    .pipe(Effect.mapError((cause) => toolError("thread_summaries", input.threadId, cause.message)));
-  if (Option.isNone(detail)) {
-    return yield* toolError("thread_summaries", input.threadId, "thread not found or archived");
-  }
   const limit = input.limit ?? DEFAULT_SUMMARY_LIMIT;
   const maxChars = input.maxChars ?? DEFAULT_MAX_CHARS;
-  const latestTurn = shell.latestTurn;
-  // The turn's final assistant message when the turn has settled; while it is
-  // still streaming, the latest assistant message of that turn.
-  const messages = detail.value.messages;
-  const latestAssistant =
-    latestTurn === null
-      ? undefined
-      : (messages.find((message) => message.id === latestTurn.assistantMessageId) ??
-        messages.findLast(
-          (message) => message.role === "assistant" && message.turnId === latestTurn.turnId,
-        ));
-  const latestText =
-    latestAssistant === undefined ? null : truncateText(latestAssistant.text, maxChars);
-  return {
-    threadId: shell.id,
-    title: shell.title,
-    state: threadsThreadState(shell),
-    latestTurn,
-    latestAssistantText: latestText?.text ?? null,
-    latestAssistantTruncated: latestText?.truncated ?? false,
-    latestWorkspaceState: threadsLatestWorkspaceState(
-      detail.value.activities,
-      shell.latestTurn?.turnId ?? null,
-    ),
-    taskCompletions: threadsTaskCompletions(detail.value.activities, { limit, maxChars }),
-    workLog: threadsWorkLog(detail.value.activities, limit),
-  };
+  if (input.threadIds !== undefined) {
+    // Read-only batches are atomic from the caller's perspective: the first
+    // missing or archived thread fails the whole response rather than returning
+    // a partial summaries array.
+    const summaries = [];
+    for (const threadId of input.threadIds) {
+      summaries.push(yield* summarizeThread(threadId, limit, maxChars));
+    }
+    return { summaries };
+  }
+  if (input.threadId === undefined) {
+    return yield* toolError("thread_summaries", null, "pass exactly one threadId or threadIds");
+  }
+  return yield* summarizeThread(input.threadId, limit, maxChars);
 });
 
 const threadStatus = Effect.fn("ThreadsToolkit.thread_status")(function* (

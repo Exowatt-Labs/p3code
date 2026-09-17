@@ -26,7 +26,10 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.40",
-    items: [],
+    items: [
+      "Thread search now finds phrases in titles, user messages, and assistant replies, including multi-word searches that span line breaks and repeated or Unicode whitespace.",
+      "P3 thread sweeps can filter strictly after an ISO timestamp; use the server read time as the next boundary only after a complete page, and retry truncated pages with a larger limit. Thread summaries can also be fetched in atomic batches of up to 20 threads.",
+    ],
   },
   {
     version: "0.0.40-exowatt.63",

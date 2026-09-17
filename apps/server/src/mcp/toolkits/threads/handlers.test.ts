@@ -10,6 +10,8 @@ import {
   ThreadId,
   TurnId,
   type ThreadsToolError,
+  type ThreadsSummariesResult,
+  type ThreadsSummariesToolResult,
   type OrchestrationCommand,
   type OrchestrationEvent,
   type OrchestrationLatestTurn,
@@ -60,6 +62,12 @@ const WORKER_ID = ThreadId.make("thread-worker");
 const NOW = "2026-09-03T12:00:00.000Z";
 
 const PROJECT_MODEL = { instanceId: ProviderInstanceId.make("phi"), model: "opus" };
+
+function singleSummary(result: ThreadsSummariesToolResult): ThreadsSummariesResult {
+  if ("summaries" in result) throw new Error("expected a single thread summary");
+  return result;
+}
+
 const PROJECT: OrchestrationProjectShell = {
   id: PROJECT_ID,
   title: "Exowatt",
@@ -583,6 +591,14 @@ describe("Threads read tools", () => {
         ],
       );
       assert.strictEqual(all.total, 2);
+      assert.isFalse(all.hasMore);
+
+      const limited = yield* threadsHandlers
+        .thread_list({ limit: 1 })
+        .pipe(Effect.provide(harness.layer));
+      assert.strictEqual(limited.threads.length, 1);
+      assert.strictEqual(limited.total, 2);
+      assert.isTrue(limited.hasMore);
 
       const needsYou = yield* threadsHandlers
         .thread_list({ state: ["needs-you"], projectId: PROJECT_ID })
@@ -600,6 +616,50 @@ describe("Threads read tools", () => {
         [[ARCHIVED_ID, "archived"]],
       );
       assert.strictEqual(archived.total, 1);
+    }),
+  );
+
+  it.effect("thread_list sweeps strictly after updatedAt and latest turn timestamps", () =>
+    Effect.gen(function* () {
+      const cutoff = "2026-09-03T11:30:00.000Z";
+      const before = "2026-09-03T11:20:00.000Z";
+      const after = "2026-09-03T11:40:00.000Z";
+      const updatedId = ThreadId.make("thread-updated");
+      const requestedId = ThreadId.make("thread-requested");
+      const completedId = ThreadId.make("thread-completed");
+      const equalId = ThreadId.make("thread-equal");
+      const harness = yield* makeHarness({
+        threads: [
+          makeThread(updatedId, {
+            updatedAt: after,
+            latestTurn: latestTurn({ requestedAt: before, completedAt: before }),
+          }),
+          makeThread(requestedId, {
+            updatedAt: before,
+            latestTurn: latestTurn({ requestedAt: after, completedAt: before }),
+          }),
+          makeThread(completedId, {
+            updatedAt: before,
+            latestTurn: latestTurn({ requestedAt: before, completedAt: after }),
+          }),
+          makeThread(equalId, {
+            updatedAt: cutoff,
+            latestTurn: latestTurn({ requestedAt: cutoff, completedAt: cutoff }),
+          }),
+        ],
+      });
+      const result = yield* threadsHandlers
+        .thread_list({ updatedAfter: cutoff })
+        .pipe(Effect.provide(harness.layer));
+
+      assert.deepStrictEqual(
+        result.threads.map((thread) => thread.threadId).toSorted(),
+        [completedId, requestedId, updatedId].toSorted(),
+      );
+      assert.strictEqual(result.total, 3);
+      assert.strictEqual(result.updatedAfter, cutoff);
+      assert.isString(result.serverTime);
+      assert.isFinite(Date.parse(result.serverTime));
     }),
   );
 
@@ -692,9 +752,11 @@ describe("Threads read tools", () => {
           ],
         },
       });
-      const result = yield* threadsHandlers
-        .thread_summaries({ threadId: WORKER_ID, maxChars: 20 })
-        .pipe(Effect.provide(harness.layer));
+      const result = singleSummary(
+        yield* threadsHandlers
+          .thread_summaries({ threadId: WORKER_ID, maxChars: 20 })
+          .pipe(Effect.provide(harness.layer)),
+      );
       assert.strictEqual(result.state, "finished");
       assert.strictEqual(result.latestAssistantText, "The uploader drops f…");
       assert.isTrue(result.latestAssistantTruncated);
@@ -721,6 +783,25 @@ describe("Threads read tools", () => {
           createdAt: "2026-09-03T11:47:00.000Z",
         },
       ]);
+
+      const batch = yield* threadsHandlers
+        .thread_summaries({ threadIds: [WORKER_ID, RELAY_ID] })
+        .pipe(Effect.provide(harness.layer));
+      if (!("summaries" in batch)) throw new Error("expected batch summaries");
+      assert.deepStrictEqual(
+        batch.summaries.map((summary) => summary.threadId),
+        [WORKER_ID, RELAY_ID],
+      );
+      assert.deepStrictEqual(
+        batch.summaries.map((summary) => summary.title),
+        ["Release watcher", "Threads"],
+      );
+
+      const missing = yield* threadsHandlers
+        .thread_summaries({ threadIds: [WORKER_ID, ThreadId.make("thread-missing")] })
+        .pipe(Effect.flip, Effect.provide(harness.layer));
+      assert.strictEqual(missing.tool, "thread_summaries");
+      assert.match(missing.detail, /not found or archived/);
     }),
   );
 });
@@ -783,9 +864,11 @@ describe("Phi workspace state command-center output", () => {
       const status = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(harness.layer));
-      const summaries = yield* threadsHandlers
-        .thread_summaries({ threadId: WORKER_ID })
-        .pipe(Effect.provide(harness.layer));
+      const summaries = singleSummary(
+        yield* threadsHandlers
+          .thread_summaries({ threadId: WORKER_ID })
+          .pipe(Effect.provide(harness.layer)),
+      );
       const expected = {
         endState: "awaiting-human" as const,
         question: "Deploy it?",
@@ -816,9 +899,11 @@ describe("Phi workspace state command-center output", () => {
       const laterStatus = yield* threadsHandlers
         .thread_status({ threadId: WORKER_ID })
         .pipe(Effect.provide(laterHarness.layer));
-      const laterSummaries = yield* threadsHandlers
-        .thread_summaries({ threadId: WORKER_ID })
-        .pipe(Effect.provide(laterHarness.layer));
+      const laterSummaries = singleSummary(
+        yield* threadsHandlers
+          .thread_summaries({ threadId: WORKER_ID })
+          .pipe(Effect.provide(laterHarness.layer)),
+      );
       assert.strictEqual(laterStatus.latestWorkspaceState, null);
       assert.strictEqual(laterSummaries.latestWorkspaceState, null);
     }),
