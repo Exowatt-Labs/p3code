@@ -63,6 +63,7 @@ import { OpenCodeRuntimeLive } from "../opencodeRuntime.ts";
 import * as ResetCreditCoordinator from "./resetCreditCoordinator.ts";
 import { NoOpProviderEventLoggers, ProviderEventLoggers } from "./ProviderEventLoggers.ts";
 import { makeProviderInstanceRegistry } from "./ProviderInstanceRegistryLive.ts";
+import * as FeadsService from "../../feads/FeadsService.ts";
 import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 
 const TestHttpClientLive = Layer.succeed(

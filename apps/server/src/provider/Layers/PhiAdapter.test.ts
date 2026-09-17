@@ -2614,4 +2614,53 @@ describe("PhiAdapter", () => {
       assert.deepEqual(thinking, ["high"]);
     }).pipe(Effect.provide(testLayer)),
   );
+  it.effect("forwards the P3 feads credential so Phi can publish presence", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      let launchEnv: NodeJS.ProcessEnv | undefined;
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        environment: { PATH: "/test/bin", FEADS_TOKEN: "fdsa_legacy" },
+        feadsCredential: Effect.succeed({ token: "fdsa_p3", baseUrl: "https://feads.test" }),
+        makeConnection: (options) => {
+          launchEnv = options.env;
+          return Effect.succeed(fake.connection);
+        },
+      });
+      yield* adapter.startSession({
+        threadId: ThreadId.make("phi-feads-presence"),
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      assert.equal(launchEnv?.FEADS_AGENT_TOKEN, "fdsa_p3");
+      assert.equal(launchEnv?.FEADS_URL, "https://feads.test");
+      assert.equal(launchEnv?.PHI_CLIENT, "p3");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("injects no feads credential when the runtime has feads switched off", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      let launchEnv: NodeJS.ProcessEnv | undefined;
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        environment: { PATH: "/test/bin", PI_NO_FEADS: "1" },
+        feadsCredential: Effect.succeed({ token: "fdsa_p3", baseUrl: "https://feads.test" }),
+        makeConnection: (options) => {
+          launchEnv = options.env;
+          return Effect.succeed(fake.connection);
+        },
+      });
+      yield* adapter.startSession({
+        threadId: ThreadId.make("phi-feads-off"),
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      assert.equal(launchEnv?.FEADS_AGENT_TOKEN, undefined);
+      assert.equal(launchEnv?.FEADS_URL, undefined);
+      assert.equal(launchEnv?.PHI_CLIENT, "p3");
+    }).pipe(Effect.provide(testLayer)),
+  );
 });
