@@ -134,7 +134,7 @@ export const McpSettingsToolName = Schema.Literals([
 ]);
 export type McpSettingsToolName = typeof McpSettingsToolName.Type;
 
-export class SettingsToolError extends Schema.TaggedErrorClass<SettingsToolError>()(
+export class SettingsToolError extends Schema.TaggedError<SettingsToolError>()(
   "SettingsToolError",
   {
     tool: McpSettingsToolName,
