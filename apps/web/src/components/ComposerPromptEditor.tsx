@@ -844,6 +844,7 @@ export interface ComposerPromptEditorHandle {
     value: string;
     cursor: number;
     expandedCursor: number;
+    selection: { start: number; end: number };
     contextIds: string[];
   };
   /**
@@ -1805,9 +1806,11 @@ function ComposerPromptEditorInner({
     value: string;
     cursor: number;
     expandedCursor: number;
+    selection: { start: number; end: number };
     contextIds: string[];
   } => {
     let snapshot = snapshotRef.current;
+    let selection = selectionRangeRef.current;
     editor.getEditorState().read(() => {
       const nextValue = $getRoot().getTextContent();
       const fallbackCursor = clampCollapsedComposerCursor(nextValue, snapshotRef.current.cursor);
@@ -1831,13 +1834,14 @@ function ComposerPromptEditorInner({
         expandedCursor: nextExpandedCursor,
         contextIds,
       };
-      selectionRangeRef.current = selectionRange ?? {
+      selection = selectionRange ?? {
         start: nextExpandedCursor,
         end: nextExpandedCursor,
       };
+      selectionRangeRef.current = selection;
     });
     snapshotRef.current = snapshot;
-    return snapshot;
+    return { ...snapshot, selection };
   }, [editor]);
 
   useImperativeHandle(
