@@ -101,6 +101,10 @@ export const ExowattHarnessMcpToggleResult = Schema.Struct({
 });
 export type ExowattHarnessMcpToggleResult = typeof ExowattHarnessMcpToggleResult.Type;
 
+/** Who owns a server's configuration when it is not a file on this machine. */
+export const ExowattMcpManagedBy = Schema.Literals(["claude.ai"]);
+export type ExowattMcpManagedBy = typeof ExowattMcpManagedBy.Type;
+
 export const ExowattMcpRuntimeStatus = Schema.Struct({
   name: TrimmedNonEmptyString,
   transport: ExowattMcpTransport,
@@ -115,11 +119,33 @@ export const ExowattMcpRuntimeStatus = Schema.Struct({
   // unresolved ${VAR}); it says nothing about the remote. Names only, never values.
   configError: Schema.optionalKey(Schema.NullOr(Schema.String)),
   missingEnv: Schema.optionalKey(Schema.Array(Schema.String)),
+  // Added with Claude Code status (`claude mcp list`), optional so Phi's
+  // envelope still decodes.
+  /** The url (http) or command line (stdio) the harness reported for this server. */
+  target: Schema.optionalKey(Schema.String),
+  /**
+   * Set when the server is not in any config file P3 reads: `claude.ai`
+   * connectors are attached to the person's claude.ai account and Claude Code
+   * learns about them at startup. Such a server has no `sourcePath` to open.
+   */
+  managedBy: Schema.optionalKey(ExowattMcpManagedBy),
+  /**
+   * The harness health-checked the server and could not reach it (an HTTP 502,
+   * a dead stdio command). Says nothing about credentials: `needsLogin` is the
+   * authentication question, this is the reachability one.
+   */
+  connectionError: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type ExowattMcpRuntimeStatus = typeof ExowattMcpRuntimeStatus.Type;
 
 export const ExowattHarnessMcpStatusInput = Schema.Struct({
   harness: ExowattHarnessId,
+  /**
+   * Ask the harness again even if a recent answer is cached. Only Claude Code
+   * caches (its `claude mcp list` health-checks every server); Phi answers
+   * from its sidecar in milliseconds and ignores this.
+   */
+  refresh: Schema.optionalKey(Schema.Boolean),
 });
 export type ExowattHarnessMcpStatusInput = typeof ExowattHarnessMcpStatusInput.Type;
 
@@ -128,6 +154,12 @@ export const ExowattHarnessMcpStatusResult = Schema.Struct({
   /** True only when the installed Phi advertises the sidecar-backed control CLI. */
   supportsEnablement: Schema.optionalKey(Schema.Boolean),
   servers: Schema.Array(ExowattMcpRuntimeStatus),
+  /**
+   * ISO instant the harness was asked. Claude Code health-checks every server
+   * on `claude mcp list`, which takes a minute or more for a long list, so P3
+   * keeps the last answer for a short while and says how old it is.
+   */
+  checkedAt: Schema.optionalKey(Schema.String),
 });
 export type ExowattHarnessMcpStatusResult = typeof ExowattHarnessMcpStatusResult.Type;
 
@@ -140,6 +172,16 @@ export type ExowattHarnessMcpConnectInput = typeof ExowattHarnessMcpConnectInput
 export const ExowattHarnessMcpConnectResult = Schema.Struct({
   connected: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
+  /**
+   * The authorization page the harness wanted opened, when it printed one. A
+   * claude.ai connector is authorized on claude.ai, and Claude Code exits as
+   * soon as it has handed the page to the browser, so the client shows the
+   * link in case the browser did not come to the front (or is on another
+   * machine, for an SSH environment).
+   */
+  authorizationUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** One sentence from the harness about what happens next, e.g. that the connector is picked up by the next Claude Code session. */
+  detail: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type ExowattHarnessMcpConnectResult = typeof ExowattHarnessMcpConnectResult.Type;
 

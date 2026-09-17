@@ -1223,6 +1223,11 @@ const makeWsRpcLayer = (
           }).pipe(Effect.as(DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL)),
         ),
       );
+      // Phi's binary and the Claude Code CLI, for MCP runtime status and login.
+      const harnessCliOptions = serverSettings.getSettings.pipe(
+        Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
+        Effect.orElseSucceed(() => ExowattHarnessConfig.harnessCliOptionsFromSettings(undefined)),
+      );
       const sourceControlRepositories =
         yield* SourceControlRepositoryService.SourceControlRepositoryService;
       const withPullRequestViewer = pullRequests.withRoutingCredential;
@@ -2559,11 +2564,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.exowattHarnessMcpStatus]: (input) =>
           observeRpcEffect(
             WS_METHODS.exowattHarnessMcpStatus,
-            serverSettings.getSettings.pipe(
-              Effect.map((settings) => settings.providers.phi.binaryPath),
-              Effect.orElseSucceed(() => undefined),
-              Effect.flatMap((binaryPath) =>
-                ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, binaryPath),
+            harnessCliOptions.pipe(
+              Effect.flatMap(({ phiBinaryPath, claude }) =>
+                ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, phiBinaryPath, claude),
               ),
             ),
             { "rpc.aggregate": "server" },
@@ -2571,11 +2574,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.exowattHarnessMcpConnect]: (input) =>
           observeRpcEffect(
             WS_METHODS.exowattHarnessMcpConnect,
-            serverSettings.getSettings.pipe(
-              Effect.map((settings) => settings.providers.phi.binaryPath),
-              Effect.orElseSucceed(() => undefined),
-              Effect.flatMap((binaryPath) =>
-                ExowattHarnessConfig.connectHarnessMcpServer(input, binaryPath),
+            harnessCliOptions.pipe(
+              Effect.flatMap(({ phiBinaryPath, claude }) =>
+                ExowattHarnessConfig.connectHarnessMcpServer(input, phiBinaryPath, claude),
               ),
             ),
             { "rpc.aggregate": "server" },
