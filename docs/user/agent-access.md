@@ -126,15 +126,15 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 
 **Harness configuration**
 
-| Tool                                                                 | What it does                                                                                                                                         |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `harness_mcp_list` / `harness_mcp_add` / `harness_mcp_toggle`        | The MCP servers configured in each harness (Phi, Codex, Claude Code, Cursor, Grok, OpenCode); add one; enable or disable one.                        |
-| `harness_mcp_status` / `harness_mcp_connect`                         | Phi's runtime view of its MCP servers (credential state, config errors), and the OAuth login for one of them (can take minutes).                     |
-| `harness_asset_list` / `harness_asset_toggle`                        | Skills, plugins and extensions per harness; enable or disable one.                                                                                   |
-| `connector_list` / `connector_add`                                   | The Exowatt connector catalog (p3, feads, team-activity, fluxbots) with where each is configured; add one to a harness, minting a token when needed. |
-| `connector_reconcile`                                                | Run the automatic connection now: every installed harness gets a valid `p3` entry, and says what changed per harness.                                |
-| `feads_status` / `feads_configure` / `feads_clear` / `feads_test`    | The feads integration on Settings › Integrations.                                                                                                    |
-| `feads_agentwatch` / `feads_my_issues` / `feads_inbox` / `feads_ack` | The Agents-tab feeds, and acknowledging notifications.                                                                                               |
+| Tool                                                                 | What it does                                                                                                                                          |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `harness_mcp_list` / `harness_mcp_add` / `harness_mcp_toggle`        | The MCP servers configured in each harness (Phi, Codex, Claude Code, Cursor, Grok, OpenCode); add one; enable or disable one.                         |
+| `harness_mcp_status` / `harness_mcp_connect`                         | Phi's and Claude Code's runtime view of their MCP servers — for Claude Code including the claude.ai connectors — and the OAuth login for one of them. |
+| `harness_asset_list` / `harness_asset_toggle`                        | Skills, plugins and extensions per harness; enable or disable one.                                                                                    |
+| `connector_list` / `connector_add`                                   | The Exowatt connector catalog (p3, feads, team-activity, fluxbots) with where each is configured; add one to a harness, minting a token when needed.  |
+| `connector_reconcile`                                                | Run the automatic connection now: every installed harness gets a valid `p3` entry, and says what changed per harness.                                 |
+| `feads_status` / `feads_configure` / `feads_clear` / `feads_test`    | The feads integration on Settings › Integrations.                                                                                                     |
+| `feads_agentwatch` / `feads_my_issues` / `feads_inbox` / `feads_ack` | The Agents-tab feeds, and acknowledging notifications.                                                                                                |
 
 Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` → `thread_transcript`, `thread_summaries` or `thread_diff` → `thread_update` with `settled: true` when done.
 

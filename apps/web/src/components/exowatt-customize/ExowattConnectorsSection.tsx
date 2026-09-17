@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { ExowattConnectorIcon } from "./ExowattConnectorIcon";
 import {
   buildConnectorAddInput,
   connectorHarnessActions,
@@ -333,7 +334,12 @@ export function ExowattConnectorsSection({
           return (
             <SettingsRow
               key={entry.id}
-              title={entry.title}
+              title={
+                <span className="flex items-center gap-2">
+                  <ExowattConnectorIcon name={entry.title} url={url} />
+                  {entry.title}
+                </span>
+              }
               description={
                 <span className="space-y-1">
                   <span className="block">{entry.description}</span>

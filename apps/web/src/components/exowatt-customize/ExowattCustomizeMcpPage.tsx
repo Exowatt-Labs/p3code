@@ -4,6 +4,7 @@ import type {
   ExowattHarnessId,
   ExowattHarnessMcpInventory,
   ExowattHarnessMcpInventoryResult,
+  ExowattHarnessMcpStatusResult,
   ExowattMcpRuntimeStatus,
   ExowattMcpTransport,
 } from "@t3tools/contracts";
@@ -44,11 +45,40 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
+import { ExowattConnectorIcon } from "./ExowattConnectorIcon";
 import { ExowattConnectorsSection } from "./ExowattConnectorsSection";
+import {
+  CLAUDE_AI_CONNECTORS_URL,
+  claudeRuntimeStatusLine,
+  claudeServersOutsideInventory,
+  describeClaudeLoginOutcome,
+  mcpStatusBadge,
+} from "./exowattClaudeMcp.logic";
+import { connectorDisplayName } from "./exowattConnectorIcon.logic";
 import { environmentScopedValue, resolveMcpEnablementControl } from "./exowattMcp.logic";
 
 const EMPTY_INVENTORY: ExowattHarnessMcpInventoryResult = { harnesses: [] };
 const EMPTY_RUNTIME_STATUSES: ReadonlyMap<string, ExowattMcpRuntimeStatus> = new Map();
+const EMPTY_EXTRA_SERVERS: ReadonlyArray<ExowattMcpRuntimeStatus> = [];
+
+interface RowMessage {
+  readonly operationName: string;
+  readonly message: string;
+}
+
+/**
+ * Wall-clock time that ticks on an interval, for "checked 2 min ago" lines.
+ * Reading `Date.now()` during render would make the output differ between
+ * renders for no reason; a state value updated from a timer does not.
+ */
+function useNowMs(intervalMs: number): number {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return nowMs;
+}
 
 function splitLines(value: string): ReadonlyArray<string> {
   return value
@@ -72,26 +102,9 @@ function McpRuntimeStatusBadge({
   readonly status: ExowattMcpRuntimeStatus | undefined;
 }) {
   if (!status) return null;
-
-  const { label, variant } = status.configError
-    ? { label: "misconfigured", variant: "destructive" as const }
-    : status.loginInProgress
-      ? { label: "login in progress", variant: "info" as const }
-      : status.needsLogin
-        ? { label: "login required", variant: "warning" as const }
-        : status.credential === "valid"
-          ? { label: "authenticated", variant: "success" as const }
-          : status.credential === "expired"
-            ? { label: "credential expired", variant: "warning" as const }
-            : status.credential === "absent"
-              ? { label: "not authenticated", variant: "secondary" as const }
-              : { label: "no login required", variant: "info" as const };
-
+  const { label, variant, title } = mcpStatusBadge(status);
   return (
-    <Badge
-      variant={variant}
-      title={status.configError ?? (status.expiresAt ? `Expires ${status.expiresAt}` : undefined)}
-    >
+    <Badge variant={variant} title={title}>
       {label}
     </Badge>
   );
@@ -144,12 +157,99 @@ function HarnessSourceActions({
   );
 }
 
+/**
+ * A server Claude Code reports that is in no config file P3 read for it: a
+ * claude.ai connector (Gmail, Slack, Drive, …) or one from another scope. There
+ * is no file to open, so the row links to claude.ai instead, and login goes
+ * through `claude mcp login` like any other Claude Code server.
+ */
+function ReportedServerRow({
+  harness,
+  status,
+  connecting,
+  connectDisabled,
+  connectError,
+  connectNotice,
+  onConnect,
+}: {
+  readonly harness: ExowattHarnessId;
+  readonly status: ExowattMcpRuntimeStatus;
+  readonly connecting: boolean;
+  readonly connectDisabled: boolean;
+  readonly connectError: RowMessage | null;
+  readonly connectNotice: RowMessage | null;
+  readonly onConnect: (harness: ExowattHarnessId, name: string) => void;
+}) {
+  const operationName = `${harness}:${status.name}`;
+  const managed = status.managedBy === "claude.ai";
+  return (
+    <SettingsRow
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <ExowattConnectorIcon name={status.name} url={status.target ?? null} />
+          {connectorDisplayName(status.name)}
+          <McpRuntimeStatusBadge status={status} />
+        </span>
+      }
+      description={
+        <span className="space-y-1">
+          {status.target ? <span className="block break-all">{status.target}</span> : null}
+          <span className="block text-[11px]">
+            {managed
+              ? "claude.ai connector: configured in your claude.ai account, not in a file on this machine."
+              : "Reported by Claude Code from a scope outside the configs P3 reads, such as a project .mcp.json."}
+          </span>
+          {status.connectionError ? (
+            <span className="block break-all text-[11px] text-destructive">
+              {status.connectionError}
+            </span>
+          ) : null}
+          {connectNotice?.operationName === operationName ? (
+            <span className="block text-[11px] text-info-foreground">{connectNotice.message}</span>
+          ) : null}
+          {connectError?.operationName === operationName ? (
+            <span className="block text-[11px] text-destructive">{connectError.message}</span>
+          ) : null}
+        </span>
+      }
+      control={
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {status.needsLogin ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={connecting || connectDisabled}
+              onClick={() => onConnect(harness, status.name)}
+            >
+              {connecting ? <LoaderIcon className="size-3.5 animate-spin" /> : null}
+              {connecting ? "Connecting…" : "Connect"}
+            </Button>
+          ) : null}
+          {managed ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              render={<a href={CLAUDE_AI_CONNECTORS_URL} rel="noreferrer" target="_blank" />}
+            >
+              <ExternalLinkIcon className="size-3.5" />
+              Manage on claude.ai
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
+  );
+}
+
 function HarnessMcpSection({
   inventory,
   runtimeStatuses,
+  reportedServers,
+  statusLine,
   busyName,
   connectBusyName,
   connectError,
+  connectNotice,
   runtimeRefreshing,
   runtimeSupportsEnablement,
   onAdd,
@@ -161,9 +261,14 @@ function HarnessMcpSection({
 }: {
   readonly inventory: ExowattHarnessMcpInventory;
   readonly runtimeStatuses: ReadonlyMap<string, ExowattMcpRuntimeStatus>;
+  /** Servers the harness reports that the config files do not have. */
+  readonly reportedServers: ReadonlyArray<ExowattMcpRuntimeStatus>;
+  /** One line under the heading about the harness's own status read, when it has one. */
+  readonly statusLine: string | null;
   readonly busyName: string | null;
   readonly connectBusyName: string | null;
-  readonly connectError: { readonly operationName: string; readonly message: string } | null;
+  readonly connectError: RowMessage | null;
+  readonly connectNotice: RowMessage | null;
   readonly runtimeRefreshing: boolean;
   readonly runtimeSupportsEnablement: boolean;
   readonly onAdd: (harness: ExowattHarnessId) => void;
@@ -185,6 +290,9 @@ function HarnessMcpSection({
         </Button>
       }
     >
+      {statusLine ? (
+        <p className="px-3 text-xs text-muted-foreground sm:px-4">{statusLine}</p>
+      ) : null}
       {inventory.warnings.map((warning) => (
         <div
           key={warning}
@@ -193,7 +301,7 @@ function HarnessMcpSection({
           {warning}
         </div>
       ))}
-      {inventory.servers.length === 0 ? (
+      {inventory.servers.length === 0 && reportedServers.length === 0 ? (
         <div className="mx-3 rounded-xl border border-dashed sm:mx-4">
           <Empty className="min-h-40 gap-3 p-6">
             <EmptyMedia variant="icon">
@@ -230,6 +338,7 @@ function HarnessMcpSection({
               key={server.id}
               title={
                 <span className="flex flex-wrap items-center gap-2">
+                  <ExowattConnectorIcon name={server.name} url={server.url ?? null} />
                   {server.name}
                   <Badge variant={enabled ? "success" : "secondary"}>
                     {enabled === undefined
@@ -260,6 +369,16 @@ function HarnessMcpSection({
                     </span>
                   ) : null}
                   {runtimeStatus ? <McpConfigErrorHint status={runtimeStatus} /> : null}
+                  {runtimeStatus?.connectionError ? (
+                    <span className="block break-all text-[11px] text-destructive">
+                      {runtimeStatus.connectionError}
+                    </span>
+                  ) : null}
+                  {connectNotice?.operationName === operationName ? (
+                    <span className="block text-[11px] text-info-foreground">
+                      {connectNotice.message}
+                    </span>
+                  ) : null}
                   {connectError?.operationName === operationName ? (
                     <span className="block text-[11px] text-destructive">
                       {connectError.message}
@@ -310,6 +429,18 @@ function HarnessMcpSection({
           );
         })
       )}
+      {reportedServers.map((status) => (
+        <ReportedServerRow
+          key={status.name}
+          harness={inventory.harness}
+          status={status}
+          connecting={connectBusyName === `${inventory.harness}:${status.name}`}
+          connectDisabled={connectBusyName !== null || busyName !== null}
+          connectError={connectError}
+          connectNotice={connectNotice}
+          onConnect={onConnect}
+        />
+      ))}
     </SettingsSection>
   );
 }
@@ -471,6 +602,17 @@ export function ExowattCustomizeMcpPage() {
           input: { harness: "phi" },
         }),
   );
+  // Claude Code answers from `claude mcp list`, which health-checks every server
+  // and takes a minute for a long list; the server caches it, the page shows
+  // the file inventory meanwhile.
+  const claudeRuntimeQuery = useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : exowattHarnessConfigEnvironment.mcpStatus({
+          environmentId,
+          input: { harness: "claude" },
+        }),
+  );
   const addMcpServer = useAtomCommand(exowattHarnessConfigEnvironment.addMcpServer, {
     reportFailure: false,
   });
@@ -495,14 +637,17 @@ export function ExowattCustomizeMcpPage() {
     readonly value: typeof runtimeQuery.data | undefined;
   }>({ environmentId: null, value: undefined });
   const runtimeData = environmentScopedValue(environmentId, runtimeState, undefined);
+  const [claudeRuntimeState, setClaudeRuntimeState] = useState<{
+    readonly environmentId: string | null;
+    readonly value: ExowattHarnessMcpStatusResult | undefined;
+  }>({ environmentId: null, value: undefined });
+  const claudeRuntimeData = environmentScopedValue(environmentId, claudeRuntimeState, undefined);
   const [addingHarness, setAddingHarness] = useState<ExowattHarnessId | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyName, setBusyName] = useState<string | null>(null);
   const [connectBusyName, setConnectBusyName] = useState<string | null>(null);
-  const [connectError, setConnectError] = useState<{
-    readonly operationName: string;
-    readonly message: string;
-  } | null>(null);
+  const [connectError, setConnectError] = useState<RowMessage | null>(null);
+  const [connectNotice, setConnectNotice] = useState<RowMessage | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   // Read inside async completions so a resolved login only touches state when the user is
   // still looking at the environment it was started in.
@@ -514,6 +659,7 @@ export function ExowattCustomizeMcpPage() {
     setBusyName(null);
     setConnectBusyName(null);
     setConnectError(null);
+    setConnectNotice(null);
     setFormError(null);
   }, [environmentId]);
 
@@ -529,6 +675,12 @@ export function ExowattCustomizeMcpPage() {
     }
   }, [environmentId, runtimeQuery.data, runtimeQuery.isPending]);
 
+  useEffect(() => {
+    if (environmentId !== null && claudeRuntimeQuery.data && !claudeRuntimeQuery.isPending) {
+      setClaudeRuntimeState({ environmentId, value: claudeRuntimeQuery.data });
+    }
+  }, [environmentId, claudeRuntimeQuery.data, claudeRuntimeQuery.isPending]);
+
   const selectedHarness = useMemo(
     () => inventory.harnesses.find((item) => item.harness === addingHarness) ?? null,
     [addingHarness, inventory.harnesses],
@@ -540,6 +692,33 @@ export function ExowattCustomizeMcpPage() {
         : EMPTY_RUNTIME_STATUSES,
     [runtimeData],
   );
+  const claudeStatuses = useMemo(
+    () =>
+      claudeRuntimeData?.available
+        ? new Map(claudeRuntimeData.servers.map((status) => [status.name, status]))
+        : EMPTY_RUNTIME_STATUSES,
+    [claudeRuntimeData],
+  );
+  const claudeInventory = useMemo(
+    () => inventory.harnesses.find((item) => item.harness === "claude") ?? null,
+    [inventory.harnesses],
+  );
+  const claudeReportedServers = useMemo(
+    () =>
+      claudeRuntimeData?.available && claudeInventory
+        ? claudeServersOutsideInventory({
+            inventoryServers: claudeInventory.servers,
+            statuses: claudeRuntimeData.servers,
+          })
+        : EMPTY_EXTRA_SERVERS,
+    [claudeInventory, claudeRuntimeData],
+  );
+  const nowMs = useNowMs(15_000);
+  const claudeStatusLine = claudeRuntimeStatusLine({
+    status: claudeRuntimeData,
+    pending: claudeRuntimeQuery.isPending,
+    nowMs,
+  });
   const os = primaryEnvironment?.serverConfig?.environment.platform.os ?? "unknown";
   const revealLabel = revealInFileExplorerLabelForOs(os);
   const open = (path: string) => void openInEditor(path);
@@ -594,6 +773,7 @@ export function ExowattCustomizeMcpPage() {
     const operationName = `${harness}:${name}`;
     setConnectBusyName(operationName);
     setConnectError(null);
+    setConnectNotice(null);
     void (async () => {
       const result = await connectMcpServer({
         environmentId: startedInEnvironmentId,
@@ -601,6 +781,18 @@ export function ExowattCustomizeMcpPage() {
       });
       if (environmentIdRef.current !== startedInEnvironmentId) return;
       setConnectBusyName(null);
+      if (harness === "claude") {
+        if (result._tag !== "Success") {
+          setConnectError({ operationName, message: "P3 could not start Claude Code MCP login." });
+          return;
+        }
+        const outcome = describeClaudeLoginOutcome(result.value);
+        if (outcome.kind === "notice")
+          setConnectNotice({ operationName, message: outcome.message });
+        else setConnectError({ operationName, message: outcome.message });
+        claudeRuntimeQuery.refresh();
+        return;
+      }
       if (result._tag === "Success" && result.value.connected) {
         runtimeQuery.refresh();
         return;
@@ -672,12 +864,14 @@ export function ExowattCustomizeMcpPage() {
             onClick={() => {
               query.refresh();
               runtimeQuery.refresh();
+              claudeRuntimeQuery.refresh();
             }}
           >
             <RefreshCwIcon
               className={cn(
                 "size-4",
-                (query.isPending || runtimeQuery.isPending) && "animate-spin",
+                (query.isPending || runtimeQuery.isPending || claudeRuntimeQuery.isPending) &&
+                  "animate-spin",
               )}
             />
             Refresh
@@ -722,10 +916,22 @@ export function ExowattCustomizeMcpPage() {
               <HarnessMcpSection
                 key={item.harness}
                 inventory={item}
-                runtimeStatuses={item.harness === "phi" ? runtimeStatuses : EMPTY_RUNTIME_STATUSES}
+                runtimeStatuses={
+                  item.harness === "phi"
+                    ? runtimeStatuses
+                    : item.harness === "claude"
+                      ? claudeStatuses
+                      : EMPTY_RUNTIME_STATUSES
+                }
+                reportedServers={
+                  item.harness === "claude" ? claudeReportedServers : EMPTY_EXTRA_SERVERS
+                }
+                statusLine={item.harness === "claude" ? claudeStatusLine : null}
                 busyName={busyName}
                 connectBusyName={connectBusyName}
-                runtimeRefreshing={runtimeQuery.isPending}
+                connectNotice={connectNotice}
+                // A Claude Code status read takes a minute; a login must not wait on it.
+                runtimeRefreshing={item.harness === "phi" ? runtimeQuery.isPending : false}
                 runtimeSupportsEnablement={
                   runtimeData?.available === true && runtimeData.supportsEnablement === true
                 }

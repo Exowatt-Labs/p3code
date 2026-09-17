@@ -104,6 +104,15 @@ const phiBinaryPath = Effect.gen(function* () {
   );
 });
 
+/** Phi's binary plus how to reach Claude Code's CLI, for status and login. */
+const harnessCliOptions = Effect.gen(function* () {
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  return yield* serverSettings.getSettings.pipe(
+    Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
+    Effect.orElseSucceed(() => ExowattHarnessConfig.harnessCliOptionsFromSettings(undefined)),
+  );
+});
+
 const harnessConfigError =
   (tool: HarnessToolName, harness: ExowattHarnessId | null) => (cause: ExowattHarnessConfigError) =>
     toolError(tool, harness, cause.reason);
@@ -143,16 +152,16 @@ const harnessMcpStatus = Effect.fn("HarnessToolkit.harness_mcp_status")(function
   input: ExowattHarnessMcpStatusInput,
 ): Effect.fn.Return<ExowattHarnessMcpStatusResult, HarnessToolError, Deps> {
   yield* requireP3Access("harness_mcp_status");
-  const binaryPath = yield* phiBinaryPath;
-  return yield* ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, binaryPath);
+  const { phiBinaryPath, claude } = yield* harnessCliOptions;
+  return yield* ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, phiBinaryPath, claude);
 });
 
 const harnessMcpConnect = Effect.fn("HarnessToolkit.harness_mcp_connect")(function* (
   input: ExowattHarnessMcpConnectInput,
 ): Effect.fn.Return<ExowattHarnessMcpConnectResult, HarnessToolError, Deps> {
   yield* requireP3Access("harness_mcp_connect");
-  const binaryPath = yield* phiBinaryPath;
-  return yield* ExowattHarnessConfig.connectHarnessMcpServer(input, binaryPath);
+  const { phiBinaryPath, claude } = yield* harnessCliOptions;
+  return yield* ExowattHarnessConfig.connectHarnessMcpServer(input, phiBinaryPath, claude);
 });
 
 const harnessAssetList = Effect.fn("HarnessToolkit.harness_asset_list")(function* (
