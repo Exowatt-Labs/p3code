@@ -85,7 +85,7 @@ export function isRecommendedPhiVersion(version: string): boolean {
   return meetsPhiVersionFloor(version, RECOMMENDED_PHI_VERSION);
 }
 
-export class PhiRpcError extends Schema.TaggedErrorClass<PhiRpcError>()("PhiRpcError", {
+export class PhiRpcError extends Schema.TaggedError<PhiRpcError>()("PhiRpcError", {
   operation: Schema.String,
   detail: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),

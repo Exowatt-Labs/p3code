@@ -20,7 +20,7 @@ export interface ValidatedPhiSessionAdoption {
   readonly sessionPath: string;
 }
 
-export class PhiSessionAdoptionValidationError extends Schema.TaggedErrorClass<PhiSessionAdoptionValidationError>()(
+export class PhiSessionAdoptionValidationError extends Schema.TaggedError<PhiSessionAdoptionValidationError>()(
   "PhiSessionAdoptionValidationError",
   {
     issue: Schema.String,

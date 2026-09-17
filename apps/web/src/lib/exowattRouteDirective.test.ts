@@ -2,7 +2,6 @@ import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { extractTrailingRouteDirective, formatRouteCaption } from "./exowattRouteDirective";
-import { deriveDisplayedUserMessageState } from "./terminalContext";
 
 const readmeId = ThreadId.make("thread-readme");
 const colourId = ThreadId.make("thread-colour");
@@ -51,11 +50,13 @@ describe("exowattRouteDirective", () => {
   });
 
   it("is stripped from the user's bubble and surfaced as targets", () => {
-    const displayed = deriveDisplayedUserMessageState(
+    // Mirrors the user-message row: the bubble shows promptText, the
+    // caption formats the targets.
+    const displayed = extractTrailingRouteDirective(
       `Ship it\n\n<route_to>\n- "Update README" (thread thread-readme)\n</route_to>`,
     );
-    expect(displayed.visibleText).toBe("Ship it");
-    expect(displayed.routeTargets).toEqual([{ threadId: readmeId, title: "Update README" }]);
-    expect(formatRouteCaption(displayed.routeTargets)).toBe("→ Update README");
+    expect(displayed.promptText).toBe("Ship it");
+    expect(displayed.targets).toEqual([{ threadId: readmeId, title: "Update README" }]);
+    expect(formatRouteCaption(displayed.targets)).toBe("→ Update README");
   });
 });

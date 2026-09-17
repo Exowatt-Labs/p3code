@@ -39,7 +39,7 @@ export interface FeadsHttpResponse {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-export class FeadsHttpError extends Schema.TaggedErrorClass<FeadsHttpError>()("FeadsHttpError", {
+export class FeadsHttpError extends Schema.TaggedError<FeadsHttpError>()("FeadsHttpError", {
   url: Schema.String,
   reason: Schema.Literals(["network", "timeout"]),
   detail: Schema.String,

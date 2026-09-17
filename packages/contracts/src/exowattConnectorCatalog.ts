@@ -122,7 +122,7 @@ export const ExowattConnectorIssueAgentTokenResult = Schema.Struct({
 export type ExowattConnectorIssueAgentTokenResult =
   typeof ExowattConnectorIssueAgentTokenResult.Type;
 
-export class ExowattConnectorError extends Schema.TaggedErrorClass<ExowattConnectorError>()(
+export class ExowattConnectorError extends Schema.TaggedError<ExowattConnectorError>()(
   "ExowattConnectorError",
   {
     operation: Schema.String,

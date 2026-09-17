@@ -76,7 +76,7 @@ const InstallResult = Schema.Struct({
 });
 const decodeInstallResult = Schema.decodeUnknownEffect(Schema.fromJsonString(InstallResult));
 
-class P3UpdateResultReadError extends Schema.TaggedErrorClass<P3UpdateResultReadError>()(
+class P3UpdateResultReadError extends Schema.TaggedError<P3UpdateResultReadError>()(
   "P3UpdateResultReadError",
   { cause: Schema.Defect() },
 ) {}

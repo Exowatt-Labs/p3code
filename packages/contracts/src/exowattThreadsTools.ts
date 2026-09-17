@@ -870,7 +870,7 @@ export type ThreadsToolName = typeof ThreadsToolName.Type;
 
 // Keep the legacy runtime discriminator so errors created through either the
 // Threads name or the deprecated CommandCenter alias remain decodable.
-export class ThreadsToolError extends Schema.TaggedErrorClass<ThreadsToolError>()(
+export class ThreadsToolError extends Schema.TaggedError<ThreadsToolError>()(
   "CommandCenterToolError",
   {
     tool: ThreadsToolName,

@@ -3098,6 +3098,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
+                            exowattProjectPrefix={resolveExowattSidebarRowProjectPrefix({
+                              density: exowattDensity,
+                              groupByProject: sidebarThreadGroupByProject,
+                              scopedToOneProject: scopedProjectKeys !== null,
+                              forceCompact: nestedOutsideHomeProject,
+                              projectTitle:
+                                exowattProjectShortTitleByKey.get(
+                                  `${thread.environmentId}:${thread.projectId}`,
+                                ) ?? null,
+                            })}
                             relationshipOrigin={relationshipOrigin}
                             relationshipOriginThread={relationshipOriginThread}
                             relationshipCreatedBy={relationshipCreatedBy}

@@ -120,14 +120,11 @@ export const HarnessToolName = Schema.Literals([
 ]);
 export type HarnessToolName = typeof HarnessToolName.Type;
 
-export class HarnessToolError extends Schema.TaggedErrorClass<HarnessToolError>()(
-  "HarnessToolError",
-  {
-    tool: HarnessToolName,
-    harness: Schema.NullOr(ExowattHarnessId),
-    detail: Schema.String,
-  },
-) {
+export class HarnessToolError extends Schema.TaggedError<HarnessToolError>()("HarnessToolError", {
+  tool: HarnessToolName,
+  harness: Schema.NullOr(ExowattHarnessId),
+  detail: Schema.String,
+}) {
   override get message(): string {
     return `${this.tool} failed${this.harness ? ` for ${this.harness}` : ""}: ${this.detail}`;
   }

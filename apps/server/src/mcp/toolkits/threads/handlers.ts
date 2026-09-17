@@ -544,7 +544,9 @@ const toolError = (tool: ThreadsToolName, threadId: ThreadId | null, detail: str
 const callerOrigin = (
   invocation: McpInvocationContext.McpInvocationScope,
 ): { readonly origin?: { readonly threadId: ThreadId } } =>
-  invocation.principal === "provider-session" ? { origin: { threadId: invocation.threadId } } : {};
+  invocation.principal !== "environment-session"
+    ? { origin: { threadId: invocation.threadId } }
+    : {};
 
 const requireCapability = (tool: ThreadsToolName) =>
   Effect.gen(function* () {
@@ -684,7 +686,7 @@ const logWork = (
 ) =>
   Effect.gen(function* () {
     const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (invocation.principal !== "provider-session") return;
+    if (invocation.principal === "environment-session") return;
     const engine = yield* OrchestrationEngine.OrchestrationEngineService;
     const createdAt = yield* nowIso;
     yield* engine.dispatch({
@@ -1153,7 +1155,7 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
   // A coordinating thread inherits its own project, model fallback and runtime mode;
   // a caller with no thread has to name the project and gets the defaults.
   const caller =
-    invocation.principal === "provider-session"
+    invocation.principal !== "environment-session"
       ? yield* readShell("thread_create", invocation.threadId)
       : null;
   const projectId = input.projectId ?? caller?.projectId;

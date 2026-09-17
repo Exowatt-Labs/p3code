@@ -95,7 +95,7 @@ export function selectNpmCompatibleOverrides(
   return Object.fromEntries(Object.entries(overrides).filter(([name]) => !name.includes(">")));
 }
 
-export class ExowattRemoteServerPackageError extends Schema.TaggedErrorClass<ExowattRemoteServerPackageError>()(
+export class ExowattRemoteServerPackageError extends Schema.TaggedError<ExowattRemoteServerPackageError>()(
   "ExowattRemoteServerPackageError",
   {
     step: Schema.String,

@@ -103,6 +103,7 @@ function makeThread(
     interactionMode: "default",
     branch: null,
     worktreePath: null,
+    pullRequests: [],
     latestTurn: latestTurn(),
     createdAt: "2026-09-03T11:00:00.000Z",
     updatedAt: NOW,

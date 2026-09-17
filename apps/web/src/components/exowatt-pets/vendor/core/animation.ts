@@ -172,15 +172,12 @@ function normalizeDirection(value: number): number {
 
 function framesForState(state: ActivePetAnimationState): readonly PetFrame[] {
   const definition = stateDefinitions[state];
-  return Array.from(
-    { length: definition.frameCount },
-    (_, column): PetFrame => ({
-      row: definition.row,
-      column,
-      durationMs:
-        column === definition.frameCount - 1 ? definition.finalDurationMs : definition.durationMs,
-    }),
-  );
+  return Array.from({ length: definition.frameCount }, (_, column): PetFrame => ({
+    row: definition.row,
+    column,
+    durationMs:
+      column === definition.frameCount - 1 ? definition.finalDurationMs : definition.durationMs,
+  }));
 }
 
 function sumDurations(frames: readonly PetFrame[]): number {

@@ -226,7 +226,7 @@ export const ExowattHarnessAssetToggleInput = Schema.Struct({
 });
 export type ExowattHarnessAssetToggleInput = typeof ExowattHarnessAssetToggleInput.Type;
 
-export class ExowattHarnessConfigError extends Schema.TaggedErrorClass<ExowattHarnessConfigError>()(
+export class ExowattHarnessConfigError extends Schema.TaggedError<ExowattHarnessConfigError>()(
   "ExowattHarnessConfigError",
   {
     operation: Schema.String,
