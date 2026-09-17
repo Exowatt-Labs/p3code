@@ -10,6 +10,7 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { ServerConfig } from "../../config.ts";
+import { FeadsService } from "../../feads/FeadsService.ts";
 import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { makePhiTextGeneration } from "../../textGeneration/PhiTextGeneration.ts";
@@ -121,6 +122,7 @@ export type PhiDriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | Crypto.Crypto
   | FileSystem.FileSystem
+  | FeadsService
   | HarnessLaunchEnvironment.HarnessLaunchEnvironment
   | HttpClient.HttpClient
   | Path.Path
@@ -163,6 +165,11 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       const { cwd } = yield* ServerConfig;
       const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();
       const processEnv = mergeProviderInstanceEnvironment(environment, harnessEnvironment);
+      // Exowatt: REQUIRED on purpose (see HarnessLaunchEnvironment). Phi only
+      // publishes Agentwatch presence when the credential is in its own
+      // environment, and an optional lookup here would fail silently the
+      // moment the runtime wiring moved.
+      const feads = yield* FeadsService;
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
@@ -190,6 +197,10 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       const adapter = yield* makePhiAdapter(effectiveConfig, {
         environment: processEnv,
         instanceId,
+        feadsCredential: Effect.map(feads.resolvedConfig, (config) => ({
+          token: config.token,
+          baseUrl: config.baseUrl,
+        })),
         supportsLiveModelSync: Ref.get(probedVersion).pipe(
           Effect.map((version) => version === null || supportsPhiLiveModelSync(version)),
         ),

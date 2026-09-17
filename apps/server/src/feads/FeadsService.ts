@@ -10,6 +10,7 @@
  * @module FeadsService
  */
 import {
+  EXOWATT_FEADS_DEFAULT_BASE_URL,
   type ExowattFeadsConfigureInput,
   ExowattFeadsError,
   type ExowattFeadsStatus,
@@ -296,3 +297,19 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
 
 export const layer = (options?: FeadsServiceOptions) =>
   Layer.effect(FeadsService, make(options ?? {}));
+
+/**
+ * Feads that exists but is not configured, for suites that only need the
+ * service in context (the Phi driver reads `resolvedConfig` to decide what
+ * presence credential to forward). Override any field for a configured feads.
+ */
+export const layerTest = (config?: Partial<FeadsResolvedConfig>) =>
+  Layer.mock(FeadsService)({
+    resolvedConfig: Effect.succeed({
+      token: null,
+      tokenSource: "none",
+      baseUrl: EXOWATT_FEADS_DEFAULT_BASE_URL,
+      defaultBoard: null,
+      ...config,
+    } satisfies FeadsResolvedConfig),
+  });
