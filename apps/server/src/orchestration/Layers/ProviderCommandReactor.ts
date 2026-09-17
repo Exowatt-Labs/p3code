@@ -228,6 +228,18 @@ function findProviderAdapterRequestError(
   return isProviderAdapterRequestError(failReason?.error) ? failReason.error : undefined;
 }
 
+function isInactiveProviderSessionModelSelectionError(
+  cause: Cause.Cause<ProviderServiceError>,
+): boolean {
+  const failReason = cause.reasons.find(Cause.isFailReason);
+  const error = failReason?.error;
+  return (
+    error?._tag === "ProviderValidationError" &&
+    error.operation === "ProviderService.setModelSelection" &&
+    error.issue.includes("provider session is not active")
+  );
+}
+
 function isUnknownPendingApprovalRequestError(cause: Cause.Cause<ProviderServiceError>): boolean {
   const error = findProviderAdapterRequestError(cause);
   if (error) {
@@ -1982,6 +1994,26 @@ const make = Effect.gen(function* () {
     function* (
       event: Extract<ProviderIntentEvent, { type: "thread.model-selection-set-requested" }>,
     ) {
+      const thread = yield* resolveThreadShell(event.payload.threadId);
+      // Without a live provider session this is a pending next-session choice,
+      // not an in-session provider operation. Persist it directly so a stopped
+      // (or not-yet-started) thread does not fail ProviderService validation.
+      if (
+        thread !== undefined &&
+        (thread.session === null ||
+          thread.session.status === "stopped" ||
+          thread.session.status === "error")
+      ) {
+        threadModelSelections.set(event.payload.threadId, event.payload.modelSelection);
+        yield* orchestrationEngine.dispatch({
+          type: "thread.meta.update",
+          commandId: CommandId.make(`model-selection-pending:${event.commandId ?? event.eventId}`),
+          threadId: event.payload.threadId,
+          modelSelection: event.payload.modelSelection,
+        });
+        return;
+      }
+
       const setModelSelection = providerService.setModelSelection;
       if (setModelSelection === undefined) {
         return yield* appendProviderFailureActivity({
@@ -1998,15 +2030,27 @@ const make = Effect.gen(function* () {
         modelSelection: event.payload.modelSelection,
       }).pipe(
         Effect.matchCauseEffect({
-          onFailure: (cause) =>
-            appendProviderFailureActivity({
+          onFailure: (cause) => {
+            if (isInactiveProviderSessionModelSelectionError(cause)) {
+              threadModelSelections.set(event.payload.threadId, event.payload.modelSelection);
+              return orchestrationEngine.dispatch({
+                type: "thread.meta.update",
+                commandId: CommandId.make(
+                  `model-selection-pending:${event.commandId ?? event.eventId}`,
+                ),
+                threadId: event.payload.threadId,
+                modelSelection: event.payload.modelSelection,
+              });
+            }
+            return appendProviderFailureActivity({
               threadId: event.payload.threadId,
               kind: "provider.model-selection.set.failed",
               summary: "Provider model selection failed",
               detail: formatFailureDetail(cause),
               turnId: null,
               createdAt: event.payload.createdAt,
-            }),
+            });
+          },
           onSuccess: () =>
             Effect.sync(() => {
               threadModelSelections.set(event.payload.threadId, event.payload.modelSelection);
