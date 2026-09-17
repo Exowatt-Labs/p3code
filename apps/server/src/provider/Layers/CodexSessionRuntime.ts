@@ -2595,7 +2595,9 @@ export const makeCodexSessionRuntime = (
               options.mcpCapabilities,
             ),
             threadToolsAvailable:
-              options.mcpToolkits?.threads ?? options.mcpCapabilities?.has("command-center") ?? false,
+              options.mcpToolkits?.threads ??
+              options.mcpCapabilities?.has("command-center") ??
+              false,
           });
           yield* Ref.set(lastAdditionalContextRef, params.additionalContext);
           const rawResponse = yield* client.raw.request("turn/start", params);

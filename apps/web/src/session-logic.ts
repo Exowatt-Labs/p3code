@@ -1827,10 +1827,9 @@ export function mergeWorkspaceStateTimelineEntries(
   workspaceStates: ReadonlyArray<WorkspaceState>,
 ): TimelineEntry[] {
   if (workspaceStates.length === 0) return entries;
-  return [
-    ...entries,
-    ...workspaceStates.map(timelineEntryFromWorkspaceState),
-  ].toSorted(compareTimelineEntriesByCreatedAt);
+  return [...entries, ...workspaceStates.map(timelineEntryFromWorkspaceState)].toSorted(
+    compareTimelineEntriesByCreatedAt,
+  );
 }
 
 export function inferCheckpointTurnCountByTurnId(

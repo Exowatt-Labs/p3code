@@ -1,5 +1,5 @@
 import {
-  ClientSettingsSchema,
+  ClientSettingsFields,
   type ClientSettingsPatch,
   type EnvironmentId,
   isNullableProjectSettingsOverride,
@@ -37,7 +37,9 @@ interface ScopedSettingsEnvironment {
 }
 
 const SERVER_KEYS = new Set<string>(Object.keys(ServerSettings.fields));
-const CLIENT_KEYS = new Set<string>(Object.keys(ClientSettingsSchema.fields));
+// P3 wraps the client settings struct in a migrating decodeTo, so the key
+// list comes from the underlying fields struct.
+const CLIENT_KEYS = new Set<string>(Object.keys(ClientSettingsFields.fields));
 const PROJECT_SCOPED_KEYS = new Set<string>(PROJECT_SCOPED_SERVER_SETTING_KEYS);
 
 export function isProjectScopedSettingKey(key: string): key is ProjectScopedServerSettingKey {

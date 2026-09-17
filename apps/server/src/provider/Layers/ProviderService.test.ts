@@ -1793,12 +1793,11 @@ routing.layer("ProviderServiceLive routing", (it) => {
       });
       assert.equal(routing.codex.sendTurn.mock.calls.length, 1);
 
+      // Re-selecting the same model keeps its options on the binding, which the
+      // rollback assertion below reads back.
       const updatedSession = yield* provider.setModelSelection!({
         threadId: session.threadId,
-        modelSelection: {
-          instanceId: codexInstanceId,
-          model: "gpt-5.6-sol",
-        },
+        modelSelection,
       });
       assert.equal(updatedSession.model, "gpt-5.6-sol");
       assert.equal(routing.codex.setModelSelection.mock.calls.length, 1);
@@ -5291,14 +5290,16 @@ describe("agent browser access", () => {
   // always gets a credential (the pull request toolkit is never withheld), and
   // `preview` on it is what actually grants or denies the browser tools.
   // Exowatt: the thread toolkit ("command-center") rides along by default.
-  it.effect("issues a credential with the thread toolkit but no preview when agent browser access is off", () =>
-    Effect.gen(function* () {
-      const threadId = asThreadId("thread-browser-off");
+  it.effect(
+    "issues a credential with the thread toolkit but no preview when agent browser access is off",
+    () =>
+      Effect.gen(function* () {
+        const threadId = asThreadId("thread-browser-off");
 
-      const issued = yield* startSessionWith(false, threadId);
+        const issued = yield* startSessionWith(false, threadId);
 
-      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "pull-requests"] }]);
-    }).pipe(Effect.provide(NodeServices.layer)),
+        assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "pull-requests"] }]);
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("issues a credential without the thread toolkit when it is switched off", () =>
@@ -5350,7 +5351,9 @@ describe("agent browser access", () => {
         enableAgentThreadTools: false,
       });
 
-      assert.deepEqual(issued, [{ threadId, capabilities: ["device", "preview", "pull-requests"] }]);
+      assert.deepEqual(issued, [
+        { threadId, capabilities: ["device", "preview", "pull-requests"] },
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5378,7 +5381,9 @@ describe("agent browser access", () => {
     Effect.gen(function* () {
       const threadId = asThreadId("thread-project-browser-off-device-on");
       const issued = yield* startSessionWith(true, threadId, false);
-      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "device", "pull-requests"] }]);
+      assert.deepEqual(issued, [
+        { threadId, capabilities: ["command-center", "device", "pull-requests"] },
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5386,7 +5391,9 @@ describe("agent browser access", () => {
     Effect.gen(function* () {
       const threadId = asThreadId("thread-project-browser-on");
       const issued = yield* startSessionWith({ browser: false, device: false }, threadId, true);
-      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "preview", "pull-requests"] }]);
+      assert.deepEqual(issued, [
+        { threadId, capabilities: ["command-center", "preview", "pull-requests"] },
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5396,7 +5403,9 @@ describe("agent browser access", () => {
       const issued = yield* startSessionWith({ browser: false, device: false }, threadId, {
         device: true,
       });
-      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "device", "pull-requests"] }]);
+      assert.deepEqual(issued, [
+        { threadId, capabilities: ["command-center", "device", "pull-requests"] },
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -5411,7 +5420,9 @@ describe("agent browser access", () => {
         { device: false },
         { withoutOrchestration: true },
       );
-      assert.deepEqual(issued, [{ threadId, capabilities: ["command-center", "preview", "pull-requests"] }]);
+      assert.deepEqual(issued, [
+        { threadId, capabilities: ["command-center", "preview", "pull-requests"] },
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

@@ -7,7 +7,7 @@ export interface DesktopUpdateTransportCheckOptions {
   readonly force: boolean;
 }
 
-export class DesktopUpdateTransportCheckError extends Schema.TaggedErrorClass<DesktopUpdateTransportCheckError>()(
+export class DesktopUpdateTransportCheckError extends Schema.TaggedError<DesktopUpdateTransportCheckError>()(
   "DesktopUpdateTransportCheckError",
   {
     cause: Schema.Defect(),
@@ -19,7 +19,7 @@ export class DesktopUpdateTransportCheckError extends Schema.TaggedErrorClass<De
   }
 }
 
-export class DesktopUpdateTransportDownloadError extends Schema.TaggedErrorClass<DesktopUpdateTransportDownloadError>()(
+export class DesktopUpdateTransportDownloadError extends Schema.TaggedError<DesktopUpdateTransportDownloadError>()(
   "DesktopUpdateTransportDownloadError",
   {
     cause: Schema.Defect(),
@@ -31,7 +31,7 @@ export class DesktopUpdateTransportDownloadError extends Schema.TaggedErrorClass
   }
 }
 
-export class DesktopUpdateTransportInstallError extends Schema.TaggedErrorClass<DesktopUpdateTransportInstallError>()(
+export class DesktopUpdateTransportInstallError extends Schema.TaggedError<DesktopUpdateTransportInstallError>()(
   "DesktopUpdateTransportInstallError",
   {
     cause: Schema.Defect(),

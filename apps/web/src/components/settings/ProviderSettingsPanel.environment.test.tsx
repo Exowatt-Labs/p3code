@@ -249,7 +249,14 @@ describe("EnvironmentProviderSettings routing", () => {
     ],
   ])("saves %s on this device without changing the selected server", (action, expected) => {
     atoms.providers = [provider()];
-    const panel = renderPanel();
+    let panel = renderPanel();
+    // P3 lists Phi first, so the Codex editor only opens once its row is selected.
+    const providerRow = visitElements(
+      panel,
+      (element) => element.props.instanceId === codexId && element.props.mode === "list",
+    );
+    (providerRow?.props.onSelect as (() => void) | undefined)?.();
+    panel = renderPanel();
     const editor = visitElements(
       panel,
       (element) => element.props.instanceId === codexId && element.props.mode === "editor",

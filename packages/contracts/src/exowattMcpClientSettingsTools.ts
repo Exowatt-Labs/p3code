@@ -40,7 +40,7 @@ export const ClientSettingsToolName = Schema.Literals([
 ]);
 export type ClientSettingsToolName = typeof ClientSettingsToolName.Type;
 
-export class ClientSettingsToolError extends Schema.TaggedErrorClass<ClientSettingsToolError>()(
+export class ClientSettingsToolError extends Schema.TaggedError<ClientSettingsToolError>()(
   "ClientSettingsToolError",
   {
     tool: ClientSettingsToolName,

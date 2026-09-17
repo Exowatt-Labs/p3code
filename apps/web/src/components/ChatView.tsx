@@ -10325,7 +10325,7 @@ export default function ChatView(props: ChatViewProps) {
                             onPageScrollRelease={onComposerPageScrollRelease}
                             onCompactContext={onCompactContext}
                             onSend={(event, intent, deliveryMode) => {
-                              void onSend(event, intent, undefined, deliveryMode);
+                              void onSend(event, intent, undefined, undefined, deliveryMode);
                             }}
                             onInterrupt={onInterrupt}
                             onImplementPlanInNewThread={onImplementPlanInNewThread}
