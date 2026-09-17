@@ -43,6 +43,7 @@ import { deriveServerPaths, ServerConfig } from "../../config.ts";
 import { TextGenerationError } from "@t3tools/contracts";
 import {
   ProviderAdapterRequestError,
+  ProviderValidationError,
   ProviderWorkspaceMissingError,
   type ProviderServiceError,
 } from "../../provider/Errors.ts";
@@ -188,6 +189,7 @@ describe("ProviderCommandReactor", () => {
     readonly iconSelectionResult?: SubagentIconName;
     readonly interruptTurnEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
     readonly stopSessionEffect?: () => Effect.Effect<void, ProviderAdapterRequestError>;
+    readonly setModelSelectionEffect?: NonNullable<ProviderServiceShape["setModelSelection"]>;
     readonly startSessionEffect?: (
       session: ProviderSession,
     ) => Effect.Effect<ProviderSession, ProviderServiceError>;
@@ -281,6 +283,11 @@ describe("ProviderCommandReactor", () => {
     const interruptTurn = vi.fn((_: unknown) => input?.interruptTurnEffect?.() ?? Effect.void);
     const respondToRequest = vi.fn<ProviderServiceShape["respondToRequest"]>(() => Effect.void);
     const respondToUserInput = vi.fn<ProviderServiceShape["respondToUserInput"]>(() => Effect.void);
+    const setModelSelection = vi.fn(
+      (setInput) =>
+        input?.setModelSelectionEffect?.(setInput) ??
+        Effect.die(new Error("Unexpected setModelSelection call")),
+    );
     const stopSession = vi.fn((stopInput: unknown) =>
       (input?.stopSessionEffect?.() ?? Effect.void).pipe(
         Effect.tap(() =>
@@ -374,6 +381,7 @@ describe("ProviderCommandReactor", () => {
       startSession: startSession as ProviderServiceShape["startSession"],
       sendTurn: sendTurn as ProviderServiceShape["sendTurn"],
       compactThread,
+      ...(input?.setModelSelectionEffect !== undefined ? { setModelSelection } : {}),
       interruptTurn: interruptTurn as ProviderServiceShape["interruptTurn"],
       respondToRequest: respondToRequest as ProviderServiceShape["respondToRequest"],
       respondToUserInput: respondToUserInput as ProviderServiceShape["respondToUserInput"],
@@ -655,6 +663,7 @@ describe("ProviderCommandReactor", () => {
       startSession,
       sendTurn,
       compactThread,
+      setModelSelection,
       interruptTurn,
       respondToRequest,
       respondToUserInput,
@@ -2840,6 +2849,67 @@ describe("ProviderCommandReactor", () => {
     expect(harness.createWorktree.mock.invocationCallOrder[0]).toBeLessThan(
       harness.startSession.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("persists a pending model selection when no provider session is active", async () => {
+    const threadId = ThreadId.make("thread-1");
+    const harness = await createHarness({
+      setModelSelectionEffect: (input) =>
+        Effect.fail(
+          new ProviderValidationError({
+            operation: "ProviderService.setModelSelection",
+            issue: `Cannot change the model for thread '${input.threadId}' because its provider session is not active.`,
+          }),
+        ),
+    });
+    const nextModelSelection = createModelSelection(
+      ProviderInstanceId.make("claudeAgent"),
+      "claude-opus-4-6",
+    );
+
+    // The durable projection can briefly say ready after the provider session
+    // itself has gone away. This is the stale ordering that caused the false
+    // failure in the UI even though the next session should use the new model.
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.session.set",
+        commandId: CommandId.make("cmd-stale-ready-session"),
+        threadId,
+        session: {
+          threadId,
+          status: "ready",
+          providerName: "claudeAgent",
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          runtimeMode: "approval-required",
+          activeTurnId: null,
+          lastError: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    await harness.runEffect(
+      harness.engine.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make("cmd-pending-model-selection"),
+        threadId,
+        modelSelection: nextModelSelection,
+        createdAt: "2026-01-01T00:00:01.000Z",
+      }),
+    );
+    await harness.drain();
+
+    expect(harness.setModelSelection).toHaveBeenCalledWith({
+      threadId,
+      modelSelection: nextModelSelection,
+    });
+    const thread = (await harness.readModel()).threads.find((entry) => entry.id === threadId);
+    expect(thread?.modelSelection).toEqual(nextModelSelection);
+    expect(
+      thread?.activities.some(
+        (activity) => activity.kind === "provider.model-selection.set.failed",
+      ),
+    ).toBe(false);
   });
 
   it("forwards codex model options through session start and turn send", async () => {
