@@ -4859,7 +4859,10 @@ export default function Sidebar() {
                 onDragEnd={handleThreadDragEnd}
               >
                 <SidebarDragLifecycle onUnmount={cancelThreadDrag} />
-                <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
+                <SortableContext
+                  items={sidebarThreadGroupByProject ? [] : sortableIds}
+                  strategy={sidebarSortingStrategy}
+                >
                   <ul
                     ref={attachListMotionRef}
                     // VoiceOver treats an exposed list as an interaction boundary,
@@ -4983,6 +4986,16 @@ export default function Sidebar() {
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
+                            exowattProjectPrefix={resolveExowattSidebarRowProjectPrefix({
+                              density: exowattDensity,
+                              groupByProject: sidebarThreadGroupByProject,
+                              scopedToOneProject: scopedProjectKeys !== null,
+                              forceCompact: nestedOutsideHomeProject,
+                              projectTitle:
+                                exowattProjectShortTitleByKey.get(
+                                  `${thread.environmentId}:${thread.projectId}`,
+                                ) ?? null,
+                            })}
                             relationshipOrigin={relationshipOrigin}
                             relationshipOriginThread={relationshipOriginThread}
                             relationshipCreatedBy={relationshipCreatedBy}
@@ -5204,11 +5217,8 @@ export default function Sidebar() {
                       const items: ReactNode[] = [
                         <SidebarDraftBlock
                           key="draft-sessions"
-                          projectTitleByKey={projectTitleByKey}
+                          projectByKey={projectByKey}
                           projectDisplayNameByKey={projectDisplayNameByKey}
-                          projectCwdByKey={projectCwdByKey}
-                          projectFaviconPathByKey={projectFaviconPathByKey}
-                          projectIconByKey={projectIconByKey}
                           scopedProjectKeys={scopedProjectKeys}
                           routeDraftId={routeDraftIdForRows}
                           onNavigateToDraft={navigateToDraft}

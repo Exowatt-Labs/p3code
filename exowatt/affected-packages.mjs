@@ -6,8 +6,8 @@
 //
 // Used by .github/workflows/exowatt-pr-check.yml. Exowatt-owned; kept out of
 // scripts/ so upstream rebases never touch it.
-import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 const root = process.cwd();
 const workspaceGlobs = ["apps/*", "infra/*", "packages/*", "oxlint-plugin-t3code", "scripts"];
@@ -37,14 +37,14 @@ function listPackages() {
   const packages = new Map();
   for (const glob of workspaceGlobs) {
     const dirs = glob.endsWith("/*")
-      ? readdirSync(join(root, glob.slice(0, -2)), { withFileTypes: true })
+      ? NodeFS.readdirSync(NodePath.join(root, glob.slice(0, -2)), { withFileTypes: true })
           .filter((d) => d.isDirectory())
           .map((d) => `${glob.slice(0, -2)}/${d.name}`)
       : [glob];
     for (const dir of dirs) {
-      const manifestPath = join(root, dir, "package.json");
-      if (!existsSync(manifestPath)) continue;
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      const manifestPath = NodePath.join(root, dir, "package.json");
+      if (!NodeFS.existsSync(manifestPath)) continue;
+      const manifest = JSON.parse(NodeFS.readFileSync(manifestPath, "utf8"));
       const deps = new Set(
         Object.keys({
           ...manifest.dependencies,
@@ -60,7 +60,7 @@ function listPackages() {
 }
 
 const packages = listPackages();
-const changed = readFileSync(0, "utf8")
+const changed = NodeFS.readFileSync(0, "utf8")
   .split("\n")
   .map((line) => line.trim())
   .filter(Boolean)

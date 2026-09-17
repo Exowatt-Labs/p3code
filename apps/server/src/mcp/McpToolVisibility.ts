@@ -21,5 +21,5 @@ export const isMcpToolVisibleToScope = (
   scope: McpInvocationContext.McpInvocationScope,
   toolName: string,
 ): boolean =>
-  scope.principal === "provider-session" ||
+  scope.principal !== "environment-session" ||
   !PROVIDER_ONLY_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix));

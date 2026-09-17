@@ -126,6 +126,7 @@ Combine keys with `!` for not, `&&` for and, `||` for or, and parentheses:
 ```json
 { "key": "mod+j", "command": "terminal.toggle", "when": "terminalOpen && !terminalFocus" }
 ```
+
 `settings.open` opens Settings and defaults to `mod+,` (⌘, on macOS), matching the desktop
 "Settings..." menu item.
 `commandPalette.toggle` opens the Command Palette and remains `mod+k` (⌘K on macOS).

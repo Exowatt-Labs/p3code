@@ -47,7 +47,7 @@ export const ExowattFeadsTestResult = Schema.Struct({
 });
 export type ExowattFeadsTestResult = typeof ExowattFeadsTestResult.Type;
 
-export class ExowattFeadsError extends Schema.TaggedErrorClass<ExowattFeadsError>()(
+export class ExowattFeadsError extends Schema.TaggedError<ExowattFeadsError>()(
   "ExowattFeadsError",
   {
     operation: Schema.String,

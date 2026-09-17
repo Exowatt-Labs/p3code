@@ -55,7 +55,9 @@ export interface McpInvocationScope {
 
 /** A credential the server issued to one provider session, bound to the thread it runs. */
 export interface McpProviderSessionScope extends McpInvocationScopeBase {
-  readonly principal: "provider-session";
+  // Optional so upstream's provider-shaped scopes (no principal) keep working:
+  // anything that is not an environment session is a provider session.
+  readonly principal?: "provider-session";
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
@@ -115,6 +117,18 @@ const missingCapability = (
     ? new PreviewAutomationUnavailableError({ capability, ...fields })
     : new McpCapabilityUnavailableError({ capability, ...fields });
 };
+
+/**
+ * Exowatt: capabilities that act on the calling thread (the preview broker
+ * routes by it, device sessions and pull-request links hang off it). Only a
+ * provider session has one, so these narrow the scope; "command-center" is a
+ * plain grant that environment-auth bearer sessions hold too.
+ */
+export type McpThreadBoundCapability = Exclude<McpCapability, "command-center">;
+
+export type McpCapabilityScope<C extends McpCapability> = C extends McpThreadBoundCapability
+  ? McpProviderSessionScope
+  : McpInvocationScope;
 
 export const requireMcpCapability = <const C extends McpCapability>(
   capability: C,

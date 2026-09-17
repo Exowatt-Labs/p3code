@@ -399,7 +399,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-runtime-p3-" });
-      const finalPaths = pinnedRuntimePaths(path, baseDir, "1.2.3");
+      const finalPaths = pinnedRuntimePaths(path, baseDir, "1.2.3", "linux");
       yield* fs.makeDirectory(path.dirname(finalPaths.entryPath), { recursive: true });
       yield* fs.writeFileString(finalPaths.entryPath, "export {};\n");
       yield* fs.writeFileString(finalPaths.sentinelPath, "1.2.3\n");
@@ -429,6 +429,10 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         version: "1.2.3",
         fs,
         path,
+        platform: "linux",
+        arch: "x64",
+        // The refusal fires before any download; a fetch here would be a bug.
+        httpClient: HttpClient.make(() => Effect.die("must not download when refused")),
         runner,
         validate: () =>
           Effect.sync(() => {
