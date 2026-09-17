@@ -45,16 +45,6 @@ function installAudioMocks() {
       disconnect() {}
     },
   );
-  let capturedBlob: Blob | undefined;
-  vi.spyOn(URL, "createObjectURL").mockImplementation((value) => {
-    capturedBlob = value as Blob;
-    return "blob:voice";
-  });
-  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(await capturedBlob!.arrayBuffer())),
-  );
   return track;
 }
 

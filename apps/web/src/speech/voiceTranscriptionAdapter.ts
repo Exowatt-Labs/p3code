@@ -1,6 +1,12 @@
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import {
+  createRuntimeCommand,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { transcribeEnvironmentWav } from "@t3tools/client-runtime/state/voice-transcription";
-import { runtime } from "../lib/runtime";
+import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export type VoiceTranscriptionHttp = (
   prepared: PreparedConnection,
@@ -8,9 +14,25 @@ export type VoiceTranscriptionHttp = (
   signal: AbortSignal,
 ) => Promise<{ readonly text: string; readonly locale?: string }>;
 
-const liveTranscribeVoiceWav: VoiceTranscriptionHttp = async (prepared, wav, signal) => ({
-  text: await runtime.runPromise(transcribeEnvironmentWav({ prepared, wav, signal })),
+const transcribeVoiceCommand = createRuntimeCommand(connectionAtomRuntime, {
+  label: "voice:transcribe",
+  execute: (input: {
+    readonly prepared: PreparedConnection;
+    readonly wav: Uint8Array;
+    readonly signal: AbortSignal;
+  }) => transcribeEnvironmentWav(input),
 });
+
+const liveTranscribeVoiceWav: VoiceTranscriptionHttp = async (prepared, wav, signal) => {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    transcribeVoiceCommand,
+    { prepared, wav, signal },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  return { text: result.value };
+};
 
 let transcribeVoiceWavImpl: VoiceTranscriptionHttp = liveTranscribeVoiceWav;
 

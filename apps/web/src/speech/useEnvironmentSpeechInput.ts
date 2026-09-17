@@ -32,7 +32,12 @@ type HookInput = {
 
 export function useEnvironmentSpeechInput(input: HookInput) {
   const prepared = Option.getOrNull(usePreparedConnection(input.environmentId));
-  const [state, setState] = useState<VoiceInputState>(INITIAL_STATE);
+  const [controllerState, setControllerState] = useState({
+    prepared,
+    value: INITIAL_STATE,
+  });
+  const state: VoiceInputState =
+    controllerState.prepared === prepared ? controllerState.value : INITIAL_STATE;
   const [level, setLevel] = useState(0);
   const controllerRef = useRef<VoiceInputController | null>(null);
   const latestInputRef = useRef(input);
@@ -100,7 +105,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       commitDraft: (text, selection) => latestInputRef.current.commitDraft(text, selection),
       onStateChange: (next) => {
         if (!disposed) {
-          setState(next);
+          setControllerState({ prepared, value: next });
           if (next.phase !== "recording") setLevel(0);
           if (next.phase === "idle" || next.phase === "error") platform.cancelRecording();
         }

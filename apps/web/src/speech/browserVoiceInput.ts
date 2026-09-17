@@ -28,6 +28,8 @@ export function createBrowserVoiceInputPlatform(input: {
 } {
   let stream: MediaStream | undefined;
   let recordingUri: string | null = null;
+  let recordingSequence = 0;
+  const recordings = new Map<string, Uint8Array>();
   let chunks: Float32Array<ArrayBuffer>[] = [];
   let audioContext: AudioContext | undefined;
   let worklet: AudioWorkletNode | undefined;
@@ -96,7 +98,7 @@ export function createBrowserVoiceInputPlatform(input: {
         const permission = await requestPermission();
         if (!permission.granted) throw new Error("Microphone access is required for voice input.");
       }
-      if (recordingUri) URL.revokeObjectURL(recordingUri);
+      if (recordingUri) recordings.delete(recordingUri);
       recordingUri = null;
       chunks = [];
       try {
@@ -171,11 +173,8 @@ export function createBrowserVoiceInputPlatform(input: {
         await pending;
         if (chunks.length > 0) {
           const wav = encodeMonoPcmWav(chunks, 16_000);
-          const wavBuffer = wav.buffer.slice(
-            wav.byteOffset,
-            wav.byteOffset + wav.byteLength,
-          ) as ArrayBuffer;
-          recordingUri = URL.createObjectURL(new Blob([wavBuffer], { type: "audio/wav" }));
+          recordingUri = `memory:voice-recording-${++recordingSequence}`;
+          recordings.set(recordingUri, wav);
         }
       } finally {
         clearTimeout(timeout);
@@ -191,8 +190,8 @@ export function createBrowserVoiceInputPlatform(input: {
       return {
         locale: "en-US",
         transcribe: async (uri, options) => {
-          const response = await fetch(uri, { signal: options.signal });
-          const wav = new Uint8Array(await response.arrayBuffer());
+          const wav = recordings.get(uri);
+          if (!wav) throw new Error("Voice recording is no longer available.");
           const result = await transcribeVoiceWav(input.prepared, wav, options.signal);
           return result.text;
         },
@@ -209,7 +208,7 @@ export function createBrowserVoiceInputPlatform(input: {
       cleanupCapture();
     },
     deleteRecording: (uri) => {
-      URL.revokeObjectURL(uri);
+      recordings.delete(uri);
       if (recordingUri === uri) recordingUri = null;
     },
   };
