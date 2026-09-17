@@ -1471,6 +1471,7 @@ export interface ChatComposerHandle {
     value: string;
     cursor: number;
     expandedCursor: number;
+    selection: { start: number; end: number };
     contextIds: string[];
   };
   resetCursorState: (options?: {
@@ -3794,12 +3795,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     value: string;
     cursor: number;
     expandedCursor: number;
+    selection: { start: number; end: number };
     contextIds: string[];
   } => {
     const editorSnapshot = composerEditorRef.current?.readSnapshot();
     if (editorSnapshot) {
       return editorSnapshot;
     }
+    const expandedCursor = expandCollapsedComposerCursor(promptRef.current, composerCursor);
     return {
       value: promptRef.current,
       cursor: composerCursor,
@@ -7219,7 +7222,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       showPlanFollowUpPrompt={false}
                       promptHasText={false}
                       isSendBusy={isSendBusy}
-                      sendDisabledReason={sendDisabledReason}
+                      sendDisabledReason={voiceSendDisabledReason}
                       isConnecting={isConnecting}
                       isEnvironmentUnavailable={
                         environmentUnavailable !== null ||
@@ -7278,6 +7281,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   }
                   className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
                 >
+                  <ComposerSpeechButton
+                    state={speechInput.state}
+                    progress={null}
+                    disabled={
+                      !speechInput.available ||
+                      isConnecting ||
+                      isComposerApprovalState ||
+                      activePendingProgress !== null
+                    }
+                    disabledReason={
+                      activePendingProgress !== null
+                        ? "Voice input is unavailable while answering a question"
+                        : !speechInput.available
+                          ? "Voice input is unavailable in this browser"
+                          : undefined
+                    }
+                    onStart={() => void speechInput.start()}
+                    onCancel={() => void speechInput.cancel()}
+                  />
                   {showComposerAttachAction ? (
                     <>
                       <input
@@ -7349,7 +7371,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     }
                     promptHasText={prompt.trim().length > 0}
                     isSendBusy={isSendBusy}
-                    sendDisabledReason={sendDisabledReason}
+                    sendDisabledReason={voiceSendDisabledReason}
                     isConnecting={isConnecting}
                     isEnvironmentUnavailable={
                       environmentUnavailable !== null ||
@@ -7377,6 +7399,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       ? { onCompactContext: compactThreadContextStable }
                       : {})}
                   />
+                  {speechInput.available ? (
+                    <ComposerSpeechRecordingPill
+                      state={speechInput.state}
+                      progress={null}
+                      level={speechInput.level}
+                      onStop={() => void speechInput.stop()}
+                      onCancel={() => void speechInput.cancel()}
+                    />
+                  ) : null}
                 </div>
               </div>
             )}
