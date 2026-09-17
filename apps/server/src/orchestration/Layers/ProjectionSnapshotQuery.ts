@@ -316,8 +316,12 @@ function foldAsciiCase(value: string): string {
   return value.replace(/[A-Z]/g, (character) => character.toLowerCase());
 }
 
+function normalizeSearchText(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
 function buildSearchSnippet(text: string, query: string): string {
-  const normalizedText = text.replace(/\s+/g, " ").trim();
+  const normalizedText = normalizeSearchText(text);
   if (normalizedText.length <= 240) {
     return normalizedText;
   }
@@ -1058,7 +1062,26 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     Result: ProjectionThreadSearchRow,
     execute: ({ pattern, limit }) =>
       sql`
-        WITH ranked AS (
+        -- This remains a bounded local LIKE scan. Normalize in the query rather
+        -- than changing the projection schema or introducing an FTS migration.
+        WITH RECURSIVE raw_searchable AS (
+          SELECT
+            threads.thread_id AS thread_id,
+            threads.project_id AS project_id,
+            'title' AS source,
+            threads.title AS match_text,
+            NULL AS message_created_at,
+            0 AS match_rank,
+            threads.updated_at AS thread_updated_at,
+            NULL AS message_id,
+            threads.title AS raw_text
+          FROM projection_threads AS threads
+          INNER JOIN projection_projects AS projects
+            ON projects.project_id = threads.project_id
+          WHERE threads.deleted_at IS NULL
+            AND threads.archived_at IS NULL
+            AND projects.deleted_at IS NULL
+          UNION ALL
           SELECT
             threads.thread_id AS thread_id,
             threads.project_id AS project_id,
@@ -1069,20 +1092,12 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             messages.text AS match_text,
             messages.created_at AS message_created_at,
             CASE messages.role
-              WHEN 'user' THEN 0
-              ELSE 1
+              WHEN 'user' THEN 1
+              ELSE 2
             END AS match_rank,
             threads.updated_at AS thread_updated_at,
-            ROW_NUMBER() OVER (
-              PARTITION BY threads.thread_id
-              ORDER BY
-                CASE messages.role
-                  WHEN 'user' THEN 0
-                  ELSE 1
-                END ASC,
-                messages.created_at DESC,
-                messages.message_id ASC
-            ) AS thread_match_rank
+            messages.message_id AS message_id,
+            messages.text AS raw_text
           FROM projection_thread_messages AS messages
           INNER JOIN projection_threads AS threads
             ON threads.thread_id = messages.thread_id
@@ -1092,18 +1107,57 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             AND threads.archived_at IS NULL
             AND projects.deleted_at IS NULL
             AND messages.is_streaming = 0
-            AND (
-              messages.role = 'user'
-              OR (
-                messages.role = 'assistant'
-                AND messages.message_id IN (
-                  SELECT turns.assistant_message_id
-                  FROM projection_turns AS turns
-                  WHERE turns.assistant_message_id IS NOT NULL
-                )
-              )
-            )
-            AND messages.text LIKE ${pattern} ESCAPE '!'
+            AND messages.role IN ('user', 'assistant')
+        ), normalized_searchable AS (
+          SELECT
+            thread_id,
+            project_id,
+            source,
+            match_text,
+            message_created_at,
+            match_rank,
+            thread_updated_at,
+            message_id,
+            trim(
+              replace(replace(replace(replace(replace(replace(replace(replace(
+                replace(replace(replace(replace(replace(replace(replace(replace(
+                  replace(replace(replace(replace(replace(replace(replace(replace(raw_text,
+                    char(9), ' '), char(10), ' '), char(11), ' '), char(12), ' '),
+                    char(13), ' '), char(160), ' '), char(5760), ' '), char(8192), ' '),
+                    char(8193), ' '), char(8194), ' '), char(8195), ' '), char(8196), ' '),
+                    char(8197), ' '), char(8198), ' '), char(8199), ' '), char(8200), ' '),
+                    char(8201), ' '), char(8202), ' '), char(8232), ' '), char(8233), ' '),
+                    char(8239), ' '), char(8287), ' '), char(12288), ' '), char(65279), ' ')
+            ) AS normalized_text
+          FROM raw_searchable
+          UNION ALL
+          SELECT
+            thread_id,
+            project_id,
+            source,
+            match_text,
+            message_created_at,
+            match_rank,
+            thread_updated_at,
+            message_id,
+            replace(normalized_text, '  ', ' ')
+          FROM normalized_searchable
+          WHERE instr(normalized_text, '  ') > 0
+        ), ranked AS (
+          SELECT
+            thread_id,
+            project_id,
+            source,
+            match_text,
+            message_created_at,
+            match_rank,
+            thread_updated_at,
+            ROW_NUMBER() OVER (
+              PARTITION BY thread_id
+              ORDER BY match_rank ASC, message_created_at DESC, message_id ASC, match_text ASC
+            ) AS thread_match_rank
+          FROM normalized_searchable
+          WHERE normalized_text LIKE ${pattern} ESCAPE '!'
         )
         SELECT
           thread_id AS "threadId",
@@ -1113,10 +1167,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           message_created_at AS "messageCreatedAt"
         FROM ranked
         WHERE thread_match_rank = 1
-        ORDER BY
-          match_rank ASC,
-          thread_updated_at DESC,
-          thread_id ASC
+        ORDER BY match_rank ASC, thread_updated_at DESC, thread_id ASC
         LIMIT ${limit}
       `,
   });
@@ -3023,7 +3074,7 @@ pending_approval_requests AS (
   const searchThreads: ProjectionSnapshotQueryShape["searchThreads"] = Effect.fn(
     "ProjectionSnapshotQuery.searchThreads",
   )(function* (input) {
-    const escapedQuery = escapeLikePattern(input.query);
+    const escapedQuery = escapeLikePattern(normalizeSearchText(input.query));
     const rows = yield* searchActiveThreadRows({
       pattern: `%${escapedQuery}%`,
       limit: input.limit ?? 50,

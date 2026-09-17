@@ -132,8 +132,9 @@ export interface ProjectionSnapshotQueryShape {
   >;
 
   /**
-   * Search active thread navigation metadata, user messages, and canonical
-   * assistant outputs without hydrating thread detail snapshots.
+   * Search active thread titles, user messages, and assistant messages without
+   * hydrating thread detail snapshots. The bounded local scan normalizes
+   * JavaScript whitespace runs on both sides of the LIKE match.
    */
   readonly searchThreads: (
     input: OrchestrationSearchThreadsInput,
