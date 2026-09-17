@@ -29,6 +29,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       "Thread search now finds phrases in titles, user messages, and assistant replies, including multi-word searches that span line breaks and repeated or Unicode whitespace.",
       "P3 thread sweeps can filter strictly after an ISO timestamp; use the server read time as the next boundary only after a complete page, and retry truncated pages with a larger limit. Thread summaries can also be fetched in atomic batches of up to 20 threads.",
+      "Use the microphone button in the composer to dictate through Exowatt's AWS-hosted gateway; transcripts are inserted as editable drafts and never sent to the agent automatically.",
       "Changing a thread's model after its provider session has stopped now saves the choice for the next session without showing a misleading failure.",
     ],
   },

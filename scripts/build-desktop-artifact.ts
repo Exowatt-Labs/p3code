@@ -61,6 +61,8 @@ const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 // Keep P3's native app identity distinct from stock T3 Code. User data and
 // deep-link schemes intentionally remain on their existing `t3code` names.
 const DESKTOP_APP_ID = "com.exowatt.p3code";
+export const MAC_MICROPHONE_USAGE_DESCRIPTION =
+  "P3 Code uses the microphone for voice dictation in the composer.";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -2640,6 +2642,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       target: target === "dmg" && !dmgOnly ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
+      extendInfo: {
+        NSMicrophoneUsageDescription: MAC_MICROPHONE_USAGE_DESCRIPTION,
+      },
       protocols: [
         {
           name: PRODUCT_BASE_NAME,
