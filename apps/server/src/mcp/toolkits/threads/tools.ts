@@ -35,7 +35,7 @@ import {
   ThreadsSearchResult,
   ThreadsSnoozeInput,
   ThreadsSummariesInput,
-  ThreadsSummariesResult,
+  ThreadsSummariesToolResult,
   ThreadsSuperviseInput,
   ThreadsThreadDetail,
   ThreadsThreadListInput,
@@ -115,7 +115,7 @@ export const ProjectDeleteTool = Tool.make("project_delete", {
 
 export const ThreadListTool = Tool.make("thread_list", {
   description:
-    'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"]` is what the user must look at. Read-only.',
+    'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"]` is what the user must look at. Pass a parseable ISO `updatedAfter` to return only threads whose `updatedAt`, latest turn `requestedAt`, or latest turn `completedAt` is strictly newer. The result echoes it, includes `total` and `hasMore`, and provides a `serverTime` read boundary: use that boundary as the next `updatedAfter` only when `hasMore` is false; when true, repeat the same `updatedAfter` with a larger `limit`. Read-only.',
   parameters: ThreadsThreadListInput,
   success: ThreadsThreadListResult,
   failure: ThreadsToolError,
@@ -141,9 +141,9 @@ export const ThreadTranscriptTool = Tool.make("thread_transcript", {
 
 export const ThreadSummariesTool = Tool.make("thread_summaries", {
   description:
-    "The summaries a thread already produced, without running a model: the assistant's final message of the latest turn, latestWorkspaceState (the latest turn's endState, question, openItems, feadsEpic, and recordedAt; null once another turn starts), the digests its subagents and workflows reported when they finished, and the thread work log of what it did to other threads. pendingRequests remains authoritative for actionable questions. Read-only.",
+    "Read the summaries a thread already produced, without running a model: the assistant's final message of the latest turn, latestWorkspaceState (the latest turn's endState, question, openItems, feadsEpic, and recordedAt; null once another turn starts), the digests its subagents and workflows reported when they finished, and the thread work log of what it did to other threads. Pass exactly one of `threadId` for the existing single-thread response or `threadIds` for `{ summaries: [...] }` in request order; batches accept 1–20 IDs and fail atomically if any thread is missing or archived. pendingRequests remains authoritative for actionable questions. Read-only.",
   parameters: ThreadsSummariesInput,
-  success: ThreadsSummariesResult,
+  success: ThreadsSummariesToolResult,
   failure: ThreadsToolError,
   dependencies,
 })
@@ -167,7 +167,7 @@ export const ThreadStatusTool = Tool.make("thread_status", {
 
 export const ThreadSearchTool = Tool.make("thread_search", {
   description:
-    "Find threads by text, across titles, the user's messages and the assistant's replies. Returns the snippet that matched per thread; follow up with thread_detail or thread_transcript. Read-only.",
+    "Find active threads by text in the title, any user message, or any assistant reply. Matching is case-insensitive, normalizes repeated and Unicode whitespace, and accepts phrases across transcript line breaks. Returns the snippet that matched per thread and identifies the source as title, user, or assistant; follow up with thread_detail or thread_transcript. Read-only.",
   parameters: ThreadsSearchInput,
   success: ThreadsSearchResult,
   failure: ThreadsToolError,
