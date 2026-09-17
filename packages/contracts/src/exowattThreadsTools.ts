@@ -170,6 +170,11 @@ export const ThreadsProjectListResult = Schema.Struct({
 });
 export type ThreadsProjectListResult = typeof ThreadsProjectListResult.Type;
 
+const ThreadListTimestamp = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/),
+  Schema.makeFilter((value) => Number.isFinite(Date.parse(value))),
+);
+
 export const ThreadsThreadListInput = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({ description: "Only threads in this project. Defaults to every project." }),
@@ -185,6 +190,12 @@ export const ThreadsThreadListInput = Schema.Struct({
       description: "Most recently updated threads to return. Defaults to 50.",
     }),
   ),
+  updatedAfter: Schema.optional(
+    ThreadListTimestamp.annotate({
+      description:
+        "Only return threads whose updatedAt, latest turn requestedAt, or latest turn completedAt is strictly after this ISO timestamp.",
+    }),
+  ),
 });
 export type ThreadsThreadListInput = typeof ThreadsThreadListInput.Type;
 
@@ -192,6 +203,15 @@ export const ThreadsThreadListResult = Schema.Struct({
   threads: Schema.Array(ThreadsThreadSummary),
   /** Threads that matched before `limit` was applied. */
   total: NonNegativeInt,
+  /** True when `total` is larger than the returned page. */
+  hasMore: Schema.Boolean,
+  /** The timestamp supplied by the caller, or null when no filter was used. */
+  updatedAfter: Schema.NullOr(IsoDateTime),
+  /**
+   * Read boundary. Use this as the next `updatedAfter` only when `hasMore` is
+   * false; otherwise repeat the same `updatedAfter` with a larger `limit`.
+   */
+  serverTime: IsoDateTime,
 });
 export type ThreadsThreadListResult = typeof ThreadsThreadListResult.Type;
 
@@ -242,8 +262,7 @@ export const ThreadsTranscriptResult = Schema.Struct({
 });
 export type ThreadsTranscriptResult = typeof ThreadsTranscriptResult.Type;
 
-export const ThreadsSummariesInput = Schema.Struct({
-  threadId: ThreadId.annotate({ description: "The thread to summarize." }),
+const threadsSummariesOptions = {
   limit: Schema.optional(
     PositiveInt.annotate({
       description: "Most recent entries to return per section. Defaults to 20.",
@@ -255,7 +274,27 @@ export const ThreadsSummariesInput = Schema.Struct({
         "Truncate each summary and the latest assistant message to this many characters. Defaults to 4000.",
     }),
   ),
-});
+} as const;
+
+export const ThreadsSummariesInput = Schema.Struct({
+  threadId: Schema.optional(ThreadId.annotate({ description: "The thread to summarize." })),
+  threadIds: Schema.optional(
+    Schema.Array(ThreadId).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
+      description:
+        "Up to 20 threads to summarize in request order. If any thread is missing or archived, the entire batch fails and no summaries are returned.",
+    }),
+  ),
+  ...threadsSummariesOptions,
+})
+  .check(
+    Schema.makeFilter(
+      (input) => (input.threadId === undefined) !== (input.threadIds === undefined),
+    ),
+  )
+  .annotate({
+    description:
+      "Pass exactly one of threadId for the existing single-thread response or threadIds for a batch response. A batch is atomic: any missing or archived thread fails the whole request.",
+  });
 export type ThreadsSummariesInput = typeof ThreadsSummariesInput.Type;
 
 /** A subagent / workflow task that finished, with the digest it reported. */
@@ -298,6 +337,18 @@ export const ThreadsSummariesResult = Schema.Struct({
   workLog: Schema.Array(ThreadsWorkLogEntry),
 });
 export type ThreadsSummariesResult = typeof ThreadsSummariesResult.Type;
+
+export const ThreadsSummariesBatchResult = Schema.Struct({
+  /** In the same order as the requested `threadIds`. */
+  summaries: Schema.Array(ThreadsSummariesResult),
+});
+export type ThreadsSummariesBatchResult = typeof ThreadsSummariesBatchResult.Type;
+
+export const ThreadsSummariesToolResult = Schema.Union([
+  ThreadsSummariesResult,
+  ThreadsSummariesBatchResult,
+]);
+export type ThreadsSummariesToolResult = typeof ThreadsSummariesToolResult.Type;
 
 export const ThreadsThreadTargetInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to act on." }),
