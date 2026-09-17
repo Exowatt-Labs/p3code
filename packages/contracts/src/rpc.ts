@@ -257,6 +257,7 @@ import {
   ProjectCloneStartResult,
   ProjectCloneSubscribeInput,
 } from "./projectClone.ts";
+import {
   ExowattHarnessConfigError,
   ExowattHarnessAssetInventoryResult,
   ExowattHarnessAssetListInput,

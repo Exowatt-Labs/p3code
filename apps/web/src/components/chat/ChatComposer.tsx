@@ -6839,7 +6839,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                 ? "Enable a provider in Settings to send a message"
                                 : phase === "disconnected"
                                   ? DISCONNECTED_COMPOSER_PLACEHOLDER
-                                  : props.supportsMessageQueue && (props.queuedMessageCount ?? 0) > 0
+                                  : props.supportsMessageQueue &&
+                                      (props.queuedMessageCount ?? 0) > 0
                                     ? "Add another message to the queue…"
                                     : "Ask anything, @tag files/folders, $use skills, or / for commands"
                     }

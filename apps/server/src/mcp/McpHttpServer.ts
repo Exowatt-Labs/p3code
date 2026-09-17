@@ -812,7 +812,7 @@ export const ThreadsToolkitRegistrationLive = McpServer.toolkit(ThreadsToolkit).
 );
 
 /** @deprecated Use ThreadsToolkitRegistrationLive. */
-export const ThreadsToolkitRegistrationLive = ThreadsToolkitRegistrationLive;
+export const CommandCenterToolkitRegistrationLive = ThreadsToolkitRegistrationLive;
 
 // Exowatt: client-settings push. Each handler requires the "command-center"
 // capability, which every P3-issued credential carries.

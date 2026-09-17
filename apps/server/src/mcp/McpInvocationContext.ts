@@ -22,7 +22,9 @@ interface McpInvocationScopeBase {
 
 /** A credential the server issued to one provider session, bound to the thread it runs. */
 export interface McpProviderSessionScope extends McpInvocationScopeBase {
-  readonly principal: "provider-session";
+  // Optional so upstream's provider-shaped scopes (no principal) keep working:
+  // anything that is not an environment session is a provider session.
+  readonly principal?: "provider-session";
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
@@ -71,7 +73,7 @@ const missingCapability = (
 ): PreviewAutomationUnavailableError | McpCapabilityUnavailableError => {
   const fields = {
     environmentId: invocation.environmentId,
-    ...(invocation.principal === "provider-session"
+    ...(invocation.principal !== "environment-session"
       ? {
           threadId: invocation.threadId,
           providerSessionId: invocation.providerSessionId,
@@ -84,15 +86,25 @@ const missingCapability = (
     : new McpCapabilityUnavailableError({ capability, ...fields });
 };
 
+/**
+ * Exowatt: capabilities that act on the calling thread (the preview broker
+ * routes by it, device sessions and pull-request links hang off it). Only a
+ * provider session has one, so these narrow the scope; "command-center" is a
+ * plain grant that environment-auth bearer sessions hold too.
+ */
+export type McpThreadBoundCapability = Exclude<McpCapability, "command-center">;
+
+export type McpCapabilityScope<C extends McpCapability> = C extends McpThreadBoundCapability
+  ? McpProviderSessionScope
+  : McpInvocationScope;
+
 export const requireMcpCapability = <const C extends McpCapability>(
   capability: C,
-): Effect.Effect<McpInvocationScope, McpCapabilityError<C>, McpInvocationContext> =>
+): Effect.Effect<McpCapabilityScope<C>, McpCapabilityError<C>, McpInvocationContext> =>
   Effect.flatMap(McpInvocationContext, (invocation) =>
-    // Exowatt: the preview broker routes by calling thread, so preview needs a
-    // provider session; every other capability is just the grant.
     invocation.capabilities.has(capability) &&
-    (capability !== "preview" || invocation.principal === "provider-session")
-      ? Effect.succeed(invocation)
-      : // The conditional type narrows what the literal argument decided at runtime.
-        Effect.fail(missingCapability(invocation, capability) as McpCapabilityError<C>),
+    (capability === "command-center" || invocation.principal !== "environment-session")
+      ? // The conditional types narrow what the literal argument decided at runtime.
+        Effect.succeed(invocation as McpCapabilityScope<C>)
+      : Effect.fail(missingCapability(invocation, capability) as McpCapabilityError<C>),
   ).pipe(Effect.withSpan("mcp.requireCapability"));

@@ -2586,7 +2586,7 @@ describe("PhiAdapter", () => {
         providerInstanceId: ProviderInstanceId.make("phi"),
         endpoint: "http://127.0.0.1:1/mcp",
         authorizationHeader: "Bearer test",
-        capabilities: ["preview", "command-center"],
+        capabilities: new Set(["preview", "command-center"] as const),
       });
       yield* adapter.startSession({
         threadId,

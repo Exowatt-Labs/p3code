@@ -2420,6 +2420,10 @@ const make = Effect.gen(function* () {
     switch (event.type) {
       case "thread.message-queue.updated":
       case "thread.session-set": {
+        // Upstream refines a vague generated title once the session settles;
+        // run that before the P3 queue handling below returns early.
+        if (event.type === "thread.session-set" && event.payload.session.status === "ready")
+          yield* maybeRefineThreadTitle(event.payload.threadId);
         const thread = yield* resolveThreadDetail(event.payload.threadId);
         if (!thread?.messageQueue?.entries.length) return;
         if (
@@ -2448,10 +2452,6 @@ const make = Effect.gen(function* () {
         else if (event.payload.titleState?.needsRefinement)
           yield* maybeRefineThreadTitle(event.payload.threadId);
         yield* exowattThreadIconWorker.enqueue(event);
-        return;
-      case "thread.session-set":
-        if (event.payload.session.status === "ready")
-          yield* maybeRefineThreadTitle(event.payload.threadId);
         return;
       case "thread.model-selection-set-requested":
         yield* processModelSelectionSetRequested(event);

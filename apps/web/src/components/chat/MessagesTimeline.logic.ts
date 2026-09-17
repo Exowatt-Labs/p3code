@@ -906,8 +906,12 @@ export function deriveMessagesTimelineRows(input: {
   expandedWorkGroupIds?: ReadonlySet<string>;
   isWorking: boolean;
   activeTurnStartedAt: string | null;
-  turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
-  supportsConversationRollback: boolean;
+  turnDiffSummaries?: ReadonlyArray<TurnDiffSummary>;
+  // P3: callers that already indexed the summaries (or precomputed the revert
+  // counts) pass them in so the timeline does not rebuild both maps per render.
+  turnDiffSummaryByAssistantMessageId?: ReadonlyMap<MessageId, TurnDiffSummary>;
+  revertTurnCountByUserMessageId?: ReadonlyMap<MessageId, number>;
+  supportsConversationRollback?: boolean;
   /** Task ids of subagents still working, used by the active tool indicator. */
   liveAgentTaskIds?: ReadonlySet<string> | undefined;
   /** Live bootstrap progress. Renders a stage card under the first user message. */

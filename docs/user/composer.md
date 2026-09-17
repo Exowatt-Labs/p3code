@@ -58,6 +58,7 @@ device until you sign back into the same account.
 On web and desktop, use Settings → Providers → **Models** to add an unlisted model with a custom
 name and options. Only options supported by the provider integration affect turns. Antigravity
 uses its account catalog and does not support custom models.
+
 ## Messages while the agent works
 
 On servers with message queues, sending another message while the agent is working adds it to
