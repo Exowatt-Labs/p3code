@@ -70,7 +70,7 @@ export function DraftHeroHints({
             </ProjectFact>
           ) : (
             <ProjectFact label="Default model">
-              <span className="text-muted-foreground/60">Choose in the composer</span>
+              <span className="text-muted-foreground/60">No default model</span>
             </ProjectFact>
           )}
           <ProjectFact
