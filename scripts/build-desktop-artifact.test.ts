@@ -692,6 +692,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       });
       assert.deepStrictEqual((mac.mac as Record<string, unknown>).target, ["dmg", "zip"]);
       assert.deepStrictEqual((mac.mac as Record<string, unknown>).extendInfo, {
+        // Upstream's screen-capture prompt plus the Exowatt dictation prompt.
+        NSScreenCaptureUsageDescription:
+          "T3 Code captures the active window when you use the window capture shortcut.",
         NSMicrophoneUsageDescription: MAC_MICROPHONE_USAGE_DESCRIPTION,
       });
       assert.deepStrictEqual((macDmgOnly.mac as Record<string, unknown>).target, ["dmg"]);
