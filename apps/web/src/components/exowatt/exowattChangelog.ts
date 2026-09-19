@@ -28,6 +28,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.0.42",
     items: [
       "Threads you have settled no longer nag outside P3: the `thread_list` MCP tool now reports whether each thread is settled, and can leave the settled ones out entirely, so a Stream Deck key or other external display only shows what you still have to look at.",
+      "A filter button next to the sidebar's sort button narrows the thread list to a time window (last 24 hours, 48 hours, or 7 days), to this device only, to threads waiting on you, or hides the Settled shelf; the button shows a dot while any filter is on, the menu has a Reset, and the thread you have open is never hidden.",
     ],
   },
   {

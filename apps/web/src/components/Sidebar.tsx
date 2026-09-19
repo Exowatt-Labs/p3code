@@ -258,6 +258,14 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
+import { ExowattSidebarThreadFilterControl } from "./ExowattSidebarThreadFilterControl";
+import {
+  EXOWATT_SIDEBAR_FILTER_DEFAULTS,
+  filterExowattSidebarProjects,
+  isExowattSidebarFilterActive,
+  threadPassesExowattSidebarFilter,
+  type ExowattSidebarFilterState,
+} from "./Sidebar.filter";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
 import {
@@ -2303,6 +2311,25 @@ export default function Sidebar() {
   const sidebarThreadGroupByProject = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
   const sidebarNestDispatched = useClientSettings((s) => s["exowatt.sidebarNestDispatched"]);
   const exowattProjectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
+  const sidebarFilterWindow = useClientSettings((s) => s["exowatt.sidebarFilterWindow"]);
+  const sidebarFilterThisDevice = useClientSettings((s) => s["exowatt.sidebarFilterThisDevice"]);
+  const sidebarFilterNeedsMe = useClientSettings((s) => s["exowatt.sidebarFilterNeedsMe"]);
+  const sidebarFilterHideSettled = useClientSettings((s) => s["exowatt.sidebarFilterHideSettled"]);
+  const exowattSidebarFilterActive = isExowattSidebarFilterActive({
+    window: sidebarFilterWindow,
+    thisDeviceOnly: sidebarFilterThisDevice,
+    needsMeOnly: sidebarFilterNeedsMe,
+    hideSettled: sidebarFilterHideSettled,
+  });
+  const exowattSidebarFilter = useMemo(
+    (): ExowattSidebarFilterState => ({
+      window: sidebarFilterWindow,
+      thisDeviceOnly: sidebarFilterThisDevice,
+      needsMeOnly: sidebarFilterNeedsMe,
+      hideSettled: sidebarFilterHideSettled,
+    }),
+    [sidebarFilterHideSettled, sidebarFilterNeedsMe, sidebarFilterThisDevice, sidebarFilterWindow],
+  );
   const exowattDensity = useClientSettings((s) => s["exowatt.sidebarDensity"]);
   const { collapsedProjectKeys, toggleProjectCollapsed } = useExowattSidebarCollapsedProjects();
   const { collapsedRelationshipKeys, toggleRelationshipCollapsed } =
@@ -2412,6 +2439,10 @@ export default function Sidebar() {
     [routeDraftThread, routeTarget],
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
+  // Only an active filter needs to know which thread is open (to never hide
+  // it); keeping this null otherwise stops navigation alone from invalidating
+  // the whole thread partition.
+  const filterRouteThreadKey = exowattSidebarFilterActive ? routeThreadKey : null;
   const routeTargetRef = useRef(routeTarget);
   routeTargetRef.current = routeTarget;
   // Post-settle navigation validates against the CURRENT route, not the one
@@ -2456,13 +2487,18 @@ export default function Sidebar() {
   const unsortedProjectGroups = useMemo(
     () =>
       buildSidebarProjectSnapshots({
-        projects: sidebarProjectSortOrder === "manual" ? orderedProjects : projects,
+        // "This device only" hides whole projects that live on another server.
+        projects: filterExowattSidebarProjects(
+          sidebarProjectSortOrder === "manual" ? orderedProjects : projects,
+          { filter: exowattSidebarFilter, primaryEnvironmentId },
+        ),
         settings: projectGroupingSettings,
         primaryEnvironmentId,
         resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
       }),
     [
       environmentLabelById,
+      exowattSidebarFilter,
       orderedProjects,
       primaryEnvironmentId,
       projectGroupingSettings,
@@ -2743,11 +2779,23 @@ export default function Sidebar() {
     // memo exactly at the next wake boundary.
     void snoozeWakeTick;
     const preciseNow = new Date().toISOString();
+    const filterNowMs = Date.parse(preciseNow);
     const visible = threads.filter(
       (thread) =>
         thread.archivedAt === null &&
         (scopedProjectKeys === null ||
-          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+          scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)) &&
+        // Sidebar filters run before classification so every shelf (pinned
+        // included) honours them; the open thread is never filtered away.
+        threadPassesExowattSidebarFilter({
+          thread,
+          filter: exowattSidebarFilter,
+          nowMs: filterNowMs,
+          primaryEnvironmentId,
+          isCurrentThread:
+            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) ===
+            filterRouteThreadKey,
+        }),
     );
     const pinned: EnvironmentThreadShell[] = [];
     const active: EnvironmentThreadShell[] = [];
@@ -2813,6 +2861,15 @@ export default function Sidebar() {
     // web and mobile from the same data.
     const sortedPinned = sortPinnedThreadsForSidebar(pinned);
     const sortedActive = active.toSorted(compareThreads);
+    // "Hide settled" drops the whole shelf (header included, since an empty
+    // shelf renders nothing) but never strands the open thread.
+    const shelvedSettled = exowattSidebarFilter.hideSettled
+      ? settled.filter(
+          (thread) =>
+            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) ===
+            filterRouteThreadKey,
+        )
+      : settled;
     return {
       pinnedThreads:
         optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
@@ -2842,12 +2899,15 @@ export default function Sidebar() {
               getId: (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
             }),
       snoozedThreads: snoozed.toSorted(compareThreads),
-      settledThreads: settled.toSorted(compareThreads),
+      settledThreads: shelvedSettled.toSorted(compareThreads),
       snoozeNow: preciseNow,
     };
   }, [
+    exowattSidebarFilter,
     nowMinute,
     optimisticDrop,
+    primaryEnvironmentId,
+    filterRouteThreadKey,
     projectGroupSortKeyByPhysicalProject,
     scopedProjectKeys,
     serverConfigs,
@@ -5087,20 +5147,51 @@ export default function Sidebar() {
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
               trailing={
-                <ExowattSidebarThreadSortControl
-                  mode={sidebarThreadSortMode}
-                  groupByProject={sidebarThreadGroupByProject}
-                  onModeChange={(mode: ExowattSidebarThreadSortMode) =>
-                    updateClientSettings({ "exowatt.sidebarSort": mode })
-                  }
-                  onGroupByProjectChange={(enabled) =>
-                    updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
-                  }
-                  projectSort={exowattProjectSort}
-                  onProjectSortChange={(sort) =>
-                    updateClientSettings({ "exowatt.sidebarProjectSort": sort })
-                  }
-                />
+                <>
+                  <ExowattSidebarThreadSortControl
+                    mode={sidebarThreadSortMode}
+                    groupByProject={sidebarThreadGroupByProject}
+                    onModeChange={(mode: ExowattSidebarThreadSortMode) =>
+                      updateClientSettings({ "exowatt.sidebarSort": mode })
+                    }
+                    onGroupByProjectChange={(enabled) =>
+                      updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
+                    }
+                    projectSort={exowattProjectSort}
+                    onProjectSortChange={(sort) =>
+                      updateClientSettings({ "exowatt.sidebarProjectSort": sort })
+                    }
+                  />
+                  <ExowattSidebarThreadFilterControl
+                    filter={exowattSidebarFilter}
+                    onFilterChange={(patch) =>
+                      updateClientSettings({
+                        ...(patch.window === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterWindow": patch.window }),
+                        ...(patch.thisDeviceOnly === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterThisDevice": patch.thisDeviceOnly }),
+                        ...(patch.needsMeOnly === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterNeedsMe": patch.needsMeOnly }),
+                        ...(patch.hideSettled === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterHideSettled": patch.hideSettled }),
+                      })
+                    }
+                    onReset={() =>
+                      updateClientSettings({
+                        "exowatt.sidebarFilterWindow": EXOWATT_SIDEBAR_FILTER_DEFAULTS.window,
+                        "exowatt.sidebarFilterThisDevice":
+                          EXOWATT_SIDEBAR_FILTER_DEFAULTS.thisDeviceOnly,
+                        "exowatt.sidebarFilterNeedsMe": EXOWATT_SIDEBAR_FILTER_DEFAULTS.needsMeOnly,
+                        "exowatt.sidebarFilterHideSettled":
+                          EXOWATT_SIDEBAR_FILTER_DEFAULTS.hideSettled,
+                      })
+                    }
+                  />
+                </>
               }
             />
           </SidebarGroup>
