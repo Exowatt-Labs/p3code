@@ -901,6 +901,13 @@ export const ClientSettingsToolkitRegistrationLive = McpServer.toolkit(ClientSet
   Layer.provide(ClientSettingsToolkitHandlersLive),
 );
 
+// Exowatt: bring a thread on screen in every connected client. Requires the
+// "command-center" capability. Deliberately not in the Phi in-app tool
+// catalog: an agent must not yank the user's view around.
+export const ThreadFocusToolkitRegistrationLive = McpServer.toolkit(ThreadFocusToolkit).pipe(
+  Layer.provide(ThreadFocusToolkitHandlersLive),
+);
+
 // Exowatt: harness, connector and feads tools. Each handler requires the
 // "command-center" capability; in-app agents may reconfigure their own harness.
 export const HarnessToolkitRegistrationLive = McpServer.toolkit(HarnessToolkit).pipe(
@@ -934,6 +941,7 @@ export const layer = Layer.mergeAll(
   DeviceToolkitRegistrationLive,
   ThreadsToolkitRegistrationLive,
   ClientSettingsToolkitRegistrationLive,
+  ThreadFocusToolkitRegistrationLive,
   HarnessToolkitRegistrationLive,
   SettingsToolkitRegistrationLive,
 ).pipe(Layer.provideMerge(McpTransportLive));

@@ -39,6 +39,7 @@ import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useDefaultThemeAdoption } from "../hooks/useDefaultTheme";
 import { useClientSettingsPushAdoption } from "../hooks/useClientSettingsPush";
+import { useThreadFocusRequestAdoption } from "../hooks/useThreadFocusRequest";
 import { useEnvironmentThemeSync } from "../hooks/useEnvironmentTheme";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
@@ -221,6 +222,7 @@ function RootRouteView() {
         <ContrastAppearanceSync />
         <EnvironmentThemeSync />
         <ClientSettingsPushSync />
+        <ThreadFocusRequestSync />
         <GlassAppearanceSync />
         <FontAppearanceSync />
         <ProviderAuthCallbackCoordinator />
@@ -271,6 +273,12 @@ function EnvironmentThemeSync() {
 /** Applies a client-settings push recorded on the primary environment (MCP `client_settings_apply`). */
 function ClientSettingsPushSync() {
   useClientSettingsPushAdoption();
+  return null;
+}
+
+/** Navigates to the thread a `thread_focus` MCP call asked every client to show. */
+function ThreadFocusRequestSync() {
+  useThreadFocusRequestAdoption();
   return null;
 }
 
