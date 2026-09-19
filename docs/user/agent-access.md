@@ -71,16 +71,16 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 
 **Reading threads**
 
-| Tool                | What it does                                                                                                                  |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `project_list`      | Projects on this server (needed for `thread_create`).                                                                         |
-| `thread_list`       | Threads, filtered by state (`needs-you`, `running`, `idle`, `archived`, …) or project.                                        |
-| `thread_search`     | Find threads by text across titles, your messages and the replies.                                                            |
-| `thread_status`     | Where one thread stands, and what it is waiting on you for.                                                                   |
-| `thread_detail`     | The rest of the thread: model, permission and interaction modes, branch, worktree, linked PR, pinned/snoozed/settled.         |
-| `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                  |
-| `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, thread work-log entries, and the latest assistant turn. |
-| `thread_diff`       | The code a thread changed, as a diff between its turn checkpoints — one turn, a range, or everything.                         |
+| Tool                | What it does                                                                                                                                                                                                                                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `project_list`      | Projects on this server (needed for `thread_create`).                                                                                                                                                                                                                                                                                  |
+| `thread_list`       | Threads, filtered by state (`needs-you`, `running`, `idle`, `archived`, …) or project. Each row carries `settled` (plus the raw `settledAt` / `settledOverride`), and `includeSettled: false` drops the threads you already moved to the settled shelf — `state: ["needs-you"], includeSettled: false` is what you must still look at. |
+| `thread_search`     | Find threads by text across titles, your messages and the replies.                                                                                                                                                                                                                                                                     |
+| `thread_status`     | Where one thread stands, and what it is waiting on you for.                                                                                                                                                                                                                                                                            |
+| `thread_detail`     | The rest of the thread: model, permission and interaction modes, branch, worktree, linked PR, pinned/snoozed/settled.                                                                                                                                                                                                                  |
+| `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                                                                                                                                                                                                                           |
+| `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, thread work-log entries, and the latest assistant turn.                                                                                                                                                                                                          |
+| `thread_diff`       | The code a thread changed, as a diff between its turn checkpoints — one turn, a range, or everything.                                                                                                                                                                                                                                  |
 
 **Running work**
 

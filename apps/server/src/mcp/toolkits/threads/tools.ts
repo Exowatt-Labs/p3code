@@ -115,7 +115,7 @@ export const ProjectDeleteTool = Tool.make("project_delete", {
 
 export const ThreadListTool = Tool.make("thread_list", {
   description:
-    'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"]` is what the user must look at. Pass a parseable ISO `updatedAfter` to return only threads whose `updatedAt`, latest turn `requestedAt`, or latest turn `completedAt` is strictly newer. The result echoes it, includes `total` and `hasMore`, and provides a `serverTime` read boundary: use that boundary as the next `updatedAfter` only when `hasMore` is false; when true, repeat the same `updatedAfter` with a larger `limit`. Read-only.',
+    'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"], includeSettled: false` is what the user must still look at (it drops the threads they already moved to the settled shelf). Every row carries `settled`, `settledAt` and `settledOverride`. Pass a parseable ISO `updatedAfter` to return only threads whose `updatedAt`, latest turn `requestedAt`, or latest turn `completedAt` is strictly newer. The result echoes it, includes `total` and `hasMore`, and provides a `serverTime` read boundary: use that boundary as the next `updatedAfter` only when `hasMore` is false; when true, repeat the same `updatedAfter` with a larger `limit`. Read-only.',
   parameters: ThreadsThreadListInput,
   success: ThreadsThreadListResult,
   failure: ThreadsToolError,

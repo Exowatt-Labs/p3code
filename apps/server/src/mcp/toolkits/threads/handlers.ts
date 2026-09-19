@@ -144,6 +144,19 @@ export function threadsThreadState(shell: OrchestrationThreadShell): ThreadsThre
   return "idle";
 }
 
+/**
+ * Whether the thread sits on the sidebar's settled shelf. One definition,
+ * shared by the summary projection and `thread_list`'s `includeSettled`
+ * filter: an explicit settle wins, an explicit un-settle ("active") wins over
+ * a stale stamp, and otherwise a `settledAt` stamp settles the thread.
+ */
+export function threadsThreadSettled(
+  shell: Pick<OrchestrationThreadShell, "settledOverride" | "settledAt">,
+): boolean {
+  if (shell.settledOverride === "settled") return true;
+  return (shell.settledAt ?? null) !== null && shell.settledOverride !== "active";
+}
+
 export function threadsThreadSummary(shell: OrchestrationThreadShell): ThreadsThreadSummary {
   return {
     threadId: shell.id,
@@ -157,6 +170,9 @@ export function threadsThreadSummary(shell: OrchestrationThreadShell): ThreadsTh
     hasPendingUserInput: shell.hasPendingUserInput,
     hasActionableProposedPlan: shell.hasActionableProposedPlan,
     supervision: shell.supervision ?? null,
+    settled: threadsThreadSettled(shell),
+    settledAt: shell.settledAt ?? null,
+    settledOverride: shell.settledOverride ?? null,
     updatedAt: shell.updatedAt,
   };
 }
@@ -189,7 +205,6 @@ export function threadsThreadDetail(
     pinned: (shell.pinnedAt ?? null) !== null,
     pinOrderKey: shell.pinOrderKey ?? null,
     snoozedUntil: shell.snoozedUntil ?? null,
-    settled: shell.settledOverride === "settled",
     archived: shell.archivedAt !== null,
     icon: shell.icon ?? null,
     origin: shell.origin ?? null,
@@ -866,6 +881,7 @@ const threadList = Effect.fn("ThreadsToolkit.thread_list")(function* (
     .filter((shell) => input.projectId === undefined || shell.projectId === input.projectId)
     .map(threadsThreadSummary)
     .filter((summary) => states.has(summary.state))
+    .filter((summary) => input.includeSettled !== false || !summary.settled)
     .filter(
       (summary) =>
         updatedAfterMs === undefined ||

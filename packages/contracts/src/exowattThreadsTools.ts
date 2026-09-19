@@ -104,6 +104,16 @@ const threadsThreadSummaryFields = {
   hasPendingUserInput: Schema.Boolean,
   hasActionableProposedPlan: Schema.Boolean,
   supervision: Schema.NullOr(ThreadSupervision),
+  /**
+   * true when the thread sits on the sidebar's settled shelf — the user is
+   * done with it for now. Derived from `settledOverride` / `settledAt` the
+   * same way the sidebar derives it.
+   */
+  settled: Schema.Boolean,
+  /** When the thread was put on the settled shelf; null when it is not. */
+  settledAt: Schema.NullOr(IsoDateTime),
+  /** The user's explicit settle/unsettle, when they made one; null otherwise. */
+  settledOverride: Schema.NullOr(Schema.Literals(["settled", "active"])),
   updatedAt: IsoDateTime,
 } as const;
 
@@ -144,8 +154,6 @@ export const ThreadsThreadDetail = Schema.Struct({
   pinOrderKey: Schema.NullOr(TrimmedNonEmptyString),
   /** Wake time while the thread is snoozed; null when it is not. */
   snoozedUntil: Schema.NullOr(IsoDateTime),
-  /** true when the user moved the thread to the settled shelf. */
-  settled: Schema.Boolean,
   archived: Schema.Boolean,
   icon: Schema.NullOr(SubagentIconName),
   /** The thread whose agent dispatched this one; null when created by hand. */
@@ -194,6 +202,12 @@ export const ThreadsThreadListInput = Schema.Struct({
     ThreadListTimestamp.annotate({
       description:
         "Only return threads whose updatedAt, latest turn requestedAt, or latest turn completedAt is strictly after this ISO timestamp.",
+    }),
+  ),
+  includeSettled: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Include threads the user put on the settled shelf (`settled: true`). Defaults to true. Pass false to drop them before `limit`; `total` and `hasMore` then count only the threads that were kept.",
     }),
   ),
 });

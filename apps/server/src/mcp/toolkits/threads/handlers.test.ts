@@ -51,6 +51,7 @@ import {
   threadsListenSummary,
   threadsNormalizeAnswers,
   threadsThreadDetail,
+  threadsThreadSettled,
   threadsThreadState,
   threadsThreadStatus,
   deriveThreadTitle,
@@ -458,6 +459,31 @@ describe("threadsThreadState", () => {
   });
 });
 
+describe("threadsThreadSettled", () => {
+  it("mirrors the sidebar's settled shelf rule", () => {
+    assert.isFalse(threadsThreadSettled(makeThread(WORKER_ID)));
+    assert.isTrue(
+      threadsThreadSettled(makeThread(WORKER_ID, { settledOverride: "settled", settledAt: NOW })),
+    );
+    // An explicit settle counts even before the stamp lands.
+    assert.isTrue(threadsThreadSettled(makeThread(WORKER_ID, { settledOverride: "settled" })));
+    // Auto-settled: a stamp with no override still settles the thread.
+    assert.isTrue(threadsThreadSettled(makeThread(WORKER_ID, { settledAt: NOW })));
+    // An explicit un-settle wins over a stale stamp.
+    assert.isFalse(
+      threadsThreadSettled(makeThread(WORKER_ID, { settledOverride: "active", settledAt: NOW })),
+    );
+    assert.isFalse(threadsThreadSettled(makeThread(WORKER_ID, { settledOverride: "active" })));
+  });
+
+  it("is what thread_status reports as `settled`", () => {
+    const status = threadsThreadStatus(makeThread(WORKER_ID, { settledAt: NOW }));
+    assert.isTrue(status.settled);
+    assert.strictEqual(status.settledAt, NOW);
+    assert.strictEqual(status.settledOverride, null);
+  });
+});
+
 describe("deriveThreadTitle", () => {
   it("uses the first non-empty line, trimmed to a sidebar-sized title", () => {
     assert.strictEqual(
@@ -617,6 +643,75 @@ describe("Threads read tools", () => {
         [[ARCHIVED_ID, "archived"]],
       );
       assert.strictEqual(archived.total, 1);
+    }),
+  );
+
+  it.effect("thread_list drops settled threads before the limit on includeSettled: false", () =>
+    Effect.gen(function* () {
+      const SETTLED_ID = ThreadId.make("thread-settled");
+      const AUTO_SETTLED_ID = ThreadId.make("thread-auto-settled");
+      const UNSETTLED_ID = ThreadId.make("thread-unsettled");
+      const harness = yield* makeHarness({
+        threads: [
+          makeThread(WORKER_ID, {
+            hasPendingApprovals: true,
+            updatedAt: "2026-09-03T14:00:00.000Z",
+          }),
+          makeThread(SETTLED_ID, {
+            hasPendingApprovals: true,
+            settledOverride: "settled",
+            settledAt: NOW,
+            updatedAt: "2026-09-03T13:00:00.000Z",
+          }),
+          makeThread(AUTO_SETTLED_ID, {
+            hasPendingApprovals: true,
+            settledAt: NOW,
+            updatedAt: "2026-09-03T12:00:00.000Z",
+          }),
+          makeThread(UNSETTLED_ID, {
+            hasPendingApprovals: true,
+            settledOverride: "active",
+            settledAt: NOW,
+            updatedAt: "2026-09-03T11:00:00.000Z",
+          }),
+        ],
+      });
+
+      const all = yield* threadsHandlers
+        .thread_list({ state: ["needs-you"] })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        all.threads.map((thread) => [thread.threadId, thread.settled]),
+        [
+          [WORKER_ID, false],
+          [SETTLED_ID, true],
+          [AUTO_SETTLED_ID, true],
+          [UNSETTLED_ID, false],
+        ],
+      );
+      assert.strictEqual(all.total, 4);
+
+      const unsettled = yield* threadsHandlers
+        .thread_list({ state: ["needs-you"], includeSettled: false })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        unsettled.threads.map((thread) => thread.threadId),
+        [WORKER_ID, UNSETTLED_ID],
+      );
+      // total/hasMore count only what survived the filter.
+      assert.strictEqual(unsettled.total, 2);
+      assert.isFalse(unsettled.hasMore);
+
+      // The filter runs before `limit`, so a page is never padded with settled rows.
+      const limited = yield* threadsHandlers
+        .thread_list({ state: ["needs-you"], includeSettled: false, limit: 1 })
+        .pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(
+        limited.threads.map((thread) => thread.threadId),
+        [WORKER_ID],
+      );
+      assert.strictEqual(limited.total, 2);
+      assert.isTrue(limited.hasMore);
     }),
   );
 
