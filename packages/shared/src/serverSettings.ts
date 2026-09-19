@@ -582,6 +582,9 @@ export function applyServerSettingsPatch(
           ),
         }
       : {}),
+    ...(patch.exowattThreadFocusRequest !== undefined
+      ? { exowattThreadFocusRequest: patch.exowattThreadFocusRequest }
+      : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
       : {}),

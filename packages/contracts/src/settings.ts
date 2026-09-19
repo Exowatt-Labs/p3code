@@ -1389,6 +1389,9 @@ export const ServerSettings = Schema.Struct({
   usageModelAliases: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  exowattThreadFocusRequest: ExowattThreadFocusRequest.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_EXOWATT_THREAD_FOCUS_REQUEST)),
+  ),
   /**
    * Whether P3 keeps itself connected to the coding harnesses installed on
    * this machine: at startup and every twelve hours it writes a `p3` MCP entry
