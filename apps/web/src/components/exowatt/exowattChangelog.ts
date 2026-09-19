@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "Threads you have settled no longer nag outside P3: the `thread_list` MCP tool now reports whether each thread is settled, and can leave the settled ones out entirely, so a Stream Deck key or other external display only shows what you still have to look at.",
+    ],
   },
   {
     version: "0.0.42-exowatt.71",
