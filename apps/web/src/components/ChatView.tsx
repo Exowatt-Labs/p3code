@@ -8408,6 +8408,20 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       </div>
                     </ComposerSurface.Shell>
+                    {isDraftHeroState ? (
+                      <div className="absolute inset-x-0 top-full z-0 pt-5">
+                        <DraftHeroHints
+                          keybindings={keybindings}
+                          project={draftHeroProjectSummary}
+                          onOpenProjectSettings={
+                            activeDraftLogicalProjectKey
+                              ? handleOpenDraftProjectSettings
+                              : undefined
+                          }
+                          onOpenKeybindings={handleOpenKeybindingsSettings}
+                        />
+                      </div>
+                    ) : null}
                     <div
                       aria-hidden
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
