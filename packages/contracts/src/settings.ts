@@ -733,6 +733,24 @@ export const EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH: ExowattClientSettingsPush = {
   setAt: "",
 };
 
+/**
+ * Exowatt: the thread every P3 client of this environment is asked to show
+ * (MCP `thread_focus`). Recorded as a server setting so it persists, streams
+ * with the rest of the server config, and each client acts on it exactly once
+ * per `requestedAt` generation, like `exowattClientSettingsPush`. A client
+ * that only sees it long after it was made ignores it. Empty `requestedAt`
+ * means nothing requested.
+ */
+export const ExowattThreadFocusRequest = Schema.Struct({
+  threadId: Schema.String.check(Schema.isMaxLength(128)),
+  requestedAt: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type ExowattThreadFocusRequest = typeof ExowattThreadFocusRequest.Type;
+export const EMPTY_EXOWATT_THREAD_FOCUS_REQUEST: ExowattThreadFocusRequest = {
+  threadId: "",
+  requestedAt: "",
+};
+
 // ── Server Settings (server-authoritative) ────────────────────
 
 const UsageModelTokenPrice = Schema.Number.check(
@@ -1490,6 +1508,9 @@ export const ServerSettings = Schema.Struct({
   exowattClientSettingsPush: ExowattClientSettingsPush.pipe(
     Schema.withDecodingDefault(Effect.succeed(EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH)),
   ),
+  exowattThreadFocusRequest: ExowattThreadFocusRequest.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_EXOWATT_THREAD_FOCUS_REQUEST)),
+  ),
   /**
    * Whether P3 keeps itself connected to the coding harnesses installed on
    * this machine: at startup and every twelve hours it writes a `p3` MCP entry
@@ -1762,6 +1783,7 @@ export const ServerSettingsPatch = Schema.Struct({
   // Whole-value replacement, like `providerInstances`: a new push supersedes the
   // previous one rather than merging its keys into it.
   exowattClientSettingsPush: Schema.optionalKey(ExowattClientSettingsPush),
+  exowattThreadFocusRequest: Schema.optionalKey(ExowattThreadFocusRequest),
   exowattAutoConnectHarnesses: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
