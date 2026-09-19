@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "External control surfaces (a Stream Deck key, a notification action) can now bring a thread on screen through the new `thread_focus` MCP tool; P3 navigates straight to it instead of only pinning it.",
+    ],
   },
   {
     version: "0.0.42-exowatt.70",
