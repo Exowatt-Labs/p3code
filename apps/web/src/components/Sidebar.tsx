@@ -288,6 +288,14 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
 import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
+import { ExowattSidebarThreadFilterControl } from "./ExowattSidebarThreadFilterControl";
+import {
+  EXOWATT_SIDEBAR_FILTER_DEFAULTS,
+  filterExowattSidebarProjects,
+  isExowattSidebarFilterActive,
+  threadPassesExowattSidebarFilter,
+  type ExowattSidebarFilterState,
+} from "./Sidebar.filter";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
 import {
@@ -4754,20 +4762,51 @@ export default function Sidebar() {
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
               trailing={
-                <ExowattSidebarThreadSortControl
-                  mode={sidebarThreadSortMode}
-                  groupByProject={sidebarThreadGroupByProject}
-                  onModeChange={(mode: ExowattSidebarThreadSortMode) =>
-                    updateClientSettings({ "exowatt.sidebarSort": mode })
-                  }
-                  onGroupByProjectChange={(enabled) =>
-                    updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
-                  }
-                  projectSort={exowattProjectSort}
-                  onProjectSortChange={(sort) =>
-                    updateClientSettings({ "exowatt.sidebarProjectSort": sort })
-                  }
-                />
+                <>
+                  <ExowattSidebarThreadSortControl
+                    mode={sidebarThreadSortMode}
+                    groupByProject={sidebarThreadGroupByProject}
+                    onModeChange={(mode: ExowattSidebarThreadSortMode) =>
+                      updateClientSettings({ "exowatt.sidebarSort": mode })
+                    }
+                    onGroupByProjectChange={(enabled) =>
+                      updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
+                    }
+                    projectSort={exowattProjectSort}
+                    onProjectSortChange={(sort) =>
+                      updateClientSettings({ "exowatt.sidebarProjectSort": sort })
+                    }
+                  />
+                  <ExowattSidebarThreadFilterControl
+                    filter={exowattSidebarFilter}
+                    onFilterChange={(patch) =>
+                      updateClientSettings({
+                        ...(patch.window === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterWindow": patch.window }),
+                        ...(patch.thisDeviceOnly === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterThisDevice": patch.thisDeviceOnly }),
+                        ...(patch.needsMeOnly === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterNeedsMe": patch.needsMeOnly }),
+                        ...(patch.hideSettled === undefined
+                          ? {}
+                          : { "exowatt.sidebarFilterHideSettled": patch.hideSettled }),
+                      })
+                    }
+                    onReset={() =>
+                      updateClientSettings({
+                        "exowatt.sidebarFilterWindow": EXOWATT_SIDEBAR_FILTER_DEFAULTS.window,
+                        "exowatt.sidebarFilterThisDevice":
+                          EXOWATT_SIDEBAR_FILTER_DEFAULTS.thisDeviceOnly,
+                        "exowatt.sidebarFilterNeedsMe": EXOWATT_SIDEBAR_FILTER_DEFAULTS.needsMeOnly,
+                        "exowatt.sidebarFilterHideSettled":
+                          EXOWATT_SIDEBAR_FILTER_DEFAULTS.hideSettled,
+                      })
+                    }
+                  />
+                </>
               }
             />
           </SidebarGroup>

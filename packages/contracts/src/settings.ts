@@ -80,6 +80,13 @@ export const ExowattSidebarThreadFilter = Schema.Literals([
 export type ExowattSidebarThreadFilter = typeof ExowattSidebarThreadFilter.Type;
 export const DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER: ExowattSidebarThreadFilter = "all";
 
+// Sidebar filter control (next to the sort control): a single-choice activity
+// window plus three independent toggles. "all" keeps every thread, matching the
+// pre-filter sidebar.
+export const ExowattSidebarFilterWindow = Schema.Literals(["all", "24h", "48h", "7d"]);
+export type ExowattSidebarFilterWindow = typeof ExowattSidebarFilterWindow.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW: ExowattSidebarFilterWindow = "all";
+
 export const ExowattAccent = Schema.Literals(["sunrise", "amber", "ocean", "orchid"]);
 export type ExowattAccent = typeof ExowattAccent.Type;
 export const DEFAULT_EXOWATT_ACCENT: ExowattAccent = "sunrise";
@@ -500,6 +507,20 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   "exowatt.sidebarNestDispatched": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  // P3 sidebar filter control. Defaults are "show everything", so a fresh
+  // client renders exactly the unfiltered sidebar.
+  "exowatt.sidebarFilterWindow": ExowattSidebarFilterWindow.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW)),
+  ),
+  "exowatt.sidebarFilterThisDevice": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarFilterNeedsMe": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarFilterHideSettled": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   "exowatt.sidebarProjectSort": ExowattSidebarProjectSort.pipe(
