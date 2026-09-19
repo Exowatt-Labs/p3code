@@ -79,6 +79,27 @@ describe("message queue", () => {
     expect(result.dispatch?.id).toBe("b");
     expect(result.queue.paused).toBe(true);
   });
+  it("releases the interrupt pause once the interrupted message leaves the queue", () => {
+    // Replays the production sequence on thread 59edf2a2 (2026-09-18): the one
+    // queued message was sent with "Stop and send", the provider consumed it,
+    // and the queue stayed paused with no entries — so every later message was
+    // shown as queued and never dispatched.
+    const sent = advanceMessageQueue(queue(entry("a", "interrupt")), advance("dispatch"), true);
+    expect(sent.dispatch?.id).toBe("a");
+    expect(sent.queue.paused).toBe(true);
+    const drained = advanceMessageQueue(sent.queue, advance("consumed", "a"), true).queue;
+    expect(drained.entries).toEqual([]);
+    expect(drained.paused).toBe(false);
+    // A message queued behind the interrupted turn still goes out when it ends.
+    const next = { ...drained, revision: drained.revision + 1, entries: [entry("b")] };
+    expect(advanceMessageQueue(next, advance("dispatch"), true).dispatch).toBeUndefined();
+    expect(advanceMessageQueue(next, advance("dispatch"), false).dispatch?.id).toBe("b");
+  });
+  it("keeps a deliberate pause while messages are still waiting", () => {
+    const q = update(queue(entry("a"), entry("b")), { action: "pause", paused: true });
+    expect(q.paused).toBe(true);
+    expect(advanceMessageQueue(q, advance("dispatch"), false).dispatch).toBeUndefined();
+  });
   it("rejects stale edits, incomplete reorders, and mutations of dispatched messages", () => {
     const q = queue(entry("a"), entry("b"));
     expect(() => update(q, { action: "remove", messageId: MessageId.make("a") }, 9)).toThrow(
