@@ -77,6 +77,13 @@ export const ExowattSidebarThreadFilter = Schema.Literals([
 export type ExowattSidebarThreadFilter = typeof ExowattSidebarThreadFilter.Type;
 export const DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER: ExowattSidebarThreadFilter = "all";
 
+// Sidebar filter control (next to the sort control): a single-choice activity
+// window plus three independent toggles. "all" keeps every thread, matching the
+// pre-filter sidebar.
+export const ExowattSidebarFilterWindow = Schema.Literals(["all", "24h", "48h", "7d"]);
+export type ExowattSidebarFilterWindow = typeof ExowattSidebarFilterWindow.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW: ExowattSidebarFilterWindow = "all";
+
 export const ExowattAccent = Schema.Literals(["sunrise", "amber", "ocean", "orchid"]);
 export type ExowattAccent = typeof ExowattAccent.Type;
 export const DEFAULT_EXOWATT_ACCENT: ExowattAccent = "sunrise";
@@ -557,6 +564,20 @@ export const ClientSettingsSchema = Schema.Struct({
   "exowatt.sidebarNestDispatched": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  // P3 sidebar filter control. Defaults are "show everything", so a fresh
+  // client renders exactly the unfiltered sidebar.
+  "exowatt.sidebarFilterWindow": ExowattSidebarFilterWindow.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW)),
+  ),
+  "exowatt.sidebarFilterThisDevice": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarFilterNeedsMe": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarFilterHideSettled": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   "exowatt.sidebarProjectSort": ExowattSidebarProjectSort.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT)),
   ),
@@ -717,6 +738,10 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   "exowatt.sidebarGroupByProject": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarNestDispatched": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarFilterWindow": Schema.optionalKey(ExowattSidebarFilterWindow),
+  "exowatt.sidebarFilterThisDevice": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarFilterNeedsMe": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarFilterHideSettled": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarProjectSort": Schema.optionalKey(ExowattSidebarProjectSort),
   exowattSidebarThreadFilter: Schema.optionalKey(ExowattSidebarThreadFilter),
   sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
