@@ -1,15 +1,14 @@
-import * as NodeModule from "node:module";
-
-import type {
-  DirItem,
-  DirSearchResult,
-  FileItem,
-  FileFinder as FileFinderType,
-  GrepCursor,
-  MixedItem,
-  MixedSearchResult,
-  Result,
-  SearchResult,
+import {
+  type DirItem,
+  type DirSearchResult,
+  type FileItem,
+  FileFinder,
+  type FileFinder as FileFinderType,
+  type GrepCursor,
+  type MixedItem,
+  type MixedSearchResult,
+  type Result,
+  type SearchResult,
 } from "@ff-labs/fff-node";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

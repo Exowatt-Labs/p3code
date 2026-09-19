@@ -1,6 +1,7 @@
 import "vite-plus/test/config";
 import { defineConfig, mergeConfig } from "vite-plus";
 import * as NodeModule from "node:module";
+import * as NodeUrl from "node:url";
 
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -97,6 +98,7 @@ export default mergeConfig(
         : {}),
       alias: {
         "jsonc-parser": jsoncParserEsmEntry,
+        ...(packExecutable ? { "@ff-labs/fff-node": fffNodeSeaEntry } : {}),
       },
       deps: {
         // alwaysBundle=false has no opinion; neverBundle must retain transitive native acceleration.
