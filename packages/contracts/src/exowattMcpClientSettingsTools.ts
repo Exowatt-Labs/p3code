@@ -14,7 +14,7 @@ import { ClientSettingsPatch } from "./settings.ts";
 export const ClientSettingsApplyInput = Schema.Struct({
   patch: ClientSettingsPatch.annotate({
     description:
-      "Client-local settings to set on every P3 client: appearance (glassOpacity, appearanceContrast, exowatt.accent, fontSize*, fontFamily*, fontSmoothing), sidebar (exowatt.sidebarDensity, exowatt.sidebarSort, exowatt.sidebarGroupByProject, exowatt.sidebarNestDispatched, sidebarThreadPreviewCount), confirmations (confirmQuit, confirmThreadArchive, confirmThreadDelete), browser defaults, timestampFormat, wordWrap, favorites, providerModelPreferences. Pass only the keys to change; at least one is required.",
+      "Client-local settings to set on every P3 client: appearance (glassOpacity, appearanceContrast, exowatt.accent, fontSize*, fontFamily*, fontSmoothing), sidebar (exowatt.sidebarDensity, exowatt.sidebarSort, exowatt.sidebarGroupByProject, exowatt.sidebarNestDispatched, sidebarThreadPreviewCount), sidebar filters (exowatt.sidebarFilterWindow: all|24h|48h|7d, exowatt.sidebarFilterThisDevice, exowatt.sidebarFilterNeedsMe, exowatt.sidebarFilterHideSettled), confirmations (confirmQuit, confirmThreadArchive, confirmThreadDelete), browser defaults, timestampFormat, wordWrap, favorites, providerModelPreferences. Pass only the keys to change; at least one is required.",
   }),
 });
 export type ClientSettingsApplyInput = typeof ClientSettingsApplyInput.Type;
