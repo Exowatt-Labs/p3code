@@ -25,7 +25,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.0.40",
+    upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.70",
+    date: "2026-09-19",
+    upstream: "0.0.42",
     items: [
       "SSH connections to Exowatt remotes now start reliably on Node 22 hosts instead of failing before the remote server comes online.",
     ],
