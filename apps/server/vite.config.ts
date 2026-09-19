@@ -1,6 +1,7 @@
 import "vite-plus/test/config";
 import { defineConfig, mergeConfig } from "vite-plus";
 import * as NodeModule from "node:module";
+import * as NodeUrl from "node:url";
 
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -73,6 +74,14 @@ const packExecutableTargets = packExecutableTarget
 const jsoncParserEsmEntry = NodeModule.createRequire(import.meta.url).resolve(
   "jsonc-parser/lib/esm/main.js",
 );
+// The published fff-node package exposes only an ESM import entry. Ordinary
+// npm and SSH-remote bundles must keep that import, while the SEA build needs a
+// filesystem-backed require. Alias only the executable build to a local shim;
+// unlike a source-level conditional, this lets Rolldown remove the ESM import
+// from the SEA module graph entirely.
+const fffNodeSeaEntry = NodeUrl.fileURLToPath(
+  new URL("./src/workspace/fffNodeSea.ts", import.meta.url),
+);
 
 export default mergeConfig(
   baseConfig,
@@ -109,6 +118,7 @@ export default mergeConfig(
         : {}),
       alias: {
         "jsonc-parser": jsoncParserEsmEntry,
+        ...(packExecutable ? { "@ff-labs/fff-node": fffNodeSeaEntry } : {}),
       },
       deps: {
         // Both halves are required. `alwaysBundle` forces the JS dependencies in
