@@ -379,6 +379,8 @@ import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
 import { isTimelineScrollTarget } from "./chat/timelineScrollTarget";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { DraftHeroHints } from "./chat/DraftHeroHints";
+import { resolveDraftHeroProjectSummary } from "./chat/DraftHeroHints.logic";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
@@ -3803,6 +3805,25 @@ export default function ChatView(props: ChatViewProps) {
     resourceKey: `git-status:${activeThreadKey ?? ""}:${gitStatusCwd ?? ""}`,
   });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  // What the empty new-thread screen tells the user about the selected
+  // project: folder, default model + harness, runtime mode, workspace mode.
+  const draftHeroProjectSummary = useMemo(
+    () =>
+      activeProject
+        ? resolveDraftHeroProjectSummary({
+            workspaceRoot: activeProject.workspaceRoot,
+            defaultModelSelection: activeProjectSettings.settings.defaultModelSelection,
+            defaultRuntimeMode: activeProjectSettings.settings.defaultRuntimeMode,
+            defaultThreadEnvMode: activeProjectSettings.settings.defaultThreadEnvMode,
+            sources: activeProjectSettings.sources,
+            providerEntries: providerInstanceEntries,
+          })
+        : null,
+    [activeProject, activeProjectSettings, providerInstanceEntries],
+  );
+  const handleOpenKeybindingsSettings = useCallback(() => {
+    void navigate({ to: "/settings/keybindings" });
+  }, [navigate]);
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
   const manualCompactionProviderAvailable = useMemo(
     () =>
@@ -10404,6 +10425,20 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       </div>
                     </ComposerSurface.Shell>
+                    {isDraftHeroState ? (
+                      <div className="absolute inset-x-0 top-full z-0 pt-5">
+                        <DraftHeroHints
+                          keybindings={keybindings}
+                          project={draftHeroProjectSummary}
+                          onOpenProjectSettings={
+                            activeDraftLogicalProjectKey
+                              ? handleOpenDraftProjectSettings
+                              : undefined
+                          }
+                          onOpenKeybindings={handleOpenKeybindingsSettings}
+                        />
+                      </div>
+                    ) : null}
                     <div
                       aria-hidden
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
