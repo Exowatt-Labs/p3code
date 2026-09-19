@@ -1,7 +1,7 @@
 import "vite-plus/test/config";
 import { defineConfig, mergeConfig } from "vite-plus";
 import * as NodeModule from "node:module";
-import * as NodeUrl from "node:url";
+import * as NodeURL from "node:url";
 
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
