@@ -6,11 +6,18 @@ type Update = Extract<OrchestrationCommand, { type: "thread.message-queue.update
 type Advance = Extract<OrchestrationCommand, { type: "thread.message-queue.advance" }>;
 
 const editable = (entry: QueuedMessage) => entry.status === "queued" || entry.status === "failed";
-const changed = (queue: MessageQueue, patch: Partial<MessageQueue>): MessageQueue => ({
-  ...queue,
-  ...patch,
-  revision: queue.revision + 1,
-});
+// Exowatt: an empty queue is never paused. `paused` is only visible — and only
+// resettable — through the queue panel, which renders nothing once the last
+// entry leaves. A dispatch in "interrupt" mode ("Stop and send") pauses the
+// queue implicitly, so interrupting the one queued message left the thread with
+// a hidden, permanently paused queue: every later message was accepted, shown
+// as queued, and never dispatched again. Clearing the flag as the queue drains
+// keeps the deliberate pauses (a stop or a failed delivery with entries still
+// waiting, both of which the panel shows with a Resume button) untouched.
+const changed = (queue: MessageQueue, patch: Partial<MessageQueue>): MessageQueue => {
+  const next = { ...queue, ...patch, revision: queue.revision + 1 };
+  return next.paused && next.entries.length === 0 ? { ...next, paused: false } : next;
+};
 
 export function updateMessageQueue(queue: MessageQueue, command: Update): MessageQueue {
   if (command.expectedRevision !== queue.revision) {
