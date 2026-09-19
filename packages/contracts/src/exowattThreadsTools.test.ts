@@ -26,6 +26,11 @@ describe("Threads MCP contract compatibility", () => {
       "2026-09-03T08:00:00-04:00",
     );
 
+    // includeSettled is optional so existing callers keep the old behaviour.
+    expect(decodeThreadListInput({}).includeSettled).toBeUndefined();
+    expect(decodeThreadListInput({ includeSettled: false }).includeSettled).toBe(false);
+    expect(() => decodeThreadListInput({ includeSettled: "no" })).toThrow();
+
     expect(() => decodeSummariesInput({ threadIds: [] })).toThrow();
     expect(() =>
       decodeSummariesInput({
