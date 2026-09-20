@@ -34,6 +34,7 @@ function ChatRouteGlobalShortcuts() {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread, routeThreadRef } =
     useHandleNewThread();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const { restartThreadSession } = useThreadActions();
   const legacySidebarEnabled = useLegacySidebarEnabled();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const projects = useProjects();
@@ -137,6 +138,15 @@ function ChatRouteGlobalShortcuts() {
         return;
       }
 
+      if (command === "thread.restartSession") {
+        event.preventDefault();
+        event.stopPropagation();
+        // Key repeat would queue duplicate stops and toasts.
+        if (event.repeat || !routeThreadRef || !activeThread) return;
+        void restartThreadSession(routeThreadRef).then(toastThreadSessionRestart);
+        return;
+      }
+
       if (command === "preview.toggle") {
         event.preventDefault();
         event.stopPropagation();
@@ -195,6 +205,7 @@ function ChatRouteGlobalShortcuts() {
     previewOpen,
     primaryEnvironmentId,
     projectGroupCount,
+    restartThreadSession,
     routeThreadRef,
     scratchEnvironmentId,
     selectedThreadKeysSize,
