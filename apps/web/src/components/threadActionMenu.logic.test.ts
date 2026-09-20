@@ -16,6 +16,7 @@ const baseState: ThreadActionMenuState = {
   isSnoozed: false,
   canSnoozeNow: true,
   isRegeneratingTitle: false,
+  canRestartSession: false,
   isRunning: false,
   supports: {
     settlement: true,
@@ -177,6 +178,11 @@ describe("buildThreadActionMenuItems", () => {
     );
     expect(snooze?.disabled).toBe(true);
     expect(snooze?.children?.map((child) => child.id)).toEqual(["snooze:hour", "snooze:custom"]);
+  });
+
+  it("offers restart only when a provider session is live", () => {
+    expect(ids({ ...baseState, canRestartSession: true })).toContain("restart-session");
+    expect(ids(baseState)).not.toContain("restart-session");
   });
 
   it("disables title regeneration while one is in flight", () => {
