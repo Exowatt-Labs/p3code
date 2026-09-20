@@ -1548,6 +1548,11 @@ const ThreadSessionStopCommand = Schema.Struct({
   // closes the race a post-settle snapshot read cannot: commands are decided
   // serially against the authoritative read model.
   onlyIfSettled: Schema.optional(Schema.Boolean),
+  // Restart-session stops are conditional on the turn state alone: the decider
+  // drops the stop if a turn is running or queued when the command is decided,
+  // so a client that checked "idle" a moment earlier cannot kill a turn another
+  // client started in between. The thread's settled state is irrelevant here.
+  onlyIfIdle: Schema.optional(Schema.Boolean),
 });
 
 const DispatchableClientOrchestrationCommand = Schema.Union([

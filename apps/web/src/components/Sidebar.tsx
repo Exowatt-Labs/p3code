@@ -131,6 +131,7 @@ import {
   useThreadSelectionStore,
 } from "../threadSelectionStore";
 import { useThreadActions } from "../hooks/useThreadActions";
+import { toastThreadSessionRestart } from "../lib/restartSessionToast";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
@@ -2349,6 +2350,7 @@ export default function Sidebar() {
     reorderActiveThread,
     archiveThread,
     deleteThread,
+    restartThreadSession,
   } = useThreadActions();
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -4658,6 +4660,7 @@ export default function Sidebar() {
               isSnoozed,
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
               isRegeneratingTitle,
+              canRestartSession: thread.session !== null && thread.session.status !== "stopped",
               isRunning:
                 thread.session?.status === "running" && thread.session.activeTurnId != null,
               supports: {
@@ -4729,6 +4732,9 @@ export default function Sidebar() {
             return;
           case "unpin":
             attemptUnpin(threadRef);
+            return;
+          case "restart-session":
+            toastThreadSessionRestart(await restartThreadSession(threadRef));
             return;
           case "rename":
             startThreadRename(threadRef, thread.title);
@@ -4853,6 +4859,7 @@ export default function Sidebar() {
       markThreadUnread,
       openProjectSettings,
       projectByKey,
+      restartThreadSession,
       serverConfigs,
       startThreadRename,
       updateThreadMetadata,
