@@ -42,7 +42,9 @@ export async function restartProviderSessions(input: {
     if (session === null || session.status === "stopped") return false;
     const instanceId = session.providerInstanceId ?? thread.modelSelection.instanceId;
     if (input.resolveDriver(thread.environmentId, instanceId) !== input.driver) return false;
-    if (session.status === "running" && session.activeTurnId !== null) {
+    // Any running/starting session is in flight — including one waiting on an
+    // approval, which reports `running` with a null activeTurnId.
+    if (session.status === "running" || session.status === "starting") {
       skippedRunning += 1;
       return false;
     }

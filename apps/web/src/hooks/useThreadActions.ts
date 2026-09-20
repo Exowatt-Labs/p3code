@@ -738,10 +738,11 @@ export function useThreadActions() {
         // Nothing to restart: the next turn starts a fresh session anyway.
         return AsyncResult.success("no-live-session" as const);
       }
+      // `running` covers approval-waiting sessions whose activeTurnId has not
+      // projected yet, so the status alone is the guard.
       if (
         resolved.thread.session.status === "starting" ||
-        (resolved.thread.session.status === "running" &&
-          resolved.thread.session.activeTurnId !== null)
+        resolved.thread.session.status === "running"
       ) {
         return AsyncResult.failure(
           Cause.fail(

@@ -38,6 +38,8 @@ describe("restartProviderSessions", () => {
         thread("idle", "idle"),
         thread("error", "error"),
         thread("running", "running", phi, "turn-1"),
+        thread("awaiting-approval", "running", phi, null),
+        thread("starting", "starting"),
         thread("stopped", "stopped"),
         thread("codex", "idle", codex),
       ],
@@ -50,7 +52,7 @@ describe("restartProviderSessions", () => {
     });
 
     expect(stopped).toEqual(["ready", "idle", "error"]);
-    expect(result).toEqual({ restarted: 3, failed: 0, skippedRunning: 1 });
+    expect(result).toEqual({ restarted: 3, failed: 0, skippedRunning: 3 });
   });
 
   it("continues after individual failures and reports them", async () => {

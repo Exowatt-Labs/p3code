@@ -2623,7 +2623,7 @@ function OpenCommandPaletteDialog(props: {
     if (command === "thread.restartSession") {
       event.preventDefault();
       event.stopPropagation();
-      if (!canRestartActiveThreadSession) return;
+      if (event.repeat || !canRestartActiveThreadSession) return;
       setOpen(false);
       void restartActiveThreadSession();
       return;

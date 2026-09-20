@@ -921,6 +921,17 @@ it.layer(NodeServices.layer)("settled thread decider", (it) => {
       }).pipe(Effect.flip);
       expect(busyRestartError._tag).toBe("OrchestrationCommandInvariantError");
 
+      // Waiting on an approval: still `running`, activeTurnId not projected.
+      const approvalRestartError = yield* decideOrchestrationCommand({
+        command: {
+          ...stopCommand("cmd-restart-approval"),
+          onlyIfSettled: undefined,
+          onlyIfIdle: true,
+        },
+        readModel: makeReadModel(null, null, makeSession("running")),
+      }).pipe(Effect.flip);
+      expect(approvalRestartError._tag).toBe("OrchestrationCommandInvariantError");
+
       const startingRestartError = yield* decideOrchestrationCommand({
         command: {
           ...stopCommand("cmd-restart-starting"),
