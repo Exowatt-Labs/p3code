@@ -901,6 +901,36 @@ it.layer(NodeServices.layer)("settled thread decider", (it) => {
       }).pipe(Effect.flip);
       expect(aliveError._tag).toBe("OrchestrationCommandInvariantError");
 
+      // Restart-session stops carry onlyIfIdle instead: settled state is
+      // irrelevant, only a turn in flight blocks them.
+      const idleRestart = yield* decideOrchestrationCommand({
+        command: { ...stopCommand("cmd-restart-idle"), onlyIfSettled: undefined, onlyIfIdle: true },
+        readModel: makeReadModel(null, null, makeSession("ready")),
+      });
+      const idleRestartEvents = Array.isArray(idleRestart) ? idleRestart : [idleRestart];
+      expect(idleRestartEvents.map((event) => event.type)).toEqual([
+        "thread.session-stop-requested",
+      ]);
+
+      const busyRestartError = yield* decideOrchestrationCommand({
+        command: { ...stopCommand("cmd-restart-busy"), onlyIfSettled: undefined, onlyIfIdle: true },
+        readModel: makeReadModel(null, null, {
+          ...makeSession("running"),
+          activeTurnId: TurnId.make("turn-1"),
+        }),
+      }).pipe(Effect.flip);
+      expect(busyRestartError._tag).toBe("OrchestrationCommandInvariantError");
+
+      const startingRestartError = yield* decideOrchestrationCommand({
+        command: {
+          ...stopCommand("cmd-restart-starting"),
+          onlyIfSettled: undefined,
+          onlyIfIdle: true,
+        },
+        readModel: makeReadModel(null, null, makeSession("starting")),
+      }).pipe(Effect.flip);
+      expect(startingRestartError._tag).toBe("OrchestrationCommandInvariantError");
+
       // Without the flag the stop stays unconditional (archive, stop button).
       const unconditional = yield* decideOrchestrationCommand({
         command: {

@@ -50,6 +50,7 @@ import {
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
+  RefreshCwIcon,
   ScrollTextIcon,
   SparklesIcon,
   ServerIcon,
@@ -78,6 +79,12 @@ import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl"
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { useClientSettings } from "../hooks/useSettings";
 import { useTheme } from "../hooks/useTheme";
+import { useThreadActions } from "../hooks/useThreadActions";
+import { useRestartPhiSessions } from "../hooks/useRestartProviderSessions";
+import {
+  toastProviderSessionsRestart,
+  toastThreadSessionRestart,
+} from "../lib/restartSessionToast";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment } from "../state/filesystem";
@@ -688,6 +695,8 @@ function OpenCommandPaletteDialog(props: {
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
+  const { restartThreadSession } = useThreadActions();
+  const restartAllPhiSessions = useRestartPhiSessions();
   const projects = useProjects();
   const referenceThreadRef =
     pathname === "/pull-requests"
@@ -1724,6 +1733,42 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  const restartActiveThreadSession = useCallback(async () => {
+    if (activeThread === null) return;
+    toastThreadSessionRestart(
+      await restartThreadSession(scopeThreadRef(activeThread.environmentId, activeThread.id)),
+    );
+  }, [activeThread, restartThreadSession]);
+  const canRestartActiveThreadSession =
+    activeThread !== null &&
+    activeThread.session !== null &&
+    activeThread.session.status !== "stopped";
+
+  if (canRestartActiveThreadSession) {
+    actionItems.push({
+      kind: "action",
+      value: "action:restart-thread-session",
+      searchTerms: ["restart session", "restart agent", "provider", "phi"],
+      title: "Restart session",
+      description: "The next message starts a fresh provider process.",
+      icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "thread.restartSession",
+      run: restartActiveThreadSession,
+    });
+  }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:restart-all-phi-sessions",
+    searchTerms: ["restart all phi sessions", "reload phi", "provider processes"],
+    title: "Restart all phi sessions",
+    description: "Stops idle Phi processes so the next message starts the latest binary.",
+    icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      toastProviderSessionsRestart(await restartAllPhiSessions());
+    },
+  });
+
   if (activeThreadReferenceCopyTarget !== null) {
     actionItems.push({
       kind: "action",
@@ -2573,6 +2618,14 @@ function OpenCommandPaletteDialog(props: {
       if (activeThreadReferenceCopyTarget === null) return;
       setOpen(false);
       void copyActiveThreadReference();
+      return;
+    }
+    if (command === "thread.restartSession") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!canRestartActiveThreadSession) return;
+      setOpen(false);
+      void restartActiveThreadSession();
       return;
     }
 

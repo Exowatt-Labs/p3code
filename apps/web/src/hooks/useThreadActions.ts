@@ -4,7 +4,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  settlePromise,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -50,6 +54,20 @@ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveB
 ) {
   override get message(): string {
     return "Cannot archive a running thread.";
+  }
+}
+
+export type ThreadSessionRestartOutcome = "restart-requested" | "no-live-session";
+
+export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadSessionRestartBlockedError>()(
+  "ThreadSessionRestartBlockedError",
+  {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  },
+) {
+  override get message(): string {
+    return "Stop the running turn before restarting this session.";
   }
 }
 
@@ -208,6 +226,11 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const stopThreadSession = useAtomCommand(threadEnvironment.stopSession);
+  // Restart surfaces render their own outcome toast, so the generic failure
+  // reporter would double up.
+  const restartSessionCommand = useAtomCommand(threadEnvironment.stopSession, {
+    reportFailure: false,
+  });
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, {
     reportFailure: false,
   });
@@ -702,6 +725,46 @@ export function useThreadActions() {
     [resolveThreadTarget, snoozeThreadMutation],
   );
 
+  const restartThreadSession = useCallback(
+    async (
+      target: ScopedThreadRef,
+    ): Promise<AtomCommandResult<ThreadSessionRestartOutcome, unknown>> => {
+      const resolved = resolveThreadTarget(target);
+      if (
+        !resolved ||
+        resolved.thread.session === null ||
+        resolved.thread.session.status === "stopped"
+      ) {
+        // Nothing to restart: the next turn starts a fresh session anyway.
+        return AsyncResult.success("no-live-session" as const);
+      }
+      if (
+        resolved.thread.session.status === "starting" ||
+        (resolved.thread.session.status === "running" &&
+          resolved.thread.session.activeTurnId !== null)
+      ) {
+        return AsyncResult.failure(
+          Cause.fail(
+            new ThreadSessionRestartBlockedError({
+              environmentId: target.environmentId,
+              threadId: target.threadId,
+            }),
+          ),
+        );
+      }
+      // `onlyIfIdle` makes the server re-check the turn state when the command
+      // is decided, so a turn another client started since our read survives.
+      const result = await restartSessionCommand({
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId, onlyIfIdle: true },
+      });
+      return result._tag === "Failure"
+        ? AsyncResult.failure(result.cause)
+        : AsyncResult.success("restart-requested" as const);
+    },
+    [resolveThreadTarget, restartSessionCommand],
+  );
+
   const unsnoozeThread = useCallback(
     async (target: ScopedThreadRef) => {
       if (!readEnvironmentSupportsSnooze(target.environmentId)) {
@@ -766,6 +829,7 @@ export function useThreadActions() {
       confirmAndUnpinThread,
       reorderPinnedThread,
       reorderActiveThread,
+      restartThreadSession,
     }),
     [
       archiveThread,
@@ -775,6 +839,7 @@ export function useThreadActions() {
       pinThread,
       reorderPinnedThread,
       reorderActiveThread,
+      restartThreadSession,
       settleThread,
       snoozeThread,
       unarchiveThread,
