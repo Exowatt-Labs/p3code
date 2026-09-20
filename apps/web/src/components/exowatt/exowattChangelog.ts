@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.73",
+    date: "2026-09-20",
+    upstream: "0.0.42",
     items: [
       'Threads gained a "Restart session" action (thread menu, command palette, `thread.restartSession` keybinding) that stops the provider process so the next message starts on the currently installed harness — useful right after upgrading phi. A global "Restart all phi sessions" action in the command palette and Settings → Providers → Advanced does the same for every idle Phi session at once, skipping running turns.',
     ],
