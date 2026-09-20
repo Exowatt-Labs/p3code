@@ -17,6 +17,7 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | "rename"
   | "regenerate-title"
+  | "restart-session"
   | "mark-unread"
   | "share-guest"
   | "copy"
@@ -151,7 +152,22 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
-    { id: "rename", label: "Rename thread", icon: "pencil", separatorBefore: true },
+    ...(state.canRestartSession
+      ? [
+          {
+            id: "restart-session" as const,
+            label: "Restart session",
+            icon: "refresh-cw",
+            separatorBefore: true,
+          },
+        ]
+      : []),
+    {
+      id: "rename",
+      label: "Rename thread",
+      icon: "pencil",
+      separatorBefore: !state.canRestartSession,
+    },
     ...(state.supports.titleRegeneration
       ? [
           {
