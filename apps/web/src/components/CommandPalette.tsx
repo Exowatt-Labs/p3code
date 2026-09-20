@@ -760,6 +760,8 @@ function OpenCommandPaletteDialog(props: {
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
+  const { restartThreadSession } = useThreadActions();
+  const restartAllPhiSessions = useRestartPhiSessions();
   const projects = useProjects();
   const referenceThreadRef =
     pathname === "/pull-requests"
@@ -3090,6 +3092,14 @@ function OpenCommandPaletteDialog(props: {
       if (activeThreadReferenceCopyTarget === null) return;
       setOpen(false);
       void copyActiveThreadReference();
+      return;
+    }
+    if (command === "thread.restartSession") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat || !canRestartActiveThreadSession) return;
+      setOpen(false);
+      void restartActiveThreadSession();
       return;
     }
 

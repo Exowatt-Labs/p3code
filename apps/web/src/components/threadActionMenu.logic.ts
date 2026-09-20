@@ -22,6 +22,7 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | "rename"
   | "regenerate-title"
+  | "restart-session"
   | "mark-unread"
   | "copy"
   | "copy-path"
@@ -48,6 +49,7 @@ export interface ThreadActionMenuState {
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
+  readonly canRestartSession: boolean;
   /** Archive rejects a thread with an active turn, so disable it here rather than let the action fail. */
   readonly isRunning: boolean;
   readonly supports: {
@@ -115,7 +117,22 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
-    { id: "rename", label: "Rename thread", icon: "pencil", separatorBefore: true },
+    ...(state.canRestartSession
+      ? [
+          {
+            id: "restart-session" as const,
+            label: "Restart session",
+            icon: "refresh-cw",
+            separatorBefore: true,
+          },
+        ]
+      : []),
+    {
+      id: "rename",
+      label: "Rename thread",
+      icon: "pencil",
+      separatorBefore: !state.canRestartSession,
+    },
     ...(state.supports.titleRegeneration
       ? [
           {

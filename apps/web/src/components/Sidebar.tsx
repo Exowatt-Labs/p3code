@@ -134,6 +134,7 @@ import {
   useThreadSelectionStore,
 } from "../threadSelectionStore";
 import { useThreadActions } from "../hooks/useThreadActions";
+import { toastThreadSessionRestart } from "../lib/restartSessionToast";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
@@ -2402,6 +2403,7 @@ export default function Sidebar() {
     setThreadAutoSettle,
     archiveThread,
     deleteThread,
+    restartThreadSession,
   } = useThreadActions();
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -4795,6 +4797,7 @@ export default function Sidebar() {
               isSnoozed,
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
               isRegeneratingTitle,
+              canRestartSession: thread.session !== null && thread.session.status !== "stopped",
               isRunning:
                 thread.session?.status === "running" && thread.session.activeTurnId != null,
               supports: {
@@ -5013,6 +5016,7 @@ export default function Sidebar() {
       openProjectSettings,
       projectScopeKey,
       projectByKey,
+      restartThreadSession,
       serverConfigs,
       setProjectScopeKey,
       setThreadAutoSettle,

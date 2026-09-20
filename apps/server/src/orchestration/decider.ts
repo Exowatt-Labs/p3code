@@ -2277,6 +2277,25 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           });
         }
       }
+      // Restart-session stops must not interrupt work: the client refused
+      // while a turn was visibly running, but another client may have started
+      // one since. Deciding against the read model closes that window too.
+      if (command.onlyIfIdle === true) {
+        // A session waiting on an approval is still `running` with no
+        // activeTurnId projected yet, so the status alone decides.
+        const turnInFlight =
+          thread.session?.status === "starting" ||
+          thread.session?.status === "running" ||
+          thread.latestTurn?.state === "running";
+        if (turnInFlight || hasQueuedTurnStartForThread(thread, command.createdAt)) {
+          return yield* Effect.fail(
+            new OrchestrationCommandInvariantError({
+              commandType: command.type,
+              detail: `thread ${command.threadId} has a turn in flight; skipping session restart`,
+            }),
+          );
+        }
+      }
       return {
         ...(yield* withEventBase({
           aggregateKind: "thread",
