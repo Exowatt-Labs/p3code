@@ -22,10 +22,9 @@ export const DRAFT_HERO_KEYBINDING_HINTS: ReadonlyArray<{
   readonly command: KeybindingCommand;
   readonly label: string;
 }> = [
-  { command: "chat.new", label: "New thread" },
+  { command: "chat.newLocal", label: "New thread" },
   { command: "modelPicker.toggle", label: "Model picker" },
   { command: "commandPalette.toggle", label: "Command palette" },
-  { command: "composer.mode", label: "Runtime mode" },
   { command: "composer.workspace", label: "Workspace" },
   { command: "sidebar.toggle", label: "Toggle sidebar" },
   { command: "terminal.toggle", label: "Terminal" },
