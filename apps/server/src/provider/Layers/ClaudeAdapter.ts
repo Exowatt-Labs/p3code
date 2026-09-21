@@ -117,6 +117,11 @@ import {
 import { type ClaudeAdapterShape } from "../Services/ClaudeAdapter.ts";
 import { spawnAndCollect } from "../providerSnapshot.ts";
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
+import {
+  claudeInitMcpServers,
+  claudeToolAuthFailure,
+  mcpServerNamesBySlug,
+} from "../exowattMcpServerStatus.ts";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const decodeUnknownJsonStringExit = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const encodeHistoryArgs = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -3251,6 +3256,33 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         },
       });
 
+      // Exowatt: a failed MCP tool whose text says the credential is gone
+      // marks that server as needing a login, so the composer offers Connect
+      // for it mid-thread instead of the person hunting for /mcp.
+      const authFailure = claudeToolAuthFailure({
+        toolName: tool.toolName,
+        isError: toolResult.isError,
+        text: toolResult.text,
+        serverNamesBySlug: context.mcpServerNamesBySlug,
+      });
+      if (authFailure) {
+        const authStamp = yield* makeEventStamp();
+        yield* offerRuntimeEvent({
+          type: "exowatt.mcp-servers.updated",
+          eventId: authStamp.eventId,
+          provider: PROVIDER,
+          createdAt: authStamp.createdAt,
+          threadId: context.session.threadId,
+          ...(context.turnState ? { turnId: asCanonicalTurnId(context.turnState.turnId) } : {}),
+          payload: {
+            harness: "claude",
+            source: "tool-result",
+            partial: true,
+            servers: [authFailure],
+          },
+        });
+      }
+
       const streamKind = toolResultStreamKind(tool.itemType);
       if (streamKind && toolResult.text.length > 0 && context.turnState) {
         const deltaStamp = yield* makeEventStamp();
@@ -3681,7 +3713,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     }
 
     switch (message.subtype) {
-      case "init":
+      case "init": {
         yield* offerRuntimeEvent({
           ...base,
           type: "session.configured",
@@ -3689,7 +3721,30 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             config: message as Record<string, unknown>,
           },
         });
+        // Exowatt: the servers this session connected, and which of them
+        // need a login, so the composer can offer Connect right away.
+        const mcpServers = claudeInitMcpServers(message);
+        context.mcpServerNamesBySlug.clear();
+        for (const [slug, name] of mcpServerNamesBySlug(mcpServers)) {
+          context.mcpServerNamesBySlug.set(slug, name);
+        }
+        if (mcpServers.length > 0) {
+          const mcpStamp = yield* makeEventStamp();
+          yield* offerRuntimeEvent({
+            ...base,
+            eventId: mcpStamp.eventId,
+            createdAt: mcpStamp.createdAt,
+            type: "exowatt.mcp-servers.updated",
+            payload: {
+              harness: "claude",
+              source: "session-init",
+              partial: false,
+              servers: mcpServers,
+            },
+          });
+        }
         return;
+      }
       case "status":
         yield* offerRuntimeEvent({
           ...base,
