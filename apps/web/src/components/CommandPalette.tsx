@@ -1749,9 +1749,9 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:restart-thread-session",
       searchTerms: ["restart session", "restart agent", "provider", "phi"],
-      title: activeThread.session?.status === "running" ? "Restart session…" : "Restart session",
+      title: "Restart session",
       description:
-        activeThread.session?.status === "running"
+        activeThread.session?.status === "running" || activeThread.session?.status === "starting"
           ? "Interrupts the in-flight turn after confirmation; the next message starts a fresh provider process."
           : "The next message starts a fresh provider process.",
       icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,

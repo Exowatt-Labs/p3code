@@ -76,15 +76,6 @@ describe("buildThreadActionMenuItems", () => {
     expect(ids(baseState)).not.toContain("restart-session");
   });
 
-  it("signals the confirmation step when the thread is running", () => {
-    const find = (state: ThreadActionMenuState) =>
-      buildThreadActionMenuItems(state).find((item) => item.id === "restart-session");
-    expect(find({ ...baseState, canRestartSession: true })?.label).toBe("Restart session");
-    const running = find({ ...baseState, canRestartSession: true, isRunning: true });
-    expect(running?.label).toBe("Restart session…");
-    expect(running?.disabled).toBeFalsy();
-  });
-
   it("disables title regeneration while one is in flight", () => {
     const item = buildThreadActionMenuItems({ ...baseState, isRegeneratingTitle: true }).find(
       (candidate) => candidate.id === "regenerate-title",

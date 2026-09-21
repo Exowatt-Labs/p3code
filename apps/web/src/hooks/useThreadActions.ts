@@ -63,6 +63,9 @@ export type ThreadSessionRestartOutcome =
   | "no-live-session"
   | "cancelled";
 
+/** Scoped thread keys with a forced-restart confirmation or stop in flight. */
+const forcedRestartsInFlight = new Set<string>();
+
 export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadSessionRestartBlockedError>()(
   "ThreadSessionRestartBlockedError",
   {
@@ -762,25 +765,40 @@ export function useThreadActions() {
             ),
           );
         }
-        const confirmed = await settlePromise(() =>
-          localApi.dialogs.confirm(
-            [
-              `Restart the session for "${resolved.thread.title}"?`,
-              "This thread has a turn in flight. Restarting interrupts it; the thread keeps its history and the next message starts a fresh session.",
-            ].join("\n"),
-            { variant: "destructive" },
-          ),
-        );
-        if (confirmed._tag === "Failure" || !confirmed.value) {
+        // Module-level guard: the four surfaces each own a hook instance, so
+        // a per-instance flag would still let two activations queue two
+        // confirmations and two unconditional stops.
+        const guardKey = `${target.environmentId}:${target.threadId}`;
+        if (forcedRestartsInFlight.has(guardKey)) {
           return AsyncResult.success("cancelled" as const);
         }
-        const forced = await restartSessionCommand({
-          environmentId: target.environmentId,
-          input: { threadId: target.threadId },
-        });
-        return forced._tag === "Failure"
-          ? AsyncResult.failure(forced.cause)
-          : AsyncResult.success("restart-forced" as const);
+        forcedRestartsInFlight.add(guardKey);
+        try {
+          const confirmed = await settlePromise(() =>
+            localApi.dialogs.confirm(
+              [
+                `Restart the session for "${resolved.thread.title}"?`,
+                "This thread has a turn in flight. Restarting interrupts it; the thread keeps its history and the next message starts a fresh session.",
+              ].join("\n"),
+              { variant: "destructive" },
+            ),
+          );
+          if (confirmed._tag === "Failure") {
+            return AsyncResult.failure(confirmed.cause);
+          }
+          if (!confirmed.value) {
+            return AsyncResult.success("cancelled" as const);
+          }
+          const forced = await restartSessionCommand({
+            environmentId: target.environmentId,
+            input: { threadId: target.threadId },
+          });
+          return forced._tag === "Failure"
+            ? AsyncResult.failure(forced.cause)
+            : AsyncResult.success("restart-forced" as const);
+        } finally {
+          forcedRestartsInFlight.delete(guardKey);
+        }
       }
       // `onlyIfIdle` makes the server re-check the turn state when the command
       // is decided, so a turn another client started since our read survives.
