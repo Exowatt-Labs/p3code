@@ -26,7 +26,10 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      'When a thread\'s harness reports an MCP server without a working credential — Claude Code at session start or when a tool answers "needs you to sign in again", Codex from its app-server, Phi from `phi mcp status` — the composer shows a "needs sign-in" notice with a Connect button per server that runs the harness\'s own login (`claude mcp login`, `codex mcp login`, `phi mcp login`), a link to Customize › MCP, and a Restart session button once a login went through so the thread can use it.',
+      "Customize › MCP now shows Codex's servers with their credential state from `codex mcp list --json` and a Connect button for the ones that need an OAuth login; the `harness_mcp_status` and `harness_mcp_connect` agent tools cover Codex too.",
+    ],
   },
   {
     version: "0.0.42-exowatt.75",
