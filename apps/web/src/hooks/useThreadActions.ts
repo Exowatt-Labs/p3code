@@ -64,7 +64,11 @@ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveB
   }
 }
 
-export type ThreadSessionRestartOutcome = "restart-requested" | "no-live-session";
+export type ThreadSessionRestartOutcome =
+  | "restart-requested"
+  | "restart-forced"
+  | "no-live-session"
+  | "cancelled";
 
 export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadSessionRestartBlockedError>()(
   "ThreadSessionRestartBlockedError",
@@ -74,7 +78,7 @@ export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadS
   },
 ) {
   override get message(): string {
-    return "Stop the running turn before restarting this session.";
+    return "This thread has a turn in flight and no confirmation dialog is available; stop the turn first.";
   }
 }
 
@@ -192,6 +196,82 @@ export async function requestThreadUnpinConfirmation(input: {
       ].join("\n"),
     ),
   );
+}
+
+/** Scoped thread keys with a forced-restart confirmation or stop in flight. */
+const forcedRestartsInFlight = new Set<string>();
+
+/**
+ * Decide and run a per-thread session restart. Idle sessions get a stop the
+ * server re-checks (`onlyIfIdle`); a `starting`/`running` session — which
+ * includes approval-waiting sessions with no activeTurnId, and sessions that
+ * have wedged while still reporting `running` — asks the user first and then
+ * stops unconditionally, interrupting the turn. Exported for tests.
+ */
+export async function restartThreadSessionFlow(input: {
+  target: ScopedThreadRef;
+  session: { readonly status: string } | null;
+  title: string;
+  confirm: ((message: string) => Promise<boolean>) | null;
+  stop: (input: {
+    threadId: ThreadId;
+    onlyIfIdle?: true;
+  }) => Promise<AtomCommandResult<unknown, unknown>>;
+}): Promise<AtomCommandResult<ThreadSessionRestartOutcome, unknown>> {
+  const { target, session } = input;
+  if (session === null || session.status === "stopped") {
+    // Nothing to restart: the next turn starts a fresh session anyway.
+    return AsyncResult.success("no-live-session" as const);
+  }
+  if (session.status === "starting" || session.status === "running") {
+    if (input.confirm === null) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadSessionRestartBlockedError({
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+          }),
+        ),
+      );
+    }
+    // Module-level guard: the surfaces each own a hook instance, so a
+    // per-instance flag would still let two activations queue two
+    // confirmations and two unconditional stops.
+    const guardKey = `${target.environmentId}:${target.threadId}`;
+    if (forcedRestartsInFlight.has(guardKey)) {
+      return AsyncResult.success("cancelled" as const);
+    }
+    forcedRestartsInFlight.add(guardKey);
+    try {
+      const confirm = input.confirm;
+      const confirmed = await settlePromise(() =>
+        confirm(
+          [
+            `Restart the session for "${input.title}"?`,
+            "This thread has a turn in flight. Restarting interrupts it; the thread keeps its history and the next message starts a fresh session.",
+          ].join("\n"),
+        ),
+      );
+      if (confirmed._tag === "Failure") {
+        return AsyncResult.failure(confirmed.cause);
+      }
+      if (!confirmed.value) {
+        return AsyncResult.success("cancelled" as const);
+      }
+      const forced = await input.stop({ threadId: target.threadId });
+      return forced._tag === "Failure"
+        ? AsyncResult.failure(forced.cause)
+        : AsyncResult.success("restart-forced" as const);
+    } finally {
+      forcedRestartsInFlight.delete(guardKey);
+    }
+  }
+  // `onlyIfIdle` makes the server re-check the turn state when the command is
+  // decided, so a turn another client started since our read survives.
+  const result = await input.stop({ threadId: target.threadId, onlyIfIdle: true });
+  return result._tag === "Failure"
+    ? AsyncResult.failure(result.cause)
+    : AsyncResult.success("restart-requested" as const);
 }
 
 /** Report navigation separately so a completed deletion can still finish worktree cleanup. */
