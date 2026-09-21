@@ -1,23 +1,24 @@
 /**
- * Write actions for the thread Hub's artifact index.
- *
- * The backend orchestration commands (`thread.artifact.pin|unpin|add|remove`)
- * are landing separately, so this file is the one place the UI talks to them.
- * Every stub below is marked TODO(hub-artifact-commands) and follows the shape
- * pull-request link/unlink uses (`useAtomCommand(threadEnvironment.<command>)`,
- * failures reported by the command layer). Wiring them means:
- *
- *   1. flipping `THREAD_ARTIFACT_COMMANDS_AVAILABLE` to `true`,
- *   2. replacing each stub body with the matching `useAtomCommand` call.
- *
- * Until then `available` is false and the Hub hides its pin / add / remove
- * affordances rather than offering controls that silently do nothing.
+ * Write actions for the thread Hub's artifact index, routed through the
+ * `thread.artifact.pin|unpin|add|remove` orchestration commands the same way
+ * pull-request link/unlink is (`useAtomCommand(threadEnvironment.<command>)`).
+ * `available` is false when the environment predates artifacts, so the Hub
+ * hides its write controls instead of offering ones that would fail.
  */
-import type { ScopedThreadRef, ThreadArtifact, ThreadArtifactKind } from "@t3tools/contracts";
+import type {
+  ArtifactRef,
+  ScopedThreadRef,
+  ThreadArtifact,
+  ThreadArtifactKind,
+} from "@t3tools/contracts";
 import { useMemo } from "react";
-
-/** Flip to `true` in the same change that replaces the stubs below. */
-const THREAD_ARTIFACT_COMMANDS_AVAILABLE = false;
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { useServerConfigs } from "~/state/entities";
+import { threadEnvironment } from "~/state/threads";
+import { useAtomCommand } from "~/state/use-atom-command";
 
 export interface ThreadArtifactAddInput {
   readonly kind: ThreadArtifactKind;
@@ -27,7 +28,7 @@ export interface ThreadArtifactAddInput {
 }
 
 export interface ThreadArtifactActions {
-  /** False while the server commands are unavailable; the UI hides its write controls. */
+  /** False while the environment does not advertise artifact commands; the UI hides its write controls. */
   readonly available: boolean;
   readonly pin: (artifact: ThreadArtifact) => Promise<void>;
   readonly unpin: (artifact: ThreadArtifact) => Promise<void>;
@@ -36,36 +37,89 @@ export interface ThreadArtifactActions {
   readonly remove: (artifact: ThreadArtifact) => Promise<void>;
 }
 
-const unavailable = (command: string) => async () => {
-  // Reaching here means a control was rendered while `available` was false.
-  console.warn(`[hub] ${command} is not wired up yet`);
-};
+type CommandResult = { readonly _tag: "Success" } | { readonly _tag: "Failure" };
+
+function unwrap(result: CommandResult, interrupted: string): void {
+  if (result._tag !== "Failure") return;
+  if (isAtomCommandInterrupted(result as never)) throw new Error(interrupted);
+  throw squashAtomCommandFailure(result as never);
+}
+
+/** Stable key for a user-added artifact: URL for links, path for files. */
+function userArtifactRef(input: ThreadArtifactAddInput): ArtifactRef {
+  const key = input.url ?? input.path ?? input.label;
+  return {
+    kind: input.kind,
+    key,
+    label: input.label,
+    ...(input.path ? { path: input.path } : {}),
+    ...(input.url ? { url: input.url } : {}),
+  };
+}
 
 export function useThreadArtifactActions(
   threadRef: ScopedThreadRef | null | undefined,
 ): ThreadArtifactActions {
-  // TODO(hub-artifact-commands): replace with, mirroring usePullRequestLinking:
-  //   const pin = useAtomCommand(threadEnvironment.pinThreadArtifact, { reportFailure: true });
-  //   const unpin = useAtomCommand(threadEnvironment.unpinThreadArtifact, { reportFailure: true });
-  //   const add = useAtomCommand(threadEnvironment.addThreadArtifact, { reportFailure: true });
-  //   const remove = useAtomCommand(threadEnvironment.removeThreadArtifact, { reportFailure: true });
+  const configs = useServerConfigs();
+  const supported =
+    threadRef == null
+      ? false
+      : configs.get(threadRef.environmentId)?.environment.capabilities?.threadArtifacts === true;
+  const pin = useAtomCommand(threadEnvironment.pinArtifact, { reportFailure: true });
+  const unpin = useAtomCommand(threadEnvironment.unpinArtifact, { reportFailure: true });
+  const add = useAtomCommand(threadEnvironment.addArtifact, { reportFailure: true });
+  const remove = useAtomCommand(threadEnvironment.removeArtifact, { reportFailure: true });
   return useMemo<ThreadArtifactActions>(() => {
-    const available = THREAD_ARTIFACT_COMMANDS_AVAILABLE && threadRef != null;
-    // TODO(hub-artifact-commands): `thread.artifact.pin` — { threadId, key }.
-    const pin = unavailable("thread.artifact.pin");
-    // TODO(hub-artifact-commands): `thread.artifact.unpin` — { threadId, key }.
-    const unpin = unavailable("thread.artifact.unpin");
-    // TODO(hub-artifact-commands): `thread.artifact.add` — { threadId, kind, label, path?, url? }.
-    const add = unavailable("thread.artifact.add");
-    // TODO(hub-artifact-commands): `thread.artifact.remove` — { threadId, key }.
-    const remove = unavailable("thread.artifact.remove");
+    const available = supported && threadRef != null;
+    const requireRef = (): ScopedThreadRef => {
+      if (threadRef == null) throw new Error("No thread selected.");
+      return threadRef;
+    };
+    const pinArtifact = async (artifact: ThreadArtifact) => {
+      const ref = requireRef();
+      unwrap(
+        await pin({
+          environmentId: ref.environmentId,
+          input: { threadId: ref.threadId, kind: artifact.kind, key: artifact.key },
+        }),
+        "Pin interrupted.",
+      );
+    };
+    const unpinArtifact = async (artifact: ThreadArtifact) => {
+      const ref = requireRef();
+      unwrap(
+        await unpin({
+          environmentId: ref.environmentId,
+          input: { threadId: ref.threadId, kind: artifact.kind, key: artifact.key },
+        }),
+        "Unpin interrupted.",
+      );
+    };
     return {
       available,
-      pin,
-      unpin,
-      setPinned: (_artifact, pinned) => (pinned ? pin() : unpin()),
-      add,
-      remove,
+      pin: pinArtifact,
+      unpin: unpinArtifact,
+      setPinned: (artifact, pinned) => (pinned ? pinArtifact(artifact) : unpinArtifact(artifact)),
+      add: async (input) => {
+        const ref = requireRef();
+        unwrap(
+          await add({
+            environmentId: ref.environmentId,
+            input: { threadId: ref.threadId, artifact: userArtifactRef(input) },
+          }),
+          "Add interrupted.",
+        );
+      },
+      remove: async (artifact) => {
+        const ref = requireRef();
+        unwrap(
+          await remove({
+            environmentId: ref.environmentId,
+            input: { threadId: ref.threadId, kind: artifact.kind, key: artifact.key },
+          }),
+          "Remove interrupted.",
+        );
+      },
     };
-  }, [threadRef]);
+  }, [add, pin, remove, supported, threadRef, unpin]);
 }
