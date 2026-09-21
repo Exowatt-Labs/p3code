@@ -228,6 +228,47 @@ describe("buildHubConnectors", () => {
   });
 });
 
+describe("healthy vs disabled vs catalog", () => {
+  it("counts one set: the header summary and the collapsed row cannot disagree", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [
+        inventory({
+          harness: "claude",
+          servers: [
+            server("a"),
+            server("b"),
+            server("off", { status: "disabled" }),
+            server("broken"),
+          ],
+        }),
+      ],
+      runtimeStatusesByHarness: statuses("claude", [
+        runtime("a"),
+        runtime("b"),
+        runtime("off", { enabled: false }),
+        runtime("broken", { needsLogin: true }),
+      ]),
+    });
+    expect(model.healthy.map((row) => row.name)).toEqual(["a", "b"]);
+    expect(model.healthyCount).toBe(2);
+    expect(model.disabled.map((row) => row.name)).toEqual(["off"]);
+    expect(model.available.map((row) => row.name)).toEqual(["feads", "team-activity"]);
+    // Catalog rows are never healthy, and a disabled server is not connected.
+    expect(model.healthy.some((row) => row.status === "not-added")).toBe(false);
+    expect(model.healthy.some((row) => row.status === "disabled")).toBe(false);
+  });
+
+  it("does not draw or count the same server twice", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [server("Gmail"), server("gmail")] })],
+    });
+    expect(model.rows.filter((row) => row.status !== "not-added")).toHaveLength(1);
+    expect(model.healthyCount).toBe(1);
+  });
+});
+
 describe("hubConnectorsSummary", () => {
   it("leads with attention and falls back to the connected count", () => {
     const withProblem = buildHubConnectors({

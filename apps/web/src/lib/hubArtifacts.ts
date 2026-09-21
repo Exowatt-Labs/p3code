@@ -196,6 +196,58 @@ export function hubFileGroupId(pathOrLabel: string): HubFileGroupId {
   return "other";
 }
 
+/** Roots a display path can be shortened against, most specific first. */
+export interface HubPathRoots {
+  readonly worktreePath?: string | null | undefined;
+  readonly projectRoot?: string | null | undefined;
+  /** Usually derived from the roots; pass one to override the guess. */
+  readonly homeDir?: string | null | undefined;
+}
+
+const HOME_DIR_PATTERN =
+  /^(\/Users\/[^/]+|\/home\/[^/]+|\/root|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)/u;
+
+/** The user's home directory as implied by a known absolute root. */
+export function hubHomeDirFromRoot(root: string | null | undefined): string | null {
+  if (!root) return null;
+  return HOME_DIR_PATTERN.exec(root)?.[0] ?? null;
+}
+
+const stripTrailingSeparator = (value: string) => value.replace(/[/\\]+$/u, "");
+
+function relativeTo(path: string, root: string | null | undefined): string | null {
+  const base = stripTrailingSeparator(root ?? "");
+  if (base.length === 0 || !path.startsWith(base)) return null;
+  const rest = path.slice(base.length);
+  if (rest.length === 0) return ".";
+  if (rest[0] !== "/" && rest[0] !== "\\") return null;
+  return rest.slice(1);
+}
+
+/**
+ * What a path should read as in the panel. An absolute path inside the
+ * thread's checkout is the common case and only its workspace-relative tail
+ * carries information; `/tmp` and anything else outside stays absolute so it
+ * is obvious it is not in the repo. The full path stays in the tooltip and
+ * in copy-path, so nothing is lost.
+ */
+export function hubDisplayPath(path: string, roots: HubPathRoots = {}): string {
+  const trimmed = path.trim();
+  if (trimmed.length === 0) return path;
+  const absolute = trimmed.startsWith("/") || /^[A-Za-z]:[\\/]/u.test(trimmed);
+  if (!absolute) return trimmed;
+  const inWorkspace =
+    relativeTo(trimmed, roots.worktreePath) ?? relativeTo(trimmed, roots.projectRoot);
+  if (inWorkspace !== null) return inWorkspace;
+  const home =
+    roots.homeDir ??
+    hubHomeDirFromRoot(roots.worktreePath) ??
+    hubHomeDirFromRoot(roots.projectRoot) ??
+    hubHomeDirFromRoot(trimmed);
+  const inHome = relativeTo(trimmed, home);
+  return inHome === null ? trimmed : `~/${inHome}`;
+}
+
 export function hubArtifactHostname(url: string | undefined): string | null {
   if (!url) return null;
   try {

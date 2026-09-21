@@ -333,7 +333,7 @@ export function HubConnectors({
   };
 
   if (model.rows.length === 0) return null;
-  const collapseHealthy = model.healthy.length > HEALTHY_ROWS_BEFORE_COLLAPSE;
+  const collapseHealthy = model.healthyCount > HEALTHY_ROWS_BEFORE_COLLAPSE;
   const summary = hubConnectorsSummary(model);
 
   return (
@@ -384,7 +384,7 @@ export function HubConnectors({
           ) : (
             <ChevronRightIcon className="size-3" />
           )}
-          {model.healthy.length} healthy
+          {model.healthyCount} connected
         </button>
       ) : null}
       {!collapseHealthy || healthyOpen
@@ -398,6 +398,15 @@ export function HubConnectors({
             />
           ))
         : null}
+      {model.disabled.map((row) => (
+        <ConnectorRow
+          key={row.id}
+          busy={busyId === row.id}
+          onAction={act}
+          onToggle={toggle}
+          row={row}
+        />
+      ))}
       {model.available.map((row) => (
         <ConnectorRow
           key={row.id}

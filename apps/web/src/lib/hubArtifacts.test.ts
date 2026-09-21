@@ -6,7 +6,9 @@ import {
   compareHubArtifacts,
   hubArtifactHostname,
   hubArtifactsMarkdown,
+  hubDisplayPath,
   hubFileGroupId,
+  hubHomeDirFromRoot,
 } from "./hubArtifacts";
 
 const threadId = ThreadId.make("thread-A");
@@ -44,6 +46,69 @@ describe("hubFileGroupId", () => {
 
   it("uses the basename, not a directory that looks like an extension", () => {
     expect(hubFileGroupId("my.project/notes")).toBe("other");
+  });
+});
+
+describe("hubDisplayPath", () => {
+  const roots = {
+    worktreePath: "/Users/collin/Developer/p3code-hub",
+    projectRoot: "/Users/collin/Developer/p3code",
+  };
+
+  it("shortens a path inside the thread's worktree to its workspace-relative tail", () => {
+    expect(hubDisplayPath("/Users/collin/Developer/p3code-hub/apps/web/src/a.ts", roots)).toBe(
+      "apps/web/src/a.ts",
+    );
+  });
+
+  it("falls back to the project root when the path is not in the worktree", () => {
+    expect(hubDisplayPath("/Users/collin/Developer/p3code/docs/plan.md", roots)).toBe(
+      "docs/plan.md",
+    );
+  });
+
+  it("falls back to ~ for anything else under the home directory", () => {
+    expect(hubDisplayPath("/Users/collin/Downloads/report.pdf", roots)).toBe(
+      "~/Downloads/report.pdf",
+    );
+  });
+
+  it("leaves paths outside the workspace and home absolute", () => {
+    expect(hubDisplayPath("/tmp/out.log", roots)).toBe("/tmp/out.log");
+    expect(hubDisplayPath("/etc/hosts", roots)).toBe("/etc/hosts");
+  });
+
+  it("leaves an already-relative path alone", () => {
+    expect(hubDisplayPath("apps/web/src/a.ts", roots)).toBe("apps/web/src/a.ts");
+  });
+
+  it("does not treat a sibling directory with a shared prefix as inside the root", () => {
+    expect(hubDisplayPath("/Users/collin/Developer/p3code-hub-2/a.ts", roots)).toBe(
+      "~/Developer/p3code-hub-2/a.ts",
+    );
+  });
+
+  it("guesses the home directory from the path itself when no root is known", () => {
+    expect(hubDisplayPath("/Users/collin/notes.md")).toBe("~/notes.md");
+    expect(hubDisplayPath("/home/collin/notes.md")).toBe("~/notes.md");
+    expect(hubDisplayPath("/tmp/notes.md")).toBe("/tmp/notes.md");
+  });
+
+  it("tolerates a trailing separator on a root", () => {
+    expect(
+      hubDisplayPath("/Users/collin/Developer/p3code-hub/a.ts", {
+        worktreePath: "/Users/collin/Developer/p3code-hub/",
+      }),
+    ).toBe("a.ts");
+  });
+});
+
+describe("hubHomeDirFromRoot", () => {
+  it("reads the home directory out of a known root", () => {
+    expect(hubHomeDirFromRoot("/Users/collin/Developer/x")).toBe("/Users/collin");
+    expect(hubHomeDirFromRoot("/home/collin")).toBe("/home/collin");
+    expect(hubHomeDirFromRoot("/srv/app")).toBeNull();
+    expect(hubHomeDirFromRoot(null)).toBeNull();
   });
 });
 

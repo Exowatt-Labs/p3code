@@ -84,10 +84,18 @@ export interface HubConnectorRow {
 export interface HubConnectorsModel {
   readonly rows: readonly HubConnectorRow[];
   readonly attention: readonly HubConnectorRow[];
+  /**
+   * Configured, working rows. Disabled servers and catalog entries that were
+   * never added are their own lists so the header summary and the collapsed
+   * disclosure can count one set and say the same number.
+   */
   readonly healthy: readonly HubConnectorRow[];
+  readonly disabled: readonly HubConnectorRow[];
   /** Catalog entries this harness does not have yet, always last. */
   readonly available: readonly HubConnectorRow[];
   readonly attentionCount: number;
+  /** `healthy.length`, the number both the header and the disclosure show. */
+  readonly healthyCount: number;
   /** Null until the thread's session has reported which harness it is on. */
   readonly threadHarness: ExowattMcpServersHarness | null;
 }
@@ -209,6 +217,10 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
   const rows: HubConnectorRow[] = [];
   const seenUrls = new Set<string>();
   const seenNames = new Set<string>();
+  // One row per harness + folded server name: a config file that lists the
+  // same server twice, or a reported name that folds onto a configured one,
+  // must not be counted (or drawn) twice.
+  const seenIds = new Set<string>();
 
   for (const inventory of inventories) {
     const statuses = input.runtimeStatusesByHarness.get(inventory.harness) ?? EMPTY_STATUSES;
@@ -235,8 +247,11 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
       const normalized = normalizeMcpUrl(url);
       if (normalized !== null) seenUrls.add(normalized);
       seenNames.add(server.name);
+      const id = `${inventory.harness}:${hubConnectorKey(server.name)}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
       rows.push({
-        id: `${inventory.harness}:${hubConnectorKey(server.name)}`,
+        id,
         name: server.name,
         harness: inventory.harness,
         harnessLabel: inventory.label,
@@ -261,10 +276,13 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
       input.threadHarness;
     for (const threadRow of input.threadServers) {
       if (seenNames.has(threadRow.name)) continue;
+      const id = `${input.threadHarness}:${hubConnectorKey(threadRow.name)}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
       const status: HubConnectorStatus =
         threadRow.status === "connected" ? "connected" : threadRow.status;
       rows.push({
-        id: `${input.threadHarness}:${hubConnectorKey(threadRow.name)}`,
+        id,
         name: threadRow.name,
         harness: input.threadHarness,
         harnessLabel,
@@ -310,23 +328,28 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
 
   const sorted = [...rows].sort(compareRows);
   const attention = sorted.filter((row) => row.needsAttention);
-  const healthy = sorted.filter((row) => !row.needsAttention);
+  const healthy = sorted.filter((row) => !row.needsAttention && row.status !== "disabled");
+  const disabled = sorted.filter((row) => !row.needsAttention && row.status === "disabled");
   const sortedAvailable = [...available].sort(compareRows);
   return {
     rows: [...sorted, ...sortedAvailable],
     attention,
     healthy,
+    disabled,
     available: sortedAvailable,
     attentionCount: attention.length,
+    healthyCount: healthy.length,
     threadHarness: input.threadHarness,
   };
 }
 
-/** Header copy: "2 need attention" / "5 connected". */
+/**
+ * Header copy. The connected count is `healthyCount`, the same number the
+ * collapsed disclosure shows, so the two can never disagree.
+ */
 export function hubConnectorsSummary(model: HubConnectorsModel): string | null {
   if (model.attentionCount > 0) {
     return `${model.attentionCount} need${model.attentionCount === 1 ? "s" : ""} attention`;
   }
-  const connected = model.healthy.filter((row) => row.status === "connected").length;
-  return connected > 0 ? `${connected} connected` : null;
+  return model.healthyCount > 0 ? `${model.healthyCount} connected` : null;
 }

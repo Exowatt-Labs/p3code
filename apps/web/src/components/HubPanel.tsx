@@ -42,6 +42,8 @@ import {
   hubArtifactBasename,
   hubArtifactHostname,
   hubArtifactsMarkdown,
+  hubDisplayPath,
+  type HubPathRoots,
   type HubTurnFilter,
 } from "~/lib/hubArtifacts";
 import { faviconUrlForOrigin } from "~/lib/favicon";
@@ -71,6 +73,8 @@ export interface HubPanelProps {
   onOpenAgents: () => void;
   /** Opens a workspace path in the file/diff surface. */
   onOpenFile: (relativePath: string) => void;
+  /** Roots long absolute paths are displayed relative to. */
+  pathRoots: HubPathRoots;
 }
 
 /**
@@ -145,19 +149,26 @@ function HubAddForm({
   );
 }
 
-/** File-shaped rows: the path is the identity, the basename is the label. */
+/**
+ * File-shaped rows. The label is the basename and the secondary column is the
+ * path shortened against the thread's checkout; the tooltip and copy-path
+ * always carry the full path the agent actually touched.
+ */
 function HubFileRow({
   artifact,
+  pathRoots,
   onOpenFile,
   onJump,
   onTogglePin,
 }: {
   artifact: ThreadArtifact;
+  pathRoots: HubPathRoots;
   onOpenFile: (relativePath: string) => void;
   onJump: () => void;
   onTogglePin: (() => void) | undefined;
 }) {
   const path = artifact.path;
+  const display = path === undefined ? null : hubDisplayPath(path, pathRoots);
   return (
     <HubRow
       actions={
@@ -169,7 +180,8 @@ function HubFileRow({
         </HubIconAction>
       }
       count={artifact.count}
-      detail={path ?? null}
+      detail={display}
+      detailIsPath
       icon={<FileTextIcon className="size-3" />}
       label={hubArtifactBasename(path ?? artifact.label)}
       onActivate={path ? () => onOpenFile(path) : undefined}
@@ -190,6 +202,7 @@ export function HubPanel({
   activities,
   onOpenAgents,
   onOpenFile,
+  pathRoots,
 }: HubPanelProps) {
   const [turnFilter, setTurnFilter] = useState<HubTurnFilter>("all");
   const [addOpen, setAddOpen] = useState(false);
@@ -330,6 +343,7 @@ export function HubPanel({
                       onJump={jumpAction(artifact)}
                       onOpenFile={onOpenFile}
                       onTogglePin={pinAction(artifact)}
+                      pathRoots={pathRoots}
                     />
                   ))}
                 </div>
@@ -527,6 +541,7 @@ export function HubPanel({
                           onJump={jumpAction(artifact)}
                           onOpenFile={onOpenFile}
                           onTogglePin={pinAction(artifact)}
+                          pathRoots={pathRoots}
                         />
                       ))}
                       {sources.fileReads.length > MAX_FILE_READ_ROWS ? (

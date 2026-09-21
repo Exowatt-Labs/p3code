@@ -4753,6 +4753,15 @@ export default function ChatView(props: ChatViewProps) {
     if (!activeThreadRef) return;
     useRightPanelStore.getState().open(activeThreadRef, "agents");
   }, [activeThreadRef]);
+  // Display roots for hub paths: the thread's own checkout wins over the
+  // project's, and `hubDisplayPath` derives the home directory from them.
+  const hubPathRoots = useMemo(
+    () => ({
+      worktreePath: activeThread?.worktreePath ?? null,
+      projectRoot: activeProject?.workspaceRoot ?? null,
+    }),
+    [activeProject?.workspaceRoot, activeThread?.worktreePath],
+  );
   const addHubSurface = useCallback(() => {
     if (!activeThreadRef) return;
     useRightPanelStore.getState().open(activeThreadRef, "hub");
@@ -9565,6 +9574,7 @@ export default function ChatView(props: ChatViewProps) {
         latestTurnId={activeThread.latestTurn?.turnId ?? null}
         onOpenAgents={addAgentsSurface}
         onOpenFile={openFileSurface}
+        pathRoots={hubPathRoots}
         threadRef={activeThreadRef}
         threadTitle={activeThread.title}
       />

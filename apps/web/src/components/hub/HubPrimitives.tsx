@@ -10,6 +10,25 @@ import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
+/**
+ * Ellipsis at the *start* of the text, so the filename tail of a long path
+ * stays readable. RTL flips which end overflows; the LRM bookends keep the
+ * separators of an LTR path in their written order inside that RTL box.
+ */
+export function HubPathText({
+  value,
+  className,
+}: {
+  value: string;
+  className?: string | undefined;
+}) {
+  return (
+    <span
+      className={cn("truncate text-left [direction:rtl]", className)}
+    >{`\u200e${value}\u200e`}</span>
+  );
+}
+
 export function HubSectionHeader({
   title,
   count,
@@ -20,7 +39,9 @@ export function HubSectionHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex h-6 items-center gap-2 px-1.5">
+    // Sticky so the section a reader is scrolling through keeps saying what it
+    // is; the panel header above the scroll area never moves at all.
+    <div className="sticky top-0 z-10 flex h-6 items-center gap-2 bg-background px-1.5">
       <span className="text-[.65rem] font-medium uppercase tracking-wider text-muted-foreground">
         {title}
       </span>
@@ -58,6 +79,8 @@ export function HubRow({
   onJump,
   actions,
   title,
+  labelIsPath = false,
+  detailIsPath = false,
 }: {
   icon: ReactNode;
   label: string;
@@ -69,6 +92,9 @@ export function HubRow({
   onJump?: (() => void) | undefined;
   actions?: ReactNode;
   title?: string | undefined;
+  /** Truncate the label from the left, for paths. */
+  labelIsPath?: boolean;
+  detailIsPath?: boolean;
 }) {
   return (
     <div
@@ -89,11 +115,22 @@ export function HubRow({
               <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
                 {icon}
               </span>
-              <span className="min-w-0 flex-1 truncate text-xs">{label}</span>
+              {labelIsPath ? (
+                <HubPathText className="min-w-0 flex-1 text-xs" value={label} />
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-xs">{label}</span>
+              )}
               {detail ? (
-                <span className="max-w-[45%] shrink-0 truncate font-mono text-[.65rem] text-muted-foreground/70">
-                  {detail}
-                </span>
+                detailIsPath ? (
+                  <HubPathText
+                    className="max-w-[45%] shrink-0 font-mono text-[.65rem] text-muted-foreground/70"
+                    value={detail}
+                  />
+                ) : (
+                  <span className="max-w-[45%] shrink-0 truncate font-mono text-[.65rem] text-muted-foreground/70">
+                    {detail}
+                  </span>
+                )
               ) : null}
             </button>
           }
