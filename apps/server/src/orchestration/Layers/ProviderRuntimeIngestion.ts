@@ -34,6 +34,7 @@ import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
+import { summarizeMcpServersUpdate } from "../../provider/exowattMcpServerStatus.ts";
 import { ProjectionTurnRepository } from "../../persistence/Services/ProjectionTurns.ts";
 import { ProjectionTurnRepositoryLive } from "../../persistence/Layers/ProjectionTurns.ts";
 import { ProjectionThreadActivityRepository } from "../../persistence/Services/ProjectionThreadActivities.ts";
@@ -566,6 +567,24 @@ export function runtimeEventToActivities(
             message: truncateDetail(event.payload.message, RUNTIME_MESSAGE_CHAR_LIMIT),
             ...(event.payload.detail !== undefined ? { detail: event.payload.detail } : {}),
           },
+          turnId: toTurnId(event.turnId) ?? null,
+          ...maybeSequence,
+        },
+      ];
+    }
+
+    // Exowatt: a harness session's MCP inventory, or the servers of it that
+    // just changed. The composer folds these rows into a Connect banner; the
+    // work log skips the kind (see the web's session-logic.ts).
+    case "exowatt.mcp-servers.updated": {
+      return [
+        {
+          id: event.eventId,
+          createdAt: event.createdAt,
+          tone: "info",
+          kind: "exowatt.mcp-servers.updated",
+          summary: summarizeMcpServersUpdate(event.payload),
+          payload: event.payload,
           turnId: toTurnId(event.turnId) ?? null,
           ...maybeSequence,
         },

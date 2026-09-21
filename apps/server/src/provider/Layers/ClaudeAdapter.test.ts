@@ -6231,6 +6231,131 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
+  it.effect("reports the init MCP inventory and a tool result that lost its credential", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+
+      const runtimeEventsFiber = yield* adapter.streamEvents.pipe(
+        Stream.filter((event) => event.type === "exowatt.mcp-servers.updated"),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+
+      const session = yield* adapter.startSession({
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({
+        threadId: session.threadId,
+        input: "read my mail",
+        attachments: [],
+      });
+
+      harness.query.emit({
+        type: "system",
+        subtype: "init",
+        apiKeySource: "none",
+        claude_code_version: "test",
+        cwd: "/tmp/claude-adapter-test",
+        tools: [],
+        mcp_servers: [
+          { name: "claude.ai Gmail", status: "connected" },
+          { name: "claude.ai Otter.ai", status: "needs-auth" },
+          { name: "p3", status: "connected" },
+        ],
+        model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+        permissionMode: "bypassPermissions",
+        slash_commands: [],
+        output_style: "default",
+        skills: [],
+        plugins: [],
+        session_id: "sdk-session-mcp",
+        uuid: "init-mcp",
+      } as unknown as SDKMessage);
+
+      harness.query.emit({
+        type: "stream_event",
+        session_id: "sdk-session-mcp",
+        uuid: "stream-mcp-0",
+        parent_tool_use_id: null,
+        event: {
+          type: "content_block_start",
+          index: 0,
+          content_block: {
+            type: "tool_use",
+            id: "tool-gmail-1",
+            name: "mcp__claude_ai_Gmail__search_threads",
+            input: { query: "patent" },
+          },
+        },
+      } as unknown as SDKMessage);
+      harness.query.emit({
+        type: "stream_event",
+        session_id: "sdk-session-mcp",
+        uuid: "stream-mcp-1",
+        parent_tool_use_id: null,
+        event: { type: "content_block_stop", index: 0 },
+      } as unknown as SDKMessage);
+      harness.query.emit({
+        type: "user",
+        session_id: "sdk-session-mcp",
+        uuid: "user-mcp-result",
+        parent_tool_use_id: null,
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "tool-gmail-1",
+              is_error: true,
+              content:
+                'MCP server "claude.ai Gmail" needs you to sign in again (run /mcp to re-authenticate)',
+            },
+          ],
+        },
+      } as unknown as SDKMessage);
+
+      const events = Array.from(yield* Fiber.join(runtimeEventsFiber));
+      assert.equal(events.length, 2);
+      const [inventory, failure] = events;
+      assert.equal(inventory?.type, "exowatt.mcp-servers.updated");
+      if (inventory?.type === "exowatt.mcp-servers.updated") {
+        assert.deepEqual(inventory.payload, {
+          harness: "claude",
+          source: "session-init",
+          partial: false,
+          servers: [
+            { name: "claude.ai Gmail", status: "connected" },
+            { name: "claude.ai Otter.ai", status: "needs-auth" },
+            { name: "p3", status: "connected" },
+          ],
+        });
+      }
+      assert.equal(failure?.type, "exowatt.mcp-servers.updated");
+      if (failure?.type === "exowatt.mcp-servers.updated") {
+        assert.deepEqual(failure.payload, {
+          harness: "claude",
+          source: "tool-result",
+          partial: true,
+          servers: [
+            {
+              name: "claude.ai Gmail",
+              status: "needs-auth",
+              detail:
+                'MCP server "claude.ai Gmail" needs you to sign in again (run /mcp to re-authenticate)',
+            },
+          ],
+        });
+      }
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("uses an app-generated Claude session id for fresh sessions", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {

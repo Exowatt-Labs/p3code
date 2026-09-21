@@ -37,6 +37,7 @@ import * as CodexRpc from "effect-codex-app-server/rpc";
 import * as EffectCodexSchema from "effect-codex-app-server/schema";
 
 import { buildCodexInitializeParams } from "./CodexProvider.ts";
+import { EXOWATT_CODEX_MCP_INVENTORY_METHOD } from "../exowattMcpServerStatus.ts";
 import { codexSessionAppServerArgs } from "./codexLaunchArgs.ts";
 import { expandHomePath } from "../../pathExpansion.ts";
 import {
@@ -2377,6 +2378,31 @@ export const makeCodexSessionRuntime = (
       Effect.forkIn(runtimeScope),
     );
 
+    // Exowatt: which MCP servers this app-server loaded and which of them
+    // need a login (`authStatus: notLoggedIn`). Handed to the adapter as a
+    // synthetic notification; it becomes `exowatt.mcp-servers.updated` and
+    // the composer's Connect button. Forked so a slow answer never delays
+    // `session/ready`; no answer within the timeout means no row.
+    const probeMcpServerStatus = client
+      .request("mcpServerStatus/list", { detail: "toolsAndAuthOnly" })
+      .pipe(
+        Effect.timeout("10 seconds"),
+        Effect.flatMap((response) =>
+          emitEvent({
+            kind: "notification",
+            threadId: options.threadId,
+            method: EXOWATT_CODEX_MCP_INVENTORY_METHOD,
+            payload: {
+              servers: response.data.map((server) => ({
+                name: server.name,
+                authStatus: server.authStatus,
+              })),
+            },
+          }),
+        ),
+        Effect.ignore,
+      );
+
     const start = Effect.fn("CodexSessionRuntime.start")(function* () {
       yield* emitSessionEvent("session/connecting", "Starting Codex App Server session.");
       yield* client.request("initialize", buildCodexInitializeParams());
@@ -2405,6 +2431,7 @@ export const makeCodexSessionRuntime = (
       } satisfies ProviderSession;
       yield* Ref.set(sessionRef, session);
       yield* emitSessionEvent("session/ready", "Codex App Server session ready.");
+      yield* probeMcpServerStatus.pipe(Effect.forkIn(runtimeScope));
       return session;
     });
 

@@ -45,6 +45,13 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as EffectCodexSchema from "effect-codex-app-server/schema";
 
+import {
+  CodexMcpInventoryNotification,
+  codexServerStatusEntry,
+  codexStatusUpdatedEntry,
+  EXOWATT_CODEX_MCP_INVENTORY_METHOD,
+} from "../exowattMcpServerStatus.ts";
+
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
@@ -2007,6 +2014,7 @@ function mapToRuntimeEvents(
     if (!payload) {
       return [];
     }
+    const error = trimText(payload.error);
     return [
       {
         type: "mcp.oauth.completed",
@@ -2014,7 +2022,72 @@ function mapToRuntimeEvents(
         payload: {
           success: payload.success,
           name: payload.name,
-          ...(trimText(payload.error) ? { error: trimText(payload.error) } : {}),
+          ...(error ? { error } : {}),
+        },
+      },
+      // Exowatt: the same outcome as a status row, so a Connect banner for
+      // this server clears (or keeps its error) without another probe.
+      ...(trimText(payload.name)
+        ? [
+            {
+              type: "exowatt.mcp-servers.updated" as const,
+              ...runtimeEventBase(event, canonicalThreadId),
+              payload: {
+                harness: "codex" as const,
+                source: "status-update" as const,
+                partial: true,
+                servers: [
+                  {
+                    name: trimText(payload.name)!,
+                    status: payload.success ? ("connected" as const) : ("needs-auth" as const),
+                    ...(error ? { detail: error } : {}),
+                  },
+                ],
+              },
+            },
+          ]
+        : []),
+    ];
+  }
+
+  // Exowatt: the app-server's MCP inventory the session runtime fetched after
+  // `thread/start`, and every later per-server startup update.
+  if (event.method === EXOWATT_CODEX_MCP_INVENTORY_METHOD) {
+    const payload = readPayload(CodexMcpInventoryNotification, event.payload);
+    if (!payload) {
+      return [];
+    }
+    return [
+      {
+        type: "exowatt.mcp-servers.updated",
+        ...runtimeEventBase(event, canonicalThreadId),
+        payload: {
+          harness: "codex",
+          source: "session-init",
+          partial: false,
+          servers: payload.servers.map(codexServerStatusEntry),
+        },
+      },
+    ];
+  }
+
+  if (event.method === "mcpServer/statusUpdated") {
+    const payload = readPayload(
+      EffectCodexSchema.V2McpServerStatusUpdatedNotification,
+      event.payload,
+    );
+    if (!payload) {
+      return [];
+    }
+    return [
+      {
+        type: "exowatt.mcp-servers.updated",
+        ...runtimeEventBase(event, canonicalThreadId),
+        payload: {
+          harness: "codex",
+          source: "status-update",
+          partial: true,
+          servers: [codexStatusUpdatedEntry(payload)],
         },
       },
     ];
