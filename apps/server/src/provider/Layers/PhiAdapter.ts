@@ -34,6 +34,7 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
+import * as ExowattHarnessConfig from "../../exowattHarnessConfig.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import {
   ProviderAdapterProcessError,
@@ -41,6 +42,7 @@ import {
   ProviderAdapterSessionNotFoundError,
   ProviderAdapterValidationError,
 } from "../Errors.ts";
+import { runtimeStatusEntries } from "../exowattMcpServerStatus.ts";
 import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import { type P3FeadsCredential, phiFeadsEnvironment } from "../phi/PhiFeadsEnvironment.ts";
 import { buildPhiRpcLaunch, resolvePhiLaunchArgs } from "../phi/PhiLaunch.ts";
@@ -403,6 +405,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
     const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const serverConfig = yield* ServerConfig;
     const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();
+    // Exowatt: the same service, kept for the per-session `phi mcp status` probe.
+    const harnessLaunchEnvironment = yield* HarnessLaunchEnvironment.HarnessLaunchEnvironment;
     const runtimeEvents = yield* PubSub.unbounded<ProviderRuntimeEvent>();
     const sessions = new Map<ThreadId, PhiSessionContext>();
     const environment = options.environment ?? harnessEnvironment;
@@ -1830,6 +1834,33 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               stateResumeCursor(readyState)?.sessionPath,
           },
         });
+        // Exowatt: which MCP servers Phi loaded and which need a login (`phi
+        // mcp status --json` answers from its sidecar in milliseconds, no
+        // probe), so the composer can offer Connect. Off the start path; a Phi
+        // too old to answer stays silent.
+        yield* ExowattHarnessConfig.getHarnessMcpRuntimeStatus(
+          { harness: "phi" },
+          settings.binaryPath,
+        ).pipe(
+          Effect.flatMap((status) => {
+            const servers = runtimeStatusEntries(status);
+            if (servers.length === 0 || ctx.stopped) return Effect.void;
+            return Effect.gen(function* () {
+              yield* emit({
+                ...(yield* eventBase(ctx)),
+                type: "exowatt.mcp-servers.updated",
+                payload: { harness: "phi", source: "status-probe", partial: false, servers },
+              });
+            });
+          }),
+          Effect.ignore,
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+          Effect.provideService(
+            HarnessLaunchEnvironment.HarnessLaunchEnvironment,
+            harnessLaunchEnvironment,
+          ),
+          Effect.forkIn(sessionScope),
+        );
         return ctx.session;
       }).pipe(Effect.scoped);
 

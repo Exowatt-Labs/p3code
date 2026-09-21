@@ -142,3 +142,34 @@ describe("runtimeEventToActivities tool streaming persistence", () => {
     expect(payload.data).toEqual(streamingData);
   });
 });
+
+describe("runtimeEventToActivities Exowatt MCP server status", () => {
+  it("keeps the whole payload on one info row with a sign-in summary", () => {
+    const event = {
+      ...base,
+      type: "exowatt.mcp-servers.updated",
+      eventId: EventId.make("evt-mcp"),
+      payload: {
+        harness: "claude",
+        source: "session-init",
+        partial: false,
+        servers: [
+          { name: "claude.ai Gmail", status: "needs-auth" },
+          { name: "p3", status: "connected" },
+        ],
+      },
+    } satisfies ProviderRuntimeEvent;
+
+    const activities = runtimeEventToActivities(event);
+
+    expect(activities).toHaveLength(1);
+    expect(activities[0]).toMatchObject({
+      id: "evt-mcp",
+      tone: "info",
+      kind: "exowatt.mcp-servers.updated",
+      summary: "MCP server claude.ai Gmail needs sign-in",
+      payload: event.payload,
+      turnId: null,
+    });
+  });
+});
