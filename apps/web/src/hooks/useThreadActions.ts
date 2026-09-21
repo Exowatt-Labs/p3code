@@ -77,7 +77,11 @@ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveB
   }
 }
 
-export type ThreadSessionRestartOutcome = "restart-requested" | "no-live-session";
+export type ThreadSessionRestartOutcome =
+  | "restart-requested"
+  | "restart-forced"
+  | "no-live-session"
+  | "cancelled";
 
 export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadSessionRestartBlockedError>()(
   "ThreadSessionRestartBlockedError",
@@ -87,7 +91,7 @@ export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadS
   },
 ) {
   override get message(): string {
-    return "Stop the running turn before restarting this session.";
+    return "This thread has a turn in flight and no confirmation dialog is available; stop the turn first.";
   }
 }
 

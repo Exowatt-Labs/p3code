@@ -24,7 +24,7 @@ export function toastThreadSessionRestart(
     );
     return;
   }
-  if (result._tag !== "Success") return;
+  if (result._tag !== "Success" || result.value === "cancelled") return;
   toastManager.add(
     stackedThreadToast(
       result.value === "restart-requested"
@@ -33,11 +33,18 @@ export function toastThreadSessionRestart(
             title: "Session restarted",
             description: "The next message will start a fresh provider session.",
           }
-        : {
-            type: "info",
-            title: "No session to restart",
-            description: "This thread has no live session; the next message starts a fresh one.",
-          },
+        : result.value === "restart-forced"
+          ? {
+              type: "success",
+              title: "Session restarted",
+              description:
+                "The in-flight turn was interrupted; the next message starts a fresh provider session.",
+            }
+          : {
+              type: "info",
+              title: "No session to restart",
+              description: "This thread has no live session; the next message starts a fresh one.",
+            },
     ),
   );
 }
