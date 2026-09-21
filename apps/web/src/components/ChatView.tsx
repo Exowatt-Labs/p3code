@@ -10,6 +10,8 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { usageLimitsBannerItem } from "./chat/ComposerUsageLimits";
+import { useExowattMcpAuthBannerItem } from "./chat/ComposerMcpAuthBanner";
+import { toastThreadSessionRestart } from "../lib/restartSessionToast";
 import { derivePendingRequests } from "@t3tools/client-runtime/pending-requests";
 import {
   questionAttachmentDraftId,
@@ -1515,7 +1517,8 @@ export default function ChatView(props: ChatViewProps) {
   const threadSyncPhase = routeKind === "server" ? (props.threadSyncPhase ?? null) : null;
   const threadDetailLoading = threadSyncPhase === "loading";
   const handleNewThread = useNewThreadHandler();
-  const { settleThread, pinThread, confirmAndUnpinThread } = useThreadActions();
+  const { settleThread, pinThread, confirmAndUnpinThread, restartThreadSession } =
+    useThreadActions();
   const routeThreadRef = useMemo(
     () => scopeThreadRef(environmentId, threadId),
     [environmentId, threadId],
@@ -3024,6 +3027,28 @@ export default function ChatView(props: ChatViewProps) {
     [threadActivities],
   );
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
+  // Exowatt: a Connect button for every MCP server this thread's harness
+  // session reported as needing a login (see ComposerMcpAuthBanner.tsx).
+  const openMcpSettings = useCallback(() => {
+    void navigate({ to: "/customize/mcp" });
+  }, [navigate]);
+  const restartActiveThreadSession = useMemo(
+    () =>
+      activeThreadEnvironmentId && activeThreadId
+        ? async () =>
+            toastThreadSessionRestart(
+              await restartThreadSession(scopeThreadRef(activeThreadEnvironmentId, activeThreadId)),
+            )
+        : null,
+    [activeThreadEnvironmentId, activeThreadId, restartThreadSession],
+  );
+  const mcpAuthBannerItem = useExowattMcpAuthBannerItem({
+    environmentId: activeThreadEnvironmentId,
+    threadId: activeThreadId,
+    activities: threadActivities,
+    onOpenMcpSettings: openMcpSettings,
+    onRestartSession: restartActiveThreadSession,
+  });
   const workspaceStates = useMemo(
     () => deriveWorkspaceStates(threadActivities),
     [threadActivities],
@@ -6696,11 +6721,13 @@ export default function ChatView(props: ChatViewProps) {
     const parkedThreadItems = parkedThreadBannerItem === null ? [] : [parkedThreadBannerItem];
     // The user asked for this one, so it leads the notice tier instead of trailing it.
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
+    const mcpAuthItems = mcpAuthBannerItem === null ? [] : [mcpAuthBannerItem];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
         ...usageLimitsItems,
+        ...mcpAuthItems,
         ...projectCloneItems,
         ...systemComposerBannerItems,
         ...backgroundLivenessItems,
@@ -6712,6 +6739,7 @@ export default function ChatView(props: ChatViewProps) {
     return [
       ...feedbackBannerItems,
       ...usageLimitsItems,
+      ...mcpAuthItems,
       ...projectCloneItems,
       ...systemComposerBannerItems,
       ...backgroundLivenessItems,
@@ -6764,6 +6792,7 @@ export default function ChatView(props: ChatViewProps) {
     handleRestoreThreadBranch,
     isRestoringThreadBranch,
     localCheckoutBranchMismatch,
+    mcpAuthBannerItem,
     parkedThreadBannerItem,
     projectCloneBannerItem,
     resumeCompactionBannerItem,
