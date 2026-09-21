@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.75",
+    date: "2026-09-21",
+    upstream: "0.0.42",
     items: [
       "The new-thread screen shows its sunrise clouds again (the 0.0.42 base had started painting over them), and the orientation hints under the composer are now two proper cards with headers: Project settings below the prompt, and a Shortcuts list beside it on wide windows (under it on narrow ones).",
     ],
