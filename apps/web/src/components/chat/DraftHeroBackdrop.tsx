@@ -12,7 +12,7 @@ export function DraftHeroBackdrop({ visible }: DraftHeroBackdropProps) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden bg-white dark:bg-black"
+      className="pointer-events-none absolute inset-0 z-10 overflow-hidden bg-white dark:bg-black"
       data-draft-hero-backdrop="true"
     >
       <img
