@@ -1153,6 +1153,9 @@ const threadForward = Effect.fn("ThreadsToolkit.thread_forward")(function* (
     message: { messageId, role: "user", text: input.text, attachments: [] },
     runtimeMode: target.runtimeMode,
     interactionMode: target.interactionMode,
+    // Forwards queue like composer sends: an idle target dispatches at once, a
+    // busy one waits its turn instead of raw-steering ahead of queued messages.
+    deliveryMode: "after-turn",
     ...callerOrigin(invocation),
     createdAt: yield* nowIso,
   });

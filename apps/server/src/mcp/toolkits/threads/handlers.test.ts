@@ -1151,6 +1151,8 @@ describe("Threads toolkit handlers", () => {
       assert.strictEqual(command.interactionMode, "plan");
       assert.deepStrictEqual(command.origin, { threadId: RELAY_ID });
       assert.isUndefined(command.bootstrap);
+      // Forwards join the durable queue so a busy target is not raw-steered.
+      assert.strictEqual(command.deliveryMode, "after-turn");
     }),
   );
 

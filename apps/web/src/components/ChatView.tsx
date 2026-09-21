@@ -2655,6 +2655,10 @@ export default function ChatView(props: ChatViewProps) {
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
   const providerStatuses = serverConfig?.providers ?? EMPTY_PROVIDERS;
+  // The durable server queue owns follow-ups when the environment offers it; the
+  // in-memory client queue is only the fallback for drafts and legacy servers.
+  const supportsServerMessageQueue =
+    serverConfig?.environment.capabilities.messageQueue === true && !isLocalDraftThread;
   const selectedProviderByThreadId = composerActiveProvider ?? null;
   const threadProvider =
     activeThread?.modelSelection.instanceId ??
@@ -7724,6 +7728,7 @@ export default function ChatView(props: ChatViewProps) {
       !directAnnotation &&
       phase === "running" &&
       activeThreadKey &&
+      !supportsServerMessageQueue &&
       settings.followUpBehavior === "queue"
     ) {
       if (composerRef.current?.validateProviderInput(promptForSend) === false) {
@@ -8011,10 +8016,10 @@ export default function ChatView(props: ChatViewProps) {
     } else {
       scrollToEnd();
     }
-    const deliveryMode =
-      serverConfig?.environment.capabilities.messageQueue === true && !isLocalDraftThread
-        ? (requestedDeliveryMode ?? "after-turn")
-        : undefined;
+    const deliveryMode = supportsServerMessageQueue
+      ? (requestedDeliveryMode ??
+        (phase === "running" && settings.followUpBehavior === "steer" ? "steer" : "after-turn"))
+      : undefined;
     if (!deliveryMode)
       setOptimisticUserMessages((existing) => [
         ...existing,
@@ -9883,10 +9888,7 @@ export default function ChatView(props: ChatViewProps) {
                           )}
                           <ChatComposer
                             queuedMessageCount={activeThread?.messageQueue?.entries.length ?? 0}
-                            supportsMessageQueue={
-                              serverConfig?.environment.capabilities.messageQueue === true &&
-                              !isLocalDraftThread
-                            }
+                            supportsMessageQueue={supportsServerMessageQueue}
                             composerRef={composerRef}
                             composerDraftTarget={composerDraftTarget}
                             environmentId={environmentId}
