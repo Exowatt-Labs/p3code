@@ -46,6 +46,8 @@ import { OrchestrationEngineService } from "../Services/OrchestrationEngine.ts";
 import { OrchestrationProjectionPipeline } from "../Services/ProjectionPipeline.ts";
 import { ServerConfig } from "../../config.ts";
 
+type OrchestrationEventInput = Parameters<OrchestrationEventStore["Service"]["append"]>[0];
+
 const makeProjectionPipelinePrefixedTestLayer = (prefix: string) =>
   OrchestrationProjectionPipelineLive.pipe(
     Layer.provideMerge(OrchestrationEventStoreLive),
@@ -4819,3 +4821,389 @@ engineLayer("OrchestrationProjectionPipeline via engine dispatch", (it) => {
     }),
   );
 });
+
+it.layer(Layer.fresh(makeProjectionPipelinePrefixedTestLayer("t3-projection-thread-artifacts-")))(
+  "projection.thread-artifacts",
+  (it) => {
+    it.effect(
+      "folds tool refs, legacy tool data, checkpoint files, PR links and pins into one table",
+      () =>
+        Effect.gen(function* () {
+          const projectionPipeline = yield* OrchestrationProjectionPipeline;
+          const eventStore = yield* OrchestrationEventStore;
+          const sql = yield* SqlClient.SqlClient;
+          const threadId = ThreadId.make("thread-artifacts");
+          const turnId = TurnId.make("turn-artifacts-1");
+          const at = (seconds: number) =>
+            `2026-01-01T00:00:${String(seconds).padStart(2, "0")}.000Z`;
+          let counter = 0;
+          const append = (
+            type: OrchestrationEventInput["type"],
+            payload: OrchestrationEventInput["payload"],
+            occurredAt: string,
+          ) => {
+            counter += 1;
+            return eventStore.append({
+              type,
+              eventId: EventId.make(`evt-artifacts-${counter}`),
+              aggregateKind: "thread",
+              aggregateId: threadId,
+              occurredAt,
+              commandId: CommandId.make(`cmd-artifacts-${counter}`),
+              causationEventId: null,
+              correlationId: null,
+              metadata: {},
+              payload,
+            } as OrchestrationEventInput);
+          };
+          const toolActivity = (
+            kind: "tool.started" | "tool.completed",
+            id: string,
+            payload: Record<string, unknown>,
+            createdAt: string,
+          ) =>
+            append(
+              "thread.activity-appended",
+              {
+                threadId,
+                activity: {
+                  id: EventId.make(id),
+                  tone: "tool",
+                  kind,
+                  summary: "Tool",
+                  payload,
+                  turnId,
+                  createdAt,
+                },
+              },
+              createdAt,
+            );
+
+          yield* append(
+            "thread.created",
+            {
+              threadId,
+              projectId: ProjectId.make("project-artifacts"),
+              title: "Artifacts",
+              modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: null,
+              worktreePath: null,
+              createdAt: at(0),
+              updatedAt: at(0),
+            },
+            at(0),
+          );
+
+          // Adapter-emitted refs: the started row registers only sources, the
+          // completed row of the same call adds the output without double counting.
+          const writeRefs = [
+            { kind: "file-output", key: "src/a.ts", label: "a.ts", path: "src/a.ts" },
+            { kind: "file-read", key: "src/b.ts", label: "b.ts", path: "src/b.ts" },
+          ];
+          yield* toolActivity(
+            "tool.started",
+            "act-write-start",
+            {
+              itemType: "file_change",
+              toolCallId: "call-write",
+              status: "inProgress",
+              refs: writeRefs,
+            },
+            at(1),
+          );
+          yield* toolActivity(
+            "tool.completed",
+            "act-write-done",
+            {
+              itemType: "file_change",
+              toolCallId: "call-write",
+              status: "completed",
+              refs: writeRefs,
+            },
+            at(2),
+          );
+          // A second, distinct call touching the same file bumps the count.
+          yield* toolActivity(
+            "tool.completed",
+            "act-write-2",
+            {
+              itemType: "file_change",
+              toolCallId: "call-write-2",
+              status: "completed",
+              refs: [writeRefs[0]],
+            },
+            at(3),
+          );
+          // Legacy Codex payload without refs backfills through the extractor.
+          yield* toolActivity(
+            "tool.completed",
+            "act-legacy-mcp",
+            {
+              itemType: "mcp_tool_call",
+              toolCallId: "call-mcp",
+              status: "completed",
+              data: {
+                item: {
+                  type: "mcpToolCall",
+                  id: "call-mcp",
+                  server: "linear",
+                  tool: "list_issues",
+                  arguments: {},
+                  status: "completed",
+                },
+              },
+            },
+            at(4),
+          );
+          // A failed call contributes nothing.
+          yield* toolActivity(
+            "tool.completed",
+            "act-failed",
+            {
+              itemType: "web_search",
+              toolCallId: "call-failed",
+              status: "failed",
+              refs: [
+                {
+                  kind: "url-fetch",
+                  key: "https://nope.example",
+                  label: "nope.example",
+                  url: "https://nope.example",
+                },
+              ],
+            },
+            at(5),
+          );
+          // Checkpoint files are outputs; a repeated checkpoint for the turn is one item.
+          for (const second of [6, 7]) {
+            yield* append(
+              "thread.turn-diff-completed",
+              {
+                threadId,
+                turnId,
+                checkpointTurnCount: 1,
+                checkpointRef: CheckpointRef.make("refs/t3/artifacts/1"),
+                status: "ready",
+                files: [
+                  { path: "src/a.ts", kind: "modified", additions: 1, deletions: 0 },
+                  { path: "docs/x.md", kind: "modified", additions: 3, deletions: 0 },
+                ],
+                assistantMessageId: null,
+                completedAt: at(second),
+              },
+              at(second),
+            );
+          }
+          yield* append(
+            "thread.pull-request-linked",
+            {
+              threadId,
+              link: {
+                host: "github.com",
+                repository: "Exowatt-Labs/p3code",
+                number: 7,
+                url: "https://github.com/Exowatt-Labs/p3code/pull/7",
+                source: "agent",
+                linkedAt: at(8),
+                snapshot: null,
+                stack: null,
+              },
+              updatedAt: at(8),
+            },
+            at(8),
+          );
+          yield* append(
+            "thread.artifact-pinned",
+            { threadId, kind: "file-output", key: "src/a.ts", updatedAt: at(9) },
+            at(9),
+          );
+          yield* append(
+            "thread.artifact-added",
+            {
+              threadId,
+              artifact: {
+                kind: "url-fetch",
+                key: "https://example.com/spec",
+                label: "example.com/spec",
+                url: "https://example.com/spec",
+                threadId,
+                origin: "user",
+                pinned: true,
+                count: 1,
+                firstSeenAt: at(10),
+                lastSeenAt: at(10),
+                first: { activityId: "user:cmd" },
+                last: { activityId: "user:cmd" },
+              },
+              updatedAt: at(10),
+            },
+            at(10),
+          );
+          yield* append(
+            "thread.artifact-removed",
+            { threadId, kind: "file-read", key: "src/b.ts", updatedAt: at(11) },
+            at(11),
+          );
+
+          yield* projectionPipeline.bootstrap;
+
+          const rows = yield* sql<{
+            readonly kind: string;
+            readonly artifactKey: string;
+            readonly origin: string;
+            readonly pinned: number;
+            readonly count: number;
+            readonly lastActivityId: string | null;
+          }>`
+            SELECT kind, artifact_key AS "artifactKey", origin, pinned, count,
+                   last_activity_id AS "lastActivityId"
+            FROM projection_thread_artifacts
+            WHERE thread_id = ${threadId}
+            ORDER BY kind ASC, artifact_key ASC
+          `;
+          assert.deepEqual(rows, [
+            {
+              kind: "file-output",
+              artifactKey: "docs/x.md",
+              origin: "system",
+              pinned: 0,
+              count: 1,
+              lastActivityId: `checkpoint:${turnId}`,
+            },
+            // started + completed (call-write) = 1, call-write-2 = 2, checkpoint = 3 (second checkpoint dedupes)
+            {
+              kind: "file-output",
+              artifactKey: "src/a.ts",
+              origin: "agent",
+              pinned: 1,
+              count: 3,
+              lastActivityId: `checkpoint:${turnId}`,
+            },
+            {
+              kind: "mcp-tool",
+              artifactKey: "linear/list_issues",
+              origin: "agent",
+              pinned: 0,
+              count: 1,
+              lastActivityId: "call-mcp",
+            },
+            {
+              kind: "pull-request",
+              artifactKey: "github.com/exowatt-labs/p3code#7",
+              origin: "agent",
+              pinned: 0,
+              count: 1,
+              lastActivityId: "pr:github.com/exowatt-labs/p3code#7",
+            },
+            {
+              kind: "url-fetch",
+              artifactKey: "https://example.com/spec",
+              origin: "user",
+              pinned: 1,
+              count: 1,
+              lastActivityId: "user:cmd",
+            },
+          ]);
+
+          // Unlinking the PR and deleting the thread clear their rows.
+          yield* append(
+            "thread.pull-request-unlinked",
+            {
+              threadId,
+              host: "github.com",
+              repository: "Exowatt-Labs/p3code",
+              number: 7,
+              updatedAt: at(12),
+            },
+            at(12),
+          );
+          yield* projectionPipeline.bootstrap;
+          const afterUnlink = yield* sql<{ readonly kind: string }>`
+            SELECT kind FROM projection_thread_artifacts WHERE thread_id = ${threadId} AND kind = 'pull-request'
+          `;
+          assert.deepEqual(afterUnlink, []);
+
+          yield* append("thread.deleted", { threadId, deletedAt: at(13) }, at(13));
+          yield* projectionPipeline.bootstrap;
+          const afterDelete = yield* sql<{ readonly n: number }>`
+            SELECT COUNT(*) AS n FROM projection_thread_artifacts WHERE thread_id = ${threadId}
+          `;
+          assert.deepEqual(afterDelete, [{ n: 0 }]);
+        }),
+    );
+
+    it.effect("a revert drops unpinned rows from discarded turns", () =>
+      Effect.gen(function* () {
+        const projectionPipeline = yield* OrchestrationProjectionPipeline;
+        const eventStore = yield* OrchestrationEventStore;
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("thread-artifacts-revert");
+        let counter = 0;
+        const append = (
+          type: OrchestrationEventInput["type"],
+          payload: OrchestrationEventInput["payload"],
+          occurredAt: string,
+        ) => {
+          counter += 1;
+          return eventStore.append({
+            type,
+            eventId: EventId.make(`evt-artifacts-revert-${counter}`),
+            aggregateKind: "thread",
+            aggregateId: threadId,
+            occurredAt,
+            commandId: CommandId.make(`cmd-artifacts-revert-${counter}`),
+            causationEventId: null,
+            correlationId: null,
+            metadata: {},
+            payload,
+          } as OrchestrationEventInput);
+        };
+        const t0 = "2026-01-02T00:00:00.000Z";
+        yield* append(
+          "thread.created",
+          {
+            threadId,
+            projectId: ProjectId.make("project-artifacts"),
+            title: "Revert",
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdAt: t0,
+            updatedAt: t0,
+          },
+          t0,
+        );
+        for (const [turn, file, count] of [
+          ["turn-r1", "src/kept.ts", 1],
+          ["turn-r2", "src/dropped.ts", 2],
+        ] as const) {
+          yield* append(
+            "thread.turn-diff-completed",
+            {
+              threadId,
+              turnId: TurnId.make(turn),
+              checkpointTurnCount: count,
+              checkpointRef: CheckpointRef.make(`refs/t3/revert/${count}`),
+              status: "ready",
+              files: [{ path: file, kind: "modified", additions: 1, deletions: 0 }],
+              assistantMessageId: null,
+              completedAt: t0,
+            },
+            t0,
+          );
+        }
+        yield* append("thread.reverted", { threadId, turnCount: 1 }, t0);
+        yield* projectionPipeline.bootstrap;
+        const rows = yield* sql<{ readonly artifactKey: string }>`
+          SELECT artifact_key AS "artifactKey" FROM projection_thread_artifacts
+          WHERE thread_id = ${threadId} ORDER BY artifact_key
+        `;
+        assert.deepEqual(rows, [{ artifactKey: "src/kept.ts" }]);
+      }),
+    );
+  },
+);

@@ -1,12 +1,20 @@
 import {
   ApprovalRequestId,
+  ArtifactRef,
   isImportedAgentSessionMessageId,
+  isThreadArtifactOutputKind,
   UserInputAttachmentAnswerPayload,
   type ChatAttachment,
   type OrchestrationEvent,
   type OrchestrationSessionStatus,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  artifactRefFromCheckpointFile,
+  artifactRefFromPullRequestLink,
+  extractArtifactRefs,
+  pullRequestArtifactKey,
+} from "@t3tools/shared/threadArtifacts";
 import { compareDateTimeStrings } from "@t3tools/shared/dateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -37,6 +45,7 @@ import {
   ProjectionThreadProposedPlanRepository,
 } from "../../persistence/Services/ProjectionThreadProposedPlans.ts";
 import * as ProjectionThreadPullRequests from "../../persistence/ProjectionThreadPullRequests.ts";
+import * as ProjectionThreadArtifacts from "../../persistence/ProjectionThreadArtifacts.ts";
 import { ProjectionThreadSessionRepository } from "../../persistence/Services/ProjectionThreadSessions.ts";
 import {
   type ProjectionTurn,
@@ -77,6 +86,7 @@ export const ORCHESTRATION_PROJECTOR_NAMES = {
   threadTurns: "projection.thread-turns",
   checkpoints: "projection.checkpoints",
   pendingApprovals: "projection.pending-approvals",
+  threadArtifacts: "projection.thread-artifacts",
 } as const;
 
 type ProjectorName =
@@ -122,6 +132,18 @@ const materializeAttachmentsForProjection = Effect.fn("materializeAttachmentsFor
   (input: { readonly attachments: ReadonlyArray<ChatAttachment> }) =>
     Effect.succeed(input.attachments.length === 0 ? [] : input.attachments),
 );
+
+const isArtifactRefs = Schema.is(Schema.Array(ArtifactRef));
+
+function asUnknownRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
 
 function extractActivityRequestId(payload: unknown): ApprovalRequestId | null {
   if (typeof payload !== "object" || payload === null) {
@@ -518,6 +540,8 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
     const projectionThreadProposedPlanRepository = yield* ProjectionThreadProposedPlanRepository;
     const projectionThreadPullRequestRepository =
       yield* ProjectionThreadPullRequests.ProjectionThreadPullRequestRepository;
+    const projectionThreadArtifactRepository =
+      yield* ProjectionThreadArtifacts.ProjectionThreadArtifactRepository;
     const projectionThreadActivityRepository = yield* ProjectionThreadActivityRepository;
     const projectionThreadSessionRepository = yield* ProjectionThreadSessionRepository;
     const projectionTurnRepository = yield* ProjectionTurnRepository;
@@ -2011,6 +2035,186 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
       }
     });
 
+    /**
+     * Thread artifacts: what each thread produced and consulted. Tool items
+     * contribute through `extractArtifactRefs` (adapter refs first, legacy
+     * data second), checkpoints contribute their changed files, pull request
+     * links contribute themselves, and the user pins/adds/removes rows.
+     * Runs after the turns projector so a revert can consult the surviving
+     * turns.
+     */
+    const applyThreadArtifactsProjection: ProjectorDefinition["apply"] = Effect.fn(
+      "applyThreadArtifactsProjection",
+    )(function* (event, _attachmentSideEffects) {
+      switch (event.type) {
+        case "thread.activity-appended": {
+          const activity = event.payload.activity;
+          if (activity.kind !== "tool.completed" && activity.kind !== "tool.started") return;
+          const payload = asUnknownRecord(activity.payload);
+          if (!payload) return;
+          // A failed or declined call produced nothing and consulted nothing.
+          if (
+            activity.kind === "tool.completed" &&
+            (payload.status === "failed" || payload.status === "declined")
+          ) {
+            return;
+          }
+          const toolCallId = asOptionalString(payload.toolCallId);
+          const refs = extractArtifactRefs({
+            itemType: asOptionalString(payload.itemType),
+            data: payload.data,
+            title: asOptionalString(payload.title),
+            detail: asOptionalString(payload.detail),
+            refs: isArtifactRefs(payload.refs) ? payload.refs : undefined,
+            toolCallId,
+          });
+          // In-flight items only register sources; outputs wait for success.
+          const usable =
+            activity.kind === "tool.started"
+              ? refs.filter((ref) => !isThreadArtifactOutputKind(ref.kind))
+              : refs;
+          if (usable.length === 0) return;
+          const threadId = event.payload.threadId;
+          for (const ref of usable) {
+            yield* projectionThreadArtifactRepository.merge(
+              ProjectionThreadArtifacts.mergeInput({
+                threadId,
+                ref,
+                origin: "agent",
+                seenAt: activity.createdAt,
+                turnId: activity.turnId,
+                activityId: toolCallId ?? activity.id,
+              }),
+            );
+          }
+          yield* projectionThreadArtifactRepository.prune({ threadId });
+          return;
+        }
+
+        case "thread.turn-diff-completed": {
+          if (event.payload.files.length === 0) return;
+          const threadId = event.payload.threadId;
+          for (const file of event.payload.files) {
+            const ref = artifactRefFromCheckpointFile(file);
+            if (ref === undefined) continue;
+            yield* projectionThreadArtifactRepository.merge(
+              ProjectionThreadArtifacts.mergeInput({
+                threadId,
+                ref,
+                origin: "system",
+                seenAt: event.payload.completedAt,
+                turnId: event.payload.turnId,
+                activityId: `checkpoint:${event.payload.turnId}`,
+              }),
+            );
+          }
+          yield* projectionThreadArtifactRepository.prune({ threadId });
+          return;
+        }
+
+        case "thread.pull-request-linked": {
+          const link = event.payload.link;
+          if (link.source === "stack-dismissed") {
+            yield* projectionThreadArtifactRepository.delete({
+              threadId: event.payload.threadId,
+              kind: "pull-request",
+              key: pullRequestArtifactKey(link),
+            });
+            return;
+          }
+          yield* projectionThreadArtifactRepository.merge(
+            ProjectionThreadArtifacts.mergeInput({
+              threadId: event.payload.threadId,
+              ref: artifactRefFromPullRequestLink(link),
+              origin: link.source === "manual" ? "user" : "agent",
+              seenAt: event.payload.updatedAt,
+              activityId: `pr:${pullRequestArtifactKey(link)}`,
+            }),
+          );
+          return;
+        }
+
+        case "thread.pull-request-unlinked":
+          yield* projectionThreadArtifactRepository.delete({
+            threadId: event.payload.threadId,
+            kind: "pull-request",
+            key: pullRequestArtifactKey(event.payload),
+          });
+          return;
+
+        case "thread.artifact-pinned":
+        case "thread.artifact-unpinned":
+          yield* projectionThreadArtifactRepository.setPinned({
+            threadId: event.payload.threadId,
+            kind: event.payload.kind,
+            key: event.payload.key,
+            pinned: event.type === "thread.artifact-pinned",
+          });
+          return;
+
+        case "thread.artifact-added": {
+          const artifact = event.payload.artifact;
+          yield* projectionThreadArtifactRepository.merge(
+            ProjectionThreadArtifacts.mergeInput({
+              threadId: event.payload.threadId,
+              ref: artifact,
+              origin: "user",
+              pinned: true,
+              seenAt: event.payload.updatedAt,
+              turnId: artifact.last.turnId ?? null,
+              activityId: artifact.last.activityId ?? null,
+            }),
+          );
+          // An agent may already have produced the same artifact; adding it by hand pins it.
+          yield* projectionThreadArtifactRepository.setPinned({
+            threadId: event.payload.threadId,
+            kind: artifact.kind,
+            key: artifact.key,
+            pinned: true,
+          });
+          return;
+        }
+
+        case "thread.artifact-removed":
+          yield* projectionThreadArtifactRepository.delete({
+            threadId: event.payload.threadId,
+            kind: event.payload.kind,
+            key: event.payload.key,
+          });
+          return;
+
+        case "thread.reverted": {
+          const turns = yield* projectionTurnRepository.listByThreadId({
+            threadId: event.payload.threadId,
+          });
+          const keptTurnIds: string[] = [];
+          for (const turn of turns) {
+            if (
+              turn.turnId !== null &&
+              turn.checkpointTurnCount !== null &&
+              turn.checkpointTurnCount <= event.payload.turnCount
+            ) {
+              keptTurnIds.push(turn.turnId);
+            }
+          }
+          yield* projectionThreadArtifactRepository.deleteRevertedTurns({
+            threadId: event.payload.threadId,
+            keptTurnIds,
+          });
+          return;
+        }
+
+        case "thread.deleted":
+          yield* projectionThreadArtifactRepository.deleteByThreadId({
+            threadId: event.payload.threadId,
+          });
+          return;
+
+        default:
+          return;
+      }
+    });
+
     const projectors: ReadonlyArray<ProjectorDefinition> = [
       {
         name: ORCHESTRATION_PROJECTOR_NAMES.projects,
@@ -2047,6 +2251,10 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
       {
         name: ORCHESTRATION_PROJECTOR_NAMES.threads,
         apply: applyThreadsProjection,
+      },
+      {
+        name: ORCHESTRATION_PROJECTOR_NAMES.threadArtifacts,
+        apply: applyThreadArtifactsProjection,
       },
     ];
 
@@ -2276,6 +2484,7 @@ export const OrchestrationProjectionPipelineLive = Layer.effect(
   Layer.provideMerge(ProjectionThreadMessageRepositoryLive),
   Layer.provideMerge(ProjectionThreadProposedPlanRepositoryLive),
   Layer.provideMerge(ProjectionThreadPullRequests.layer),
+  Layer.provideMerge(ProjectionThreadArtifacts.layer),
   Layer.provideMerge(ProjectionThreadActivityRepositoryLive),
   Layer.provideMerge(ProjectionThreadSessionRepositoryLive),
   Layer.provideMerge(ProjectionTurnRepositoryLive),

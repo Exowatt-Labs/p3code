@@ -14,6 +14,7 @@ import {
   TurnId,
   type UserInputQuestion,
 } from "@t3tools/contracts";
+import { extractArtifactRefs } from "@t3tools/shared/threadArtifacts";
 import * as Cause from "effect/Cause";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
@@ -2466,6 +2467,12 @@ export function makeOpenCodeAdapter(
                 ? (part.state.title ?? part.tool)
                 : part.tool;
             const detail = detailFromToolPart(part);
+            const refs = extractArtifactRefs({
+              itemType,
+              data: { tool: part.tool, state: part.state },
+              toolCallId: part.callID,
+              harness: "opencode",
+            });
             const payload = {
               itemType,
               ...(part.state.status === "error"
@@ -2475,13 +2482,17 @@ export function makeOpenCodeAdapter(
                   : { status: "inProgress" as const }),
               ...(title ? { title } : {}),
               ...(detail ? { detail } : {}),
+              ...(refs.length > 0 ? { refs } : {}),
               data: {
                 tool: part.tool,
                 state: part.state,
                 ...(typeof part.state.input.command === "string"
                   ? { command: part.state.input.command }
                   : {}),
-                ...(itemType === "file_change" ? { input: part.state.input } : {}),
+                // Paths, URLs and MCP arguments ride along so clients (and the
+                // legacy artifact backfill) can read them; shell inputs are
+                // already covered by `command`.
+                ...(itemType !== "command_execution" ? { input: part.state.input } : {}),
                 ...(part.state.status === "completed" &&
                 (itemType === "command_execution" || itemType === "mcp_tool_call")
                   ? { result: part.state.output }

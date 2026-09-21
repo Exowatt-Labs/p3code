@@ -2663,4 +2663,73 @@ describe("PhiAdapter", () => {
       assert.equal(launchEnv?.PHI_CLIENT, "p3");
     }).pipe(Effect.provide(testLayer)),
   );
+
+  it.effect("emits typed artifact refs for writes, fetches and subagent launches", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const events: ProviderRuntimeEvent[] = [];
+      yield* Stream.runForEach(adapter.streamEvents, (event) =>
+        Effect.sync(() => void events.push(event)),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const threadId = ThreadId.make("phi-artifact-refs");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({ threadId, input: "write, fetch, delegate" });
+      yield* Queue.offer(fake.events, { type: "agent_start" });
+      const calls = [
+        { toolCallId: "call-write", toolName: "write", args: { path: "src/new.ts", content: "x" } },
+        { toolCallId: "call-fetch", toolName: "web_fetch", args: { url: "https://phi.dev/docs" } },
+        {
+          toolCallId: "call-sub",
+          toolName: "subagent",
+          args: { task: "Audit auth", name: "auditor" },
+        },
+      ];
+      for (const call of calls) {
+        yield* Queue.offer(fake.events, { type: "tool_execution_start", ...call });
+        yield* Queue.offer(fake.events, {
+          type: "tool_execution_end",
+          ...call,
+          isError: false,
+          result: { content: [{ type: "text", text: "ok" }] },
+        });
+      }
+      yield* Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, {
+        discard: true,
+      });
+      const completed = events.filter((event) => event.type === "item.completed");
+      assert.deepStrictEqual(
+        completed.map((event) =>
+          event.type === "item.completed" ? [event.payload.itemType, event.payload.refs] : null,
+        ),
+        [
+          [
+            "file_change",
+            [{ kind: "file-output", key: "src/new.ts", label: "new.ts", path: "src/new.ts" }],
+          ],
+          [
+            "web_search",
+            [
+              {
+                kind: "url-fetch",
+                key: "https://phi.dev/docs",
+                label: "phi.dev/docs",
+                url: "https://phi.dev/docs",
+              },
+            ],
+          ],
+          ["dynamic_tool_call", [{ kind: "subagent", key: "call-sub", label: "Audit auth" }]],
+        ],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
 });

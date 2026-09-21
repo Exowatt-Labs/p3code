@@ -18,6 +18,7 @@ import {
   EXOWATT_THREADS_MCP_CAPABILITY,
 } from "@t3tools/contracts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { extractArtifactRefs } from "@t3tools/shared/threadArtifacts";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -102,6 +103,14 @@ const BROWSER_TOOLS = new Set([
   "browser_logs",
   "browser_network_requests",
   "browser_screenshot",
+]);
+const WEB_TOOLS = new Set([
+  "web_search",
+  "web_fetch",
+  "webfetch",
+  "websearch",
+  "fetch",
+  "fetch_url",
 ]);
 
 interface PhiActiveTurn {
@@ -270,6 +279,7 @@ function messageText(message: unknown): string {
 function toolItemType(toolName: string) {
   if (FILE_CHANGE_TOOLS.has(toolName)) return "file_change" as const;
   if (BROWSER_TOOLS.has(toolName)) return "mcp_tool_call" as const;
+  if (WEB_TOOLS.has(toolName)) return "web_search" as const;
   if (toolName === "bash") return "command_execution" as const;
   if (toolName === "read") return "dynamic_tool_call" as const;
   return "dynamic_tool_call" as const;
@@ -978,8 +988,15 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           phase === "update"
             ? phiRecordField(record, "partialResult")
             : phiRecordField(record, "result");
+        const itemType = toolItemType(toolName);
+        const refs = extractArtifactRefs({
+          itemType,
+          data: { toolName, args },
+          toolCallId,
+          harness: "phi",
+        });
         const payload = {
-          itemType: toolItemType(toolName),
+          itemType,
           status:
             phase === "end"
               ? record["isError"] === true
@@ -988,6 +1005,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
               : ("inProgress" as const),
           title: toolTitle(toolName, args),
           data: { toolName, args, ...(result === undefined ? {} : { result }) },
+          ...(refs.length > 0 ? { refs } : {}),
         };
         yield* emit({
           ...(yield* eventBase(ctx, active.turnId)),
