@@ -649,7 +649,7 @@ const makeWsRpcLayer = (
           }).pipe(Effect.as(DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL)),
         ),
       );
-      // Phi's binary and the Claude Code CLI, for MCP runtime status and login.
+      // Phi's binary and the Claude Code and Codex CLIs, for MCP runtime status and login.
       const harnessCliOptions = serverSettings.getSettings.pipe(
         Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
         Effect.orElseSucceed(() => ExowattHarnessConfig.harnessCliOptionsFromSettings(undefined)),
@@ -2568,8 +2568,13 @@ const makeWsRpcLayer = (
           observeRpcEffect(
             WS_METHODS.exowattHarnessMcpStatus,
             harnessCliOptions.pipe(
-              Effect.flatMap(({ phiBinaryPath, claude }) =>
-                ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, phiBinaryPath, claude),
+              Effect.flatMap(({ phiBinaryPath, claude, codex }) =>
+                ExowattHarnessConfig.getHarnessMcpRuntimeStatus(
+                  input,
+                  phiBinaryPath,
+                  claude,
+                  codex,
+                ),
               ),
             ),
             { "rpc.aggregate": "server" },
@@ -2578,8 +2583,8 @@ const makeWsRpcLayer = (
           observeRpcEffect(
             WS_METHODS.exowattHarnessMcpConnect,
             harnessCliOptions.pipe(
-              Effect.flatMap(({ phiBinaryPath, claude }) =>
-                ExowattHarnessConfig.connectHarnessMcpServer(input, phiBinaryPath, claude),
+              Effect.flatMap(({ phiBinaryPath, claude, codex }) =>
+                ExowattHarnessConfig.connectHarnessMcpServer(input, phiBinaryPath, claude, codex),
               ),
             ),
             { "rpc.aggregate": "server" },
