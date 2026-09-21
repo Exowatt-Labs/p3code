@@ -4,10 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   artifactRefFromCheckpointFile,
   artifactRefFromPullRequestLink,
+  artifactRefFromTaskStarted,
   capThreadArtifacts,
   extractArtifactRefs,
   groupThreadArtifacts,
   mergeArtifactRefs,
+  taskStartedActivityId,
 } from "./threadArtifacts.ts";
 
 const threadId = ThreadId.make("thread-1");
@@ -130,7 +132,17 @@ describe("extractArtifactRefs", () => {
       ).toEqual([]);
     });
 
-    it("maps Task to a subagent keyed by the resolved agent id and Skill to a skill", () => {
+    it("maps Task to a subagent only once the agent id is resolved, and Skill to a skill", () => {
+      expect(
+        extractArtifactRefs({
+          itemType: "collab_agent_tool_call",
+          toolCallId: "toolu_01",
+          data: {
+            toolName: "Task",
+            input: { description: "Audit auth", subagent_type: "Explore" },
+          },
+        }),
+      ).toEqual([]);
       expect(
         extractArtifactRefs({
           itemType: "collab_agent_tool_call",
@@ -263,23 +275,57 @@ describe("extractArtifactRefs", () => {
       ]);
     });
 
-    it("maps spawnAgent collab calls to a subagent keyed by the child thread", () => {
+    it("leaves collab spawn and wait calls to the task.started path", () => {
+      for (const tool of ["spawnAgent", "wait"]) {
+        expect(
+          extractArtifactRefs({
+            itemType: "collab_agent_tool_call",
+            data: envelope({
+              type: "collabAgentToolCall",
+              id: `collab_${tool}`,
+              tool,
+              prompt: "Review the diff for regressions",
+              receiverThreadIds: ["child-thread-9"],
+              senderThreadId: "thread-1",
+              agentsStates: {},
+              status: "completed",
+            }),
+          }),
+        ).toEqual([]);
+      }
+    });
+
+    it("emits file-read refs for shell reads Codex classified, leaving search and unknown alone", () => {
       expect(
         extractArtifactRefs({
-          itemType: "collab_agent_tool_call",
+          itemType: "command_execution",
           data: envelope({
-            type: "collabAgentToolCall",
-            id: "collab_1",
-            tool: "spawnAgent",
-            prompt: "Review the diff for regressions",
-            receiverThreadIds: ["child-thread-9"],
-            senderThreadId: "thread-1",
-            agentsStates: {},
+            type: "commandExecution",
+            id: "cmd_1",
+            command:
+              "cat /Users/collinrijock/.agents/skills/agent-reach/SKILL.md && rg -n foo src && printf x > /tmp/x.md",
+            cwd: "/repo",
             status: "completed",
+            commandActions: [
+              {
+                command: "cat /Users/collinrijock/.agents/skills/agent-reach/SKILL.md",
+                name: "SKILL.md",
+                path: "/Users/collinrijock/.agents/skills/agent-reach/SKILL.md",
+                type: "read",
+              },
+              { command: "rg -n foo src", path: "src", query: "foo", type: "search" },
+              { command: "ls src", path: "src", type: "listFiles" },
+              { command: "printf x > /tmp/x.md", type: "unknown" },
+            ],
           }),
         }),
       ).toEqual([
-        { kind: "subagent", key: "child-thread-9", label: "Review the diff for regressions" },
+        {
+          kind: "file-read",
+          key: "/Users/collinrijock/.agents/skills/agent-reach/SKILL.md",
+          label: "SKILL.md",
+          path: "/Users/collinrijock/.agents/skills/agent-reach/SKILL.md",
+        },
       ]);
     });
   });
@@ -474,14 +520,67 @@ describe("extractArtifactRefs", () => {
         { kind: "file-output", key: "src/a.ts", label: "a.ts", path: "src/a.ts" },
         { kind: "file-output", key: "src/b.ts", label: "b.ts", path: "src/b.ts" },
       ]);
+      // Phi spawns arrive as task.started activities; the tool item stays silent.
       expect(
         extractArtifactRefs({
           itemType: "dynamic_tool_call",
           toolCallId: "call-1",
           data: { toolName: "subagent", args: { task: "Audit the auth module", name: "auditor" } },
         }),
-      ).toEqual([{ kind: "subagent", key: "call-1", label: "Audit the auth module" }]);
+      ).toEqual([]);
     });
+  });
+});
+
+describe("artifactRefFromTaskStarted", () => {
+  it("maps a Codex agent spawn to a subagent keyed by agentPath", () => {
+    const payload = {
+      taskId: "01a0c57e-4649-79e1-90e9-b1da7414c318",
+      icon: "gauge",
+      detail: "read_package_one",
+      agentKind: "agent",
+      title: "read_package_one",
+      role: "read_package_one",
+      agentPath: "/root/read_package_one",
+      timelineBypass: true,
+    };
+    expect(artifactRefFromTaskStarted(payload)).toEqual({
+      kind: "subagent",
+      key: "/root/read_package_one",
+      label: "read_package_one",
+      detail: "read_package_one",
+    });
+    expect(taskStartedActivityId(payload)).toBe("01a0c57e-4649-79e1-90e9-b1da7414c318");
+  });
+
+  it("keys a Claude Task spawn by task id and the spawning tool use, skipping background jobs", () => {
+    const payload = {
+      taskId: "ac3b4abc840aaf743",
+      icon: "gauge",
+      taskType: "local_agent",
+      detail: "Inventory agent dispatch paths",
+      agentKind: "agent",
+      title: "Inventory agent dispatch paths",
+      role: "Explore",
+      model: "opus",
+      toolUseId: "toolu_01FmNM9qVzdX2dyyjmsHeYSy",
+    };
+    expect(artifactRefFromTaskStarted(payload)).toEqual({
+      kind: "subagent",
+      key: "ac3b4abc840aaf743",
+      label: "Inventory agent dispatch paths",
+      detail: "Explore",
+    });
+    expect(taskStartedActivityId(payload)).toBe("toolu_01FmNM9qVzdX2dyyjmsHeYSy");
+    expect(
+      artifactRefFromTaskStarted({
+        taskId: "bijeb7lvd",
+        taskType: "local_bash",
+        agentKind: "background",
+        title: "SSH to mac-mini",
+        toolUseId: "toolu_012",
+      }),
+    ).toBeUndefined();
   });
 });
 

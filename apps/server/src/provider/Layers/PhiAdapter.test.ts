@@ -2727,7 +2727,8 @@ describe("PhiAdapter", () => {
               },
             ],
           ],
-          ["dynamic_tool_call", [{ kind: "subagent", key: "call-sub", label: "Audit auth" }]],
+          // Spawns are indexed from task.started, not the tool item.
+          ["dynamic_tool_call", undefined],
         ],
       );
     }).pipe(Effect.provide(testLayer)),

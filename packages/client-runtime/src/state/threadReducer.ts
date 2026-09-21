@@ -19,10 +19,12 @@ import {
   artifactKey,
   artifactRefFromCheckpointFile,
   artifactRefFromPullRequestLink,
+  artifactRefFromTaskStarted,
   capThreadArtifacts,
   extractArtifactRefs,
   mergeArtifactRefs,
   pullRequestArtifactKey,
+  taskStartedActivityId,
 } from "@t3tools/shared/threadArtifacts";
 import { ArtifactRef, isThreadArtifactOutputKind } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -79,6 +81,20 @@ function artifactsAfterToolActivity(
   thread: OrchestrationThread,
   activity: OrchestrationThreadActivity,
 ): ReadonlyArray<ThreadArtifact> {
+  if (activity.kind === "task.started") {
+    const ref = artifactRefFromTaskStarted(activity.payload);
+    if (ref === undefined) return thread.artifacts;
+    return capThreadArtifacts(
+      mergeArtifactRefs(thread.artifacts, [ref], {
+        threadId: thread.id,
+        seenAt: activity.createdAt,
+        provenance: {
+          ...(activity.turnId !== null ? { turnId: activity.turnId } : {}),
+          activityId: taskStartedActivityId(activity.payload) ?? activity.id,
+        },
+      }),
+    );
+  }
   if (activity.kind !== "tool.completed" && activity.kind !== "tool.started") {
     return thread.artifacts;
   }

@@ -4957,6 +4957,97 @@ it.layer(Layer.fresh(makeProjectionPipelinePrefixedTestLayer("t3-projection-thre
             },
             at(4),
           );
+          // Codex shell reads: only `read` actions become file-read rows.
+          yield* toolActivity(
+            "tool.completed",
+            "act-shell-read",
+            {
+              itemType: "command_execution",
+              toolCallId: "call-shell",
+              status: "completed",
+              data: {
+                item: {
+                  type: "commandExecution",
+                  id: "call-shell",
+                  command: "cat README.md && rg foo src",
+                  cwd: "/repo",
+                  status: "completed",
+                  commandActions: [
+                    {
+                      command: "cat README.md",
+                      name: "README.md",
+                      path: "README.md",
+                      type: "read",
+                    },
+                    { command: "rg foo src", path: "src", query: "foo", type: "search" },
+                  ],
+                },
+              },
+            },
+            at(4),
+          );
+          const taskStarted = (id: string, payload: Record<string, unknown>) =>
+            append(
+              "thread.activity-appended",
+              {
+                threadId,
+                activity: {
+                  id: EventId.make(id),
+                  tone: "info",
+                  kind: "task.started",
+                  summary: "Task started",
+                  payload,
+                  turnId,
+                  createdAt: at(4),
+                },
+              },
+              at(4),
+            );
+          // A Codex spawn arrives as a task.started activity, not a tool item.
+          yield* taskStarted("act-task-codex", {
+            taskId: "01a0c57e-4649-79e1-90e9-b1da7414c318",
+            icon: "gauge",
+            detail: "read_package_one",
+            agentKind: "agent",
+            title: "read_package_one",
+            role: "read_package_one",
+            agentPath: "/root/read_package_one",
+            timelineBypass: true,
+          });
+          // A Claude Task: task.started and the resolved tool item share one row, counted once.
+          yield* taskStarted("act-task-claude", {
+            taskId: "ac3b4abc840aaf743",
+            taskType: "local_agent",
+            agentKind: "agent",
+            title: "Inventory agent dispatch paths",
+            role: "Explore",
+            toolUseId: "toolu_task",
+          });
+          yield* toolActivity(
+            "tool.completed",
+            "act-task-tool",
+            {
+              itemType: "collab_agent_tool_call",
+              toolCallId: "toolu_task",
+              status: "completed",
+              refs: [
+                {
+                  kind: "subagent",
+                  key: "ac3b4abc840aaf743",
+                  label: "Inventory agent dispatch paths",
+                  detail: "Explore",
+                },
+              ],
+            },
+            at(4),
+          );
+          // Background jobs are not agents.
+          yield* taskStarted("act-task-bg", {
+            taskId: "bg-1",
+            taskType: "local_bash",
+            agentKind: "background",
+            title: "ssh",
+          });
           // A failed call contributes nothing.
           yield* toolActivity(
             "tool.completed",
@@ -5082,6 +5173,14 @@ it.layer(Layer.fresh(makeProjectionPipelinePrefixedTestLayer("t3-projection-thre
               lastActivityId: `checkpoint:${turnId}`,
             },
             {
+              kind: "file-read",
+              artifactKey: "README.md",
+              origin: "agent",
+              pinned: 0,
+              count: 1,
+              lastActivityId: "call-shell",
+            },
+            {
               kind: "mcp-tool",
               artifactKey: "linear/list_issues",
               origin: "agent",
@@ -5096,6 +5195,22 @@ it.layer(Layer.fresh(makeProjectionPipelinePrefixedTestLayer("t3-projection-thre
               pinned: 0,
               count: 1,
               lastActivityId: "pr:github.com/exowatt-labs/p3code#7",
+            },
+            {
+              kind: "subagent",
+              artifactKey: "/root/read_package_one",
+              origin: "agent",
+              pinned: 0,
+              count: 1,
+              lastActivityId: "01a0c57e-4649-79e1-90e9-b1da7414c318",
+            },
+            {
+              kind: "subagent",
+              artifactKey: "ac3b4abc840aaf743",
+              origin: "agent",
+              pinned: 0,
+              count: 1,
+              lastActivityId: "toolu_task",
             },
             {
               kind: "url-fetch",

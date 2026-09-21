@@ -25,6 +25,7 @@ import { isThreadArtifactOutputKind } from "@t3tools/contracts";
 export const THREAD_ARTIFACT_MAX_PER_THREAD = 500;
 
 const MAX_REFS_PER_ITEM = 24;
+const MAX_COMMAND_READ_REFS = 4;
 const MAX_LABEL_CHARS = 120;
 
 export interface ExtractArtifactRefsInput {
@@ -245,10 +246,15 @@ function refsFromNamedTool(input: {
     return ref ? [ref] : [];
   }
   if (SUBAGENT_TOOLS.has(normalized) || input.itemType === "collab_agent_tool_call") {
+    // Spawns are indexed from their `task.started` activity (see
+    // `artifactRefFromTaskStarted`), which every spawning harness emits. The
+    // tool item only contributes once the adapter resolved the same task id,
+    // so both paths land on one row instead of two.
+    if (input.subagentId === undefined) return [];
     const description = asTrimmedString(args?.description);
     const prompt = asTrimmedString(args?.prompt ?? args?.task);
     const ref = subagentRef({
-      id: input.subagentId ?? input.toolCallId,
+      id: input.subagentId,
       label: description ?? (prompt ? prompt.slice(0, 80) : undefined),
       role: asTrimmedString(args?.subagent_type ?? args?.agent ?? args?.type ?? args?.role),
     });
@@ -308,16 +314,23 @@ function refsFromCodexItem(item: Record<string, unknown>): ReadonlyArray<Artifac
       const ref = fileRef("file-read", item.path);
       return ref ? [ref] : [];
     }
-    case "collabAgentToolCall": {
-      if (item.tool !== "spawnAgent") return [];
-      const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : [];
-      const ref = subagentRef({
-        id: asTrimmedString(receivers[0]) ?? asTrimmedString(item.id),
-        label: asTrimmedString(item.prompt)?.slice(0, 80),
-        role: asTrimmedString(item.model),
-      });
-      return ref ? [ref] : [];
+    case "commandExecution": {
+      // Codex classifies shell commands it understands (`cat`, `sed -n`, …)
+      // into `commandActions`; `read` carries the file. `search`/`listFiles`
+      // are workspace navigation and `unknown` (redirects, pipes) is left alone.
+      const actions = Array.isArray(item.commandActions) ? item.commandActions : [];
+      const refs: ArtifactRef[] = [];
+      for (const action of actions) {
+        const record = asRecord(action);
+        if (record?.type !== "read") continue;
+        const ref = fileRef("file-read", record.path);
+        if (ref) refs.push(ref);
+        if (refs.length >= MAX_COMMAND_READ_REFS) break;
+      }
+      return refs;
     }
+    // Codex spawns (`collabAgentToolCall`) and `wait` calls are indexed from
+    // their `task.started` activity instead; see `artifactRefFromTaskStarted`.
     default:
       return [];
   }
@@ -427,6 +440,32 @@ export function extractArtifactRefs(input: ExtractArtifactRefsInput): ReadonlyAr
     );
   }
   return [];
+}
+
+/**
+ * A spawned subagent, from the `task.started` activity every spawning harness
+ * emits (Claude `Task`, Codex `spawnAgent`, Phi `subagent`). Background tasks
+ * (`agentKind: "background"`) are shell jobs, not agents, and are skipped.
+ * Keyed by Codex's `agentPath` when present, else the task id, which for
+ * Claude equals the id its tool item resolves to.
+ */
+export function artifactRefFromTaskStarted(payload: unknown): ArtifactRef | undefined {
+  const record = asRecord(payload);
+  if (!record || record.agentKind !== "agent") return undefined;
+  return subagentRef({
+    id: asTrimmedString(record.agentPath) ?? asTrimmedString(record.taskId),
+    label:
+      asTrimmedString(record.title) ??
+      asTrimmedString(record.role) ??
+      asTrimmedString(record.detail),
+    role: asTrimmedString(record.role),
+  });
+}
+
+/** Provenance id for a task spawn: the spawning tool call when known, so the tool row counts once. */
+export function taskStartedActivityId(payload: unknown): string | undefined {
+  const record = asRecord(payload);
+  return asTrimmedString(record?.toolUseId) ?? asTrimmedString(record?.taskId);
 }
 
 /** Files a turn checkpoint recorded as changed: the authoritative outputs of that turn. */

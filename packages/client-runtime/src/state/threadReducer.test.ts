@@ -1945,6 +1945,48 @@ describe("applyThreadDetailEvent", () => {
       expect(legacy.thread.artifacts[0]?.count).toBe(2);
     });
 
+    it("indexes agent spawns from task.started and skips background jobs", () => {
+      const spawn = applyThreadDetailEvent(
+        baseThread,
+        toolActivity(
+          "task.started" as never,
+          "act-task",
+          {
+            taskId: "01a0c57e-4649-79e1-90e9-b1da7414c318",
+            icon: "gauge",
+            detail: "read_package_one",
+            agentKind: "agent",
+            title: "read_package_one",
+            role: "read_package_one",
+            agentPath: "/root/read_package_one",
+            timelineBypass: true,
+          },
+          "2026-04-01T00:00:01.000Z",
+        ),
+      );
+      if (spawn.kind !== "updated") throw new Error("expected update");
+      expect(spawn.thread.artifacts).toEqual([
+        expect.objectContaining({
+          kind: "subagent",
+          key: "/root/read_package_one",
+          label: "read_package_one",
+          count: 1,
+          last: { turnId: "turn-1", activityId: "01a0c57e-4649-79e1-90e9-b1da7414c318" },
+        }),
+      ]);
+      const background = applyThreadDetailEvent(
+        spawn.thread,
+        toolActivity(
+          "task.started" as never,
+          "act-bg",
+          { taskId: "bg-1", taskType: "local_bash", agentKind: "background", title: "ssh" },
+          "2026-04-01T00:00:02.000Z",
+        ),
+      );
+      if (background.kind !== "updated") throw new Error("expected update");
+      expect(background.thread.artifacts).toHaveLength(1);
+    });
+
     it("applies pin, unpin, add and remove events", () => {
       const artifact = {
         kind: "url-fetch" as const,

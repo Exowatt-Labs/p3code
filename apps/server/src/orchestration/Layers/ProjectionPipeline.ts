@@ -12,8 +12,10 @@ import {
 import {
   artifactRefFromCheckpointFile,
   artifactRefFromPullRequestLink,
+  artifactRefFromTaskStarted,
   extractArtifactRefs,
   pullRequestArtifactKey,
+  taskStartedActivityId,
 } from "@t3tools/shared/threadArtifacts";
 import { compareDateTimeStrings } from "@t3tools/shared/dateTime";
 import * as Effect from "effect/Effect";
@@ -2049,6 +2051,21 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
       switch (event.type) {
         case "thread.activity-appended": {
           const activity = event.payload.activity;
+          if (activity.kind === "task.started") {
+            const ref = artifactRefFromTaskStarted(activity.payload);
+            if (ref === undefined) return;
+            yield* projectionThreadArtifactRepository.merge(
+              ProjectionThreadArtifacts.mergeInput({
+                threadId: event.payload.threadId,
+                ref,
+                origin: "agent",
+                seenAt: activity.createdAt,
+                turnId: activity.turnId,
+                activityId: taskStartedActivityId(activity.payload) ?? activity.id,
+              }),
+            );
+            return;
+          }
           if (activity.kind !== "tool.completed" && activity.kind !== "tool.started") return;
           const payload = asUnknownRecord(activity.payload);
           if (!payload) return;

@@ -2572,6 +2572,17 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
           result: { content: [{ type: "text", text: "[]" }] },
           status: "completed",
         },
+        {
+          type: "commandExecution",
+          id: "cmd-refs",
+          command: "cat SKILL.md && rg -n foo src",
+          cwd: "/repo",
+          status: "completed",
+          commandActions: [
+            { command: "cat SKILL.md", name: "SKILL.md", path: "/repo/SKILL.md", type: "read" },
+            { command: "rg -n foo src", path: "src", query: "foo", type: "search" },
+          ],
+        },
       ] as const;
       const collected: Array<readonly [string, unknown]> = [];
       for (const item of items) {
@@ -2624,6 +2635,10 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
               detail: "list_issues",
             },
           ],
+        ],
+        [
+          "command_execution",
+          [{ kind: "file-read", key: "/repo/SKILL.md", label: "SKILL.md", path: "/repo/SKILL.md" }],
         ],
       ]);
     }),
