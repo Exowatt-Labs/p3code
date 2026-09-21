@@ -1,4 +1,5 @@
 import { Spinner } from "~/components/ui/spinner";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { NotificationSettings } from "./NotificationSettings";
 import { ArchiveIcon, ArchiveX, ChevronRightIcon, SettingsIcon } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -1062,6 +1063,7 @@ export function AppearanceSettingsPanel() {
     themeHalves,
   } = useTheme();
   const customThemes = useCustomThemes();
+  const openHubByDefault = useRightPanelStore((state) => state.openHubByDefault);
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -1293,6 +1295,19 @@ export function AppearanceSettingsPanel() {
                 </SelectPopup>
               </Select>
             </div>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("open-hub-by-default")}
+          description="New threads open the right panel on the Hub. Threads you have already arranged keep their own layout."
+          control={
+            <Switch
+              aria-label="Open Hub by default"
+              checked={openHubByDefault}
+              onCheckedChange={(checked) =>
+                useRightPanelStore.getState().setOpenHubByDefault(checked)
+              }
+            />
           }
         />
       </SettingsSection>

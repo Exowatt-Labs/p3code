@@ -99,6 +99,7 @@ function makeReadModel(
       branch: null,
       worktreePath: null,
       pullRequests: [],
+      artifacts: [],
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
@@ -235,6 +236,7 @@ describe("ProviderSessionReaper", () => {
         Layer.succeed(ProjectionSnapshotQuery, {
           getUserInputActivity: () => Effect.die("unused"),
           listActivitiesByKind: () => Effect.die("unused"),
+          listThreadArtifacts: () => Effect.succeed([]),
           getCommandReadModel: () => Effect.die("unused"),
           getSnapshot: () => Effect.die("unused"),
           getShellSnapshot: () => Effect.die("unused"),

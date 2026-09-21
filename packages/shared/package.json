@@ -342,6 +342,10 @@
     "./cliRelease": {
       "types": "./src/cliRelease.ts",
       "import": "./src/cliRelease.ts"
+    },
+    "./threadArtifacts": {
+      "types": "./src/threadArtifacts.ts",
+      "import": "./src/threadArtifacts.ts"
     }
   },
   "scripts": {

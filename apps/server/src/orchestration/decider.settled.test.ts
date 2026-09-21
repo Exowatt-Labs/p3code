@@ -50,6 +50,7 @@ function makeReadModel(
         branch: null,
         worktreePath: null,
         pullRequests: [],
+        artifacts: [],
         latestTurn: lifecycle.latestTurn ?? null,
         createdAt: NOW,
         updatedAt: NOW,

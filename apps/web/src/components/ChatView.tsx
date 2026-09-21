@@ -218,6 +218,7 @@ import { PullRequestDetailGhost } from "./pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "./pullRequest/PullRequestsUnavailableState";
 import { RightPanelTabs } from "./RightPanelTabs";
 import { AgentsPanel } from "./AgentsPanel";
+import { HubPanel } from "./HubPanel";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { ThreadPullRequestsPanel } from "./pullRequest/ThreadPullRequestsPanel";
 import { useDeviceState } from "~/state/device";
@@ -2072,6 +2073,14 @@ export default function ChatView(props: ChatViewProps) {
       .getState()
       .reconcileBrowserSurfaces(activeThreadRef, Object.keys(activePreviewState.sessions));
   }, [activePreviewState.sessions, activeThreadRef]);
+
+  // A thread with no panel state of its own opens on the hub. Inline layout
+  // only: the mobile sheet covers the conversation, so opening it unasked
+  // would hide the thread the user just navigated to.
+  useEffect(() => {
+    if (!activeThreadRef || shouldUseRightPanelSheet) return;
+    useRightPanelStore.getState().openDefaultSurface(activeThreadRef);
+  }, [activeThreadRef, shouldUseRightPanelSheet]);
 
   useEffect(() => {
     if (!activeThreadRef || activePreviewMiniPlayer?.source.kind !== "browser") return;
@@ -4744,6 +4753,23 @@ export default function ChatView(props: ChatViewProps) {
     if (!activeThreadRef) return;
     useRightPanelStore.getState().open(activeThreadRef, "agents");
   }, [activeThreadRef]);
+  // Display roots for hub paths: the thread's own checkout wins over the
+  // project's, and `hubDisplayPath` derives the home directory from them.
+  const hubPathRoots = useMemo(
+    () => ({
+      worktreePath: activeThread?.worktreePath ?? null,
+      projectRoot: activeProject?.workspaceRoot ?? null,
+    }),
+    [activeProject?.workspaceRoot, activeThread?.worktreePath],
+  );
+  const addHubSurface = useCallback(() => {
+    if (!activeThreadRef) return;
+    useRightPanelStore.getState().open(activeThreadRef, "hub");
+  }, [activeThreadRef]);
+  const toggleHubSurface = useCallback(() => {
+    if (!activeThreadRef) return;
+    useRightPanelStore.getState().toggle(activeThreadRef, "hub");
+  }, [activeThreadRef]);
   const supportsThreadPullRequests =
     serverConfig?.environment.capabilities.threadPullRequests === true;
   const visiblePullRequestCount = visibleThreadPullRequests(
@@ -6905,6 +6931,13 @@ export default function ChatView(props: ChatViewProps) {
         event.preventDefault();
         event.stopPropagation();
         toggleRightPanel();
+        return;
+      }
+
+      if (command === "rightPanel.hub") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleHubSurface();
         return;
       }
 
@@ -9386,6 +9419,11 @@ export default function ChatView(props: ChatViewProps) {
       rightPanelAvailable={activeProject !== null}
       rightPanelOpen={rightPanelOpen}
       rightPanelShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
+      showHubControl
+      hubAvailable={activeThreadRef !== null}
+      hubOpen={rightPanelOpen && activeRightPanelSurface?.kind === "hub"}
+      hubShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.hub")}
+      onToggleHub={toggleHubSurface}
       // Suppressed while the Agents surface is visible: the roster itself is
       // on screen, so the toggle badge would be pointing at nothing.
       liveAgentCount={
@@ -9528,6 +9566,18 @@ export default function ChatView(props: ChatViewProps) {
       />
     ) : renderedRightPanelSurface?.kind === "pull-requests" && activeThreadRef ? (
       <ThreadPullRequestsPanel threadRef={activeThreadRef} />
+    ) : renderedRightPanelSurface?.kind === "hub" ? (
+      <HubPanel
+        activities={threadActivities}
+        agentModel={agentPanelModel}
+        artifacts={activeThread.artifacts}
+        latestTurnId={activeThread.latestTurn?.turnId ?? null}
+        onOpenAgents={addAgentsSurface}
+        onOpenFile={openFileSurface}
+        pathRoots={hubPathRoots}
+        threadRef={activeThreadRef}
+        threadTitle={activeThread.title}
+      />
     ) : renderedRightPanelSurface?.kind === "agents" ? (
       <AgentsPanel
         model={agentPanelModel}
@@ -10228,6 +10278,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurface}
           onAddPullRequests={addPullRequestsSurface}
           onAddAgents={addAgentsSurface}
+          onAddHub={addHubSurface}
           onAddDevice={addDeviceSurface}
           browserAvailable={isPreviewSupportedInRuntime()}
           terminalAvailable={activeProject !== null}
@@ -10236,6 +10287,7 @@ export default function ChatView(props: ChatViewProps) {
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={pullRequestsSurfaceAvailable}
           agentsAvailable
+          hubAvailable
           deviceAvailable={activeThreadRef !== null}
           liveAgentCount={agentPanelModel.liveCount}
         >
@@ -10286,6 +10338,7 @@ export default function ChatView(props: ChatViewProps) {
             onAddPullRequest={addPullRequestSurface}
             onAddPullRequests={addPullRequestsSurface}
             onAddAgents={addAgentsSurface}
+            onAddHub={addHubSurface}
             onAddDevice={addDeviceSurface}
             browserAvailable={isPreviewSupportedInRuntime()}
             terminalAvailable={activeProject !== null}
@@ -10294,6 +10347,7 @@ export default function ChatView(props: ChatViewProps) {
             pullRequestAvailable={pullRequestSurfaceAvailable}
             pullRequestsAvailable={pullRequestsSurfaceAvailable}
             agentsAvailable
+            hubAvailable
             deviceAvailable={activeThreadRef !== null}
             liveAgentCount={agentPanelModel.liveCount}
           >

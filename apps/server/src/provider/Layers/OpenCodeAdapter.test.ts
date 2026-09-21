@@ -7690,4 +7690,138 @@ it.layer(OpenCodeAdapterTestLayer)("OpenCodeAdapterLive", (it) => {
       NodeAssert.deepEqual(closeCallsDuringRun, []);
     }),
   );
+
+  it.effect("emits typed artifact refs for edits, web fetches and MCP calls", () =>
+    Effect.gen(function* () {
+      const adapter = yield* OpenCodeAdapter;
+      const threadId = asThreadId("thread-artifact-refs");
+      const sessionID = "http://127.0.0.1:9999/session";
+      const messageID = "msg-artifact-refs";
+      const start = promiseWithResolvers<OpenCodeEvent>();
+      const parts = [
+        {
+          callID: "call-edit",
+          tool: "edit",
+          input: { filePath: "/repo/src/app.ts", oldString: "a", newString: "b" },
+        },
+        { callID: "call-fetch", tool: "webfetch", input: { url: "https://opencode.ai/docs" } },
+        {
+          callID: "call-mcp",
+          tool: "mcp__github__get_pull_request",
+          input: { owner: "x", repo: "y", number: 1 },
+        },
+      ];
+      runtimeMock.state.subscribedEvents = [
+        start.promise,
+        ...parts.map(
+          (part) =>
+            ({
+              id: `evt-${part.callID}`,
+              type: "message.part.updated",
+              properties: {
+                sessionID,
+                time: 4,
+                part: {
+                  id: `part-${part.callID}`,
+                  sessionID,
+                  messageID,
+                  type: "tool",
+                  callID: part.callID,
+                  tool: part.tool,
+                  state: {
+                    status: "completed",
+                    input: part.input,
+                    output: "ok",
+                    title: part.tool,
+                    metadata: {},
+                    time: { start: 1, end: 2 },
+                  },
+                },
+              },
+            }) satisfies OpenCodeEvent,
+        ),
+        {
+          id: "evt-artifact-refs-drained",
+          type: "session.compacted",
+          properties: { sessionID },
+        },
+      ];
+      const eventsFiber = yield* adapter.streamEvents.pipe(
+        Stream.filter((event) => event.threadId === threadId),
+        Stream.takeUntil((event) => event.type === "thread.state.changed"),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* adapter.startSession({
+        provider: ProviderDriverKind.make("opencode"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({
+        threadId,
+        input: "edit, fetch, call",
+        modelSelection: createModelSelection(
+          ProviderInstanceId.make("opencode"),
+          "opencode/kimi-k3",
+        ),
+      });
+      start.resolve({
+        id: "evt-artifact-refs-started",
+        type: "session.status",
+        properties: { sessionID, status: { type: "busy" } },
+      });
+      const events = yield* Fiber.join(eventsFiber);
+      const completed = events.filter((event) => event.type === "item.completed");
+      NodeAssert.deepEqual(
+        completed.map((event) =>
+          event.type === "item.completed"
+            ? [event.itemId, event.payload.itemType, event.payload.refs]
+            : null,
+        ),
+        [
+          [
+            "call-edit",
+            "file_change",
+            [
+              {
+                kind: "file-output",
+                key: "/repo/src/app.ts",
+                label: "app.ts",
+                path: "/repo/src/app.ts",
+              },
+            ],
+          ],
+          [
+            "call-fetch",
+            "web_search",
+            [
+              {
+                kind: "url-fetch",
+                key: "https://opencode.ai/docs",
+                label: "opencode.ai/docs",
+                url: "https://opencode.ai/docs",
+              },
+            ],
+          ],
+          [
+            "call-mcp",
+            "mcp_tool_call",
+            [
+              {
+                kind: "mcp-tool",
+                key: "github/get_pull_request",
+                label: "github · get_pull_request",
+                server: "github",
+                detail: "get_pull_request",
+              },
+            ],
+          ],
+        ],
+      );
+      // Web and MCP tool inputs now ride along for clients and the legacy backfill.
+      NodeAssert.partialDeepStrictEqual(completed[1]?.payload.data, {
+        input: { url: "https://opencode.ai/docs" },
+      });
+    }),
+  );
 });

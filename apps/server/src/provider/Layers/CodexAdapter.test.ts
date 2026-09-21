@@ -2541,6 +2541,108 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
       // until the suite timeout instead of failing here.
     }).pipe(TestClock.withLive),
   );
+
+  it.effect("emits typed artifact refs for file changes, web fetches and MCP calls", () =>
+    Effect.gen(function* () {
+      const { adapter, runtime } = yield* startLifecycleRuntime();
+      const items = [
+        {
+          type: "fileChange",
+          id: "fc-refs",
+          status: "completed",
+          changes: [
+            { path: "src/a.ts", kind: { type: "update" }, diff: "" },
+            { path: "src/gone.ts", kind: { type: "delete" }, diff: "" },
+          ],
+        },
+        {
+          type: "webSearch",
+          id: "ws-refs",
+          query: "open page",
+          action: { type: "openPage", url: "https://effect.website/docs" },
+        },
+        {
+          type: "mcpToolCall",
+          id: "mcp-refs",
+          server: "linear",
+          tool: "list_issues",
+          arguments: { team: "ENG" },
+          durationMs: 5,
+          error: null,
+          result: { content: [{ type: "text", text: "[]" }] },
+          status: "completed",
+        },
+        {
+          type: "commandExecution",
+          id: "cmd-refs",
+          command: "cat SKILL.md && rg -n foo src",
+          cwd: "/repo",
+          status: "completed",
+          commandActions: [
+            { command: "cat SKILL.md", name: "SKILL.md", path: "/repo/SKILL.md", type: "read" },
+            { command: "rg -n foo src", path: "src", query: "foo", type: "search" },
+          ],
+        },
+      ] as const;
+      const collected: Array<readonly [string, unknown]> = [];
+      for (const item of items) {
+        const firstEventFiber = yield* Stream.runHead(adapter.streamEvents).pipe(Effect.forkChild);
+        yield* runtime.emit({
+          id: asEventId(`evt-refs-${item.id}`),
+          kind: "notification",
+          provider: ProviderDriverKind.make("codex"),
+          createdAt: "2026-01-01T00:00:00.000Z",
+          method: "item/completed",
+          threadId: asThreadId("thread-1"),
+          turnId: asTurnId("turn-1"),
+          itemId: asItemId(item.id),
+          payload: {
+            completedAtMs: 1_778_000_000_000,
+            threadId: "thread-1",
+            turnId: "turn-1",
+            item,
+          },
+        });
+        const first = yield* Fiber.join(firstEventFiber);
+        NodeAssert.equal(first._tag, "Some");
+        if (first._tag !== "Some" || first.value.type !== "item.completed") return;
+        collected.push([first.value.payload.itemType, first.value.payload.refs]);
+      }
+      NodeAssert.deepStrictEqual(collected, [
+        [
+          "file_change",
+          [{ kind: "file-output", key: "src/a.ts", label: "a.ts", path: "src/a.ts" }],
+        ],
+        [
+          "web_search",
+          [
+            {
+              kind: "url-fetch",
+              key: "https://effect.website/docs",
+              label: "effect.website/docs",
+              url: "https://effect.website/docs",
+            },
+          ],
+        ],
+        [
+          "mcp_tool_call",
+          [
+            {
+              kind: "mcp-tool",
+              key: "linear/list_issues",
+              label: "linear · list_issues",
+              server: "linear",
+              detail: "list_issues",
+            },
+          ],
+        ],
+        [
+          "command_execution",
+          [{ kind: "file-read", key: "/repo/SKILL.md", label: "SKILL.md", path: "/repo/SKILL.md" }],
+        ],
+      ]);
+    }),
+  );
 });
 
 const scopedLifecycleRuntimeFactory = makeScopedRuntimeFactory();

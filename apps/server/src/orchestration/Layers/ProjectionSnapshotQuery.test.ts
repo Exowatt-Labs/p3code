@@ -461,6 +461,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
           branch: null,
           worktreePath: null,
           pullRequests: expectedPullRequests,
+          artifacts: [],
           branchPullRequest,
           latestTurn: {
             turnId: asTurnId("turn-1"),

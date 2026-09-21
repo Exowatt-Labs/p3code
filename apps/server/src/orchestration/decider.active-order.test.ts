@@ -34,6 +34,7 @@ function makeReadModel(overrides: Partial<OrchestrationThread> = {}): Orchestrat
         runtimeMode: "full-access",
         interactionMode: "default",
         pullRequests: [],
+        artifacts: [],
         branch: null,
         worktreePath: null,
         latestTurn: null,

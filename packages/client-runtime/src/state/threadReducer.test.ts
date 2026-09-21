@@ -39,6 +39,7 @@ const baseThread: OrchestrationThread = {
   settledOverride: null,
   settledAt: null,
   pullRequests: [],
+  artifacts: [],
   deletedAt: null,
   messages: [],
   proposedPlans: [],
@@ -1857,6 +1858,252 @@ describe("applyThreadDetailEvent", () => {
         },
       } as any);
       expect(result.kind).toBe("unchanged");
+    });
+  });
+
+  describe("thread artifacts", () => {
+    const toolActivity = (
+      kind: "tool.started" | "tool.completed",
+      id: string,
+      payload: Record<string, unknown>,
+      createdAt: string,
+    ) =>
+      ({
+        ...baseEventFields,
+        eventId: EventId.make(id),
+        sequence: 1,
+        type: "thread.activity-appended",
+        aggregateKind: "thread",
+        aggregateId: baseThread.id,
+        occurredAt: createdAt,
+        payload: {
+          threadId: baseThread.id,
+          activity: {
+            id: EventId.make(id),
+            tone: "tool",
+            kind,
+            summary: "Tool",
+            payload,
+            turnId: TurnId.make("turn-1"),
+            createdAt,
+          },
+        },
+      }) as const;
+
+    it("folds tool refs into artifacts as activities stream in, counting each call once", () => {
+      const refs = [{ kind: "file-output", key: "src/a.ts", label: "a.ts", path: "src/a.ts" }];
+      const started = applyThreadDetailEvent(
+        baseThread,
+        toolActivity(
+          "tool.started",
+          "act-1",
+          { itemType: "file_change", toolCallId: "call-1", status: "inProgress", refs },
+          "2026-04-01T00:00:01.000Z",
+        ),
+      );
+      expect(started.kind).toBe("updated");
+      if (started.kind !== "updated") return;
+      // Outputs wait for the call to succeed.
+      expect(started.thread.artifacts).toEqual([]);
+
+      const completed = applyThreadDetailEvent(
+        started.thread,
+        toolActivity(
+          "tool.completed",
+          "act-2",
+          { itemType: "file_change", toolCallId: "call-1", status: "completed", refs },
+          "2026-04-01T00:00:02.000Z",
+        ),
+      );
+      if (completed.kind !== "updated") throw new Error("expected update");
+      expect(completed.thread.artifacts).toHaveLength(1);
+      expect(completed.thread.artifacts[0]).toMatchObject({
+        kind: "file-output",
+        key: "src/a.ts",
+        count: 1,
+        pinned: false,
+        origin: "agent",
+        last: { turnId: "turn-1", activityId: "call-1" },
+      });
+
+      // Legacy payloads without refs still resolve through the shared extractor.
+      const legacy = applyThreadDetailEvent(
+        completed.thread,
+        toolActivity(
+          "tool.completed",
+          "act-3",
+          {
+            itemType: "file_change",
+            toolCallId: "call-2",
+            status: "completed",
+            data: { toolName: "Edit", input: { file_path: "src/a.ts" } },
+          },
+          "2026-04-01T00:00:03.000Z",
+        ),
+      );
+      if (legacy.kind !== "updated") throw new Error("expected update");
+      expect(legacy.thread.artifacts[0]?.count).toBe(2);
+    });
+
+    it("indexes agent spawns from task.started and skips background jobs", () => {
+      const spawn = applyThreadDetailEvent(
+        baseThread,
+        toolActivity(
+          "task.started" as never,
+          "act-task",
+          {
+            taskId: "01a0c57e-4649-79e1-90e9-b1da7414c318",
+            icon: "gauge",
+            detail: "read_package_one",
+            agentKind: "agent",
+            title: "read_package_one",
+            role: "read_package_one",
+            agentPath: "/root/read_package_one",
+            timelineBypass: true,
+          },
+          "2026-04-01T00:00:01.000Z",
+        ),
+      );
+      if (spawn.kind !== "updated") throw new Error("expected update");
+      expect(spawn.thread.artifacts).toEqual([
+        expect.objectContaining({
+          kind: "subagent",
+          key: "/root/read_package_one",
+          label: "read_package_one",
+          count: 1,
+          last: { turnId: "turn-1", activityId: "01a0c57e-4649-79e1-90e9-b1da7414c318" },
+        }),
+      ]);
+      const background = applyThreadDetailEvent(
+        spawn.thread,
+        toolActivity(
+          "task.started" as never,
+          "act-bg",
+          { taskId: "bg-1", taskType: "local_bash", agentKind: "background", title: "ssh" },
+          "2026-04-01T00:00:02.000Z",
+        ),
+      );
+      if (background.kind !== "updated") throw new Error("expected update");
+      expect(background.thread.artifacts).toHaveLength(1);
+    });
+
+    it("applies pin, unpin, add and remove events", () => {
+      const artifact = {
+        kind: "url-fetch" as const,
+        key: "https://example.com",
+        label: "example.com",
+        url: "https://example.com",
+        threadId: baseThread.id,
+        origin: "agent" as const,
+        pinned: false,
+        count: 1,
+        firstSeenAt: "2026-04-01T00:00:00.000Z",
+        lastSeenAt: "2026-04-01T00:00:00.000Z",
+        first: {},
+        last: {},
+      };
+      const thread: OrchestrationThread = { ...baseThread, artifacts: [artifact] };
+      const eventBase = {
+        ...baseEventFields,
+        sequence: 2,
+        aggregateKind: "thread",
+        aggregateId: baseThread.id,
+        occurredAt: "2026-04-01T00:00:05.000Z",
+      } as const;
+
+      const pinned = applyThreadDetailEvent(thread, {
+        ...eventBase,
+        type: "thread.artifact-pinned",
+        payload: {
+          threadId: thread.id,
+          kind: "url-fetch",
+          key: "https://example.com",
+          updatedAt: eventBase.occurredAt,
+        },
+      });
+      if (pinned.kind !== "updated") throw new Error("expected update");
+      expect(pinned.thread.artifacts[0]?.pinned).toBe(true);
+
+      const unknownPin = applyThreadDetailEvent(thread, {
+        ...eventBase,
+        type: "thread.artifact-pinned",
+        payload: {
+          threadId: thread.id,
+          kind: "file-read",
+          key: "nope",
+          updatedAt: eventBase.occurredAt,
+        },
+      });
+      expect(unknownPin.kind).toBe("unchanged");
+
+      const added = applyThreadDetailEvent(pinned.thread, {
+        ...eventBase,
+        type: "thread.artifact-added",
+        payload: {
+          threadId: thread.id,
+          artifact: {
+            ...artifact,
+            kind: "attachment",
+            key: "notes.pdf",
+            label: "notes.pdf",
+            origin: "user",
+            pinned: true,
+          },
+          updatedAt: eventBase.occurredAt,
+        },
+      });
+      if (added.kind !== "updated") throw new Error("expected update");
+      expect(added.thread.artifacts.map((a) => a.key)).toEqual([
+        "https://example.com",
+        "notes.pdf",
+      ]);
+
+      const removed = applyThreadDetailEvent(added.thread, {
+        ...eventBase,
+        type: "thread.artifact-removed",
+        payload: {
+          threadId: thread.id,
+          kind: "url-fetch",
+          key: "https://example.com",
+          updatedAt: eventBase.occurredAt,
+        },
+      });
+      if (removed.kind !== "updated") throw new Error("expected update");
+      expect(removed.thread.artifacts.map((a) => a.key)).toEqual(["notes.pdf"]);
+    });
+
+    it("records checkpoint files as outputs once per turn", () => {
+      const diff = (completedAt: string) =>
+        ({
+          ...baseEventFields,
+          sequence: 3,
+          type: "thread.turn-diff-completed",
+          aggregateKind: "thread",
+          aggregateId: baseThread.id,
+          occurredAt: completedAt,
+          payload: {
+            threadId: baseThread.id,
+            turnId: TurnId.make("turn-1"),
+            checkpointTurnCount: 1,
+            checkpointRef: CheckpointRef.make("refs/t3/1"),
+            status: "ready",
+            files: [{ path: "src/x.ts", kind: "modified", additions: 1, deletions: 0 }],
+            assistantMessageId: null,
+            completedAt,
+          },
+        }) as const;
+      const first = applyThreadDetailEvent(baseThread, diff("2026-04-01T00:00:01.000Z"));
+      if (first.kind !== "updated") throw new Error("expected update");
+      const second = applyThreadDetailEvent(first.thread, diff("2026-04-01T00:00:02.000Z"));
+      if (second.kind !== "updated") throw new Error("expected update");
+      expect(second.thread.artifacts).toHaveLength(1);
+      expect(second.thread.artifacts[0]).toMatchObject({
+        kind: "file-output",
+        key: "src/x.ts",
+        origin: "system",
+        count: 1,
+        lastSeenAt: "2026-04-01T00:00:02.000Z",
+      });
     });
   });
 });
