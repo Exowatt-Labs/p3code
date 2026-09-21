@@ -8,6 +8,8 @@
 // instead of narrating progress.
 import {
   ApprovalRequestId,
+  type ThreadsArtifactsInput,
+  type ThreadsArtifactsResult,
   type ThreadsCreateProjectInput,
   type ThreadsCreateProjectResult,
   type ThreadsCreateThreadInput,
@@ -88,6 +90,7 @@ import * as ProjectionSnapshotQuery from "../../../orchestration/Services/Projec
 import { startThreadWithMessage } from "../../../orchestration/StartThreadWithMessage.ts";
 import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { groupThreadArtifacts } from "@t3tools/shared/threadArtifacts";
 import { ThreadsToolkit } from "./tools.ts";
 
 /** Longest a single `thread_listen` call parks before returning `timeout`. */
@@ -978,6 +981,11 @@ const summarizeThread = (
           ));
     const latestText =
       latestAssistant === undefined ? null : truncateText(latestAssistant.text, maxChars);
+    const artifacts = groupThreadArtifacts(
+      yield* snapshots
+        .listThreadArtifacts(threadId)
+        .pipe(Effect.mapError((cause) => toolError("thread_summaries", threadId, cause.message))),
+    );
     return {
       threadId: shell.id,
       title: shell.title,
@@ -991,8 +999,32 @@ const summarizeThread = (
       ),
       taskCompletions: threadsTaskCompletions(detail.value.activities, { limit, maxChars }),
       workLog: threadsWorkLog(detail.value.activities, limit),
+      artifactCounts: {
+        outputs: artifacts.outputs.length,
+        sources: artifacts.sources.length,
+      },
     };
   });
+
+const threadArtifacts = Effect.fn("ThreadsToolkit.thread_artifacts")(function* (
+  input: ThreadsArtifactsInput,
+): Effect.fn.Return<ThreadsArtifactsResult, ThreadsToolError, Deps> {
+  yield* requireCapability("thread_artifacts");
+  const shell = yield* readShell("thread_artifacts", input.threadId);
+  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  const rows = yield* snapshots
+    .listThreadArtifacts(shell.id)
+    .pipe(Effect.mapError((cause) => toolError("thread_artifacts", shell.id, cause.message)));
+  const { outputs, sources } = groupThreadArtifacts(rows);
+  const keep = (artifact: { readonly pinned: boolean }) =>
+    input.pinnedOnly !== true || artifact.pinned;
+  return {
+    threadId: shell.id,
+    outputs: outputs.filter(keep),
+    sources: sources.filter(keep),
+    counts: { outputs: outputs.length, sources: sources.length },
+  };
+});
 
 const threadSummaries = Effect.fn("ThreadsToolkit.thread_summaries")(function* (
   input: ThreadsSummariesInput,
@@ -1719,6 +1751,7 @@ export const threadsHandlers = {
   thread_detail: threadDetail,
   thread_transcript: threadTranscript,
   thread_summaries: threadSummaries,
+  thread_artifacts: threadArtifacts,
   thread_diff: threadDiff,
   thread_forward: threadForward,
   thread_create: threadCreate,

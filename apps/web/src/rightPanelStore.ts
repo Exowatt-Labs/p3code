@@ -435,6 +435,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
   if (!persistedState || typeof persistedState !== "object") {
     return { byThreadKey: {}, threadPanelVisibilityByThreadKey: {} };
   }
+  // v14: the preference is new, so pre-v14 state has to land on the default
+  // rather than on `undefined`, which would read as "off".
+  const openHubByDefault =
+    "openHubByDefault" in persistedState && typeof persistedState.openHubByDefault === "boolean"
+      ? persistedState.openHubByDefault
+      : DEFAULT_OPEN_HUB_BY_DEFAULT;
   const byThreadKey =
     "byThreadKey" in persistedState &&
     persistedState.byThreadKey &&
@@ -1061,6 +1067,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        openHubByDefault: state.openHubByDefault,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).filter(
             ([threadKey]) => !isPullRequestsPanelKey(threadKey),

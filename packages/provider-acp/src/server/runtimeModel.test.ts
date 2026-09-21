@@ -1704,3 +1704,98 @@ describe("embeddedTerminalIdsFromSessionUpdate", () => {
     ).toBeUndefined();
   });
 });
+
+describe("ACP tool call artifact refs", () => {
+  it("emits file-output refs for an edit with structured locations", () => {
+    const { events } = parseSessionUpdateEvent({
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "tool-edit",
+        title: "Edit file",
+        kind: "edit",
+        status: "completed",
+        rawInput: { path: "/repo/src/app.ts" },
+        locations: [{ path: "/repo/src/app.ts" }],
+      },
+    } satisfies EffectAcpSchema.SessionNotification);
+    const event = events[0];
+    if (event?._tag !== "ToolCallUpdated") throw new Error("expected ToolCallUpdated");
+    expect(event.toolCall.refs).toEqual([
+      { kind: "file-output", key: "/repo/src/app.ts", label: "app.ts", path: "/repo/src/app.ts" },
+    ]);
+    expect(event.toolCall.itemType).toBeUndefined();
+  });
+
+  it("emits a url-fetch ref for fetch and keeps the web_search item type", () => {
+    const { events } = parseSessionUpdateEvent({
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "tool-fetch",
+        title: "Fetch docs",
+        kind: "fetch",
+        status: "completed",
+        rawInput: { url: "https://cursor.com/docs/acp" },
+      },
+    } satisfies EffectAcpSchema.SessionNotification);
+    const event = events[0];
+    if (event?._tag !== "ToolCallUpdated") throw new Error("expected ToolCallUpdated");
+    expect(event.toolCall.refs).toEqual([
+      {
+        kind: "url-fetch",
+        key: "https://cursor.com/docs/acp",
+        label: "cursor.com/docs/acp",
+        url: "https://cursor.com/docs/acp",
+      },
+    ]);
+    const runtimeEvent = makeAcpToolCallEvent({
+      stamp: { eventId: "event-1" as never, createdAt: "2026-03-27T00:00:00.000Z" },
+      provider: ProviderDriverKind.make("cursor"),
+      threadId: "thread-1" as never,
+      turnId: undefined,
+      toolCall: event.toolCall,
+      rawPayload: {},
+    });
+    expect(runtimeEvent.type).toBe("item.completed");
+    if (runtimeEvent.type !== "item.completed") return;
+    expect(runtimeEvent.payload.itemType).toBe("web_search");
+    expect(runtimeEvent.payload.refs).toEqual(event.toolCall.refs);
+  });
+
+  it("classifies mcp__server__tool titles as MCP calls with an mcp-tool ref", () => {
+    const { events } = parseSessionUpdateEvent({
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "tool-mcp",
+        title: "mcp__linear__list_issues",
+        kind: "other",
+        status: "completed",
+        rawInput: { team: "ENG" },
+      },
+    } satisfies EffectAcpSchema.SessionNotification);
+    const event = events[0];
+    if (event?._tag !== "ToolCallUpdated") throw new Error("expected ToolCallUpdated");
+    expect(event.toolCall.itemType).toBe("mcp_tool_call");
+    expect(event.toolCall.refs).toEqual([
+      {
+        kind: "mcp-tool",
+        key: "linear/list_issues",
+        label: "linear · list_issues",
+        server: "linear",
+        detail: "list_issues",
+      },
+    ]);
+    const runtimeEvent = makeAcpToolCallEvent({
+      stamp: { eventId: "event-2" as never, createdAt: "2026-03-27T00:00:00.000Z" },
+      provider: ProviderDriverKind.make("grok"),
+      threadId: "thread-1" as never,
+      turnId: undefined,
+      toolCall: event.toolCall,
+      rawPayload: {},
+    });
+    if (runtimeEvent.type !== "item.completed") throw new Error("expected item.completed");
+    expect(runtimeEvent.payload.itemType).toBe("mcp_tool_call");
+  });
+});

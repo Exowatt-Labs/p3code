@@ -1,6 +1,7 @@
 import { MessageId } from "./baseSchemas.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { ArtifactRef } from "./threadArtifacts.ts";
 import {
   EventId,
   IsoDateTime,

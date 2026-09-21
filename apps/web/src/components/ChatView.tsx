@@ -1740,6 +1740,14 @@ export default function ChatView(props: ChatViewProps) {
       );
   }, [activePreviewState.sessions, activeThreadRef, previewSessionsReady]);
 
+  // A thread with no panel state of its own opens on the hub. Inline layout
+  // only: the mobile sheet covers the conversation, so opening it unasked
+  // would hide the thread the user just navigated to.
+  useEffect(() => {
+    if (!activeThreadRef || shouldUseRightPanelSheet) return;
+    useRightPanelStore.getState().openDefaultSurface(activeThreadRef);
+  }, [activeThreadRef, shouldUseRightPanelSheet]);
+
   useEffect(() => {
     const source = activePreviewMiniPlayer?.source;
     if (
