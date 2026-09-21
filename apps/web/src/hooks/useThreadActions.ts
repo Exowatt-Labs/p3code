@@ -57,7 +57,11 @@ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveB
   }
 }
 
-export type ThreadSessionRestartOutcome = "restart-requested" | "no-live-session";
+export type ThreadSessionRestartOutcome =
+  | "restart-requested"
+  | "restart-forced"
+  | "no-live-session"
+  | "cancelled";
 
 export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadSessionRestartBlockedError>()(
   "ThreadSessionRestartBlockedError",
@@ -67,7 +71,7 @@ export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadS
   },
 ) {
   override get message(): string {
-    return "Stop the running turn before restarting this session.";
+    return "This thread has a turn in flight and no confirmation dialog is available; stop the turn first.";
   }
 }
 
@@ -739,19 +743,44 @@ export function useThreadActions() {
         return AsyncResult.success("no-live-session" as const);
       }
       // `running` covers approval-waiting sessions whose activeTurnId has not
-      // projected yet, so the status alone is the guard.
+      // projected yet, so the status alone is the guard. A turn in flight is
+      // not refused outright: a session can wedge while still reporting
+      // `running`, and then a restart is the only way out short of restarting
+      // P3 — so the user confirms, and the stop goes out unconditionally.
       if (
         resolved.thread.session.status === "starting" ||
         resolved.thread.session.status === "running"
       ) {
-        return AsyncResult.failure(
-          Cause.fail(
-            new ThreadSessionRestartBlockedError({
-              environmentId: target.environmentId,
-              threadId: target.threadId,
-            }),
+        const localApi = readLocalApi();
+        if (!localApi) {
+          return AsyncResult.failure(
+            Cause.fail(
+              new ThreadSessionRestartBlockedError({
+                environmentId: target.environmentId,
+                threadId: target.threadId,
+              }),
+            ),
+          );
+        }
+        const confirmed = await settlePromise(() =>
+          localApi.dialogs.confirm(
+            [
+              `Restart the session for "${resolved.thread.title}"?`,
+              "This thread has a turn in flight. Restarting interrupts it; the thread keeps its history and the next message starts a fresh session.",
+            ].join("\n"),
+            { variant: "destructive" },
           ),
         );
+        if (confirmed._tag === "Failure" || !confirmed.value) {
+          return AsyncResult.success("cancelled" as const);
+        }
+        const forced = await restartSessionCommand({
+          environmentId: target.environmentId,
+          input: { threadId: target.threadId },
+        });
+        return forced._tag === "Failure"
+          ? AsyncResult.failure(forced.cause)
+          : AsyncResult.success("restart-forced" as const);
       }
       // `onlyIfIdle` makes the server re-check the turn state when the command
       // is decided, so a turn another client started since our read survives.

@@ -104,7 +104,8 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "restart-session" as const,
-            label: "Restart session",
+            // A running thread gets a confirmation first, so the label says so.
+            label: state.isRunning ? "Restart session…" : "Restart session",
             icon: "refresh-cw",
             separatorBefore: true,
           },
