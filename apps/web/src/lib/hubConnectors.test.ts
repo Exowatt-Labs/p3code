@@ -1,0 +1,246 @@
+import type {
+  ExowattConnectorCatalogEntry,
+  ExowattHarnessId,
+  ExowattHarnessMcpInventory,
+  ExowattMcpRuntimeStatus,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import type { McpAuthServerRow } from "./exowattMcpAuth";
+import { buildHubConnectors, hubConnectorsSummary, type HubConnectorsInput } from "./hubConnectors";
+
+function inventory(
+  overrides: Partial<ExowattHarnessMcpInventory> & Pick<ExowattHarnessMcpInventory, "harness">,
+): ExowattHarnessMcpInventory {
+  return {
+    label: overrides.harness === "claude" ? "Claude Code" : "Codex",
+    rootPath: "/root",
+    sourcePaths: ["/root/config.json"],
+    supportsToggle: true,
+    supportsAdd: true,
+    supportsHttpHeaders: true,
+    servers: [],
+    warnings: [],
+    ...overrides,
+  } as ExowattHarnessMcpInventory;
+}
+
+function server(name: string, extra: Partial<ExowattHarnessMcpInventory["servers"][number]> = {}) {
+  return {
+    id: name,
+    name,
+    status: "enabled",
+    sourcePath: "/root/config.json",
+    transport: "http",
+    args: [],
+    envNames: [],
+    ...extra,
+  } as ExowattHarnessMcpInventory["servers"][number];
+}
+
+function runtime(
+  name: string,
+  extra: Partial<ExowattMcpRuntimeStatus> = {},
+): ExowattMcpRuntimeStatus {
+  return {
+    name,
+    transport: "http",
+    enabled: true,
+    authMode: "oauth",
+    credential: "valid",
+    needsLogin: false,
+    loginInProgress: false,
+    ...extra,
+  } as ExowattMcpRuntimeStatus;
+}
+
+function threadRow(overrides: Partial<McpAuthServerRow> & { name: string }): McpAuthServerRow {
+  return { status: "connected", detail: null, failedInThread: false, ...overrides };
+}
+
+const catalog: readonly ExowattConnectorCatalogEntry[] = [
+  {
+    id: "feads",
+    serverName: "feads",
+    title: "feads",
+    description: "Shared work board.",
+    url: "https://feads.apps.exowatt.com/mcp",
+    auth: { kind: "user-token", fieldLabel: "token", placeholder: "fdsa_", help: "help" },
+  },
+  {
+    id: "team-activity",
+    serverName: "team-activity",
+    title: "Team activity",
+    description: "What the team shipped.",
+    url: "https://team.apps.exowatt.com/mcp",
+    auth: { kind: "none" },
+  },
+];
+
+const base: HubConnectorsInput = {
+  threadHarness: "claude",
+  threadServers: [],
+  inventories: [],
+  runtimeStatusesByHarness: new Map(),
+  runtimeSupportsEnablement: true,
+  catalog,
+  serverOrigin: "https://p3.local",
+};
+
+const statuses = (harness: ExowattHarnessId, rows: readonly ExowattMcpRuntimeStatus[]) =>
+  new Map([[harness, new Map(rows.map((row) => [row.name, row]))]]);
+
+describe("buildHubConnectors", () => {
+  it("scopes to the thread's harness when the session has reported one", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [
+        inventory({ harness: "claude", servers: [server("gmail")] }),
+        inventory({ harness: "codex", servers: [server("other")] }),
+      ],
+    });
+    expect(model.rows.filter((row) => row.status !== "not-added").map((row) => row.name)).toEqual([
+      "gmail",
+    ]);
+  });
+
+  it("falls back to every inventory before the thread reports", () => {
+    const model = buildHubConnectors({
+      ...base,
+      threadHarness: null,
+      inventories: [
+        inventory({ harness: "claude", servers: [server("gmail")] }),
+        inventory({ harness: "codex", servers: [server("other")] }),
+      ],
+    });
+    expect(model.rows.filter((row) => row.status !== "not-added").map((row) => row.name)).toEqual([
+      "gmail",
+      "other",
+    ]);
+  });
+
+  it("sorts rows that need attention first, in-thread failures ahead of the rest", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [
+        inventory({
+          harness: "claude",
+          servers: [server("healthy"), server("broken"), server("stale"), server("urgent")],
+        }),
+      ],
+      runtimeStatusesByHarness: statuses("claude", [
+        runtime("healthy"),
+        runtime("broken", { connectionError: "502" }),
+        runtime("stale", { needsLogin: true }),
+        runtime("urgent", { needsLogin: true }),
+      ]),
+      threadServers: [threadRow({ name: "urgent", status: "needs-auth", failedInThread: true })],
+    });
+    expect(model.attention.map((row) => row.name)).toEqual(["urgent", "stale", "broken"]);
+    expect(model.attentionCount).toBe(3);
+    expect(model.healthy.map((row) => row.name)).toEqual(["healthy"]);
+  });
+
+  it("puts a config error ahead of an unreachable server and offers Manage", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [server("a"), server("b")] })],
+      runtimeStatusesByHarness: statuses("claude", [
+        runtime("a", { connectionError: "502" }),
+        runtime("b", { configError: "unresolved ${TOKEN}" }),
+      ]),
+    });
+    expect(model.attention.map((row) => [row.name, row.status, row.action.kind])).toEqual([
+      ["b", "config-error", "manage"],
+      ["a", "failed", "reconnect"],
+    ]);
+  });
+
+  it("offers a login action for a server that lost its credential", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [server("gmail")] })],
+      threadServers: [threadRow({ name: "gmail", status: "needs-auth", detail: "token expired" })],
+    });
+    expect(model.rows[0]).toMatchObject({
+      name: "gmail",
+      status: "needs-auth",
+      detail: "token expired",
+      action: { kind: "login" },
+      needsAttention: true,
+    });
+  });
+
+  it("marks a disabled server without calling it a problem", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [
+        inventory({ harness: "claude", servers: [server("off", { status: "disabled" })] }),
+      ],
+    });
+    expect(model.rows[0]).toMatchObject({ status: "disabled", needsAttention: false });
+    expect(model.attentionCount).toBe(0);
+  });
+
+  it("merges catalog entries that are not in the inventory and skips the ones that are", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [
+        inventory({
+          harness: "claude",
+          servers: [server("feads", { url: "https://feads.apps.exowatt.com/mcp" })],
+        }),
+      ],
+    });
+    expect(model.rows.find((row) => row.name === "feads")?.connectorId).toBe("feads");
+    expect(model.available.map((row) => [row.name, row.action.kind])).toEqual([
+      ["team-activity", "add"],
+    ]);
+  });
+
+  it("asks for a token when the catalog entry needs one", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [] })],
+    });
+    expect(model.available.map((row) => [row.name, row.action.kind])).toEqual([
+      ["feads", "add-token"],
+      ["team-activity", "add"],
+    ]);
+  });
+
+  it("offers nothing from the catalog when no harness can be written to", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", supportsAdd: false, servers: [] })],
+    });
+    expect(model.available).toEqual([]);
+  });
+
+  it("keeps a server the session reported that no config file owns", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [] })],
+      threadServers: [threadRow({ name: "claude.ai Gmail", status: "needs-auth" })],
+    });
+    expect(model.attention.map((row) => row.name)).toEqual(["claude.ai Gmail"]);
+    expect(model.attention[0]?.canToggle).toBe(false);
+  });
+});
+
+describe("hubConnectorsSummary", () => {
+  it("leads with attention and falls back to the connected count", () => {
+    const withProblem = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [server("a")] })],
+      runtimeStatusesByHarness: statuses("claude", [runtime("a", { needsLogin: true })]),
+    });
+    expect(hubConnectorsSummary(withProblem)).toBe("1 needs attention");
+
+    const healthy = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [server("a"), server("b")] })],
+    });
+    expect(hubConnectorsSummary(healthy)).toBe("2 connected");
+  });
+});

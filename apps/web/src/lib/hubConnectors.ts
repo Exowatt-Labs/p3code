@@ -1,0 +1,332 @@
+/**
+ * Connector rows for the thread Hub.
+ *
+ * Three existing sources, one list:
+ *   - what the thread's own harness session reported (`deriveMcpAuthSnapshot`),
+ *     which is the only place that knows a tool lost its credential mid-thread,
+ *   - the harness config inventories plus their runtime status, which is where
+ *     enable/disable and `needsLogin`/`configError` live (Customize › MCP), and
+ *   - the static connector catalog, so a connector that was never added still
+ *     has a row to add it from.
+ *
+ * Pure on purpose: the panel only renders these rows and calls the existing
+ * commands, so the merge is testable without mounting anything.
+ */
+import {
+  normalizeMcpUrl,
+  resolveConnectorUrl,
+} from "~/components/exowatt-customize/exowattConnectors.logic";
+import { resolveMcpEnablementControl } from "~/components/exowatt-customize/exowattMcp.logic";
+import type { McpAuthServerRow } from "~/lib/exowattMcpAuth";
+import type {
+  ExowattConnectorCatalogEntry,
+  ExowattConnectorId,
+  ExowattHarnessId,
+  ExowattHarnessMcpInventory,
+  ExowattMcpRuntimeStatus,
+  ExowattMcpServersHarness,
+} from "@t3tools/contracts";
+
+/**
+ * Only the fields this merge reads. Structural on purpose: the caller gets
+ * its statuses from an RPC query whose result type is derived from the wire
+ * schema, and pinning the nominal contract type here would make the two
+ * identical shapes refuse to meet.
+ */
+export interface HubMcpRuntimeStatus {
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly needsLogin: boolean;
+  readonly configError?: string | null | undefined;
+  readonly connectionError?: string | null | undefined;
+}
+
+export type HubConnectorStatus =
+  | "needs-auth"
+  | "failed"
+  | "config-error"
+  | "pending"
+  | "connected"
+  | "disabled"
+  | "not-added";
+
+export type HubConnectorAction =
+  /** The harness's own `mcp login`, as the composer banner and Customize use. */
+  | { readonly kind: "login" }
+  /** Reachability failure: re-read the harness's status. */
+  | { readonly kind: "reconnect" }
+  /** A config P3 cannot fix from here; send the reader to Customize › MCP. */
+  | { readonly kind: "manage" }
+  /** Catalog entry missing from this harness. */
+  | { readonly kind: "add"; readonly entry: ExowattConnectorCatalogEntry }
+  /** Same, but it needs a token the person has to paste. */
+  | { readonly kind: "add-token"; readonly entry: ExowattConnectorCatalogEntry }
+  | { readonly kind: "none" };
+
+export interface HubConnectorRow {
+  /** Stable across renders: harness plus folded server name. */
+  readonly id: string;
+  readonly name: string;
+  readonly harness: ExowattHarnessId;
+  readonly harnessLabel: string;
+  readonly status: HubConnectorStatus;
+  readonly detail: string | null;
+  readonly needsAttention: boolean;
+  /** A tool of this server failed on auth during this thread: the urgent case. */
+  readonly failedInThread: boolean;
+  readonly enabled: boolean | undefined;
+  readonly canToggle: boolean;
+  readonly action: HubConnectorAction;
+  readonly url: string | null;
+  readonly connectorId: ExowattConnectorId | null;
+}
+
+export interface HubConnectorsModel {
+  readonly rows: readonly HubConnectorRow[];
+  readonly attention: readonly HubConnectorRow[];
+  readonly healthy: readonly HubConnectorRow[];
+  /** Catalog entries this harness does not have yet, always last. */
+  readonly available: readonly HubConnectorRow[];
+  readonly attentionCount: number;
+  /** Null until the thread's session has reported which harness it is on. */
+  readonly threadHarness: ExowattMcpServersHarness | null;
+}
+
+const EMPTY_STATUSES: ReadonlyMap<string, HubMcpRuntimeStatus> = new Map();
+
+/** Folded the way Claude Code writes tool names, matching `exowattMcpAuth`. */
+export function hubConnectorKey(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]/gu, "_").toLowerCase();
+}
+
+const ATTENTION_STATUSES: ReadonlySet<HubConnectorStatus> = new Set([
+  "needs-auth",
+  "failed",
+  "config-error",
+]);
+
+/** Attention first (in-thread failures ahead of the rest), then healthy, then catalog. */
+export function hubConnectorRank(row: HubConnectorRow): number {
+  if (row.status === "needs-auth") return row.failedInThread ? 0 : 1;
+  if (row.status === "config-error") return 2;
+  if (row.status === "failed") return 3;
+  if (row.status === "pending") return 4;
+  if (row.status === "connected") return 5;
+  if (row.status === "disabled") return 6;
+  return 7;
+}
+
+function compareRows(left: HubConnectorRow, right: HubConnectorRow): number {
+  return (
+    hubConnectorRank(left) - hubConnectorRank(right) ||
+    left.name.localeCompare(right.name, undefined, { sensitivity: "base" }) ||
+    left.harness.localeCompare(right.harness)
+  );
+}
+
+function catalogEntryFor(
+  catalog: readonly ExowattConnectorCatalogEntry[],
+  input: {
+    readonly name: string;
+    readonly url: string | null;
+    readonly serverOrigin: string | null;
+  },
+): ExowattConnectorCatalogEntry | null {
+  const target = normalizeMcpUrl(input.url);
+  for (const entry of catalog) {
+    if (entry.serverName === input.name) return entry;
+    const entryUrl = normalizeMcpUrl(resolveConnectorUrl(entry, input.serverOrigin));
+    if (target !== null && entryUrl !== null && entryUrl === target) return entry;
+  }
+  return null;
+}
+
+function statusOf(input: {
+  readonly runtimeStatus: HubMcpRuntimeStatus | undefined;
+  readonly threadRow: McpAuthServerRow | undefined;
+  readonly enabled: boolean | undefined;
+}): { readonly status: HubConnectorStatus; readonly detail: string | null } {
+  const { runtimeStatus, threadRow, enabled } = input;
+  const configError = runtimeStatus?.configError ?? null;
+  if (configError) return { status: "config-error", detail: configError };
+  // The thread's own session outranks the config read: it is the one that
+  // actually tried to call the tool.
+  if (threadRow?.status === "needs-auth") {
+    return { status: "needs-auth", detail: threadRow.detail };
+  }
+  if (threadRow?.status === "failed") return { status: "failed", detail: threadRow.detail };
+  if (runtimeStatus?.needsLogin === true) {
+    return { status: "needs-auth", detail: threadRow?.detail ?? "No working credential." };
+  }
+  const connectionError = runtimeStatus?.connectionError ?? null;
+  if (connectionError) return { status: "failed", detail: connectionError };
+  if (enabled === false || threadRow?.status === "disabled") {
+    return { status: "disabled", detail: threadRow?.detail ?? null };
+  }
+  if (threadRow?.status === "pending") return { status: "pending", detail: threadRow.detail };
+  return { status: "connected", detail: threadRow?.detail ?? null };
+}
+
+function actionFor(status: HubConnectorStatus): HubConnectorAction {
+  switch (status) {
+    case "needs-auth":
+      return { kind: "login" };
+    case "failed":
+      return { kind: "reconnect" };
+    case "config-error":
+      return { kind: "manage" };
+    default:
+      return { kind: "none" };
+  }
+}
+
+export interface HubConnectorsInput {
+  /** From `deriveMcpAuthSnapshot`, null until the session has reported. */
+  readonly threadHarness: ExowattMcpServersHarness | null;
+  readonly threadServers: readonly McpAuthServerRow[];
+  readonly inventories: readonly ExowattHarnessMcpInventory[];
+  readonly runtimeStatusesByHarness: ReadonlyMap<
+    ExowattHarnessId,
+    ReadonlyMap<string, HubMcpRuntimeStatus>
+  >;
+  /** Phi-only: whether its sidecar answered with enablement state. */
+  readonly runtimeSupportsEnablement: boolean;
+  readonly catalog: readonly ExowattConnectorCatalogEntry[];
+  readonly serverOrigin: string | null;
+}
+
+export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsModel {
+  // The thread's harness when the session has said; every inventory otherwise,
+  // so a thread that has not reported yet still shows something useful.
+  const scoped = input.inventories.filter(
+    (inventory) => input.threadHarness !== null && inventory.harness === input.threadHarness,
+  );
+  const inventories = scoped.length > 0 ? scoped : input.inventories;
+  const threadRows = new Map(
+    input.threadServers.map((row) => [hubConnectorKey(row.name), row] as const),
+  );
+
+  const rows: HubConnectorRow[] = [];
+  const seenUrls = new Set<string>();
+  const seenNames = new Set<string>();
+
+  for (const inventory of inventories) {
+    const statuses = input.runtimeStatusesByHarness.get(inventory.harness) ?? EMPTY_STATUSES;
+    for (const server of inventory.servers) {
+      const runtimeStatus = statuses.get(server.name);
+      const threadRow =
+        // Only the thread's own harness can speak for this thread.
+        inventory.harness === input.threadHarness
+          ? threadRows.get(hubConnectorKey(server.name))
+          : undefined;
+      const { enabled, canToggle: hasEnablementControl } = resolveMcpEnablementControl({
+        harness: inventory.harness,
+        rawStatus: server.status,
+        runtimeStatus: runtimeStatus as ExowattMcpRuntimeStatus | undefined,
+        runtimeSupportsEnablement: input.runtimeSupportsEnablement,
+      });
+      const { status, detail } = statusOf({ runtimeStatus, threadRow, enabled });
+      const url = server.url ?? null;
+      const entry = catalogEntryFor(input.catalog, {
+        name: server.name,
+        url,
+        serverOrigin: input.serverOrigin,
+      });
+      const normalized = normalizeMcpUrl(url);
+      if (normalized !== null) seenUrls.add(normalized);
+      seenNames.add(server.name);
+      rows.push({
+        id: `${inventory.harness}:${hubConnectorKey(server.name)}`,
+        name: server.name,
+        harness: inventory.harness,
+        harnessLabel: inventory.label,
+        status,
+        detail,
+        needsAttention: ATTENTION_STATUSES.has(status) || threadRow?.failedInThread === true,
+        failedInThread: threadRow?.failedInThread === true,
+        enabled,
+        canToggle: inventory.supportsToggle && hasEnablementControl,
+        action: actionFor(status),
+        url,
+        connectorId: entry?.id ?? null,
+      });
+    }
+  }
+
+  // Servers the session reported that no config file we read owns (claude.ai
+  // connectors live on the account). Without these the urgent case can be missing.
+  if (input.threadHarness !== null) {
+    const harnessLabel =
+      inventories.find((inventory) => inventory.harness === input.threadHarness)?.label ??
+      input.threadHarness;
+    for (const threadRow of input.threadServers) {
+      if (seenNames.has(threadRow.name)) continue;
+      const status: HubConnectorStatus =
+        threadRow.status === "connected" ? "connected" : threadRow.status;
+      rows.push({
+        id: `${input.threadHarness}:${hubConnectorKey(threadRow.name)}`,
+        name: threadRow.name,
+        harness: input.threadHarness,
+        harnessLabel,
+        status,
+        detail: threadRow.detail,
+        needsAttention: ATTENTION_STATUSES.has(status) || threadRow.failedInThread,
+        failedInThread: threadRow.failedInThread,
+        enabled: threadRow.status !== "disabled",
+        canToggle: false,
+        action: actionFor(status),
+        url: null,
+        connectorId: null,
+      });
+      seenNames.add(threadRow.name);
+    }
+  }
+
+  const available: HubConnectorRow[] = [];
+  for (const entry of input.catalog) {
+    const url = resolveConnectorUrl(entry, input.serverOrigin);
+    const normalized = normalizeMcpUrl(url);
+    if (seenNames.has(entry.serverName)) continue;
+    if (normalized !== null && seenUrls.has(normalized)) continue;
+    // A connector can only be offered where P3 can write it.
+    const target = inventories.find((inventory) => inventory.supportsAdd);
+    if (!target) continue;
+    available.push({
+      id: `catalog:${entry.id}`,
+      name: entry.serverName,
+      harness: target.harness,
+      harnessLabel: target.label,
+      status: "not-added",
+      detail: entry.description,
+      needsAttention: false,
+      failedInThread: false,
+      enabled: undefined,
+      canToggle: false,
+      action: entry.auth.kind === "none" ? { kind: "add", entry } : { kind: "add-token", entry },
+      url,
+      connectorId: entry.id,
+    });
+  }
+
+  const sorted = [...rows].sort(compareRows);
+  const attention = sorted.filter((row) => row.needsAttention);
+  const healthy = sorted.filter((row) => !row.needsAttention);
+  const sortedAvailable = [...available].sort(compareRows);
+  return {
+    rows: [...sorted, ...sortedAvailable],
+    attention,
+    healthy,
+    available: sortedAvailable,
+    attentionCount: attention.length,
+    threadHarness: input.threadHarness,
+  };
+}
+
+/** Header copy: "2 need attention" / "5 connected". */
+export function hubConnectorsSummary(model: HubConnectorsModel): string | null {
+  if (model.attentionCount > 0) {
+    return `${model.attentionCount} need${model.attentionCount === 1 ? "s" : ""} attention`;
+  }
+  const connected = model.healthy.filter((row) => row.status === "connected").length;
+  return connected > 0 ? `${connected} connected` : null;
+}

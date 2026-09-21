@@ -42,6 +42,7 @@ import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import {
   ArrowLeftIcon,
+  BoxesIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderIcon,
@@ -1811,6 +1812,21 @@ function OpenCommandPaletteDialog(props: {
         },
       });
     }
+  }
+
+  if (activeThread !== null) {
+    const hubThreadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-hub",
+      searchTerms: ["hub", "outputs", "sources", "artifacts", "files", "links"],
+      title: "Show thread hub",
+      icon: <BoxesIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "rightPanel.hub",
+      run: async () => {
+        useRightPanelStore.getState().open(hubThreadRef, "hub");
+      },
+    });
   }
 
   actionItems.push({
