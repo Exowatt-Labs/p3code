@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      '"Restart session" now works on a thread whose turn is still running: it asks for confirmation, then interrupts the turn and stops the provider process so the next message starts fresh — the escape hatch for a session that is wedged but still shows as running. "Restart all phi sessions" still skips running turns.',
+    ],
   },
   {
     version: "0.0.42-exowatt.78",
