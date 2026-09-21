@@ -87,6 +87,7 @@ describe("orchestration projector", () => {
         branch: null,
         worktreePath: null,
         pullRequests: [],
+        artifacts: [],
         branchPullRequest: null,
         latestTurn: null,
         createdAt: now,

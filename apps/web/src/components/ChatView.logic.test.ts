@@ -857,6 +857,7 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
     activities: [],
     checkpoints: [],
     pullRequests: [],
+    artifacts: [],
     createdAt: now,
     updatedAt: now,
     archivedAt: null,

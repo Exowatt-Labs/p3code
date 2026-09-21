@@ -4,6 +4,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { OrchestrationMessageContext } from "./composerContext.ts";
+import { ArtifactRef, ThreadArtifact, ThreadArtifactKind } from "./threadArtifacts.ts";
 import { ProviderOptionSelections } from "./model.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
 import {
@@ -913,6 +914,9 @@ export const OrchestrationThread = Schema.Struct({
   pullRequests: Schema.Array(ThreadPullRequestLink).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  // Outputs + sources index projected server-side; optional so payloads from
+  // pre-artifact servers still decode.
+  artifacts: Schema.Array(ThreadArtifact).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   icon: ExowattThreadIcon,
   origin: ExowattThreadOrigin,
@@ -1434,6 +1438,42 @@ const ThreadPullRequestUnlinkCommand = Schema.Struct({
   ...ThreadPullRequestKey.fields,
 });
 
+/** Identity of one projected artifact row: (kind, key) within a thread. */
+export const ThreadArtifactKey = Schema.Struct({
+  kind: ThreadArtifactKind,
+  key: TrimmedNonEmptyString,
+});
+export type ThreadArtifactKey = typeof ThreadArtifactKey.Type;
+
+const ThreadArtifactPinCommand = Schema.Struct({
+  type: Schema.Literal("thread.artifact.pin"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  ...ThreadArtifactKey.fields,
+});
+
+const ThreadArtifactUnpinCommand = Schema.Struct({
+  type: Schema.Literal("thread.artifact.unpin"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  ...ThreadArtifactKey.fields,
+});
+
+/** A user-provided artifact (a link, a path); lands pinned with origin `user`. */
+const ThreadArtifactAddCommand = Schema.Struct({
+  type: Schema.Literal("thread.artifact.add"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  artifact: ArtifactRef,
+});
+
+const ThreadArtifactRemoveCommand = Schema.Struct({
+  type: Schema.Literal("thread.artifact.remove"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  ...ThreadArtifactKey.fields,
+});
+
 const ThreadModelSelectionSetCommand = Schema.Struct({
   type: Schema.Literal("thread.model-selection.set"),
   commandId: CommandId,
@@ -1658,6 +1698,10 @@ const DispatchableClientOrchestrationCommand = Schema.Union([
   ThreadMetaUpdateCommand,
   ThreadPullRequestLinkCommand,
   ThreadPullRequestUnlinkCommand,
+  ThreadArtifactPinCommand,
+  ThreadArtifactUnpinCommand,
+  ThreadArtifactAddCommand,
+  ThreadArtifactRemoveCommand,
   ThreadModelSelectionSetCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
@@ -1696,6 +1740,10 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadMetaUpdateCommand,
   ThreadPullRequestLinkCommand,
   ThreadPullRequestUnlinkCommand,
+  ThreadArtifactPinCommand,
+  ThreadArtifactUnpinCommand,
+  ThreadArtifactAddCommand,
+  ThreadArtifactRemoveCommand,
   ThreadModelSelectionSetCommand,
   ThreadRuntimeModeSetCommand,
   ThreadInteractionModeSetCommand,
@@ -1931,6 +1979,10 @@ export const OrchestrationEventType = Schema.Literals([
   "thread.pull-request-linked",
   "thread.pull-request-unlinked",
   "thread.pull-request-synced",
+  "thread.artifact-pinned",
+  "thread.artifact-unpinned",
+  "thread.artifact-added",
+  "thread.artifact-removed",
   "thread.model-selection-set-requested",
   "thread.runtime-mode-set",
   "thread.interaction-mode-set",
@@ -2141,6 +2193,27 @@ export const ThreadPullRequestSyncedPayload = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 export type ThreadPullRequestSyncedPayload = typeof ThreadPullRequestSyncedPayload.Type;
+
+export const ThreadArtifactPinnedPayload = Schema.Struct({
+  threadId: ThreadId,
+  ...ThreadArtifactKey.fields,
+  updatedAt: IsoDateTime,
+});
+export type ThreadArtifactPinnedPayload = typeof ThreadArtifactPinnedPayload.Type;
+
+export const ThreadArtifactAddedPayload = Schema.Struct({
+  threadId: ThreadId,
+  artifact: ThreadArtifact,
+  updatedAt: IsoDateTime,
+});
+export type ThreadArtifactAddedPayload = typeof ThreadArtifactAddedPayload.Type;
+
+export const ThreadArtifactRemovedPayload = Schema.Struct({
+  threadId: ThreadId,
+  ...ThreadArtifactKey.fields,
+  updatedAt: IsoDateTime,
+});
+export type ThreadArtifactRemovedPayload = typeof ThreadArtifactRemovedPayload.Type;
 
 export const ThreadModelSelectionSetRequestedPayload = Schema.Struct({
   threadId: ThreadId,
@@ -2406,6 +2479,26 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.pull-request-synced"),
     payload: ThreadPullRequestSyncedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.artifact-pinned"),
+    payload: ThreadArtifactPinnedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.artifact-unpinned"),
+    payload: ThreadArtifactPinnedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.artifact-added"),
+    payload: ThreadArtifactAddedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.artifact-removed"),
+    payload: ThreadArtifactRemovedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

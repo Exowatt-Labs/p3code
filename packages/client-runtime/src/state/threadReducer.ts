@@ -10,10 +10,24 @@ import type {
   OrchestrationSession,
   OrchestrationThread,
   OrchestrationThreadActivity,
+  ThreadArtifact,
   ThreadPullRequestLink,
   TurnId,
 } from "@t3tools/contracts";
 import { threadPullRequestKeysEqual } from "@t3tools/shared/threadPullRequests";
+import {
+  artifactKey,
+  artifactRefFromCheckpointFile,
+  artifactRefFromPullRequestLink,
+  artifactRefFromTaskStarted,
+  capThreadArtifacts,
+  extractArtifactRefs,
+  mergeArtifactRefs,
+  pullRequestArtifactKey,
+  taskStartedActivityId,
+} from "@t3tools/shared/threadArtifacts";
+import { ArtifactRef, isThreadArtifactOutputKind } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { isImportedAgentSessionMessageId } from "@t3tools/contracts";
 import { compareDateTimeStrings } from "@t3tools/shared/dateTime";
 
@@ -43,6 +57,97 @@ function withPullRequests(
       updatedAt,
     },
   };
+}
+
+const isArtifactRefs = Schema.is(Schema.Array(ArtifactRef));
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Live mirror of the server's `projection.thread-artifacts`: the same shared
+ * extractor and merge run over the activity the client just received, so the
+ * artifacts panel updates without a second wire message. The projected table
+ * remains the truth on reload.
+ */
+function artifactsAfterToolActivity(
+  thread: OrchestrationThread,
+  activity: OrchestrationThreadActivity,
+): ReadonlyArray<ThreadArtifact> {
+  if (activity.kind === "task.started") {
+    const ref = artifactRefFromTaskStarted(activity.payload);
+    if (ref === undefined) return thread.artifacts;
+    return capThreadArtifacts(
+      mergeArtifactRefs(thread.artifacts, [ref], {
+        threadId: thread.id,
+        seenAt: activity.createdAt,
+        provenance: {
+          ...(activity.turnId !== null ? { turnId: activity.turnId } : {}),
+          activityId: taskStartedActivityId(activity.payload) ?? activity.id,
+        },
+      }),
+    );
+  }
+  if (activity.kind !== "tool.completed" && activity.kind !== "tool.started") {
+    return thread.artifacts;
+  }
+  const payload = asRecord(activity.payload);
+  if (!payload) return thread.artifacts;
+  if (
+    activity.kind === "tool.completed" &&
+    (payload.status === "failed" || payload.status === "declined")
+  ) {
+    return thread.artifacts;
+  }
+  const toolCallId = asOptionalString(payload.toolCallId);
+  const refs = extractArtifactRefs({
+    itemType: asOptionalString(payload.itemType),
+    data: payload.data,
+    title: asOptionalString(payload.title),
+    detail: asOptionalString(payload.detail),
+    refs: isArtifactRefs(payload.refs) ? payload.refs : undefined,
+    toolCallId,
+  });
+  const usable =
+    activity.kind === "tool.started"
+      ? refs.filter((ref) => !isThreadArtifactOutputKind(ref.kind))
+      : refs;
+  if (usable.length === 0) return thread.artifacts;
+  return capThreadArtifacts(
+    mergeArtifactRefs(thread.artifacts, usable, {
+      threadId: thread.id,
+      seenAt: activity.createdAt,
+      provenance: {
+        ...(activity.turnId !== null ? { turnId: activity.turnId } : {}),
+        activityId: toolCallId ?? activity.id,
+      },
+    }),
+  );
+}
+
+function withArtifactPinned(
+  thread: OrchestrationThread,
+  key: { readonly kind: ThreadArtifact["kind"]; readonly key: string },
+  pinned: boolean,
+  updatedAt: string,
+): ThreadDetailReducerResult {
+  const target = artifactKey(key);
+  let changed = false;
+  const artifacts = thread.artifacts.map((artifact) => {
+    if (artifactKey(artifact) !== target || artifact.pinned === pinned) return artifact;
+    changed = true;
+    return { ...artifact, pinned };
+  });
+  return changed
+    ? { kind: "updated", thread: { ...thread, artifacts, updatedAt } }
+    : { kind: "unchanged" };
 }
 
 const proposedPlanOrder = O.combine<OrchestrationThread["proposedPlans"][number]>(
@@ -137,6 +242,7 @@ export function applyThreadDetailEvent(
           snoozedAt: null,
           deletedAt: null,
           pullRequests: [],
+          artifacts: [],
           messages: [],
           proposedPlans: [],
           activities: [],
@@ -329,17 +435,71 @@ export function applyThreadDetailEvent(
       const others = thread.pullRequests.filter(
         (existing) => !threadPullRequestKeysEqual(existing, link),
       );
-      return withPullRequests(thread, [...others, link], event.payload.updatedAt);
+      const prKey = pullRequestArtifactKey(link);
+      const artifacts =
+        link.source === "stack-dismissed"
+          ? thread.artifacts.filter(
+              (artifact) => !(artifact.kind === "pull-request" && artifact.key === prKey),
+            )
+          : mergeArtifactRefs(thread.artifacts, [artifactRefFromPullRequestLink(link)], {
+              threadId: thread.id,
+              seenAt: event.payload.updatedAt,
+              origin: link.source === "manual" ? "user" : "agent",
+              provenance: { activityId: `pr:${prKey}` },
+            });
+      return withPullRequests({ ...thread, artifacts }, [...others, link], event.payload.updatedAt);
     }
 
-    case "thread.pull-request-unlinked":
+    case "thread.pull-request-unlinked": {
+      const prKey = pullRequestArtifactKey(event.payload);
       return withPullRequests(
-        thread,
+        {
+          ...thread,
+          artifacts: thread.artifacts.filter(
+            (artifact) => !(artifact.kind === "pull-request" && artifact.key === prKey),
+          ),
+        },
         thread.pullRequests.filter(
           (existing) => !threadPullRequestKeysEqual(existing, event.payload),
         ),
         event.payload.updatedAt,
       );
+    }
+
+    case "thread.artifact-pinned":
+      return withArtifactPinned(thread, event.payload, true, event.payload.updatedAt);
+
+    case "thread.artifact-unpinned":
+      return withArtifactPinned(thread, event.payload, false, event.payload.updatedAt);
+
+    case "thread.artifact-added": {
+      const added = event.payload.artifact;
+      const target = artifactKey(added);
+      const existing = thread.artifacts.find((artifact) => artifactKey(artifact) === target);
+      const artifacts =
+        existing === undefined
+          ? [...thread.artifacts, added]
+          : thread.artifacts.map((artifact) =>
+              artifact === existing
+                ? { ...artifact, ...added, count: artifact.count, pinned: true }
+                : artifact,
+            );
+      return {
+        kind: "updated",
+        thread: { ...thread, artifacts, updatedAt: event.payload.updatedAt },
+      };
+    }
+
+    case "thread.artifact-removed": {
+      const target = artifactKey(event.payload);
+      const artifacts = thread.artifacts.filter((artifact) => artifactKey(artifact) !== target);
+      return artifacts.length === thread.artifacts.length
+        ? { kind: "unchanged" }
+        : {
+            kind: "updated",
+            thread: { ...thread, artifacts, updatedAt: event.payload.updatedAt },
+          };
+    }
 
     case "thread.pull-request-synced": {
       if (
@@ -649,9 +809,25 @@ export function applyThreadDetailEvent(
             }
           : thread.latestTurn;
 
+      const checkpointRefs = event.payload.files.flatMap((file) => {
+        const ref = artifactRefFromCheckpointFile(file);
+        return ref === undefined ? [] : [ref];
+      });
+      const artifacts = capThreadArtifacts(
+        mergeArtifactRefs(thread.artifacts, checkpointRefs, {
+          threadId: thread.id,
+          seenAt: event.payload.completedAt,
+          origin: "system",
+          provenance: {
+            turnId: event.payload.turnId,
+            activityId: `checkpoint:${event.payload.turnId}`,
+          },
+        }),
+      );
+
       return {
         kind: "updated",
-        thread: { ...thread, checkpoints, latestTurn, updatedAt: event.occurredAt },
+        thread: { ...thread, checkpoints, latestTurn, artifacts, updatedAt: event.occurredAt },
       };
     }
 
@@ -681,6 +857,13 @@ export function applyThreadDetailEvent(
         thread.activities,
         Arr.filter((activity) => activity.turnId === null || retainedTurnIds.has(activity.turnId)),
       );
+      const artifacts = thread.artifacts.filter(
+        (artifact) =>
+          artifact.pinned ||
+          artifact.origin === "user" ||
+          artifact.last.turnId === undefined ||
+          retainedTurnIds.has(artifact.last.turnId),
+      );
       const latestCheckpoint = checkpoints.at(-1) ?? null;
 
       return {
@@ -691,6 +874,7 @@ export function applyThreadDetailEvent(
           messages,
           proposedPlans,
           activities,
+          artifacts,
           latestTurn:
             latestCheckpoint === null
               ? null
@@ -742,6 +926,7 @@ export function applyThreadDetailEvent(
           thread: {
             ...thread,
             activities,
+            artifacts: artifactsAfterToolActivity(thread, activity),
             updatedAt: event.occurredAt,
           },
         };
@@ -764,7 +949,12 @@ export function applyThreadDetailEvent(
 
       return {
         kind: "updated",
-        thread: { ...thread, activities, updatedAt: event.occurredAt },
+        thread: {
+          ...thread,
+          activities,
+          artifacts: artifactsAfterToolActivity(thread, activity),
+          updatedAt: event.occurredAt,
+        },
       };
     }
 

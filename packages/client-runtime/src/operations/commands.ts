@@ -49,6 +49,10 @@ export type ReorderActiveThreadInput = CommandInput<"thread.active.reorder">;
 export type UpdateThreadMetadataInput = CommandInput<"thread.meta.update">;
 export type LinkThreadPullRequestInput = CommandInput<"thread.pull-request.link">;
 export type UnlinkThreadPullRequestInput = CommandInput<"thread.pull-request.unlink">;
+export type PinThreadArtifactInput = CommandInput<"thread.artifact.pin">;
+export type UnpinThreadArtifactInput = CommandInput<"thread.artifact.unpin">;
+export type AddThreadArtifactInput = CommandInput<"thread.artifact.add">;
+export type RemoveThreadArtifactInput = CommandInput<"thread.artifact.remove">;
 export type SetThreadModelSelectionInput = CommandInput<"thread.model-selection.set">;
 export type SetThreadRuntimeModeInput = CommandInput<"thread.runtime-mode.set">;
 export type SetThreadInteractionModeInput = CommandInput<"thread.interaction-mode.set">;
@@ -307,6 +311,46 @@ export const unlinkThreadPullRequest: (input: UnlinkThreadPullRequestInput) => C
       commandId: yield* commandId(input),
     });
   });
+
+export const pinThreadArtifact: (input: PinThreadArtifactInput) => CommandEffect = Effect.fn(
+  "EnvironmentCommands.pinThreadArtifact",
+)(function* (input) {
+  return yield* dispatch({
+    ...input,
+    type: "thread.artifact.pin",
+    commandId: yield* commandId(input),
+  });
+});
+
+export const unpinThreadArtifact: (input: UnpinThreadArtifactInput) => CommandEffect = Effect.fn(
+  "EnvironmentCommands.unpinThreadArtifact",
+)(function* (input) {
+  return yield* dispatch({
+    ...input,
+    type: "thread.artifact.unpin",
+    commandId: yield* commandId(input),
+  });
+});
+
+export const addThreadArtifact: (input: AddThreadArtifactInput) => CommandEffect = Effect.fn(
+  "EnvironmentCommands.addThreadArtifact",
+)(function* (input) {
+  return yield* dispatch({
+    ...input,
+    type: "thread.artifact.add",
+    commandId: yield* commandId(input),
+  });
+});
+
+export const removeThreadArtifact: (input: RemoveThreadArtifactInput) => CommandEffect = Effect.fn(
+  "EnvironmentCommands.removeThreadArtifact",
+)(function* (input) {
+  return yield* dispatch({
+    ...input,
+    type: "thread.artifact.remove",
+    commandId: yield* commandId(input),
+  });
+});
 
 export const setThreadModelSelection: (input: SetThreadModelSelectionInput) => CommandEffect =
   Effect.fn("EnvironmentCommands.setThreadModelSelection")(function* (input) {

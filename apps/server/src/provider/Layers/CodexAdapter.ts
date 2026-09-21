@@ -32,6 +32,7 @@ import {
   ThreadId,
   ProviderSendTurnInput,
 } from "@t3tools/contracts";
+import { extractArtifactRefs } from "@t3tools/shared/threadArtifacts";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "node:crypto";
 import * as Crypto from "effect/Crypto";
@@ -1032,6 +1033,12 @@ function mapItemLifecycle(
   const detail = itemDetail(itemType, item);
   const toolPresentation = item.type === "mcpToolCall" ? mcpToolPresentation(item) : {};
   const title = itemTitle(itemType, item, toolPresentation);
+  const refs = extractArtifactRefs({
+    itemType,
+    data: { item },
+    toolCallId: item.id,
+    harness: "codex",
+  });
   const status =
     lifecycle === "item.started"
       ? "inProgress"
@@ -1051,6 +1058,7 @@ function mapItemLifecycle(
       ...(detail ? { detail } : {}),
       ...toolPresentation,
       ...(event.payload !== undefined ? { data: event.payload } : {}),
+      ...(refs.length > 0 ? { refs } : {}),
     },
   };
 }

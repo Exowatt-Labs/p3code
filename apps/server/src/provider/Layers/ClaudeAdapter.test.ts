@@ -8568,4 +8568,125 @@ describe("ClaudeAdapterLive", () => {
       Effect.provide(harness.layer),
     );
   });
+
+  it.effect("emits typed artifact refs for writes, web fetches and MCP calls", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const eventsFiber = yield* adapter.streamEvents.pipe(
+        Stream.takeUntil((event) => event.type === "turn.completed"),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      const session = yield* adapter.startSession({
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({ threadId: session.threadId, input: "go", attachments: [] });
+
+      const tools = [
+        { id: "tool-write", name: "Write", input: { file_path: "/repo/src/new.ts", content: "x" } },
+        {
+          id: "tool-fetch",
+          name: "WebFetch",
+          input: { url: "https://effect.website/docs", prompt: "?" },
+        },
+        { id: "tool-mcp", name: "mcp__linear__create_issue", input: { title: "Bug" } },
+      ] as const;
+      for (const [index, tool] of tools.entries()) {
+        harness.query.emit({
+          type: "stream_event",
+          session_id: "sdk-session-refs",
+          uuid: `start-${tool.id}`,
+          parent_tool_use_id: null,
+          event: {
+            type: "content_block_start",
+            index,
+            content_block: { type: "tool_use", id: tool.id, name: tool.name, input: tool.input },
+          },
+        } as unknown as SDKMessage);
+        harness.query.emit({
+          type: "stream_event",
+          session_id: "sdk-session-refs",
+          uuid: `stop-${tool.id}`,
+          parent_tool_use_id: null,
+          event: { type: "content_block_stop", index },
+        } as unknown as SDKMessage);
+        harness.query.emit({
+          type: "user",
+          session_id: "sdk-session-refs",
+          uuid: `result-${tool.id}`,
+          parent_tool_use_id: null,
+          message: {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: tool.id, content: "ok" }],
+          },
+        } as unknown as SDKMessage);
+      }
+      harness.query.emit({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        errors: [],
+        session_id: "sdk-session-refs",
+        uuid: "result-refs",
+      } as unknown as SDKMessage);
+
+      const events = Array.from(yield* Fiber.join(eventsFiber));
+      const completed = events.filter((event) => event.type === "item.completed");
+      assert.deepEqual(
+        completed.map((event) =>
+          event.type === "item.completed" ? [event.payload.itemType, event.payload.refs] : null,
+        ),
+        [
+          [
+            "file_change",
+            [
+              {
+                kind: "file-output",
+                key: "/repo/src/new.ts",
+                label: "new.ts",
+                path: "/repo/src/new.ts",
+              },
+            ],
+          ],
+          [
+            "web_search",
+            [
+              {
+                kind: "url-fetch",
+                key: "https://effect.website/docs",
+                label: "effect.website/docs",
+                url: "https://effect.website/docs",
+              },
+            ],
+          ],
+          [
+            "mcp_tool_call",
+            [
+              {
+                kind: "mcp-tool",
+                key: "linear/create_issue",
+                label: "linear · create_issue",
+                server: "linear",
+                detail: "create_issue",
+              },
+            ],
+          ],
+        ],
+      );
+      // The started row for a write carries the same refs so the client can show it in flight.
+      const started = events.find(
+        (event) => event.type === "item.started" && event.itemId === "tool-write",
+      );
+      assert.equal(started?.type, "item.started");
+      if (started?.type === "item.started") {
+        assert.equal(started.payload.refs?.[0]?.kind, "file-output");
+      }
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
 });

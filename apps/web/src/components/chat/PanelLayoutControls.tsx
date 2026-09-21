@@ -1,4 +1,10 @@
-import { Maximize2Icon, Minimize2Icon, PanelBottomIcon, PanelRightIcon } from "lucide-react";
+import {
+  BoxesIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  PanelBottomIcon,
+  PanelRightIcon,
+} from "lucide-react";
 import { memo } from "react";
 
 import { Toggle } from "../ui/toggle";
@@ -13,6 +19,12 @@ interface PanelLayoutControlsProps {
   rightPanelOpen: boolean;
   rightPanelShortcutLabel: string | null;
   rightPanelUnavailableLabel?: string;
+  /** Hub toggle: omitted where there is no thread to have a hub (the PR page). */
+  showHubControl?: boolean;
+  hubAvailable?: boolean;
+  hubOpen?: boolean;
+  hubShortcutLabel?: string | null;
+  onToggleHub?: (() => void) | undefined;
   /** Running + waiting subagents in this thread; badges the right panel toggle. */
   liveAgentCount: number;
   onToggleTerminal: () => void;
@@ -28,6 +40,11 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelOpen,
   rightPanelShortcutLabel,
   rightPanelUnavailableLabel = "Right panel is unavailable",
+  showHubControl = false,
+  hubAvailable = false,
+  hubOpen = false,
+  hubShortcutLabel = null,
+  onToggleHub,
   liveAgentCount,
   onToggleTerminal,
   onToggleRightPanel,
@@ -56,6 +73,28 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             {terminalAvailable
               ? `Toggle terminal drawer${terminalShortcutLabel ? ` (${terminalShortcutLabel})` : ""}`
               : "Terminal drawer is unavailable"}
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
+      {showHubControl ? (
+        <Tooltip>
+          <TooltipTrigger render={<span className="flex shrink-0" />}>
+            <Toggle
+              className="shrink-0 [-webkit-app-region:no-drag]"
+              pressed={hubOpen}
+              onPressedChange={() => onToggleHub?.()}
+              aria-label="Toggle hub"
+              variant="ghost"
+              size="sm"
+              disabled={!hubAvailable || !onToggleHub}
+            >
+              <BoxesIcon className="size-4" />
+            </Toggle>
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">
+            {hubAvailable
+              ? `Toggle hub${hubShortcutLabel ? ` (${hubShortcutLabel})` : ""}`
+              : "Hub is unavailable"}
           </TooltipPopup>
         </Tooltip>
       ) : null}

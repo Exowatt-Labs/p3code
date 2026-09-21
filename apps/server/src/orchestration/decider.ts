@@ -1377,6 +1377,65 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
       };
     }
 
+    case "thread.artifact.pin":
+    case "thread.artifact.unpin":
+    case "thread.artifact.remove": {
+      // Artifact rows live in the derived projection table, not the command
+      // read model, so existence is not checked here: the projector treats a
+      // pin/remove of an unknown row as a no-op and the client ignores it.
+      yield* requireThread({ readModel, command, threadId: command.threadId });
+      const occurredAt = yield* nowIso;
+      return {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        })),
+        type:
+          command.type === "thread.artifact.pin"
+            ? ("thread.artifact-pinned" as const)
+            : command.type === "thread.artifact.unpin"
+              ? ("thread.artifact-unpinned" as const)
+              : ("thread.artifact-removed" as const),
+        payload: {
+          threadId: command.threadId,
+          kind: command.kind,
+          key: command.key,
+          updatedAt: occurredAt,
+        },
+      };
+    }
+
+    case "thread.artifact.add": {
+      yield* requireThread({ readModel, command, threadId: command.threadId });
+      const occurredAt = yield* nowIso;
+      return {
+        ...(yield* withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt,
+          commandId: command.commandId,
+        })),
+        type: "thread.artifact-added",
+        payload: {
+          threadId: command.threadId,
+          artifact: {
+            ...command.artifact,
+            threadId: command.threadId,
+            origin: "user",
+            pinned: true,
+            count: 1,
+            firstSeenAt: occurredAt,
+            lastSeenAt: occurredAt,
+            first: { activityId: `user:${command.commandId}` },
+            last: { activityId: `user:${command.commandId}` },
+          },
+          updatedAt: occurredAt,
+        },
+      };
+    }
+
     case "thread.pull-request-link.sync": {
       const thread = yield* requireThread({
         readModel,

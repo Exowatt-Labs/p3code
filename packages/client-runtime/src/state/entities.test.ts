@@ -100,6 +100,7 @@ const THREAD_SHELL = {
   settledOverride: null,
   settledAt: null,
   pullRequests: [],
+  artifacts: [],
   session: null,
   latestUserMessageAt: null,
   hasPendingApprovals: false,

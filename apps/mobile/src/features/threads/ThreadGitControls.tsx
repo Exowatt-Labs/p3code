@@ -72,6 +72,7 @@ type ThreadGitHeaderActionItems = {
   readonly terminal: HeaderItem;
   readonly files: HeaderItem;
   readonly git: HeaderItem;
+  readonly hub: HeaderItem;
 };
 type QuickActionIcon =
   | "arrow.down.circle"
@@ -224,6 +225,13 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     });
   }, [environmentId, navigation, threadId]);
 
+  const openHub = useCallback(() => {
+    navigation.navigate("ThreadHub", {
+      environmentId: String(environmentId),
+      threadId: String(threadId),
+    });
+  }, [environmentId, navigation, threadId]);
+
   const openGitInspector = useCallback(() => {
     if (props.onOpenGitInspector) {
       props.onOpenGitInspector();
@@ -240,6 +248,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     isRepo,
     openFiles,
     openGitInspector,
+    openHub,
     openReview,
     quickAction,
     quickActionHint,
@@ -320,6 +329,18 @@ function useThreadGitHeaderActionItems(props: ThreadGitControlsProps): ThreadGit
         type: "button",
         variant: "plain",
       },
+      // Outputs and sources for the thread: the phone's counterpart to the
+      // web right panel's Hub surface.
+      hub: {
+        accessibilityLabel: "Open hub",
+        icon: { name: "cube", type: "sfSymbol" },
+        identifier: "thread-right-hub",
+        label: "Hub",
+        onPress: model.openHub,
+        sharesBackground: true,
+        type: "button",
+        variant: "plain",
+      },
       git: {
         accessibilityLabel: "Git actions",
         icon: { name: "point.topleft.down.curvedto.point.bottomright.up", type: "sfSymbol" },
@@ -374,6 +395,7 @@ function useThreadGitHeaderActionItems(props: ThreadGitControlsProps): ThreadGit
       model.isRepo,
       model.openFiles,
       model.openGitInspector,
+      model.openHub,
       model.openReview,
       model.quickAction.disabled,
       model.quickAction.label,
@@ -395,7 +417,8 @@ function useThreadGitHeaderActionItems(props: ThreadGitControlsProps): ThreadGit
 export function useThreadGitRightHeaderItems(props: ThreadGitControlsProps): HeaderItems {
   const actionItems = useThreadGitHeaderActionItems(props);
   return useMemo(
-    () => [actionItems.git, actionItems.files, actionItems.terminal] as HeaderItems,
+    () =>
+      [actionItems.git, actionItems.hub, actionItems.files, actionItems.terminal] as HeaderItems,
     [actionItems],
   );
 }
@@ -403,7 +426,8 @@ export function useThreadGitRightHeaderItems(props: ThreadGitControlsProps): Hea
 export function useThreadGitCenterHeaderItems(props: ThreadGitControlsProps): HeaderItems {
   const actionItems = useThreadGitHeaderActionItems(props);
   return useMemo(
-    () => [actionItems.files, actionItems.git, actionItems.terminal] as HeaderItems,
+    () =>
+      [actionItems.files, actionItems.hub, actionItems.git, actionItems.terminal] as HeaderItems,
     [actionItems],
   );
 }

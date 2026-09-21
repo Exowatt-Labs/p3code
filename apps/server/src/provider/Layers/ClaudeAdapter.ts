@@ -27,9 +27,11 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
+import { extractArtifactRefs } from "@t3tools/shared/threadArtifacts";
 import { type ClaudeScopedLimitNames, claudeRateLimitEventToUpdate } from "./claudeUsageLimits.ts";
 import {
   ApprovalRequestId,
+  type ArtifactRef,
   classifyTaskAgentKind,
   type CanonicalItemType,
   type CanonicalRequestType,
@@ -1050,6 +1052,12 @@ function classifyToolItemType(
   if (readToolImagePath(toolName, input)) {
     return "image_view";
   }
+  // MCP tools are namespaced `mcp__server__tool`; the server or tool name may
+  // itself say "edit", "file" or "agent", so this check runs before the
+  // substring heuristics below.
+  if (normalized.startsWith("mcp__")) {
+    return "mcp_tool_call";
+  }
   if (normalized.includes("agent")) {
     return "collab_agent_tool_call";
   }
@@ -1083,13 +1091,48 @@ function classifyToolItemType(
   if (normalized.includes("mcp")) {
     return "mcp_tool_call";
   }
-  if (normalized.includes("websearch") || normalized.includes("web search")) {
+  if (
+    normalized.includes("websearch") ||
+    normalized.includes("web search") ||
+    normalized.includes("webfetch") ||
+    normalized.includes("web fetch")
+  ) {
     return "web_search";
   }
   if (normalized.includes("image")) {
     return "image_view";
   }
   return "dynamic_tool_call";
+}
+
+/**
+ * Typed artifact refs for a Claude tool item. A Task/Agent spawn is keyed by
+ * the task the SDK registered for that tool_use id, when it already has.
+ */
+function claudeToolRefs(
+  taskAgents: ReadonlyMap<string, ClaudeTaskAgentState>,
+  tool: {
+    readonly itemId: string;
+    readonly itemType: CanonicalItemType;
+    readonly toolName: string;
+    readonly input: Record<string, unknown>;
+  },
+): { readonly refs?: ReadonlyArray<ArtifactRef> } {
+  let subagentId: string | undefined;
+  for (const agent of taskAgents.values()) {
+    if (agent.toolUseId === tool.itemId) {
+      subagentId = agent.taskId;
+      break;
+    }
+  }
+  const refs = extractArtifactRefs({
+    itemType: tool.itemType,
+    data: { toolName: tool.toolName, input: tool.input },
+    toolCallId: tool.itemId,
+    ...(subagentId ? { subagentId } : {}),
+    harness: "claude",
+  });
+  return refs.length > 0 ? { refs } : {};
 }
 
 function isReadOnlyToolName(toolName: string): boolean {
@@ -2821,6 +2864,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             toolName: tool.toolName,
             input: tool.input,
           },
+          ...claudeToolRefs(context.taskAgents, tool),
         },
         providerRefs: nativeProviderRefs(context, {
           providerItemId: tool.itemId,
@@ -3065,6 +3109,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               toolName: nextTool.toolName,
               input: nextTool.input,
             },
+            ...claudeToolRefs(context.taskAgents, nextTool),
           },
           providerRefs: nativeProviderRefs(context, {
             providerItemId: nextTool.itemId,
@@ -3172,6 +3217,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             toolName: tool.toolName,
             input: toolInput,
           },
+          ...claudeToolRefs(context.taskAgents, tool),
         },
         providerRefs: nativeProviderRefs(context, {
           providerItemId: tool.itemId,
@@ -3227,6 +3273,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         input: tool.input,
         result: toolResult.block,
       };
+      const toolRefs = claudeToolRefs(context.taskAgents, tool);
 
       const updatedStamp = yield* makeEventStamp();
       yield* offerRuntimeEvent({
@@ -3245,6 +3292,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ...(tool.agentId ? { agentId: tool.agentId } : {}),
           ...(tool.parentToolUseId ? { parentToolUseId: tool.parentToolUseId } : {}),
           data: toolData,
+          ...toolRefs,
         },
         providerRefs: nativeProviderRefs(context, {
           providerItemId: tool.itemId,
@@ -3326,6 +3374,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ...(tool.agentId ? { agentId: tool.agentId } : {}),
           ...(tool.parentToolUseId ? { parentToolUseId: tool.parentToolUseId } : {}),
           data: toolData,
+          ...toolRefs,
         },
         providerRefs: nativeProviderRefs(context, {
           providerItemId: tool.itemId,

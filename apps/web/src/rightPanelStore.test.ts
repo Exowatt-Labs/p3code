@@ -3,6 +3,7 @@ import { type EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  DEFAULT_OPEN_HUB_BY_DEFAULT,
   migratePersistedRightPanelState,
   pullRequestSurface,
   pullRequestSurfaceId,
@@ -17,7 +18,96 @@ const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"))
 const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
 
 beforeEach(() => {
-  useRightPanelStore.setState({ byThreadKey: {}, userActionRevisionByThreadKey: {} });
+  useRightPanelStore.setState({
+    byThreadKey: {},
+    userActionRevisionByThreadKey: {},
+    openHubByDefault: DEFAULT_OPEN_HUB_BY_DEFAULT,
+  });
+});
+
+describe("rightPanelStore hub default", () => {
+  it("opens the hub for a thread with no panel state", () => {
+    useRightPanelStore.getState().openDefaultSurface(refA);
+    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state.isOpen).toBe(true);
+    expect(state.surfaces).toEqual([{ id: "hub", kind: "hub" }]);
+    expect(state.activeSurfaceId).toBe("hub");
+  });
+
+  it("leaves a thread that already has persisted panel state alone", () => {
+    useRightPanelStore.setState({
+      byThreadKey: {
+        ...migratePersistedRightPanelState({
+          byThreadKey: {
+            "env-1:thread-A": {
+              isOpen: true,
+              activeSurfaceId: "diff",
+              surfaces: [{ id: "diff", kind: "diff" }],
+            },
+          },
+        }).byThreadKey,
+      },
+    });
+    useRightPanelStore.getState().openDefaultSurface(refA);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
+    ).toEqual([{ id: "diff", kind: "diff" }]);
+  });
+
+  it("does nothing once the user has made a panel choice, including closing everything", () => {
+    useRightPanelStore.getState().open(refA, "diff");
+    useRightPanelStore.getState().closeAllSurfaces(refA);
+    useRightPanelStore.getState().openDefaultSurface(refA);
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
+    ).toEqual([]);
+  });
+
+  it("does nothing when the preference is off", () => {
+    useRightPanelStore.getState().setOpenHubByDefault(false);
+    useRightPanelStore.getState().openDefaultSurface(refA);
+    expect(useRightPanelStore.getState().byThreadKey).toEqual({});
+  });
+
+  it("does not count the default open as a user panel choice", () => {
+    useRightPanelStore.getState().openDefaultSurface(refA);
+    expect(useRightPanelStore.getState().getUserActionRevision(refA)).toBe(0);
+  });
+
+  it("toggles the hub surface open and closed", () => {
+    useRightPanelStore.getState().toggle(refA, "hub");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("hub");
+    useRightPanelStore.getState().toggle(refA, "hub");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+  });
+
+  it("defaults the preference on for state persisted before v14", () => {
+    expect(migratePersistedRightPanelState({ byThreadKey: {} }).openHubByDefault).toBe(true);
+  });
+
+  it("keeps an explicit preference through migration", () => {
+    expect(
+      migratePersistedRightPanelState({ byThreadKey: {}, openHubByDefault: false })
+        .openHubByDefault,
+    ).toBe(false);
+  });
+
+  it("keeps a persisted hub surface", () => {
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "hub",
+          surfaces: [{ id: "hub", kind: "hub" }],
+        },
+      },
+    });
+    expect(migrated.byThreadKey["env-1:thread-A"]).toEqual({
+      isOpen: true,
+      activeSurfaceId: "hub",
+      surfaces: [{ id: "hub", kind: "hub" }],
+    });
+  });
 });
 
 describe("rightPanelStore", () => {
@@ -230,6 +320,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: false,
@@ -252,6 +343,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -282,6 +374,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -325,6 +418,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -369,7 +463,7 @@ describe("rightPanelStore", () => {
           "env-1:thread-A": panelState,
         },
       }),
-    ).toEqual({ byThreadKey: { "env-1:thread-A": panelState } });
+    ).toEqual({ openHubByDefault: true, byThreadKey: { "env-1:thread-A": panelState } });
   });
 
   it("drops persisted plan surfaces and does not reopen an empty panel", () => {
@@ -392,6 +486,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: false,

@@ -394,6 +394,7 @@ describe("streaming row projection", () => {
       interactionMode: "default",
       branch: null,
       pullRequests: [],
+      artifacts: [],
       worktreePath: null,
       latestTurn: {
         ...initial.input.latestTurn,

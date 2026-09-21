@@ -126,6 +126,7 @@ const makeProjectedThread = (input: {
     runtimeMode: "full-access",
     interactionMode: "default",
     pullRequests: [],
+    artifacts: [],
     branch: null,
     worktreePath: null,
     latestTurn: null,

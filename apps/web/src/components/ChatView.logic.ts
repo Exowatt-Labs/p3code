@@ -492,6 +492,7 @@ export function buildLocalDraftThread(
     worktreePath: draftThread.worktreePath,
     checkpoints: [],
     pullRequests: [],
+    artifacts: [],
     activities: [],
     proposedPlans: [],
   };
@@ -504,6 +505,7 @@ export function buildLoadingThreadFromShell(shell: ThreadShell): Thread {
     proposedPlans: [],
     activities: [],
     checkpoints: [],
+    artifacts: [],
     deletedAt: null,
   };
 }

@@ -29,6 +29,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "agents",
+  "hub",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -85,14 +86,17 @@ export type RightPanelSurface =
     }
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
   | { id: "pull-requests"; kind: "pull-requests" }
-  | { id: "agents"; kind: "agents" };
+  | { id: "agents"; kind: "agents" }
+  /** Thread hub: the outputs + sources index, plus a live agent summary. */
+  | { id: "hub"; kind: "hub" };
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 // v9 removed the "plan" surface kind (plans render inline in the transcript).
 // v10 keys pull-request surfaces by reference instead of a singleton tab.
 // v11 stops persisting the pull-request list's shared panel, so a restart opens the page fresh.
 // v12 adds the device surface.
-const RIGHT_PANEL_STORAGE_VERSION = 13;
+// v14 adds the hub surface and the "open hub by default" preference.
+const RIGHT_PANEL_STORAGE_VERSION = 14;
 
 /** A fixed workspace-level ref: each PR surface carries its own real environment. */
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
@@ -113,8 +117,23 @@ export interface ThreadRightPanelState {
   dismissedDeviceSurfaceIds?: string[];
 }
 
+/** Default for the "Open Hub by default" preference. */
+export const DEFAULT_OPEN_HUB_BY_DEFAULT = true;
+
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;
+  /**
+   * Opens the hub surface the first time a thread's panel is rendered. Only
+   * threads with no persisted panel state are affected, so a user's own last
+   * layout always wins.
+   */
+  openHubByDefault: boolean;
+  setOpenHubByDefault: (enabled: boolean) => void;
+  /**
+   * Opens the hub for a thread that has never had panel state. Automatic, so
+   * it never counts as a user panel choice and never fights `openProactive`.
+   */
+  openDefaultSurface: (ref: ScopedThreadRef) => void;
   /** Session-only count of user panel choices per thread. Automatic updates do not advance it. */
   userActionRevisionByThreadKey: Record<string, number>;
   getUserActionRevision: (ref: ScopedThreadRef) => number;
@@ -191,6 +210,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "agents":
       return { id: "agents", kind };
+    case "hub":
+      return { id: "hub", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -348,10 +369,17 @@ function normalizeRevealLine(line: number | undefined): number | null {
 
 export function migratePersistedRightPanelState(persistedState: unknown): {
   byThreadKey: Record<string, ThreadRightPanelState>;
+  openHubByDefault: boolean;
 } {
   if (!persistedState || typeof persistedState !== "object") {
-    return { byThreadKey: {} };
+    return { byThreadKey: {}, openHubByDefault: DEFAULT_OPEN_HUB_BY_DEFAULT };
   }
+  // v14: the preference is new, so pre-v14 state has to land on the default
+  // rather than on `undefined`, which would read as "off".
+  const openHubByDefault =
+    "openHubByDefault" in persistedState && typeof persistedState.openHubByDefault === "boolean"
+      ? persistedState.openHubByDefault
+      : DEFAULT_OPEN_HUB_BY_DEFAULT;
   const byThreadKey =
     "byThreadKey" in persistedState &&
     persistedState.byThreadKey &&
@@ -473,7 +501,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
             }),
         )
       : {};
-  return { byThreadKey };
+  return { byThreadKey, openHubByDefault };
 }
 
 export const useRightPanelStore = create<RightPanelStoreState>()(
@@ -481,6 +509,20 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
     (set, get) => ({
       byThreadKey: {},
       userActionRevisionByThreadKey: {},
+      openHubByDefault: DEFAULT_OPEN_HUB_BY_DEFAULT,
+      setOpenHubByDefault: (enabled) => set({ openHubByDefault: enabled }),
+      openDefaultSurface: (ref) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          if (!state.openHubByDefault) return state;
+          // Any persisted or in-session state for this thread means the user
+          // has a layout here already, including one they deliberately closed.
+          if (threadKey in state.byThreadKey) return state;
+          if ((state.userActionRevisionByThreadKey[threadKey] ?? 0) > 0) return state;
+          return automaticUpdate(state, threadKey, (current) =>
+            upsertSurface(current, singletonSurface("hub")),
+          );
+        }),
       getUserActionRevision: (ref) =>
         get().userActionRevisionByThreadKey[scopedThreadKey(ref)] ?? 0,
       openProactive: (ref, surface, expectedUserActionRevision) => {
@@ -872,6 +914,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        openHubByDefault: state.openHubByDefault,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).filter(
             ([threadKey]) => !isPullRequestsPanelKey(threadKey),

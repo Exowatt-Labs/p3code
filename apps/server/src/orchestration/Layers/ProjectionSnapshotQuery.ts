@@ -66,6 +66,11 @@ import { ProjectionThreadActivity } from "../../persistence/Services/ProjectionT
 import { ProjectionThreadMessage } from "../../persistence/Services/ProjectionThreadMessages.ts";
 import { ProjectionThreadProposedPlan } from "../../persistence/Services/ProjectionThreadProposedPlans.ts";
 import { ProjectionThreadPullRequest } from "../../persistence/ProjectionThreadPullRequests.ts";
+import {
+  PROJECTION_THREAD_ARTIFACT_COLUMNS,
+  ProjectionThreadArtifactRow,
+  toThreadArtifact,
+} from "../../persistence/ProjectionThreadArtifacts.ts";
 import { ProjectionThreadSession } from "../../persistence/Services/ProjectionThreadSessions.ts";
 import { ProjectionThread } from "../../persistence/Services/ProjectionThreads.ts";
 import {
@@ -1518,6 +1523,29 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
       `,
   });
 
+  const listThreadArtifactRowsByThread = SqlSchema.findAll({
+    Request: ThreadIdLookupInput,
+    Result: ProjectionThreadArtifactRow,
+    execute: ({ threadId }) =>
+      sql`
+        SELECT ${sql.literal(PROJECTION_THREAD_ARTIFACT_COLUMNS)}
+        FROM projection_thread_artifacts
+        WHERE thread_id = ${threadId}
+        ORDER BY pinned DESC, last_seen_at DESC, kind ASC, artifact_key ASC
+      `,
+  });
+
+  const listThreadArtifacts: ProjectionSnapshotQueryShape["listThreadArtifacts"] = (threadId) =>
+    listThreadArtifactRowsByThread({ threadId }).pipe(
+      Effect.map((rows) => rows.map(toThreadArtifact)),
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "ProjectionSnapshotQuery.listThreadArtifacts:query",
+          "ProjectionSnapshotQuery.listThreadArtifacts:decodeRows",
+        ),
+      ),
+    );
+
   const listThreadActivityRowsByThread = SqlSchema.findAll({
     Request: ThreadIdLookupInput,
     Result: ProjectionThreadActivityDbRowSchema,
@@ -2473,6 +2501,8 @@ pending_approval_requests AS (
                 messages: messagesByThread.get(row.threadId) ?? [],
                 proposedPlans: proposedPlansByThread.get(row.threadId) ?? [],
                 activities: activitiesByThread.get(row.threadId) ?? [],
+                // Per-thread artifacts are detail-only; full snapshots stay light.
+                artifacts: [],
                 checkpoints: checkpointsByThread.get(row.threadId) ?? [],
                 session: sessionsByThread.get(row.threadId) ?? null,
               }));
@@ -2723,6 +2753,8 @@ pending_approval_requests AS (
                   messages: [],
                   proposedPlans: proposedPlansByThread.get(row.threadId) ?? [],
                   activities: [],
+                  // Per-thread artifacts are detail-only; list snapshots stay light.
+                  artifacts: [],
                   checkpoints: [],
                   session: sessionByThread.get(row.threadId) ?? null,
                 });
@@ -3635,6 +3667,7 @@ pending_approval_requests AS (
         checkpointRows,
         latestTurnRow,
         sessionRow,
+        artifacts,
       ] = yield* Effect.all([
         getActiveThreadRowById({ threadId }).pipe(
           Effect.mapError(
@@ -3696,6 +3729,7 @@ pending_approval_requests AS (
             ),
           ),
         ),
+        listThreadArtifacts(threadId),
       ]);
 
       if (Option.isNone(threadRow)) {
@@ -3765,6 +3799,7 @@ pending_approval_requests AS (
         }),
         proposedPlans: proposedPlanRows.map(mapProposedPlanRow),
         activities,
+        artifacts,
         checkpoints: checkpointRows.map((row) => ({
           turnId: row.turnId,
           checkpointTurnCount: row.checkpointTurnCount,
@@ -3965,6 +4000,7 @@ pending_approval_requests AS (
     getThreadShellById,
     getThreadRuntimeContext,
     getTurnStartMessage,
+    listThreadArtifacts,
     getThreadDetailById,
     getThreadDetailSnapshot,
   } satisfies ProjectionSnapshotQueryShape;

@@ -25,6 +25,7 @@ import type {
   OrchestrationThreadDetailWindow,
   OrchestrationThreadShell,
   ProjectId,
+  ThreadArtifact,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -275,6 +276,14 @@ export interface ProjectionSnapshotQueryShape {
     }>,
     ProjectionRepositoryError
   >;
+
+  /**
+   * Read a thread's projected artifacts (outputs and sources) without
+   * hydrating its messages or activities. Pinned rows first, then newest.
+   */
+  readonly listThreadArtifacts: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<ThreadArtifact>, ProjectionRepositoryError>;
 
   /**
    * Read a single active thread detail snapshot by id.
