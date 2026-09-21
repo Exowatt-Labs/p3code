@@ -181,9 +181,28 @@ describe("Exowatt harness MCP config", () => {
     },
   );
 
-  it.effect("returns no runtime status for non-Phi harnesses", () =>
+  it.effect("returns no runtime status for harnesses without a status CLI", () =>
     Effect.gen(function* () {
-      expect(yield* getHarnessMcpRuntimeStatus({ harness: "codex" }, "/does/not/exist")).toEqual({
+      expect(yield* getHarnessMcpRuntimeStatus({ harness: "cursor" }, "/does/not/exist")).toEqual({
+        available: false,
+        supportsEnablement: false,
+        servers: [],
+      });
+    }).pipe(Effect.provide(harnessProcessLayer)),
+  );
+
+  it.effect("degrades a missing Codex binary to unavailable", () =>
+    Effect.gen(function* () {
+      expect(
+        yield* getHarnessMcpRuntimeStatus(
+          { harness: "codex" },
+          undefined,
+          {},
+          {
+            binaryPath: "/does/not/exist/codex",
+          },
+        ),
+      ).toEqual({
         available: false,
         supportsEnablement: false,
         servers: [],

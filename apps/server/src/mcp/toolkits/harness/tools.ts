@@ -106,7 +106,7 @@ export const HarnessMcpToggleTool = Tool.make("harness_mcp_toggle", {
 
 export const HarnessMcpStatusTool = Tool.make("harness_mcp_status", {
   description:
-    "A harness's runtime view of its MCP servers. Phi: whether each is enabled, its credential state (valid, expired, absent), whether it needs an OAuth login, a login already running, and any config error that made Phi drop the server at load time. Claude Code: every server `claude mcp list` health-checks — including the claude.ai connectors (Gmail, Slack, Drive, …) that live in the person's claude.ai account and appear in no config file, marked `managedBy: \"claude.ai\"` — with `connectionError` when a server was unreachable; that answer is cached for about 90 seconds unless `refresh` is set. `available: false` means the harness has no such CLI, or is neither Phi nor Claude Code. Read-only.",
+    "A harness's runtime view of its MCP servers. Phi: whether each is enabled, its credential state (valid, expired, absent), whether it needs an OAuth login, a login already running, and any config error that made Phi drop the server at load time. Claude Code: every server `claude mcp list` health-checks — including the claude.ai connectors (Gmail, Slack, Drive, …) that live in the person's claude.ai account and appear in no config file, marked `managedBy: \"claude.ai\"` — with `connectionError` when a server was unreachable; that answer is cached for about 90 seconds unless `refresh` is set. Codex: every server in its config with its `codex mcp list --json` auth state (`needsLogin` for an OAuth server without a credential); no health check. `available: false` means the harness has no such CLI, or is none of Phi, Claude Code and Codex. Read-only.",
   parameters: ExowattHarnessMcpStatusInput,
   success: ExowattHarnessMcpStatusResult,
   failure: HarnessToolError,
@@ -119,7 +119,7 @@ export const HarnessMcpStatusTool = Tool.make("harness_mcp_status", {
 
 export const HarnessMcpConnectTool = Tool.make("harness_mcp_connect", {
   description:
-    "Run the harness's OAuth login for one MCP server so it has a working credential. Phi and Claude Code support it (`phi mcp login`, `claude mcp login`); other harnesses return `connected: false` with no error. Long-running: it opens a browser on the server's machine and waits for the person to finish, up to 10 minutes, and returns `connected: false` with the reason if it does not complete. For a claude.ai connector Claude Code hands the authorization page to the browser and returns at once with `authorizationUrl` and a `detail` sentence; the connector is picked up by the next Claude Code session.",
+    "Run the harness's OAuth login for one MCP server so it has a working credential. Phi, Claude Code and Codex support it (`phi mcp login`, `claude mcp login`, `codex mcp login`); other harnesses return `connected: false` with no error. Long-running: it opens a browser on the server's machine and waits for the person to finish, up to 10 minutes, and returns `connected: false` with the reason if it does not complete. For a claude.ai connector Claude Code hands the authorization page to the browser and returns at once with `authorizationUrl` and a `detail` sentence; the connector is picked up by the next Claude Code session. A thread whose session already saw the server fail needs a fresh session to use the new credential.",
   parameters: ExowattHarnessMcpConnectInput,
   success: ExowattHarnessMcpConnectResult,
   failure: HarnessToolError,
