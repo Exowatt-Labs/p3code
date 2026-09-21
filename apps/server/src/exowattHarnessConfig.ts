@@ -37,6 +37,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as ExowattClaudeMcp from "./exowattClaudeMcp.ts";
+import * as ExowattCodexMcp from "./exowattCodexMcp.ts";
 import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
 import { DEFAULT_PHI_BINARY } from "./provider/phi/PhiRpc.ts";
 import { spawnAndCollect } from "./provider/providerSnapshot.ts";
@@ -894,12 +895,14 @@ export function harnessCliOptionsFromSettings(
         readonly providers: {
           readonly phi: { readonly binaryPath: string };
           readonly claudeAgent: { readonly binaryPath: string; readonly homePath: string };
+          readonly codex: { readonly binaryPath: string };
         };
       }
     | undefined,
 ): {
   readonly phiBinaryPath: string | undefined;
   readonly claude: ExowattClaudeMcp.ClaudeCliOptions;
+  readonly codex: ExowattCodexMcp.CodexCliOptions;
 } {
   return {
     phiBinaryPath: settings?.providers.phi.binaryPath,
@@ -907,22 +910,28 @@ export function harnessCliOptionsFromSettings(
       binaryPath: settings?.providers.claudeAgent.binaryPath,
       homePath: settings?.providers.claudeAgent.homePath,
     },
+    codex: { binaryPath: settings?.providers.codex.binaryPath },
   };
 }
 
 /**
- * Runtime status and login exist for the two harnesses with a CLI that can
- * answer: Phi (`phi mcp status|login`, its own binary) and Claude Code
- * (`claude mcp list|login`, see `exowattClaudeMcp.ts`). Every other harness
- * reports `available: false` and refuses to connect.
+ * Runtime status and login exist for the three harnesses with a CLI that can
+ * answer: Phi (`phi mcp status|login`, its own binary), Claude Code
+ * (`claude mcp list|login`, see `exowattClaudeMcp.ts`) and Codex
+ * (`codex mcp list --json|login`, see `exowattCodexMcp.ts`). Every other
+ * harness reports `available: false` and refuses to connect.
  */
 export const getHarnessMcpRuntimeStatus = Effect.fn("getHarnessMcpRuntimeStatus")(function* (
   input: ExowattHarnessMcpStatusInput,
   binaryPath?: string,
   claude: ExowattClaudeMcp.ClaudeCliOptions = {},
+  codex: ExowattCodexMcp.CodexCliOptions = {},
 ) {
   if (input.harness === "claude") {
     return yield* ExowattClaudeMcp.getClaudeMcpStatus(claude, input.refresh === true);
+  }
+  if (input.harness === "codex") {
+    return yield* ExowattCodexMcp.getCodexMcpStatus(codex);
   }
   if (input.harness !== "phi") return MCP_STATUS_UNAVAILABLE;
 
@@ -939,9 +948,13 @@ export const connectHarnessMcpServer = Effect.fn("connectHarnessMcpServer")(func
   input: ExowattHarnessMcpConnectInput,
   binaryPath?: string,
   claude: ExowattClaudeMcp.ClaudeCliOptions = {},
+  codex: ExowattCodexMcp.CodexCliOptions = {},
 ) {
   if (input.harness === "claude") {
     return yield* ExowattClaudeMcp.connectClaudeMcpServer(claude, input.name);
+  }
+  if (input.harness === "codex") {
+    return yield* ExowattCodexMcp.connectCodexMcpServer(codex, input.name);
   }
   if (input.harness !== "phi") return { connected: false, error: null };
 

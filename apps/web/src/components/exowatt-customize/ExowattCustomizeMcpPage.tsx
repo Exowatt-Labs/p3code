@@ -53,6 +53,7 @@ import {
   claudeServersOutsideInventory,
   describeClaudeLoginOutcome,
   mcpStatusBadge,
+  summarizeMcpStatuses,
 } from "./exowattClaudeMcp.logic";
 import { connectorDisplayName } from "./exowattConnectorIcon.logic";
 import { environmentScopedValue, resolveMcpEnablementControl } from "./exowattMcp.logic";
@@ -613,6 +614,16 @@ export function ExowattCustomizeMcpPage() {
           input: { harness: "claude" },
         }),
   );
+  // Codex answers from `codex mcp list --json`: config plus its credential
+  // store, no health check, so it is quick.
+  const codexRuntimeQuery = useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : exowattHarnessConfigEnvironment.mcpStatus({
+          environmentId,
+          input: { harness: "codex" },
+        }),
+  );
   const addMcpServer = useAtomCommand(exowattHarnessConfigEnvironment.addMcpServer, {
     reportFailure: false,
   });
@@ -642,6 +653,11 @@ export function ExowattCustomizeMcpPage() {
     readonly value: ExowattHarnessMcpStatusResult | undefined;
   }>({ environmentId: null, value: undefined });
   const claudeRuntimeData = environmentScopedValue(environmentId, claudeRuntimeState, undefined);
+  const [codexRuntimeState, setCodexRuntimeState] = useState<{
+    readonly environmentId: string | null;
+    readonly value: ExowattHarnessMcpStatusResult | undefined;
+  }>({ environmentId: null, value: undefined });
+  const codexRuntimeData = environmentScopedValue(environmentId, codexRuntimeState, undefined);
   const [addingHarness, setAddingHarness] = useState<ExowattHarnessId | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyName, setBusyName] = useState<string | null>(null);
@@ -681,6 +697,12 @@ export function ExowattCustomizeMcpPage() {
     }
   }, [environmentId, claudeRuntimeQuery.data, claudeRuntimeQuery.isPending]);
 
+  useEffect(() => {
+    if (environmentId !== null && codexRuntimeQuery.data && !codexRuntimeQuery.isPending) {
+      setCodexRuntimeState({ environmentId, value: codexRuntimeQuery.data });
+    }
+  }, [environmentId, codexRuntimeQuery.data, codexRuntimeQuery.isPending]);
+
   const selectedHarness = useMemo(
     () => inventory.harnesses.find((item) => item.harness === addingHarness) ?? null,
     [addingHarness, inventory.harnesses],
@@ -699,6 +721,21 @@ export function ExowattCustomizeMcpPage() {
         : EMPTY_RUNTIME_STATUSES,
     [claudeRuntimeData],
   );
+  const codexStatuses = useMemo(
+    () =>
+      codexRuntimeData?.available
+        ? new Map(codexRuntimeData.servers.map((status) => [status.name, status]))
+        : EMPTY_RUNTIME_STATUSES,
+    [codexRuntimeData],
+  );
+  const codexStatusLine =
+    codexRuntimeData === undefined
+      ? codexRuntimeQuery.isPending
+        ? "Asking Codex about its servers…"
+        : null
+      : codexRuntimeData.available
+        ? summarizeMcpStatuses(codexRuntimeData.servers)
+        : "Codex did not answer: the codex command was not found or is too old for `codex mcp list --json`. Only the config file is shown.";
   const claudeInventory = useMemo(
     () => inventory.harnesses.find((item) => item.harness === "claude") ?? null,
     [inventory.harnesses],
@@ -781,6 +818,20 @@ export function ExowattCustomizeMcpPage() {
       });
       if (environmentIdRef.current !== startedInEnvironmentId) return;
       setConnectBusyName(null);
+      if (harness === "codex") {
+        if (result._tag === "Success" && result.value.connected) {
+          codexRuntimeQuery.refresh();
+          return;
+        }
+        setConnectError({
+          operationName,
+          message:
+            result._tag === "Success"
+              ? (result.value.error ?? "Codex MCP login did not complete.")
+              : "P3 could not start Codex MCP login.",
+        });
+        return;
+      }
       if (harness === "claude") {
         if (result._tag !== "Success") {
           setConnectError({ operationName, message: "P3 could not start Claude Code MCP login." });
@@ -865,6 +916,7 @@ export function ExowattCustomizeMcpPage() {
               query.refresh();
               runtimeQuery.refresh();
               claudeRuntimeQuery.refresh();
+              codexRuntimeQuery.refresh();
             }}
           >
             <RefreshCwIcon
@@ -921,17 +973,31 @@ export function ExowattCustomizeMcpPage() {
                     ? runtimeStatuses
                     : item.harness === "claude"
                       ? claudeStatuses
-                      : EMPTY_RUNTIME_STATUSES
+                      : item.harness === "codex"
+                        ? codexStatuses
+                        : EMPTY_RUNTIME_STATUSES
                 }
                 reportedServers={
                   item.harness === "claude" ? claudeReportedServers : EMPTY_EXTRA_SERVERS
                 }
-                statusLine={item.harness === "claude" ? claudeStatusLine : null}
+                statusLine={
+                  item.harness === "claude"
+                    ? claudeStatusLine
+                    : item.harness === "codex"
+                      ? codexStatusLine
+                      : null
+                }
                 busyName={busyName}
                 connectBusyName={connectBusyName}
                 connectNotice={connectNotice}
                 // A Claude Code status read takes a minute; a login must not wait on it.
-                runtimeRefreshing={item.harness === "phi" ? runtimeQuery.isPending : false}
+                runtimeRefreshing={
+                  item.harness === "phi"
+                    ? runtimeQuery.isPending
+                    : item.harness === "codex"
+                      ? codexRuntimeQuery.isPending
+                      : false
+                }
                 runtimeSupportsEnablement={
                   runtimeData?.available === true && runtimeData.supportsEnablement === true
                 }
