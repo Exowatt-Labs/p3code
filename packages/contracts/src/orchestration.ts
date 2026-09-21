@@ -4,6 +4,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { OrchestrationMessageContext } from "./composerContext.ts";
+import { ThreadArtifact } from "./threadArtifacts.ts";
 import { ProviderOptionSelections } from "./model.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
 import {
@@ -848,6 +849,9 @@ export const OrchestrationThread = Schema.Struct({
   pullRequests: Schema.Array(ThreadPullRequestLink).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  // Outputs + sources index projected server-side; optional so payloads from
+  // pre-artifact servers still decode.
+  artifacts: Schema.Array(ThreadArtifact).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   icon: ExowattThreadIcon,
   origin: ExowattThreadOrigin,

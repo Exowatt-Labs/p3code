@@ -1,6 +1,7 @@
 import { MessageId } from "./baseSchemas.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { ArtifactRef } from "./threadArtifacts.ts";
 import {
   EventId,
   IsoDateTime,
@@ -506,6 +507,12 @@ export const ItemLifecyclePayload = Schema.Struct({
   toolIcon: Schema.optional(ToolActivityIcon),
   toolSource: Schema.optional(ToolActivitySource),
   data: Schema.optional(Schema.Unknown),
+  /**
+   * Typed outputs/sources this tool item touched (paths, URLs, MCP tools).
+   * Adapters emit these at the source so the thread artifact projection never
+   * has to scrape driver-shaped `data`. Optional for legacy payloads.
+   */
+  refs: Schema.optional(Schema.Array(ArtifactRef)),
   /**
    * Owning agent when this item ran inside a subagent (resolved from the
    * SDK's parent_tool_use_id). Clients re-home attributed items out of the
