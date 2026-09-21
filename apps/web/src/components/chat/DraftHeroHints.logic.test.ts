@@ -22,9 +22,7 @@ describe("buildDraftHeroKeybindingHints", () => {
       DRAFT_HERO_KEYBINDING_HINTS.map((hint) => hint.command),
     );
     const byCommand = new Map(hints.map((hint) => [hint.command, hint.shortcut]));
-    // Two defaults bind chat.new; the label follows the app-wide rule that the
-    // later rule is the effective one.
-    expect(byCommand.get("chat.new")).toBe("⇧⌘O");
+    expect(byCommand.get("chat.newLocal")).toBe("⇧⌘N");
     expect(byCommand.get("modelPicker.toggle")).toBe("⇧⌘M");
     expect(byCommand.get("commandPalette.toggle")).toBe("⌘K");
     expect(byCommand.get("settings.open")).toBe("⌘,");
@@ -32,17 +30,17 @@ describe("buildDraftHeroKeybindingHints", () => {
 
   it("uses platform modifier names off macOS", () => {
     const hints = buildDraftHeroKeybindingHints(DEFAULT_RESOLVED_KEYBINDINGS, LINUX);
-    expect(hints.find((hint) => hint.command === "chat.new")?.shortcut).toBe("Ctrl+Shift+O");
+    expect(hints.find((hint) => hint.command === "chat.newLocal")?.shortcut).toBe("Ctrl+Shift+N");
   });
 
   it("follows the user's rebinds and drops commands they unbound", () => {
     const keybindings = mergeWithDefaultKeybindings(
       compileResolvedKeybindingsConfig([
-        { key: "mod+t", command: "chat.new", when: "!terminalFocus" },
+        { key: "mod+t", command: "chat.newLocal", when: "!terminalFocus" },
       ]),
     ).filter((binding) => binding.command !== "sidebar.toggle");
     const hints = buildDraftHeroKeybindingHints(keybindings, MAC);
-    expect(hints.find((hint) => hint.command === "chat.new")?.shortcut).toBe("⌘T");
+    expect(hints.find((hint) => hint.command === "chat.newLocal")?.shortcut).toBe("⌘T");
     expect(hints.some((hint) => hint.command === "sidebar.toggle")).toBe(false);
   });
 });
