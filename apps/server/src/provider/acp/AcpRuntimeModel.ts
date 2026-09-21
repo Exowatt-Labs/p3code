@@ -71,6 +71,10 @@ export interface AcpToolCallState {
   readonly status?: "pending" | "inProgress" | "requiresAction" | "completed" | "failed";
   readonly command?: string;
   readonly detail?: string;
+  /** Only set when the raw title overrides the kind-derived type (MCP tools). */
+  readonly itemType?: ToolLifecycleItemType;
+  /** Typed outputs/sources this call touched; absent when nothing was recognized. */
+  readonly refs?: ReadonlyArray<ArtifactRef>;
   readonly data: Record<string, unknown>;
 }
 
@@ -817,7 +821,15 @@ function normalizeToolKind(kind: unknown): string | undefined {
  * Map an ACP tool kind onto the canonical runtime item type used by the
  * thread activity model. Unknown kinds fall back to a generic tool call.
  */
-export function canonicalItemTypeFromAcpToolKind(kind: string | undefined): ToolLifecycleItemType {
+export function canonicalItemTypeFromAcpToolKind(
+  kind: string | undefined,
+  title?: string | undefined,
+): ToolLifecycleItemType {
+  // ACP has no MCP tool kind; agents surface MCP calls under their namespaced
+  // `mcp__server__tool` name, which is the only reliable signal.
+  if (title !== undefined && /^mcp__/iu.test(title.trim())) {
+    return "mcp_tool_call";
+  }
   switch (kind) {
     case "read":
       return "dynamic_tool_call";
@@ -905,9 +917,10 @@ function makeToolCallState(
     command !== undefined ||
     normalizedTitle !== undefined ||
     textContent !== undefined;
+  const itemType = canonicalItemTypeFromAcpToolKind(kind, title);
   const presentation = hasPresentationSeed
     ? deriveToolActivityPresentation({
-        itemType: canonicalItemTypeFromAcpToolKind(kind),
+        itemType,
         title,
         detail: fallbackDetail,
         data,
@@ -915,6 +928,7 @@ function makeToolCallState(
       })
     : undefined;
   const status = normalizeToolCallStatus(input.status, options?.fallbackStatus);
+  const refs = extractArtifactRefs({ itemType, data, title, toolCallId });
   return {
     toolCallId,
     ...(kind ? { kind } : {}),
@@ -922,6 +936,8 @@ function makeToolCallState(
     ...(status ? { status } : {}),
     ...(command ? { command } : {}),
     ...(presentation?.detail ? { detail: presentation.detail } : {}),
+    ...(itemType !== canonicalItemTypeFromAcpToolKind(kind) ? { itemType } : {}),
+    ...(refs.length > 0 ? { refs } : {}),
     data,
   };
 }

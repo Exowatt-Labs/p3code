@@ -236,6 +236,7 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
 
   const layer = Layer.mergeAll(
     Layer.mock(ProjectionSnapshotQuery)({
+      listThreadArtifacts: () => Effect.succeed([]),
       getThreadShellById: (threadId) =>
         Ref.get(threads).pipe(
           Effect.map((all) => Option.fromNullishOr(all.find((thread) => thread.id === threadId))),

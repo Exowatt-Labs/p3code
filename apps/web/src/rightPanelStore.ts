@@ -424,6 +424,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
   if (!persistedState || typeof persistedState !== "object") {
     return { byThreadKey: {}, threadPanelVisibilityByThreadKey: {} };
   }
+  // v14: the preference is new, so pre-v14 state has to land on the default
+  // rather than on `undefined`, which would read as "off".
+  const openHubByDefault =
+    "openHubByDefault" in persistedState && typeof persistedState.openHubByDefault === "boolean"
+      ? persistedState.openHubByDefault
+      : DEFAULT_OPEN_HUB_BY_DEFAULT;
   const byThreadKey =
     "byThreadKey" in persistedState &&
     persistedState.byThreadKey &&
@@ -571,6 +577,20 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       byThreadKey: {},
       threadPanelVisibilityByThreadKey: {},
       userActionRevisionByThreadKey: {},
+      openHubByDefault: DEFAULT_OPEN_HUB_BY_DEFAULT,
+      setOpenHubByDefault: (enabled) => set({ openHubByDefault: enabled }),
+      openDefaultSurface: (ref) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(ref);
+          if (!state.openHubByDefault) return state;
+          // Any persisted or in-session state for this thread means the user
+          // has a layout here already, including one they deliberately closed.
+          if (threadKey in state.byThreadKey) return state;
+          if ((state.userActionRevisionByThreadKey[threadKey] ?? 0) > 0) return state;
+          return automaticUpdate(state, threadKey, (current) =>
+            upsertSurface(current, singletonSurface("hub")),
+          );
+        }),
       getUserActionRevision: (ref) =>
         get().userActionRevisionByThreadKey[scopedThreadKey(ref)] ?? 0,
       openProactive: (ref, surface, expectedUserActionRevision) => {
@@ -992,6 +1012,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        openHubByDefault: state.openHubByDefault,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).filter(
             ([threadKey]) => !isPullRequestsPanelKey(threadKey),

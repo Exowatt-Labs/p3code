@@ -35,6 +35,7 @@ import {
   ThreadSupervision,
 } from "./orchestration.ts";
 import { SubagentIconName } from "./subagentIcons.ts";
+import { ThreadArtifact } from "./threadArtifacts.ts";
 
 /** MCP capability a credential must carry to call the Threads tools. */
 export const EXOWATT_THREADS_MCP_CAPABILITY = "command-center";
@@ -336,6 +337,13 @@ export const ThreadsWorkLogEntry = Schema.Struct({
 });
 export type ThreadsWorkLogEntry = typeof ThreadsWorkLogEntry.Type;
 
+/** How many artifact rows a thread holds, split the way `thread_artifacts` groups them. */
+export const ThreadsArtifactCounts = Schema.Struct({
+  outputs: NonNegativeInt,
+  sources: NonNegativeInt,
+});
+export type ThreadsArtifactCounts = typeof ThreadsArtifactCounts.Type;
+
 export const ThreadsSummariesResult = Schema.Struct({
   threadId: ThreadId,
   title: TrimmedNonEmptyString,
@@ -349,8 +357,28 @@ export const ThreadsSummariesResult = Schema.Struct({
   taskCompletions: Schema.Array(ThreadsTaskCompletion),
   /** Newest first. */
   workLog: Schema.Array(ThreadsWorkLogEntry),
+  /** Read the rows themselves with `thread_artifacts`. */
+  artifactCounts: ThreadsArtifactCounts,
 });
 export type ThreadsSummariesResult = typeof ThreadsSummariesResult.Type;
+
+export const ThreadsArtifactsInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "The thread whose artifacts to read." }),
+  pinnedOnly: Schema.optional(
+    Schema.Boolean.annotate({ description: "Only rows the user pinned. Defaults to false." }),
+  ),
+});
+export type ThreadsArtifactsInput = typeof ThreadsArtifactsInput.Type;
+
+export const ThreadsArtifactsResult = Schema.Struct({
+  threadId: ThreadId,
+  /** What the thread produced: files it changed, previews it opened, pull requests. Pinned first, then newest first. */
+  outputs: Schema.Array(ThreadArtifact),
+  /** What the thread consulted: files it read, pages it fetched, searches, MCP tools, skills, subagents. Pinned first, then newest first. */
+  sources: Schema.Array(ThreadArtifact),
+  counts: ThreadsArtifactCounts,
+});
+export type ThreadsArtifactsResult = typeof ThreadsArtifactsResult.Type;
 
 export const ThreadsSummariesBatchResult = Schema.Struct({
   /** In the same order as the requested `threadIds`. */
@@ -861,6 +889,7 @@ export const ThreadsToolName = Schema.Literals([
   "thread_detail",
   "thread_transcript",
   "thread_summaries",
+  "thread_artifacts",
   "thread_diff",
   "thread_forward",
   "thread_create",
