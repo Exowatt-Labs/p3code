@@ -45,6 +45,7 @@ import { useAgentNotificationNavigation } from "./features/agent-awareness/notif
 import { ConnectOnboardingRouteScreen } from "./features/cloud/ConnectOnboardingRouteScreen";
 import { useConnectOnboardingNavigation } from "./features/cloud/connectOnboardingNavigation";
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
+import { ThreadHubScreen } from "./features/hub/ThreadHubScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
 import { AdaptiveWorkspaceLayout } from "./features/layout/AdaptiveWorkspaceLayout";
 import { selectedPullRequestKey } from "./features/pull-requests/pullRequestSelection";
@@ -855,6 +856,14 @@ const RootStackConfig = createWorkspaceStackNavigator({
           : HORIZONTAL_FORM_SHEET_OPTIONS),
         sheetAllowedDetents: Platform.OS === "android" ? undefined : formSheetDetents(0.55),
         sheetGrabberVisible: Platform.OS !== "android",
+      },
+    }),
+    ThreadHub: createNativeStackScreen({
+      screen: ThreadHubScreen,
+      linking: `${THREAD_LINKING_PREFIX}/hub`,
+      options: {
+        ...GLASS_HEADER_OPTIONS,
+        title: "Hub",
       },
     }),
     ThreadFiles: createNativeStackScreen({

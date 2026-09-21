@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { useClosedViewStore } from "./closedViewStore";
 import { reopenClosedView } from "./reopenClosedView";
 import {
+  DEFAULT_OPEN_HUB_BY_DEFAULT,
   migratePersistedRightPanelState,
   pullRequestSurface,
   pullRequestSurfaceId,
@@ -513,6 +514,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: false,
@@ -536,6 +538,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -580,6 +583,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -655,6 +659,7 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
+      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: false,

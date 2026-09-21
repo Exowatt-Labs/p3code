@@ -34,6 +34,8 @@ import {
   ThreadsSearchInput,
   ThreadsSearchResult,
   ThreadsSnoozeInput,
+  ThreadsArtifactsInput,
+  ThreadsArtifactsResult,
   ThreadsSummariesInput,
   ThreadsSummariesToolResult,
   ThreadsSuperviseInput,
@@ -148,6 +150,19 @@ export const ThreadSummariesTool = Tool.make("thread_summaries", {
   dependencies,
 })
   .annotate(Tool.Title, "Get thread summaries")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const ThreadArtifactsTool = Tool.make("thread_artifacts", {
+  description:
+    "Read what a thread produced and consulted, without running a model. `outputs` are files it changed (from tool calls and turn checkpoints), previews it opened, and pull requests linked to it; `sources` are files it read, pages it fetched, web searches, MCP tools, skills, and subagents. Each row carries how many tool items touched it and when it was first and last seen; pinned rows come first. Pass `pinnedOnly` for the user's shortlist. Read-only.",
+  parameters: ThreadsArtifactsInput,
+  success: ThreadsArtifactsResult,
+  failure: ThreadsToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Get thread artifacts")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
@@ -408,6 +423,7 @@ export const ThreadsToolkit = Toolkit.make(
   ThreadDetailTool,
   ThreadTranscriptTool,
   ThreadSummariesTool,
+  ThreadArtifactsTool,
   ThreadDiffTool,
   ThreadForwardTool,
   ThreadCreateTool,
