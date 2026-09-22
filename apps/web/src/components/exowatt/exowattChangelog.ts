@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.82",
+    date: "2026-09-22",
+    upstream: "0.0.42",
     items: [
       'Closing the "needs sign-in" MCP notice above the composer now hides it in every thread with the same servers pending, not just the one you closed it in. It comes back when a new server needs a login or a tool fails on auth mid-thread.',
       "The served model and prompt-cache figures moved out of the composer footer and into the context-window ring's hover card, so the footer is back to one control.",
