@@ -4861,7 +4861,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // plan tools this adapter folds into turn.plan.updated, the Hub's
           // task stack) when asked. Without it, an SDK session has no task
           // list tool at all and the Hub never shows a plan for Claude threads.
+          // Verified against 2.1.280: ENABLE_TODO_TOOLS is the flag that gates
+          // the tools; ENABLE_TASKS alone exposes nothing.
           CLAUDE_CODE_ENABLE_TASKS: "1",
+          CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
           ...McpProviderSession.withAgentDeviceEnvironment(claudeEnvironment, mcpSession),
         },
         additionalDirectories,
