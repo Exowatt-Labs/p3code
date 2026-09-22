@@ -41,6 +41,12 @@ In **Settings → General → Follow-up behavior**, choose **Queue** to keep thi
 behavior or **Steer** to send new messages immediately. This setting applies to
 the current client. Messages already queued keep their place.
 
+Press **Cmd+Enter** on macOS / **Ctrl+Enter** on Windows and Linux while the agent is working
+to stop the current turn and send your message right away, on every harness. The composer's
+delivery menu offers the same **Stop and send**, plus **Send now, without stopping** to steer
+the running turn where the provider supports it. Messages already queued keep their place and
+go out after the new turn.
+
 Use `Cmd+Shift+Enter` on macOS or `Ctrl+Shift+Enter` on Windows and Linux to send
 the oldest queued message now. Change `thread.steerQueuedMessage` in
 **Settings → Keybindings** to use another shortcut. It leaves the current draft
@@ -58,37 +64,6 @@ device until you sign back into the same account.
 On web and desktop, use Settings → Providers → **Models** to add an unlisted model with a custom
 name and options. Only options supported by the provider integration affect turns. Antigravity
 uses its account catalog and does not support custom models.
-
-## Messages while the agent works
-
-On servers with message queues, sending another message while the agent is working adds it to
-**In queue** above the composer. On web and desktop, **Enter** queues and **Shift+Enter** adds a
-new line. The agent starts queued messages in order after the current task finishes.
-
-The queue starts as a compact strip showing its count and next message. Expand it to manage
-the messages, or choose **Add** to return to the composer. You can keep typing and sending
-more messages as soon as each one is saved; you do not have to wait for an earlier message
-to run. Adding a message also works while the queue is paused.
-
-You can edit or remove an unsent message, drag to reorder on web and desktop, or use **Move up**
-and **Move down** on mobile. Web and desktop put these controls in each message's actions menu.
-**Pause** holds the queue; **Resume** allows it to continue. The
-queue is saved on the environment and stays available when you reconnect from another device.
-
-Choose **Send now**, or press **Cmd+Enter** on macOS / **Ctrl+Enter** on Windows and Linux, to
-steer the current task at the provider's next opportunity. **Stop and send** interrupts the task
-before sending the selected message and pauses the remaining queue. The ordinary Stop action
-also pauses the queue. These controls are available beside each queued message; web and desktop
-also offer them in the composer's delivery menu while the agent is working.
-
-A message being handed to the provider cannot be edited. With Phi, it stays visible as waiting
-until Phi reports that the user input entered its context. This confirms delivery, not that the
-agent followed the instruction. A failed or uncertain delivery stays in the queue with an
-explanation. Check the conversation before retrying an uncertain message. P3 does not replay it
-automatically after a server restart.
-
-On mobile, messages composed offline first wait in the device's outbox. After reconnecting, they
-move to the environment's queue. Older servers retain their existing sending behavior.
 
 ## Changing projects
 
