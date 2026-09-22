@@ -50,6 +50,12 @@ import { HubSectionHeader } from "./HubPrimitives";
 
 /** Above this many healthy rows the section collapses them behind a summary. */
 const HEALTHY_ROWS_BEFORE_COLLAPSE = 5;
+/**
+ * Above this many attention rows, show the first few and fold the rest. A
+ * Claude harness with 30 signed-out claude.ai connectors is a settings
+ * problem, not something the Hub should scroll through on every thread.
+ */
+const ATTENTION_ROWS_BEFORE_COLLAPSE = 3;
 
 const EMPTY_INVENTORY: ExowattHarnessMcpInventoryResult = { harnesses: [] };
 
@@ -191,6 +197,7 @@ export function HubConnectors({
 }) {
   const navigate = useNavigate();
   const [healthyOpen, setHealthyOpen] = useState(false);
+  const [attentionOpen, setAttentionOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const inventoryQuery = useEnvironmentQuery(
@@ -334,6 +341,7 @@ export function HubConnectors({
 
   if (model.rows.length === 0) return null;
   const collapseHealthy = model.healthyCount > HEALTHY_ROWS_BEFORE_COLLAPSE;
+  const collapseAttention = model.attention.length > ATTENTION_ROWS_BEFORE_COLLAPSE + 1;
   const summary = hubConnectorsSummary(model);
 
   return (
@@ -364,7 +372,10 @@ export function HubConnectors({
           </span>
         }
       />
-      {model.attention.map((row) => (
+      {(collapseAttention && !attentionOpen
+        ? model.attention.slice(0, ATTENTION_ROWS_BEFORE_COLLAPSE)
+        : model.attention
+      ).map((row) => (
         <ConnectorRow
           key={row.id}
           busy={busyId === row.id}
@@ -373,6 +384,22 @@ export function HubConnectors({
           row={row}
         />
       ))}
+      {collapseAttention ? (
+        <button
+          className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
+          onClick={() => setAttentionOpen((open) => !open)}
+          type="button"
+        >
+          {attentionOpen ? (
+            <ChevronDownIcon className="size-3" />
+          ) : (
+            <ChevronRightIcon className="size-3" />
+          )}
+          {attentionOpen
+            ? "Show fewer"
+            : `${model.attention.length - ATTENTION_ROWS_BEFORE_COLLAPSE} more need attention`}
+        </button>
+      ) : null}
       {collapseHealthy ? (
         <button
           className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"

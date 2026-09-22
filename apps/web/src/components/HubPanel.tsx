@@ -16,7 +16,6 @@ import type {
 } from "@t3tools/contracts";
 import {
   BoxesIcon,
-  BotIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CopyIcon,
@@ -298,12 +297,11 @@ export function HubPanel({
       </header>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-2 p-2">
-          <HubLiveAgents model={agentModel} onOpenAgents={onOpenAgents} />
+        <div className="flex flex-col gap-4 p-2 pb-4">
           <HubTasks activities={activities} latestTurnId={latestTurnId} />
 
           {empty ? (
-            <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+            <div className="flex flex-col items-center gap-2 px-6 py-6 text-center">
               <BoxesIcon aria-hidden className="size-6 text-muted-foreground/60" />
               <p className="text-sm font-medium">
                 {turnFilter === "current" && model.totalAllTurns > 0
@@ -502,22 +500,6 @@ export function HubPanel({
                   ))}
                 </div>
               ) : null}
-              {sources.subagents.length > 0 ? (
-                <div>
-                  <HubGroupLabel>Subagents</HubGroupLabel>
-                  {sources.subagents.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      icon={<BotIcon className="size-3" />}
-                      label={artifact.label}
-                      onActivate={onOpenAgents}
-                      onJump={jumpAction(artifact)}
-                      onTogglePin={pinAction(artifact)}
-                      pinned={artifact.pinned}
-                    />
-                  ))}
-                </div>
-              ) : null}
               {sources.fileReads.length > 0 ? (
                 <div>
                   <button
@@ -558,6 +540,7 @@ export function HubPanel({
             </section>
           ) : null}
 
+          <HubLiveAgents model={agentModel} onOpenAgents={onOpenAgents} />
           <HubConnectors activities={activities} environmentId={threadRef?.environmentId ?? null} />
         </div>
       </ScrollArea>
