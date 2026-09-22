@@ -246,8 +246,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             <ChevronDownIcon className="size-3.5" />
           </MenuTrigger>
           <MenuPopup align="end" side="top">
-            <MenuItem onClick={onSendNow}>Send now · Ctrl/⌘ Enter</MenuItem>
-            <MenuItem onClick={onStopAndSend}>Stop and send</MenuItem>
+            <MenuItem onClick={onStopAndSend}>Stop and send · Ctrl/⌘ Enter</MenuItem>
+            <MenuItem onClick={onSendNow}>Send now, without stopping</MenuItem>
           </MenuPopup>
         </Menu>
       </div>

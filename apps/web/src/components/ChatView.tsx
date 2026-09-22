@@ -361,7 +361,6 @@ import {
   useThreadShell,
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
-import { MessageQueuePanel } from "./chat/MessageQueuePanel";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
@@ -1523,7 +1522,6 @@ export default function ChatView(props: ChatViewProps) {
   const setThreadInteractionMode = useAtomCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
-  const updateMessageQueue = useAtomCommand(threadEnvironment.updateMessageQueue);
   const startThreadTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
@@ -7782,9 +7780,22 @@ export default function ChatView(props: ChatViewProps) {
       );
       return;
     }
+    // "Stop and send" (⌘Enter while a turn runs): interrupt first, then fall
+    // through to a normal send. Messages already queued stay queued and drain
+    // after this one's turn; sendInFlightRef holds them back meanwhile.
+    if (requestedDeliveryMode === "interrupt" && phase === "running" && !queuedMessage) {
+      const interruptInput = buildRunningThreadTurnInterruptInput(activeThread, phase);
+      if (interruptInput) {
+        await interruptThreadTurn({
+          environmentId: activeThread.environmentId,
+          input: interruptInput,
+        });
+      }
+    }
     if (
       !queuedMessage &&
       !directAnnotation &&
+      requestedDeliveryMode === undefined &&
       phase === "running" &&
       activeThreadKey &&
       settings.followUpBehavior === "queue"
@@ -8074,25 +8085,20 @@ export default function ChatView(props: ChatViewProps) {
     } else {
       scrollToEnd();
     }
-    const deliveryMode =
-      serverConfig?.environment.capabilities.messageQueue === true && !isLocalDraftThread
-        ? (requestedDeliveryMode ?? "after-turn")
-        : undefined;
-    if (!deliveryMode)
-      setOptimisticUserMessages((existing) => [
-        ...existing,
-        {
-          id: messageIdForSend,
-          role: "user",
-          text: outgoingMessageText,
-          ...(optimisticAttachments.length > 0 ? { attachments: optimisticAttachments } : {}),
-          ...(outgoingMessageContext !== undefined ? { context: outgoingMessageContext } : {}),
-          turnId: null,
-          createdAt: messageCreatedAt,
-          updatedAt: messageCreatedAt,
-          streaming: false,
-        },
-      ]);
+    setOptimisticUserMessages((existing) => [
+      ...existing,
+      {
+        id: messageIdForSend,
+        role: "user",
+        text: outgoingMessageText,
+        ...(optimisticAttachments.length > 0 ? { attachments: optimisticAttachments } : {}),
+        ...(outgoingMessageContext !== undefined ? { context: outgoingMessageContext } : {}),
+        turnId: null,
+        createdAt: messageCreatedAt,
+        updatedAt: messageCreatedAt,
+        streaming: false,
+      },
+    ]);
     setThreadError(threadIdForSend, null);
     if (expiredTerminalContextCount > 0) {
       const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -8230,7 +8236,6 @@ export default function ChatView(props: ChatViewProps) {
         environmentId,
         input: {
           threadId: threadIdForSend,
-          ...(deliveryMode ? { deliveryMode } : {}),
           message: {
             messageId: messageIdForSend,
             role: "user",
@@ -9936,36 +9941,10 @@ export default function ChatView(props: ChatViewProps) {
                     <ComposerSurface.Shell contextStrip={showComposerContextStrip}>
                       <ComposerSurface.Host>
                         <div ref={attachDraftHeroComposerAnchorRef} className="relative z-10">
-                          {activeThread?.messageQueue && (
-                            <MessageQueuePanel
-                              key={`${environmentId}:${activeThread.id}`}
-                              queue={activeThread.messageQueue}
-                              providerLabel={
-                                serverConfig?.providers.find(
-                                  (provider) =>
-                                    provider.instanceId === activeThread.modelSelection.instanceId,
-                                )?.displayName ?? "agent"
-                              }
-                              disabled={activeEnvironmentUnavailable}
-                              onCompose={() => composerRef.current?.focusAtEnd()}
-                              onUpdate={async (update) => {
-                                const result = await updateMessageQueue({
-                                  environmentId,
-                                  input: {
-                                    threadId: activeThread.id,
-                                    expectedRevision: activeThread.messageQueue!.revision,
-                                    update,
-                                  },
-                                });
-                                return result._tag !== "Failure";
-                              }}
-                            />
-                          )}
                           <ChatComposer
-                            queuedMessageCount={activeThread?.messageQueue?.entries.length ?? 0}
+                            queuedMessageCount={queuedMessages.length}
                             supportsMessageQueue={
-                              serverConfig?.environment.capabilities.messageQueue === true &&
-                              !isLocalDraftThread
+                              settings.followUpBehavior === "queue" && !isLocalDraftThread
                             }
                             composerRef={composerRef}
                             composerDraftTarget={composerDraftTarget}
