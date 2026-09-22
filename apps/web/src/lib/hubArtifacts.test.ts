@@ -179,10 +179,11 @@ describe("buildHubModel", () => {
   it("splits outputs from sources and groups files by kind", () => {
     const model = buildHubModel(artifacts, { turnFilter: "all", latestTurnId: turn2 });
     expect(model.outputs.total).toBe(5);
-    expect(model.sources.total).toBe(8);
+    // Subagents have their own Hub section and are not counted as sources.
+    expect(model.sources.total).toBe(7);
     expect(model.outputs.files.map((group) => group.id)).toEqual(["code", "documents"]);
     expect(model.outputs.pullRequests).toHaveLength(1);
-    expect(model.total).toBe(13);
+    expect(model.total).toBe(12);
   });
 
   it("groups mcp tools by server, most used first", () => {
@@ -199,13 +200,13 @@ describe("buildHubModel", () => {
 
   it("filters to the latest turn and still reports the unfiltered total", () => {
     const model = buildHubModel(artifacts, { turnFilter: "current", latestTurnId: turn2 });
-    expect(model.total).toBe(1);
+    expect(model.total).toBe(0);
     expect(model.sources.subagents.map((it) => it.key)).toEqual(["sa1"]);
     expect(model.totalAllTurns).toBe(artifacts.length);
   });
 
   it("keeps everything when there is no turn to filter against", () => {
-    expect(buildHubModel(artifacts, { turnFilter: "current", latestTurnId: null }).total).toBe(13);
+    expect(buildHubModel(artifacts, { turnFilter: "current", latestTurnId: null }).total).toBe(12);
   });
 });
 

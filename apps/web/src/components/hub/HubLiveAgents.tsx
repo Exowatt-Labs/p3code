@@ -1,13 +1,15 @@
 /**
  * Abridged roster for the Hub. The Agents surface owns the full fleet view;
- * this is the "is anything running right now" glance at the top of the Hub,
- * with a one-line empty state when nothing is live.
+ * this is the glance: live agents first with a ticking timer, then the ones
+ * that already finished this thread, dimmed with their final duration. It is
+ * the only place the Hub lists subagents, so a finished fleet stays visible
+ * here instead of moving to Sources.
  */
 import type {
   AgentPanelModel,
   RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   EXOWATT_SUBAGENT_STATUS_LABELS,
@@ -16,32 +18,47 @@ import {
 } from "~/components/ExowattIconStatusIndicator";
 import { SubagentIcon } from "~/components/SubagentIcon";
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
 
 import { HubSectionHeader } from "./HubPrimitives";
 
-const MAX_ROWS = 4;
+const MAX_ROWS = 6;
 
 const LIVE_STATUSES = new Set(["running", "waiting", "pending"]);
 
-export function liveHubAgents(model: AgentPanelModel): readonly RuntimeSubagent[] {
-  const all = [
+function allHubAgents(model: AgentPanelModel): readonly RuntimeSubagent[] {
+  return [
     ...model.directAgents,
     ...model.workflows.flatMap((group) => [
       group.workflow,
       ...group.phases.flatMap((phase) => phase.members),
     ]),
   ];
-  return all.filter((agent) => LIVE_STATUSES.has(agent.status));
+}
+
+export function liveHubAgents(model: AgentPanelModel): readonly RuntimeSubagent[] {
+  return allHubAgents(model).filter((agent) => LIVE_STATUSES.has(agent.status));
+}
+
+/** Live agents first (spawn order), then finished ones newest-first. */
+export function hubAgents(model: AgentPanelModel): readonly RuntimeSubagent[] {
+  const all = allHubAgents(model);
+  const live = all.filter((agent) => LIVE_STATUSES.has(agent.status));
+  const done = all
+    .filter((agent) => !LIVE_STATUSES.has(agent.status))
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return [...live, ...done];
 }
 
 function agentLine(agent: RuntimeSubagent): string | null {
   return agent.progress ?? (agent.lastToolName ? `▸ ${agent.lastToolName}` : null);
 }
 
-function formatElapsed(startedAt: string): string {
+function formatElapsed(startedAt: string, endedAt?: string | null): string {
   const start = Date.parse(startedAt);
-  if (Number.isNaN(start)) return "";
-  const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
+  const end = endedAt ? Date.parse(endedAt) : Date.now();
+  if (Number.isNaN(start) || Number.isNaN(end)) return "";
+  const seconds = Math.max(0, Math.floor((end - start) / 1000));
   const minutes = Math.floor(seconds / 60);
   if (minutes === 0) return `${seconds}s`;
   const hours = Math.floor(minutes / 60);
@@ -74,24 +91,26 @@ export function HubLiveAgents({
   model: AgentPanelModel;
   onOpenAgents: () => void;
 }) {
-  const live = useMemo(() => liveHubAgents(model), [model]);
-  if (live.length === 0) {
+  const [expanded, setExpanded] = useState(false);
+  const agents = useMemo(() => hubAgents(model), [model]);
+  const live = agents.filter((agent) => LIVE_STATUSES.has(agent.status)).length;
+  if (agents.length === 0) {
     return (
       <section>
         <HubSectionHeader title="Subagents" />
         <p className="px-1.5 py-1 text-xs text-muted-foreground">
-          No subagents running. Ones the agent spawns show up here while they work.
+          None yet. Agents this thread spawns show up here.
         </p>
       </section>
     );
   }
-  const shown = live.slice(0, MAX_ROWS);
-  const hidden = live.length - shown.length;
+  const shown = expanded ? agents : agents.slice(0, MAX_ROWS);
+  const hidden = agents.length - shown.length;
   return (
     <section>
       <HubSectionHeader
         title="Subagents"
-        count={live.length}
+        count={live > 0 ? live : undefined}
         action={
           <Button
             className="h-5 px-1.5 text-[.65rem] text-muted-foreground"
@@ -103,28 +122,45 @@ export function HubLiveAgents({
           </Button>
         }
       />
-      {shown.map((agent) => (
-        <div key={agent.id} className="flex h-7 items-center gap-2 rounded-md px-1.5">
-          <SubagentIcon name={agent.icon} className="size-3.5 shrink-0 text-muted-foreground" />
-          <ExowattStatusLight
-            compact
-            label={EXOWATT_SUBAGENT_STATUS_LABELS[agent.status]}
-            status={resolveExowattSubagentStatus(agent.status)}
-          />
-          <span className="min-w-0 shrink-0 max-w-[45%] truncate text-xs">{agent.title}</span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[.65rem] text-muted-foreground/70">
-            {agentLine(agent) ?? ""}
-          </span>
-          {agent.startedAt ? <Elapsed startedAt={agent.startedAt} /> : null}
-        </div>
-      ))}
-      {hidden > 0 ? (
+      {shown.map((agent) => {
+        const isLive = LIVE_STATUSES.has(agent.status);
+        return (
+          <div
+            key={agent.id}
+            className={cn(
+              "flex h-7 items-center gap-2 rounded-md px-1.5",
+              isLive ? null : "text-muted-foreground",
+            )}
+          >
+            <SubagentIcon name={agent.icon} className="size-3.5 shrink-0 text-muted-foreground" />
+            <ExowattStatusLight
+              compact
+              label={EXOWATT_SUBAGENT_STATUS_LABELS[agent.status]}
+              status={resolveExowattSubagentStatus(agent.status)}
+            />
+            <span className="min-w-0 shrink-0 max-w-[55%] truncate text-xs">{agent.title}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[.65rem] text-muted-foreground/70">
+              {isLive ? (agentLine(agent) ?? "") : ""}
+            </span>
+            {agent.startedAt ? (
+              isLive ? (
+                <Elapsed startedAt={agent.startedAt} />
+              ) : (
+                <span className="shrink-0 font-mono text-[.65rem] tabular-nums text-muted-foreground/70">
+                  {formatElapsed(agent.startedAt, agent.completedAt ?? agent.updatedAt)}
+                </span>
+              )
+            ) : null}
+          </div>
+        );
+      })}
+      {hidden > 0 || expanded ? (
         <button
           type="button"
           className="px-1.5 py-0.5 text-[.65rem] text-muted-foreground hover:text-foreground"
-          onClick={onOpenAgents}
+          onClick={() => setExpanded((it) => !it)}
         >
-          +{hidden} more
+          {expanded ? "Show less" : `+${hidden} more`}
         </button>
       ) : null}
     </section>
