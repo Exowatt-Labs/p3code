@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.89",
+    date: "2026-09-22",
+    upstream: "0.0.42",
     items: [
       "The server-side message queue is retired. Sending while the agent works uses the native queue again: Enter queues the message (or steers, per Settings → Follow-up behavior), and it goes out when the turn ends.",
       "Cmd+Enter (Ctrl+Enter) while a turn runs now stops it and sends your message, on every harness. The delivery menu keeps Send now for steering without stopping.",
