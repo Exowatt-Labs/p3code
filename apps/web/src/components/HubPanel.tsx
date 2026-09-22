@@ -299,9 +299,8 @@ export function HubPanel({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-2 p-2">
-          <HubTasks activities={activities} latestTurnId={latestTurnId} />
           <HubLiveAgents model={agentModel} onOpenAgents={onOpenAgents} />
-          <HubConnectors activities={activities} environmentId={threadRef?.environmentId ?? null} />
+          <HubTasks activities={activities} latestTurnId={latestTurnId} />
 
           {empty ? (
             <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
@@ -558,6 +557,8 @@ export function HubPanel({
               ) : null}
             </section>
           ) : null}
+
+          <HubConnectors activities={activities} environmentId={threadRef?.environmentId ?? null} />
         </div>
       </ScrollArea>
     </div>

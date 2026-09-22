@@ -1,7 +1,7 @@
 /**
  * Abridged roster for the Hub. The Agents surface owns the full fleet view;
- * this is the "is anything running right now" glance, and it disappears
- * entirely when nothing is live rather than sitting there as an empty box.
+ * this is the "is anything running right now" glance at the top of the Hub,
+ * with a one-line empty state when nothing is live.
  */
 import type {
   AgentPanelModel,
@@ -75,13 +75,22 @@ export function HubLiveAgents({
   onOpenAgents: () => void;
 }) {
   const live = useMemo(() => liveHubAgents(model), [model]);
-  if (live.length === 0) return null;
+  if (live.length === 0) {
+    return (
+      <section>
+        <HubSectionHeader title="Subagents" />
+        <p className="px-1.5 py-1 text-xs text-muted-foreground">
+          No subagents running. Ones the agent spawns show up here while they work.
+        </p>
+      </section>
+    );
+  }
   const shown = live.slice(0, MAX_ROWS);
   const hidden = live.length - shown.length;
   return (
     <section>
       <HubSectionHeader
-        title="Live agents"
+        title="Subagents"
         count={live.length}
         action={
           <Button
