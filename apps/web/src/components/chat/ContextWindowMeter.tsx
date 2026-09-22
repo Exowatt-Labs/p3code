@@ -4,6 +4,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { formatContextWindowCompactionMessage } from "./ContextWindowMeter.logic";
 import { Minimize2Icon } from "lucide-react";
 import { composerFloatingLayerProps } from "./composerEventScope";
+import { ModelCacheDetails } from "./ModelCacheIndicator";
 
 function formatPercentage(value: number | null): string | null {
   if (value === null || !Number.isFinite(value)) {
@@ -133,6 +134,8 @@ export function ContextWindowMeter(props: {
               </span>
             </div>
           ) : null}
+          {/* Exowatt: served model + prompt-cache split live here, not as a footer chip. */}
+          <ModelCacheDetails usage={usage} requestedModelDisplayName={modelDisplayName} />
           {usage.compactsAutomatically ? (
             <div className="mt-1 text-pretty text-secondary-label text-2xs font-medium">
               {formatContextWindowCompactionMessage(modelDisplayName, usage.autoCompactThreshold)}
