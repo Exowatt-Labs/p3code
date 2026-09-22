@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.86",
+    date: "2026-09-22",
+    upstream: "0.0.42",
     items: [
       "Agents are now told about the Hub: every harness gets a short standing instruction to keep a live task list for multi-step work and to hand separable chunks to subagents, so the Hub's task stack and Subagents section actually fill in instead of staying empty.",
     ],
