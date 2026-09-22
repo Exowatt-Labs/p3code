@@ -10,6 +10,13 @@ describe("buildRuntimeInstructions", () => {
     expect(instructions).toContain("call list_thread_pull_requests and link any PR");
   });
 
+  it("nudges the model toward the task list and subagents the Hub mirrors", () => {
+    const instructions = buildRuntimeInstructions({ harness: "Claude Code" });
+    expect(instructions).toContain("<work_tracking>");
+    expect(instructions).toContain("TaskCreate/TaskUpdate, update_plan, todowrite");
+    expect(instructions).toContain("Agent, Task, spawn_agent");
+  });
+
   it("keeps known model and effort metadata on one line", () => {
     expect(
       buildRuntimeInstructions({
