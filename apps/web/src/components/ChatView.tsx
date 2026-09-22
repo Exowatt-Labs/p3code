@@ -6965,7 +6965,6 @@ export default function ChatView(props: ChatViewProps) {
         environmentId,
         input: {
           threadId: threadIdForSend,
-          ...(deliveryMode ? { deliveryMode } : {}),
           message: {
             messageId: messageIdForSend,
             role: "user",
