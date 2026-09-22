@@ -4141,10 +4141,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       key === "Enter" &&
       !event.shiftKey &&
       (event.metaKey || event.ctrlKey) &&
-      props.supportsMessageQueue &&
+      phase === "running" &&
       !activePendingProgress
     ) {
-      submitComposer(undefined, "foreground", "steer");
+      // ⌘Enter while a turn runs: stop it and send this message, on every
+      // harness. Plain Enter queues (or steers, per the follow-up setting).
+      submitComposer(undefined, "foreground", "interrupt");
       return true;
     }
     if (key === "ArrowUp" || key === "ArrowDown") {
