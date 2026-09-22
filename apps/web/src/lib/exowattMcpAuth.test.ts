@@ -1,7 +1,7 @@
 import { EventId, ThreadId, TurnId, type OrchestrationThreadActivity } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveMcpAuthSnapshot, mcpLoginCommand } from "./exowattMcpAuth";
+import { deriveMcpAuthSnapshot, mcpAuthDismissKey, mcpLoginCommand } from "./exowattMcpAuth";
 
 void ThreadId;
 void TurnId;
@@ -144,5 +144,27 @@ describe("mcpLoginCommand", () => {
   it("quotes names with spaces", () => {
     expect(mcpLoginCommand("claude", "claude.ai Gmail")).toBe('claude mcp login "claude.ai Gmail"');
     expect(mcpLoginCommand("codex", "linear")).toBe("codex mcp login linear");
+  });
+});
+
+describe("mcpAuthDismissKey", () => {
+  it("is the same across threads for the same servers and changes when one fails in-thread", () => {
+    const row = (name: string, failedInThread = false) => ({
+      name,
+      status: "needs-auth" as const,
+      detail: null,
+      failedInThread,
+    });
+    const base = { harness: "claude" as const, servers: [], revision: "a", updatedAt: "" };
+    expect(mcpAuthDismissKey({ ...base, needsAuth: [row("claude.ai Gmail"), row("slack")] })).toBe(
+      mcpAuthDismissKey({
+        ...base,
+        revision: "other-thread",
+        needsAuth: [row("slack"), row("claude_ai_gmail")],
+      }),
+    );
+    expect(mcpAuthDismissKey({ ...base, needsAuth: [row("slack", true)] })).not.toBe(
+      mcpAuthDismissKey({ ...base, needsAuth: [row("slack")] }),
+    );
   });
 });

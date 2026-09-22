@@ -3944,7 +3944,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       settings["exowatt.contextWindowMeterHidden"] ? null : activeContextWindow
                     }
                     reserveContextWindowMeter={reserveContextWindowMeter}
-                    modelCacheUsage={activeContextWindow}
                     activeThreadModelDisplayName={activeThreadModelDisplayName}
                     pendingAction={pendingPrimaryAction}
                     isRunning={phase === "running"}

@@ -1,5 +1,3 @@
-import { Button } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import {
   type ContextWindowSnapshot,
@@ -11,12 +9,10 @@ import {
 } from "~/lib/contextWindow";
 
 /**
- * Exowatt: the composer's bottom-right readout of what the thread is really
- * talking to. Shows the model the gateway served (or the one selected, when
- * the gateway did not say) and the prompt-cache hit rate of the last request;
- * hovering shows the requested vs served model, the last request's cache
- * read / write / uncached split, and the session-wide rate. Renders nothing
- * for threads whose provider reports neither a served model nor cache figures.
+ * Exowatt: what the thread is really talking to, shown inside the context
+ * window meter's hover card: the model the gateway served vs the one
+ * requested, the last request's cache read / write / uncached split, and the
+ * session-wide hit rate.
  */
 
 export function formatCacheHitRate(value: number | null): string | null {
@@ -61,159 +57,110 @@ export function shouldShowModelCacheIndicator(usage: ContextWindowSnapshot | nul
   );
 }
 
-export function ModelCacheIndicator(props: {
+/**
+ * The model / prompt-cache section of the context-window meter's hover card.
+ * Renders nothing for threads whose provider reports neither a served model
+ * nor cache figures (Claude's snapshot, for one), so the card is as it was.
+ */
+export function ModelCacheDetails(props: {
   usage: ContextWindowSnapshot;
-  requestedModelDisplayName?: string | null;
-  compact?: boolean;
+  requestedModelDisplayName?: string | null | undefined;
 }) {
-  const { usage, requestedModelDisplayName, compact } = props;
+  const { usage, requestedModelDisplayName } = props;
+  if (!shouldShowModelCacheIndicator(usage)) {
+    return null;
+  }
   const lastRate = deriveLastRequestCacheHitRate(usage);
   const sessionRate = deriveSessionCacheHitRate(usage);
   const model = resolveModelCacheIndicatorModel({ usage, requestedModelDisplayName });
   const lastRateLabel = formatCacheHitRate(lastRate);
   const sessionRateLabel = formatCacheHitRate(sessionRate);
-
-  // Nothing to say: a provider that reports neither the served model nor any
-  // cache split (Claude's snapshot, for one) keeps the footer as it was.
-  if (!shouldShowModelCacheIndicator(usage)) {
-    return null;
-  }
-
   const lastUncached = usage.lastInputTokens ?? null;
   const lastCached = usage.lastCachedInputTokens ?? null;
   const lastWritten = usage.lastCacheWriteTokens ?? null;
   const lastOutput = usage.lastOutputTokens ?? null;
   const hasLastSplit = lastCached !== null || lastUncached !== null || lastWritten !== null;
-  const ariaParts = [
-    model.label ? (model.mismatch ? `served by ${model.label}` : `model ${model.label}`) : null,
-    lastRateLabel ? `${lastRateLabel} of the last prompt from cache` : null,
-  ].filter((part): part is string => part !== null);
 
   return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={150}
-        closeDelay={0}
-        render={
-          <Button
-            size="compact"
-            variant="ghost-muted"
-            data-model-cache-indicator=""
-            data-model-mismatch={model.mismatch ? "true" : undefined}
+    <div
+      className="flex flex-col gap-2 border-t border-border/60 pt-2 text-[11px] leading-4"
+      data-model-cache-details=""
+      data-model-mismatch={model.mismatch ? "true" : undefined}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="font-medium text-muted-foreground text-xs">Model</div>
+        {model.served ? (
+          <div
             className={cn(
-              "h-7 min-w-0 max-w-48 gap-1 px-1.5 text-[11px] tabular-nums text-secondary-label hover:text-muted-foreground data-pressed:text-muted-foreground",
-              model.mismatch && "text-warning hover:text-warning",
+              "truncate font-medium tabular-nums",
+              model.mismatch ? "text-warning" : "text-secondary-label",
             )}
-            aria-label={ariaParts.join(", ")}
           >
-            {model.label && !compact ? (
-              <span className="truncate font-medium">{model.label}</span>
-            ) : null}
-            {model.label && !compact && lastRateLabel ? (
-              <span aria-hidden="true" className="opacity-60">
-                ·
-              </span>
-            ) : null}
-            {lastRateLabel ? (
-              <span className="shrink-0">
-                {lastRateLabel}
-                <span className="ms-0.5 font-normal opacity-70">cached</span>
-              </span>
-            ) : compact && model.label ? (
-              <span className="truncate font-medium">{model.label}</span>
-            ) : null}
-          </Button>
-        }
-      />
-      <PopoverPopup
-        tooltipStyle
-        side="top"
-        align="end"
-        viewportClassName="p-0"
-        className="w-64 max-w-none text-left whitespace-normal"
-      >
-        <div className="flex flex-col gap-2 p-[var(--floating-content-inset)] text-[11px] leading-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="font-medium text-muted-foreground text-xs">Model</div>
-            {model.served ? (
-              <div
-                className={cn(
-                  "truncate font-medium tabular-nums",
-                  model.mismatch ? "text-warning" : "text-secondary-label",
-                )}
-              >
-                {model.served}
-              </div>
-            ) : (
-              <div className="truncate text-secondary-label">{model.requested ?? "unknown"}</div>
-            )}
+            {model.served}
           </div>
-          {model.served ? (
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-secondary-label">Requested</span>
-              <span className="truncate font-medium tabular-nums text-secondary-label">
-                {model.requested ?? "unknown"}
-              </span>
-            </div>
-          ) : (
-            <div className="text-pretty text-secondary-label">
-              The gateway has not said which model answered yet.
-            </div>
-          )}
-          {model.mismatch ? (
-            <div className="text-pretty font-medium text-warning">
-              The gateway served a different model than the one you picked.
-            </div>
-          ) : null}
-
-          <div className="mt-1 flex items-center justify-between gap-3">
-            <div className="font-medium text-muted-foreground text-xs">Prompt cache</div>
-            {lastRateLabel ? (
-              <div className="font-medium tabular-nums text-secondary-label">
-                {lastRateLabel} hit
-              </div>
-            ) : (
-              <div className="text-secondary-label">no data</div>
-            )}
-          </div>
-          {hasLastSplit ? (
-            <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
-              <span className="text-secondary-label">From cache</span>
-              <span className="text-end font-medium text-secondary-label">
-                {formatContextWindowTokens(lastCached)}
-              </span>
-              <span className="text-secondary-label">Written to cache</span>
-              <span className="text-end font-medium text-secondary-label">
-                {formatContextWindowTokens(lastWritten)}
-              </span>
-              <span className="text-secondary-label">Uncached input</span>
-              <span className="text-end font-medium text-secondary-label">
-                {formatContextWindowTokens(lastUncached)}
-              </span>
-              {lastOutput !== null ? (
-                <>
-                  <span className="text-secondary-label">Output</span>
-                  <span className="text-end font-medium text-secondary-label">
-                    {formatContextWindowTokens(lastOutput)}
-                  </span>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-          {sessionRateLabel !== null ? (
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-secondary-label">Session average</span>
-              <span className="font-medium tabular-nums text-secondary-label">
-                {sessionRateLabel}
-              </span>
-            </div>
-          ) : null}
-          <div className="text-pretty text-secondary-label">
-            Figures are for the last request. Cached tokens cost about a tenth of uncached ones.
-          </div>
+        ) : (
+          <div className="truncate text-secondary-label">{model.requested ?? "unknown"}</div>
+        )}
+      </div>
+      {model.served ? (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-secondary-label">Requested</span>
+          <span className="truncate font-medium tabular-nums text-secondary-label">
+            {model.requested ?? "unknown"}
+          </span>
         </div>
-      </PopoverPopup>
-    </Popover>
+      ) : (
+        <div className="text-pretty text-secondary-label">
+          The gateway has not said which model answered yet.
+        </div>
+      )}
+      {model.mismatch ? (
+        <div className="text-pretty font-medium text-warning">
+          The gateway served a different model than the one you picked.
+        </div>
+      ) : null}
+
+      <div className="mt-1 flex items-center justify-between gap-3">
+        <div className="font-medium text-muted-foreground text-xs">Prompt cache</div>
+        {lastRateLabel ? (
+          <div className="font-medium tabular-nums text-secondary-label">{lastRateLabel} hit</div>
+        ) : (
+          <div className="text-secondary-label">no data</div>
+        )}
+      </div>
+      {hasLastSplit ? (
+        <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
+          <span className="text-secondary-label">From cache</span>
+          <span className="text-end font-medium text-secondary-label">
+            {formatContextWindowTokens(lastCached)}
+          </span>
+          <span className="text-secondary-label">Written to cache</span>
+          <span className="text-end font-medium text-secondary-label">
+            {formatContextWindowTokens(lastWritten)}
+          </span>
+          <span className="text-secondary-label">Uncached input</span>
+          <span className="text-end font-medium text-secondary-label">
+            {formatContextWindowTokens(lastUncached)}
+          </span>
+          {lastOutput !== null ? (
+            <>
+              <span className="text-secondary-label">Output</span>
+              <span className="text-end font-medium text-secondary-label">
+                {formatContextWindowTokens(lastOutput)}
+              </span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      {sessionRateLabel !== null ? (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-secondary-label">Session average</span>
+          <span className="font-medium tabular-nums text-secondary-label">{sessionRateLabel}</span>
+        </div>
+      ) : null}
+      <div className="text-pretty text-secondary-label">
+        Figures are for the last request. Cached tokens cost about a tenth of uncached ones.
+      </div>
+    </div>
   );
 }
