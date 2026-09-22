@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.88",
+    date: "2026-09-22",
+    upstream: "0.0.42",
     items: [
       "Hub reordered: Tasks at the top, then Outputs and Sources, then Subagents, with Connectors last. Sections breathe more.",
       "Hub Subagents now lists finished agents too, dimmed with their run time, so a fleet stays visible after it completes; the duplicate Sources › Subagents group is gone.",
