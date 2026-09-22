@@ -1,21 +1,14 @@
 import { EventId, TurnId } from "@t3tools/contracts";
-import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { deriveLatestContextWindowSnapshot } from "~/lib/contextWindow";
 import {
-  ModelCacheIndicator,
+  ModelCacheDetails,
   formatCacheHitRate,
   resolveModelCacheIndicatorModel,
   shouldShowModelCacheIndicator,
 } from "./ModelCacheIndicator";
-
-vi.mock("../ui/popover", () => ({
-  Popover: ({ children }: { children: ReactNode }) => children,
-  PopoverPopup: ({ children }: { children: ReactNode }) => children,
-  PopoverTrigger: ({ render }: { render: ReactNode }) => <div>{render}</div>,
-}));
 
 function snapshot(payload: Record<string, unknown>) {
   const usage = deriveLatestContextWindowSnapshot([
@@ -47,16 +40,15 @@ const phiUsage = snapshot({
   servedModel: "claude-fable-5-1",
 });
 
-describe("ModelCacheIndicator", () => {
+describe("ModelCacheDetails", () => {
   it("shows the served model and the last request's cache hit rate", () => {
     const markup = renderToStaticMarkup(
-      <ModelCacheIndicator usage={phiUsage} requestedModelDisplayName="Fable" />,
+      <ModelCacheDetails usage={phiUsage} requestedModelDisplayName="Fable" />,
     );
     expect(markup).toContain("claude-fable-5-1");
-    expect(markup).toContain("98%");
-    expect(markup).toContain("cached");
+    expect(markup).toContain("98% hit");
     expect(markup).not.toContain('data-model-mismatch="true"');
-    // Popover body names the concrete requested id, not the picker label.
+    // Names the concrete requested id, not the picker label.
     expect(markup).toContain("Requested");
     expect(markup).toContain("fable");
     expect(markup).toContain("Session average");
@@ -72,7 +64,7 @@ describe("ModelCacheIndicator", () => {
       servedModel: "opus",
     });
     const markup = renderToStaticMarkup(
-      <ModelCacheIndicator usage={usage} requestedModelDisplayName="Fable" />,
+      <ModelCacheDetails usage={usage} requestedModelDisplayName="Fable" />,
     );
     expect(markup).toContain('data-model-mismatch="true"');
     expect(markup).toContain("served a different model");
@@ -91,7 +83,7 @@ describe("ModelCacheIndicator", () => {
       lastCachedInputTokens: 5_000,
     });
     const markup = renderToStaticMarkup(
-      <ModelCacheIndicator usage={usage} requestedModelDisplayName="Fable" />,
+      <ModelCacheDetails usage={usage} requestedModelDisplayName="Fable" />,
     );
     expect(markup).toContain("Fable");
     expect(markup).toContain("50%");
@@ -100,10 +92,10 @@ describe("ModelCacheIndicator", () => {
 
   it("renders nothing for a snapshot without a served model or cache figures", () => {
     const usage = snapshot({ usedTokens: 100_000, maxTokens: 1_000_000, inputTokens: 90_000 });
-    expect(renderToStaticMarkup(<ModelCacheIndicator usage={usage} />)).toBe("");
+    expect(renderToStaticMarkup(<ModelCacheDetails usage={usage} />)).toBe("");
   });
 
-  it("formats rates for the chip", () => {
+  it("formats hit rates", () => {
     expect(formatCacheHitRate(null)).toBeNull();
     expect(formatCacheHitRate(0)).toBe("0%");
     expect(formatCacheHitRate(4.26)).toBe("4.3%");
