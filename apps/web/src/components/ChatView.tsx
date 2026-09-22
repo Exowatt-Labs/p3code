@@ -406,7 +406,6 @@ import {
   waitForThreadShell,
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
-import { MessageQueuePanel } from "./chat/MessageQueuePanel";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
@@ -1569,7 +1568,6 @@ export default function ChatView(props: ChatViewProps) {
   const setThreadInteractionMode = useAtomCommand(threadEnvironment.setInteractionMode, {
     reportFailure: false,
   });
-  const updateMessageQueue = useAtomCommand(threadEnvironment.updateMessageQueue);
   const startThreadTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
   const resumeThreadQueue = useAtomCommand(threadEnvironment.resumeThreadQueue, {
     reportFailure: false,
@@ -9339,7 +9337,6 @@ export default function ChatView(props: ChatViewProps) {
         environmentId,
         input: {
           threadId: threadIdForSend,
-          ...(deliveryMode ? { deliveryMode } : {}),
           message: {
             messageId: messageIdForSend,
             role: "user",
