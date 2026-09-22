@@ -2074,13 +2074,14 @@ export default function ChatView(props: ChatViewProps) {
       .reconcileBrowserSurfaces(activeThreadRef, Object.keys(activePreviewState.sessions));
   }, [activePreviewState.sessions, activeThreadRef]);
 
-  // A thread with no panel state of its own opens on the hub. Inline layout
-  // only: the mobile sheet covers the conversation, so opening it unasked
-  // would hide the thread the user just navigated to.
+  // A thread with no panel state of its own opens on the hub once it exists
+  // on the server — an empty new tab stays clean. Inline layout only: the
+  // mobile sheet covers the conversation, so opening it unasked would hide
+  // the thread the user just navigated to.
   useEffect(() => {
-    if (!activeThreadRef || shouldUseRightPanelSheet) return;
+    if (!activeThreadRef || !isServerThread || shouldUseRightPanelSheet) return;
     useRightPanelStore.getState().openDefaultSurface(activeThreadRef);
-  }, [activeThreadRef, shouldUseRightPanelSheet]);
+  }, [activeThreadRef, isServerThread, shouldUseRightPanelSheet]);
 
   useEffect(() => {
     if (!activeThreadRef || activePreviewMiniPlayer?.source.kind !== "browser") return;
