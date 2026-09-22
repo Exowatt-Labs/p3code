@@ -58,6 +58,7 @@ import { FaviconImage } from "~/components/preview/PreviewFaviconIcon";
 
 import { HubConnectors } from "./hub/HubConnectors";
 import { HubLiveAgents } from "./hub/HubLiveAgents";
+import { HubTasks } from "./hub/HubTasks";
 import { HubGroupLabel, HubIconAction, HubRow, HubSectionHeader } from "./hub/HubPrimitives";
 import { jumpToTranscriptRow } from "./hub/transcriptJump";
 
@@ -298,6 +299,7 @@ export function HubPanel({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-2 p-2">
+          <HubTasks activities={activities} latestTurnId={latestTurnId} />
           <HubLiveAgents model={agentModel} onOpenAgents={onOpenAgents} />
           <HubConnectors activities={activities} environmentId={threadRef?.environmentId ?? null} />
 

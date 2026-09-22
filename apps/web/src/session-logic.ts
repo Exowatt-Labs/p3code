@@ -279,7 +279,9 @@ export function derivePendingUserInputs(
   return derivePendingRequests(activities).userInputs;
 }
 
-function planStateFromActivity(activity: OrchestrationThreadActivity): ActivePlanState | null {
+export function planStateFromActivity(
+  activity: OrchestrationThreadActivity,
+): ActivePlanState | null {
   const payload =
     activity.payload && typeof activity.payload === "object"
       ? (activity.payload as Record<string, unknown>)
