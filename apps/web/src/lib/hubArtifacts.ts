@@ -353,13 +353,10 @@ export function buildHubModel(
   const skills = sorted(of("skill"));
   const fileReads = sorted(of("file-read"));
   const subagents = sorted(of("subagent"));
+  // Subagents are kept for the markdown export but have their own Hub
+  // section, so they do not count toward Sources.
   const sourcesTotal =
-    links.length +
-    searches.length +
-    of("mcp-tool").length +
-    skills.length +
-    fileReads.length +
-    subagents.length;
+    links.length + searches.length + of("mcp-tool").length + skills.length + fileReads.length;
 
   return {
     outputs: { files, pullRequests, previews, attachments, total: outputsTotal },
