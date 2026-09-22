@@ -5124,7 +5124,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         canUseTool,
         onUserDialog,
         supportedDialogKinds: ["resume_return"],
-        env: McpProviderSession.withAgentDeviceEnvironment(claudeEnvironment, mcpSession),
+        env: {
+          // Exowatt: Claude Code 2.1.x only exposes TaskCreate/TaskUpdate (the
+          // plan tools this adapter folds into turn.plan.updated, the Hub's
+          // task stack) when asked. Without it, an SDK session has no task
+          // list tool at all and the Hub never shows a plan for Claude threads.
+          CLAUDE_CODE_ENABLE_TASKS: "1",
+          ...McpProviderSession.withAgentDeviceEnvironment(claudeEnvironment, mcpSession),
+        },
         additionalDirectories,
         ...(Object.keys(extraArgs).length > 0 ? { extraArgs } : {}),
         ...(mcpSession
