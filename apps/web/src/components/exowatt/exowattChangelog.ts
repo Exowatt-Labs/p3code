@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "Claude Code threads get their task list back: Claude Code 2.1 hides its TaskCreate/TaskUpdate tools unless asked, so P3 now asks. The Hub's task stack fills in as a Claude thread plans and checks items off.",
+    ],
   },
   {
     version: "0.0.42-exowatt.83",
