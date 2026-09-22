@@ -552,6 +552,9 @@ describe("ClaudeAdapterLive", () => {
         createInput?.options.env?.CLAUDE_CONFIG_DIR,
         NodePath.join(NodeOS.homedir(), ".claude-work"),
       );
+      // Exowatt: task tools on so threads emit plan updates for the Hub.
+      assert.equal(createInput?.options.env?.CLAUDE_CODE_ENABLE_TASKS, "1");
+      assert.equal(createInput?.options.env?.CLAUDE_CODE_ENABLE_TODO_TOOLS, "1");
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),

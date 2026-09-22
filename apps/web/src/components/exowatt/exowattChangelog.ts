@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "Claude Code threads now have their task tools (TodoWrite, TaskCreate, TaskUpdate) enabled, so the Hub's task stack fills in as the agent works through a plan.",
+    ],
   },
   {
     version: "0.0.42-exowatt.83",

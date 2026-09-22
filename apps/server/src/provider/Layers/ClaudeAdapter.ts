@@ -4856,7 +4856,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         canUseTool,
         onUserDialog,
         supportedDialogKinds: ["resume_return"],
-        env: McpProviderSession.withAgentDeviceEnvironment(claudeEnvironment, mcpSession),
+        env: {
+          // Exowatt: Claude Code hides TodoWrite / TaskCreate / TaskUpdate unless
+          // asked; without them a thread never emits `turn.plan.updated` and the
+          // Hub's task stack stays empty. The user's own env still wins.
+          CLAUDE_CODE_ENABLE_TASKS: "1",
+          CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
+          ...McpProviderSession.withAgentDeviceEnvironment(claudeEnvironment, mcpSession),
+        },
         additionalDirectories,
         ...(Object.keys(extraArgs).length > 0 ? { extraArgs } : {}),
         ...(mcpSession
