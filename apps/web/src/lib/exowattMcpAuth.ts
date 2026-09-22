@@ -173,6 +173,18 @@ export function deriveMcpAuthSnapshot(
   };
 }
 
+/**
+ * What a dismissal of the banner covers: the harness and the servers that need
+ * a login, with in-thread failures marked, in a stable order. Thread-agnostic,
+ * so one dismissal hides the same notice in every thread.
+ */
+export function mcpAuthDismissKey(snapshot: McpAuthSnapshot): string {
+  const rows = snapshot.needsAuth
+    .map((row) => `${rowKey(row.name)}${row.failedInThread ? "!" : ""}`)
+    .toSorted();
+  return `${snapshot.harness}:${rows.join(",")}`;
+}
+
 /** "Claude Code", "Codex", "Phi" for the banner copy. */
 export function mcpHarnessLabel(harness: ExowattMcpServersHarness): string {
   switch (harness) {

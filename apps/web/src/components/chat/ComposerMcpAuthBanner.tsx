@@ -10,10 +10,11 @@
 import type { EnvironmentId, ExowattMcpServersHarness, ThreadId } from "@t3tools/contracts";
 import type { OrchestrationThreadActivity } from "@t3tools/contracts";
 import { ExternalLinkIcon, KeyRoundIcon, LoaderIcon, RotateCcwIcon } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 import {
   deriveMcpAuthSnapshot,
+  mcpAuthDismissKey,
   mcpHarnessLabel,
   mcpLoginCommand,
   type McpAuthServerRow,
@@ -31,6 +32,25 @@ import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
 const EMPTY_OUTCOMES: ReadonlyMap<string, McpConnectOutcome> = new Map();
+
+// Dismissals are keyed by harness + the servers needing a login (not by
+// thread), so closing the notice once hides it in every thread that has the
+// same thing to say; a new server needing auth, or a tool failing on auth
+// mid-thread, is a new key and shows again. In-memory: a reload starts over.
+const dismissedKeys = new Set<string>();
+const dismissListeners = new Set<() => void>();
+let dismissVersion = 0;
+function dismissMcpAuthKey(key: string) {
+  dismissedKeys.add(key);
+  dismissVersion += 1;
+  for (const listener of dismissListeners) listener();
+}
+function subscribeDismissals(listener: () => void) {
+  dismissListeners.add(listener);
+  return () => {
+    dismissListeners.delete(listener);
+  };
+}
 
 /** What one Connect click ended as, kept per server until the snapshot moves on. */
 export type McpConnectOutcome =
@@ -259,8 +279,9 @@ export function mcpAuthBannerItem(input: {
 
 /**
  * The banner item for the active thread, or null when nothing needs a login
- * (or the person dismissed this revision). Connect outcomes are kept per
- * thread and reset when the session reports a new revision.
+ * (or the person dismissed this set of servers, in any thread). Connect
+ * outcomes are kept per thread and reset when the session reports a new
+ * revision.
  */
 export function useExowattMcpAuthBannerItem(input: {
   readonly environmentId: EnvironmentId | null;
@@ -280,7 +301,11 @@ export function useExowattMcpAuthBannerItem(input: {
     readonly revisionKey: string | null;
     readonly outcomes: ReadonlyMap<string, McpConnectOutcome>;
   }>({ revisionKey: null, outcomes: EMPTY_OUTCOMES });
-  const [dismissedRevision, setDismissedRevision] = useState<string | null>(null);
+  useSyncExternalStore(
+    subscribeDismissals,
+    () => dismissVersion,
+    () => dismissVersion,
+  );
   const [restarting, setRestarting] = useState(false);
   const revisionKey =
     input.threadId && snapshot
@@ -326,7 +351,8 @@ export function useExowattMcpAuthBannerItem(input: {
   if (!snapshot || snapshot.needsAuth.length === 0 || revisionKey === null || threadId === null) {
     return null;
   }
-  if (dismissedRevision === revisionKey) return null;
+  const dismissKey = mcpAuthDismissKey(snapshot);
+  if (dismissedKeys.has(dismissKey)) return null;
   return mcpAuthBannerItem({
     id: `exowatt-mcp-auth:${revisionKey}`,
     snapshot,
@@ -335,6 +361,6 @@ export function useExowattMcpAuthBannerItem(input: {
     onOpenMcpSettings: input.onOpenMcpSettings,
     onRestartSession: restart,
     restarting,
-    onDismiss: () => setDismissedRevision(revisionKey),
+    onDismiss: () => dismissMcpAuthKey(dismissKey),
   });
 }
