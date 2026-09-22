@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.83",
+    date: "2026-09-22",
+    upstream: "0.0.42",
     items: [
       "The thread Hub is reordered: Subagents first (with a line saying when none are running), then the task stack, then outputs and sources, with Connectors moved to the bottom.",
     ],
