@@ -116,21 +116,22 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
-    ...(state.canRestartSession
-      ? [
-          {
-            id: "restart-session" as const,
-            label: "Restart session",
-            icon: "refresh-cw",
-            separatorBefore: true,
-          },
-        ]
-      : []),
+    // Always listed so it is findable right after a P3 restart or upgrade,
+    // when most threads have no live session: disabled then, with the hint in
+    // the label because native menus carry no description.
+    {
+      id: "restart-session" as const,
+      label: state.canRestartSession
+        ? "Restart session"
+        : "Restart session (no session running — next message starts fresh)",
+      icon: "refresh-cw",
+      separatorBefore: true,
+      disabled: !state.canRestartSession,
+    },
     {
       id: "rename",
       label: "Rename thread",
       icon: "pencil",
-      separatorBefore: !state.canRestartSession,
     },
     ...(state.supports.titleRegeneration
       ? [
