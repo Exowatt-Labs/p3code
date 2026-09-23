@@ -26,11 +26,16 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.90",
+    upstream: "0.0.42",
     items: ["The Hub’s Outputs section and copied summary no longer include code files."],
   },
   {
     version: "0.0.42-exowatt.89",
-    date: "2026-09-22",
+    date: "2026-09-23",
     upstream: "0.0.42",
     items: [
       "The server-side message queue is retired. Sending while the agent works uses the native queue again: Enter queues the message (or steers, per Settings → Follow-up behavior), and it goes out when the turn ends.",
