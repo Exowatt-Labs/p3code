@@ -331,7 +331,11 @@ export function buildHubModel(
   artifacts: readonly ThreadArtifact[],
   options: { turnFilter: HubTurnFilter; latestTurnId: TurnId | null },
 ): HubModel {
-  const visible = filterHubArtifactsByTurn(artifacts, options.turnFilter, options.latestTurnId);
+  const hubArtifacts = artifacts.filter(
+    (artifact) =>
+      artifact.kind !== "file-output" || hubFileGroupId(artifact.path ?? artifact.label) !== "code",
+  );
+  const visible = filterHubArtifactsByTurn(hubArtifacts, options.turnFilter, options.latestTurnId);
   const byKind = new Map<ThreadArtifact["kind"], ThreadArtifact[]>();
   for (const artifact of visible) {
     const bucket = byKind.get(artifact.kind);
@@ -362,7 +366,7 @@ export function buildHubModel(
     outputs: { files, pullRequests, previews, attachments, total: outputsTotal },
     sources: { links, searches, mcpServers, skills, fileReads, subagents, total: sourcesTotal },
     total: outputsTotal + sourcesTotal,
-    totalAllTurns: artifacts.length,
+    totalAllTurns: hubArtifacts.length,
   };
 }
 
