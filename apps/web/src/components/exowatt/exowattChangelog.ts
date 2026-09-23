@@ -26,7 +26,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: ["The Hub’s Outputs section and copied summary no longer include code files."],
   },
   {
     version: "0.0.42-exowatt.89",
