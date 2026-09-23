@@ -178,12 +178,33 @@ describe("buildHubModel", () => {
 
   it("splits outputs from sources and groups files by kind", () => {
     const model = buildHubModel(artifacts, { turnFilter: "all", latestTurnId: turn2 });
-    expect(model.outputs.total).toBe(5);
+    expect(model.outputs.total).toBe(4);
     // Subagents have their own Hub section and are not counted as sources.
     expect(model.sources.total).toBe(7);
-    expect(model.outputs.files.map((group) => group.id)).toEqual(["code", "documents"]);
+    expect(model.outputs.files.map((group) => group.id)).toEqual(["documents"]);
     expect(model.outputs.pullRequests).toHaveLength(1);
-    expect(model.total).toBe(12);
+    expect(model.total).toBe(11);
+  });
+
+  it("hides code outputs in every turn scope without hiding source reads", () => {
+    const codeOutputs = ["src/main.tsx", "Dockerfile", "config.json", "script.py"].map((path) =>
+      artifact({ kind: "file-output", key: path, label: path, pinned: true }),
+    );
+    for (const turnFilter of ["all", "current"] as const) {
+      const empty = buildHubModel(codeOutputs, { turnFilter, latestTurnId: turn1 });
+      expect(empty.outputs.files).toEqual([]);
+      expect(empty.outputs.total).toBe(0);
+      expect(empty.total).toBe(0);
+      expect(empty.totalAllTurns).toBe(0);
+      expect(hubArtifactsMarkdown(empty)).toContain("_No outputs or sources yet._");
+    }
+    const read = artifact({ kind: "file-read", key: "src/main.tsx", path: "src/main.tsx" });
+    const model = buildHubModel([...codeOutputs, read], {
+      turnFilter: "all",
+      latestTurnId: turn1,
+    });
+    expect(model.sources.fileReads).toEqual([read]);
+    expect(model.total).toBe(1);
   });
 
   it("groups mcp tools by server, most used first", () => {
@@ -202,11 +223,11 @@ describe("buildHubModel", () => {
     const model = buildHubModel(artifacts, { turnFilter: "current", latestTurnId: turn2 });
     expect(model.total).toBe(0);
     expect(model.sources.subagents.map((it) => it.key)).toEqual(["sa1"]);
-    expect(model.totalAllTurns).toBe(artifacts.length);
+    expect(model.totalAllTurns).toBe(artifacts.length - 1);
   });
 
   it("keeps everything when there is no turn to filter against", () => {
-    expect(buildHubModel(artifacts, { turnFilter: "current", latestTurnId: null }).total).toBe(12);
+    expect(buildHubModel(artifacts, { turnFilter: "current", latestTurnId: null }).total).toBe(11);
   });
 });
 
@@ -229,7 +250,7 @@ describe("hubArtifactsMarkdown", () => {
     );
     const markdown = hubArtifactsMarkdown(model, { threadTitle: "Thread hub" });
     expect(markdown).toContain("# Thread hub — outputs & sources");
-    expect(markdown).toContain("- `src/a.ts`");
+    expect(markdown).not.toContain("src/a.ts");
     expect(markdown).toContain("- [#1 Hub](https://x/pr/1)");
     expect(markdown).toContain("- [Docs](https://docs.test/a) (×3)");
     expect(markdown).toContain("- **p3**: x");
