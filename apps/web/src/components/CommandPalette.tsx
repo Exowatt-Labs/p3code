@@ -1745,14 +1745,15 @@ function OpenCommandPaletteDialog(props: {
     activeThread.session !== null &&
     activeThread.session.status !== "stopped";
 
-  if (canRestartActiveThreadSession) {
+  if (activeThread !== null) {
     actionItems.push({
       kind: "action",
       value: "action:restart-thread-session",
       searchTerms: ["restart session", "restart agent", "provider", "phi"],
       title: "Restart session",
-      description:
-        activeThread.session?.status === "running" || activeThread.session?.status === "starting"
+      description: !canRestartActiveThreadSession
+        ? "No session running — the next message starts fresh on the installed provider."
+        : activeThread.session?.status === "running" || activeThread.session?.status === "starting"
           ? "Interrupts the in-flight turn after confirmation; the next message starts a fresh provider process."
           : "The next message starts a fresh provider process.",
       icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,

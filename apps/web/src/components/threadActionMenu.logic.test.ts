@@ -71,9 +71,16 @@ describe("buildThreadActionMenuItems", () => {
     expect(snooze?.children?.map((child) => child.id)).toEqual(["snooze:hour", "snooze:custom"]);
   });
 
-  it("offers restart only when a provider session is live", () => {
-    expect(ids({ ...baseState, canRestartSession: true })).toContain("restart-session");
-    expect(ids(baseState)).not.toContain("restart-session");
+  it("always lists restart, disabled with a hint when no session is live", () => {
+    const find = (state: ThreadActionMenuState) =>
+      buildThreadActionMenuItems(state).find((item) => item.id === "restart-session");
+    expect(find({ ...baseState, canRestartSession: true })).toMatchObject({
+      label: "Restart session",
+      disabled: false,
+    });
+    const idle = find(baseState);
+    expect(idle?.disabled).toBe(true);
+    expect(idle?.label).toContain("no session running");
   });
 
   it("disables title regeneration while one is in flight", () => {

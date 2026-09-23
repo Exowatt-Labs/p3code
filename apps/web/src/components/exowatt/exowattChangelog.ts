@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      '"Restart session" is now always listed in the thread menus and the command palette, disabled with a hint when the thread has no live session, instead of disappearing — so it is findable right after a P3 restart or a phi upgrade.',
+    ],
   },
   {
     version: "0.0.42-exowatt.90",
