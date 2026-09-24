@@ -22,13 +22,21 @@ interface DraftHeroHintsProps {
 }
 
 const CARD_CLASS =
-  "rounded-2xl border border-border/70 bg-card/75 p-5 text-sm shadow-xs backdrop-blur-md";
+  "pointer-events-auto rounded-2xl border border-border/70 bg-card/75 p-5 text-sm text-muted-foreground shadow-xs backdrop-blur-md";
+
+// Container-query breakpoint `@min-[68rem]/draft-hero` (the hero overlay is
+// `@container/draft-hero`, see ChatView): above it the shortcuts card stands
+// beside the composer — the composer's 48rem plus a 1.25rem gap and the 16rem
+// card, with a little room. Below it the card drops under the project card.
+// Keyed to the pane, not the window, so an open sidebar or right panel counts.
+// Written out literally everywhere so Tailwind's scanner sees the classes.
 
 /**
- * Orientation cards around the empty new-thread composer. Rendered inside the
- * composer stack (position: relative): the project card sits under the
- * composer, the shortcuts card stands beside it on wide panes and drops under
- * the project card otherwise.
+ * Orientation cards around the empty new-thread composer. Rendered as grid
+ * items of the composer stack (see ChatView's hero layout): the project card
+ * sits under the composer in the first column; the shortcuts card sits under
+ * it on narrow panes and in a second column beside the composer on wide ones.
+ * Everything is in flow, so a short window scrolls instead of clipping.
  */
 export function DraftHeroHints({
   keybindings,
@@ -41,17 +49,29 @@ export function DraftHeroHints({
     hints.length > 0 ? <ShortcutsCard hints={hints} onOpenKeybindings={onOpenKeybindings} /> : null;
 
   return (
-    <div data-draft-hero-hints="true" className="pointer-events-auto text-muted-foreground">
-      {shortcuts ? (
-        <aside className="absolute top-0 left-full ml-5 hidden w-64 2xl:block">{shortcuts}</aside>
-      ) : null}
-      <div className="absolute inset-x-0 top-full flex flex-col gap-4 pt-5">
-        {project ? (
+    <>
+      {project ? (
+        <div className="col-start-1 mt-5" data-draft-hero-hints="project">
           <ProjectCard project={project} onOpenProjectSettings={onOpenProjectSettings} />
-        ) : null}
-        {shortcuts ? <div className="2xl:hidden">{shortcuts}</div> : null}
-      </div>
-    </div>
+        </div>
+      ) : null}
+      {shortcuts ? (
+        <div
+          className="col-start-1 mt-4 @min-[68rem]/draft-hero:hidden"
+          data-draft-hero-hints="shortcuts"
+        >
+          {shortcuts}
+        </div>
+      ) : null}
+      {shortcuts ? (
+        <aside
+          className="col-start-2 row-span-2 row-start-2 hidden self-start @min-[68rem]/draft-hero:block"
+          data-draft-hero-hints="shortcuts-aside"
+        >
+          {shortcuts}
+        </aside>
+      ) : null}
+    </>
   );
 }
 
@@ -95,7 +115,9 @@ function ShortcutsCard({
       />
       <ul
         data-draft-hero-keybindings="true"
-        className="grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2 2xl:grid-cols-1"
+        // Two columns under the composer once the pane has room; one column
+        // in the narrow aside beside it.
+        className="grid grid-cols-1 gap-x-6 gap-y-2.5 @min-[36rem]/draft-hero:grid-cols-2 @min-[68rem]/draft-hero:grid-cols-1"
       >
         {hints.map((hint) => (
           <li key={hint.command} className="flex items-center justify-between gap-3">
@@ -130,7 +152,7 @@ function ProjectCard({
       />
       <dl
         data-draft-hero-project="true"
-        className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]"
+        className="grid grid-cols-2 gap-x-6 gap-y-4 @min-[36rem]/draft-hero:grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]"
       >
         <ProjectFact icon={<FolderIcon className="size-3.5" aria-hidden />} label="Folder">
           <StartTruncatedPath path={project.folder} className="font-mono text-[13px]" />

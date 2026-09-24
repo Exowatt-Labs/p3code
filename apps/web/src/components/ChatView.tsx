@@ -10242,7 +10242,12 @@ export default function ChatView(props: ChatViewProps) {
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex items-center"
+                  ? // Hero: the whole pane is a scroll container so headline,
+                    // composer and orientation cards stay reachable on short
+                    // windows; `@container` lets the cards key off the pane
+                    // width (sidebar and right panel included) rather than the
+                    // window width.
+                    "@container/draft-hero pointer-events-auto absolute inset-0 z-20 overflow-y-auto overscroll-contain"
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
@@ -10255,27 +10260,25 @@ export default function ChatView(props: ChatViewProps) {
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-max-width)"
                 >
                   {isDraftHeroState ? (
-                    <div className="absolute inset-x-0 bottom-full z-0">
-                      <div
-                        className="pb-8 group-has-data-[composer-shoulder-tab]/composer-stack:pb-4"
-                        style={
-                          forceExpandedMobileComposer
-                            ? {
-                                viewTransitionName: MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME,
-                              }
-                            : undefined
-                        }
-                      >
-                        <DraftHeroHeadline
-                          draftId={draftId}
-                          activeProjectRef={activeProjectRef}
-                          activeProjectTitle={activeProject?.title ?? null}
-                        />
-                      </div>
+                    <div
+                      className="col-start-1 pb-8 group-has-data-[composer-shoulder-tab]/composer-stack:pb-4"
+                      style={
+                        forceExpandedMobileComposer
+                          ? {
+                              viewTransitionName: MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME,
+                            }
+                          : undefined
+                      }
+                    >
+                      <DraftHeroHeadline
+                        draftId={draftId}
+                        activeProjectRef={activeProjectRef}
+                        activeProjectTitle={activeProject?.title ?? null}
+                      />
                     </div>
                   ) : null}
                   <div
-                    className="relative"
+                    className={cn("relative", isDraftHeroState && "col-start-1")}
                     style={
                       forceExpandedMobileComposer
                         ? { viewTransitionName: MOBILE_COMPOSER_VIEW_TRANSITION_NAME }
@@ -10472,21 +10475,21 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       </div>
                     </ComposerSurface.Shell>
-                    {isDraftHeroState ? (
-                      <DraftHeroHints
-                        keybindings={keybindings}
-                        project={draftHeroProjectSummary}
-                        onOpenProjectSettings={
-                          activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
-                        }
-                        onOpenKeybindings={handleOpenKeybindingsSettings}
-                      />
-                    ) : null}
                     <div
                       aria-hidden
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
                     />
                   </div>
+                  {isDraftHeroState ? (
+                    <DraftHeroHints
+                      keybindings={keybindings}
+                      project={draftHeroProjectSummary}
+                      onOpenProjectSettings={
+                        activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
+                      }
+                      onOpenKeybindings={handleOpenKeybindingsSettings}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
