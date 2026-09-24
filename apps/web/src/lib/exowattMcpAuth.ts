@@ -174,6 +174,20 @@ export function deriveMcpAuthSnapshot(
 }
 
 /**
+ * The composer's view of a snapshot: only the servers whose tool failed on
+ * auth during this thread, i.e. the ones the agent actually ran into. A
+ * session that merely started without a credential for thirty claude.ai
+ * connectors is a settings fact, not a prompt, so the banner stays away until
+ * the harness reports a failure. Null when nothing failed.
+ */
+export function promptedMcpAuthSnapshot(snapshot: McpAuthSnapshot | null): McpAuthSnapshot | null {
+  if (!snapshot) return null;
+  const prompted = snapshot.needsAuth.filter((row) => row.failedInThread);
+  if (prompted.length === 0) return null;
+  return { ...snapshot, needsAuth: prompted };
+}
+
+/**
  * What a dismissal of the banner covers: the harness and the servers that need
  * a login, with in-thread failures marked, in a stable order. Thread-agnostic,
  * so one dismissal hides the same notice in every thread.
