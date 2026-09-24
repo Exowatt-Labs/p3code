@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "New-thread screen › Project settings: the default model now shows its name on one line with the harness (“via Claude”) on a small line beneath, instead of the two fighting for space and wrapping or losing their gap on narrower panes.",
+    ],
   },
   {
     version: "0.0.42-exowatt.95",
