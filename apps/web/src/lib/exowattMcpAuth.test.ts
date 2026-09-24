@@ -1,7 +1,12 @@
 import { EventId, ThreadId, TurnId, type OrchestrationThreadActivity } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveMcpAuthSnapshot, mcpAuthDismissKey, mcpLoginCommand } from "./exowattMcpAuth";
+import {
+  deriveMcpAuthSnapshot,
+  mcpAuthDismissKey,
+  mcpLoginCommand,
+  promptedMcpAuthSnapshot,
+} from "./exowattMcpAuth";
 
 void ThreadId;
 void TurnId;
@@ -137,6 +142,27 @@ describe("deriveMcpAuthSnapshot", () => {
     const snapshot = deriveMcpAuthSnapshot([junk, mixed]);
     expect(snapshot?.harness).toBe("phi");
     expect(snapshot?.servers.map((row) => row.name)).toEqual(["slack"]);
+  });
+});
+
+describe("promptedMcpAuthSnapshot", () => {
+  it("is null for an inventory of signed-out servers nothing has tried to use", () => {
+    expect(promptedMcpAuthSnapshot(null)).toBeNull();
+    expect(promptedMcpAuthSnapshot(deriveMcpAuthSnapshot([INVENTORY]))).toBeNull();
+  });
+
+  it("keeps only the servers a tool failed on in this thread", () => {
+    const failure = activity("evt-2", "2026-09-21T10:05:00.000Z", {
+      harness: "claude",
+      source: "tool-result",
+      partial: true,
+      servers: [{ name: "claude.ai Gmail", status: "needs-auth" }],
+    });
+    const prompted = promptedMcpAuthSnapshot(deriveMcpAuthSnapshot([INVENTORY, failure]));
+    expect(prompted?.needsAuth.map((row) => row.name)).toEqual(["claude.ai Gmail"]);
+    // The full inventory is still there for anything that wants it.
+    expect(prompted?.servers).toHaveLength(4);
+    expect(prompted?.revision).toBe("evt-2");
   });
 });
 
