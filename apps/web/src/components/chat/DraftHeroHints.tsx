@@ -171,12 +171,18 @@ function ProjectCard({
           overridden={project.overridden.includes("model")}
         >
           {project.modelLabel ? (
-            <>
+            // Model name on its own line (truncating), harness on a small
+            // muted line under it: the card's 4-column cell is ~11rem wide, so
+            // "Claude Fable 5.1 via Claude" never fits side by side and one of
+            // the two used to wrap or lose its space.
+            <span className="flex min-w-0 flex-col">
               <span className="truncate">{project.modelLabel}</span>
               {project.harnessLabel ? (
-                <span className="text-muted-foreground/70"> via {project.harnessLabel}</span>
+                <span className="truncate text-xs text-muted-foreground/70">
+                  via {project.harnessLabel}
+                </span>
               ) : null}
-            </>
+            </span>
           ) : (
             <span className="text-muted-foreground/70">No default model</span>
           )}
