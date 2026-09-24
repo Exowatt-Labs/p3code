@@ -169,6 +169,38 @@ it.effect("uses the projected turn to settle a stale setup record", () =>
   }),
 );
 
+it.effect("preserves a setup-script failure in the reconciled activity tone", () =>
+  Effect.gen(function* () {
+    const recorded = recordedSetup("thread-script-failed", "running", "done");
+    const dispatched = yield* run([
+      {
+        ...recorded,
+        payload: {
+          ...recorded.payload,
+          stages: recorded.payload.stages.map((stage) =>
+            stage.id === "setup-script"
+              ? { ...stage, status: "failed" as const, endedAt: startedAt }
+              : stage,
+          ),
+        },
+      },
+    ]);
+
+    assert.equal(dispatched.length, 1);
+    const command = dispatched[0]!;
+    if (command.type !== "thread.activity.append") return assert.fail(command.type);
+    assert.equal(command.activity.tone, "error");
+    assert.equal(command.activity.summary, "Worktree ready");
+    const payload = yield* Schema.decodeUnknownEffect(WorktreeSetupSnapshot)(
+      command.activity.payload,
+    );
+    assert.deepEqual(
+      payload.stages.map((stage) => stage.status),
+      ["done", "failed", "done"],
+    );
+  }),
+);
+
 it.effect(
   "settles an async setup script whose turn already started without failing the setup",
   () =>

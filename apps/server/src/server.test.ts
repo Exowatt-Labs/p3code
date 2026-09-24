@@ -11532,6 +11532,7 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
           "thread.activity.append",
           "thread.turn.start",
           "thread.activity.append",
+          "thread.activity.append",
         ],
       );
       const setupActivities = dispatchedCommands.filter(
@@ -11540,7 +11541,7 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
       );
       assert.deepEqual(
         setupActivities.map((command) => command.activity.kind),
-        ["worktree-setup", "setup-script.requested", "worktree-setup"],
+        ["worktree-setup", "setup-script.requested", "worktree-setup", "worktree-setup"],
       );
       assertTrue(
         setupActivities.every((command) => command.activity.kind !== "setup-script.failed"),

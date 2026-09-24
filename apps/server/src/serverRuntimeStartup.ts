@@ -823,7 +823,7 @@ export const reconcileWorktreeSetups = Effect.gen(function* () {
         threadId,
         activity: {
           id: EventId.make(worktreeSetupActivityId(threadId)),
-          tone: !turnStarted || setupScriptInterrupted ? "error" : "info",
+          tone: interrupted.stages.some((stage) => stage.status === "failed") ? "error" : "info",
           kind: WORKTREE_SETUP_ACTIVITY_KIND,
           summary: !turnStarted
             ? "Worktree setup interrupted by a server restart"
