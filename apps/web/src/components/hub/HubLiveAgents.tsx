@@ -9,6 +9,7 @@ import type {
   AgentPanelModel,
   RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
+import { BotIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -23,6 +24,9 @@ import { cn } from "~/lib/utils";
 import { HubSectionHeader } from "./HubPrimitives";
 
 const MAX_ROWS = 6;
+
+const SUBAGENTS_DESCRIPTION =
+  "Helper agents this thread spawned. Running ones first with a timer, finished ones dimmed.";
 
 const LIVE_STATUSES = new Set(["running", "waiting", "pending"]);
 
@@ -97,10 +101,12 @@ export function HubLiveAgents({
   if (agents.length === 0) {
     return (
       <section>
-        <HubSectionHeader title="Subagents" />
-        <p className="px-1.5 py-1 text-xs text-muted-foreground">
-          None yet. Agents this thread spawns show up here.
-        </p>
+        <HubSectionHeader
+          title="Subagents"
+          icon={<BotIcon />}
+          description={SUBAGENTS_DESCRIPTION}
+        />
+        <p className="px-1.5 py-1 text-xs text-muted-foreground">None yet.</p>
       </section>
     );
   }
@@ -110,6 +116,8 @@ export function HubLiveAgents({
     <section>
       <HubSectionHeader
         title="Subagents"
+        icon={<BotIcon />}
+        description={SUBAGENTS_DESCRIPTION}
         count={live > 0 ? live : undefined}
         action={
           <Button
