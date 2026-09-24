@@ -9898,40 +9898,55 @@ export default function ChatView(props: ChatViewProps) {
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex items-center"
+                  ? // Hero: the whole pane is a scroll container so headline,
+                    // composer and orientation cards stay reachable on short
+                    // windows; `@container` lets the cards key off the pane
+                    // width (sidebar and right panel included) rather than the
+                    // window width.
+                    "@container/draft-hero pointer-events-auto absolute inset-0 z-20 overflow-y-auto overscroll-contain"
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
               <div
                 ref={attachDraftHeroTransitionGroupRef}
-                className="w-full ps-[calc(env(safe-area-inset-left)+0.75rem)] pe-[calc(env(safe-area-inset-right)+0.75rem)] sm:ps-[calc(env(safe-area-inset-left)+1.25rem)] sm:pe-[calc(env(safe-area-inset-right)+1.25rem)]"
+                className={cn(
+                  "w-full ps-[calc(env(safe-area-inset-left)+0.75rem)] pe-[calc(env(safe-area-inset-right)+0.75rem)] sm:ps-[calc(env(safe-area-inset-left)+1.25rem)] sm:pe-[calc(env(safe-area-inset-right)+1.25rem)]",
+                  isDraftHeroState && "flex min-h-full flex-col",
+                )}
               >
                 <div
                   data-chat-composer-stack="true"
-                  className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-3xl"
+                  className={cn(
+                    "group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-3xl",
+                    // Hero: one centered group (auto margins, so an overflowing
+                    // group scrolls from its top instead of losing the
+                    // headline). Single column; on a pane wide enough for the
+                    // composer plus a 16rem card, a second column carries the
+                    // shortcuts beside the composer.
+                    isDraftHeroState &&
+                      "my-auto grid grid-cols-[minmax(0,1fr)] items-start py-6 @min-[68rem]/draft-hero:max-w-[65.25rem] @min-[68rem]/draft-hero:grid-cols-[minmax(0,48rem)_16rem] @min-[68rem]/draft-hero:gap-x-5",
+                  )}
                 >
                   {isDraftHeroState ? (
-                    <div className="absolute inset-x-0 bottom-full z-0">
-                      <div
-                        className="pb-8 group-has-data-[composer-shoulder-tab]/composer-stack:pb-4"
-                        style={
-                          forceExpandedMobileComposer
-                            ? {
-                                viewTransitionName: MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME,
-                              }
-                            : undefined
-                        }
-                      >
-                        <DraftHeroHeadline
-                          draftId={draftId}
-                          activeProjectRef={activeProjectRef}
-                          activeProjectTitle={activeProject?.title ?? null}
-                        />
-                      </div>
+                    <div
+                      className="col-start-1 pb-8 group-has-data-[composer-shoulder-tab]/composer-stack:pb-4"
+                      style={
+                        forceExpandedMobileComposer
+                          ? {
+                              viewTransitionName: MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME,
+                            }
+                          : undefined
+                      }
+                    >
+                      <DraftHeroHeadline
+                        draftId={draftId}
+                        activeProjectRef={activeProjectRef}
+                        activeProjectTitle={activeProject?.title ?? null}
+                      />
                     </div>
                   ) : null}
                   <div
-                    className="relative"
+                    className={cn("relative", isDraftHeroState && "col-start-1")}
                     style={
                       forceExpandedMobileComposer
                         ? { viewTransitionName: MOBILE_COMPOSER_VIEW_TRANSITION_NAME }
@@ -10127,21 +10142,21 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       </div>
                     </ComposerSurface.Shell>
-                    {isDraftHeroState ? (
-                      <DraftHeroHints
-                        keybindings={keybindings}
-                        project={draftHeroProjectSummary}
-                        onOpenProjectSettings={
-                          activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
-                        }
-                        onOpenKeybindings={handleOpenKeybindingsSettings}
-                      />
-                    ) : null}
                     <div
                       aria-hidden
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
                     />
                   </div>
+                  {isDraftHeroState ? (
+                    <DraftHeroHints
+                      keybindings={keybindings}
+                      project={draftHeroProjectSummary}
+                      onOpenProjectSettings={
+                        activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
+                      }
+                      onOpenKeybindings={handleOpenKeybindingsSettings}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
