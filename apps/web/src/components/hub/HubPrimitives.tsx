@@ -3,7 +3,13 @@
  * Density and tokens follow AgentsPanel/DiffPanel: 3-unit gutters, `text-xs`
  * bodies, `text-[.65rem]` uppercase section labels, no hover animations.
  */
-import { CornerUpLeftIcon, PinIcon, PinOffIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CornerUpLeftIcon,
+  PinIcon,
+  PinOffIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -29,20 +35,47 @@ export function HubPathText({
   );
 }
 
+/**
+ * Section chrome. Every section carries an icon and a one-line description
+ * so the panel reads as five named shelves rather than a list of uppercase
+ * words; `open`/`onToggle` turn the title into a disclosure for sections that
+ * fold by default (Connectors).
+ */
 export function HubSectionHeader({
   title,
+  icon,
+  description,
   count,
   action,
+  open,
+  onToggle,
 }: {
   title: string;
+  icon?: ReactNode;
+  /** What lives in this section, in plain words. Shown under the sticky row. */
+  description?: string | undefined;
   count?: number | undefined;
   action?: ReactNode;
+  /** When set with `onToggle`, the title is a disclosure button. */
+  open?: boolean | undefined;
+  onToggle?: (() => void) | undefined;
 }) {
-  return (
-    // Sticky so the section a reader is scrolling through keeps saying what it
-    // is; the panel header above the scroll area never moves at all.
-    <div className="sticky top-0 z-10 flex h-6 items-center gap-2 bg-background px-1.5">
-      <span className="text-[.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+  const collapsible = onToggle !== undefined;
+  const label = (
+    <>
+      {collapsible ? (
+        open ? (
+          <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground/70" />
+        ) : (
+          <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/70" />
+        )
+      ) : null}
+      {icon ? (
+        <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground [&>svg]:size-3.5">
+          {icon}
+        </span>
+      ) : null}
+      <span className="text-[.7rem] font-semibold uppercase tracking-wider text-foreground/80">
         {title}
       </span>
       {count === undefined ? null : (
@@ -50,9 +83,34 @@ export function HubSectionHeader({
           {count}
         </span>
       )}
-      <span className="flex-1" />
-      {action}
-    </div>
+    </>
+  );
+  return (
+    <>
+      {/* Sticky so the section a reader is scrolling through keeps saying what it
+          is; the panel header above the scroll area never moves at all. */}
+      <div className="sticky top-0 z-10 flex h-6 items-center gap-2 bg-background px-1.5">
+        {collapsible ? (
+          <button
+            aria-expanded={open}
+            className="flex min-w-0 items-center gap-1.5 text-left hover:text-foreground"
+            onClick={onToggle}
+            type="button"
+          >
+            {label}
+          </button>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">{label}</span>
+        )}
+        <span className="flex-1" />
+        {action}
+      </div>
+      {description ? (
+        <p className="px-1.5 pb-1 text-[.65rem] leading-snug text-muted-foreground/70">
+          {description}
+        </p>
+      ) : null}
+    </>
   );
 }
 
