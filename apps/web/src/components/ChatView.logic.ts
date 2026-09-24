@@ -276,6 +276,22 @@ export function findRecordedWorktreeSetup(
 }
 
 /**
+ * Follow-up sends can proceed once either the setup stage or the projected
+ * turn proves the handoff. The turn covers stale setup activities after a
+ * restart, while the stage preserves the brief pre-projection gap behavior.
+ */
+export function worktreeSetupBlocksFollowUp(input: {
+  snapshot: WorktreeSetupSnapshot;
+  turnStarted: boolean;
+}): boolean {
+  return (
+    input.snapshot.phase === "running" &&
+    !input.turnStarted &&
+    !input.snapshot.stages.some((stage) => stage.id === "agent" && stage.status === "done")
+  );
+}
+
+/**
  * Which setup snapshot the timeline shows, if any. The live stream wins while
  * it has a newer sequence; the recorded activity covers everything else. A
  * running setup always shows. Once settled, the card stays only while it

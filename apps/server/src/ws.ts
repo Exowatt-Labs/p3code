@@ -1561,6 +1561,13 @@ const makeWsRpcLayer = (
               dispatchFromClient(finalTurnStartCommand),
             );
             yield* track(worktreeSetupTracker.stageStatus(threadId, "agent", "done"));
+            // Persist the handoff before waiting on an async setup script. The
+            // setup activity is the durable fallback after a restart, so it
+            // must record that the turn started even while the script runs.
+            if (tracked) {
+              const handedOff = yield* worktreeSetupTracker.get(threadId);
+              if (handedOff) yield* recordWorktreeSetup(handedOff);
+            }
             // An async setup script outlives the handoff: the snapshot stays
             // running so the client keeps its row next to the agent's work,
             // and settles when the script exits. The turn already started, so

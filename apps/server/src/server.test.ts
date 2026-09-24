@@ -10884,6 +10884,7 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
             "thread.activity.append",
             "thread.turn.start",
             "thread.activity.append",
+            "thread.activity.append",
           ],
         );
         // The checkout can take minutes, so the thread reads as working from
@@ -10952,18 +10953,34 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         );
         assert.deepEqual(
           setupActivities.map((command) => command.activity.kind),
-          ["worktree-setup", "setup-script.requested", "setup-script.started", "worktree-setup"],
+          [
+            "worktree-setup",
+            "setup-script.requested",
+            "setup-script.started",
+            "worktree-setup",
+            "worktree-setup",
+          ],
         );
         // The setup record is upserted under one id: running once the thread
-        // exists, settled at the end, so a late client renders the outcome
-        // without the in-memory tracker.
+        // exists, again after the turn handoff, and settled at the end, so a
+        // late client or a restart can recover the handoff without the
+        // in-memory tracker.
         const runningActivity = setupActivities[0]?.activity;
+        const handoffActivity = setupActivities[3]?.activity;
         const settledActivity = setupActivities.at(-1)?.activity;
         assert.equal(runningActivity?.id, settledActivity?.id);
         assert.equal(settledActivity?.tone, "info");
         assertTrue(Schema.is(WorktreeSetupSnapshot)(runningActivity?.payload));
         if (Schema.is(WorktreeSetupSnapshot)(runningActivity?.payload)) {
           assert.equal(runningActivity.payload.phase, "running");
+        }
+        assertTrue(Schema.is(WorktreeSetupSnapshot)(handoffActivity?.payload));
+        if (Schema.is(WorktreeSetupSnapshot)(handoffActivity?.payload)) {
+          assert.equal(handoffActivity.payload.phase, "running");
+          assert.equal(
+            handoffActivity.payload.stages.find((stage) => stage.id === "agent")?.status,
+            "done",
+          );
         }
         assertTrue(Schema.is(WorktreeSetupSnapshot)(settledActivity?.payload));
         if (Schema.is(WorktreeSetupSnapshot)(settledActivity?.payload)) {
@@ -11175,6 +11192,7 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
           "thread.activity.append",
           "thread.turn.start",
           "thread.activity.append",
+          "thread.activity.append",
         ],
       );
       const finalCommand = dispatchedCommands[3];
@@ -11267,6 +11285,7 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
           "thread.message.user.append",
           "thread.activity.append",
           "thread.turn.start",
+          "thread.activity.append",
           "thread.activity.append",
         ],
       );
@@ -11375,6 +11394,7 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
           "thread.meta.update",
           "thread.activity.append",
           "thread.turn.start",
+          "thread.activity.append",
           "thread.activity.append",
         ],
       );
