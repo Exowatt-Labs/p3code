@@ -63,11 +63,21 @@ export function finalizeExowattChangelogSource(
   if (/^    items: \[\],$/u.test(source.slice(itemsStart, itemsLineEnd))) {
     return { changed: false, source };
   }
-  const itemsEnd = source.indexOf("\n    ],", itemsStart);
+  // The item list is either one line (`items: ["…"],`) or a multi-line block
+  // closed by `    ],`. Searching only for the multi-line closer once ran past
+  // a one-line list into the *next* release's object, which then received the
+  // date meant for the new entry and left the new entry undated (0.0.42-exowatt.90).
+  const itemsLine = source.slice(itemsStart, itemsLineEnd);
+  const itemsEnd = /^    items: \[.*\],$/u.test(itemsLine)
+    ? itemsLineEnd
+    : source.indexOf("\n    ],", itemsStart);
   if (itemsEnd < 0) {
     throw new Error("Could not find the end of the next entry item list.");
   }
-  if (source.slice(itemsStart + "    items: [".length, itemsEnd).trim() === "") {
+  if (
+    itemsEnd !== itemsLineEnd &&
+    source.slice(itemsStart + "    items: [".length, itemsEnd).trim() === ""
+  ) {
     return { changed: false, source };
   }
 
@@ -84,6 +94,13 @@ export function finalizeExowattChangelogSource(
   const datedObject = /\n    date: "[^"]+",/u.test(finalizedObject)
     ? finalizedObject.replace(/\n    date: "[^"]+",/u, `\n    date: "${options.date}",`)
     : finalizedObject.replace(/(    version: "[^"]+",\n)/u, `$1    date: "${options.date}",\n`);
+
+  if ((nextObject.match(/^    version: /gmu) ?? []).length !== 1) {
+    throw new Error("The next changelog entry slice spans more than one release object.");
+  }
+  if (!datedObject.includes(`\n    date: "${options.date}",`)) {
+    throw new Error(`Finalized entry '${options.version}' did not receive date '${options.date}'.`);
+  }
 
   const freshNextEntry = `  {\n${NEXT_VERSION_LINE}\n    upstream: "${options.upstream}",\n    items: [],\n  },\n`;
   return {

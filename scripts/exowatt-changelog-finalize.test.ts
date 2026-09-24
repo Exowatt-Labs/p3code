@@ -71,4 +71,35 @@ describe("exowatt-changelog-finalize", () => {
 
     expect(result).toEqual({ changed: false, source: empty });
   });
+
+  it("dates a one-line item list without touching the release below it", () => {
+    // Regression: 0.0.42-exowatt.90 shipped undated because the object end was
+    // searched from a multi-line `],` closer that a one-line list never has.
+    const oneLine = `export const EXOWATT_CHANGELOG = [
+  {
+    version: EXOWATT_CHANGELOG_NEXT_VERSION,
+    upstream: "0.0.42",
+    items: ["The Hub no longer includes code files."],
+  },
+  {
+    version: "0.0.42-exowatt.89",
+    date: "2026-09-22",
+    upstream: "0.0.42",
+    items: ["Older bullet."],
+  },
+];
+`;
+    const result = finalizeExowattChangelogSource(oneLine, {
+      version: "0.0.42-exowatt.90",
+      upstream: "0.0.42",
+      date: "2026-09-23",
+    });
+    expect(result.changed).toBe(true);
+    expect(result.source).toContain(`version: "0.0.42-exowatt.90",
+    date: "2026-09-23",
+    upstream: "0.0.42",
+    items: ["The Hub no longer includes code files."],`);
+    expect(result.source).toContain(`version: "0.0.42-exowatt.89",
+    date: "2026-09-22",`);
+  });
 });
