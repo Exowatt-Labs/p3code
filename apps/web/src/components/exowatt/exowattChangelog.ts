@@ -30,6 +30,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "The MCP sign-in banner above the composer only appears when the agent actually hits a connector that needs a login during the thread, and it lists just those. A new thread no longer opens onto a stack of Connect buttons for every signed-out claude.ai connector.",
       "Hub Connectors is folded by default: the header says “N connected · M signed out” and only a connector that failed in this thread is shown on its own. Open the section for the full list.",
       "Each Hub section (Tasks, Outputs, Sources, Subagents, Connectors) now has an icon and a one-line description of what it holds.",
+      "The new-thread screen lays out correctly at every window size: headline, composer, Project settings and Shortcuts are centered as one group, the Shortcuts card moves beside the composer whenever the chat pane itself is wide enough (sidebar and right panel counted, not just the window), and a short window scrolls instead of cutting the cards off.",
     ],
   },
   {
