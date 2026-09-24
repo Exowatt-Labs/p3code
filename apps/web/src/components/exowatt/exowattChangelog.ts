@@ -26,7 +26,11 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "The MCP sign-in banner above the composer only appears when the agent actually hits a connector that needs a login during the thread, and it lists just those. A new thread no longer opens onto a stack of Connect buttons for every signed-out claude.ai connector.",
+      "Hub Connectors is folded by default: the header says “N connected · M signed out” and only a connector that failed in this thread is shown on its own. Open the section for the full list.",
+      "Each Hub section (Tasks, Outputs, Sources, Subagents, Connectors) now has an icon and a one-line description of what it holds.",
+    ],
   },
   {
     version: "0.0.42-exowatt.92",
