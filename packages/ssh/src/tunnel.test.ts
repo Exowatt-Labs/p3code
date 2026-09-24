@@ -842,7 +842,7 @@ describe("configured SSH health-check timeout", () => {
           Layer.succeed(HttpClient.HttpClient, slowHttpClient),
           Layer.succeed(NetService.NetService, testNetService),
           SshPasswordPrompt.disabledLayer,
-          SshEnvironmentManager.layer(),
+          SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
           TestClock.layer(),
         );
         yield* Effect.gen(function* () {
@@ -852,12 +852,16 @@ describe("configured SSH health-check timeout", () => {
             manager.ensureEnvironment(target, { probeTimeoutMs }),
           );
           yield* Queue.take(requests);
+          // Let the request fiber register its fake-clock sleep before advancing
+          // the clock; Queue.offer wakes this fiber before Effect.andThen runs.
+          yield* Effect.yieldNow;
           yield* TestClock.adjust(Duration.millis(responseDelayMs));
           const connected = yield* Fiber.join(first);
           const reconnect = yield* Effect.forkChild(
             manager.ensureEnvironment(target, { probeTimeoutMs }),
           );
           yield* Queue.take(requests);
+          yield* Effect.yieldNow;
           yield* TestClock.adjust(Duration.millis(responseDelayMs));
           assert.deepEqual(yield* Fiber.join(reconnect), connected);
           assert.equal(tunnelStarts, 1);
