@@ -60,14 +60,9 @@ describe("electron development launcher", () => {
   });
 
   it("carries the exowatt dev-launcher settings into Dock relaunches", () => {
-    const script = makeDevelopmentLauncherScript({
-      electronBinaryPath: "/repo/node_modules/electron/Electron",
-      mainEntryPath: "/repo/apps/desktop/dist-electron/main.cjs",
-      desktopRoot: "/repo/apps/desktop",
-      environment: {
-        T3CODE_DEV_INSTANCE: "p3code-dev",
-        T3CODE_DESKTOP_KEYCHAIN_APP_NAME: "t3code",
-      },
+    const script = makeDevelopmentEnvironmentScript({
+      T3CODE_DEV_INSTANCE: "p3code-dev",
+      T3CODE_DESKTOP_KEYCHAIN_APP_NAME: "t3code",
     });
 
     assert.include(
@@ -78,29 +73,13 @@ describe("electron development launcher", () => {
       script,
       "if [ -z \"${T3CODE_DESKTOP_KEYCHAIN_APP_NAME:-}\" ]; then export T3CODE_DESKTOP_KEYCHAIN_APP_NAME='t3code'; fi",
     );
-    assert.notInclude(
-      makeDevelopmentLauncherScript({
-        electronBinaryPath: "/repo/node_modules/electron/Electron",
-        mainEntryPath: "/repo/apps/desktop/dist-electron/main.cjs",
-        desktopRoot: "/repo/apps/desktop",
-        environment: {},
-      }),
-      "T3CODE_DESKTOP_KEYCHAIN_APP_NAME",
-    );
+    assert.notInclude(makeDevelopmentEnvironmentScript({}), "T3CODE_DESKTOP_KEYCHAIN_APP_NAME");
   });
 
   it("hands Dock/Spotlight starts to the P3 Code Dev launcher app when one is known", () => {
-    const base = {
-      electronBinaryPath: "/repo/node_modules/electron/Electron",
-      mainEntryPath: "/repo/apps/desktop/dist-electron/main.cjs",
-      desktopRoot: "/repo/apps/desktop",
-    };
-    const script = makeDevelopmentLauncherScript({
-      ...base,
-      environment: {
-        VITE_DEV_SERVER_URL: "http://127.0.0.1:5733",
-        T3CODE_DEV_RELAUNCH_APP: "/Applications/P3 Code Dev.app",
-      },
+    const script = makeDevelopmentEnvironmentScript({
+      VITE_DEV_SERVER_URL: "http://127.0.0.1:5733",
+      T3CODE_DEV_RELAUNCH_APP: "/Applications/P3 Code Dev.app",
     });
     const lines = script.split("\n");
 
@@ -108,19 +87,16 @@ describe("electron development launcher", () => {
     // must run before the baked VITE_DEV_SERVER_URL fallback is exported.
     const shimIndex = lines.findIndex((line) => line.includes("/usr/bin/open -a"));
     const fallbackIndex = lines.findIndex((line) => line.includes("export VITE_DEV_SERVER_URL="));
-    assert.isAbove(shimIndex, 0);
+    assert.equal(shimIndex, 0);
     assert.isBelow(shimIndex, fallbackIndex);
     assert.equal(
       lines[shimIndex],
       "if [ -z \"${VITE_DEV_SERVER_URL:-}\" ] && [ -d '/Applications/P3 Code Dev.app' ]; then exec /usr/bin/open -a '/Applications/P3 Code Dev.app'; fi",
     );
 
-    assert.notInclude(makeDevelopmentLauncherScript({ ...base, environment: {} }), "/usr/bin/open");
+    assert.notInclude(makeDevelopmentEnvironmentScript({}), "/usr/bin/open");
     assert.notInclude(
-      makeDevelopmentLauncherScript({
-        ...base,
-        environment: { T3CODE_DEV_RELAUNCH_APP: "/not/an/app/bundle" },
-      }),
+      makeDevelopmentEnvironmentScript({ T3CODE_DEV_RELAUNCH_APP: "/not/an/app/bundle" }),
       "/usr/bin/open",
     );
   });
