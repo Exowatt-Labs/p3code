@@ -8114,7 +8114,12 @@ export default function ChatView(props: ChatViewProps) {
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
-                  ? "pointer-events-none absolute inset-0 z-20 flex items-center"
+                  ? // Hero: the whole pane is a scroll container so headline,
+                    // composer and orientation cards stay reachable on short
+                    // windows; `@container` lets the cards key off the pane
+                    // width (sidebar and right panel included) rather than the
+                    // window width.
+                    "@container/draft-hero pointer-events-auto absolute inset-0 z-20 overflow-y-auto overscroll-contain"
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
@@ -8419,21 +8424,21 @@ export default function ChatView(props: ChatViewProps) {
                         </div>
                       </div>
                     </ComposerSurface.Shell>
-                    {isDraftHeroState ? (
-                      <DraftHeroHints
-                        keybindings={keybindings}
-                        project={draftHeroProjectSummary}
-                        onOpenProjectSettings={
-                          activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
-                        }
-                        onOpenKeybindings={handleOpenKeybindingsSettings}
-                      />
-                    ) : null}
                     <div
                       aria-hidden
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
                     />
                   </div>
+                  {isDraftHeroState ? (
+                    <DraftHeroHints
+                      keybindings={keybindings}
+                      project={draftHeroProjectSummary}
+                      onOpenProjectSettings={
+                        activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
+                      }
+                      onOpenKeybindings={handleOpenKeybindingsSettings}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
