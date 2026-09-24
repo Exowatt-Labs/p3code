@@ -2,7 +2,12 @@
 //
 // The active thread's harness session reported which of its MCP servers have
 // no working credential (`exowatt.mcp-servers.updated` activities, folded by
-// `deriveMcpAuthSnapshot`). Each row gets a Connect button that runs the
+// `deriveMcpAuthSnapshot`). The banner only appears once a tool of one of
+// those servers actually failed on auth in this thread (`failedInThread`,
+// narrowed by `promptedMcpAuthSnapshot`); the session-start inventory of
+// signed-out servers is Customize › MCP's business, not the composer's, and a
+// new thread should never open onto a wall of Connect buttons.
+// Each listed row gets a Connect button that runs the
 // harness's own login through the server (`harnessMcp.connect`: `claude mcp
 // login`, `codex mcp login`, `phi mcp login`), the same call Customize › MCP
 // makes. A login lands in the harness's credential store, not in the running
@@ -17,6 +22,7 @@ import {
   mcpAuthDismissKey,
   mcpHarnessLabel,
   mcpLoginCommand,
+  promptedMcpAuthSnapshot,
   type McpAuthServerRow,
   type McpAuthSnapshot,
 } from "../../lib/exowattMcpAuth";
@@ -278,10 +284,11 @@ export function mcpAuthBannerItem(input: {
 }
 
 /**
- * The banner item for the active thread, or null when nothing needs a login
- * (or the person dismissed this set of servers, in any thread). Connect
- * outcomes are kept per thread and reset when the session reports a new
- * revision.
+ * The banner item for the active thread, or null when no tool has failed on
+ * auth in it (or the person dismissed this set of servers, in any thread).
+ * Servers that are merely signed out at session start never produce a banner.
+ * Connect outcomes are kept per thread and reset when the session reports a
+ * new revision.
  */
 export function useExowattMcpAuthBannerItem(input: {
   readonly environmentId: EnvironmentId | null;
@@ -290,7 +297,10 @@ export function useExowattMcpAuthBannerItem(input: {
   readonly onOpenMcpSettings: () => void;
   readonly onRestartSession: (() => Promise<unknown> | void) | null;
 }): ComposerBannerStackItem | null {
-  const snapshot = useMemo(() => deriveMcpAuthSnapshot(input.activities), [input.activities]);
+  const snapshot = useMemo(
+    () => promptedMcpAuthSnapshot(deriveMcpAuthSnapshot(input.activities)),
+    [input.activities],
+  );
   const connectMcpServer = useAtomCommand(exowattHarnessConfigEnvironment.connectMcpServer, {
     reportFailure: false,
   });

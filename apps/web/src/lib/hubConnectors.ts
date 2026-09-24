@@ -85,6 +85,13 @@ export interface HubConnectorsModel {
   readonly rows: readonly HubConnectorRow[];
   readonly attention: readonly HubConnectorRow[];
   /**
+   * The rows the agent actually tripped over in this thread: a tool of theirs
+   * failed on auth. These are the only rows the Hub shows without being asked;
+   * the rest of `attention` (signed-out connectors the session never used) is
+   * folded away with everything else.
+   */
+  readonly urgent: readonly HubConnectorRow[];
+  /**
    * Configured, working rows. Disabled servers and catalog entries that were
    * never added are their own lists so the header summary and the collapsed
    * disclosure can count one set and say the same number.
@@ -328,12 +335,14 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
 
   const sorted = [...rows].sort(compareRows);
   const attention = sorted.filter((row) => row.needsAttention);
+  const urgent = attention.filter((row) => row.failedInThread);
   const healthy = sorted.filter((row) => !row.needsAttention && row.status !== "disabled");
   const disabled = sorted.filter((row) => !row.needsAttention && row.status === "disabled");
   const sortedAvailable = [...available].sort(compareRows);
   return {
     rows: [...sorted, ...sortedAvailable],
     attention,
+    urgent,
     healthy,
     disabled,
     available: sortedAvailable,
@@ -344,12 +353,22 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
 }
 
 /**
- * Header copy. The connected count is `healthyCount`, the same number the
- * collapsed disclosure shows, so the two can never disagree.
+ * Header copy. Leads with what failed in this thread, since that is the only
+ * thing the Hub asks the reader to act on; otherwise a neutral inventory
+ * count ("4 connected · 31 signed out · 1 broken"), because a Claude harness
+ * with thirty signed-out claude.ai connectors is normal, not an alarm. The
+ * connected count is `healthyCount`, the same number the collapsed disclosure
+ * shows, so the two can never disagree.
  */
 export function hubConnectorsSummary(model: HubConnectorsModel): string | null {
-  if (model.attentionCount > 0) {
-    return `${model.attentionCount} need${model.attentionCount === 1 ? "s" : ""} attention`;
-  }
-  return model.healthyCount > 0 ? `${model.healthyCount} connected` : null;
+  const urgent = model.urgent.length;
+  if (urgent > 0) return `${urgent} failed in this thread`;
+  const signedOut = model.attention.filter((row) => row.status === "needs-auth").length;
+  const broken = model.attentionCount - signedOut;
+  const parts = [
+    model.healthyCount > 0 ? `${model.healthyCount} connected` : null,
+    signedOut > 0 ? `${signedOut} signed out` : null,
+    broken > 0 ? `${broken} broken` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }

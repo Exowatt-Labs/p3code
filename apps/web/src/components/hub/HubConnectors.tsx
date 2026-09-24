@@ -3,6 +3,13 @@
  * reach, which of them need attention, and a switch for the ones the harness
  * lets P3 toggle.
  *
+ * Folded by default. The only rows shown unasked are the ones whose tool
+ * failed on auth in this thread — the agent ran into them, so the reader may
+ * want to fix them now. A Claude harness typically carries dozens of claude.ai
+ * connectors the person never authorized; those are "signed out" in the
+ * summary line and behind the disclosure, not a wall of Log in buttons on
+ * every new thread.
+ *
  * Every write here is an existing command — `harnessMcp.toggle`, `.connect`,
  * `.add` — and the merge itself is `~/lib/hubConnectors`. Anything this panel
  * cannot finish in one click (pasting a token, editing a broken config) sends
@@ -21,6 +28,7 @@ import {
   ChevronRightIcon,
   ExternalLinkIcon,
   LoaderIcon,
+  PlugIcon,
   PlusIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -196,6 +204,7 @@ export function HubConnectors({
   activities: readonly OrchestrationThreadActivity[];
 }) {
   const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const [healthyOpen, setHealthyOpen] = useState(false);
   const [attentionOpen, setAttentionOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -340,21 +349,33 @@ export function HubConnectors({
   };
 
   if (model.rows.length === 0) return null;
+  const urgent = model.urgent;
+  // The rest of the attention list is what the session merely started signed
+  // out of; it only appears once the section is opened.
+  const rest = model.attention.filter((row) => !row.failedInThread);
   const collapseHealthy = model.healthyCount > HEALTHY_ROWS_BEFORE_COLLAPSE;
-  const collapseAttention = model.attention.length > ATTENTION_ROWS_BEFORE_COLLAPSE + 1;
+  const collapseAttention = rest.length > ATTENTION_ROWS_BEFORE_COLLAPSE + 1;
   const summary = hubConnectorsSummary(model);
 
   return (
     <section>
       <HubSectionHeader
         title="Connectors"
+        icon={<PlugIcon />}
+        description={
+          urgent.length > 0
+            ? "MCP servers the agent can call. The ones below failed in this thread; open the section for everything else."
+            : "MCP servers the agent can call. Nothing failed in this thread; open the section to see the full list."
+        }
+        onToggle={() => setOpen((it) => !it)}
+        open={open}
         action={
           <span className="flex items-center gap-1">
             {summary ? (
               <span
                 className={cn(
                   "text-[.6rem] uppercase tracking-wide",
-                  model.attentionCount > 0 ? "text-warning" : "text-muted-foreground",
+                  urgent.length > 0 ? "text-warning" : "text-muted-foreground",
                 )}
               >
                 {summary}
@@ -372,10 +393,7 @@ export function HubConnectors({
           </span>
         }
       />
-      {(collapseAttention && !attentionOpen
-        ? model.attention.slice(0, ATTENTION_ROWS_BEFORE_COLLAPSE)
-        : model.attention
-      ).map((row) => (
+      {urgent.map((row) => (
         <ConnectorRow
           key={row.id}
           busy={busyId === row.id}
@@ -384,38 +402,12 @@ export function HubConnectors({
           row={row}
         />
       ))}
-      {collapseAttention ? (
-        <button
-          className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
-          onClick={() => setAttentionOpen((open) => !open)}
-          type="button"
-        >
-          {attentionOpen ? (
-            <ChevronDownIcon className="size-3" />
-          ) : (
-            <ChevronRightIcon className="size-3" />
-          )}
-          {attentionOpen
-            ? "Show fewer"
-            : `${model.attention.length - ATTENTION_ROWS_BEFORE_COLLAPSE} more need attention`}
-        </button>
-      ) : null}
-      {collapseHealthy ? (
-        <button
-          className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
-          onClick={() => setHealthyOpen((open) => !open)}
-          type="button"
-        >
-          {healthyOpen ? (
-            <ChevronDownIcon className="size-3" />
-          ) : (
-            <ChevronRightIcon className="size-3" />
-          )}
-          {model.healthyCount} connected
-        </button>
-      ) : null}
-      {!collapseHealthy || healthyOpen
-        ? model.healthy.map((row) => (
+      {open ? (
+        <>
+          {(collapseAttention && !attentionOpen
+            ? rest.slice(0, ATTENTION_ROWS_BEFORE_COLLAPSE)
+            : rest
+          ).map((row) => (
             <ConnectorRow
               key={row.id}
               busy={busyId === row.id}
@@ -423,26 +415,68 @@ export function HubConnectors({
               onToggle={toggle}
               row={row}
             />
-          ))
-        : null}
-      {model.disabled.map((row) => (
-        <ConnectorRow
-          key={row.id}
-          busy={busyId === row.id}
-          onAction={act}
-          onToggle={toggle}
-          row={row}
-        />
-      ))}
-      {model.available.map((row) => (
-        <ConnectorRow
-          key={row.id}
-          busy={busyId === row.id}
-          onAction={act}
-          onToggle={toggle}
-          row={row}
-        />
-      ))}
+          ))}
+          {collapseAttention ? (
+            <button
+              className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
+              onClick={() => setAttentionOpen((it) => !it)}
+              type="button"
+            >
+              {attentionOpen ? (
+                <ChevronDownIcon className="size-3" />
+              ) : (
+                <ChevronRightIcon className="size-3" />
+              )}
+              {attentionOpen
+                ? "Show fewer"
+                : `${rest.length - ATTENTION_ROWS_BEFORE_COLLAPSE} more signed out or broken`}
+            </button>
+          ) : null}
+          {collapseHealthy ? (
+            <button
+              className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
+              onClick={() => setHealthyOpen((it) => !it)}
+              type="button"
+            >
+              {healthyOpen ? (
+                <ChevronDownIcon className="size-3" />
+              ) : (
+                <ChevronRightIcon className="size-3" />
+              )}
+              {model.healthyCount} connected
+            </button>
+          ) : null}
+          {!collapseHealthy || healthyOpen
+            ? model.healthy.map((row) => (
+                <ConnectorRow
+                  key={row.id}
+                  busy={busyId === row.id}
+                  onAction={act}
+                  onToggle={toggle}
+                  row={row}
+                />
+              ))
+            : null}
+          {model.disabled.map((row) => (
+            <ConnectorRow
+              key={row.id}
+              busy={busyId === row.id}
+              onAction={act}
+              onToggle={toggle}
+              row={row}
+            />
+          ))}
+          {model.available.map((row) => (
+            <ConnectorRow
+              key={row.id}
+              busy={busyId === row.id}
+              onAction={act}
+              onToggle={toggle}
+              row={row}
+            />
+          ))}
+        </>
+      ) : null}
     </section>
   );
 }

@@ -15,12 +15,14 @@ import type {
   TurnId,
 } from "@t3tools/contracts";
 import {
+  BookOpenIcon,
   BoxesIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CopyIcon,
   ExternalLinkIcon,
   FileTextIcon,
+  FolderOutputIcon,
   GitPullRequestIcon,
   GlobeIcon,
   MonitorPlayIcon,
@@ -320,6 +322,8 @@ export function HubPanel({
             <section>
               <HubSectionHeader
                 title="Outputs"
+                icon={<FolderOutputIcon />}
+                description="What this thread made: files it wrote, pull requests, previews, attachments."
                 count={outputs.total}
                 action={
                   actions.available ? (
@@ -401,7 +405,12 @@ export function HubPanel({
 
           {sources.total > 0 ? (
             <section>
-              <HubSectionHeader title="Sources" count={sources.total} />
+              <HubSectionHeader
+                title="Sources"
+                icon={<BookOpenIcon />}
+                description="What the agent looked at to get there: pages, searches, MCP tools, skills, files it read."
+                count={sources.total}
+              />
               {sources.links.length > 0 ? (
                 <div>
                   <HubGroupLabel>Links</HubGroupLabel>

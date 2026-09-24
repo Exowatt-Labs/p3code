@@ -5,7 +5,7 @@
  * todos); a provider that never emits a plan gets no section at all.
  */
 import type { OrchestrationThreadActivity, TurnId } from "@t3tools/contracts";
-import { CheckIcon, CircleDashedIcon, LoaderCircleIcon } from "lucide-react";
+import { CheckIcon, CircleDashedIcon, ListChecksIcon, LoaderCircleIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { deriveActivePlanState, planStateFromActivity } from "~/session-logic";
@@ -82,6 +82,8 @@ export function HubTasks({
     <section>
       <HubSectionHeader
         title="Tasks"
+        icon={<ListChecksIcon />}
+        description="The agent's own plan for this thread: what it is on now, then what it finished."
         count={active > 0 ? active : undefined}
         action={
           <span className="font-mono text-[.65rem] tabular-nums text-muted-foreground/70">

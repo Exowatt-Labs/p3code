@@ -269,14 +269,72 @@ describe("healthy vs disabled vs catalog", () => {
   });
 });
 
+describe("urgent rows", () => {
+  it("are only the servers whose tool failed on auth in this thread", () => {
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [
+        inventory({ harness: "claude", servers: [server("gmail"), server("otter"), server("ok")] }),
+      ],
+      runtimeStatusesByHarness: statuses("claude", [
+        runtime("gmail", { needsLogin: true }),
+        runtime("otter", { needsLogin: true }),
+        runtime("ok"),
+      ]),
+      threadServers: [threadRow({ name: "gmail", status: "needs-auth", failedInThread: true })],
+    });
+    expect(model.attention.map((row) => row.name)).toEqual(["gmail", "otter"]);
+    expect(model.urgent.map((row) => row.name)).toEqual(["gmail"]);
+  });
+
+  it("is empty for a fresh thread that has thirty signed-out connectors", () => {
+    const names = Array.from({ length: 30 }, (_, index) => `claude.ai ${index}`);
+    const model = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: names.map((name) => server(name)) })],
+      runtimeStatusesByHarness: statuses(
+        "claude",
+        names.map((name) => runtime(name, { needsLogin: true })),
+      ),
+    });
+    expect(model.attentionCount).toBe(30);
+    expect(model.urgent).toEqual([]);
+    expect(hubConnectorsSummary(model)).toBe("30 signed out");
+  });
+});
+
 describe("hubConnectorsSummary", () => {
-  it("leads with attention and falls back to the connected count", () => {
-    const withProblem = buildHubConnectors({
+  it("leads with in-thread failures, otherwise counts the inventory neutrally", () => {
+    const failedHere = buildHubConnectors({
+      ...base,
+      inventories: [inventory({ harness: "claude", servers: [server("a"), server("b")] })],
+      runtimeStatusesByHarness: statuses("claude", [
+        runtime("a", { needsLogin: true }),
+        runtime("b", { needsLogin: true }),
+      ]),
+      threadServers: [threadRow({ name: "a", status: "needs-auth", failedInThread: true })],
+    });
+    expect(hubConnectorsSummary(failedHere)).toBe("1 failed in this thread");
+
+    const signedOut = buildHubConnectors({
       ...base,
       inventories: [inventory({ harness: "claude", servers: [server("a")] })],
       runtimeStatusesByHarness: statuses("claude", [runtime("a", { needsLogin: true })]),
     });
-    expect(hubConnectorsSummary(withProblem)).toBe("1 needs attention");
+    expect(hubConnectorsSummary(signedOut)).toBe("1 signed out");
+
+    const mixed = buildHubConnectors({
+      ...base,
+      inventories: [
+        inventory({ harness: "claude", servers: [server("a"), server("b"), server("c")] }),
+      ],
+      runtimeStatusesByHarness: statuses("claude", [
+        runtime("a"),
+        runtime("b", { needsLogin: true }),
+        runtime("c", { connectionError: "502" }),
+      ]),
+    });
+    expect(hubConnectorsSummary(mixed)).toBe("1 connected · 1 signed out · 1 broken");
 
     const healthy = buildHubConnectors({
       ...base,
