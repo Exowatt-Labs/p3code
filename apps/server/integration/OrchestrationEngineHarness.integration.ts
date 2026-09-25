@@ -320,7 +320,12 @@ export const makeOrchestrationIntegrationHarness = (
       Layer.provideMerge(ThreadBackgroundLiveness.layer),
       Layer.provideMerge(ThreadPlanProgress.layer),
     );
-    const serverSettingsLayer = ServerSettingsService.layerTest();
+    // The transfer budgets in TransferBudgetReport are calibrated against
+    // upstream's paragraph streaming; P3 Code defaults to token streaming
+    // (exowatt: stream-default), so pin the mode the numbers were taken with.
+    const serverSettingsLayer = ServerSettingsService.layerTest({
+      responseStreamingMode: "paragraph",
+    });
     const runtimeIngestionLayer = ProviderRuntimeIngestionLive.pipe(
       Layer.provideMerge(runtimeServicesLayer),
       Layer.provideMerge(serverSettingsLayer),

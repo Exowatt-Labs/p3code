@@ -2725,7 +2725,7 @@ describe("ProviderRuntimeIngestion", () => {
   });
 
   it("buffers assistant deltas with one lifecycle query per event until completion", async () => {
-    const harness = await createHarness();
+    const harness = await createHarness({ serverSettings: { responseStreamingMode: "paragraph" } });
     const now = "2026-01-01T00:00:00.000Z";
 
     await harness.emitAndDrain([
@@ -3145,7 +3145,7 @@ describe("ProviderRuntimeIngestion", () => {
   });
 
   it("does not create assistant segments for whitespace-only buffered text at approval boundaries", async () => {
-    const harness = await createHarness();
+    const harness = await createHarness({ serverSettings: { responseStreamingMode: "paragraph" } });
     const startedAt = "2026-03-28T06:28:00.000Z";
     const pausedAt = "2026-03-28T06:28:01.000Z";
 
@@ -3536,7 +3536,7 @@ describe("ProviderRuntimeIngestion", () => {
   });
 
   it("delivers finished paragraphs while the rest of the message stays buffered", async () => {
-    const harness = await createHarness();
+    const harness = await createHarness({ serverSettings: { responseStreamingMode: "paragraph" } });
     const now = "2026-01-01T00:00:00.000Z";
     const codex = ProviderDriverKind.make("codex");
     const threadId = asThreadId("thread-1");
@@ -3675,7 +3675,7 @@ describe("ProviderRuntimeIngestion", () => {
   });
 
   it("holds paragraphs that finish inside the pacing window and lands them together", async () => {
-    const harness = await createHarness();
+    const harness = await createHarness({ serverSettings: { responseStreamingMode: "paragraph" } });
     const codex = ProviderDriverKind.make("codex");
     const threadId = asThreadId("thread-1");
     const turnId = asTurnId("turn-paced");
