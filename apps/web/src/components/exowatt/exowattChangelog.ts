@@ -33,6 +33,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     date: "2026-09-24",
     upstream: "0.0.42",
     items: [
+      "Replies now stream in live, token by token, by default. The old default held text back until a paragraph was finished, so long answers looked stuck. Settings › Response streaming still offers the paragraph and wait-for-full-response modes, and the “worse experience” warning when picking token streaming is gone.",
       "New-thread screen › Project settings: the default model now shows its name on one line with the harness (“via Claude”) on a small line beneath, instead of the two fighting for space and wrapping or losing their gap on narrower panes.",
     ],
   },
