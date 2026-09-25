@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.101",
+    date: "2026-09-25",
+    upstream: "0.0.42",
     items: [
       "The Hub has a calmer, theme-coloured redesign. Each section is its own card with an icon tinted in your theme's colour, and the description paragraphs moved into the title's tooltip. Tasks show a progress bar with the current step highlighted, and finished steps fold away. Subagents sit right under Tasks and only appear once the thread has spawned one. Rows are roomier and no longer repeat the filename or host. Connectors is a single quiet line that leaves signed-out servers out of the count.",
     ],
