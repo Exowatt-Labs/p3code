@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "Sidebar: the sort menu, the filter menu and the filter-by-project folder icon are now one control (the sliders icon next to the search field). Pick the project in scope, thread and project sort, the activity window and the device / needs-me / settled filters all in one place; right-click a project in the list for its settings, and Reset clears the project scope along with the filters.",
+    ],
   },
   {
     version: "0.0.42-exowatt.97",

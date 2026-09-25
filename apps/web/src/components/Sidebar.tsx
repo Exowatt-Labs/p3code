@@ -171,7 +171,6 @@ import {
   orderItemsByPreferredIds,
   planPinnedReorder,
   planSidebarThreadDrop,
-  reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
@@ -223,8 +222,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
-import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
-import { ExowattSidebarThreadFilterControl } from "./ExowattSidebarThreadFilterControl";
+import { ExowattSidebarThreadViewControl } from "./ExowattSidebarThreadViewControl";
 import {
   EXOWATT_SIDEBAR_FILTER_DEFAULTS,
   filterExowattSidebarProjects,
@@ -2732,7 +2730,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
-              searchFieldRef={headerSearchRef}
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <Combobox
@@ -2877,7 +2874,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
               trailing={
                 <>
-                  <ExowattSidebarThreadSortControl
+                  <ExowattSidebarThreadViewControl
+                    projects={projectGroups}
+                    projectScopeKey={projectScopeKey}
+                    onProjectScopeChange={setProjectScopeKey}
+                    onOpenProjectSettings={openProjectSettings}
                     mode={sidebarThreadSortMode}
                     groupByProject={sidebarThreadGroupByProject}
                     onModeChange={(mode: ExowattSidebarThreadSortMode) =>
@@ -2890,8 +2891,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     onProjectSortChange={(sort) =>
                       updateClientSettings({ "exowatt.sidebarProjectSort": sort })
                     }
-                  />
-                  <ExowattSidebarThreadFilterControl
                     filter={exowattSidebarFilter}
                     onFilterChange={(patch) =>
                       updateClientSettings({
@@ -2909,7 +2908,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           : { "exowatt.sidebarFilterHideSettled": patch.hideSettled }),
                       })
                     }
-                    onReset={() =>
+                    onReset={() => {
+                      setProjectScopeKey(null);
                       updateClientSettings({
                         "exowatt.sidebarFilterWindow": EXOWATT_SIDEBAR_FILTER_DEFAULTS.window,
                         "exowatt.sidebarFilterThisDevice":
@@ -2917,8 +2917,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         "exowatt.sidebarFilterNeedsMe": EXOWATT_SIDEBAR_FILTER_DEFAULTS.needsMeOnly,
                         "exowatt.sidebarFilterHideSettled":
                           EXOWATT_SIDEBAR_FILTER_DEFAULTS.hideSettled,
-                      })
-                    }
+                      });
+                    }}
                   />
                 </>
               }
