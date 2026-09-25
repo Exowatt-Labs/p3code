@@ -1291,7 +1291,7 @@ export type BackgroundActivitySettings = typeof BackgroundActivitySettings.Type;
  * How assistant text reaches clients while a turn runs.
  * - `turn`: hold the whole message until the turn finishes or pauses.
  * - `paragraph`: deliver each finished paragraph or closed code block.
- * - `token`: forward every provider delta. Legacy, kept for compatibility.
+ * - `token`: forward every provider delta. The P3 Code default.
  */
 export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph", "token"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
@@ -1344,10 +1344,11 @@ export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 export const ServerSettings = Schema.Struct({
   // How assistant text reaches clients during a turn. Deliberately a fresh
   // key (was `enableLegacyTokenStreaming`, before that
-  // `enableAssistantStreaming`): decoding drops the old key, so everyone,
-  // including prior token-streaming opt-ins, resets to the paragraph default.
+  // `enableAssistantStreaming`): decoding drops the old key. Upstream defaults
+  // to `paragraph`; P3 Code defaults to `token` so replies stream live
+  // (exowatt: stream-default).
   responseStreamingMode: ResponseStreamingMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
+    Schema.withDecodingDefault(Effect.succeed("token" as const)),
   ),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Retain the update-era key; recovery now needs an environment-owned opt-in.
