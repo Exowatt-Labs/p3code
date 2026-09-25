@@ -23,14 +23,7 @@ import type {
 } from "@t3tools/contracts";
 import { EXOWATT_CONNECTOR_CATALOG } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ExternalLinkIcon,
-  LoaderIcon,
-  PlugIcon,
-  PlusIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, LoaderIcon, PlugIcon, PlusIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ExowattConnectorIcon } from "~/components/exowatt-customize/ExowattConnectorIcon";
@@ -54,7 +47,7 @@ import { exowattHarnessConfigEnvironment } from "~/state/exowattHarnessConfig";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { HubSectionHeader } from "./HubPrimitives";
+import { HubDisclosure, HubIconTile, HubSection } from "./HubPrimitives";
 
 /** Above this many healthy rows the section collapses them behind a summary. */
 const HEALTHY_ROWS_BEFORE_COLLAPSE = 5;
@@ -68,7 +61,7 @@ const ATTENTION_ROWS_BEFORE_COLLAPSE = 3;
 const EMPTY_INVENTORY: ExowattHarnessMcpInventoryResult = { harnesses: [] };
 
 const STATUS_TONE: Record<HubConnectorRow["status"], string> = {
-  "needs-auth": "text-warning",
+  "needs-auth": "text-warning-foreground",
   failed: "text-destructive",
   "config-error": "text-destructive",
   pending: "text-muted-foreground",
@@ -78,13 +71,13 @@ const STATUS_TONE: Record<HubConnectorRow["status"], string> = {
 };
 
 const STATUS_LABEL: Record<HubConnectorRow["status"], string> = {
-  "needs-auth": "needs sign-in",
-  failed: "unreachable",
-  "config-error": "config error",
-  pending: "connecting",
-  connected: "connected",
-  disabled: "disabled",
-  "not-added": "not added",
+  "needs-auth": "Needs sign-in",
+  failed: "Unreachable",
+  "config-error": "Config error",
+  pending: "Connecting",
+  connected: "Connected",
+  disabled: "Disabled",
+  "not-added": "Not added",
 };
 
 /** `mcp login` only exists for the three harnesses P3 drives logins for. */
@@ -124,25 +117,23 @@ function ConnectorRow({
   return (
     <div
       className={cn(
-        "flex h-9 items-center gap-2 rounded-md px-1.5",
+        "flex h-11 items-center gap-2.5 rounded-lg px-1",
         row.status === "not-added" ? "opacity-60" : null,
       )}
       data-hub-connector={row.name}
       data-hub-connector-status={row.status}
     >
-      <ExowattConnectorIcon name={row.name} url={row.url} className="size-4 shrink-0 rounded-sm" />
+      <HubIconTile>
+        <ExowattConnectorIcon name={row.name} url={row.url} className="size-3.5 rounded-sm" />
+      </HubIconTile>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-xs">{connectorDisplayName(row.name)}</span>
-        <span className="flex min-w-0 items-center gap-1">
-          <span
-            className={cn("shrink-0 text-[.6rem] uppercase tracking-wide", STATUS_TONE[row.status])}
-          >
-            {row.failedInThread ? "failed in thread" : STATUS_LABEL[row.status]}
+        <span className="truncate text-xs text-foreground">{connectorDisplayName(row.name)}</span>
+        <span className="flex min-w-0 items-center gap-1 text-[.6875rem]">
+          <span className={cn("shrink-0", STATUS_TONE[row.status])}>
+            {row.failedInThread ? "Failed in this thread" : STATUS_LABEL[row.status]}
           </span>
           {row.detail ? (
-            <span className="min-w-0 truncate text-[.65rem] text-muted-foreground/70">
-              · {row.detail}
-            </span>
+            <span className="min-w-0 truncate text-muted-foreground/60">· {row.detail}</span>
           ) : null}
         </span>
       </span>
@@ -151,10 +142,10 @@ function ConnectorRow({
           <TooltipTrigger
             render={
               <Button
-                className="h-6 shrink-0 px-2 text-[.65rem]"
+                className="shrink-0"
                 disabled={busy}
                 onClick={() => onAction(row)}
-                size="sm"
+                size="micro"
                 variant="outline"
               >
                 {busy ? <LoaderIcon className="size-3 animate-spin" /> : null}
@@ -357,126 +348,80 @@ export function HubConnectors({
   const collapseAttention = rest.length > ATTENTION_ROWS_BEFORE_COLLAPSE + 1;
   const summary = hubConnectorsSummary(model);
 
+  const renderRow = (row: HubConnectorRow) => (
+    <ConnectorRow
+      key={row.id}
+      busy={busyId === row.id}
+      onAction={act}
+      onToggle={toggle}
+      row={row}
+    />
+  );
+
   return (
-    <section>
-      <HubSectionHeader
-        title="Connectors"
-        icon={<PlugIcon />}
-        description={
-          urgent.length > 0
-            ? "MCP servers the agent can call. The ones below failed in this thread; open the section for everything else."
-            : "MCP servers the agent can call. Nothing failed in this thread; open the section to see the full list."
-        }
-        onToggle={() => setOpen((it) => !it)}
-        open={open}
-        action={
-          <span className="flex items-center gap-1">
-            {summary ? (
-              <span
-                className={cn(
-                  "text-[.6rem] uppercase tracking-wide",
-                  urgent.length > 0 ? "text-warning" : "text-muted-foreground",
-                )}
-              >
-                {summary}
-              </span>
-            ) : null}
-            <Button
-              className="h-5 px-1.5 text-[.65rem] text-muted-foreground"
-              onClick={openMcpSettings}
-              size="sm"
-              variant="ghost"
+    <HubSection
+      title="Connectors"
+      icon={<PlugIcon />}
+      tone={urgent.length > 0 ? "warning" : "neutral"}
+      description={
+        urgent.length > 0
+          ? "MCP servers the agent can call. The ones shown failed in this thread; open the card for everything else."
+          : "MCP servers the agent can call. Nothing failed in this thread; open the card to see the full list."
+      }
+      onToggle={() => setOpen((it) => !it)}
+      open={open}
+      action={
+        <span className="flex min-w-0 items-center gap-1.5">
+          {summary ? (
+            <span
+              className={cn(
+                "truncate text-[.6875rem]",
+                urgent.length > 0 ? "text-warning-foreground" : "text-muted-foreground",
+              )}
             >
-              <ExternalLinkIcon className="size-3" />
-              Manage
-            </Button>
-          </span>
-        }
-      />
-      {urgent.map((row) => (
-        <ConnectorRow
-          key={row.id}
-          busy={busyId === row.id}
-          onAction={act}
-          onToggle={toggle}
-          row={row}
-        />
-      ))}
-      {open ? (
+              {summary}
+            </span>
+          ) : null}
+          <Button
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={openMcpSettings}
+            size="micro"
+            variant="ghost"
+          >
+            Manage
+            <ArrowUpRightIcon />
+          </Button>
+        </span>
+      }
+    >
+      {urgent.length > 0 || open ? (
         <>
-          {(collapseAttention && !attentionOpen
-            ? rest.slice(0, ATTENTION_ROWS_BEFORE_COLLAPSE)
-            : rest
-          ).map((row) => (
-            <ConnectorRow
-              key={row.id}
-              busy={busyId === row.id}
-              onAction={act}
-              onToggle={toggle}
-              row={row}
-            />
-          ))}
-          {collapseAttention ? (
-            <button
-              className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
-              onClick={() => setAttentionOpen((it) => !it)}
-              type="button"
-            >
-              {attentionOpen ? (
-                <ChevronDownIcon className="size-3" />
-              ) : (
-                <ChevronRightIcon className="size-3" />
-              )}
-              {attentionOpen
-                ? "Show fewer"
-                : `${rest.length - ATTENTION_ROWS_BEFORE_COLLAPSE} more signed out or broken`}
-            </button>
+          {urgent.map(renderRow)}
+          {open ? (
+            <>
+              {(collapseAttention && !attentionOpen
+                ? rest.slice(0, ATTENTION_ROWS_BEFORE_COLLAPSE)
+                : rest
+              ).map(renderRow)}
+              {collapseAttention ? (
+                <HubDisclosure onToggle={() => setAttentionOpen((it) => !it)} open={attentionOpen}>
+                  {attentionOpen
+                    ? "Show fewer"
+                    : `${rest.length - ATTENTION_ROWS_BEFORE_COLLAPSE} more signed out or broken`}
+                </HubDisclosure>
+              ) : null}
+              {collapseHealthy ? (
+                <HubDisclosure onToggle={() => setHealthyOpen((it) => !it)} open={healthyOpen}>
+                  {model.healthyCount} connected
+                </HubDisclosure>
+              ) : null}
+              {!collapseHealthy || healthyOpen ? model.healthy.map(renderRow) : null}
+              {model.disabled.map(renderRow)}
+              {model.available.map(renderRow)}
+            </>
           ) : null}
-          {collapseHealthy ? (
-            <button
-              className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
-              onClick={() => setHealthyOpen((it) => !it)}
-              type="button"
-            >
-              {healthyOpen ? (
-                <ChevronDownIcon className="size-3" />
-              ) : (
-                <ChevronRightIcon className="size-3" />
-              )}
-              {model.healthyCount} connected
-            </button>
-          ) : null}
-          {!collapseHealthy || healthyOpen
-            ? model.healthy.map((row) => (
-                <ConnectorRow
-                  key={row.id}
-                  busy={busyId === row.id}
-                  onAction={act}
-                  onToggle={toggle}
-                  row={row}
-                />
-              ))
-            : null}
-          {model.disabled.map((row) => (
-            <ConnectorRow
-              key={row.id}
-              busy={busyId === row.id}
-              onAction={act}
-              onToggle={toggle}
-              row={row}
-            />
-          ))}
-          {model.available.map((row) => (
-            <ConnectorRow
-              key={row.id}
-              busy={busyId === row.id}
-              onAction={act}
-              onToggle={toggle}
-              row={row}
-            />
-          ))}
         </>
       ) : null}
-    </section>
+    </HubSection>
   );
 }

@@ -299,12 +299,12 @@ describe("urgent rows", () => {
     });
     expect(model.attentionCount).toBe(30);
     expect(model.urgent).toEqual([]);
-    expect(hubConnectorsSummary(model)).toBe("30 signed out");
+    expect(hubConnectorsSummary(model)).toBeNull();
   });
 });
 
 describe("hubConnectorsSummary", () => {
-  it("leads with in-thread failures, otherwise counts the inventory neutrally", () => {
+  it("leads with in-thread failures, otherwise counts connected and broken, never signed out", () => {
     const failedHere = buildHubConnectors({
       ...base,
       inventories: [inventory({ harness: "claude", servers: [server("a"), server("b")] })],
@@ -321,7 +321,7 @@ describe("hubConnectorsSummary", () => {
       inventories: [inventory({ harness: "claude", servers: [server("a")] })],
       runtimeStatusesByHarness: statuses("claude", [runtime("a", { needsLogin: true })]),
     });
-    expect(hubConnectorsSummary(signedOut)).toBe("1 signed out");
+    expect(hubConnectorsSummary(signedOut)).toBeNull();
 
     const mixed = buildHubConnectors({
       ...base,
@@ -334,7 +334,7 @@ describe("hubConnectorsSummary", () => {
         runtime("c", { connectionError: "502" }),
       ]),
     });
-    expect(hubConnectorsSummary(mixed)).toBe("1 connected · 1 signed out · 1 broken");
+    expect(hubConnectorsSummary(mixed)).toBe("1 connected · 1 broken");
 
     const healthy = buildHubConnectors({
       ...base,

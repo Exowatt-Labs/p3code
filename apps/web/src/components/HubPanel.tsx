@@ -17,8 +17,6 @@ import type {
 import {
   BookOpenIcon,
   BoxesIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
   CopyIcon,
   ExternalLinkIcon,
   FileTextIcon,
@@ -60,7 +58,14 @@ import { FaviconImage } from "~/components/preview/PreviewFaviconIcon";
 import { HubConnectors } from "./hub/HubConnectors";
 import { HubLiveAgents } from "./hub/HubLiveAgents";
 import { HubTasks } from "./hub/HubTasks";
-import { HubGroupLabel, HubIconAction, HubRow, HubSectionHeader } from "./hub/HubPrimitives";
+import {
+  HubDisclosure,
+  HubGroupLabel,
+  HubIconAction,
+  HubIconTile,
+  HubRow,
+  HubSection,
+} from "./hub/HubPrimitives";
 import { jumpToTranscriptRow } from "./hub/transcriptJump";
 
 export interface HubPanelProps {
@@ -103,8 +108,8 @@ async function copyText(value: string, what: string) {
 function LinkFavicon({ url }: { url: string | undefined }) {
   return (
     <FaviconImage
-      className="size-3 shrink-0 rounded-sm object-contain"
-      fallback={<GlobeIcon className="size-3 shrink-0" />}
+      className="size-3.5 shrink-0 rounded-sm object-contain"
+      fallback={<GlobeIcon className="size-3.5 shrink-0" />}
       sources={[faviconUrlForOrigin(url ?? null, 32)]}
     />
   );
@@ -121,7 +126,7 @@ function HubAddForm({
   const [value, setValue] = useState("");
   return (
     <form
-      className="flex items-center gap-1 px-1.5 py-1"
+      className="mb-1 flex items-center gap-1.5 px-1"
       onSubmit={(event) => {
         event.preventDefault();
         const trimmed = value.trim();
@@ -133,7 +138,7 @@ function HubAddForm({
       <Input
         autoFocus
         aria-label="Path or URL"
-        className="h-6 flex-1 text-xs"
+        className="h-7 flex-1 text-xs"
         onChange={(event) => setValue(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") onCancel();
@@ -141,20 +146,31 @@ function HubAddForm({
         placeholder="Path or URL"
         value={value}
       />
-      <Button className="h-6 px-2 text-[.7rem]" size="sm" type="submit" variant="secondary">
+      <Button size="compact" type="submit" variant="secondary">
         Add
       </Button>
       <HubIconAction label="Cancel" onClick={onCancel}>
-        <XIcon className="size-3" />
+        <XIcon className="size-3.5" />
       </HubIconAction>
     </form>
   );
 }
 
 /**
- * File-shaped rows. The label is the basename and the secondary column is the
- * path shortened against the thread's checkout; the tooltip and copy-path
- * always carry the full path the agent actually touched.
+ * Containing folder of a display path ("src" for "apps/web/src/a.ts"), or null
+ * for a bare name. The row label is already the basename and the tooltip has
+ * the full path, so the secondary column only needs enough to tell two
+ * README.md rows apart.
+ */
+function hubParentFolder(display: string): string | null {
+  const segments = display.split("/").filter((segment) => segment.length > 0);
+  return segments.length < 2 ? null : (segments.at(-2) ?? null);
+}
+
+/**
+ * File-shaped rows. The label is the basename and the secondary column is its
+ * folder; the tooltip and copy-path always carry the full path the agent
+ * actually touched.
  */
 function HubFileRow({
   artifact,
@@ -170,7 +186,7 @@ function HubFileRow({
   onTogglePin: (() => void) | undefined;
 }) {
   const path = artifact.path;
-  const display = path === undefined ? null : hubDisplayPath(path, pathRoots);
+  const folder = path === undefined ? null : hubParentFolder(hubDisplayPath(path, pathRoots));
   return (
     <HubRow
       actions={
@@ -178,13 +194,12 @@ function HubFileRow({
           label="Copy path"
           onClick={() => void copyText(path ?? artifact.label, "path")}
         >
-          <CopyIcon className="size-3" />
+          <CopyIcon className="size-3.5" />
         </HubIconAction>
       }
       count={artifact.count}
-      detail={display}
-      detailIsPath
-      icon={<FileTextIcon className="size-3" />}
+      detail={folder}
+      icon={<FileTextIcon />}
       label={hubArtifactBasename(path ?? artifact.label)}
       onActivate={path ? () => onOpenFile(path) : undefined}
       onJump={onJump}
@@ -259,10 +274,22 @@ export function HubPanel({
 
   const { outputs, sources } = model;
   const empty = model.total === 0;
+  // Group labels only earn their row when a card holds more than one kind.
+  const outputGroups =
+    outputs.files.length +
+    [outputs.pullRequests, outputs.previews, outputs.attachments].filter((it) => it.length > 0)
+      .length;
+  const sourceGroups = [sources.links, sources.searches, sources.mcpServers, sources.skills].filter(
+    (it) => it.length > 0,
+  ).length;
+  const outputLabel = (label: string) =>
+    outputGroups > 1 ? <HubGroupLabel>{label}</HubGroupLabel> : null;
+  const sourceLabel = (label: string) =>
+    sourceGroups > 1 ? <HubGroupLabel>{label}</HubGroupLabel> : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-8 shrink-0 items-center gap-2 border-b border-border/60 px-2">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border/60 px-3">
         <ToggleGroup
           aria-label="Turn filter"
           className="shrink-0"
@@ -274,18 +301,23 @@ export function HubPanel({
           variant="segmented"
         >
           <Toggle aria-label="All turns" value="all">
-            <span className="px-0.5 text-[.65rem]">All turns</span>
+            <span className="px-1 text-[.6875rem]">All turns</span>
           </Toggle>
           <Toggle aria-label="This turn" value="current">
-            <span className="px-0.5 text-[.65rem]">This turn</span>
+            <span className="px-1 text-[.6875rem]">This turn</span>
           </Toggle>
         </ToggleGroup>
         <span className="flex-1" />
         <Menu>
           <MenuTrigger
             render={
-              <Button aria-label="Hub actions" size="icon-micro" variant="ghost">
-                <MoreHorizontalIcon className="size-3.5" />
+              <Button
+                aria-label="Hub actions"
+                className="text-muted-foreground"
+                size="icon-xs"
+                variant="ghost"
+              >
+                <MoreHorizontalIcon className="size-4" />
               </Button>
             }
           />
@@ -299,46 +331,50 @@ export function HubPanel({
       </header>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-4 p-2 pb-4">
+        <div className="flex flex-col gap-3 p-3 pb-6">
           <HubTasks activities={activities} latestTurnId={latestTurnId} />
+          <HubLiveAgents model={agentModel} onOpenAgents={onOpenAgents} />
 
           {empty ? (
-            <div className="flex flex-col items-center gap-2 px-6 py-6 text-center">
-              <BoxesIcon aria-hidden className="size-6 text-muted-foreground/60" />
-              <p className="text-sm font-medium">
-                {turnFilter === "current" && model.totalAllTurns > 0
-                  ? "Nothing from this turn yet"
-                  : "Nothing here yet"}
-              </p>
-              <p className="max-w-56 text-xs text-muted-foreground">
-                {turnFilter === "current" && model.totalAllTurns > 0
-                  ? "Switch to All turns to see everything this thread has produced."
-                  : "Files the agent writes, pull requests, previews, and the pages, tools and skills it consults collect here as the thread works."}
-              </p>
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border/80 px-6 py-8 text-center">
+              <HubIconTile size="section" tone="primary">
+                <BoxesIcon />
+              </HubIconTile>
+              <div className="flex flex-col gap-1">
+                <p className="text-[.8125rem] font-medium text-foreground">
+                  {turnFilter === "current" && model.totalAllTurns > 0
+                    ? "Nothing from this turn yet"
+                    : "Nothing here yet"}
+                </p>
+                <p className="max-w-60 text-xs leading-relaxed text-muted-foreground">
+                  {turnFilter === "current" && model.totalAllTurns > 0
+                    ? "Switch to All turns to see everything this thread has produced."
+                    : "Files the agent writes, pull requests, previews, and the pages and tools it consults collect here."}
+                </p>
+              </div>
             </div>
           ) : null}
 
           {outputs.total > 0 ? (
-            <section>
-              <HubSectionHeader
-                title="Outputs"
-                icon={<FolderOutputIcon />}
-                description="What this thread made: files it wrote, pull requests, previews, attachments."
-                count={outputs.total}
-                action={
-                  actions.available ? (
-                    <HubIconAction label="Add an output" onClick={() => setAddOpen((it) => !it)}>
-                      <PlusIcon className="size-3" />
-                    </HubIconAction>
-                  ) : undefined
-                }
-              />
+            <HubSection
+              title="Outputs"
+              icon={<FolderOutputIcon />}
+              description="What this thread made: files it wrote, pull requests, previews, attachments."
+              count={outputs.total}
+              action={
+                actions.available ? (
+                  <HubIconAction label="Add an output" onClick={() => setAddOpen((it) => !it)}>
+                    <PlusIcon className="size-3.5" />
+                  </HubIconAction>
+                ) : undefined
+              }
+            >
               {addOpen ? (
                 <HubAddForm onCancel={() => setAddOpen(false)} onSubmit={addArtifact} />
               ) : null}
               {outputs.files.map((group) => (
-                <div key={group.id}>
-                  <HubGroupLabel>{group.label}</HubGroupLabel>
+                <div key={group.id} className="flex flex-col gap-0.5">
+                  {outputLabel(group.label)}
                   {group.artifacts.map((artifact) => (
                     <HubFileRow
                       key={artifact.key}
@@ -352,13 +388,13 @@ export function HubPanel({
                 </div>
               ))}
               {outputs.pullRequests.length > 0 ? (
-                <div>
-                  <HubGroupLabel>Pull requests</HubGroupLabel>
+                <div className="flex flex-col gap-0.5">
+                  {outputLabel("Pull requests")}
                   {outputs.pullRequests.map((artifact) => (
                     <HubRow
                       key={artifact.key}
                       detail={artifact.detail ?? null}
-                      icon={<GitPullRequestIcon className="size-3" />}
+                      icon={<GitPullRequestIcon />}
                       label={artifact.label}
                       onActivate={() => openUrl(artifact.url)}
                       onJump={jumpAction(artifact)}
@@ -369,29 +405,33 @@ export function HubPanel({
                 </div>
               ) : null}
               {outputs.previews.length > 0 ? (
-                <div>
-                  <HubGroupLabel>Previews</HubGroupLabel>
-                  {outputs.previews.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      detail={hubArtifactHostname(artifact.url)}
-                      icon={<MonitorPlayIcon className="size-3" />}
-                      label={artifact.label}
-                      onActivate={() => openUrl(artifact.url)}
-                      onJump={jumpAction(artifact)}
-                      onTogglePin={pinAction(artifact)}
-                      pinned={artifact.pinned}
-                    />
-                  ))}
+                <div className="flex flex-col gap-0.5">
+                  {outputLabel("Previews")}
+                  {outputs.previews.map((artifact) => {
+                    const host = hubArtifactHostname(artifact.url);
+                    return (
+                      <HubRow
+                        key={artifact.key}
+                        detail={host && !artifact.label.includes(host) ? host : null}
+                        icon={<MonitorPlayIcon />}
+                        label={artifact.label}
+                        onActivate={() => openUrl(artifact.url)}
+                        onJump={jumpAction(artifact)}
+                        onTogglePin={pinAction(artifact)}
+                        pinned={artifact.pinned}
+                        title={artifact.url ?? artifact.label}
+                      />
+                    );
+                  })}
                 </div>
               ) : null}
               {outputs.attachments.length > 0 ? (
-                <div>
-                  <HubGroupLabel>Attachments</HubGroupLabel>
+                <div className="flex flex-col gap-0.5">
+                  {outputLabel("Attachments")}
                   {outputs.attachments.map((artifact) => (
                     <HubRow
                       key={artifact.key}
-                      icon={<PaperclipIcon className="size-3" />}
+                      icon={<PaperclipIcon />}
                       label={artifact.label}
                       onJump={jumpAction(artifact)}
                       onTogglePin={pinAction(artifact)}
@@ -400,52 +440,54 @@ export function HubPanel({
                   ))}
                 </div>
               ) : null}
-            </section>
+            </HubSection>
           ) : null}
 
           {sources.total > 0 ? (
-            <section>
-              <HubSectionHeader
-                title="Sources"
-                icon={<BookOpenIcon />}
-                description="What the agent looked at to get there: pages, searches, MCP tools, skills, files it read."
-                count={sources.total}
-              />
+            <HubSection
+              title="Sources"
+              icon={<BookOpenIcon />}
+              description="What the agent looked at to get there: pages, searches, MCP tools, skills, files it read."
+              count={sources.total}
+            >
               {sources.links.length > 0 ? (
-                <div>
-                  <HubGroupLabel>Links</HubGroupLabel>
-                  {sources.links.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      actions={
-                        <HubIconAction
-                          label="Open externally"
-                          onClick={() => openUrl(artifact.url)}
-                        >
-                          <ExternalLinkIcon className="size-3" />
-                        </HubIconAction>
-                      }
-                      count={artifact.count}
-                      detail={hubArtifactHostname(artifact.url)}
-                      icon={<LinkFavicon url={artifact.url} />}
-                      label={artifact.label}
-                      onActivate={() => openUrl(artifact.url)}
-                      onJump={jumpAction(artifact)}
-                      onTogglePin={pinAction(artifact)}
-                      pinned={artifact.pinned}
-                      title={artifact.url ?? artifact.label}
-                    />
-                  ))}
+                <div className="flex flex-col gap-0.5">
+                  {sourceLabel("Links")}
+                  {sources.links.map((artifact) => {
+                    const host = hubArtifactHostname(artifact.url);
+                    return (
+                      <HubRow
+                        key={artifact.key}
+                        actions={
+                          <HubIconAction
+                            label="Open externally"
+                            onClick={() => openUrl(artifact.url)}
+                          >
+                            <ExternalLinkIcon className="size-3.5" />
+                          </HubIconAction>
+                        }
+                        count={artifact.count}
+                        detail={host && !artifact.label.includes(host) ? host : null}
+                        icon={<LinkFavicon url={artifact.url} />}
+                        label={artifact.label}
+                        onActivate={() => openUrl(artifact.url)}
+                        onJump={jumpAction(artifact)}
+                        onTogglePin={pinAction(artifact)}
+                        pinned={artifact.pinned}
+                        title={artifact.url ?? artifact.label}
+                      />
+                    );
+                  })}
                 </div>
               ) : null}
               {sources.searches.length > 0 ? (
-                <div>
-                  <HubGroupLabel>Searches</HubGroupLabel>
+                <div className="flex flex-col gap-0.5">
+                  {sourceLabel("Searches")}
                   {sources.searches.map((artifact) => (
                     <HubRow
                       key={artifact.key}
                       count={artifact.count}
-                      icon={<SearchIcon className="size-3" />}
+                      icon={<SearchIcon />}
                       label={artifact.detail ?? artifact.label}
                       onJump={jumpAction(artifact)}
                       onTogglePin={pinAction(artifact)}
@@ -455,52 +497,62 @@ export function HubPanel({
                 </div>
               ) : null}
               {sources.mcpServers.length > 0 ? (
-                <div>
-                  <HubGroupLabel>MCP tools</HubGroupLabel>
+                <div className="flex flex-col gap-0.5">
+                  {sourceLabel("MCP tools")}
                   {sources.mcpServers.map((group) => (
-                    <div key={group.server} className="px-1.5 py-1">
-                      <div className="flex items-center gap-2">
-                        <WrenchIcon className="size-3 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate text-xs">{group.server}</span>
-                        <span className="font-mono text-[.65rem] tabular-nums text-muted-foreground/70">
-                          ×{group.count}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap gap-1 pl-5">
-                        {group.tools.map((entry) => (
-                          <Tooltip key={entry.artifact.key}>
-                            <TooltipTrigger
-                              render={
-                                <button
-                                  className="rounded-full border border-border/60 px-1.5 py-px font-mono text-[.6rem] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                                  onClick={jumpAction(entry.artifact)}
-                                  type="button"
-                                >
-                                  {entry.tool}
-                                  {entry.count > 1 ? (
-                                    <span className="ml-1 tabular-nums">×{entry.count}</span>
-                                  ) : null}
-                                </button>
-                              }
-                            />
-                            <TooltipPopup side="top">
-                              {group.server} · {entry.tool} — jump to source
-                            </TooltipPopup>
-                          </Tooltip>
-                        ))}
+                    <div key={group.server} className="flex gap-2.5 px-1 py-1.5">
+                      <HubIconTile>
+                        <WrenchIcon />
+                      </HubIconTile>
+                      <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                            {group.server}
+                          </span>
+                          {group.count > 1 ? (
+                            <span className="text-[.625rem] tabular-nums text-muted-foreground/60">
+                              ×{group.count}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {group.tools.map((entry) => (
+                            <Tooltip key={entry.artifact.key}>
+                              <TooltipTrigger
+                                render={
+                                  <button
+                                    className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[.625rem] text-muted-foreground hover:bg-primary/12 hover:text-primary"
+                                    onClick={jumpAction(entry.artifact)}
+                                    type="button"
+                                  >
+                                    {entry.tool}
+                                    {entry.count > 1 ? (
+                                      <span className="ml-1 tabular-nums opacity-70">
+                                        ×{entry.count}
+                                      </span>
+                                    ) : null}
+                                  </button>
+                                }
+                              />
+                              <TooltipPopup side="top">
+                                {group.server} · {entry.tool}: jump to where it ran
+                              </TooltipPopup>
+                            </Tooltip>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   ))}
                 </div>
               ) : null}
               {sources.skills.length > 0 ? (
-                <div>
-                  <HubGroupLabel>Skills</HubGroupLabel>
+                <div className="flex flex-col gap-0.5">
+                  {sourceLabel("Skills")}
                   {sources.skills.map((artifact) => (
                     <HubRow
                       key={artifact.key}
                       count={artifact.count}
-                      icon={<SparklesIcon className="size-3" />}
+                      icon={<SparklesIcon />}
                       label={artifact.detail ?? artifact.label}
                       onJump={jumpAction(artifact)}
                       onTogglePin={pinAction(artifact)}
@@ -510,20 +562,14 @@ export function HubPanel({
                 </div>
               ) : null}
               {sources.fileReads.length > 0 ? (
-                <div>
-                  <button
-                    className="flex h-6 w-full items-center gap-1 px-1.5 text-[.65rem] text-muted-foreground hover:text-foreground"
-                    onClick={() => setFileReadsOpen((it) => !it)}
-                    type="button"
+                <div className="flex flex-col gap-0.5">
+                  <HubDisclosure
+                    onToggle={() => setFileReadsOpen((it) => !it)}
+                    open={fileReadsOpen}
                   >
-                    {fileReadsOpen ? (
-                      <ChevronDownIcon className="size-3" />
-                    ) : (
-                      <ChevronRightIcon className="size-3" />
-                    )}
                     {sources.fileReads.length} {sources.fileReads.length === 1 ? "file" : "files"}{" "}
                     read
-                  </button>
+                  </HubDisclosure>
                   {fileReadsOpen ? (
                     <>
                       {sources.fileReads.slice(0, MAX_FILE_READ_ROWS).map((artifact) => (
@@ -537,7 +583,7 @@ export function HubPanel({
                         />
                       ))}
                       {sources.fileReads.length > MAX_FILE_READ_ROWS ? (
-                        <p className="px-1.5 py-1 text-[.65rem] text-muted-foreground/70">
+                        <p className="px-2 py-1 text-[.6875rem] text-muted-foreground/70">
                           Showing the {MAX_FILE_READ_ROWS} most recent of {sources.fileReads.length}
                           . Copy as markdown for the full list.
                         </p>
@@ -546,10 +592,9 @@ export function HubPanel({
                   ) : null}
                 </div>
               ) : null}
-            </section>
+            </HubSection>
           ) : null}
 
-          <HubLiveAgents model={agentModel} onOpenAgents={onOpenAgents} />
           <HubConnectors activities={activities} environmentId={threadRef?.environmentId ?? null} />
         </div>
       </ScrollArea>

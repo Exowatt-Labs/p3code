@@ -354,9 +354,10 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
 
 /**
  * Header copy. Leads with what failed in this thread, since that is the only
- * thing the Hub asks the reader to act on; otherwise a neutral inventory
- * count ("4 connected · 31 signed out · 1 broken"), because a Claude harness
- * with thirty signed-out claude.ai connectors is normal, not an alarm. The
+ * thing the Hub asks the reader to act on; otherwise a short inventory count
+ * ("4 connected · 1 broken"). Signed-out servers are left out of the line: a
+ * Claude harness carrying thirty never-authorized claude.ai connectors is a
+ * settings fact, and they are still listed once the card is opened. The
  * connected count is `healthyCount`, the same number the collapsed disclosure
  * shows, so the two can never disagree.
  */
@@ -367,7 +368,6 @@ export function hubConnectorsSummary(model: HubConnectorsModel): string | null {
   const broken = model.attentionCount - signedOut;
   const parts = [
     model.healthyCount > 0 ? `${model.healthyCount} connected` : null,
-    signedOut > 0 ? `${signedOut} signed out` : null,
     broken > 0 ? `${broken} broken` : null,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(" · ") : null;
