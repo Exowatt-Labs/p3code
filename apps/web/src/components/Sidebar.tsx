@@ -64,14 +64,12 @@ import {
   CircleDashedIcon,
   ClockIcon,
   EyeIcon,
-  FolderIcon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
   MessageSquareIcon,
   PinIcon,
   PinOffIcon,
   PlusIcon,
-  SettingsIcon,
   ShieldQuestionIcon,
   SquarePenIcon,
   TerminalIcon,
@@ -84,7 +82,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -125,7 +122,6 @@ import {
 import { getProjectOrderKey, selectProjectGroupingSettings } from "../logicalProject";
 import {
   buildSidebarProjectSnapshots,
-  projectGroupsSpanEnvironments,
   type SidebarProjectSnapshot,
 } from "../sidebarProjectGrouping";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
@@ -165,7 +161,6 @@ import type { SidebarThreadSummary } from "../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
-import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import {
   ExowattSidebarThreadIcon,
   resolveExowattSidebarThreadIconName,
@@ -182,7 +177,6 @@ import {
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
-  filterSidebarProjectScopeItems,
   formatWorkingDurationLabel,
   hasUnseenCompletion,
   isSidebarNestedLinkClick,
@@ -191,7 +185,6 @@ import {
   orderItemsByPreferredIds,
   planPinnedReorder,
   planSidebarThreadDrop,
-  reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
@@ -262,8 +255,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
-import { ExowattSidebarThreadSortControl } from "./ExowattSidebarThreadSortControl";
-import { ExowattSidebarThreadFilterControl } from "./ExowattSidebarThreadFilterControl";
+import { ExowattSidebarThreadViewControl } from "./ExowattSidebarThreadViewControl";
 import {
   EXOWATT_SIDEBAR_FILTER_DEFAULTS,
   filterExowattSidebarProjects,
@@ -2648,56 +2640,6 @@ export default function Sidebar() {
   // app restarts keep it.
   const projectScopeKey = useUiStateStore((store) => store.sidebarProjectScopeKey);
   const setProjectScopeKey = useUiStateStore((store) => store.setSidebarProjectScopeKey);
-  // {value, label} items let Base UI drive the combobox selection contract
-  // while the popup search filters the same collection.
-  const projectScopeItems = useMemo(
-    () => [
-      { value: "all", label: "All projects" },
-      ...projectGroups.map((project) => ({
-        value: project.projectKey,
-        label: project.displayName,
-      })),
-    ],
-    [projectGroups],
-  );
-  // Same-named projects on two machines are only told apart by where they
-  // live, so rows on another machine carry its icon once the catalog spans
-  // more than one environment; a single-machine catalog stays as it was.
-  const showProjectEnvironments = useMemo(
-    () => projectGroupsSpanEnvironments(projectGroups),
-    [projectGroups],
-  );
-  const projectGroupByScopeKey = useMemo(
-    () => new Map(projectGroups.map((project) => [project.projectKey, project] as const)),
-    [projectGroups],
-  );
-  const selectedProjectScopeItem = useMemo(
-    () =>
-      projectScopeItems.find((item) => item.value === (projectScopeKey ?? "all")) ??
-      projectScopeItems[0]!,
-    [projectScopeItems, projectScopeKey],
-  );
-  const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
-    reduceSidebarProjectScopeMenuState,
-    { open: false, query: "" },
-  );
-  const projectScopeFilter = useComboboxFilter();
-  // Filtering derives from the same React state that controls the input, so
-  // the visible query and the visible list can never desync — the peer wiring
-  // in DiffPanel and BranchToolbarBranchSelector. "All projects" is the default
-  // row, not a searchable entry: it heads the list while the query is empty and
-  // drops out while filtering, so it can't outrank a project match under
-  // autoHighlight and no-hit queries reach the empty state.
-  const filteredProjectScopeItems = useMemo(
-    () =>
-      filterSidebarProjectScopeItems({
-        items: projectScopeItems,
-        query: projectScopeMenuState.query,
-        matches: (item, query) =>
-          projectScopeFilter.contains(item, query, (candidate) => candidate.label),
-      }),
-    [projectScopeFilter, projectScopeItems, projectScopeMenuState.query],
-  );
   const scopedProjectGroup = useMemo(
     () =>
       projectScopeKey === null
@@ -2781,26 +2723,6 @@ export default function Sidebar() {
     },
     [isMobile, router, setOpenMobile],
   );
-  // Anchor for the scope popup: the header search field, not its icon trigger.
-  const headerSearchRef = useRef<HTMLDivElement | null>(null);
-  // Safari can send a click after Ctrl+click opens settings. Ignore that one
-  // selection, then clear the guard when the picker opens again.
-  const suppressNextScopeChangeRef = useRef(false);
-  const highlightedProjectScopeKeyRef = useRef<string | null>(null);
-  const handleProjectSettings = useCallback(
-    (
-      event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLInputElement>,
-      projectGroup: SidebarProjectSnapshot,
-    ) => {
-      event.preventDefault();
-      event.stopPropagation();
-      suppressNextScopeChangeRef.current = true;
-      dispatchProjectScopeMenu({ type: "project-settings-opened" });
-      openProjectSettings(projectGroup);
-    },
-    [openProjectSettings],
-  );
-
   // Keep a dropped row at its destination while its server applies the
   // lifecycle command and any order-key writes. The next pickup waits for
   // this hold so a second drop cannot replace an unconfirmed placement.
@@ -5153,7 +5075,6 @@ export default function Sidebar() {
           // header and would otherwise paint across the search row's outline.
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
-              searchFieldRef={headerSearchRef}
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <Combobox
@@ -5306,7 +5227,11 @@ export default function Sidebar() {
               onClearSearch={clearThreadSearch}
               trailing={
                 <>
-                  <ExowattSidebarThreadSortControl
+                  <ExowattSidebarThreadViewControl
+                    projects={projectGroups}
+                    projectScopeKey={projectScopeKey}
+                    onProjectScopeChange={setProjectScopeKey}
+                    onOpenProjectSettings={openProjectSettings}
                     mode={sidebarThreadSortMode}
                     groupByProject={sidebarThreadGroupByProject}
                     onModeChange={(mode: ExowattSidebarThreadSortMode) =>
@@ -5319,8 +5244,6 @@ export default function Sidebar() {
                     onProjectSortChange={(sort) =>
                       updateClientSettings({ "exowatt.sidebarProjectSort": sort })
                     }
-                  />
-                  <ExowattSidebarThreadFilterControl
                     filter={exowattSidebarFilter}
                     onFilterChange={(patch) =>
                       updateClientSettings({
@@ -5338,7 +5261,8 @@ export default function Sidebar() {
                           : { "exowatt.sidebarFilterHideSettled": patch.hideSettled }),
                       })
                     }
-                    onReset={() =>
+                    onReset={() => {
+                      setProjectScopeKey(null);
                       updateClientSettings({
                         "exowatt.sidebarFilterWindow": EXOWATT_SIDEBAR_FILTER_DEFAULTS.window,
                         "exowatt.sidebarFilterThisDevice":
@@ -5346,8 +5270,8 @@ export default function Sidebar() {
                         "exowatt.sidebarFilterNeedsMe": EXOWATT_SIDEBAR_FILTER_DEFAULTS.needsMeOnly,
                         "exowatt.sidebarFilterHideSettled":
                           EXOWATT_SIDEBAR_FILTER_DEFAULTS.hideSettled,
-                      })
-                    }
+                      });
+                    }}
                   />
                 </>
               }
