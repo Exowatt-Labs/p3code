@@ -330,7 +330,10 @@ import {
   preventRepeatedTerminalCloseShortcut,
   preventTerminalCloseShortcut,
 } from "../lib/terminalCloseShortcut";
-import { resolveNewDraftStartFromOrigin } from "../lib/chatThreadActions";
+import {
+  hasExplicitComposerModelSelection,
+  resolveNewDraftStartFromOrigin,
+} from "../lib/chatThreadActions";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
@@ -411,6 +414,7 @@ import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
 import { isTimelineScrollTarget } from "./chat/timelineScrollTarget";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { DraftHeroDefaultModelPicker } from "./chat/DraftHeroDefaultModelPicker";
 import { DraftHeroHints } from "./chat/DraftHeroHints";
 import { resolveDraftHeroProjectSummary } from "./chat/DraftHeroHints.logic";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
@@ -2523,6 +2527,18 @@ export default function ChatView(props: ChatViewProps) {
     !isServerThread && activeProject
       ? deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings)
       : undefined;
+  // A new project default should show up in the composer the user is
+  // looking at, but an explicit pick in this draft still stands (the same
+  // rule useHandleNewThread applies when it seeds a draft).
+  const handleDraftDefaultModelSaved = useCallback(
+    (selection: ModelSelection) => {
+      if (isServerThread) return;
+      const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      if (hasExplicitComposerModelSelection(draft)) return;
+      setComposerDraftModelSelection(composerDraftTarget, selection, { replaceOptions: true });
+    },
+    [composerDraftTarget, isServerThread, setComposerDraftModelSelection],
+  );
   const handleOpenDraftProjectSettings = useCallback(() => {
     if (!activeDraftLogicalProjectKey) return;
     void navigate({
@@ -11255,6 +11271,20 @@ export default function ChatView(props: ChatViewProps) {
                     <DraftHeroHints
                       keybindings={keybindings}
                       project={draftHeroProjectSummary}
+                      defaultModelControl={
+                        activeProject && supportsProjectSettingsOverrides ? (
+                          <DraftHeroDefaultModelPicker
+                            environmentId={activeProject.environmentId}
+                            projectId={activeProject.id}
+                            settings={settings}
+                            providers={providerStatuses}
+                            providerEntries={providerInstanceEntries}
+                            selection={activeProjectDefaultModelSelection}
+                            onOpenProviderSetup={openProviderSetup}
+                            onSaved={handleDraftDefaultModelSaved}
+                          />
+                        ) : undefined
+                      }
                       onOpenProjectSettings={
                         activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
                       }
