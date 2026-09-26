@@ -17,6 +17,12 @@ interface DraftHeroHintsProps {
   readonly keybindings: ResolvedKeybindingsConfig;
   /** Null while no project is selected: only the shortcuts card renders. */
   readonly project: DraftHeroProjectSummary | null;
+  /**
+   * Inline control that changes the project's default model; when absent the
+   * card shows the model as read-only text (older servers without project
+   * setting overrides).
+   */
+  readonly defaultModelControl?: ReactNode;
   readonly onOpenProjectSettings?: (() => void) | undefined;
   readonly onOpenKeybindings?: (() => void) | undefined;
 }
@@ -41,6 +47,7 @@ const CARD_CLASS =
 export function DraftHeroHints({
   keybindings,
   project,
+  defaultModelControl,
   onOpenProjectSettings,
   onOpenKeybindings,
 }: DraftHeroHintsProps) {
@@ -52,7 +59,11 @@ export function DraftHeroHints({
     <>
       {project ? (
         <div className="col-start-1 mt-5" data-draft-hero-hints="project">
-          <ProjectCard project={project} onOpenProjectSettings={onOpenProjectSettings} />
+          <ProjectCard
+            project={project}
+            defaultModelControl={defaultModelControl}
+            onOpenProjectSettings={onOpenProjectSettings}
+          />
         </div>
       ) : null}
       {shortcuts ? (
@@ -134,9 +145,11 @@ function ShortcutsCard({
 
 function ProjectCard({
   project,
+  defaultModelControl,
   onOpenProjectSettings,
 }: {
   readonly project: DraftHeroProjectSummary;
+  readonly defaultModelControl?: ReactNode;
   readonly onOpenProjectSettings?: (() => void) | undefined;
 }) {
   return (
@@ -170,22 +183,27 @@ function ProjectCard({
           label="Default model"
           overridden={project.overridden.includes("model")}
         >
-          {project.modelLabel ? (
-            // Model name on its own line (truncating), harness on a small
-            // muted line under it: the card's 4-column cell is ~11rem wide, so
-            // "Claude Fable 5.1 via Claude" never fits side by side and one of
-            // the two used to wrap or lose its space.
-            <span className="flex min-w-0 flex-col">
+          {/*
+            Model name on its own line (truncating), harness on a small muted
+            line under it: the card's 4-column cell is ~11rem wide, so "Claude
+            Fable 5.1 via Claude" never fits side by side and one of the two
+            used to wrap or lose its space. With a control, the picker trigger
+            takes the first line.
+          */}
+          <span className="flex min-w-0 flex-1 flex-col">
+            {defaultModelControl ? (
+              defaultModelControl
+            ) : project.modelLabel ? (
               <span className="truncate">{project.modelLabel}</span>
-              {project.harnessLabel ? (
-                <span className="truncate text-xs text-muted-foreground/70">
-                  via {project.harnessLabel}
-                </span>
-              ) : null}
-            </span>
-          ) : (
-            <span className="text-muted-foreground/70">No default model</span>
-          )}
+            ) : (
+              <span className="text-muted-foreground/70">No default model</span>
+            )}
+            {project.harnessLabel ? (
+              <span className="truncate text-xs text-muted-foreground/70">
+                via {project.harnessLabel}
+              </span>
+            ) : null}
+          </span>
         </ProjectFact>
         <ProjectFact
           icon={<ShieldIcon className="size-3.5" aria-hidden />}
