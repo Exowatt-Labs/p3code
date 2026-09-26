@@ -8433,6 +8433,20 @@ export default function ChatView(props: ChatViewProps) {
                     <DraftHeroHints
                       keybindings={keybindings}
                       project={draftHeroProjectSummary}
+                      defaultModelControl={
+                        activeProject && supportsProjectSettingsOverrides ? (
+                          <DraftHeroDefaultModelPicker
+                            environmentId={activeProject.environmentId}
+                            projectId={activeProject.id}
+                            settings={settings}
+                            providers={providerStatuses}
+                            providerEntries={providerInstanceEntries}
+                            selection={activeProjectDefaultModelSelection}
+                            onOpenProviderSetup={openProviderSetup}
+                            onSaved={handleDraftDefaultModelSaved}
+                          />
+                        ) : undefined
+                      }
                       onOpenProjectSettings={
                         activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
                       }
