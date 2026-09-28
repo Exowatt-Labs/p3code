@@ -431,6 +431,7 @@ import {
   deriveComposerSendState,
   dismissBranchMismatchForSession,
   hasEnvironmentReconnectWarningGraceElapsed,
+  shouldFoldReconnectThroughVersionSkew,
   latestTurnStartFailureId,
   scheduleEnvironmentReconnectWarning,
   hasServerAcknowledgedLocalDispatch,
@@ -2795,8 +2796,15 @@ export default function ChatView(props: ChatViewProps) {
     // into one calm line instead of stacking "Failed to connect" on
     // "versions differ". A failed update never folds: its error and retry
     // action must stay visible.
+    // Exowatt: a recorded SSH error must stay visible instead of looking like
+    // a version-skew restart that can finish on its own.
     const reconnectingThroughVersionSkew =
-      serverUpdateState.status === "idle" && environmentReconnecting && versionMismatch !== null;
+      serverUpdateState.status === "idle" &&
+      shouldFoldReconnectThroughVersionSkew({
+        environmentReconnecting,
+        versionMismatchRecorded: versionMismatch !== null,
+        connectionError: unavailableConnection?.error ?? null,
+      });
     // While an update runs, transient connect blips are expected (the server
     // restarts) and the update banner already shows progress. Hard failure
     // phases still surface so the Reconnect action stays reachable.
@@ -2826,6 +2834,7 @@ export default function ChatView(props: ChatViewProps) {
           variant: unavailableConnection.phase === "error" ? "error" : "warning",
           icon: <WifiOffIcon />,
           title: `${activeEnvironmentUnavailableState.label} is ${environmentReconnecting ? "reconnecting" : "offline"}`,
+          description: unavailableConnection.error ?? undefined,
           actions: (
             <>
               {exowattStockRemoteServerAction !== null ? (
