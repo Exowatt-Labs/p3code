@@ -753,7 +753,9 @@ const decodeWorktreeSetupSnapshot = Schema.decodeUnknownOption(WorktreeSetupSnap
  * it. Before the turn started that also strands the persisted user message, so
  * the setup is marked failed and the user is told to send again. After the
  * handoff only an async setup script was still running; its stage is marked
- * failed and the setup settles as done, like any other script failure.
+ * failed and the setup settles as done, like any other script failure. The
+ * projected thread shell's latest turn is also authoritative because older
+ * records may have missed the agent-stage persistence entirely.
  */
 export const reconcileWorktreeSetups = Effect.gen(function* () {
   const crypto = yield* Crypto.Crypto;
@@ -770,9 +772,17 @@ export const reconcileWorktreeSetups = Effect.gen(function* () {
     if (recorded.id !== worktreeSetupActivityId(snapshot.value.threadId)) continue;
     const threadId = snapshot.value.threadId;
 
-    const turnStarted = snapshot.value.stages.some(
-      (stage) => stage.id === "agent" && stage.status === "done",
-    );
+    const projectedThread = yield* query.getThreadShellById(threadId);
+    const turnStarted =
+      snapshot.value.stages.some((stage) => stage.id === "agent" && stage.status === "done") ||
+      (Option.isSome(projectedThread) && projectedThread.value.latestTurn?.startedAt != null);
+    const setupScriptInterrupted =
+      turnStarted &&
+      snapshot.value.setupScript !== null &&
+      snapshot.value.stages.some(
+        (stage) =>
+          stage.id === "setup-script" && (stage.status === "running" || stage.status === "pending"),
+      );
     const interrupted: WorktreeSetupSnapshot = {
       ...snapshot.value,
       phase: turnStarted ? "done" : "failed",
@@ -780,16 +790,28 @@ export const reconcileWorktreeSetups = Effect.gen(function* () {
       error: turnStarted
         ? null
         : "The server restarted before the worktree setup finished. Send the message again.",
-      stages: snapshot.value.stages.map((stage) =>
-        stage.status === "running" || stage.status === "pending"
-          ? {
-              ...stage,
-              status: "failed",
-              endedAt: interruptedAt,
-              detail: "interrupted by a server restart",
-            }
-          : stage,
-      ),
+      stages: snapshot.value.stages.map((stage) => {
+        if (stage.status !== "running" && stage.status !== "pending") return stage;
+        if (!turnStarted) {
+          return {
+            ...stage,
+            status: "failed",
+            endedAt: interruptedAt,
+            detail: "interrupted by a server restart",
+          };
+        }
+        if (stage.id === "setup-script") {
+          return {
+            ...stage,
+            status: setupScriptInterrupted ? "failed" : "skipped",
+            endedAt: interruptedAt,
+            detail: setupScriptInterrupted ? "interrupted by a server restart" : stage.detail,
+          };
+        }
+        // A projected turn proves all checkout prerequisites and the agent
+        // handoff completed, even when the durable setup activity missed them.
+        return { ...stage, status: "done", endedAt: interruptedAt };
+      }),
       sequence: snapshot.value.sequence + 1,
     };
     yield* orchestrationEngine
@@ -799,11 +821,13 @@ export const reconcileWorktreeSetups = Effect.gen(function* () {
         threadId,
         activity: {
           id: EventId.make(worktreeSetupActivityId(threadId)),
-          tone: "error",
+          tone: interrupted.stages.some((stage) => stage.status === "failed") ? "error" : "info",
           kind: WORKTREE_SETUP_ACTIVITY_KIND,
-          summary: turnStarted
-            ? "Setup script interrupted by a server restart"
-            : "Worktree setup interrupted by a server restart",
+          summary: !turnStarted
+            ? "Worktree setup interrupted by a server restart"
+            : setupScriptInterrupted
+              ? "Setup script interrupted by a server restart"
+              : "Worktree ready",
           payload: interrupted,
           turnId: null,
           createdAt: snapshot.value.startedAt,

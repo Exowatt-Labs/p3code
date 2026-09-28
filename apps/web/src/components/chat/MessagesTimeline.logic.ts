@@ -1482,7 +1482,9 @@ export function deriveMessagesTimelineRows(input: {
   const setupHandedOff =
     input.worktreeSetup !== null &&
     input.worktreeSetup !== undefined &&
-    worktreeSetupAgentStarted(input.worktreeSetup) &&
+    // The projected turn is the durable handoff fact. The setup activity can
+    // be stale after a restart, while the pre-projection gap still has no turn
+    // and must keep the full setup card in place.
     input.latestTurn?.startedAt != null;
   const setupRunning = !setupHandedOff && input.worktreeSetup?.phase === "running";
   if (input.worktreeSetup && (!setupHandedOff || input.worktreeSetup.phase !== "running")) {

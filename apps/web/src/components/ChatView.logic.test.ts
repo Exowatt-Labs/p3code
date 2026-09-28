@@ -61,6 +61,7 @@ import {
   resolveDraftPromotionNavigationTarget,
   findRecordedWorktreeSetup,
   resolveVisibleWorktreeSetup,
+  worktreeSetupBlocksFollowUp,
   observeProactivePanelUserChoice,
   resolveProactiveTurnDiffAction,
   resolveThreadMetadataUpdateForNextTurn,

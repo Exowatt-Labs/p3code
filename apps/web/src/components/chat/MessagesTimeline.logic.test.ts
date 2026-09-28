@@ -1279,6 +1279,28 @@ describe("deriveMessagesTimelineRows", () => {
     });
     expect(asyncRows.map((row) => row.kind)).toEqual(["message", "working", "thinking"]);
 
+    // A stale durable activity can miss the agent stage even though the
+    // projected turn proves the handoff happened.
+    const staleRows = deriveMessagesTimelineRows({
+      timelineEntries: [userEntry],
+      latestTurn: liveTurn,
+      isWorking: true,
+      activeTurnStartedAt: "2026-01-01T00:00:00Z",
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      worktreeSetup: {
+        ...asyncSnapshot,
+        stages: [stage("setup-script", "running"), stage("agent", "running")],
+      },
+    });
+    expect(staleRows.map((row) => row.kind)).toEqual([
+      "message",
+      "working",
+      "worktree-setup",
+      "thinking",
+    ]);
+    expect(staleRows[2]).toMatchObject({ kind: "worktree-setup", embedded: true });
+
     // Dispatched but not yet visible as a turn: the full card stays put so
     // nothing collapses during the handoff.
     const handoffRows = deriveMessagesTimelineRows({
