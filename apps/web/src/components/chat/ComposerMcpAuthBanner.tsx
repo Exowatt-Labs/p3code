@@ -9,7 +9,13 @@
 // session, so once one succeeds the banner offers Restart session.
 import type { EnvironmentId, ExowattMcpServersHarness, ThreadId } from "@t3tools/contracts";
 import type { OrchestrationThreadActivity } from "@t3tools/contracts";
-import { ExternalLinkIcon, KeyRoundIcon, LoaderIcon, RotateCcwIcon } from "lucide-react";
+import {
+  ExternalLinkIcon,
+  KeyRoundIcon,
+  LoaderIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+} from "lucide-react";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 import {
@@ -22,6 +28,7 @@ import {
 } from "../../lib/exowattMcpAuth";
 import { cn } from "../../lib/utils";
 import { exowattHarnessConfigEnvironment } from "../../state/exowattHarnessConfig";
+import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ExowattConnectorIcon } from "../exowatt-customize/ExowattConnectorIcon";
 import { describeClaudeLoginOutcome } from "../exowatt-customize/exowattClaudeMcp.logic";
@@ -220,6 +227,8 @@ export function mcpAuthBannerItem(input: {
   readonly onOpenMcpSettings: () => void;
   readonly onRestartSession: (() => void) | null;
   readonly restarting: boolean;
+  readonly onRecheck: () => void;
+  readonly rechecking: boolean;
   readonly onDismiss: () => void;
 }): ComposerBannerStackItem {
   const { snapshot } = input;
@@ -253,6 +262,25 @@ export function mcpAuthBannerItem(input: {
             Restart session
           </Button>
         ) : null}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={input.rechecking}
+                onClick={input.onRecheck}
+              >
+                <RefreshCwIcon className={cn("size-3.5", input.rechecking && "animate-spin")} />
+                Re-check
+              </Button>
+            }
+          />
+          <TooltipPopup side="top">
+            Ask {mcpHarnessLabel(snapshot.harness)} again whether these servers have a credential (a
+            login done elsewhere, or a token that refreshed).
+          </TooltipPopup>
+        </Tooltip>
         <Button size="xs" variant="ghost" onClick={input.onOpenMcpSettings}>
           <ExternalLinkIcon className="size-3.5" />
           MCP settings
@@ -325,6 +353,39 @@ export function useExowattMcpAuthBannerItem(input: {
 
   const { environmentId, threadId, onRestartSession } = input;
   const harness = snapshot?.harness ?? null;
+  // The banner reflects what the session saw at start; a credential that arrived
+  // since (a login in another thread or terminal, a refreshed token) never reaches
+  // it. Re-check asks the harness now and marks rows that already have one, which
+  // surfaces Restart session. The query only exists once asked for.
+  const [recheckKey, setRecheckKey] = useState<string | null>(null);
+  const statusQuery = useEnvironmentQuery(
+    recheckKey !== null && recheckKey === revisionKey && environmentId !== null && harness !== null
+      ? exowattHarnessConfigEnvironment.mcpStatus({
+          environmentId,
+          input: { harness, refresh: true },
+        })
+      : null,
+  );
+  const effectiveOutcomes = useMemo(() => {
+    if (!snapshot || recheckKey !== revisionKey || !statusQuery.data?.available) return outcomes;
+    const byName = new Map(statusQuery.data.servers.map((status) => [status.name, status]));
+    const merged = new Map(outcomes);
+    for (const row of snapshot.needsAuth) {
+      const status = byName.get(row.name);
+      if (status && !status.needsLogin && !status.configError && !merged.has(row.name)) {
+        merged.set(row.name, {
+          kind: "connected",
+          message: "Signed in. Restart the session to use it.",
+        });
+      }
+    }
+    return merged;
+  }, [outcomes, recheckKey, revisionKey, snapshot, statusQuery.data]);
+  const recheck = useCallback(() => {
+    if (revisionKey === null) return;
+    if (recheckKey === revisionKey) statusQuery.refresh();
+    else setRecheckKey(revisionKey);
+  }, [recheckKey, revisionKey, statusQuery]);
   const connect = useCallback(
     (name: string) => {
       if (environmentId === null || harness === null || revisionKey === null) return;
@@ -356,11 +417,13 @@ export function useExowattMcpAuthBannerItem(input: {
   return mcpAuthBannerItem({
     id: `exowatt-mcp-auth:${revisionKey}`,
     snapshot,
-    outcomes,
+    outcomes: effectiveOutcomes,
     onConnect: connect,
     onOpenMcpSettings: input.onOpenMcpSettings,
     onRestartSession: restart,
     restarting,
+    onRecheck: recheck,
+    rechecking: statusQuery.isPending,
     onDismiss: () => dismissMcpAuthKey(dismissKey),
   });
 }
