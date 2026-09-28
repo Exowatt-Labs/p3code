@@ -74,6 +74,39 @@ const testLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
 describe("PhiAdapter", () => {
+  it.effect("stops a session that fails after it is registered", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) =>
+          record.type === "switch_session"
+            ? Effect.fail(
+                new PhiRpcError({ operation: "switch_session", detail: "injected failure" }),
+              )
+            : fake.connection.request(record, timeoutMs),
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      const threadId = ThreadId.make("phi-startup-failure-cleanup");
+      const result = yield* Effect.exit(
+        adapter.startSession({
+          threadId,
+          provider: ProviderDriverKind.make("phi"),
+          cwd: process.cwd(),
+          runtimeMode: "approval-required",
+          resumeCursor: { schemaVersion: 1, sessionPath: "/tmp/resume.jsonl" },
+        }),
+      );
+
+      assert(Exit.isFailure(result));
+      assert.equal(yield* adapter.hasSession(threadId), false);
+      assert.equal(fake.wasTerminated(), true);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("acknowledges steering only when Phi emits the matching user input", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();
