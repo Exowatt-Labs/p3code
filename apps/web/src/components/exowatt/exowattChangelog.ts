@@ -27,6 +27,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
     items: [
+      "P3 tools in Phi threads keep working after a P3 restart or a long idle stretch; if the credential is ever rejected, the agent now tells you to use Restart session.",
       "A project's default model can be changed in two more places: the Default model on the new-thread screen's Project settings card is now a picker (the open draft follows the new default unless you already chose a model in it), and Settings › Project gained the same New threads rows General shows at project scope — model, permissions and workspace — so the card's Edit link lands on a page that can edit them.",
     ],
   },

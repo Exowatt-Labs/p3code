@@ -1228,8 +1228,29 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
 
           const stopped = yield* adapter.stopSession(threadId).pipe(
             Effect.as(true),
-            Effect.catchCause(() => Effect.succeed(false)),
+            Effect.catchCause((cause) =>
+              Effect.logError("provider.session.cleanup-failed-start-stop-failed", {
+                threadId,
+                instanceId,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
           );
+          const stillHasSession = yield* adapter.hasSession(threadId).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("provider.session.cleanup-failed-start-liveness-check-failed", {
+                threadId,
+                instanceId,
+                cause,
+              }).pipe(Effect.as(true)),
+            ),
+          );
+          if (stillHasSession) {
+            yield* Effect.logError("provider.session.cleanup-failed-start-session-remains", {
+              threadId,
+              instanceId,
+            });
+          }
           if (!stopped) return;
           yield* directory
             .upsert({
@@ -1247,6 +1268,8 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         }).pipe(Effect.ignoreCause),
       { discard: true },
     );
+    // The failed start already replaced the old credential, so revoke regardless
+    // of cleanup outcome; retaining it cannot make the abandoned session safe to adopt.
     yield* clearMcpSession(threadId).pipe(Effect.ignoreCause);
   });
 

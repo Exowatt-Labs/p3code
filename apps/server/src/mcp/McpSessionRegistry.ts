@@ -58,6 +58,8 @@ interface RegistryState {
 
 export interface McpSessionRegistryOptions {
   readonly livenessWindowMs?: number;
+  /** Hard upper bound for abandoned records retained for idle-session revival (30 days by default). */
+  readonly retentionWindowMs?: number;
   readonly now?: () => number;
 }
 
@@ -74,6 +76,8 @@ export interface McpSessionRegistryOptions {
  * credential and revokes the old one.
  */
 const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1_000;
+/** Absolute bound for records whose provider session never reports an exit. */
+const DEFAULT_RETENTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 
 const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -101,6 +105,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
   const currentTimeMillis = options.now ? Effect.sync(options.now) : Clock.currentTimeMillis;
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
+  const retentionWindowMs = options.retentionWindowMs ?? DEFAULT_RETENTION_WINDOW_MS;
   const endpoint =
     httpServer.address._tag === "TcpAddress"
       ? `http://${getHttpMcpEndpointHost(httpServer.address.hostname)}:${httpServer.address.port}/mcp`
@@ -130,8 +135,12 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         issuedAt,
       };
       yield* SynchronizedRef.update(state, ({ records }) => {
+        const retentionCutoff = issuedAt - retentionWindowMs;
         const next = new Map(
-          Array.from(records).filter(([, record]) => record.scope.threadId !== request.threadId),
+          Array.from(records).filter(
+            ([, record]) =>
+              record.scope.threadId !== request.threadId && record.lastAliveAt >= retentionCutoff,
+          ),
         );
         next.set(tokenHash, { tokenHash, scope, lastAliveAt: issuedAt });
         return { records: next };

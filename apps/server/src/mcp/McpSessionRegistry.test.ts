@@ -191,6 +191,40 @@ it.effect("expires credentials once their session stops showing signs of life", 
   }),
 );
 
+it.effect("prunes abandoned records after the retention window", () =>
+  Effect.gen(function* () {
+    let timestamp = 1_000;
+    const registry = yield* McpSessionRegistry.__testing
+      .make({
+        now: () => timestamp,
+        livenessWindowMs: 100,
+        retentionWindowMs: 1_000,
+      })
+      .pipe(
+        Effect.provideService(HttpServer.HttpServer, fakeHttpServer),
+        Effect.provideService(ServerEnvironment.ServerEnvironment, fakeEnvironment),
+        Effect.provide(NodeServices.layer),
+      );
+    const abandoned = yield* registry.issue({
+      threadId: ThreadId.make("thread-abandoned"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      capabilities: new Set(),
+    });
+    const abandonedToken = abandoned.config.authorizationHeader.replace(/^Bearer\s+/, "");
+
+    timestamp += 1_001;
+    yield* registry.issue({
+      threadId: ThreadId.make("thread-new"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      capabilities: new Set(),
+    });
+    // If the old record were still retained, touch would revive it despite its
+    // liveness timeout. The issue-time backstop must have removed it.
+    yield* registry.touch(ThreadId.make("thread-abandoned"));
+    expect(yield* registry.resolve(abandonedToken)).toBeUndefined();
+  }),
+);
+
 it.effect("keeps a credential alive across turns that never touch an MCP tool", () =>
   Effect.gen(function* () {
     let timestamp = 1_000;
