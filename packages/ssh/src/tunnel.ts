@@ -1647,45 +1647,62 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     return tunnelEntry;
   });
 
+  const checkExistingTunnelEntry = Effect.fn("ssh/tunnel.checkExistingTunnelEntry")(function* (
+    key: string,
+    resolvedTarget: DesktopSshEnvironmentTarget,
+    probeTimeoutMs: number,
+  ): Effect.fn.Return<
+    SshTunnelEntry | null,
+    SshEnvironmentEffectError,
+    SshEnvironmentEffectContext
+  > {
+    const entry = tunnels.get(key) ?? null;
+    if (entry === null) {
+      return null;
+    }
+
+    yield* Effect.logDebug("ssh.environment.tunnel.existing.check", {
+      ...sshTargetLogFields(resolvedTarget),
+      key,
+      localPort: entry.localPort,
+      remotePort: entry.remotePort,
+    });
+    const readinessExit = yield* Effect.exit(
+      waitForHttpReady({
+        baseUrl: entry.httpBaseUrl,
+        timeoutMs: Math.max(2_000, probeTimeoutMs * 2),
+        probeTimeoutMs,
+      }),
+    );
+    if (Exit.isSuccess(readinessExit)) {
+      yield* Effect.logDebug("ssh.environment.tunnel.reused", {
+        ...sshTargetLogFields(resolvedTarget),
+        key,
+        localPort: entry.localPort,
+        remotePort: entry.remotePort,
+      });
+      return entry;
+    }
+    yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
+      ...sshTargetLogFields(resolvedTarget),
+      key,
+      localPort: entry.localPort,
+      remotePort: entry.remotePort,
+      cause: readinessExit.cause,
+    });
+    yield* closeTunnelEntry(entry);
+    return null;
+  });
+
   const ensureTunnelEntry = Effect.fn("ssh/tunnel.ensureTunnelEntry")(function* (
     key: string,
     resolvedTarget: DesktopSshEnvironmentTarget,
     probeTimeoutMs: number,
     runner?: RemoteT3RunnerOptions,
+    existingEntry?: SshTunnelEntry | null,
   ): Effect.fn.Return<SshTunnelEntry, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
-    const entry = tunnels.get(key) ?? null;
-
-    if (entry !== null) {
-      yield* Effect.logDebug("ssh.environment.tunnel.existing.check", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-      });
-      const readinessExit = yield* Effect.exit(
-        waitForHttpReady({
-          baseUrl: entry.httpBaseUrl,
-          timeoutMs: Math.max(2_000, probeTimeoutMs * 2),
-          probeTimeoutMs,
-        }),
-      );
-      if (Exit.isSuccess(readinessExit)) {
-        yield* Effect.logDebug("ssh.environment.tunnel.reused", {
-          ...sshTargetLogFields(resolvedTarget),
-          key,
-          localPort: entry.localPort,
-          remotePort: entry.remotePort,
-        });
-        return entry;
-      }
-      yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-        cause: readinessExit.cause,
-      });
-      yield* closeTunnelEntry(entry);
+    if (existingEntry !== undefined && existingEntry !== null) {
+      return existingEntry;
     }
 
     return yield* createTunnelEntry({
@@ -1729,34 +1746,38 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     });
     const resolvedRunner =
       options.resolveCliRunner === undefined ? undefined : yield* options.resolveCliRunner;
-    // Exowatt: a live tunnel already launched with a prepared runner keeps it;
-    // otherwise let the hook prepare the remote (install/verify) first.
-    const liveRunner = tunnels.get(key)?.runner;
-    const prepareRemoteRunner = options.prepareRemoteRunner;
-    const runner =
-      prepareRemoteRunner === undefined
-        ? resolvedRunner
-        : liveRunner !== undefined
-          ? liveRunner
-          : yield* runWithSshAuth({
-              key,
-              target: resolvedTarget,
-              operation: (authOptions) =>
-                prepareRemoteRunner(resolvedTarget, resolvedRunner, authOptions),
-            });
-    yield* Effect.logDebug("ssh.environment.runner.resolved", {
-      ...sshTargetLogFields(resolvedTarget),
-      ...sshRunnerLogFields(runner),
-      key,
-    });
     return yield* withTargetLock(
       key,
       Effect.gen(function* () {
+        // Exowatt: probe the cached entry before reusing its runner. A tunnel
+        // can survive in this map after its SSH process died, while the remote
+        // runner may have a staged exact-version upgrade waiting to be used.
+        const probeTimeoutMs = requestOptions?.probeTimeoutMs ?? SSH_READY_PROBE_TIMEOUT_MS;
+        const existingEntry = yield* checkExistingTunnelEntry(key, resolvedTarget, probeTimeoutMs);
+        const liveRunner = existingEntry?.runner;
+        const prepareRemoteRunner = options.prepareRemoteRunner;
+        const runner =
+          prepareRemoteRunner === undefined
+            ? resolvedRunner
+            : liveRunner !== undefined
+              ? liveRunner
+              : yield* runWithSshAuth({
+                  key,
+                  target: resolvedTarget,
+                  operation: (authOptions) =>
+                    prepareRemoteRunner(resolvedTarget, resolvedRunner, authOptions),
+                });
+        yield* Effect.logDebug("ssh.environment.runner.resolved", {
+          ...sshTargetLogFields(resolvedTarget),
+          ...sshRunnerLogFields(runner),
+          key,
+        });
         const entry = yield* ensureTunnelEntry(
           key,
           resolvedTarget,
-          requestOptions?.probeTimeoutMs ?? SSH_READY_PROBE_TIMEOUT_MS,
+          probeTimeoutMs,
           runner,
+          existingEntry,
         );
 
         const pairingResult = requestOptions?.issuePairingToken

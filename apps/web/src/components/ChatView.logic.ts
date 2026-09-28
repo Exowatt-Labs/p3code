@@ -429,6 +429,16 @@ export function hasEnvironmentReconnectWarningGraceElapsed(
   return activeEnvironmentId !== null && activeEnvironmentId === elapsedEnvironmentId;
 }
 
+export function shouldFoldReconnectThroughVersionSkew(input: {
+  environmentReconnecting: boolean;
+  versionMismatchRecorded: boolean;
+  connectionError: string | null;
+}): boolean {
+  return (
+    input.environmentReconnecting && input.versionMismatchRecorded && input.connectionError === null
+  );
+}
+
 export function startNewThreadForProject(
   projectRef: ScopedProjectRef | null,
   handleNewThread: (projectRef: ScopedProjectRef) => Promise<unknown>,
