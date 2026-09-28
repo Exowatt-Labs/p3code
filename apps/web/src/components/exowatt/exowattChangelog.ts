@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.105",
+    date: "2026-09-28",
+    upstream: "0.0.42",
     items: [
       "A project's default model can be changed in two more places: the Default model on the new-thread screen's Project settings card is now a picker (the open draft follows the new default unless you already chose a model in it), and Settings › Project gained the same New threads rows General shows at project scope — model, permissions and workspace — so the card's Edit link lands on a page that can edit them.",
     ],
