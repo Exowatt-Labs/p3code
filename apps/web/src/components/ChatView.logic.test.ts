@@ -1316,6 +1316,30 @@ describe("environment reconnect warning grace", () => {
       false,
     );
   });
+
+  it("only folds version-skew reconnects without a recorded connection error", () => {
+    expect(
+      shouldFoldReconnectThroughVersionSkew({
+        environmentReconnecting: true,
+        versionMismatchRecorded: true,
+        connectionError: null,
+      }),
+    ).toBe(true);
+    expect(
+      shouldFoldReconnectThroughVersionSkew({
+        environmentReconnecting: true,
+        versionMismatchRecorded: true,
+        connectionError: "ssh: connect to host 100.73.176.90 port 2222: Connection refused",
+      }),
+    ).toBe(false);
+    expect(
+      shouldFoldReconnectThroughVersionSkew({
+        environmentReconnecting: false,
+        versionMismatchRecorded: true,
+        connectionError: null,
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("resolveComposerProviderSelection", () => {
