@@ -16,8 +16,11 @@ import { MarkdownTextPrimitive } from "./MarkdownTextPrimitive";
 import { markdownFileIconSource } from "./markdownFileIcons";
 import { markdownLinkIconSource } from "./markdownLinkIcons";
 import { resolveMarkdownFileIcon, resolveMarkdownLinkIcon } from "./markdownLinks";
-import type { NativeMarkdownTextRun } from "./nativeMarkdownText";
-import { nativeMarkdownContextCopyRanges } from "./nativeMarkdownText";
+import {
+  nativeMarkdownContextCopyRanges,
+  nativeMarkdownLinkPressHandler,
+  type NativeMarkdownTextRun,
+} from "./nativeMarkdownText";
 import type {
   MarkdownFileContextMenu,
   NativeMarkdownTextStyle,
@@ -350,12 +353,10 @@ export function NativeMarkdownSelectableText(props: {
       {keyedRuns.map(({ key, run, text, linkIcon, chip, androidChip }) => {
         const href = run.href;
         const contextMenu = run.fileIcon && href ? menu?.fileContextMenu(href) : undefined;
-        const onPress = href
-          ? () => {
-              if (props.onLinkPress) props.onLinkPress(href);
-              else void Linking.openURL(href);
-            }
-          : undefined;
+        const onPress = nativeMarkdownLinkPressHandler(href, (target) => {
+          if (props.onLinkPress) props.onLinkPress(target);
+          else void Linking.openURL(target);
+        });
         return (
           <MarkdownTextPrimitive
             key={key}

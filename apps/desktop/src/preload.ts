@@ -209,6 +209,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.MENU_ACTION_CHANNEL, wrappedListener);
     };
   },
+  onNavigationHistory: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, direction: unknown) => {
+      if (direction !== "back" && direction !== "forward") return;
+      listener(direction);
+    };
+    ipcRenderer.on(IpcChannels.NAVIGATE_HISTORY_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.NAVIGATE_HISTORY_CHANNEL, wrappedListener);
+    };
+  },
   onSnapShotEvent: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
       if (!isSnapShotEvent(event)) return;

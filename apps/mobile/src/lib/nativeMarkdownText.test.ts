@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { MarkdownNode } from "react-native-nitro-markdown/headless";
 
 import {
@@ -7,6 +7,7 @@ import {
   nativeMarkdownDocumentRuns,
   nativeMarkdownListItemBlocks,
   nativeMarkdownTextRuns,
+  nativeMarkdownLinkPressHandler,
   nativeMarkdownWithPreservedSoftBreaks,
   nativeMarkdownContextCopyRanges,
   contextChipPresentation,
@@ -103,6 +104,25 @@ describe("nativeMarkdownTextRuns", () => {
         externalHost: "example.com",
       },
     ]);
+  });
+
+  it("keeps canonical p3 links pressable through native document runs", () => {
+    const href = "p3://thread/thread-1";
+    const onLinkPress = vi.fn();
+    const runs = nativeMarkdownDocumentRuns({
+      type: "document",
+      children: [
+        {
+          type: "paragraph",
+          children: [{ type: "link", href, children: [{ type: "text", content: "Thread" }] }],
+        },
+      ],
+    });
+
+    expect(runs).toEqual([{ text: "Thread", href, role: "body" }]);
+    nativeMarkdownLinkPressHandler(runs[0]?.href, onLinkPress)?.();
+    expect(onLinkPress).toHaveBeenCalledOnce();
+    expect(onLinkPress).toHaveBeenCalledWith(href);
   });
 
   it("preserves inline emphasis and code styles", () => {

@@ -159,6 +159,14 @@ export interface NativeMarkdownTextRun {
   readonly paragraphSpacing?: number;
 }
 
+/** Build the press callback used by native markdown runs, retaining the run's canonical href. */
+export function nativeMarkdownLinkPressHandler(
+  href: string | undefined,
+  onLinkPress: (href: string) => void,
+): (() => void) | undefined {
+  return href ? () => onLinkPress(href) : undefined;
+}
+
 export type NativeMarkdownDocumentChunk =
   | {
       readonly kind: "selectable";
