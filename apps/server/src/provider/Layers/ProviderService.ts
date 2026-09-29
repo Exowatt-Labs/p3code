@@ -1204,6 +1204,75 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     Effect.map((map) => Array.from(map.entries())),
   );
 
+  const cleanupFailedStart = Effect.fn("cleanupFailedStart")(function* (threadId: ThreadId) {
+    const currentAdapters = yield* getAdapterEntries;
+    yield* Effect.forEach(
+      currentAdapters,
+      ([instanceId, adapter]) =>
+        Effect.gen(function* () {
+          const hasSession = yield* adapter.hasSession(threadId);
+          if (!hasSession) return;
+
+          const session = yield* adapter.listSessions().pipe(
+            Effect.map((sessions) => sessions.find((candidate) => candidate.threadId === threadId)),
+            Effect.orElseSucceed(() => undefined),
+          );
+          if (session) {
+            // Keep the persisted resume state and provider identity coherent
+            // before marking the session stopped, as stopSession does.
+            yield* upsertSessionBinding(
+              { ...session, providerInstanceId: instanceId },
+              threadId,
+            ).pipe(Effect.ignoreCause);
+          }
+
+          const stopped = yield* adapter.stopSession(threadId).pipe(
+            Effect.as(true),
+            Effect.catchCause((cause) =>
+              Effect.logError("provider.session.cleanup-failed-start-stop-failed", {
+                threadId,
+                instanceId,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+          const stillHasSession = yield* adapter.hasSession(threadId).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("provider.session.cleanup-failed-start-liveness-check-failed", {
+                threadId,
+                instanceId,
+                cause,
+              }).pipe(Effect.as(true)),
+            ),
+          );
+          if (stillHasSession) {
+            yield* Effect.logError("provider.session.cleanup-failed-start-session-remains", {
+              threadId,
+              instanceId,
+            });
+          }
+          if (!stopped) return;
+          yield* directory
+            .upsert({
+              threadId,
+              provider: adapter.provider,
+              providerInstanceId: instanceId,
+              status: "stopped",
+              runtimePayload: {
+                activeTurnId: null,
+                continueAfterServerUpdate: null,
+                continueAfterServerUpdatePrepared: null,
+              },
+            })
+            .pipe(Effect.ignoreCause);
+        }).pipe(Effect.ignoreCause),
+      { discard: true },
+    );
+    // The failed start already replaced the old credential, so revoke regardless
+    // of cleanup outcome; retaining it cannot make the abandoned session safe to adopt.
+    yield* clearMcpSession(threadId).pipe(Effect.ignoreCause);
+  });
+
   // Rebuild the map of id → adapter from the registry and fork a new event
   // subscription for every instance that is either brand new or whose adapter
   // identity changed (indicating the underlying `ProviderInstance` was torn
@@ -1299,7 +1368,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
           ...(hasResumeCursor ? { resumeCursor: input.binding.resumeCursor } : {}),
           runtimeMode: input.binding.runtimeMode ?? "full-access",
         })
-        .pipe(Effect.onError(() => clearMcpSession(input.binding.threadId)));
+        .pipe(Effect.onError(() => cleanupFailedStart(input.binding.threadId)));
       if (resumed.provider !== adapter.provider) {
         yield* clearMcpSession(input.binding.threadId);
         return yield* toValidationError(
@@ -1527,7 +1596,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
             ...(effectiveCwd !== undefined ? { cwd: effectiveCwd } : {}),
             ...(effectiveResumeCursor !== undefined ? { resumeCursor: effectiveResumeCursor } : {}),
           })
-          .pipe(Effect.onError(() => clearMcpSession(threadId)));
+          .pipe(Effect.onError(() => cleanupFailedStart(threadId)));
 
         if (session.provider !== adapter.provider) {
           yield* clearMcpSession(threadId);

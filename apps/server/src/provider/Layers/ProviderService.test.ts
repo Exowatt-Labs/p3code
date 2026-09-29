@@ -2887,6 +2887,56 @@ routing.layer("ProviderServiceLive routing", (it) => {
     }),
   );
 
+  it.effect("cleans up every adapter session when a replacement start fails", () =>
+    Effect.gen(function* () {
+      const provider = yield* ProviderService.ProviderService;
+      const directory = yield* ProviderSessionDirectory.ProviderSessionDirectory;
+      const threadId = asThreadId("thread-provider-replacement-failure");
+
+      yield* provider.startSession(threadId, {
+        provider: ProviderDriverKind.make("codex"),
+        providerInstanceId: codexInstanceId,
+        threadId,
+        cwd: fixtureCwd("project-provider-replacement-failure"),
+        runtimeMode: "full-access",
+      });
+
+      routing.codex.stopSession.mockClear();
+      routing.claude.stopSession.mockClear();
+      routing.claude.startSession.mockImplementationOnce(
+        () =>
+          Effect.fail(
+            new ProviderAdapterRequestError({
+              provider: String(CLAUDE_AGENT_DRIVER),
+              method: "startSession",
+              detail: "simulated replacement failure",
+            }),
+          ) as unknown as ReturnType<typeof routing.claude.startSession>,
+      );
+
+      const failure = yield* provider
+        .startSession(threadId, {
+          provider: ProviderDriverKind.make("claudeAgent"),
+          providerInstanceId: claudeAgentInstanceId,
+          threadId,
+          cwd: fixtureCwd("project-provider-replacement-failure"),
+          runtimeMode: "full-access",
+        })
+        .pipe(Effect.flip);
+
+      assert.instanceOf(failure, ProviderAdapterRequestError);
+      assert.equal(yield* routing.codex.hasSession(threadId), false);
+      assert.equal(routing.codex.stopSession.mock.calls.length, 1);
+      assert.equal(routing.claude.stopSession.mock.calls.length, 0);
+      const binding = yield* directory.getBinding(threadId);
+      assert(Option.isSome(binding));
+      if (Option.isSome(binding)) {
+        assert.equal(binding.value.status, "stopped");
+        assert.equal(binding.value.providerInstanceId, codexInstanceId);
+      }
+    }),
+  );
+
   it.effect("recovers stale sessions for sendTurn using persisted cwd", () =>
     Effect.gen(function* () {
       const provider = yield* ProviderService.ProviderService;
