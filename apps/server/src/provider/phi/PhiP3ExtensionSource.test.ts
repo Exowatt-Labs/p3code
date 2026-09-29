@@ -60,5 +60,6 @@ describe("PhiP3ExtensionSource thread tools", () => {
     // Tool calls go through a real MCP handshake, not bare tools/call posts.
     expect(PHI_P3_EXTENSION_SOURCE).toContain('method: "initialize"');
     expect(PHI_P3_EXTENSION_SOURCE).toContain("mcp-session-id");
+    expect(PHI_P3_EXTENSION_SOURCE).toContain("P3 toolkit credential rejected (HTTP 401)");
   });
 });

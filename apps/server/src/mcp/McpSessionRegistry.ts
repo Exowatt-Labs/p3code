@@ -36,6 +36,10 @@ export interface McpSessionRegistryShape {
   readonly revokeAll: Effect.Effect<void>;
 }
 
+/**
+ * The registry stores at most one credential record for each thread. Issuing a
+ * credential replaces every previous record for that thread atomically.
+ */
 export class McpSessionRegistry extends Context.Service<
   McpSessionRegistry,
   McpSessionRegistryShape
@@ -53,6 +57,8 @@ interface RegistryState {
 
 export interface McpSessionRegistryOptions {
   readonly livenessWindowMs?: number;
+  /** Hard upper bound for abandoned records retained for idle-session revival (30 days by default). */
+  readonly retentionWindowMs?: number;
   readonly now?: () => number;
 }
 
@@ -62,6 +68,8 @@ export interface McpSessionRegistryOptions {
  * refresh the token its subprocess still holds; MCP requests cannot.
  */
 const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1_000;
+/** Absolute bound for records whose provider session never reports an exit. */
+const DEFAULT_RETENTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 
 const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
