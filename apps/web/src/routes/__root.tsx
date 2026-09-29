@@ -40,6 +40,8 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useDefaultThemeAdoption } from "../hooks/useDefaultTheme";
 import { useClientSettingsPushAdoption } from "../hooks/useClientSettingsPush";
 import { useThreadFocusRequestAdoption } from "../hooks/useThreadFocusRequest";
+import { useAppNavigationHistory } from "../hooks/useAppNavigationHistory";
+import { useThreadLinkNavigation } from "../hooks/useThreadLinkNavigation";
 import { useEnvironmentThemeSync } from "../hooks/useEnvironmentTheme";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
@@ -140,6 +142,7 @@ function RootRouteNotFoundView() {
 }
 
 function RootRouteView() {
+  useThreadLinkNavigation();
   useEffect(() => installDesktopPasteAsText(window.desktopBridge, window), []);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
@@ -279,6 +282,7 @@ function ClientSettingsPushSync() {
 /** Navigates to the thread a `thread_focus` MCP call asked every client to show. */
 function ThreadFocusRequestSync() {
   useThreadFocusRequestAdoption();
+  useAppNavigationHistory();
   return null;
 }
 

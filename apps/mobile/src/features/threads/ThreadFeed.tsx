@@ -191,6 +191,9 @@ import {
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { usePreparedConnection } from "../../state/session";
 import { useThreadSelection } from "../../state/use-thread-selection";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentThreadShells } from "../../state/threads";
+import { navigateToMobileThreadLink } from "./thread-link-navigation";
 import { composerDocumentAttachmentRecord } from "../../lib/composerContext";
 import * as Option from "effect/Option";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -1214,18 +1217,12 @@ function useMarkdownStyles(
             </MarkdownLinkLabelContext.Provider>
           );
         }
-        const linkHref = presentation.href;
+        const linkHref = presentation.href ?? href;
         return (
           <MarkdownLinkLabelContext.Provider value>
             <NativeText
               className="underline"
-              onPress={
-                linkHref
-                  ? () => {
-                      void tryOpenExternalUrl(linkHref, "markdown-link");
-                    }
-                  : undefined
-              }
+              onPress={linkHref ? () => onLinkPress(linkHref) : undefined}
               style={{ color: markdownLinkColor }}
             >
               {children}
@@ -2226,6 +2223,29 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const userBubbleColor = theme["--color-user-bubble"];
   const onMarkdownLinkPress = useCallback(
     (href: string) => {
+      // Read the shell roster imperatively at press time. Subscribing the feed
+      // to every shell would make every streamed message rerender as threads
+      // arrive, while the snapshot still lets copied links cross environments.
+      const threadShells = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
+      if (
+        navigateToMobileThreadLink({
+          href,
+          currentEnvironmentId: props.environmentId,
+          knownThreads: threadShells.map((thread) => ({
+            environmentId: thread.environmentId,
+            threadId: thread.id,
+          })),
+          navigate: (target) =>
+            navigation.navigate("Thread", {
+              environmentId: String(target.environmentId),
+              threadId: String(target.threadId),
+            }),
+        })
+      ) {
+        void Haptics.selectionAsync();
+        return;
+      }
+
       const presentation = resolveMarkdownLinkPresentation(href);
       if (presentation.kind === "file") {
         const relativePath = resolveWorkspaceRelativeFilePath(
