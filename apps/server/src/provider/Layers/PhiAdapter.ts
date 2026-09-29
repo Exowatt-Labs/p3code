@@ -1650,8 +1650,13 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
         const cwd = path.resolve(input.cwd.trim());
         const sessionScope = yield* Scope.make("sequential");
         let scopeTransferred = false;
+        let startupContext: PhiSessionContext | undefined;
         yield* Effect.addFinalizer(() =>
-          scopeTransferred ? Effect.void : Scope.close(sessionScope, Exit.void),
+          scopeTransferred
+            ? Effect.void
+            : startupContext
+              ? stopContext(startupContext)
+              : Scope.close(sessionScope, Exit.void),
         );
         const mcpSession = McpProviderSession.readMcpProviderSession(input.threadId);
         // Live subagent state rides Phi's superview transport; without a
@@ -1759,6 +1764,16 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           eventFiber: undefined,
           stopped: false,
         };
+        startupContext = ctx;
+        // The session scope is transferred to the adapter only after this
+        // startup path returns successfully. If any later RPC fails or this
+        // effect is interrupted, the exit-aware finalizer stops the context
+        // before the scope can be adopted by recovery.
+        yield* Effect.addFinalizer((exit) =>
+          Exit.isSuccess(exit) || startupContext === undefined
+            ? Effect.void
+            : stopContext(startupContext),
+        );
         sessions.set(input.threadId, ctx);
         scopeTransferred = true;
         ctx.eventFiber = yield* runEventPump(ctx).pipe(Effect.forkIn(sessionScope));
