@@ -140,6 +140,7 @@ function makeFakeBrowserWindow() {
     setZoomLevel: webContents.setZoomLevel,
     setWindowButtonPosition: window.setWindowButtonPosition,
     setBackgroundThrottling: webContents.setBackgroundThrottling,
+    setWindowOpenHandler: webContents.setWindowOpenHandler,
     setAutoHideCursor: window.setAutoHideCursor,
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
@@ -969,10 +970,36 @@ describe("DesktopWindow", () => {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
 
+        const windowOpenHandler = fakeWindow.setWindowOpenHandler.mock.calls[0]?.[0];
+        if (!windowOpenHandler) {
+          return yield* Effect.die("window-open handler was not registered");
+        }
+        assert.deepEqual(windowOpenHandler({ url: "p3://thread/thread-1" }), { action: "deny" });
+        assert.deepEqual(windowOpenHandler({ url: "t3code-dev://app/env-a/thread-1" }), {
+          action: "deny",
+        });
+        assert.deepEqual(openedExternalUrls, []);
+
         const willNavigate = fakeWindow.webContentsListeners.get("will-navigate");
         if (!willNavigate) {
           return yield* Effect.die("will-navigate listener was not registered");
         }
+        for (const url of [
+          "t3code-dev://app/settings/connections",
+          "t3code-dev://app/customize/appearance",
+        ]) {
+          let appRoutePrevented = false;
+          willNavigate(
+            {
+              preventDefault: () => {
+                appRoutePrevented = true;
+              },
+            },
+            url,
+          );
+          assert.isFalse(appRoutePrevented);
+        }
+
         let prevented = false;
         willNavigate(
           {

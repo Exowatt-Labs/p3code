@@ -9,6 +9,8 @@ import * as Ref from "effect/Ref";
 import * as Electron from "electron";
 
 import { type DesktopSnapShotEvent, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import { isNonThreadApplicationRouteRoot } from "@t3tools/client-runtime/thread-links";
+import { isLoopbackHost } from "@t3tools/shared/preview";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -21,6 +23,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   MENU_ACTION_CHANNEL,
+  NAVIGATE_HISTORY_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
@@ -187,7 +190,7 @@ function isSameOriginRendererNavigation(input: {
   readonly navigationUrl: string;
 }): boolean {
   try {
-    return new URL(input.applicationUrl).origin === new URL(input.navigationUrl).origin;
+    return hasSameApplicationAuthority(new URL(input.applicationUrl), new URL(input.navigationUrl));
   } catch {
     return false;
   }
@@ -598,12 +601,19 @@ export const make = Effect.gen(function* () {
     });
 
     window.webContents.setWindowOpenHandler(({ url }) => {
+      if (isApplicationThreadNavigationUrl({ applicationUrl, navigationUrl: url })) {
+        return { action: "deny" };
+      }
       if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
         void runPromise(electronShell.openExternal(url));
       }
       return { action: "deny" };
     });
     window.webContents.on("will-navigate", (event, url) => {
+      if (isApplicationThreadNavigationUrl({ applicationUrl, navigationUrl: url })) {
+        event.preventDefault();
+        return;
+      }
       if (
         isSameOriginRendererNavigation({
           applicationUrl,
@@ -642,6 +652,15 @@ export const make = Effect.gen(function* () {
       quit: () => {
         void runPromise(electronApp.quit);
       },
+    });
+    window.on("app-command", (_event, command) => {
+      if (command !== "browser-backward" && command !== "browser-forward") return;
+      if (!window.isDestroyed()) {
+        window.webContents.send(
+          NAVIGATE_HISTORY_CHANNEL,
+          command === "browser-backward" ? "back" : "forward",
+        );
+      }
     });
     window.webContents.on("before-input-event", (event, input) => {
       quitShortcutHandler(event, input);

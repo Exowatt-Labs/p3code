@@ -1,7 +1,6 @@
-import type { ThreadPullRequestLink } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveThreadReferenceCopyTarget } from "./threadReference.ts";
+import { resolveThreadReferenceCopyTarget, threadReferenceMarkdown } from "./threadReference.ts";
 
 const crossRepositoryPullRequest: ThreadPullRequestLink = {
   host: "github.com",
