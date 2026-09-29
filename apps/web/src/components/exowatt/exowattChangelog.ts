@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
+    items: [],
+  },
+  {
+    version: "0.0.42-exowatt.107",
+    date: "2026-09-29",
+    upstream: "0.0.42",
     items: [
       "Threads can be copied as canonical Markdown links that open in P3, links pasted from a local P3 web server open in the same window, and browser back/forward navigation now works for thread and pane views (including mouse buttons 3 and 4 in desktop browsers).",
     ],
