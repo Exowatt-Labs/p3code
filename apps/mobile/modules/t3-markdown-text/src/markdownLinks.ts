@@ -293,7 +293,7 @@ export function resolveMarkdownLinkPresentation(href: string): MarkdownLinkPrese
 
   return {
     kind: "link",
-    href: /^(?:mailto|tel):/i.test(normalized) ? normalized : null,
+    href: /^(?:mailto|p3|tel):/i.test(normalized) ? normalized : null,
   };
 }
 

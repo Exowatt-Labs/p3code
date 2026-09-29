@@ -158,9 +158,18 @@ across connected environments. Message search starts after two characters and
 includes your messages and final agent responses.
 
 Use **Settings → Keybindings** to find or customize shortcuts for searching files
-and copying a thread reference. A copied reference uses the thread's pull request
-link when available, otherwise its thread ID. See [keybindings](./keybindings.md)
-for custom configuration.
+and copying a thread reference. A copied reference is a Markdown link such as
+`[Fix the login](p3://thread/<thread-id>)`. Clicking that link in P3 opens the
+thread in the current window, switching to its project and connected environment
+when needed. Local P3 web URLs such as
+`http://127.0.0.1:3773/<environment-id>/<thread-id>` work the same way. See
+[keybindings](./keybindings.md) for custom configuration.
+
+## Navigate between thread views
+
+Browser back and forward navigate the thread and pane views you visited. Use
+mouse buttons 3 and 4, or the desktop app's browser back/forward commands. The
+same history is used when you move between projects or environments.
 
 ## Inspect agent work
 
