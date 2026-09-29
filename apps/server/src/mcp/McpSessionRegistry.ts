@@ -38,6 +38,10 @@ export interface McpSessionRegistryShape {
   readonly revokeAll: Effect.Effect<void>;
 }
 
+/**
+ * The registry stores at most one credential record for each thread. Issuing a
+ * credential replaces every previous record for that thread atomically.
+ */
 export class McpSessionRegistry extends Context.Service<
   McpSessionRegistry,
   McpSessionRegistryShape
@@ -55,24 +59,26 @@ interface RegistryState {
 
 export interface McpSessionRegistryOptions {
   readonly livenessWindowMs?: number;
+  /** Hard upper bound for abandoned records retained for idle-session revival (30 days by default). */
+  readonly retentionWindowMs?: number;
   readonly now?: () => number;
 }
 
 /**
- * How long a credential outlives the last sign of life from its provider
- * session.
+ * How long a credential may go without a sign of life from its provider
+ * session before `/mcp` rejects it.
  *
- * Liveness is refreshed both by MCP traffic and by `touch` on every provider
- * turn, so a session that is still doing work never expires no matter how long
- * it goes between browser tool calls. This window therefore only bounds
- * credentials whose session died without a clean stop — the normal paths
- * (`stopSession`, `stopAll`) revoke eagerly and do not wait for it.
- *
- * The bound matters because `/mcp` is mounted outside the environment auth
- * stack and is reachable on whatever host the server binds to, so this token is
- * the only thing guarding the `t3-code` toolkits on a remote-reachable server.
+ * `/mcp` is mounted outside the environment auth stack and is reachable on
+ * whatever host the server binds to, so this token is the only guard for the
+ * `t3-code` toolkits on a remote-reachable server. `stopSession` and `stopAll`
+ * revoke eagerly. An idle-past-window token is rejected at `/mcp` until a
+ * provider turn on a live, routed session for that thread revives it with
+ * `touch`; a dead session's turn goes through recovery, which re-issues a
+ * credential and revokes the old one.
  */
 const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1_000;
+/** Absolute bound for records whose provider session never reports an exit. */
+const DEFAULT_RETENTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 
 const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -105,15 +111,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       .digest("SHA-256", new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
 
-  const pruneDead = (records: ReadonlyMap<string, CredentialRecord>, timestamp: number) => {
-    const next = new Map(
-      Array.from(records).filter(
-        ([, record]) => timestamp - record.lastAliveAt <= livenessWindowMs,
-      ),
-    );
-    return next.size === records.size ? records : next;
-  };
-
   const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
     function* (request) {
       const issuedAt = yield* currentTimeMillis;
@@ -133,7 +130,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         issuedAt,
       };
       yield* SynchronizedRef.update(state, ({ records }) => {
-        const next = new Map(pruneDead(records, issuedAt));
+        const retentionCutoff = issuedAt - retentionWindowMs;
+        const next = new Map(
+          Array.from(records).filter(
+            ([, record]) =>
+              record.scope.threadId !== request.threadId && record.lastAliveAt >= retentionCutoff,
+          ),
+        );
         next.set(tokenHash, { tokenHash, scope, lastAliveAt: issuedAt });
         return { records: next };
       });
@@ -157,10 +160,14 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       const tokenHash = yield* hashToken(rawToken);
       const timestamp = yield* currentTimeMillis;
       return yield* SynchronizedRef.modify(state, ({ records }) => {
-        const current = pruneDead(records, timestamp);
-        const record = current.get(tokenHash);
-        if (!record) return [undefined, { records: current }] as const;
-        const next = new Map(current);
+        const record = records.get(tokenHash);
+        if (!record) return [undefined, { records }] as const;
+        if (timestamp - record.lastAliveAt > livenessWindowMs) {
+          // Keep the record so a routed turn can prove the provider session is
+          // alive with `touch`; an MCP request itself is not a liveness proof.
+          return [undefined, { records }] as const;
+        }
+        const next = new Map(records);
         next.set(tokenHash, { ...record, lastAliveAt: timestamp });
         return [record.scope, { records: next }] as const;
       });
@@ -171,9 +178,8 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     function* (threadId) {
       const timestamp = yield* currentTimeMillis;
       yield* SynchronizedRef.update(state, ({ records }) => {
-        const current = pruneDead(records, timestamp);
-        const next = new Map(current);
-        for (const [tokenHash, record] of current) {
+        const next = new Map(records);
+        for (const [tokenHash, record] of records) {
           if (record.scope.threadId === threadId) {
             next.set(tokenHash, { ...record, lastAliveAt: timestamp });
           }

@@ -154,6 +154,11 @@ async function postMcp(body: unknown): Promise<any> {
   });
   const sessionId = response.headers.get("mcp-session-id");
   if (sessionId) mcpSessionId = sessionId;
+  if (response.status === 401) {
+    throw new Error(
+      'P3 toolkit credential rejected (HTTP 401): this Phi session\'s P3 credential is no longer valid (was P3 restarted, or the session idle too long?). Ask the user to use "Restart session" on this thread to reconnect the P3 tools.',
+    );
+  }
   if (!response.ok) {
     throw new Error("P3 MCP request failed with HTTP " + response.status + ".");
   }
