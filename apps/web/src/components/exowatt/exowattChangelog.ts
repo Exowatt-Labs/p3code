@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.42",
-    items: [],
+    items: [
+      "Phi models that support Fast now offer Standard/Fast in the model traits picker, with the same lightning indicator as Codex. Switching to a model without Fast returns the session to Standard.",
+    ],
   },
   {
     version: "0.0.42-exowatt.107",
