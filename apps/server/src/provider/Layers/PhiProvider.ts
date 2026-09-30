@@ -36,6 +36,7 @@ import {
   phiSupportedThinkingLevels,
   type PhiThinkingLevel,
 } from "../phi/PhiThinkingLevels.ts";
+import { phiSupportedServiceTiers } from "../phi/PhiServiceTiers.ts";
 import {
   buildServerProvider,
   isCommandMissingCause,
@@ -84,29 +85,40 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Predicate.isObject(value) && !Array.isArray(value);
 }
 
-function phiThinkingCapabilities(model: Record<string, unknown>): ModelCapabilities {
-  if (model.reasoning !== true) return EMPTY_CAPABILITIES;
-  const levels = phiSupportedThinkingLevels(model);
-  if (levels.length === 0) return EMPTY_CAPABILITIES;
+function phiModelCapabilities(model: Record<string, unknown>): ModelCapabilities {
+  const levels = model.reasoning === true ? phiSupportedThinkingLevels(model) : [];
   // The offered default has to be a level this model actually supports;
   // pinning `medium` on a model without it produced gateway `Invalid effort
   // level` errors.
   const defaultLevel: PhiThinkingLevel | undefined = phiDefaultThinkingLevel(levels);
-  return createModelCapabilities({
-    optionDescriptors: [
-      {
-        id: "thinkingLevel",
-        label: "Thinking",
-        type: "select",
-        options: levels.map((level) => ({
-          id: level,
-          label: level === "off" ? "Off" : level[0]!.toUpperCase() + level.slice(1),
-          ...(level === defaultLevel ? { isDefault: true } : {}),
-        })),
-        ...(defaultLevel ? { currentValue: defaultLevel } : {}),
-      },
-    ],
-  });
+  const optionDescriptors: ProviderOptionDescriptor[] = [];
+  if (levels.length > 0) {
+    optionDescriptors.push({
+      id: "thinkingLevel",
+      label: "Thinking",
+      type: "select",
+      options: levels.map((level) => ({
+        id: level,
+        label: level === "off" ? "Off" : level[0]!.toUpperCase() + level.slice(1),
+        ...(level === defaultLevel ? { isDefault: true } : {}),
+      })),
+      ...(defaultLevel ? { currentValue: defaultLevel } : {}),
+    });
+  }
+  const tiers = phiSupportedServiceTiers(model);
+  if (tiers.includes("default") && tiers.includes("fast")) {
+    optionDescriptors.push({
+      id: "serviceTier",
+      label: "Service Tier",
+      type: "select",
+      options: [
+        { id: "default", label: "Standard", isDefault: true },
+        { id: "fast", label: "Fast" },
+      ],
+      currentValue: "default",
+    });
+  }
+  return createModelCapabilities({ optionDescriptors });
 }
 
 export function phiModelsFromRpc(
@@ -138,7 +150,7 @@ export function phiModelsFromRpc(
         name: phiRecordString(value, "name")?.trim() || slug,
         ...(provider ? { subProvider: provider } : {}),
         isCustom: false,
-        capabilities: phiThinkingCapabilities(value),
+        capabilities: phiModelCapabilities(value),
       });
     }
   }

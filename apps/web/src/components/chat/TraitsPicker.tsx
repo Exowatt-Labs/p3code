@@ -480,7 +480,7 @@ export const TraitsMenuContent = memo(function TraitsMenuContentImpl({
 
 /**
  * Build the traits trigger's text label plus whether the fast-mode bolt should
- * render. Claude and Cursor expose fast mode as a boolean, while Codex exposes
+ * render. Claude and Cursor expose fast mode as a boolean, while Codex and Phi expose
  * it through the Standard/Fast service tiers. In either form, fast mode is a
  * lightning bolt when on and nothing at all when off. The one exception is when
  * fast mode is the only trait, where a bare bolt (or bare chevron) would leave
@@ -501,11 +501,7 @@ export function buildTraitsTriggerDisplay(input: {
       fastModeFallbackLabel = fastModeEnabled ? "Fast" : "Normal";
       continue;
     }
-    if (
-      input.provider === "codex" &&
-      descriptor.id === "serviceTier" &&
-      descriptor.type === "select"
-    ) {
+    if (descriptor.id === "serviceTier" && descriptor.type === "select") {
       const currentValue = getProviderOptionCurrentValue(descriptor);
       const fastTier = descriptor.options.find(({ label }) => label === "Fast");
       if (fastTier && (currentValue === "default" || currentValue === fastTier.id)) {
