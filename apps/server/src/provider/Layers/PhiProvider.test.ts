@@ -97,6 +97,51 @@ describe("PhiProvider", () => {
       "thinkingLevel",
     ]);
   });
+  it.each(["anthropic", "openai-codex"])("offers Fast for advertised %s models", (provider) => {
+    const model = phiModelsFromRpc({
+      models: [{ provider, id: "supported", reasoning: true, serviceTiers: ["default", "fast"] }],
+    })[1];
+    expect(model?.capabilities?.optionDescriptors?.map((option) => option.id)).toEqual([
+      "thinkingLevel",
+      "serviceTier",
+    ]);
+    expect(model?.capabilities?.optionDescriptors?.[1]).toEqual({
+      id: "serviceTier",
+      label: "Service Tier",
+      type: "select",
+      currentValue: "default",
+      options: [
+        { id: "default", label: "Standard", isDefault: true },
+        { id: "fast", label: "Fast" },
+      ],
+    });
+  });
+
+  it.each([undefined, ["default"], ["fast"], ["default", "priority"], "fast"])(
+    "does not invent Fast support from absent or invalid tiers: %j",
+    (serviceTiers) => {
+      const model = phiModelsFromRpc({
+        models: [{ provider: "anthropic", id: "unsupported", serviceTiers }],
+      })[1];
+      expect(model?.capabilities?.optionDescriptors).toEqual([]);
+    },
+  );
+
+  it("offers Fast independently of reasoning support", () => {
+    const model = phiModelsFromRpc({
+      models: [
+        {
+          provider: "openai-codex",
+          id: "fast-only",
+          reasoning: false,
+          serviceTiers: ["default", "fast"],
+        },
+      ],
+    })[1];
+    expect(model?.capabilities?.optionDescriptors?.map((option) => option.id)).toEqual([
+      "serviceTier",
+    ]);
+  });
   describe("thinking levels", () => {
     const thinkingOptions = (model: Record<string, unknown>) => {
       const descriptor = phiModelsFromRpc({

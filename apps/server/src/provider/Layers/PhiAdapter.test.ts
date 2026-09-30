@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -74,6 +75,203 @@ const testLayer = Layer.mergeAll(
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
 describe("PhiAdapter", () => {
+  it.effect("overrides a restored Fast session when the picker is Standard", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      let tier = "default";
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) =>
+          Effect.gen(function* () {
+            if (record.type === "switch_session") tier = "fast";
+            if (record.type === "set_service_tier") tier = String(record.tier);
+            if (record.type === "get_available_models")
+              return {
+                models: [{ provider: "anthropic", id: "claude-sonnet", serviceTiers: ["default"] }],
+              };
+            const response = yield* fake.connection.request(record, timeoutMs);
+            return record.type === "get_state" && Predicate.isObject(response)
+              ? { ...response, serviceTier: tier }
+              : response;
+          }),
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      yield* adapter.startSession({
+        threadId: ThreadId.make("phi-resumed-speed"),
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+        resumeCursor: { schemaVersion: 1, sessionPath: "/tmp/phi-session.jsonl" },
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-sonnet",
+        },
+      });
+      assert.deepStrictEqual(
+        fake.requested.filter((record) => record.type === "set_service_tier"),
+        [{ type: "set_service_tier", tier: "default" }],
+      );
+      assert.equal(tier, "default");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("does not start a prompt when applying Fast fails", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const connection: PhiRpcConnection = {
+        ...fake.connection,
+        request: (record, timeoutMs) =>
+          record.type === "get_available_models"
+            ? Effect.succeed({
+                models: [
+                  { provider: "anthropic", id: "claude-sonnet", serviceTiers: ["default", "fast"] },
+                ],
+              })
+            : record.type === "set_service_tier"
+              ? Effect.fail(
+                  new PhiRpcError({ operation: "set_service_tier", detail: "tier rejected" }),
+                )
+              : fake.connection.request(record, timeoutMs),
+      };
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(connection),
+      });
+      const threadId = ThreadId.make("phi-speed-rejected");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      const result = yield* adapter
+        .sendTurn({
+          threadId,
+          input: "hello",
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("phi"),
+            model: "anthropic/claude-sonnet",
+            options: [{ id: "serviceTier", value: "fast" }],
+          },
+        })
+        .pipe(Effect.result);
+      assert.isTrue(Result.isFailure(result));
+      if (Result.isFailure(result))
+        assert.equal(result.failure._tag, "ProviderAdapterRequestError");
+      assert.equal(
+        fake.requested.some((record) => record.type === "prompt"),
+        false,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+  it.effect(
+    "applies Fast before prompting, switches back to Standard, and clears stale Fast on unsupported models",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePhiConnection();
+        const connection: PhiRpcConnection = {
+          ...fake.connection,
+          request: (record, timeoutMs) =>
+            record.type === "get_available_models"
+              ? Effect.succeed({
+                  models: [
+                    { provider: "anthropic", id: "claude-opus", serviceTiers: ["default", "fast"] },
+                    { provider: "openai-codex", id: "gpt-sol", serviceTiers: ["default", "fast"] },
+                    { provider: "anthropic", id: "claude-sonnet", serviceTiers: ["default"] },
+                  ],
+                })
+              : fake.connection.request(record, timeoutMs),
+        };
+        const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+          runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+          makeConnection: () => Effect.succeed(connection),
+        });
+        const threadId = ThreadId.make("phi-fast-picker");
+        const selection = (model: string, tier?: string) => ({
+          instanceId: ProviderInstanceId.make("phi"),
+          model,
+          ...(tier ? { options: [{ id: "serviceTier", value: tier }] } : {}),
+        });
+        yield* adapter.startSession({
+          threadId,
+          provider: ProviderDriverKind.make("phi"),
+          cwd: process.cwd(),
+          runtimeMode: "approval-required",
+        });
+        fake.requested.length = 0;
+        yield* adapter.sendTurn({
+          threadId,
+          input: "hello",
+          modelSelection: selection("anthropic/claude-opus", "fast"),
+        });
+        assert.deepStrictEqual(
+          fake.requested.map((record) => record.type),
+          ["set_model", "set_service_tier", "prompt"],
+        );
+        assert.deepStrictEqual(fake.requested[1], { type: "set_service_tier", tier: "fast" });
+        fake.requested.length = 0;
+        yield* adapter.setModelSelection!({
+          threadId,
+          modelSelection: selection("anthropic/claude-opus", "default"),
+        });
+        assert.deepStrictEqual(fake.requested, [{ type: "set_service_tier", tier: "default" }]);
+        yield* adapter.setModelSelection!({
+          threadId,
+          modelSelection: selection("openai-codex/gpt-sol", "fast"),
+        });
+        fake.requested.length = 0;
+        yield* adapter.setModelSelection!({
+          threadId,
+          modelSelection: selection("anthropic/claude-sonnet", "fast"),
+        });
+        assert.deepStrictEqual(fake.requested, [
+          { type: "set_model", provider: "anthropic", modelId: "claude-sonnet", persist: false },
+          { type: "set_service_tier", tier: "default" },
+        ]);
+        yield* adapter.setModelSelection!({
+          threadId,
+          modelSelection: selection("openai-codex/gpt-sol", "fast"),
+        });
+        fake.requested.length = 0;
+        yield* adapter.setModelSelection!({
+          threadId,
+          modelSelection: selection("openai-codex/gpt-sol"),
+        });
+        assert.deepStrictEqual(fake.requested, [{ type: "set_service_tier", tier: "default" }]);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("does not send service tier commands to older Phi builds", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhiConnection();
+      const adapter = yield* makePhiAdapter(decodePhiSettings({}), {
+        runtimeExtensionPath: "/tmp/p3-phi-runtime.ts",
+        makeConnection: () => Effect.succeed(fake.connection),
+      });
+      const threadId = ThreadId.make("phi-legacy-speed");
+      yield* adapter.startSession({
+        threadId,
+        provider: ProviderDriverKind.make("phi"),
+        cwd: process.cwd(),
+        runtimeMode: "approval-required",
+      });
+      yield* adapter.setModelSelection!({
+        threadId,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("phi"),
+          model: "anthropic/claude-sonnet",
+          options: [{ id: "serviceTier", value: "default" }],
+        },
+      });
+      assert.equal(
+        fake.requested.some((record) => record.type === "set_service_tier"),
+        false,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
   it.effect("stops a session that fails after it is registered", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhiConnection();

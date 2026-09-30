@@ -65,6 +65,7 @@ import {
   phiSupportedThinkingLevels,
   type PhiThinkingLevel,
 } from "../phi/PhiThinkingLevels.ts";
+import { phiSupportedServiceTiers } from "../phi/PhiServiceTiers.ts";
 import {
   isTerminalPhiSubagentStatus,
   PHI_SUBAGENT_LOST_MESSAGE,
@@ -183,6 +184,8 @@ interface PhiSessionContext {
   currentModel: string;
   /** Last thinking level P3 asserted (or Phi announced) for this session. */
   currentThinkingLevel: string | undefined;
+  currentServiceTier: string | undefined;
+  readonly modelServiceTiers: Map<string, ReturnType<typeof phiSupportedServiceTiers>>;
   /**
    * Phi changed the model (or the level it runs at) behind P3's back in a way
    * a slug comparison cannot see, so the next selection must be re-asserted
@@ -1505,6 +1508,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
                 `${provider}/${modelId}`,
                 entry.reasoning === true ? phiSupportedThinkingLevels(entry) : [],
               );
+              ctx.modelServiceTiers.set(`${provider}/${modelId}`, phiSupportedServiceTiers(entry));
             }
           }
           // Memoised either way: one attempt per session.
@@ -1618,6 +1622,34 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
             ),
           );
           ctx.currentThinkingLevel = thinkingLevel;
+        }
+        const selectedTier = getModelSelectionStringOptionValue(selection, "serviceTier");
+        if (selectedTier !== undefined || ctx.currentServiceTier !== undefined) {
+          // Reuse the session's catalog probe. No tier RPC goes to older Phi
+          // builds; a stale Fast pick on an unsupported model resolves to Standard.
+          yield* modelThinkingLevels(ctx, targetSlug);
+          const tiers = ctx.modelServiceTiers.get(targetSlug) ?? [];
+          const tier =
+            selectedTier === "fast" && tiers.includes("default") && tiers.includes("fast")
+              ? "fast"
+              : "default";
+          if (
+            (tiers.includes("default") || ctx.currentServiceTier !== undefined) &&
+            tier !== ctx.currentServiceTier
+          ) {
+            yield* ctx.rpc.request({ type: "set_service_tier", tier }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapterRequestError({
+                    provider: PROVIDER,
+                    method: "set_service_tier",
+                    detail: cause.message,
+                    cause,
+                  }),
+              ),
+            );
+            ctx.currentServiceTier = tier;
+          }
         }
       });
 
@@ -1750,6 +1782,8 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           nativeDefaultModel: stateModel,
           currentModel: stateModel ? `${stateModel.provider}/${stateModel.modelId}` : "",
           currentThinkingLevel: undefined,
+          currentServiceTier: phiRecordString(initialState, "serviceTier"),
+          modelServiceTiers: new Map(),
           modelAssertionStale: false,
           modelThinkingLevels: undefined,
           contextWindowTokens: stateModel?.contextWindow,
@@ -1827,6 +1861,7 @@ export function makePhiAdapter(settings: PhiSettings, options: PhiAdapterOptions
           const resumedModel = modelFromState(resumedState);
           ctx.nativeDefaultModel = resumedModel;
           ctx.currentModel = resumedModel ? `${resumedModel.provider}/${resumedModel.modelId}` : "";
+          ctx.currentServiceTier = phiRecordString(resumedState, "serviceTier");
         }
         if (input.title?.trim()) {
           yield* rpc

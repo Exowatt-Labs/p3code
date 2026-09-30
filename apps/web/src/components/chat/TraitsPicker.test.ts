@@ -129,6 +129,27 @@ describe("buildTraitsTriggerDisplay", () => {
       speedIcon: null,
     });
   });
+  it.each(["default", "fast"])("shows Phi's %s tier with the same Fast indicator", (tier) => {
+    const speed = selectDescriptor(
+      "serviceTier",
+      [
+        { id: "default", label: "Standard", isDefault: true },
+        { id: "fast", label: "Fast" },
+      ],
+      tier,
+    );
+    expect(
+      buildTraitsTriggerDisplay({
+        provider: ProviderDriverKind.make("phi"),
+        descriptors: [
+          selectDescriptor("thinkingLevel", [{ id: "high", label: "High" }], "high"),
+          speed,
+        ],
+        primarySelectDescriptorId: "thinkingLevel",
+        ultrathinkPromptControlled: false,
+      }),
+    ).toEqual({ label: "High", showFastModeIcon: tier === "fast" });
+  });
 
   it("keeps the Codex service tier readable when it is the only trait", () => {
     expect(display([serviceTierDescriptor("default")])).toEqual({
