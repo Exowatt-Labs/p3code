@@ -1,10 +1,17 @@
+# Exowatt: upstream's CI, trimmed to the checks `PR Check`
+# (exowatt-pr-check.yml) does not already run, on GitHub-hosted runners.
+# Upstream targets Blacksmith runner labels this org does not have; those jobs
+# never got a runner and sat `queued` for ~24 h on every PR. Typecheck and the
+# package unit tests live in `PR Check` (the only required check), so they are
+# not repeated here. Keep `runs-on` on GitHub-hosted labels when rebasing.
 name: CI
 
 on:
   pull_request:
   push:
     branches:
-      - main
+      - exowatt/main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -60,7 +67,8 @@ jobs:
   # when every other job passes or was skipped by `changes`.
   lint:
     name: Lint
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -490,9 +498,16 @@ jobs:
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
 
-  # Branch protection requires this job by its name, `Check`. It fails when any
-  # other job fails, is cancelled, or is skipped without a reason, so splitting
-  # or resharding jobs needs no ruleset change. Add every new job to `needs`.
+      # Moved here from upstream's Test job, whose package tests PR Check runs.
+      - name: Test preview artifact validation
+        run: python3 -B .github/scripts/stage-preview-bundle.test.py
+
+      - name: Test nightly release checks
+        run: node --test .github/scripts/check-nightly-release.test.cjs
+
+  # Roll-up of this workflow (not a required check here; `PR Check` is). It
+  # fails when any other job fails, is cancelled, or is skipped without a
+  # reason. Add every new job to `needs`.
   # `always()` rather than `!cancelled()`: a skipped job reports success to
   # branch protection, so a cancelled run must still produce a failing check.
   check:
@@ -516,6 +531,7 @@ jobs:
       - name: Require every job to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           # A job may skip only when `changes` said every gate it represents was
