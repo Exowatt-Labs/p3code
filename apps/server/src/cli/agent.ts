@@ -87,27 +87,27 @@ export function formatAgentTokenOutput(input: AgentTokenOutputInput): string {
   return `${lines.join("\n")}\n`;
 }
 
-const labelFlag = Flag.string("label").pipe(
+const labelFlag = Flag.String("label").pipe(
   Flag.withDescription(
     `Name shown in Authorized Clients, e.g. \`claude-code\` or \`cursor\`. Defaults to \`${DEFAULT_AGENT_TOKEN_LABEL}\`.`,
   ),
   Flag.withDefault(DEFAULT_AGENT_TOKEN_LABEL),
 );
 
-const ttlFlag = Flag.string("ttl").pipe(
+const ttlFlag = Flag.String("ttl").pipe(
   Flag.withSchema(DurationFromString),
   Flag.withDescription("How long the token lives, for example `7d` or `12h`. Defaults to 30 days."),
   Flag.optional,
 );
 
-const clientFlag = Flag.choice("client", AgentMcpClient).pipe(
+const clientFlag = Flag.Literals("client", AgentMcpClient).pipe(
   Flag.withDescription(
     "Shape of the printed config: `cursor` (.cursor/mcp.json), `claude-code` (.mcp.json), or `json` for scripts.",
   ),
   Flag.withDefault("cursor" as AgentMcpClient),
 );
 
-const originFlag = Flag.string("origin").pipe(
+const originFlag = Flag.String("origin").pipe(
   Flag.withDescription(
     "Server origin to print, e.g. `http://127.0.0.1:3773`. Defaults to the running server from server-runtime.json.",
   ),

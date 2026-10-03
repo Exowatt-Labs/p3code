@@ -65,8 +65,8 @@ import {
   isProviderNativeSubagentThread,
   type EnvironmentId,
   type MessageId,
-  type MessageDeliveryMode,
   type ModelSelection,
+  PROJECT_FILE_BACKED_SETTINGS,
   type ProjectScript,
   type PreviewAnnotationPayload,
   ProviderInstanceId,
@@ -2287,12 +2287,43 @@ export default function ChatView(props: ChatViewProps) {
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         icon: <WifiOffIcon />,
         title: `${activeEnvironmentUnavailableState.label} is ${environmentReconnecting ? "reconnecting" : "offline"}`,
+        description: unavailableConnection.error ?? undefined,
         actions: (
           <>
+            {exowattStockRemoteServerAction !== null ? (
+              <Button
+                size="xs"
+                disabled={exowattStoppingStockRemoteServer}
+                onClick={() =>
+                  void handleExowattStopStockRemoteServer(
+                    activeEnvironmentUnavailableState.environmentId,
+                  )
+                }
+              >
+                {exowattStoppingStockRemoteServer
+                  ? "Stopping..."
+                  : EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL}
+              </Button>
+            ) : null}
+            {exowattPushDevServerAction !== null ? (
+              <Button
+                size="xs"
+                disabled={exowattPushingDevServer}
+                onClick={() =>
+                  void handleExowattPushDevServer(activeEnvironmentUnavailableState.environmentId)
+                }
+              >
+                {exowattPushingDevServer ? "Pushing..." : EXOWATT_PUSH_DEV_SERVER_LABEL}
+              </Button>
+            ) : null}
             {!environmentReconnecting ? (
               <Button
                 size="xs"
-                variant="ghost"
+                variant={
+                  exowattStockRemoteServerAction !== null || exowattPushDevServerAction !== null
+                    ? "outline"
+                    : "ghost"
+                }
                 onClick={() =>
                   void handleReconnectActiveEnvironmentStable(
                     activeEnvironmentUnavailableState.environmentId,

@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 
 export interface ExowattSidebarNavEntry {
   readonly id: string;
@@ -26,7 +26,12 @@ export function ExowattSidebarNavGroup({
 
   return (
     <nav aria-label={ariaLabel} className="py-1" data-exowatt-sidebar-nav="">
-      <SidebarMenu className="gap-px">
+      {/* Tighter row rhythm than SidebarMenu's gap-1 (Cursor-style top nav). */}
+      <ul
+        className="flex w-full min-w-0 flex-col gap-px"
+        data-sidebar="menu"
+        data-slot="sidebar-menu"
+      >
         {entries.map((entry) => {
           const Icon = entry.icon;
           return (
@@ -46,7 +51,7 @@ export function ExowattSidebarNavGroup({
             </SidebarMenuItem>
           );
         })}
-      </SidebarMenu>
+      </ul>
     </nav>
   );
 }

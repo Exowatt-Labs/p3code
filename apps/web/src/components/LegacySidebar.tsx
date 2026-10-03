@@ -6,8 +6,6 @@ import {
   ChevronRightIcon,
   FolderPlusIcon,
   Globe2Icon,
-  SearchIcon,
-  LoaderIcon,
   SquarePenIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -2839,18 +2837,10 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
     <SidebarContent
       fixedHeader={
         <SidebarGroup className="z-[1]">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <CommandDialogTrigger
-                render={<SidebarMenuButton data-testid="command-palette-trigger" />}
-              >
-                <SearchIcon />
-                <span className="flex-1 truncate">Search</span>
-                {commandPaletteShortcutLabel ? <Kbd>{commandPaletteShortcutLabel}</Kbd> : null}
-              </CommandDialogTrigger>
-            </SidebarMenuItem>
-          </SidebarMenu>
-          <ExowattSidebarProductNav />
+          <ExowattSidebarTopNav
+            newThreadShortcutLabel={newThreadShortcutLabel}
+            searchShortcutLabel={commandPaletteShortcutLabel}
+          />
         </SidebarGroup>
       }
     >

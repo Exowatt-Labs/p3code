@@ -987,6 +987,7 @@ function ThreadRouteContent(
         onToggleInspector={handleToggleInspector}
         onOpenGitInspector={handleOpenGitInspector}
         onOpenFilesInspector={handleOpenFilesInspector}
+        onOpenHub={handleOpenHub}
         onReturnToThread={props.onReturnToThread}
       />
 

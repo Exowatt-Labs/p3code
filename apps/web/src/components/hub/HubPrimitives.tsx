@@ -87,7 +87,7 @@ export function HubCountBadge({
     <span
       aria-label={label}
       className={cn(
-        "inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-[.65rem] font-medium tabular-nums",
+        "inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-3xs font-medium tabular-nums",
         tone === "primary" ? "bg-primary/14 text-primary" : "bg-muted text-muted-foreground",
       )}
     >
@@ -134,7 +134,7 @@ export function HubSection({
       <HubIconTile size="section" tone={tone}>
         {icon}
       </HubIconTile>
-      <span className="truncate text-[.8125rem] font-semibold text-foreground">{title}</span>
+      <span className="truncate text-sm font-semibold text-foreground">{title}</span>
       {count === undefined ? null : (
         <HubCountBadge label={countLabel} tone={countTone} value={count} />
       )}
@@ -190,7 +190,7 @@ export function HubSection({
 
 export function HubGroupLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="px-2 pt-2 pb-1 text-[.6875rem] font-medium text-muted-foreground/80 first:pt-0.5">
+    <div className="px-2 pt-2 pb-1 text-2xs font-medium text-muted-foreground/80 first:pt-0.5">
       {children}
     </div>
   );
@@ -209,7 +209,7 @@ export function HubDisclosure({
   return (
     <button
       aria-expanded={open}
-      className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-[.6875rem] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+      className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-2xs text-muted-foreground hover:bg-accent/60 hover:text-foreground"
       onClick={onToggle}
       type="button"
     >
@@ -280,11 +280,11 @@ export function HubRow({
               {detail ? (
                 detailIsPath ? (
                   <HubPathText
-                    className="max-w-[40%] shrink-0 font-mono text-[.625rem] text-muted-foreground/60 group-hover:hidden"
+                    className="max-w-[40%] shrink-0 font-mono text-3xs text-muted-foreground/60 group-hover:hidden"
                     value={detail}
                   />
                 ) : (
-                  <span className="max-w-[40%] shrink-0 truncate text-[.6875rem] text-muted-foreground/60 group-hover:hidden">
+                  <span className="max-w-[40%] shrink-0 truncate text-2xs text-muted-foreground/60 group-hover:hidden">
                     {detail}
                   </span>
                 )
@@ -295,7 +295,7 @@ export function HubRow({
         <TooltipPopup side="left">{title ?? label}</TooltipPopup>
       </Tooltip>
       {count !== undefined && count > 1 ? (
-        <span className="shrink-0 text-[.625rem] tabular-nums text-muted-foreground/60 group-hover:hidden">
+        <span className="shrink-0 text-3xs tabular-nums text-muted-foreground/60 group-hover:hidden">
           ×{count}
         </span>
       ) : null}
@@ -332,13 +332,7 @@ export function HubIconAction({
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            aria-label={label}
-            className="text-muted-foreground hover:text-foreground"
-            onClick={onClick}
-            size="icon-xs"
-            variant="ghost"
-          >
+          <Button aria-label={label} onClick={onClick} size="icon-xs" variant="ghost-muted">
             {children}
           </Button>
         }

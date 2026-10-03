@@ -169,7 +169,7 @@ export function ComposerSpeechCancelButton(props: { state: VoiceInputState; onCa
             aria-label={label}
             onPointerDown={(event) => event.preventDefault()}
             onClick={props.onCancel}
-            className="shrink-0 rounded-full"
+            className="shrink-0"
           >
             <XIcon />
           </Button>
@@ -215,10 +215,7 @@ export function ComposerSpeechButton(props: {
               }
               props.onStart();
             }}
-            className={cn(
-              "relative shrink-0",
-              props.disabled && "cursor-not-allowed opacity-64 hover:bg-transparent!",
-            )}
+            className="relative shrink-0"
           >
             <MicIcon />
           </Button>
@@ -244,7 +241,8 @@ export function ComposerSpeechRecordingPill(props: {
     : (presentation.status ?? "Voice input is busy");
 
   return (
-    <div className="flex h-10 w-48 min-w-0 items-center gap-2 rounded-full border border-border/50 bg-background/80 p-1 sm:h-9 sm:w-64">
+    // The pill's round controls: Buttons follow --control-radius, so the pill sets it.
+    <div className="flex h-10 w-48 min-w-0 items-center gap-2 rounded-full border [--control-radius:9999px] border-border/50 bg-background/80 p-1 sm:h-9 sm:w-64">
       <ComposerSpeechCancelButton state={props.state} onCancel={props.onCancel} />
       <ComposerSpeechStatus state={props.state} progress={props.progress} level={props.level} />
       <Tooltip>
@@ -257,7 +255,7 @@ export function ComposerSpeechRecordingPill(props: {
               disabled={!presentation.confirmEnabled}
               onPointerDown={(event) => event.preventDefault()}
               onClick={props.onStop}
-              className="shrink-0 rounded-full"
+              className="shrink-0"
             >
               {presentation.confirmEnabled ? <CheckIcon /> : <Spinner aria-hidden />}
             </Button>

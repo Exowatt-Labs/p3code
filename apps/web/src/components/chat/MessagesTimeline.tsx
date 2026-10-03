@@ -2809,10 +2809,10 @@ function AgentDigestTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "ag
       className={cn(
         "min-w-0 border-l-2 py-0.5 pl-3",
         digest.tone === "error"
-          ? "border-red-500"
+          ? "border-destructive"
           : digest.tone === "muted"
             ? "border-border"
-            : "border-blue-500/50",
+            : "border-info/50",
       )}
       data-threads-digest-tone={digest.tone}
     >
@@ -2845,7 +2845,7 @@ function AgentNoteTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agen
       className={cn(
         "flex min-w-0 items-baseline gap-2 border-l-2 border-dashed py-0.5 pl-3 text-xs",
         note.tone === "error"
-          ? "border-red-500/60 text-red-600 dark:text-red-400"
+          ? "border-destructive/60 text-destructive-foreground"
           : "border-border text-muted-foreground",
       )}
       data-threads-note-kind={note.kind}
@@ -2867,10 +2867,7 @@ function ForwardedViaCaption({ origin }: { origin: NonNullable<ChatMessage["orig
     threadId: origin.threadId,
   });
   return (
-    <p
-      data-forwarded-via
-      className="max-w-[80%] truncate pe-1 text-[11px] text-muted-foreground/70"
-    >
+    <p data-forwarded-via className="max-w-[80%] truncate pe-1 text-2xs text-muted-foreground/70">
       via {sourceThread?.title ?? "another thread"}
     </p>
   );

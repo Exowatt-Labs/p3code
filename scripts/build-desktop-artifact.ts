@@ -3776,7 +3776,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
-  const dmgOnly = yield* Config.boolean("T3CODE_DESKTOP_DMG_ONLY").pipe(Config.withDefault(false));
+  const dmgOnly = yield* Config.Boolean("T3CODE_DESKTOP_DMG_ONLY").pipe(Config.withDefault(false));
   const stagePackageJson: StagePackageJson = {
     name: "t3code",
     version: appVersion,

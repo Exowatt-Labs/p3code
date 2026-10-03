@@ -186,7 +186,7 @@ const FleetRowView = memo(function FleetRowView({
       <span className="col-start-2 row-start-1 flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 truncate text-sm font-medium">{row.agent.title}</span>
         {role ? (
-          <span className="shrink-0 truncate rounded bg-muted px-1 py-px text-[.65rem] font-medium uppercase tracking-wide text-muted-foreground">
+          <span className="shrink-0 truncate rounded bg-muted px-1 py-px text-3xs font-medium uppercase tracking-wide text-muted-foreground">
             {role}
           </span>
         ) : null}
@@ -212,7 +212,7 @@ const FleetRowView = memo(function FleetRowView({
         {detail ?? statusLabel}
       </span>
 
-      <span className="col-start-2 col-end-4 row-start-3 flex min-w-0 items-center gap-2 font-mono text-[.7rem] tabular-nums text-muted-foreground/70">
+      <span className="col-start-2 col-end-4 row-start-3 flex min-w-0 items-center gap-2 font-mono text-2xs tabular-nums text-muted-foreground/70">
         <span className="truncate">{metadata.join(" · ")}</span>
         {row.startedAt ? (
           <>
@@ -248,8 +248,8 @@ function FleetGroupHeader({
         {group.threadTitle}
       </span>
       <span className="min-w-0 truncate text-xs text-muted-foreground">{group.projectTitle}</span>
-      <span className="ms-auto flex shrink-0 items-center gap-2 text-[.7rem] text-muted-foreground tabular-nums">
-        {group.liveCount > 0 ? <span className="text-blue-500">{group.liveCount} live</span> : null}
+      <span className="ms-auto flex shrink-0 items-center gap-2 text-2xs text-muted-foreground tabular-nums">
+        {group.liveCount > 0 ? <span className="text-info">{group.liveCount} live</span> : null}
         <span>
           {group.rows.length} {group.rows.length === 1 ? "agent" : "agents"}
         </span>
@@ -270,15 +270,15 @@ function SummaryStat({
 }) {
   const dot =
     tone === "running"
-      ? "bg-blue-500 animate-status-pulse motion-reduce:animate-none"
+      ? "bg-info animate-status-pulse motion-reduce:animate-none"
       : tone === "waiting"
-        ? "bg-amber-500"
+        ? "bg-warning"
         : tone === "failed"
-          ? "bg-red-500"
-          : "bg-emerald-500";
+          ? "bg-destructive"
+          : "bg-success";
   return (
     <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-border/60 bg-card/40 px-3 py-2">
-      <span className="flex items-center gap-1.5 text-[.7rem] uppercase tracking-wide text-muted-foreground">
+      <span className="flex items-center gap-1.5 text-2xs uppercase tracking-wide text-muted-foreground">
         <span aria-hidden className={cn("size-1.5 rounded-full", value > 0 ? dot : "bg-muted")} />
         {label}
       </span>
@@ -320,7 +320,6 @@ export function ExowattAgentsFleetPage() {
   const projects = useProjects();
   const nowMinute = useNowMinute();
   // Minute-granular clock: relative labels and "today" only need to move that often.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const now = useMemo(() => Date.now(), [nowMinute]);
 
   const sections = useExowattAgentsSections();
@@ -392,7 +391,7 @@ export function ExowattAgentsFleetPage() {
   );
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none isolate">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
         <WorkspacePageHeader electron={isElectron}>{topbarContent}</WorkspacePageHeader>
 
@@ -536,10 +535,11 @@ export function ExowattAgentsFleetPage() {
                   onPressedChange={setGrouped}
                   variant="outline"
                   size="sm"
-                  className="gap-1.5 text-xs"
                 >
-                  <LayersIcon className="size-3.5" />
-                  <span className="hidden sm:inline">Group by thread</span>
+                  <span className="flex items-center gap-1.5 text-xs">
+                    <LayersIcon className="size-3.5" />
+                    <span className="hidden sm:inline">Group by thread</span>
+                  </span>
                 </Toggle>
               </div>
             </div>
