@@ -175,32 +175,4 @@ describe("TextGeneration.make", () => {
       }
     }),
   );
-
-  it.effect("routes subagent icon selection through the configured instance", () =>
-    Effect.gen(function* () {
-      const instanceId = ProviderInstanceId.make("codex");
-      const calls: string[] = [];
-      const instance = makeStubInstance(
-        instanceId,
-        makeStubTextGeneration({
-          generateSubagentIcon: (input) => {
-            calls.push(`${input.title}: ${input.description}`);
-            return Effect.succeed({ icon: "shield-check" });
-          },
-        }),
-      );
-      const tg = TextGeneration.makeTextGenerationFromRegistry(makeStubRegistry([instance]));
-
-      const result = yield* tg.generateSubagentIcon({
-        cwd: process.cwd(),
-        parentContext: "Secure the customer portal",
-        title: "Audit auth",
-        description: "Review access controls",
-        modelSelection: createModelSelection(instanceId, "gpt-5.6-luna"),
-      });
-
-      expect(result).toEqual({ icon: "shield-check" });
-      expect(calls).toEqual(["Audit auth: Review access controls"]);
-    }),
-  );
 });

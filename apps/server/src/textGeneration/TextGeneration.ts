@@ -52,16 +52,11 @@ const resolveInstance = (
     ),
   );
 
-/**
- * Exowatt: the service body over an explicit registry so tests (and the Phi
- * adapter's harness) can build it without the full layer graph. Without a
- * source-control registry, thread titles skip the linked-issue context.
- */
-export const makeTextGenerationFromRegistry = (
-  registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
-  sourceControl?: SourceControlProviderRegistry.SourceControlProviderRegistry["Service"],
-): TextGeneration["Service"] =>
-  TextGeneration.of({
+/** @public Service construction is part of the canonical Effect module API. */
+export const make = Effect.gen(function* () {
+  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  return TextGeneration.of({
     generateCommitMessage: (input) =>
       resolveInstance(registry, "generateCommitMessage", input.modelSelection.instanceId).pipe(
         Effect.flatMap((textGeneration) => textGeneration.generateCommitMessage(input)),
@@ -84,29 +79,17 @@ export const makeTextGenerationFromRegistry = (
           Effect.gen(function* () {
             const linkedContext =
               input.linkedContext ??
-              (sourceControl === undefined
-                ? undefined
-                : yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
-                    Effect.provideService(
-                      SourceControlProviderRegistry.SourceControlProviderRegistry,
-                      sourceControl,
-                    ),
-                  ));
+              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+                Effect.provideService(
+                  SourceControlProviderRegistry.SourceControlProviderRegistry,
+                  sourceControl,
+                ),
+              ));
             return yield* textGeneration.generateThreadTitle({ ...input, linkedContext });
           }),
         ),
       ),
-    generateSubagentIcon: (input) =>
-      resolveInstance(registry, "generateSubagentIcon", input.modelSelection.instanceId).pipe(
-        Effect.flatMap((textGeneration) => textGeneration.generateSubagentIcon(input)),
-      ),
   });
-
-/** @public Service construction is part of the canonical Effect module API. */
-export const make = Effect.gen(function* () {
-  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-  const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
-  return makeTextGenerationFromRegistry(registry, sourceControl);
 });
 
 export const layer = Layer.effect(TextGeneration, make);

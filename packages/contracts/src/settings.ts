@@ -858,7 +858,8 @@ export const PhiSettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: "--thinking high", clearWhenEmpty: "omit" },
       }),
     ),
-    customModels: Schema.Array(Schema.String).pipe(
+    // exowatt: same shape as PiSettings so the Pi adapter/provider stack accepts it.
+    customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),

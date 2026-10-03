@@ -27,7 +27,7 @@ export type BuiltInDriversEnv =
   | MuseDriverEnv;
 
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
-  PhiDriver,
+  PhiDriver, // exowatt: listed first, P3 Code's default harness.
   CodexDriver,
   ClaudeDriver,
   CursorDriver,

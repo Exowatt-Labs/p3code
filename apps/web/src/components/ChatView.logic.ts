@@ -29,7 +29,6 @@ import {
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import * as DateTime from "effect/DateTime";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   squashAtomCommandFailure,
@@ -1133,7 +1132,6 @@ export async function waitForRevertedMessage(
 
 export interface LocalDispatchSnapshot {
   startedAt: string;
-  messageId?: MessageId;
   preparingWorktree: boolean;
   submissionIntent: ComposerSubmissionIntent;
   latestUserMessageId: ChatMessage["id"] | null;
@@ -1148,7 +1146,6 @@ export interface LocalDispatchSnapshot {
 export function createLocalDispatchSnapshot(
   activeThread: Thread | undefined,
   options?: {
-    messageId?: MessageId;
     preparingWorktree?: boolean;
     latestUserMessageId?: ChatMessage["id"] | null;
     submissionIntent?: ComposerSubmissionIntent;
@@ -1158,7 +1155,6 @@ export function createLocalDispatchSnapshot(
   const runtime = activeThread?.runtime ?? null;
   return {
     startedAt: new Date().toISOString(),
-    ...(options?.messageId ? { messageId: options.messageId } : {}),
     preparingWorktree: Boolean(options?.preparingWorktree),
     submissionIntent: options?.submissionIntent ?? "foreground",
     latestUserMessageId: options?.latestUserMessageId ?? null,
@@ -1199,11 +1195,6 @@ export function hasServerAcknowledgedLocalDispatch(input: {
 }): boolean {
   if (!input.localDispatch) {
     return false;
-  }
-  // Enqueueing is acknowledged when this message is saved, not when it runs.
-  // A previous queued message or a queue edit must not acknowledge a new send.
-  if (input.messageQueue?.entries.some((entry) => entry.id === input.localDispatch?.messageId)) {
-    return true;
   }
   if (input.hasPendingApproval || input.hasPendingUserInput || Boolean(input.threadError)) {
     return true;

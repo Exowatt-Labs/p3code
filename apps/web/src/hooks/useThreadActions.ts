@@ -4,11 +4,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import {
-  settlePromise,
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -73,24 +69,6 @@ export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveB
 ) {
   override get message(): string {
     return "Cannot archive while the provider is active.";
-  }
-}
-
-export type ThreadSessionRestartOutcome =
-  | "restart-requested"
-  | "restart-forced"
-  | "no-live-session"
-  | "cancelled";
-
-export class ThreadSessionRestartBlockedError extends Schema.TaggedError<ThreadSessionRestartBlockedError>()(
-  "ThreadSessionRestartBlockedError",
-  {
-    environmentId: EnvironmentId,
-    threadId: ThreadId,
-  },
-) {
-  override get message(): string {
-    return "This thread has a turn in flight and no confirmation dialog is available; stop the turn first.";
   }
 }
 

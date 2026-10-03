@@ -20,7 +20,6 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { AuthOrchestrationOperateScope, type EnvironmentMachineKind } from "@t3tools/contracts";
 import { canSnooze, resolveSnoozePresets } from "@t3tools/client-runtime/state/thread-settled";
-import type { ExowattThreadOriginSummary } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import type { MenuAction } from "@react-native-menu/menu";
 import { memo, useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
@@ -590,12 +589,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       : workingLabel) ?? (isUnread ? DONE_STATUS_LABEL : undefined);
   const recede = shouldRecedeThreadRow({ status, selected });
   const timeLabel = props.timeLabel;
-  const relationshipLabel = [
-    props.relationshipOrigin ? `via ${props.relationshipOrigin.title ?? "another thread"}` : null,
-    props.relationshipCreatedCount > 0 ? `↳ ${props.relationshipCreatedCount}` : null,
-  ]
-    .filter((label): label is string => label !== null)
-    .join(" · ");
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
@@ -1069,17 +1062,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                     : rowAppearance.tertiaryIconTintClassName
                 }
               />
-            ) : null}
-            {relationshipLabel ? (
-              <Text
-                className={cn(
-                  "shrink text-xs",
-                  selected ? "text-user-bubble-foreground-muted" : "text-foreground-muted",
-                )}
-                numberOfLines={1}
-              >
-                {relationshipLabel}
-              </Text>
             ) : null}
           </View>
         ) : (

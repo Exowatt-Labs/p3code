@@ -39,7 +39,6 @@ import {
   workLogEntryIsToolLike,
   type TimelineEntry,
   type WorkLogEntry,
-  type WorkspaceState,
 } from "../../session-logic";
 import {
   type ChatMessage,
@@ -560,24 +559,6 @@ type MessagesTimelineRowContent =
       active: boolean;
     }
   | {
-      kind: "agent-digest";
-      id: string;
-      createdAt: string;
-      digest: ExowattThreadsDigest;
-    }
-  | {
-      kind: "agent-note";
-      id: string;
-      createdAt: string;
-      note: ExowattThreadsNote;
-    }
-  | {
-      kind: "workspace-state";
-      id: string;
-      createdAt: string;
-      workspaceState: WorkspaceState;
-    }
-  | {
       kind: "message";
       id: string;
       createdAt: string;
@@ -1086,11 +1067,6 @@ function deriveTurnFolds(input: {
       : group.entries.length;
     for (const [index, entry] of group.entries.entries()) {
       if (entry.id === group.terminalEntry?.id) {
-        continue;
-      }
-      // Session state is the durable end-of-turn handoff, never hidden under
-      // “Worked for …”.
-      if (entry.kind === "workspace-state") {
         continue;
       }
       const isCompaction =
@@ -2221,12 +2197,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.resourceSummary === (b as typeof a).resourceSummary &&
         Equal.equals(a.subagents, (b as typeof a).subagents)
       );
-
-    case "agent-note":
-      return a.note === (b as typeof a).note;
-
-    case "workspace-state":
-      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "work": {
       const bw = b as typeof a;

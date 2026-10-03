@@ -82,6 +82,19 @@ describe("V2 assistant streaming", () => {
     expect(buffered(final, 501)).toBe(final);
   });
 
+  // exowatt: P3's default token mode delivers every streaming update unbuffered.
+  it("delivers every streaming update in token mode", () => {
+    const filter = makeAssistantStreamingFilter("token");
+    const first = message("Fi");
+    const second = message("First par");
+    const reasoning = turnItem("Thinking", true, "reasoning");
+    expect(filter(first, 0)).toBe(first);
+    expect(filter(second, 1)).toBe(second);
+    expect(filter(reasoning, 2)).toBe(reasoning);
+    const final = message("First paragraph", false);
+    expect(filter(final, 3)).toBe(final);
+  });
+
   it.each(["assistant_message", "reasoning"] as const)(
     "buffers %s at paragraph boundaries and flushes the final item",
     (type) => {

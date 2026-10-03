@@ -43,10 +43,6 @@ export interface AcpToolCallState {
   readonly status?: "pending" | "inProgress" | "requiresAction" | "completed" | "failed";
   readonly command?: string;
   readonly detail?: string;
-  /** Only set when the raw title overrides the kind-derived type (MCP tools). */
-  readonly itemType?: ToolLifecycleItemType;
-  /** Typed outputs/sources this call touched; absent when nothing was recognized. */
-  readonly refs?: ReadonlyArray<ArtifactRef>;
   readonly data: Record<string, unknown>;
 }
 
@@ -858,10 +854,9 @@ function makeToolCallState(
     command !== undefined ||
     normalizedTitle !== undefined ||
     textContent !== undefined;
-  const itemType = canonicalItemTypeFromAcpToolKind(kind, title);
   const presentation = hasPresentationSeed
     ? deriveToolActivityPresentation({
-        itemType,
+        itemType: canonicalItemTypeFromAcpToolKind(kind),
         title,
         detail: fallbackDetail,
         data,
@@ -869,7 +864,6 @@ function makeToolCallState(
       })
     : undefined;
   const status = normalizeToolCallStatus(input.status, options?.fallbackStatus);
-  const refs = extractArtifactRefs({ itemType, data, title, toolCallId });
   return {
     toolCallId,
     ...(kind ? { kind } : {}),
@@ -877,8 +871,6 @@ function makeToolCallState(
     ...(status ? { status } : {}),
     ...(command ? { command } : {}),
     ...(presentation?.detail ? { detail: presentation.detail } : {}),
-    ...(itemType !== canonicalItemTypeFromAcpToolKind(kind) ? { itemType } : {}),
-    ...(refs.length > 0 ? { refs } : {}),
     data,
   };
 }

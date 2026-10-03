@@ -19,6 +19,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -27,6 +28,8 @@ import { Tool } from "effect/unstable/ai";
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerRuntimeConfig from "../../../config.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
@@ -35,6 +38,7 @@ import * as ProviderMaintenanceRunner from "../../../provider/providerMaintenanc
 import * as ProviderRegistry from "../../../provider/Services/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
+import { makeEnvironmentSessionScope } from "../../McpToolVisibility.ts";
 import { settingsHandlers } from "./handlers.ts";
 import { SettingsToolkit } from "./tools.ts";
 
@@ -111,20 +115,19 @@ const PROVIDER: ServerProvider = {
 /** An outside coding agent holding a `t3 agent token` bearer session. */
 function environmentSessionScope(): McpInvocationScope {
   return {
-    principal: "environment-session",
-    environmentId: ENVIRONMENT_DESCRIPTOR.environmentId,
-    threadId: null,
-    sessionId: AuthSessionId.make("session-agent"),
-    subject: "claude-code",
+    ...makeEnvironmentSessionScope({
+      environmentId: ENVIRONMENT_DESCRIPTOR.environmentId,
+      sessionId: AuthSessionId.make("session-agent"),
+      subject: "claude-code",
+      issuedAt: 0,
+    }),
     capabilities: new Set(["command-center"]),
-    issuedAt: 0,
   };
 }
 
 /** An agent P3 started itself, running inside a thread. */
 function providerSessionScope(): McpInvocationScope {
   return {
-    principal: "provider-session",
     environmentId: ENVIRONMENT_DESCRIPTOR.environmentId,
     threadId: ThreadId.make("thread-1"),
     providerSessionId: "session-1",
@@ -222,6 +225,13 @@ const makeHarness = Effect.fn("makeSettingsHarness")(function* (options: Harness
     }),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
       resolveTargets: () => Effect.succeed([]),
+    }),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      scratchRoot: Effect.succeed(Option.none()),
+      namedProjectsRoot: "/tmp/t3-projects",
+    }),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({
+      current: Effect.succeed([]),
     }),
     Layer.succeed(McpInvocationContext, options.invocation ?? environmentSessionScope()),
     // A real settings.json in a temp state directory: `theme_set` writes the

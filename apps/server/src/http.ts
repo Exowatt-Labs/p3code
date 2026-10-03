@@ -7,7 +7,6 @@ import {
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import { injectMcpAppCookieBootstrap, injectMcpAppThemeBootstrap } from "@t3tools/shared/mcpApp";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
-import * as ByteSize from "effect/ByteSize";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -56,7 +55,6 @@ import {
 } from "./httpCors.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
-export const VOICE_TRANSCRIPTION_PATH = "/api/voice/transcribe";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
 const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 // The sandbox gives the document an opaque origin: scripts run, but same-origin
@@ -493,59 +491,51 @@ export const untracedRequestsLayer = Layer.succeed(HttpMiddleware.TracerDisabled
   );
 });
 
-export const assetRouteLayer = Layer.merge(
-  voiceTranscriptionRouteLayer,
-  HttpRouter.add(
-    "GET",
-    `${ASSET_ROUTE_PREFIX}/*`,
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const url = HttpServerRequest.toURL(request);
-      if (Option.isNone(url)) {
-        return HttpServerResponse.text("Bad Request", { status: 400 });
-      }
+export const assetRouteLayer = HttpRouter.add(
+  "GET",
+  `${ASSET_ROUTE_PREFIX}/*`,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const url = HttpServerRequest.toURL(request);
+    if (Option.isNone(url)) {
+      return HttpServerResponse.text("Bad Request", { status: 400 });
+    }
 
-      const suffix = url.value.pathname.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-      const separatorIndex = suffix.indexOf("/");
-      if (separatorIndex <= 0) {
-        return HttpServerResponse.text("Not Found", { status: 404 });
-      }
+    const suffix = url.value.pathname.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+    const separatorIndex = suffix.indexOf("/");
+    if (separatorIndex <= 0) {
+      return HttpServerResponse.text("Not Found", { status: 404 });
+    }
 
-      const asset = yield* resolveAsset(
-        suffix.slice(0, separatorIndex),
-        suffix.slice(separatorIndex + 1),
-      );
-      if (!asset) {
-        return HttpServerResponse.text("Not Found", { status: 404 });
-      }
-      if (asset.kind === "github-media") {
-        return yield* githubMediaResponse(asset, request.headers).pipe(
-          Effect.tapError((cause) =>
-            Effect.logWarning("Failed to fetch GitHub media.", { url: asset.url, cause }),
-          ),
-          Effect.orElseSucceed(() =>
-            HttpServerResponse.empty({
-              status: 502,
-              headers: {
-                "cache-control": "private, no-store",
-                "x-content-type-options": "nosniff",
-              },
-            }),
-          ),
-        );
-      }
-      return yield* assetFileResponse(
-        asset,
-        request.method === "GET" ? request.headers.range : undefined,
-        request.headers["if-range"],
-        request.method === "HEAD" ? "HEAD" : "GET",
-      ).pipe(
+    const asset = yield* resolveAsset(
+      suffix.slice(0, separatorIndex),
+      suffix.slice(separatorIndex + 1),
+    );
+    if (!asset) {
+      return HttpServerResponse.text("Not Found", { status: 404 });
+    }
+    if (asset.kind === "github-media") {
+      return yield* githubMediaResponse(asset, request.headers).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Failed to fetch GitHub media.", { url: asset.url, cause }),
+        ),
         Effect.orElseSucceed(() =>
-          HttpServerResponse.text("Internal Server Error", { status: 500 }),
+          HttpServerResponse.empty({
+            status: 502,
+            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+          }),
         ),
       );
-    }),
-  ),
+    }
+    return yield* assetFileResponse(
+      asset,
+      request.method === "GET" ? request.headers.range : undefined,
+      request.headers["if-range"],
+      request.method === "HEAD" ? "HEAD" : "GET",
+    ).pipe(
+      Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
+    );
+  }),
 );
 
 export const layerAttachmentUploadRoute = HttpRouter.add(

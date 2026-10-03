@@ -48,7 +48,6 @@ export interface SubagentRunHandles {
 export interface RuntimeSubagent {
   readonly id: string;
   readonly kind: "subagent" | "subagent_batch" | "workflow" | "workflow_agent";
-  readonly icon: SubagentIconName | null;
   readonly title: string;
   readonly role: string | null;
   readonly model: string | null;

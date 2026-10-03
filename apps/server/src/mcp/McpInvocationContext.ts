@@ -17,6 +17,8 @@ const ALL_MCP_CAPABILITIES = [
   "worktree",
   "device",
   "pull-requests",
+  // exowatt: the P3 Threads / settings / harness toolkits (EXOWATT_THREADS_MCP_CAPABILITY).
+  "command-center",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
@@ -61,23 +63,24 @@ export interface McpProviderSessionScope extends McpInvocationScopeBase {
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
+  readonly capabilities: ReadonlySet<McpCapability>;
+  readonly issuedAt: number;
+  /**
+   * exowatt: set when the bearer is an environment auth session (`t3 agent
+   * token`) rather than a provider-session credential. Such a caller has no
+   * thread: `threadId`, `providerSessionId` and `providerInstanceId` are
+   * placeholders that match no real record, and it only holds the
+   * "command-center" capability, so every upstream tool refuses it.
+   */
+  readonly environmentSession?: {
+    readonly sessionId: AuthSessionId;
+    readonly subject: string;
+  };
 }
 
-/**
- * Exowatt: an ordinary environment-auth bearer session — a coding agent or
- * script holding a token from `t3 agent token` / `t3 auth session issue`. It
- * has no calling thread, so tools that attribute work to "the thread that
- * called" attribute it to nobody, and it is revoked like any other client
- * session (Authorized Clients UI, `t3 auth session revoke`).
- */
-export interface McpEnvironmentSessionScope extends McpInvocationScopeBase {
-  readonly principal: "environment-session";
-  readonly threadId: null;
-  readonly sessionId: AuthSessionId;
-  readonly subject: string;
-}
-
-export type McpInvocationScope = McpProviderSessionScope | McpEnvironmentSessionScope;
+/** exowatt: the calling thread, or null for an environment-session (`t3 agent token`) caller. */
+export const callerThreadId = (scope: McpInvocationScope): ThreadId | null =>
+  scope.environmentSession === undefined ? scope.threadId : null;
 
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
@@ -87,17 +90,6 @@ export class McpInvocationContext extends Context.Service<
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"
   ? PreviewAutomationUnavailableError
   : McpCapabilityUnavailableError;
-
-/**
- * Identity fields for the capability errors when the caller is not a provider
- * session. The error schemas are provider-shaped; these placeholders make it
- * plain in logs that a bearer session tried a toolkit it may not use.
- */
-const environmentSessionPreviewIdentity = (scope: McpEnvironmentSessionScope) => ({
-  threadId: ThreadId.make("environment-session"),
-  providerSessionId: `environment-session:${scope.sessionId}`,
-  providerInstanceId: ProviderInstanceId.make("environment-session"),
-});
 
 const missingCapability = (
   invocation: McpInvocationScope,
@@ -118,28 +110,14 @@ const missingCapability = (
     : new McpCapabilityUnavailableError({ capability, ...fields });
 };
 
-/**
- * Exowatt: capabilities that act on the calling thread (the preview broker
- * routes by it, device sessions and pull-request links hang off it). Only a
- * provider session has one, so these narrow the scope; "command-center" is a
- * plain grant that environment-auth bearer sessions hold too.
- */
-export type McpThreadBoundCapability = Exclude<McpCapability, "command-center">;
-
-export type McpCapabilityScope<C extends McpCapability> = C extends McpThreadBoundCapability
-  ? McpProviderSessionScope
-  : McpInvocationScope;
-
 export const requireMcpCapability = <const C extends McpCapability>(
   capability: C,
-): Effect.Effect<McpCapabilityScope<C>, McpCapabilityError<C>, McpInvocationContext> =>
+): Effect.Effect<McpInvocationScope, McpCapabilityError<C>, McpInvocationContext> =>
   McpInvocationContext.pipe(
     Effect.filterOrFail(
       (invocation) => invocation.capabilities.has(capability),
       (invocation) => missingCapability(invocation, capability) as McpCapabilityError<C>,
     ),
-    // Exowatt: thread-bound capabilities only pass for provider sessions (checked above).
-    Effect.map((invocation) => invocation as McpCapabilityScope<C>),
     Effect.withSpan("mcp.requireCapability"),
   );
 

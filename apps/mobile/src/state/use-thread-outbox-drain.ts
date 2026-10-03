@@ -846,10 +846,6 @@ export function useThreadOutboxDrain(): void {
           commandId: queuedMessage.commandId,
           creationSource: "mobile",
           threadId: queuedMessage.threadId,
-          ...(serverConfigs.get(queuedMessage.environmentId)?.environment.capabilities
-            .messageQueue === true
-            ? { deliveryMode: "after-turn" as const }
-            : {}),
           message: {
             messageId: queuedMessage.messageId,
             role: "user",

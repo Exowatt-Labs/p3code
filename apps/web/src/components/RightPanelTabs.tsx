@@ -374,16 +374,6 @@ function RightPanelEmptyState(props: {
       onClick: props.onAddPullRequests,
     },
     {
-      label: "Hub",
-      description: "Everything this thread produced and consulted.",
-      icon: Boxes,
-      shortcut: "H",
-      available: props.hubAvailable,
-      disabledReason: SURFACE_UNAVAILABLE_HINTS.hub,
-      onClick: props.onAddHub,
-      badgeCount: 0,
-    },
-    {
       label: "Device",
       description: "Watch an iOS Simulator or Android Emulator.",
       icon: Smartphone,

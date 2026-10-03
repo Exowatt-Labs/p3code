@@ -467,9 +467,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
+      const environment =
+        options.sessionEnvironment === undefined
+          ? options.environment
+          : { ...options.environment, ...(yield* options.sessionEnvironment) };
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
-        environment: options.environment,
+        environment,
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
@@ -1211,29 +1215,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const nativeRequestId = recordString(event, "id");
         if (method === undefined) return;
         if (method === "notify") {
-          const state = threadState;
-          const turn = state?.activeTurn ?? null;
           const message = recordString(event, "message") ?? "";
-          if (turn === null || message.length === 0) return;
-          const emittedAt = yield* DateTime.now;
-          const nativeItemId = `notify:${turn.nextItemOrdinal}`;
-          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
-          yield* emit({
-            type: "turn_item.updated",
-            driver: PI_PROVIDER,
-            turnItem: {
-              ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
-              status: "completed",
-              completedAt: emittedAt,
-              title: "notify",
-              type: "dynamic_tool",
-              toolName: "notify",
-              input: {
-                message,
-                notifyType: recordString(event, "notifyType") ?? "info",
-              },
-            },
-          });
+          yield* emitNotice(message, recordString(event, "notifyType") ?? "info");
           return;
         }
         if (
@@ -1649,6 +1632,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         const state = threadState;
         const turn = state?.activeTurn ?? null;
+        if (turn === null && state !== null && continuationRequests !== undefined) {
+          const held = wakes.at(-1);
+          if (held?.running === true && !piEventBypassesWake(event)) {
+            held.events.push(event);
+            if (event["type"] === "agent_settled") held.running = false;
+            return;
+          }
+          if (event["type"] === "agent_start" && (yield* openWake(state, event))) return;
+        }
         switch (event["type"]) {
           case "agent_start": {
             if (
@@ -1745,7 +1737,8 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             yield* completeOpenStreamItems(turn);
             if (recordString(message, "stopReason") === "error" && turn.failure === null) {
               turn.failure = makeProviderFailure({
-                message: recordString(message, "errorMessage") ?? "Pi reported a model error.",
+                message:
+                  recordString(message, "errorMessage") ?? `${label} reported a model error.`,
                 class: "provider_error",
               });
             }
@@ -1797,7 +1790,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 return;
               }
               const errorMessage =
-                recordString(event, "errorMessage") ?? "Pi context compaction failed.";
+                recordString(event, "errorMessage") ?? `${label} context compaction failed.`;
               yield* emitCompaction(turn, compaction, "failed", {
                 summary: errorMessage.slice(0, 1_000),
               });
@@ -1837,7 +1830,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             );
             const retryDelayMs = Math.max(0, Math.trunc(recordNumber(event, "delayMs") ?? 0));
             const failure = makeProviderFailure({
-              message: recordString(event, "errorMessage") ?? "Pi provider request failed.",
+              message: recordString(event, "errorMessage") ?? `${label} provider request failed.`,
               class: "provider_error",
               retryable: true,
             });
@@ -1878,7 +1871,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               return;
             }
             const failure = makeProviderFailure({
-              message: recordString(event, "finalError") ?? "Pi auto-retry failed.",
+              message: recordString(event, "finalError") ?? `${label} auto-retry failed.`,
               class: "provider_error",
               retryable: false,
             });
@@ -1959,7 +1952,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               }
               if (!compactTurn.sawCompaction) {
                 compactTurn.failure = makeProviderFailure({
-                  message: recordString(event, "error") ?? "Pi compact failed.",
+                  message: recordString(event, "error") ?? `${label} compact failed.`,
                   class: "provider_error",
                 });
                 if (state !== null) yield* finalizeTurn(state);
@@ -2083,8 +2076,17 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return;
           }
           default:
+            if (sessionHooks.onUnhandledEvent !== undefined) {
+              yield* sessionHooks.onUnhandledEvent(event);
+            }
             return;
         }
+      });
+
+      /** Feeds a held run's events to the turn now active on this session. */
+      const replayWake = Effect.fnUntraced(function* (wake: PiWake) {
+        wake.dropped = true;
+        for (const event of wake.events.splice(0)) yield* handleSessionEvent(event);
       });
 
       yield* Effect.gen(function* () {
@@ -2109,7 +2111,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   ? null
                   : makeProviderFailure({
                       cause,
-                      message: "Pi process exited unexpectedly.",
+                      message: `${label} process exited unexpectedly.`,
                       class: "transport_error",
                     });
                 yield* finalizeTurn(state, false);
@@ -2125,7 +2127,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               } else {
                 yield* updateProviderSession(
                   "error",
-                  interrupted ? "Pi process was stopped." : "Pi process exited unexpectedly.",
+                  interrupted
+                    ? `${label} process was stopped.`
+                    : `${label} process exited unexpectedly.`,
                 );
                 yield* Queue.fail(
                   events,
@@ -2276,7 +2280,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const thinking = getModelSelectionStringOptionValue(modelSelection, "thinking");
         if (modelSelection.model === PI_INHERIT_MODEL_SLUG) {
           if (appliedModel !== null && baselineModel !== null) {
-            const restoredModel = yield* request({ type: "set_model", ...baselineModel });
+            const restoredModel = yield* request({
+              type: "set_model",
+              ...baselineModel,
+              ...setModelScope,
+            });
             contextWindow = rememberModelContextWindow(restoredModel);
             appliedModel = null;
             const updatedAt = yield* DateTime.now;
@@ -2307,6 +2315,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             type: "set_model",
             provider: parsed.provider,
             modelId: parsed.modelId,
+            ...setModelScope,
           });
           contextWindow = rememberModelContextWindow(selectedModel);
           appliedModel = modelSelection.model;
@@ -2570,6 +2579,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               }
               if (outOfTurnExtensionErrors.length > 0) {
                 yield* Queue.offer(connection.events, { type: "t3.flush_extension_errors" });
+              }
+              if (sessionHooks.onTurnStart !== undefined) {
+                yield* sessionHooks.onTurnStart(hookTurn(state, activeTurn));
+              }
+              if (continuation) {
+                const wake = wakes.shift();
+                // A user turn already took the run: nothing is left to replay.
+                if (wake === undefined) yield* finalizeTurn(state);
+                else yield* replayWake(wake);
+              } else if (joinsWake) {
+                const wake = wakes.pop();
+                if (wake !== undefined) yield* replayWake(wake);
               }
             }).pipe(
               sessionEventPermit.withPermits(1),
@@ -2991,7 +3012,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             // switch_session/clone alone would retain the source cwd.
             const forkLaunch = buildPiRpcLaunch({
               launchArgs: resolvedLaunchArgs.args,
-              environment: options.environment,
+              environment,
               mcpSession: undefined,
               extensionPath: undefined,
               disableExtensions: true,

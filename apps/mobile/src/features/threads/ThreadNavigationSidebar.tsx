@@ -6,7 +6,6 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { buildExowattThreadRelationships } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import {
   threadSearchMatchKey,
   type EnvironmentThreadSearchMatch,

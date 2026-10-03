@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - fixtures exercise the CLI cache boundary.
-// @effect-diagnostics preferSchemaOverJson:off - the HTTP seam asserts raw command bodies.
+// @effect-diagnostics preferSchemaOverJson:off - the fixtures write raw provider cache files.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -52,80 +52,70 @@ describe("dispatchThreadStart", () => {
     options: [{ id: "thinkingLevel", value: "high" }] as const,
   };
 
-  it("dispatches create then first turn with model, effort, and adoption", async () => {
-    const calls: Array<{ path: string; body?: Record<string, unknown> }> = [];
-    const ids = ["thread-1", "create-1", "turn-1", "message-1"];
+  it("launches through thread_create and waits for the first run to start", async () => {
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const statuses = [
+      { state: "idle", lastError: null, latestRun: { runId: "run-1", startedAt: null } },
+      {
+        state: "running",
+        lastError: null,
+        latestRun: { runId: "run-1", startedAt: "2026-09-04T00:00:01.000Z" },
+      },
+    ];
     const result = await dispatchThreadStart({
-      origin: "http://p3.test",
-      token: "test-token",
       projectId: "project-1",
       title: "Resume work",
       message: "continue",
       worktreePath: "/tmp/worktree",
       modelSelection: selection,
-      adoptedPhiSession: "/tmp/session.jsonl",
-      createdAt: "2026-09-04T00:00:00.000Z",
-      randomId: () => ids.shift()!,
-      request: async (_origin, _token, path, init) => {
-        calls.push({
-          path,
-          ...(typeof init?.body === "string"
-            ? { body: JSON.parse(init.body) as Record<string, unknown> }
-            : {}),
-        });
-        if (path === "/api/orchestration/shell") {
-          return {
-            projects: [],
-            threads: [{ id: "thread-1", session: { status: "running", lastError: null } }],
-          };
+      pollMs: 0,
+      call: async (name, args) => {
+        calls.push({ name, args });
+        if (name === "thread_create") {
+          return { threadId: "thread-1", title: "Resume work", messageId: "m", runId: "run-1" };
         }
-        return { sequence: calls.length };
+        return statuses.shift();
       },
     });
 
-    expect(calls.map((call) => call.body?.type ?? "shell")).toEqual([
-      "thread.create",
-      "thread.turn.start",
-      "shell",
+    expect(calls.map((call) => call.name)).toEqual([
+      "thread_create",
+      "thread_status",
+      "thread_status",
     ]);
-    expect(calls[0]?.body).toMatchObject({
-      threadId: "thread-1",
+    expect(calls[0]?.args).toEqual({
+      projectId: "project-1",
+      text: "continue",
       modelSelection: selection,
+      title: "Resume work",
       worktreePath: "/tmp/worktree",
     });
-    expect(calls[1]?.body).toMatchObject({
-      threadId: "thread-1",
-      modelSelection: selection,
-      adoptProviderSession: { driver: "phi", sessionPath: "/tmp/session.jsonl" },
-    });
-    expect(result.session?.status).toBe("running");
+    expect(result).toMatchObject({ threadId: "thread-1", runId: "run-1" });
+    expect(result.status.state).toBe("running");
   });
 
-  it("deletes the new thread when first-turn dispatch fails", async () => {
-    const commands: string[] = [];
-    const ids = ["thread-1", "create-1", "turn-1", "message-1", "delete-1"];
+  it("leaves the title to the server and reports a first run that failed", async () => {
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
     await expect(
       dispatchThreadStart({
-        origin: "http://p3.test",
-        token: "test-token",
         projectId: "project-1",
-        title: "Thread",
+        title: undefined,
         message: "start",
         worktreePath: null,
         modelSelection: selection,
-        adoptedPhiSession: null,
-        createdAt: "2026-09-04T00:00:00.000Z",
-        randomId: () => ids.shift()!,
-        request: async (_origin, _token, _path, init) => {
-          const command = JSON.parse(String(init?.body)) as { type: string };
-          commands.push(command.type);
-          if (command.type === "thread.turn.start") throw new Error("turn failed");
-          return { sequence: commands.length };
+        pollMs: 0,
+        call: async (name, args) => {
+          calls.push({ name, args });
+          if (name === "thread_create") return { threadId: "thread-1", runId: null };
+          return { state: "failed", lastError: "provider exited", latestRun: null };
         },
       }),
-    ).rejects.toThrow("turn failed");
-
-    expect(commands).toEqual(["thread.create", "thread.turn.start", "thread.delete"]);
+    ).rejects.toThrow("provider exited");
+    expect(calls[0]?.args).toEqual({
+      projectId: "project-1",
+      text: "start",
+      modelSelection: selection,
+    });
   });
 });
 

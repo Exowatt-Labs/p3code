@@ -7,7 +7,6 @@ import { APP_BASE_NAME } from "../../branding";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { usePullRequestsSupported } from "../../state/environments";
-import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -26,6 +25,7 @@ import {
   useSidebar,
 } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -162,7 +162,7 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const { isMobile, setOpenMobile } = useSidebar();
-  // Exowatt: the What's new page is a utility page too, so it shows Back.
+  // exowatt: the What's new page is a utility page too, so it shows Back.
   const isOnUtilityPage = useLocation({
     select: (location) =>
       isSidebarUtilityPage(location.pathname) || location.pathname === EXOWATT_CHANGELOG_ROUTE,
@@ -213,14 +213,19 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label="Settings"
             onClick={handleSettingsClick}
           />
+          {pullRequestsSupported ? (
+            <SidebarUtilityItem
+              icon={<PullRequestGlyph.pullRequest />}
+              label="Pull Requests"
+              onClick={handlePullRequestsClick}
+            />
+          ) : null}
           <SidebarUtilityItem
             icon={<ChartNoAxesColumnIcon />}
             label="Usage"
             onClick={handleUsageClick}
           />
-          {/* Pull Requests and Logs left this row: the PR page stays reachable from
-              the command palette and /pull-requests, the log folder from the palette
-              ("Logs") and Settings → Diagnostics. What's new took their spot. */}
+          {/* exowatt: What's new and the build label. */}
           <ExowattChangelogButton />
           <ExowattVersionLabel />
         </>

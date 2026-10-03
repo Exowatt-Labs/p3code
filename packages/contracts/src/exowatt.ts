@@ -35,8 +35,10 @@ export function isExowattNoCompatibleRemoteServerError(
  * upstream rebase that changes it). Written into the P3 server tarball manifest
  * as `exowattP3Compat` (scripts/lib/exowatt-remote-server-package.ts) and read
  * back by the remote probe (packages/ssh/src/exowattRemoteServer.ts).
+ * `p3.3`: rebase onto upstream orchestration v2, whose WebSocket protocol v1
+ * desktops and servers do not speak.
  */
-export const EXOWATT_P3_SERVER_COMPAT = "p3.2";
+export const EXOWATT_P3_SERVER_COMPAT = "p3.3";
 export const EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY = "exowattP3Compat";
 
 /**

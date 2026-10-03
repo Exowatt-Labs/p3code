@@ -75,7 +75,6 @@ type ThreadGitHeaderActionItems = {
   readonly terminal: HeaderItem;
   readonly files: HeaderItem;
   readonly git: HeaderItem;
-  readonly hub: HeaderItem;
 };
 type QuickActionIcon =
   | "arrow.down.circle"
@@ -253,7 +252,6 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
     isRepo,
     openFiles,
     openGitInspector,
-    openHub,
     openReview,
     quickAction,
     quickActionHint,

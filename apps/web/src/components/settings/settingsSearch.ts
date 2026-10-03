@@ -354,12 +354,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["notification sound alert completion input approval desktop"],
   },
   {
-    id: "open-hub-by-default",
-    title: "Open Hub by default",
-    to: "/settings/appearance",
-    searchTerms: ["hub right panel default outputs sources artifacts surface"],
-  },
-  {
     id: "in-app-notifications",
     title: "In-app notifications",
     to: "/settings/general",

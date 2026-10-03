@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import * as Schema from "effect/Schema";
 
 import {
   buildBranchNamePrompt,
@@ -14,27 +13,6 @@ import {
   toJsonSchemaObject,
 } from "./textGenerationUtils.ts";
 import { TextGenerationError } from "@t3tools/contracts";
-
-describe("buildSubagentIconPrompt", () => {
-  it("uses parent context plus agent responsibility and rejects icons outside the allowlist", () => {
-    const result = buildSubagentIconPrompt({
-      parentContext: "Build a secure customer portal with session-based authentication.",
-      title: "Review authentication",
-      description: "Audit authorization boundaries and session handling.",
-    });
-    const decode = Schema.decodeUnknownSync(result.outputSchema);
-
-    expect(result.prompt).toContain(
-      "Parent thread context:\nBuild a secure customer portal with session-based authentication.",
-    );
-    expect(result.prompt).toContain("Agent title:\nReview authentication");
-    expect(result.prompt).toContain(
-      "Agent description:\nAudit authorization boundaries and session handling.",
-    );
-    expect(decode({ icon: "shield-check" })).toEqual({ icon: "shield-check" });
-    expect(() => decode({ icon: "arbitrary-icon" })).toThrow();
-  });
-});
 
 describe("buildCommitMessagePrompt", () => {
   it("includes staged patch and summary in the prompt", () => {

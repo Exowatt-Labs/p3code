@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
 import {
-  DEFAULT_OPEN_HUB_BY_DEFAULT,
   migratePersistedRightPanelState,
   pullRequestSurface,
   pullRequestSurfaceId,
@@ -366,7 +365,6 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
-      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: false,
@@ -390,7 +388,6 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
-      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -422,7 +419,6 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
-      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -467,7 +463,6 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
-      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: true,
@@ -523,6 +518,9 @@ describe("rightPanelStore", () => {
     { kind: "plan", isOpen: true },
     { kind: "agents", isOpen: true },
     { kind: "agents", isOpen: false },
+    // exowatt: P3's removed hub surface.
+    { kind: "hub", isOpen: true },
+    { kind: "hub", isOpen: false },
   ])("drops $kind with isOpen=$isOpen and falls back", ({ kind, isOpen }) => {
     expect(
       migratePersistedRightPanelState({
@@ -543,7 +541,6 @@ describe("rightPanelStore", () => {
         },
       }),
     ).toEqual({
-      openHubByDefault: true,
       byThreadKey: {
         "env-1:thread-A": {
           isOpen: false,

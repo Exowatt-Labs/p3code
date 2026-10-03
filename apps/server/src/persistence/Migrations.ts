@@ -229,5 +229,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
+  // exowatt: idempotent P3 schema repairs (see ExowattSchemaPatches.ts).
+  yield* applyExowattSchemaPatches();
   return executedMigrations;
 });

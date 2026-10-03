@@ -69,7 +69,6 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
-  latestWorkspaceState,
   isServerThread,
   activeProject,
   parentThreadLink,
@@ -398,24 +397,6 @@ export const ChatHeader = memo(function ChatHeader({
             </Tooltip>
           )}
         </WorkspaceBreadcrumbItem>
-        {latestWorkspaceState ? (
-          <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground @2xl/header-actions:inline-flex">
-            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
-              {latestWorkspaceState.endState === "complete"
-                ? "Complete"
-                : latestWorkspaceState.endState === "awaiting-human"
-                  ? "Awaiting you"
-                  : latestWorkspaceState.endState === "mid-work"
-                    ? "Mid-work"
-                    : "Blocked on approval"}
-            </span>
-            <span className="max-w-56 truncate">
-              {latestWorkspaceState.question ??
-                latestWorkspaceState.openItems[0] ??
-                "Session state"}
-            </span>
-          </span>
-        ) : null}
       </WorkspaceBreadcrumb>
     </div>
   );

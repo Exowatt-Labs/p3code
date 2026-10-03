@@ -5,8 +5,7 @@ import { cn } from "~/lib/utils";
 import type { ExowattAgentsSectionId } from "./useExowattAgentsSections";
 
 /**
- * Collapsible header for one stacked section of /agents (Agentwatch, My board,
- * P3 agents). Same quiet rule as the sidebar's project headers: a word, a
+ * Collapsible header for one stacked section of /agents (Agentwatch, My board). Same quiet rule as the sidebar's project headers: a word, a
  * hairline, a chevron; anything numeric sits in `aside` as plain text.
  */
 export function ExowattAgentsSectionHeader({
@@ -20,7 +19,7 @@ export function ExowattAgentsSectionHeader({
 }: {
   readonly id: ExowattAgentsSectionId;
   readonly title: string;
-  /** Where the data comes from ("feads"); omitted for P3's own list. */
+  /** Where the data comes from ("feads"). */
   readonly source?: string;
   readonly aside?: ReactNode;
   readonly collapsed: boolean;

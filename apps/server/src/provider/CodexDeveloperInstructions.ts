@@ -28,14 +28,6 @@ const normalizeAvailability = (
 ): T3CodeToolAvailability =>
   typeof availability === "boolean" ? { browser: availability, device: false } : availability;
 
-// Exowatt: the P3 thread toolkit rides the same `t3-code` MCP server. Short on
-// purpose: the tool descriptions carry the detail, this only says what the
-// tools are for and where the line is (the user decides, the agent relays).
-const P3_THREAD_TOOL_INSTRUCTIONS = `## P3 Code threads
-
-The \`t3-code\` MCP server also exposes P3 Code's own tools: threads (\`project_list\`, \`thread_list\`, \`thread_status\`, \`thread_transcript\`, \`thread_summaries\`, \`thread_create\`, \`thread_forward\`, \`thread_listen\`, \`thread_update\`, …), projects (\`project_create\`, \`project_update\`), server and client settings (\`settings_get\`, \`settings_update\`, \`client_settings_apply\`, \`theme_set\`, \`keybinding_*\`, \`provider_*\`) and harness configuration (\`harness_mcp_*\`, \`harness_asset_*\`, \`connector_*\`, \`feads_*\`). Use them when the user asks about or wants to change this P3 environment: read what another thread did, start a thread for a separable task and wait on it, forward the user's words verbatim, add an MCP server to a harness, or change a setting they asked for. Destructive tools take \`confirm: true\`; use them only when the user asked for exactly that. Never answer another thread's approval or question on the user's behalf unless the user told you the answer.
-`;
-
 /**
  * Describing `preview_*` or `device_*` tools that aren't in the turn's tool list would be worse
  * than saying nothing: the instructions actively steer the model away from Playwright,
@@ -215,8 +207,6 @@ export function buildCodexDeveloperInstructions(interactionMode: ProviderInterac
 export function buildCodexAdditionalContext(
   runtime: CodexRuntimeInfo,
   toolsAvailable: boolean | T3CodeToolAvailability = true,
-  /** Exowatt: whether the P3 thread toolkit is attached to this turn. */
-  threadToolsAvailable = false,
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const tools = toolInstructions(toolsAvailable);
   // Separate keys keep each value under Codex's per-entry cap. Codex emits
@@ -233,8 +223,5 @@ export function buildCodexAdditionalContext(
       value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
     },
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
-    ...(threadToolsAvailable
-      ? { p3_code_threads: { kind: "application", value: P3_THREAD_TOOL_INSTRUCTIONS } }
-      : {}),
   };
 }
