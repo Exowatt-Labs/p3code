@@ -25,7 +25,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.0.45",
+    upstream: "0.0.46",
+    items: [],
+  },
+  {
+    version: "0.0.46-exowatt.114",
+    date: "2026-10-03",
+    upstream: "0.0.46",
     title: "Rebuilt on T3 Code's new orchestrator",
     items: [
       "P3 Code now runs on T3 Code's new orchestrator, and Phi is built on upstream's Pi integration. Phi threads keep their sessions: an existing thread resumes the same Phi session file, a turn that ends waiting on you shows as needing you, and switching a thread's model no longer changes Phi's global default.",
