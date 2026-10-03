@@ -159,7 +159,12 @@ jobs:
           TAG: ${{ steps.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"
+          # A prerelease upstream tag (v0.0.46-nightly.20261003.2610) releases as
+          # 0.0.46-exowatt.N. A `-nightly…` infix would sort above the later
+          # stable 0.0.46-exowatt.M builds, so the updater would never move to them.
+          BASEVER="${TAG#v}"
+          BASEVER="${BASEVER%%-*}"
+          RELVER="${BASEVER}-exowatt.${GITHUB_RUN_NUMBER}"
           node scripts/update-release-package-versions.ts "${RELVER}"
           echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"
 
@@ -173,7 +178,7 @@ jobs:
           set -euo pipefail
           node scripts/exowatt-changelog-finalize.ts \
             --version "${RELVER}" \
-            --upstream "${TAG#v}" \
+            --upstream "$(v="${TAG#v}"; echo "${v%%-*}")" \
             --date "$(date -u +%F)"
           if git diff --quiet -- apps/web/src/components/exowatt/exowattChangelog.ts; then
             echo "changed=false" >> "${GITHUB_OUTPUT}"
