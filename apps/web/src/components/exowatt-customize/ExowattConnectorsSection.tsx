@@ -89,7 +89,7 @@ function ConnectorTokenDialog({
             {fields?.help ?? "This connector needs a token before it can be added."}
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel className="space-y-4">
+        <DialogPanel>
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">{fields?.fieldLabel ?? "Token"}</span>
             <Input
@@ -173,8 +173,8 @@ function AutoConnectRow({
       description={
         <span>
           Keep P3 connected to every installed harness. P3 writes a{" "}
-          <span className="font-mono text-[11px]">p3</span> entry with a fresh token into each
-          harness config at startup, and rotates it before it expires.
+          <span className="font-mono text-2xs">p3</span> entry with a fresh token into each harness
+          config at startup, and rotates it before it expires.
         </span>
       }
       status={status}
@@ -343,7 +343,7 @@ export function ExowattConnectorsSection({
               description={
                 <span className="space-y-1">
                   <span className="block">{entry.description}</span>
-                  <span className="block break-all font-mono text-[11px]">
+                  <span className="block break-all font-mono text-2xs">
                     {url ?? "Address unknown until this server reports one."}
                   </span>
                 </span>

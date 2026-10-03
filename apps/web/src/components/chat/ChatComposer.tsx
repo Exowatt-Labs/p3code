@@ -1930,9 +1930,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selection: { start: number; end: number };
     contextIds: string[];
   } => {
-    const editorSnapshot = composerEditorRef.current?.readSnapshot();
-    if (editorSnapshot) {
-      return editorSnapshot;
+    const editor = composerEditorRef.current;
+    const editorSnapshot = editor?.readSnapshot();
+    if (editor && editorSnapshot) {
+      return { ...editorSnapshot, selection: editor.readSelectionRange() };
     }
     const expandedCursor = expandCollapsedComposerCursor(promptRef.current, composerCursor);
     return {

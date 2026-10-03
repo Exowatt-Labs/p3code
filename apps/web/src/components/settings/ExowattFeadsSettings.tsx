@@ -104,7 +104,8 @@ function TokenRow({
             autoComplete="off"
             spellCheck={false}
             size="sm"
-            className="w-full bg-background font-mono sm:w-56"
+            font="mono"
+            className="w-full sm:w-56"
             aria-label="feads agent token"
             placeholder={
               managedByEnvironment
@@ -174,7 +175,8 @@ function ServerRow({
           inputMode="url"
           spellCheck={false}
           size="sm"
-          className="w-full bg-background font-mono sm:w-72"
+          font="mono"
+          className="w-full sm:w-72"
           aria-label="feads server URL"
           placeholder={EXOWATT_FEADS_DEFAULT_BASE_URL}
           disabled={disabled}
@@ -203,7 +205,8 @@ function DefaultBoardRow({
           {...field}
           spellCheck={false}
           size="sm"
-          className="w-full bg-background font-mono sm:w-40"
+          font="mono"
+          className="w-full sm:w-40"
           aria-label="feads default board"
           placeholder="none"
           disabled={disabled}
@@ -325,7 +328,7 @@ export function ExowattFeadsSettingsSection() {
   return (
     <SettingsSection id="feads" title="feads">
       {subscriptionError !== null ? (
-        <p className="px-3 text-[13px] leading-[1.45] text-muted-foreground/80 sm:px-4">
+        <p className="px-3 text-sm leading-normal text-muted-foreground/80 sm:px-4">
           This server does not have the feads integration yet. Update it to connect.
         </p>
       ) : null}

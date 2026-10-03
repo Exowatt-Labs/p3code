@@ -128,7 +128,7 @@ function ConnectorRow({
       </HubIconTile>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-xs text-foreground">{connectorDisplayName(row.name)}</span>
-        <span className="flex min-w-0 items-center gap-1 text-[.6875rem]">
+        <span className="flex min-w-0 items-center gap-1 text-2xs">
           <span className={cn("shrink-0", STATUS_TONE[row.status])}>
             {row.failedInThread ? "Failed in this thread" : STATUS_LABEL[row.status]}
           </span>
@@ -158,7 +158,7 @@ function ConnectorRow({
           />
           <TooltipPopup side="top">
             {row.action.kind === "login" ? (
-              <code className="text-[11px]">{loginCommandFor(row)}</code>
+              <code className="text-2xs">{loginCommandFor(row)}</code>
             ) : row.action.kind === "manage" ? (
               "Open Customize › MCP to fix the configuration"
             ) : row.action.kind === "add-token" ? (
@@ -375,19 +375,14 @@ export function HubConnectors({
           {summary ? (
             <span
               className={cn(
-                "truncate text-[.6875rem]",
+                "truncate text-2xs",
                 urgent.length > 0 ? "text-warning-foreground" : "text-muted-foreground",
               )}
             >
               {summary}
             </span>
           ) : null}
-          <Button
-            className="shrink-0 text-muted-foreground hover:text-foreground"
-            onClick={openMcpSettings}
-            size="micro"
-            variant="ghost"
-          >
+          <Button className="shrink-0" onClick={openMcpSettings} size="micro" variant="ghost-muted">
             Manage
             <ArrowUpRightIcon />
           </Button>

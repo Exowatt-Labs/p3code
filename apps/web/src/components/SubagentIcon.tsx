@@ -12,7 +12,6 @@ import {
   FlaskConical,
   Gauge,
   GitBranch,
-  GitPullRequest,
   Globe,
   LockKeyhole,
   Network,
@@ -26,6 +25,8 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+
+import { PullRequestGlyph } from "./pullRequest/pullRequestIcons";
 
 const SUBAGENT_ICONS = {
   search: Search,
@@ -41,7 +42,7 @@ const SUBAGENT_ICONS = {
   "panels-top-left": PanelsTopLeft,
   "file-text": FileText,
   "book-open": BookOpen,
-  "git-pull-request": GitPullRequest,
+  "git-pull-request": PullRequestGlyph.pullRequest,
   "git-branch": GitBranch,
   terminal: Terminal,
   settings: Settings,

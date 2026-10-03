@@ -121,7 +121,7 @@ export function HubTasks({
       countLabel={`${active} in progress`}
       countTone="primary"
       action={
-        <span className="text-[.6875rem] tabular-nums text-muted-foreground">
+        <span className="text-2xs tabular-nums text-muted-foreground">
           {completed.length} of {tasks.length} done
         </span>
       }

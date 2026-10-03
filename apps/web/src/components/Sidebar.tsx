@@ -169,7 +169,6 @@ import {
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
-  planPinnedReorder,
   planSidebarThreadDrop,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
@@ -1724,11 +1723,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
-    const flatShelves = nestedStreamSections[0];
-    if (!flatShelves) return [];
+    // Sections drop when empty, so a sidebar whose only threads sit on the
+    // Working shelf has no flat section at all.
+    const flatShelves = nestedStreamSections[0] ?? {
+      pinned: [],
+      active: [],
+      snoozed: [],
+      settled: [],
+      visibleSnoozed: [],
+      renderedSettled: [],
+    };
     if (
-      pinnedThreads.length +
-        activeThreads.length +
+      flatShelves.pinned.length +
+        flatShelves.active.length +
         workingThreads.length +
         snoozedThreads.length +
         settledCount ===
@@ -1743,11 +1750,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeRows = rowsOf(flatShelves.active, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
+    // Upstream's Working shelf (beta) sits outside P3's project sections and
+    // relationship nesting (it is off while grouped by project), so its rows
+    // are always top-level.
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
-      items.push(...rowsOf(visibleWorkingThreads, "working"));
+      items.push(
+        ...rowsOf(
+          visibleWorkingThreads.map((thread) => ({
+            thread,
+            depth: 0 as const,
+            parentKey: null,
+            hasChildren: false,
+          })),
+          "working",
+        ),
+      );
     }
-    if (snoozedThreads.length > 0) {
+    if (flatShelves.snoozed.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
       items.push(...rowsOf(flatShelves.visibleSnoozed, "snoozed"));
     }
@@ -2499,6 +2519,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "unpin":
             attemptUnpin(threadRef);
             return;
+          case "restart-session":
+            toastThreadSessionRestart(await restartThreadSession(threadRef));
+            return;
           case "auto-settle:enabled":
           case "auto-settle:disabled": {
             const result = await setThreadAutoSettle(
@@ -2805,51 +2828,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           query: event.target.value,
                         })
                       }
-                    />
-                    <ComboboxEmpty>No matching projects.</ComboboxEmpty>
-                    <ComboboxList>
-                      {(item: (typeof projectScopeItems)[number]) => {
-                        const project = projectGroupByScopeKey.get(item.value) ?? null;
-                        return (
-                          <ComboboxItem
-                            key={item.value}
-                            hideIndicator
-                            value={item}
-                            onContextMenu={(event) => {
-                              if (project) handleProjectSettings(event, project);
-                            }}
-                          >
-                            {project ? (
-                              <ProjectFavicon project={project} className="size-4 shrink-0" />
-                            ) : (
-                              <FolderIcon className="size-4 shrink-0" />
-                            )}
-                            <span className="min-w-0 flex-1 truncate text-sm">{item.label}</span>
-                            {project && showProjectEnvironments ? (
-                              <ProjectEnvironmentBadge
-                                group={project}
-                                primaryEnvironmentId={primaryEnvironmentId}
-                                machineByEnvironmentId={environmentMachineById}
-                              />
-                            ) : null}
-                            {project ? (
-                              <Button
-                                size="icon-xs"
-                                variant="ghost-muted"
-                                tabIndex={-1}
-                                aria-hidden="true"
-                                title={`Project settings for ${project.displayName}`}
-                                className="ml-auto"
-                                onPointerDown={(event) => event.stopPropagation()}
-                                onClick={(event) => {
-                                  void handleProjectSettings(event, project);
-                                }}
-                              >
-                                <SettingsIcon className="size-3.5" />
-                              </Button>
-                            ) : null}
-                          </ComboboxItem>
-                        );
+                      onReset={() => {
+                        setProjectScopeKey(null);
+                        updateClientSettings({
+                          "exowatt.sidebarFilterWindow": EXOWATT_SIDEBAR_FILTER_DEFAULTS.window,
+                          "exowatt.sidebarFilterThisDevice":
+                            EXOWATT_SIDEBAR_FILTER_DEFAULTS.thisDeviceOnly,
+                          "exowatt.sidebarFilterNeedsMe":
+                            EXOWATT_SIDEBAR_FILTER_DEFAULTS.needsMeOnly,
+                          "exowatt.sidebarFilterHideSettled":
+                            EXOWATT_SIDEBAR_FILTER_DEFAULTS.hideSettled,
+                        });
                       }}
                     </ComboboxList>
                   </ComboboxPopup>

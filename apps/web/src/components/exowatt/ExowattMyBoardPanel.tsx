@@ -298,7 +298,7 @@ export function ExowattMyBoardPanel({
                   </ul>
                 ) : null}
                 {view.fyiCount > 0 ? (
-                  <p className="px-2 pt-1 text-[11px] text-muted-foreground/70">
+                  <p className="px-2 pt-1 text-2xs text-muted-foreground/70">
                     {view.fyiCount} more unread, informational
                   </p>
                 ) : null}

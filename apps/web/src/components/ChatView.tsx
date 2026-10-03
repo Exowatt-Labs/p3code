@@ -61,7 +61,6 @@ import {
   isProviderNativeSubagentThread,
   type EnvironmentId,
   type MessageId,
-  type MessageDeliveryMode,
   type ModelSelection,
   type PreviewAnnotationPayload,
   ProviderInstanceId,

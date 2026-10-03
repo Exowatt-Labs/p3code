@@ -50,7 +50,7 @@ function RelationshipPopup(props: {
       <div className="space-y-2">
         {hasOrigin ? (
           <div>
-            <p className="px-1.5 pb-0.5 text-[11px] text-muted-foreground">Created by</p>
+            <p className="px-1.5 pb-0.5 text-2xs text-muted-foreground">Created by</p>
             {props.originThread ? (
               <RelationshipLink
                 thread={props.originThread}
@@ -71,7 +71,7 @@ function RelationshipPopup(props: {
         ) : null}
         {hasCreatedThreads ? (
           <div>
-            <p className="px-1.5 pb-0.5 text-[11px] text-muted-foreground">Dispatched threads</p>
+            <p className="px-1.5 pb-0.5 text-2xs text-muted-foreground">Dispatched threads</p>
             <div className="max-h-48 overflow-y-auto">
               {props.createdBy.map((thread) => (
                 <RelationshipLink
@@ -122,7 +122,7 @@ export function ExowattSidebarRelationshipChip(props: {
               // for flex space. The popover carries the full titles; inline is
               // deliberately limited to these fixed-width status glyphs.
               "inline-flex w-10 max-w-10 shrink-0 items-center justify-end gap-0.5 overflow-hidden rounded-sm text-muted-foreground/75 outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
-              props.density === "compact" ? "text-[10px]" : "text-[11px]",
+              props.density === "compact" ? "text-3xs" : "text-2xs",
             )}
             // Match the row's other nested controls: the chip owns both clicks
             // so they never select or rename the containing row.

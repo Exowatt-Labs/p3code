@@ -54,7 +54,7 @@ export function ExowattCustomizeLayout({ children }: { readonly children: ReactN
   const currentSection = sectionLabel(pathname);
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none isolate">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
         <WorkspacePageHeader electron={isElectron}>
           <WorkspaceBreadcrumb ariaLabel="Customize breadcrumb">
@@ -81,7 +81,7 @@ export function ExowattCustomizeLayout({ children }: { readonly children: ReactN
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "flex h-8 shrink-0 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground",
-                      active && "bg-sidebar-accent text-sidebar-accent-foreground",
+                      active && "bg-sidebar-row-active text-foreground",
                     )}
                     to={section.to}
                   >

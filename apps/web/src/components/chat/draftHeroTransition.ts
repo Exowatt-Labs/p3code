@@ -4,7 +4,15 @@ export const MOBILE_COMPOSER_VIEW_TRANSITION_NAME = "t3-mobile-composer";
 export const MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME = "t3-mobile-draft-headline";
 const MOBILE_COMPOSER_TRANSITION_DURATION_PROPERTY = "--mobile-composer-transition-duration";
 
+type ComposerViewTransition = {
+  readonly finished: Promise<void>;
+};
+
 let activeMobileComposerTransition: Promise<void> | null = null;
+
+type ComposerViewTransitionDocument = Document & {
+  startViewTransition?: (update: () => void | Promise<void>) => ComposerViewTransition;
+};
 
 export async function waitForDraftHeroTransition(): Promise<void> {
   const mobileComposerTransition = activeMobileComposerTransition;

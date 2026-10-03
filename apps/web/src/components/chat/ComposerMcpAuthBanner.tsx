@@ -167,14 +167,14 @@ function ServerRow({
       data-mcp-auth-row={row.name}
       data-mcp-auth-status={settled ? "settled" : row.status}
     >
-      <ExowattConnectorIcon name={row.name} className="size-6 rounded-[5px]" />
+      <ExowattConnectorIcon name={row.name} className="size-6 rounded-sm" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className="truncate text-xs font-medium text-foreground">
             {connectorDisplayName(row.name)}
           </span>
           {row.failedInThread && !settled ? (
-            <span className="shrink-0 text-[10px] uppercase tracking-wide text-warning">
+            <span className="shrink-0 text-3xs uppercase tracking-wide text-warning">
               failed in thread
             </span>
           ) : null}
@@ -185,7 +185,7 @@ function ServerRow({
               render={
                 <span
                   className={cn(
-                    "truncate text-[11px]",
+                    "truncate text-2xs",
                     tone === "error"
                       ? "text-destructive"
                       : tone === "info"
@@ -218,7 +218,7 @@ function ServerRow({
           }
         />
         <TooltipPopup side="top">
-          <code className="text-[11px]">{mcpLoginCommand(harness, row.name)}</code>
+          <code className="text-2xs">{mcpLoginCommand(harness, row.name)}</code>
         </TooltipPopup>
       </Tooltip>
     </div>

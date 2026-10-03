@@ -52,6 +52,7 @@ import {
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BoxesIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -64,7 +65,11 @@ import {
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
+  ScrollTextIcon,
+  SparklesIcon,
+  ServerIcon,
   SettingsIcon,
   SquarePenIcon,
   TextSearchIcon,
@@ -300,6 +305,16 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           usagePageOpen,
         },
       });
+      if (
+        dispatchGlobalNavigationShortcut(event, command, {
+          openSettings: () => {
+            setOpen(false);
+            void navigate({ to: "/settings" });
+          },
+        })
+      ) {
+        return;
+      }
       if (command === "appearance.cycle") {
         event.preventDefault();
         event.stopPropagation();
@@ -1239,6 +1254,33 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  // Exowatt: the `thread.restartSession` keybinding keeps P3's confirm-then-stop
+  // flow (same as the chat route's global handler); the palette row for a
+  // per-thread restart is upstream's "Restart agent session" below.
+  const restartActiveThreadSession = useCallback(async () => {
+    if (activeThread === null) return;
+    toastThreadSessionRestart(
+      await restartThreadSession(scopeThreadRef(activeThread.environmentId, activeThread.id)),
+    );
+  }, [activeThread, restartThreadSession]);
+  const canRestartActiveThreadSession =
+    activeThread !== null &&
+    activeThread.session !== null &&
+    activeThread.session.status !== "stopped";
+
+  // Exowatt: sweeps every idle Phi process so the next message picks up a new binary.
+  actionItems.push({
+    kind: "action",
+    value: "action:restart-all-phi-sessions",
+    searchTerms: ["restart all phi sessions", "reload phi", "provider processes"],
+    title: "Restart all phi sessions",
+    description: "Stops idle Phi processes so the next message starts the latest binary.",
+    icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      toastProviderSessionsRestart(await restartAllPhiSessions());
+    },
+  });
+
   if (scratchTargetEnvironmentId !== null) {
     actionItems.push({
       kind: "action",
@@ -1376,6 +1418,18 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (activeThread !== null) {
+    const hubThreadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-hub",
+      searchTerms: ["hub", "outputs", "sources", "artifacts", "files", "links"],
+      title: "Show thread hub",
+      icon: <BoxesIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "rightPanel.hub",
+      run: async () => {
+        useRightPanelStore.getState().open(hubThreadRef, "hub");
+      },
+    });
     const thread = activeThread;
     actionItems.push({
       kind: "action",
@@ -1540,6 +1594,49 @@ function OpenCommandPaletteDialog(props: {
   }, [openIntent, projectThreadItemCount]);
 
   actionItems.push(themeEditorItem);
+
+  // Exowatt (dev builds only): install the worktree's packed server on an SSH
+  // remote as its own versions/ entry, then reconnect to it.
+  for (const environment of environments) {
+    const push = resolveExowattPushDevServerAction({
+      environment,
+      bridge: window.desktopBridge,
+      isDevelopment: import.meta.env.DEV,
+    });
+    if (push === null) continue;
+    actionItems.push({
+      kind: "action",
+      value: `action:exowatt-push-dev-server:${environment.environmentId}`,
+      searchTerms: ["push dev server", "p3", "remote", "ssh", push.host, environment.label],
+      title: `${EXOWATT_PUSH_DEV_SERVER_LABEL}: ${push.host}`,
+      description: "Dev only. Installs the packed worktree server beside the release server.",
+      icon: <ServerIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        try {
+          const result = await push.push();
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: `Dev server ${result.version} installed on ${push.host}`,
+              description: "Reconnecting with the pushed server.",
+            }),
+          );
+        } catch (error) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not push the dev server",
+              description:
+                error instanceof Error ? error.message : "The remote host rejected the install.",
+            }),
+          );
+          return;
+        }
+        await window.desktopBridge?.disconnectSshEnvironment(push.target);
+        await exowattRetryEnvironment(environment.environmentId);
+      },
+    });
+  }
 
   if (
     environments.some(

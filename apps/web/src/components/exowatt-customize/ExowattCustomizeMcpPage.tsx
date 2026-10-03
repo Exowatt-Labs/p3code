@@ -119,7 +119,7 @@ function McpConfigErrorHint({ status }: { readonly status: ExowattMcpRuntimeStat
   if (!status.configError) return null;
   const missing = status.missingEnv ?? [];
   return (
-    <span className="block text-[11px] text-destructive">
+    <span className="block text-2xs text-destructive">
       {missing.length > 0 ? (
         <>
           Missing environment: {missing.map((name) => `$${name}`).join(", ")}. Set{" "}
@@ -195,21 +195,21 @@ function ReportedServerRow({
       description={
         <span className="space-y-1">
           {status.target ? <span className="block break-all">{status.target}</span> : null}
-          <span className="block text-[11px]">
+          <span className="block text-2xs">
             {managed
               ? "claude.ai connector: configured in your claude.ai account, not in a file on this machine."
               : "Reported by Claude Code from a scope outside the configs P3 reads, such as a project .mcp.json."}
           </span>
           {status.connectionError ? (
-            <span className="block break-all text-[11px] text-destructive">
+            <span className="block break-all text-2xs text-destructive">
               {status.connectionError}
             </span>
           ) : null}
           {connectNotice?.operationName === operationName ? (
-            <span className="block text-[11px] text-info-foreground">{connectNotice.message}</span>
+            <span className="block text-2xs text-info-foreground">{connectNotice.message}</span>
           ) : null}
           {connectError?.operationName === operationName ? (
-            <span className="block text-[11px] text-destructive">{connectError.message}</span>
+            <span className="block text-2xs text-destructive">{connectError.message}</span>
           ) : null}
         </span>
       }
@@ -304,12 +304,12 @@ function HarnessMcpSection({
       ))}
       {inventory.servers.length === 0 && reportedServers.length === 0 ? (
         <div className="mx-3 rounded-xl border border-dashed sm:mx-4">
-          <Empty className="min-h-40 gap-3 p-6">
+          <Empty size="compact" className="min-h-40">
             <EmptyMedia variant="icon">
               <CableIcon />
             </EmptyMedia>
             <EmptyHeader>
-              <EmptyTitle className="text-base">No MCP servers configured</EmptyTitle>
+              <EmptyTitle>No MCP servers configured</EmptyTitle>
               <EmptyDescription>
                 Add a server here or edit <span className="font-mono">{sourcePath}</span>.
               </EmptyDescription>
@@ -358,32 +358,30 @@ function HarnessMcpSection({
                       ? server.url
                       : [server.command, ...server.args].filter(Boolean).join(" ")}
                   </span>
-                  <span className="block break-all font-mono text-[11px]">{server.sourcePath}</span>
+                  <span className="block break-all font-mono text-2xs">{server.sourcePath}</span>
                   {inventory.harness === "phi" ? (
-                    <span className="block text-[11px]">
+                    <span className="block text-2xs">
                       Changes apply to new or reloaded Phi sessions.
                     </span>
                   ) : null}
                   {server.envNames.length > 0 ? (
-                    <span className="block text-[11px]">
+                    <span className="block text-2xs">
                       Environment: {server.envNames.join(", ")}
                     </span>
                   ) : null}
                   {runtimeStatus ? <McpConfigErrorHint status={runtimeStatus} /> : null}
                   {runtimeStatus?.connectionError ? (
-                    <span className="block break-all text-[11px] text-destructive">
+                    <span className="block break-all text-2xs text-destructive">
                       {runtimeStatus.connectionError}
                     </span>
                   ) : null}
                   {connectNotice?.operationName === operationName ? (
-                    <span className="block text-[11px] text-info-foreground">
+                    <span className="block text-2xs text-info-foreground">
                       {connectNotice.message}
                     </span>
                   ) : null}
                   {connectError?.operationName === operationName ? (
-                    <span className="block text-[11px] text-destructive">
-                      {connectError.message}
-                    </span>
+                    <span className="block text-2xs text-destructive">{connectError.message}</span>
                   ) : null}
                 </span>
               }
@@ -497,7 +495,7 @@ function AddMcpServerDialog({
             format.
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel className="space-y-4">
+        <DialogPanel>
           <label className="block space-y-1.5 text-sm">
             <span className="font-medium">Name</span>
             <Input value={name} onChange={(event) => setName(event.currentTarget.value)} />

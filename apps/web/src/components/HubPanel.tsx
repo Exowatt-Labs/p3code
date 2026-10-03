@@ -21,7 +21,6 @@ import {
   ExternalLinkIcon,
   FileTextIcon,
   FolderOutputIcon,
-  GitPullRequestIcon,
   GlobeIcon,
   MonitorPlayIcon,
   MoreHorizontalIcon,
@@ -54,6 +53,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { FaviconImage } from "~/components/preview/PreviewFaviconIcon";
+import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 
 import { HubConnectors } from "./hub/HubConnectors";
 import { HubLiveAgents } from "./hub/HubLiveAgents";
@@ -138,7 +138,8 @@ function HubAddForm({
       <Input
         autoFocus
         aria-label="Path or URL"
-        className="h-7 flex-1 text-xs"
+        className="flex-1"
+        size="compact"
         onChange={(event) => setValue(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") onCancel();
@@ -301,22 +302,17 @@ export function HubPanel({
           variant="segmented"
         >
           <Toggle aria-label="All turns" value="all">
-            <span className="px-1 text-[.6875rem]">All turns</span>
+            <span className="px-1 text-2xs">All turns</span>
           </Toggle>
           <Toggle aria-label="This turn" value="current">
-            <span className="px-1 text-[.6875rem]">This turn</span>
+            <span className="px-1 text-2xs">This turn</span>
           </Toggle>
         </ToggleGroup>
         <span className="flex-1" />
         <Menu>
           <MenuTrigger
             render={
-              <Button
-                aria-label="Hub actions"
-                className="text-muted-foreground"
-                size="icon-xs"
-                variant="ghost"
-              >
+              <Button aria-label="Hub actions" size="icon-xs" variant="ghost-muted">
                 <MoreHorizontalIcon className="size-4" />
               </Button>
             }
@@ -341,7 +337,7 @@ export function HubPanel({
                 <BoxesIcon />
               </HubIconTile>
               <div className="flex flex-col gap-1">
-                <p className="text-[.8125rem] font-medium text-foreground">
+                <p className="text-sm font-medium text-foreground">
                   {turnFilter === "current" && model.totalAllTurns > 0
                     ? "Nothing from this turn yet"
                     : "Nothing here yet"}
@@ -394,7 +390,7 @@ export function HubPanel({
                     <HubRow
                       key={artifact.key}
                       detail={artifact.detail ?? null}
-                      icon={<GitPullRequestIcon />}
+                      icon={<PullRequestGlyph.pullRequest />}
                       label={artifact.label}
                       onActivate={() => openUrl(artifact.url)}
                       onJump={jumpAction(artifact)}
@@ -510,7 +506,7 @@ export function HubPanel({
                             {group.server}
                           </span>
                           {group.count > 1 ? (
-                            <span className="text-[.625rem] tabular-nums text-muted-foreground/60">
+                            <span className="text-3xs tabular-nums text-muted-foreground/60">
                               ×{group.count}
                             </span>
                           ) : null}
@@ -521,7 +517,7 @@ export function HubPanel({
                               <TooltipTrigger
                                 render={
                                   <button
-                                    className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[.625rem] text-muted-foreground hover:bg-primary/12 hover:text-primary"
+                                    className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-3xs text-muted-foreground hover:bg-primary/12 hover:text-primary"
                                     onClick={jumpAction(entry.artifact)}
                                     type="button"
                                   >
@@ -583,7 +579,7 @@ export function HubPanel({
                         />
                       ))}
                       {sources.fileReads.length > MAX_FILE_READ_ROWS ? (
-                        <p className="px-2 py-1 text-[.6875rem] text-muted-foreground/70">
+                        <p className="px-2 py-1 text-2xs text-muted-foreground/70">
                           Showing the {MAX_FILE_READ_ROWS} most recent of {sources.fileReads.length}
                           . Copy as markdown for the full list.
                         </p>

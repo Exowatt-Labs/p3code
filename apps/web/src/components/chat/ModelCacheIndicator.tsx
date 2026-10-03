@@ -83,7 +83,7 @@ export function ModelCacheDetails(props: {
 
   return (
     <div
-      className="flex flex-col gap-2 border-t border-border/60 pt-2 text-[11px] leading-4"
+      className="flex flex-col gap-2 border-t border-border/60 pt-2 text-2xs leading-4"
       data-model-cache-details=""
       data-model-mismatch={model.mismatch ? "true" : undefined}
     >

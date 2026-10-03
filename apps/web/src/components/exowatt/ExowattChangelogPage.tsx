@@ -40,7 +40,7 @@ export function ExowattChangelogPage() {
   );
 
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none isolate">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
         <WorkspacePageHeader electron={isElectron}>{topbarContent}</WorkspacePageHeader>
 
@@ -110,12 +110,10 @@ const ChangelogEntry = memo(function ChangelogEntry({
           ) : null}
         </div>
         {date ? <time dateTime={release.date}>{date}</time> : null}
-        <span className="font-mono text-[.7rem] tabular-nums opacity-80">
+        <span className="font-mono text-2xs tabular-nums opacity-80">
           T3 Code {release.upstream}
         </span>
-        {entry.upstreamBump ? (
-          <span className="text-[.7rem] opacity-80">New upstream base</span>
-        ) : null}
+        {entry.upstreamBump ? <span className="text-2xs opacity-80">New upstream base</span> : null}
       </div>
       <div className="flex min-w-0 flex-col gap-2">
         {release.title ? (

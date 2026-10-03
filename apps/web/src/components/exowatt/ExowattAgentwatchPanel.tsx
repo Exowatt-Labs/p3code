@@ -66,7 +66,7 @@ const LaneRow = memo(function LaneRow({ lane }: { readonly lane: ExowattAgentwat
           </button>
         ))}
         {lane.sessionsLabel ? (
-          <div className="font-mono text-[.7rem] tabular-nums text-muted-foreground/70">
+          <div className="font-mono text-2xs tabular-nums text-muted-foreground/70">
             {lane.sessionsLabel}
           </div>
         ) : null}
@@ -131,9 +131,7 @@ function AgentwatchBody({ view }: { readonly view: ExowattAgentwatchView }) {
               ))}
             </ul>
           )}
-          {footer ? (
-            <p className="px-2 pb-1 text-[11px] text-muted-foreground/70">{footer}</p>
-          ) : null}
+          {footer ? <p className="px-2 pb-1 text-2xs text-muted-foreground/70">{footer}</p> : null}
         </div>
       );
     }

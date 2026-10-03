@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
-import { it } from "vite-plus/test";
+import { it } from "@effect/vitest";
 
 import serverPackageJson from "../../package.json" with { type: "json" };
 import { stageExowattRemoteServerPackage } from "../../../../scripts/lib/exowatt-remote-server-package.ts";
@@ -35,71 +35,82 @@ function run(command: string, args: ReadonlyArray<string>, cwd: string): void {
   NodeChildProcess.execFileSync(command, args, { cwd, stdio: "inherit" });
 }
 
-it("loads the npm-installed Exowatt remote bundle", async () => {
-  // Build the normal dist bundle. This deliberately does not set T3CODE_PACK_EXE:
-  // the archive installed below must exercise the npm-compatible ESM path.
-  run(vpBin, ["run", "--filter=t3", "build:bundle"], repoRoot);
-
-  const workspace = await Effect.runPromise(
-    decodeWorkspaceConfig(
-      NodeFS.readFileSync(NodePath.join(repoRoot, "pnpm-workspace.yaml"), "utf8"),
-    ),
+function writeSmokePackageJson(installRoot: string): void {
+  NodeFS.writeFileSync(
+    NodePath.join(installRoot, "package.json"),
+    JSON.stringify({ name: "t3-exowatt-remote-smoke", private: true }, null, 2),
   );
-  const packageManifest = serverPackageJson as PackageManifest;
-  const dependencies = resolveCatalogDependencies(
-    packageManifest.dependencies,
-    workspace.catalog ?? {},
-    "apps/server",
-  );
-  const overrides = resolveCatalogDependencies(
-    workspace.overrides ?? {},
-    workspace.catalog ?? {},
-    "pnpm-workspace.yaml",
-  );
+}
 
-  const tempRoot = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-exowatt-remote-smoke-"));
-  try {
-    const staged = await Effect.runPromise(
-      stageExowattRemoteServerPackage({
-        serverDistDir: NodePath.join(repoRoot, "apps/server/dist"),
-        stageResourcesDir: tempRoot,
-        version: "0.0.0-smoke.0",
-        dependencies,
-        overrides,
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    );
-    const installRoot = NodePath.join(tempRoot, "install");
-    NodeFS.mkdirSync(installRoot, { recursive: true });
-    NodeFS.writeFileSync(
-      NodePath.join(installRoot, "package.json"),
-      JSON.stringify({ name: "t3-exowatt-remote-smoke", private: true }, null, 2),
-    );
+it.effect(
+  "loads the npm-installed Exowatt remote bundle",
+  () =>
+    Effect.gen(function* () {
+      // Build the normal dist bundle. This deliberately does not set T3CODE_PACK_EXE:
+      // the archive installed below must exercise the npm-compatible ESM path.
+      run(vpBin, ["run", "--filter=t3", "build:bundle"], repoRoot);
 
-    // npm, rather than pnpm, is intentional: the remote SSH installer uses npm
-    // and therefore never applies this repository's pnpm patchedDependencies.
-    run(
-      "npm",
-      [
-        "install",
-        "--no-audit",
-        "--no-fund",
-        "--no-package-lock",
-        "--prefix",
-        installRoot,
-        staged.archivePath,
-      ],
-      repoRoot,
-    );
+      const workspace = yield* decodeWorkspaceConfig(
+        NodeFS.readFileSync(NodePath.join(repoRoot, "pnpm-workspace.yaml"), "utf8"),
+      );
+      const packageManifest = serverPackageJson as PackageManifest;
+      const dependencies = resolveCatalogDependencies(
+        packageManifest.dependencies,
+        workspace.catalog ?? {},
+        "apps/server",
+      );
+      const overrides = resolveCatalogDependencies(
+        workspace.overrides ?? {},
+        workspace.catalog ?? {},
+        "pnpm-workspace.yaml",
+      );
 
-    const installedEntry = NodePath.join(installRoot, "node_modules/t3/dist/bin.mjs");
-    if (!NodeFS.existsSync(installedEntry)) {
-      throw new Error(`npm did not install the Exowatt server entry at ${installedEntry}.`);
-    }
-    // --help imports the complete ordinary bundle without starting a server.
-    // With the old createRequire-only implementation this fails here with
-    // ERR_PACKAGE_PATH_NOT_EXPORTED against npm's unpatched fff-node package.
-    run(process.execPath, [installedEntry, "--help"], installRoot);
-  } finally {
-    NodeFS.rmSync(tempRoot, { recursive: true, force: true });
-  }
-}, 180_000);
+      const tempRoot = NodeFS.mkdtempSync(
+        NodePath.join(NodeOS.tmpdir(), "t3-exowatt-remote-smoke-"),
+      );
+      yield* Effect.gen(function* () {
+        const staged = yield* stageExowattRemoteServerPackage({
+          serverDistDir: NodePath.join(repoRoot, "apps/server/dist"),
+          stageResourcesDir: tempRoot,
+          version: "0.0.0-smoke.0",
+          dependencies,
+          overrides,
+        }).pipe(Effect.scoped);
+        const installRoot = NodePath.join(tempRoot, "install");
+        NodeFS.mkdirSync(installRoot, { recursive: true });
+        writeSmokePackageJson(installRoot);
+
+        // npm, rather than pnpm, is intentional: the remote SSH installer uses npm
+        // and therefore never applies this repository's pnpm patchedDependencies.
+        run(
+          "npm",
+          [
+            "install",
+            "--no-audit",
+            "--no-fund",
+            "--no-package-lock",
+            "--prefix",
+            installRoot,
+            staged.archivePath,
+          ],
+          repoRoot,
+        );
+
+        const installedEntry = NodePath.join(installRoot, "node_modules/t3/dist/bin.mjs");
+        if (!NodeFS.existsSync(installedEntry)) {
+          return yield* Effect.die(
+            new Error(`npm did not install the Exowatt server entry at ${installedEntry}.`),
+          );
+        }
+        // --help imports the complete ordinary bundle without starting a server.
+        // With the old createRequire-only implementation this fails here with
+        // ERR_PACKAGE_PATH_NOT_EXPORTED against npm's unpatched fff-node package.
+        run(process.execPath, [installedEntry, "--help"], installRoot);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => NodeFS.rmSync(tempRoot, { recursive: true, force: true })),
+        ),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  180_000,
+);

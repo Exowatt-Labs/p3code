@@ -17,7 +17,7 @@ export function DraftHeroBackdrop({ visible }: DraftHeroBackdropProps) {
     >
       <img
         alt=""
-        className="absolute inset-0 size-full object-cover object-right-bottom opacity-[0.72] dark:opacity-[0.78]"
+        className="absolute inset-0 size-full object-cover object-right-bottom opacity-72 dark:opacity-78"
         data-draft-hero-artwork="true"
         decoding="async"
         draggable={false}
