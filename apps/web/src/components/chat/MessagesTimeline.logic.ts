@@ -42,7 +42,6 @@ import {
   workLogEntryIsToolLike,
   type TimelineEntry,
   type WorkLogEntry,
-  type WorkspaceState,
 } from "../../session-logic";
 import {
   type ChatMessage,
@@ -594,24 +593,6 @@ type MessagesTimelineRowContent =
       failed?: true;
       /** The provider's reason, when a failed compaction gave one. */
       failure?: string;
-    }
-  | {
-      kind: "agent-digest";
-      id: string;
-      createdAt: string;
-      digest: ExowattThreadsDigest;
-    }
-  | {
-      kind: "agent-note";
-      id: string;
-      createdAt: string;
-      note: ExowattThreadsNote;
-    }
-  | {
-      kind: "workspace-state";
-      id: string;
-      createdAt: string;
-      workspaceState: WorkspaceState;
     }
   | {
       kind: "message";
@@ -2424,12 +2405,6 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.resourceSummary === (b as typeof a).resourceSummary &&
         Equal.equals(a.subagents, (b as typeof a).subagents)
       );
-
-    case "agent-note":
-      return a.note === (b as typeof a).note;
-
-    case "workspace-state":
-      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "work": {
       const bw = b as typeof a;

@@ -14,16 +14,15 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
-import * as ProjectionSnapshotQuery from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { ThreadFocusToolkit } from "./tools.ts";
 
 type Deps =
   | McpInvocationContext.McpInvocationContext
-  | ProjectionSnapshotQuery.ProjectionSnapshotQuery
+  | ThreadManagement.ThreadManagementService
   | ServerSettings.ServerSettingsService;
 
 const toolError = (threadId: ThreadId | null, detail: string) =>
@@ -41,11 +40,11 @@ const threadFocus = Effect.fn("ThreadFocusToolkit.thread_focus")(function* (
   }
   // Refuse unknown or archived threads here rather than sending every client
   // to a page that does not exist.
-  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
-  const shell = yield* snapshots
-    .getThreadShellById(input.threadId)
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const shell = yield* threads
+    .getThreadShell(input.threadId)
     .pipe(Effect.mapError((cause) => toolError(input.threadId, cause.message)));
-  if (Option.isNone(shell)) {
+  if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) {
     return yield* toolError(input.threadId, "thread not found or archived");
   }
   const settings = yield* ServerSettings.ServerSettingsService;

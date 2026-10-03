@@ -454,7 +454,7 @@ describe("exowatt remote probe (executed)", () => {
     install("0.0.36", {}, true); // stock-shaped manual install: no marker
     install("0.0.37-exowatt.14", { exowattP3Server: true }, true); // pre-compat P3 release
     install("0.0.37-exowatt.15", { exowattP3Server: true, exowattP3Compat: "p3.1" }, true);
-    install("0.0.0-dev.abc1234", { exowattP3Server: true, exowattP3Compat: "p3.2" }, false);
+    install("0.0.0-dev.abc1234", { exowattP3Server: true, exowattP3Compat: COMPAT }, false);
     NodeFS.mkdirSync(NodePath.join(home, EXOWATT_REMOTE_SERVER_ROOT, "versions", ".staging-x.1"));
 
     const probe = runProbe(home, NodePath.join(home, "empty-bin"));
@@ -470,7 +470,7 @@ describe("exowatt remote probe (executed)", () => {
     assert.equal(byVersion["0.0.36"]?.compat, null);
     assert.equal(byVersion["0.0.37-exowatt.14"]?.compat, "p3.1");
     assert.equal(byVersion["0.0.37-exowatt.15"]?.compat, "p3.1");
-    assert.equal(byVersion["0.0.0-dev.abc1234"]?.compat, "p3.2");
+    assert.equal(byVersion["0.0.0-dev.abc1234"]?.compat, COMPAT);
     assert.equal(byVersion["0.0.0-dev.abc1234"]?.complete, false);
     assert.equal(
       byVersion["0.0.37-exowatt.15"]?.entryPath,

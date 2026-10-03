@@ -132,7 +132,7 @@ const runAgentToken = (flags: {
         ? Option.none()
         : yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
             // A stale or unreadable runtime file should not stop token issuance.
-            Effect.catch(() => Effect.succeed(Option.none())),
+            Effect.orElseSucceed(() => Option.none()),
           );
       const origin = Option.isSome(flags.origin)
         ? flags.origin.value.replace(/\/+$/, "")

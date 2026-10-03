@@ -52,7 +52,6 @@ import {
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
-  BoxesIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -1254,21 +1253,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  // Exowatt: the `thread.restartSession` keybinding keeps P3's confirm-then-stop
-  // flow (same as the chat route's global handler); the palette row for a
-  // per-thread restart is upstream's "Restart agent session" below.
-  const restartActiveThreadSession = useCallback(async () => {
-    if (activeThread === null) return;
-    toastThreadSessionRestart(
-      await restartThreadSession(scopeThreadRef(activeThread.environmentId, activeThread.id)),
-    );
-  }, [activeThread, restartThreadSession]);
-  const canRestartActiveThreadSession =
-    activeThread !== null &&
-    activeThread.session !== null &&
-    activeThread.session.status !== "stopped";
-
-  // Exowatt: sweeps every idle Phi process so the next message picks up a new binary.
+  // Exowatt: stops every idle Phi session so the next message picks up a new binary.
   actionItems.push({
     kind: "action",
     value: "action:restart-all-phi-sessions",
@@ -1418,18 +1403,6 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (activeThread !== null) {
-    const hubThreadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
-    actionItems.push({
-      kind: "action",
-      value: "action:open-thread-hub",
-      searchTerms: ["hub", "outputs", "sources", "artifacts", "files", "links"],
-      title: "Show thread hub",
-      icon: <BoxesIcon className={ITEM_ICON_CLASS} />,
-      shortcutCommand: "rightPanel.hub",
-      run: async () => {
-        useRightPanelStore.getState().open(hubThreadRef, "hub");
-      },
-    });
     const thread = activeThread;
     actionItems.push({
       kind: "action",

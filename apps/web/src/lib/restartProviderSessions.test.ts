@@ -1,7 +1,9 @@
+import type { ThreadRuntimeSummary } from "@t3tools/client-runtime/state/models";
 import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -17,31 +19,44 @@ const codex = ProviderInstanceId.make("codex");
 
 function thread(
   id: string,
-  status: string,
-  instanceId = phi,
-  activeTurnId: string | null = null,
+  status: ThreadRuntimeSummary["status"] | null,
+  options: {
+    readonly instanceId?: ProviderInstanceId;
+    readonly activeRunId?: string | null;
+    readonly archivedAt?: string | null;
+  } = {},
 ): RestartableProviderSessionThread {
   return {
     environmentId,
     id: ThreadId.make(id),
-    modelSelection: { instanceId },
-    session: { status, activeTurnId, providerInstanceId: instanceId },
+    archivedAt: options.archivedAt ?? null,
+    runtime:
+      status === null
+        ? null
+        : {
+            status,
+            activeRunId: options.activeRunId ? RunId.make(options.activeRunId) : null,
+            providerInstanceId: options.instanceId ?? phi,
+          },
   };
 }
 
 describe("restartProviderSessions", () => {
-  it("fans out to every non-running live phi session, including idle sessions", async () => {
+  it("stops every settled phi runtime and skips runs in flight", async () => {
     const stopped: string[] = [];
     const result = await restartProviderSessions({
       threads: [
-        thread("ready", "ready"),
         thread("idle", "idle"),
-        thread("error", "error"),
-        thread("running", "running", phi, "turn-1"),
-        thread("awaiting-approval", "running", phi, null),
+        thread("completed", "completed"),
+        thread("failed", "failed"),
+        thread("queued-behind-nothing", "queued"),
+        thread("running", "running", { activeRunId: "run-1" }),
+        thread("waiting", "waiting", { activeRunId: "run-2" }),
         thread("starting", "starting"),
-        thread("stopped", "stopped"),
-        thread("codex", "idle", codex),
+        thread("queued-behind-active", "queued", { activeRunId: "run-3" }),
+        thread("never-ran", null),
+        thread("archived", "idle", { archivedAt: "2026-10-01T00:00:00.000Z" }),
+        thread("codex", "idle", { instanceId: codex }),
       ],
       driver: ProviderDriverKind.make("phi"),
       resolveDriver: (_environmentId, instanceId) =>
@@ -51,8 +66,8 @@ describe("restartProviderSessions", () => {
       },
     });
 
-    expect(stopped).toEqual(["ready", "idle", "error"]);
-    expect(result).toEqual({ restarted: 3, failed: 0, skippedRunning: 3 });
+    expect(stopped).toEqual(["idle", "completed", "failed", "queued-behind-nothing"]);
+    expect(result).toEqual({ restarted: 4, failed: 0, skippedRunning: 4 });
   });
 
   it("continues after individual failures and reports them", async () => {
@@ -60,13 +75,15 @@ describe("restartProviderSessions", () => {
       if (candidate.id === "broken") throw new Error("nope");
     });
     const result = await restartProviderSessions({
-      threads: [thread("healthy", "idle"), thread("broken", "ready")],
+      threads: Array.from({ length: 6 }, (_, index) =>
+        thread(index === 2 ? "broken" : `healthy-${index}`, "idle"),
+      ),
       driver: ProviderDriverKind.make("phi"),
       resolveDriver: () => ProviderDriverKind.make("phi"),
       stop,
     });
 
-    expect(stop).toHaveBeenCalledTimes(2);
-    expect(result).toEqual({ restarted: 1, failed: 1, skippedRunning: 0 });
+    expect(stop).toHaveBeenCalledTimes(6);
+    expect(result).toEqual({ restarted: 5, failed: 1, skippedRunning: 0 });
   });
 });

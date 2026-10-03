@@ -5,8 +5,8 @@
  * The brief is built on the server (`FeadsBeadBrief`) from what the poller
  * knows plus the bead's own long-form fields and comments, read over feads' MCP
  * door — so the client never assembles a prompt and the token never leaves here.
- * Thread creation goes through the same `startThreadWithMessage` pair the
- * Command Center relay uses. Writing back to feads is best effort: a bead that
+ * Thread creation goes through the v2 `ThreadLaunchService`, the same path
+ * the composer and the P3 `thread_create` tool use. Writing back to feads is best effort: a bead that
  * cannot be commented on still gets its thread.
  *
  * @module FeadsOpenThread
@@ -17,18 +17,17 @@ import {
   ExowattFeadsError,
   type ExowattFeadsOpenThreadInput,
   type ExowattFeadsOpenThreadResult,
+  CommandId,
   MessageId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
 
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import * as OrchestrationEngine from "../orchestration/Services/OrchestrationEngine.ts";
-import * as ProjectionSnapshotQuery from "../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { startThreadWithMessage } from "../orchestration/StartThreadWithMessage.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { buildFeadsBeadBrief } from "./FeadsBeadBrief.ts";
 import * as FeadsBridge from "./FeadsBridge.ts";
@@ -51,18 +50,19 @@ export const openBeadThread: (
   ExowattFeadsOpenThreadResult,
   ExowattFeadsError,
   | FeadsBridge.FeadsBridge
-  | ProjectionSnapshotQuery.ProjectionSnapshotQuery
+  | ProjectService.ProjectService
   | ServerSettings.ServerSettingsService
-  | OrchestrationEngine.OrchestrationEngineService
+  | ThreadLaunch.ThreadLaunchService
 > = Effect.fn("FeadsOpenThread.openBeadThread")(function* (input) {
   const issueId = input.issueId.trim();
   if (issueId.length === 0) return yield* failure("no_issue_id");
   const bridge = yield* FeadsBridge.FeadsBridge;
-  const snapshots = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+  const projects = yield* ProjectService.ProjectService;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const launches = yield* ThreadLaunch.ThreadLaunchService;
 
-  const project = yield* snapshots
-    .getProjectShellById(input.projectId)
+  const project = yield* projects
+    .getShell(input.projectId)
     .pipe(Effect.mapError((cause) => failure(cause.message)));
   if (Option.isNone(project)) return yield* failure("project_not_found");
 
@@ -83,18 +83,22 @@ export const openBeadThread: (
   const brief = buildFeadsBeadBrief(bead);
   const threadId = ThreadId.make(NodeCrypto.randomUUID());
   const messageId = MessageId.make(NodeCrypto.randomUUID());
-  yield* startThreadWithMessage({
-    threadId,
-    projectId: input.projectId,
-    title: brief.title,
-    modelSelection,
-    runtimeMode: DEFAULT_RUNTIME_MODE,
-    interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-    messageId,
-    text: brief.text,
-    createdAt: DateTime.formatIso(yield* DateTime.now),
-    commandSource: "feads",
-  }).pipe(Effect.mapError((cause) => failure(cause.message)));
+  yield* launches
+    .launch({
+      commandId: CommandId.make(`feads:open-thread:${NodeCrypto.randomUUID()}`),
+      threadId,
+      projectId: input.projectId,
+      title: brief.title,
+      modelSelection,
+      runtimeMode: DEFAULT_RUNTIME_MODE,
+      interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+      workspaceStrategy: { type: "root" },
+      initialMessage: { messageId, text: brief.text, attachments: [] },
+      // The user asked for it; the server wrote the brief.
+      createdBy: "user",
+      creationSource: "server",
+    })
+    .pipe(Effect.mapError((cause) => failure(cause.message)));
 
   // Past this point the thread exists, so nothing feads says can turn the call
   // into a failure — the note is what the client reports instead.

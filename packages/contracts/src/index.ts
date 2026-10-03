@@ -1,7 +1,6 @@
 export * from "./baseSchemas.ts";
 export * from "./assistantCitations.ts";
 export * from "./composerContext.ts";
-export * from "./threadArtifacts.ts";
 export * from "./composerContextClipboard.ts";
 export * from "./background.ts";
 export * from "./acpRegistry.ts";
@@ -25,6 +24,7 @@ export * from "./providerPolicy.ts";
 export * from "./modelSelection.ts";
 export * from "./chatAttachment.ts";
 export * from "./checkpointDiff.ts";
+export * from "./subagentIcons.ts";
 export * from "./model.ts";
 export * from "./keybindings.ts";
 export * from "./server.ts";

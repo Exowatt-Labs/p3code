@@ -3,13 +3,13 @@
 import { ThreadFocusInput, ThreadFocusResult, ThreadFocusToolError } from "@t3tools/contracts";
 import { Tool, Toolkit } from "effect/unstable/ai";
 
-import * as ProjectionSnapshotQuery from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
-  ProjectionSnapshotQuery.ProjectionSnapshotQuery,
+  ThreadManagement.ThreadManagementService,
   ServerSettings.ServerSettingsService,
 ];
 

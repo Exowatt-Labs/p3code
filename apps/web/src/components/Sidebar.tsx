@@ -14,8 +14,6 @@ import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
-  PointerSensor,
-  closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -116,7 +114,7 @@ import { useTerminalFocus } from "../hooks/useTerminalFocus";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings, useUpdateClientSettings } from "../hooks/useSettings";
+import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -170,6 +168,7 @@ import {
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
   planSidebarThreadDrop,
+  reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
@@ -220,15 +219,7 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { compareExowattSidebarThreads } from "./ExowattSidebarThreadSort";
-import { ExowattSidebarThreadViewControl } from "./ExowattSidebarThreadViewControl";
-import {
-  EXOWATT_SIDEBAR_FILTER_DEFAULTS,
-  filterExowattSidebarProjects,
-  isExowattSidebarFilterActive,
-  threadPassesExowattSidebarFilter,
-  type ExowattSidebarFilterState,
-} from "./Sidebar.filter";
+import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
 import {
@@ -833,7 +824,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     markThreadUnread,
     archiveThread,
     deleteThread,
-    restartThreadSession,
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -1122,7 +1112,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const {
     workingShelfEnabled,
     pinnedThreads,
-    reorderablePinnedKeys,
     draggableThreadKeys,
     activeReorderableThreadKeys,
     activeThreads,
@@ -1716,26 +1705,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
-      list: readonly SidebarNestedRow<EnvironmentThreadShell>[],
+      list: readonly EnvironmentThreadShell[],
       section: SidebarSection,
     ): SidebarListItem[] =>
-      list.map(({ thread }) => {
+      list.map((thread) => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
-    // Sections drop when empty, so a sidebar whose only threads sit on the
-    // Working shelf has no flat section at all.
-    const flatShelves = nestedStreamSections[0] ?? {
-      pinned: [],
-      active: [],
-      snoozed: [],
-      settled: [],
-      visibleSnoozed: [],
-      renderedSettled: [],
-    };
     if (
-      flatShelves.pinned.length +
-        flatShelves.active.length +
+      pinnedThreads.length +
+        activeThreads.length +
         workingThreads.length +
         snoozedThreads.length +
         settledCount ===
@@ -1744,35 +1723,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return [];
     }
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
-    const pinnedRows = rowsOf(flatShelves.pinned, "pinned");
+    const pinnedRows = rowsOf(pinnedThreads, "pinned");
     items.push(...pinnedRows);
     items.push({ kind: "marker", marker: "pinned-divider" });
-    const activeRows = rowsOf(flatShelves.active, "active");
+    const activeRows = rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
     items.push(...activeRows);
-    // Upstream's Working shelf (beta) sits outside P3's project sections and
-    // relationship nesting (it is off while grouped by project), so its rows
-    // are always top-level.
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
-      items.push(
-        ...rowsOf(
-          visibleWorkingThreads.map((thread) => ({
-            thread,
-            depth: 0 as const,
-            parentKey: null,
-            hasChildren: false,
-          })),
-          "working",
-        ),
-      );
+      items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
-    if (flatShelves.snoozed.length > 0) {
+    if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
-      items.push(...rowsOf(flatShelves.visibleSnoozed, "snoozed"));
+      items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
     }
     items.push({ kind: "marker", marker: "settled-header" });
-    const settledRows = rowsOf(flatShelves.renderedSettled, "settled");
+    const settledRows = rowsOf(renderedSettledThreads, "settled");
     items.push({ kind: "marker", marker: "settled-placeholder" });
     items.push(...settledRows);
     return items;
@@ -2519,9 +2485,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "unpin":
             attemptUnpin(threadRef);
             return;
-          case "restart-session":
-            toastThreadSessionRestart(await restartThreadSession(threadRef));
-            return;
           case "auto-settle:enabled":
           case "auto-settle:disabled": {
             const result = await setThreadAutoSettle(
@@ -2740,10 +2703,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (projectGroups.length <= 1 ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
-  const focusThreadSearch = useCallback(() => {
-    threadSearchInputRef.current?.focus();
-    threadSearchInputRef.current?.select();
-  }, []);
   return (
     <>
       <ThreadContextDragGhost />
@@ -3014,7 +2973,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     )}
                   >
                     {(() => {
-                      const renderThreadRow = (
+                      const renderThreadRowInner = (
                         thread: EnvironmentThreadShell,
                         section: SidebarSection,
                       ) => {
@@ -3127,31 +3086,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
-                            exowattProjectPrefix={resolveExowattSidebarRowProjectPrefix({
-                              density: exowattDensity,
-                              groupByProject: sidebarThreadGroupByProject,
-                              scopedToOneProject: scopedProjectKeys !== null,
-                              forceCompact: nestedOutsideHomeProject,
-                              projectTitle:
-                                exowattProjectShortTitleByKey.get(
-                                  `${thread.environmentId}:${thread.projectId}`,
-                                ) ?? null,
-                            })}
-                            relationshipOrigin={relationshipOrigin}
-                            relationshipOriginThread={relationshipOriginThread}
-                            relationshipCreatedBy={relationshipCreatedBy}
-                            relationshipDensity={exowattDensity}
-                            relationshipProjectTitleByKey={projectTitleByKey}
-                            relationshipNested={nestingRow.depth === 1}
-                            relationshipHasChildren={nestingRow.hasChildren}
-                            relationshipChildrenCollapsed={collapsedRelationshipKeys.has(threadKey)}
-                            relationshipStatusRollup={
-                              collapsedRelationshipKeys.has(threadKey)
-                                ? (nestedSidebar.statusRollupByKey.get(threadKey) ?? null)
-                                : null
-                            }
-                            onToggleRelationshipChildren={toggleRelationshipCollapsed}
-                            onRelationshipNavigate={navigateRelationshipThread}
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??
                               EMPTY_PROVIDER_ENTRIES

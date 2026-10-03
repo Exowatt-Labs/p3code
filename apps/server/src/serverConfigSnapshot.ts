@@ -22,9 +22,13 @@ import type * as ServerConfig from "./config.ts";
 import type * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import type * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import type * as Keybindings from "./keybindings.ts";
+import { withUsageLimitsCommands } from "@t3tools/shared/usageLimits";
+
 import type * as ExternalLauncher from "./process/externalLauncher.ts";
+import type * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import type * as ProviderRegistry from "./provider/Services/ProviderRegistry.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import type * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 
 /**
  * Editor and reveal-kind discovery both shell out. A slow probe must not stall
@@ -58,10 +62,18 @@ export interface ServerConfigSnapshotServices {
   readonly externalLauncher: ExternalLauncher.ExternalLauncher["Service"];
   readonly remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"];
   readonly config: ServerConfig.ServerConfig["Service"];
+  readonly managedFolders: ManagedProjectFolders.ManagedProjectFolders["Service"];
+  readonly usageLimitSources: UsageLimitSources.UsageLimitSources["Service"];
+}
+
+export interface ServerConfigSnapshotOptions {
+  /** Attach the usage-limit commands to provider snapshots (`server.getConfig` opt-in). */
+  readonly usageLimitsCommand: boolean;
 }
 
 export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(function* (
   services: ServerConfigSnapshotServices,
+  options: ServerConfigSnapshotOptions = { usageLimitsCommand: false },
 ) {
   const {
     keybindings,
@@ -72,12 +84,18 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
     externalLauncher,
     remoteOpenTargets,
     config,
+    managedFolders,
+    usageLimitSources,
   } = services;
   const keybindingsConfig = yield* keybindings.loadConfigState;
-  const providers = yield* providerRegistry.getProviders;
+  const currentProviders = yield* providerRegistry.getProviders;
+  const providers = options.usageLimitsCommand
+    ? withUsageLimitsCommands(currentProviders, yield* usageLimitSources.current)
+    : currentProviders;
   const settings = ServerSettings.redactServerSettingsForClient(yield* serverSettings.getSettings);
   const environment = yield* serverEnvironment.getDescriptor;
   const auth = yield* serverAuth.getDescriptor();
+  const scratchWorkspaceRoot = yield* managedFolders.scratchRoot;
   const availableEditors: ReadonlyArray<EditorId> = yield* resolveAvailableEditorsForConfig(
     externalLauncher.resolveAvailableEditors(),
   );
@@ -94,6 +112,8 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
     issues: keybindingsConfig.issues,
     providers,
     availableEditors,
+    // Same discovery-with-timeout treatment as editors: a slow probe must not
+    // stall server.getConfig, so it degrades to no targets.
     remoteOpenTargets: yield* resolveAvailableEditorsForConfig(remoteOpenTargets.resolveTargets()),
     observability: {
       logsDirectoryPath: config.logsDir,
@@ -115,5 +135,10 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
         }),
     threadResumeCompletionMarker: true,
     threadSnapshotPagination: true,
+    ...Option.match(scratchWorkspaceRoot, {
+      onNone: () => ({}),
+      onSome: (root) => ({ scratchWorkspaceRoot: root }),
+    }),
+    newProjectsRoot: managedFolders.namedProjectsRoot,
   };
 });

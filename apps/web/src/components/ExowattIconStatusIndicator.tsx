@@ -1,9 +1,9 @@
-import type { RuntimeSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
-import type { OrchestrationLatestTurnState } from "@t3tools/contracts";
+/**
+ * Exowatt: a small status light overlaid on an icon (feads Agentwatch lanes).
+ */
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import type { SidebarThreadStatus } from "./Sidebar.logic";
 
 export type ExowattStatusLightState = "running" | "completed" | "failed" | "cancelled" | "idle";
 
@@ -13,10 +13,7 @@ export interface ExowattStatusLightPresentation {
   readonly pulse: boolean;
 }
 
-export const EXOWATT_STATUS_LIGHTS: Record<
-  ExowattStatusLightState,
-  ExowattStatusLightPresentation
-> = {
+const EXOWATT_STATUS_LIGHTS: Record<ExowattStatusLightState, ExowattStatusLightPresentation> = {
   running: { dotClass: "bg-blue-500", label: "Running", pulse: true },
   completed: { dotClass: "bg-emerald-500", label: "Completed", pulse: false },
   failed: { dotClass: "bg-red-500", label: "Failed", pulse: false },
@@ -24,54 +21,7 @@ export const EXOWATT_STATUS_LIGHTS: Record<
   idle: { dotClass: "bg-muted-foreground/50", label: "Idle", pulse: false },
 };
 
-export const EXOWATT_SUBAGENT_STATUS_LABELS: Record<RuntimeSubagentStatus, string> = {
-  pending: "Pending",
-  running: "Running",
-  waiting: "Waiting · needs input",
-  idle: "Idle · resumable",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  interrupted: "Interrupted",
-};
-
-export function resolveExowattSubagentStatus(
-  status: RuntimeSubagentStatus,
-): ExowattStatusLightState {
-  switch (status) {
-    case "running":
-      return "running";
-    case "completed":
-      return "completed";
-    case "failed":
-      return "failed";
-    case "cancelled":
-    case "interrupted":
-      return "cancelled";
-    case "pending":
-    case "waiting":
-    case "idle":
-      return "idle";
-  }
-}
-
-export function resolveExowattThreadStatus(input: {
-  readonly sidebarStatus: SidebarThreadStatus;
-  readonly latestTurnState: OrchestrationLatestTurnState | null;
-}): ExowattStatusLightState {
-  if (input.sidebarStatus === "working") {
-    return "running";
-  }
-  if (input.sidebarStatus === "failed" || input.latestTurnState === "error") {
-    return "failed";
-  }
-  if (input.latestTurnState === "completed") {
-    return "completed";
-  }
-  return "idle";
-}
-
-export function ExowattStatusLight({
+function ExowattStatusLight({
   status,
   label,
   compact = false,

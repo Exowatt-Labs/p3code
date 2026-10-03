@@ -5,22 +5,22 @@ import * as Layer from "effect/Layer";
 
 import * as ServerSettings from "../../../serverSettings.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
+import { makeEnvironmentSessionScope } from "../../McpToolVisibility.ts";
 import { clientSettingsHandlers } from "./handlers.ts";
 
 const environmentId = EnvironmentId.make("environment-client-settings-test");
 
 const environmentSession: McpInvocationScope = {
-  principal: "environment-session",
-  environmentId,
-  threadId: null,
-  sessionId: AuthSessionId.make("session-1"),
-  subject: "claude-code",
+  ...makeEnvironmentSessionScope({
+    environmentId: environmentId,
+    sessionId: AuthSessionId.make("session-1"),
+    subject: "claude-code",
+    issuedAt: 1,
+  }),
   capabilities: new Set(["command-center"]),
-  issuedAt: 1,
 };
 
 const providerSession: McpInvocationScope = {
-  principal: "provider-session",
   environmentId,
   threadId: ThreadId.make("thread-relay"),
   providerSessionId: "provider-session-1",

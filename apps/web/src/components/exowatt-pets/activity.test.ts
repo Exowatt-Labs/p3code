@@ -22,7 +22,7 @@ describe("P3 pet activity", () => {
   });
   it("shows new work over the previous turn's error", () => {
     expect(
-      resolveP3PetActivity({ ...idle, isWorking: true, latestTurnOutcome: "error" }, idle),
+      resolveP3PetActivity({ ...idle, isWorking: true, latestTurnOutcome: "failed" }, idle),
     ).toBe("working");
   });
   it("celebrates completion once, without celebrating historical threads", () => {
@@ -37,7 +37,7 @@ describe("P3 pet activity", () => {
     expect(resolveP3PetActivity({ ...completed, threadKey: "remote:other" }, idle)).toBe("idle");
   });
   it("handles provider failures and interruptions", () => {
-    expect(resolveP3PetActivity({ ...idle, latestTurnOutcome: "error" }, idle)).toBe("error");
+    expect(resolveP3PetActivity({ ...idle, latestTurnOutcome: "failed" }, idle)).toBe("error");
     expect(resolveP3PetActivity({ ...idle, hasThreadError: true }, idle)).toBe("error");
     expect(resolveP3PetActivity({ ...idle, latestTurnOutcome: "interrupted" }, idle)).toBe("idle");
   });

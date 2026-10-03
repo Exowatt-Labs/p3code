@@ -15,6 +15,7 @@ import {
   type RestartProviderSessionsResult,
 } from "../lib/restartProviderSessions";
 
+/** Exowatt: "Restart all Phi sessions" (Settings › Providers and the command palette). */
 export function useRestartPhiSessions(): () => Promise<RestartProviderSessionsResult> {
   const threads = useThreadShells();
   const serverConfigs = useServerConfigs();
@@ -53,7 +54,7 @@ export function useRestartPhiSessions(): () => Promise<RestartProviderSessionsRe
         stop: async (thread) => {
           const result = await stopThreadSession({
             environmentId: thread.environmentId,
-            input: { threadId: thread.id, onlyIfIdle: true },
+            input: { threadId: thread.id },
           });
           if (result._tag === "Failure") throw new Error("Failed to stop provider session");
         },

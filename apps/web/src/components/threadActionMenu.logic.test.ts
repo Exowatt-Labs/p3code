@@ -12,7 +12,6 @@ const baseState: ThreadActionMenuState = {
   isSnoozed: false,
   canSnoozeNow: true,
   isRegeneratingTitle: false,
-  canRestartSession: false,
   isRunning: false,
   supports: {
     settlement: true,

@@ -41,6 +41,8 @@ import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import { resolvableThemeIdsFrom, writeDefaultTheme } from "../../../cli/theme.ts";
 import * as ServerRuntimeConfig from "../../../config.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
+import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
@@ -154,6 +156,8 @@ const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function*
     externalLauncher: yield* ExternalLauncher.ExternalLauncher,
     remoteOpenTargets: yield* RemoteOpenTargets.RemoteOpenTargets,
     config: yield* ServerRuntimeConfig.ServerConfig,
+    managedFolders: yield* ManagedProjectFolders.ManagedProjectFolders,
+    usageLimitSources: yield* UsageLimitSources.UsageLimitSources,
   }).pipe(Effect.mapError((cause) => toolError("server_config_get", cause.message)));
 });
 

@@ -35,8 +35,7 @@ import {
   ClientSurface,
   ClientWebDeployment,
   type DiscoveredLocalServerList,
-  type EditorId,
-  type FileManagerRevealKind,
+  ExowattFeadsError,
   type OrchestrationClientOrigin,
   type OrchestrationV2Command,
   type GitActionProgressEvent,
@@ -109,17 +108,14 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
+// exowatt: the config snapshot is shared with the P3 settings MCP toolkit.
 import * as ServerConfigSnapshot from "./serverConfigSnapshot.ts";
-import {
-  resolveAvailableEditorsForConfig,
-  resolveFileManagerRevealKindForConfig,
-} from "./serverConfigSnapshot.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
-import * as FeadsOpenThread from "./feads/FeadsOpenThread.ts";
+import * as FeadsOpenThread from "./feads/FeadsOpenThread.ts"; // exowatt
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -277,7 +273,6 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 
-const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 
 const resolveDiscoveryForConfig = <A, E, R>(

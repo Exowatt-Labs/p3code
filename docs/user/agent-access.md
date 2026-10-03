@@ -79,7 +79,7 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 | `thread_status`     | Where one thread stands, and what it is waiting on you for.                                                                                                                                                                                                                                                                            |
 | `thread_detail`     | The rest of the thread: model, permission and interaction modes, branch, worktree, linked PR, pinned/snoozed/settled.                                                                                                                                                                                                                  |
 | `thread_transcript` | A thread's user/assistant messages, newest first, paginated.                                                                                                                                                                                                                                                                           |
-| `thread_summaries`  | The Phi-based digests without an LLM call: subagent/listener results, thread work-log entries, and the latest assistant turn.                                                                                                                                                                                                          |
+| `thread_summaries`  | Digests without an LLM call: the latest run's final assistant message and the results its subagents reported.                                                                                                                                                                                                                          |
 | `thread_diff`       | The code a thread changed, as a diff between its turn checkpoints — one turn, a range, or everything.                                                                                                                                                                                                                                  |
 
 **Running work**
@@ -90,18 +90,17 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 | `thread_forward`   | Send a message (`text`) to an existing thread; the agent writes a brief for the receiving thread.                                                             |
 | `thread_respond`   | Answer a pending approval or question.                                                                                                                        |
 | `thread_listen`    | Block until a thread finishes its current turn (or times out).                                                                                                |
-| `thread_supervise` | Keep a thread alive: nudge it if it stalls, restart it once if it crashes (with `thread_release` and `thread_unsupervise`).                                   |
 | `thread_interrupt` | Stop the turn a thread is running, the way the composer's stop button does.                                                                                   |
 | `thread_stop`      | Shut down a thread's provider session without archiving it.                                                                                                   |
 
 **Organizing threads**
 
-| Tool                                | What it does                                                                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `thread_update`                     | Rename (or regenerate the title), change model, permission mode, interaction mode, icon, branch or worktree, pin, snooze, settle/unsettle, archive/unarchive. |
-| `thread_pin` / `thread_unpin`       | Pin a thread to the top of the sidebar, or unpin it.                                                                                                          |
-| `thread_pin_reorder`                | Move a pinned thread within the pinned order.                                                                                                                 |
-| `thread_snooze` / `thread_unsnooze` | Hide a thread until a time you name, or wake it now.                                                                                                          |
+| Tool                                | What it does                                                                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thread_update`                     | Rename (or regenerate the title), change model, permission mode, interaction mode, branch or worktree, pin, snooze, settle/unsettle, archive/unarchive. |
+| `thread_pin` / `thread_unpin`       | Pin a thread to the top of the sidebar, or unpin it.                                                                                                    |
+| `thread_pin_reorder`                | Move a pinned thread within the pinned order.                                                                                                           |
+| `thread_snooze` / `thread_unsnooze` | Hide a thread until a time you name, or wake it now.                                                                                                    |
 
 **Projects** (destructive ones need `confirm: true`)
 

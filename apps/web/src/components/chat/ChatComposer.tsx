@@ -333,7 +333,6 @@ export interface ChatComposerHandle {
     value: string;
     cursor: number;
     expandedCursor: number;
-    selection: { start: number; end: number };
     contextIds: string[];
   };
   resetCursorState: (options?: {
@@ -1022,6 +1021,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     selectedModelOptionsForDispatch,
   );
+  // exowatt: read the model state from the draft store at send time so a model
+  // picked moments before sending is the one dispatched (the render-time
+  // values above can lag one commit behind the picker).
   const readCurrentModelDispatchState = useCallback(() => {
     const latestDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const latestInstanceId = latestDraft?.activeProvider ?? selectedInstanceId;
@@ -1056,7 +1058,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         latestModelState.selectedModel,
         latestProviderState.modelOptionsForDispatch,
       ),
-      providerAvailable: latestProviderEntry !== undefined,
       selectedProvider: latestProvider,
       selectedModel: latestModelState.selectedModel,
       selectedProviderModels: latestProviderModels,
@@ -1065,6 +1066,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeProjectDefaultModelSelection,
     activeThreadModelSelection,
     composerDraftTarget,
+    promptRef,
     providerInstanceEntries,
     providerStatuses,
     selectedInstanceId,
@@ -1098,6 +1100,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelOptionsByInstance,
   );
   const reserveContextWindowMeter = shouldReserveContextWindowMeter({
+    // exowatt: the ring is on by default; `exowatt.contextWindowMeterHidden` opts out.
     meterEnabled: !settings["exowatt.contextWindowMeterHidden"],
     detailLoading: props.threadSyncPhase === "loading",
     threadStarted: threadShellHasStarted(props.activeThreadShell),
@@ -1927,15 +1930,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     value: string;
     cursor: number;
     expandedCursor: number;
-    selection: { start: number; end: number };
     contextIds: string[];
   } => {
-    const editor = composerEditorRef.current;
-    const editorSnapshot = editor?.readSnapshot();
-    if (editor && editorSnapshot) {
-      return { ...editorSnapshot, selection: editor.readSelectionRange() };
+    const editorSnapshot = composerEditorRef.current?.readSnapshot();
+    if (editorSnapshot) {
+      return editorSnapshot;
     }
-    const expandedCursor = expandCollapsedComposerCursor(promptRef.current, composerCursor);
     return {
       value: promptRef.current,
       cursor: composerCursor,
@@ -3878,7 +3878,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       showPlanFollowUpPrompt={false}
                       promptHasText={false}
                       isSendBusy={isSendBusy}
-                      sendDisabledReason={voiceSendDisabledReason}
+                      sendDisabledReason={sendDisabledReason}
                       isConnecting={isConnecting}
                       isEnvironmentUnavailable={
                         environmentUnavailable !== null ||
@@ -3971,7 +3971,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     }
                     promptHasText={prompt.trim().length > 0}
                     isSendBusy={isSendBusy}
-                    sendDisabledReason={voiceSendDisabledReason}
+                    sendDisabledReason={sendDisabledReason}
                     isConnecting={isConnecting}
                     isEnvironmentUnavailable={
                       environmentUnavailable !== null ||
@@ -3999,15 +3999,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       ? { onCompactContext: compactThreadContextStable }
                       : {})}
                   />
-                  {speechInput.available ? (
-                    <ComposerSpeechRecordingPill
-                      state={speechInput.state}
-                      progress={null}
-                      level={speechInput.level}
-                      onStop={() => void speechInput.stop()}
-                      onCancel={() => void speechInput.cancel()}
-                    />
-                  ) : null}
                 </div>
               </div>
             )}

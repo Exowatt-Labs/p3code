@@ -1,0 +1,426 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  MessageId,
+  NodeId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  type ModelSelection,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ProviderThread,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+
+import * as ServerConfig from "../../config.ts";
+import * as IdAllocator from "../IdAllocator.ts";
+import {
+  ProviderAdapterV2RuntimePolicy,
+  type ProviderAdapterV2Event,
+  type ProviderAdapterV2SessionRuntime,
+  type ProviderAdapterV2TurnMessage,
+} from "../ProviderAdapter.ts";
+import type { ProviderContinuationRequest } from "../ProviderContinuationRequests.ts";
+import { makePhiAdapterV2Flavor, PHI_PROVIDER } from "./PhiAdapterV2.ts";
+import { makePiAdapterV2 } from "./PiAdapterV2.ts";
+import type { PiRpcRecord } from "./PiRpc.ts";
+
+const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
+  prefix: "t3-phi-v2-adapter-",
+}).pipe(Layer.provide(NodeServices.layer));
+const testLayer = Layer.mergeAll(NodeServices.layer, IdAllocator.layer, serverConfigLayer);
+
+const decodeJsonLine = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
+const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const PHI_INSTANCE_ID = ProviderInstanceId.make("phi");
+const THREAD_ID = ThreadId.make("thread-phi-test");
+const SESSION_ID = ProviderSessionId.make("provider-session-phi-test");
+const SESSION_FILE = "/fake/.pi/agent/sessions/--workspace--/0001_phi.jsonl";
+
+const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+  runtimeMode: "full-access",
+  interactionMode: "default",
+  cwd: null,
+});
+
+const selection = (model: string): ModelSelection => ({ instanceId: PHI_INSTANCE_ID, model });
+
+/** A Phi process on stdio: acks every request, answers state queries idle. */
+const makeFakePhi = Effect.gen(function* () {
+  const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+  const requests = yield* Queue.unbounded<PiRpcRecord>();
+  const allRequests: Array<PiRpcRecord> = [];
+  let stdinBuffer = "";
+  let spawnEnv: NodeJS.ProcessEnv = {};
+
+  const emit = (record: PiRpcRecord) =>
+    Queue.offer(stdout, new TextEncoder().encode(`${encodeJsonLine(record)}\n`)).pipe(
+      Effect.asVoid,
+    );
+
+  const respond = (record: PiRpcRecord): PiRpcRecord | null => {
+    if (typeof record["id"] !== "string") return null;
+    const base = { type: "response", id: record["id"], command: record["type"], success: true };
+    switch (record["type"]) {
+      case "get_state":
+        return {
+          ...base,
+          data: { thinkingLevel: "high", isStreaming: false, sessionFile: SESSION_FILE },
+        };
+      case "get_available_models":
+        return { ...base, data: { models: [] } };
+      case "get_commands":
+        return { ...base, data: { commands: [] } };
+      case "switch_session":
+      case "new_session":
+        return { ...base, data: { cancelled: false } };
+      default:
+        return base;
+    }
+  };
+
+  const spawner = ChildProcessSpawner.make((command) =>
+    Effect.sync(() => {
+      if (ChildProcess.isStandardCommand(command)) spawnEnv = command.options.env ?? {};
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(999_999_998),
+        exitCode: Effect.never,
+        isRunning: Effect.succeed(true),
+        kill: () => Effect.void,
+        unref: Effect.succeed(Effect.void),
+        stdin: Sink.forEach((chunk: Uint8Array) =>
+          Effect.gen(function* () {
+            stdinBuffer += new TextDecoder().decode(chunk);
+            let newline = stdinBuffer.indexOf("\n");
+            while (newline !== -1) {
+              const line = stdinBuffer.slice(0, newline);
+              stdinBuffer = stdinBuffer.slice(newline + 1);
+              newline = stdinBuffer.indexOf("\n");
+              if (line.length === 0) continue;
+              const record = decodeJsonLine(line) as PiRpcRecord;
+              allRequests.push(record);
+              yield* Queue.offer(requests, record);
+              const response = respond(record);
+              if (response !== null) yield* emit(response);
+            }
+          }),
+        ),
+        stdout: Stream.fromQueue(stdout),
+        stderr: Stream.empty,
+        all: Stream.empty,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+      });
+    }),
+  );
+
+  const takeRequest = (type: string) =>
+    Effect.gen(function* () {
+      while (true) {
+        const record = yield* Queue.take(requests);
+        if (record["type"] === type) return record;
+      }
+    });
+
+  return {
+    spawner,
+    emit,
+    takeRequest,
+    requestsOfType: (type: string) => allRequests.filter((record) => record["type"] === type),
+    spawnEnv: () => spawnEnv,
+  };
+});
+type FakePhi = Effect.Success<typeof makeFakePhi>;
+
+const openPhi = Effect.fnUntraced(function* (fake: FakePhi) {
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const offers = yield* Queue.unbounded<ProviderContinuationRequest>();
+  const adapter = makePiAdapterV2({
+    instanceId: PHI_INSTANCE_ID,
+    settings: { enabled: true, binaryPath: "phi", launchArgs: "", customModels: [] },
+    environment: {},
+    sessionEnvironment: Effect.succeed({ FEADS_AGENT_TOKEN: "per-session-token" }),
+    spawner: fake.spawner,
+    fileSystem: yield* FileSystem.FileSystem,
+    idAllocator,
+    serverConfig: yield* ServerConfig.ServerConfig,
+    driver: PHI_PROVIDER,
+    flavor: makePhiAdapterV2Flavor(idAllocator),
+    continuationRequests: { offer: (request) => Queue.offer(offers, request).pipe(Effect.asVoid) },
+  });
+  const runtime = yield* adapter.openSession({
+    threadId: THREAD_ID,
+    providerSessionId: SESSION_ID,
+    modelSelection: selection("default"),
+    runtimePolicy,
+  });
+  const emitted = yield* Queue.unbounded<ProviderAdapterV2Event>();
+  yield* runtime.events.pipe(
+    Stream.runForEach((event) => Queue.offer(emitted, event)),
+    Effect.forkScoped,
+  );
+  const takeEvent = <A extends ProviderAdapterV2Event>(
+    predicate: (event: ProviderAdapterV2Event) => event is A,
+  ) =>
+    Effect.gen(function* () {
+      while (true) {
+        const event = yield* Queue.take(emitted);
+        if (predicate(event)) return event;
+      }
+    });
+  const providerThread = yield* runtime.ensureThread({
+    threadId: THREAD_ID,
+    modelSelection: selection("default"),
+    runtimePolicy,
+  });
+  return { runtime, providerThread, takeEvent, offers };
+});
+
+const startTurn = Effect.fnUntraced(function* (
+  runtime: ProviderAdapterV2SessionRuntime,
+  providerThread: OrchestrationV2ProviderThread,
+  input: {
+    readonly ordinal: number;
+    readonly model?: string;
+    readonly message?: Partial<ProviderAdapterV2TurnMessage>;
+  },
+) {
+  const now = yield* DateTime.now;
+  const model = input.model ?? "default";
+  const runId = RunId.make(`run:${THREAD_ID}:${input.ordinal}`);
+  const appThread: OrchestrationV2AppThread = {
+    createdBy: "user",
+    creationSource: "web",
+    id: THREAD_ID,
+    projectId: "project:fixture:phi" as OrchestrationV2AppThread["projectId"],
+    title: "Phi test thread",
+    providerInstanceId: PHI_INSTANCE_ID,
+    modelSelection: selection(model),
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: THREAD_ID },
+    forkedFrom: null,
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+  yield* runtime.startTurn({
+    appThread,
+    threadId: THREAD_ID,
+    runId,
+    runOrdinal: input.ordinal,
+    providerTurnOrdinal: input.ordinal,
+    attemptId: RunAttemptId.make(`run-attempt:${runId}:1`),
+    rootNodeId: NodeId.make(`node:${runId}:root`),
+    providerThread,
+    message: {
+      messageId: MessageId.make(`message:${THREAD_ID}:${input.ordinal}`),
+      text: "Hello phi",
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      ...input.message,
+    },
+    modelSelection: selection(model),
+    runtimePolicy,
+  });
+  return runId;
+});
+
+const isTerminal = (
+  event: ProviderAdapterV2Event,
+): event is Extract<ProviderAdapterV2Event, { type: "turn.terminal" }> =>
+  event.type === "turn.terminal";
+const isAssistantText =
+  (text: string) =>
+  (
+    event: ProviderAdapterV2Event,
+  ): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
+    event.type === "turn_item.updated" &&
+    event.turnItem.type === "assistant_message" &&
+    event.turnItem.text === text &&
+    event.turnItem.status === "completed";
+const isRuntimeRequest = (
+  event: ProviderAdapterV2Event,
+): event is Extract<ProviderAdapterV2Event, { type: "runtime_request.updated" }> =>
+  event.type === "runtime_request.updated";
+
+const assistantRun = (text: string): ReadonlyArray<PiRpcRecord> => [
+  { type: "agent_start" },
+  {
+    type: "message_update",
+    assistantMessageEvent: { type: "text_end", contentIndex: 0, content: text },
+  },
+  { type: "message_end", message: { role: "assistant", content: [] } },
+  { type: "agent_settled" },
+];
+
+const continuationMessage = {
+  createdBy: "agent",
+  creationSource: "provider",
+} satisfies Partial<ProviderAdapterV2TurnMessage>;
+
+describe("PhiAdapterV2", () => {
+  it.effect("reads the per-session environment overlay at session open", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      yield* openPhi(fake);
+      assert.equal(fake.spawnEnv()["FEADS_AGENT_TOKEN"], "per-session-token");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("holds an unsolicited run and replays it in the continuation turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const { runtime, providerThread, takeEvent, offers } = yield* openPhi(fake);
+
+      for (const record of assistantRun("Background result")) yield* fake.emit(record);
+      const offer = yield* Queue.take(offers);
+      assert.equal(offer.threadId, THREAD_ID);
+      assert.equal(offer.driver, PHI_PROVIDER);
+      assert.equal(offer.notification?.outcome, "updated");
+
+      yield* startTurn(runtime, providerThread, { ordinal: 1, message: continuationMessage });
+      const item = yield* takeEvent(isAssistantText("Background result"));
+      assert.equal(item.turnItem.runId, RunId.make(`run:${THREAD_ID}:1`));
+      const terminal = yield* takeEvent(isTerminal);
+      assert.equal(terminal.status, "completed");
+      // The continuation replays Phi's own run; it never prompts.
+      assert.lengthOf(fake.requestsOfType("prompt"), 0);
+      assert.lengthOf(fake.requestsOfType("set_session_name"), 0);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("joins a running unsolicited run as a follow-up and drops its continuation", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const { runtime, providerThread, takeEvent, offers } = yield* openPhi(fake);
+
+      yield* fake.emit({ type: "agent_start" });
+      const offer = yield* Queue.take(offers);
+
+      yield* startTurn(runtime, providerThread, { ordinal: 1 });
+      const prompt = yield* fake.takeRequest("prompt");
+      assert.equal(prompt["streamingBehavior"], "followUp");
+      for (const record of assistantRun("Answer").slice(1)) yield* fake.emit(record);
+      yield* takeEvent(isAssistantText("Answer"));
+      assert.equal((yield* takeEvent(isTerminal)).status, "completed");
+
+      // The user turn took the run, so its continuation dispatches nothing.
+      assert.isDefined(offer.dispatchIfCurrent);
+      const dispatched = yield* offer.dispatchIfCurrent!(Effect.succeed("dispatched"));
+      assert.isTrue(Option.isNone(dispatched));
+
+      // A continuation that still arrives finalizes without replaying anything.
+      yield* startTurn(runtime, providerThread, { ordinal: 2, message: continuationMessage });
+      assert.equal((yield* takeEvent(isTerminal)).status, "completed");
+      assert.lengthOf(fake.requestsOfType("prompt"), 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("raises awaiting-human as a message-mode question, superseded by the next turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const { runtime, providerThread, takeEvent } = yield* openPhi(fake);
+
+      yield* startTurn(runtime, providerThread, { ordinal: 1 });
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: {
+          type: "custom",
+          customType: "workspace-state",
+          data: { end_state: "awaiting-human", question: "Ship it to prod?" },
+        },
+      });
+      yield* fake.emit({ type: "agent_settled" });
+      const raised = yield* takeEvent(isRuntimeRequest);
+      assert.equal(raised.runtimeRequest.status, "pending");
+      assert.deepEqual(raised.runtimeRequest.responseCapability, { type: "message" });
+      const question = yield* takeEvent(
+        (event): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
+          event.type === "turn_item.updated" && event.turnItem.type === "user_input_request",
+      );
+      assert.isTrue(
+        question.turnItem.type === "user_input_request" &&
+          question.turnItem.responseMode === "message" &&
+          question.turnItem.questions[0]?.question === "Ship it to prod?",
+      );
+      yield* takeEvent(isTerminal);
+
+      yield* startTurn(runtime, providerThread, { ordinal: 2 });
+      const closed = yield* takeEvent(isRuntimeRequest);
+      assert.equal(closed.runtimeRequest.id, raised.runtimeRequest.id);
+      assert.equal(closed.runtimeRequest.status, "expired");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "re-sends the thread's model after an error fallback but keeps a refusal escalation",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePhi;
+        const { runtime, providerThread, takeEvent } = yield* openPhi(fake);
+        const model = "anthropic/claude-a";
+
+        yield* startTurn(runtime, providerThread, { ordinal: 1, model });
+        const first = yield* fake.takeRequest("set_model");
+        assert.equal(first["persist"], false);
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({
+          type: "error_fallback",
+          from: model,
+          to: "openai/gpt-b",
+          reason: "overloaded",
+        });
+        const notice = yield* takeEvent(
+          (event): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
+            event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool",
+        );
+        assert.isTrue(
+          notice.turnItem.type === "dynamic_tool" &&
+            String(Object(notice.turnItem.input)["message"]).includes(
+              "Phi rerouted to openai/gpt-b",
+            ),
+        );
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent(isTerminal);
+
+        yield* startTurn(runtime, providerThread, { ordinal: 2, model });
+        const reasserted = yield* fake.takeRequest("set_model");
+        assert.equal(reasserted["provider"], "anthropic");
+        assert.equal(reasserted["modelId"], "claude-a");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "refusal_fallback", from: model, to: "openai/gpt-c" });
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent(isTerminal);
+
+        // Turn 2's prompt is still queued behind its set_model; turn 3 sends none.
+        yield* startTurn(runtime, providerThread, { ordinal: 3, model });
+        yield* fake.takeRequest("prompt");
+        yield* fake.takeRequest("prompt");
+        assert.lengthOf(fake.requestsOfType("set_model"), 2);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+});

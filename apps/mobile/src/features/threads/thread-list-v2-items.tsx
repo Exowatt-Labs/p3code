@@ -27,7 +27,6 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { AuthOrchestrationOperateScope, type EnvironmentMachineKind } from "@t3tools/contracts";
 import { canSnooze, resolveSnoozePresets } from "@t3tools/client-runtime/state/thread-settled";
-import type { ExowattThreadOriginSummary } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import type { MenuAction } from "@react-native-menu/menu";
 import { memo, useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
@@ -662,12 +661,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       : workingLabel) ?? (isUnread ? DONE_STATUS_LABEL : undefined);
   const recede = shouldRecedeThreadRow({ status, selected });
   const timeLabel = props.timeLabel;
-  const relationshipLabel = [
-    props.relationshipOrigin ? `via ${props.relationshipOrigin.title ?? "another thread"}` : null,
-    props.relationshipCreatedCount > 0 ? `↳ ${props.relationshipCreatedCount}` : null,
-  ]
-    .filter((label): label is string => label !== null)
-    .join(" · ");
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const handleAcknowledgeWoke = useCallback(() => {

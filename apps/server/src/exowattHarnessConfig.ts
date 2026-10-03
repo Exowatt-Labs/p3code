@@ -39,8 +39,10 @@ import * as NodePath from "node:path";
 import * as ExowattClaudeMcp from "./exowattClaudeMcp.ts";
 import * as ExowattCodexMcp from "./exowattCodexMcp.ts";
 import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
-import { DEFAULT_PHI_BINARY } from "./provider/phi/PhiRpc.ts";
 import { spawnAndCollect } from "./provider/providerSnapshot.ts";
+
+/** Phi's CLI on PATH when settings carry no explicit binary (mirrors the phi driver default). */
+const DEFAULT_PHI_BINARY = "phi";
 
 export type HarnessFormat = "json-mcpServers" | "toml-mcp-servers" | "opencode-json";
 

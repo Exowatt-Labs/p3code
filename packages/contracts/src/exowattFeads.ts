@@ -5,7 +5,7 @@
 import * as Schema from "effect/Schema";
 
 import { ProjectId, ThreadId } from "./baseSchemas.ts";
-import { ModelSelection } from "./orchestration.ts";
+import { ModelSelection } from "./modelSelection.ts";
 
 export const EXOWATT_FEADS_DEFAULT_BASE_URL = "https://feads.apps.exowatt.com";
 

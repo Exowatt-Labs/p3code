@@ -26,7 +26,13 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.45",
-    items: [],
+    title: "Rebuilt on T3 Code's new orchestrator",
+    items: [
+      "P3 Code now runs on T3 Code's new orchestrator, and Phi is built on upstream's Pi integration. Phi threads keep their sessions: an existing thread resumes the same Phi session file, a turn that ends waiting on you shows as needing you, and switching a thread's model no longer changes Phi's global default.",
+      'Outside agents keep the same P3 MCP tools (`thread_list`, `thread_create`, `thread_forward`, `thread_listen`, `project_list`, …) with a `t3 agent token`; `t3 thread start` and feads "Open as P3 thread" work as before. Thread supervision and thread artifacts tools are gone.',
+      'Removed in favour of upstream: the Hub panel, thread icons, the "via" chip and dispatched nesting, supervision, the workspace-state card, the in-thread MCP connect banner, P3 sidebar filters and sort, the agents fleet page (Agentwatch and My Board stay under Agents), Phi Fast mode, the cache indicator, gateway dictation and the new-thread hint cards.',
+      "The desktop app now keeps its browser data in a new profile, so client-side preferences and drafts start fresh after this update.",
+    ],
   },
   {
     version: "0.0.45-exowatt.112",

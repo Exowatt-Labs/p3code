@@ -1,7 +1,5 @@
-import { MessageId } from "./baseSchemas.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ArtifactRef } from "./threadArtifacts.ts";
 import {
   EventId,
   IsoDateTime,
@@ -179,7 +177,6 @@ const RequestOpenedType = Schema.Literal("request.opened");
 const RequestResolvedType = Schema.Literal("request.resolved");
 const UserInputRequestedType = Schema.Literal("user-input.requested");
 const UserInputResolvedType = Schema.Literal("user-input.resolved");
-const WorkspaceStateRecordedType = Schema.Literal("workspace-state.recorded");
 const TaskStartedType = Schema.Literal("task.started");
 const TaskProgressType = Schema.Literal("task.progress");
 const TaskUpdatedType = Schema.Literal("task.updated");
@@ -194,7 +191,6 @@ const AccountUpdatedType = Schema.Literal("account.updated");
 const AccountRateLimitsUpdatedType = Schema.Literal("account.rate-limits.updated");
 const McpStatusUpdatedType = Schema.Literal("mcp.status.updated");
 const McpOauthCompletedType = Schema.Literal("mcp.oauth.completed");
-const ExowattMcpServersUpdatedType = Schema.Literal("exowatt.mcp-servers.updated");
 const ModelReroutedType = Schema.Literal("model.rerouted");
 const ConfigWarningType = Schema.Literal("config.warning");
 const DeprecationNoticeType = Schema.Literal("deprecation.notice");
@@ -549,8 +545,6 @@ const taskAgentLinkageFields = {
   agentPath: Schema.optional(TrimmedNonEmptyStringSchema),
   /** Provider-synthesized child events belong in Agents, never the parent timeline. */
   timelineBypass: Schema.optional(Schema.Boolean),
-  /** Exowatt: set on listener tasks; the thread this task is watching. */
-  monitorTarget: Schema.optional(TaskMonitorTarget),
 } as const;
 
 export const TaskAgentLinkage = Schema.Struct(taskAgentLinkageFields);
@@ -603,8 +597,6 @@ const TaskCompletedPayload = Schema.Struct({
   taskId: RuntimeTaskId,
   status: Schema.Literals(["completed", "failed", "stopped"]),
   summary: Schema.optional(TrimmedNonEmptyStringSchema),
-  /** Exact upstream source for provider-specific result reports. */
-  resultOrigin: Schema.optional(Schema.Literal("subagent-results")),
   usage: Schema.optional(Schema.Unknown),
   typedUsage: Schema.optional(RuntimeTaskUsage),
   ...taskAgentLinkageFields,
@@ -680,48 +672,6 @@ const McpOauthCompletedPayload = Schema.Struct({
   error: Schema.optional(TrimmedNonEmptyStringSchema),
 });
 export type McpOauthCompletedPayload = typeof McpOauthCompletedPayload.Type;
-
-// Exowatt distro: what a harness session knows about the MCP servers it was
-// started with, in one shape for every harness. Claude Code reports it in the
-// SDK's `init` message and again when a tool answers "needs you to sign in";
-// Codex answers `mcpServerStatus/list` and streams `mcpServer/statusUpdated`;
-// Phi is asked with `phi mcp status --json` once the session is up. The
-// composer turns "needs-auth" rows into a Connect button.
-export const ExowattMcpServerAuthStatus = Schema.Literals([
-  "connected",
-  "needs-auth",
-  "failed",
-  "pending",
-  "disabled",
-]);
-export type ExowattMcpServerAuthStatus = typeof ExowattMcpServerAuthStatus.Type;
-
-/** The harnesses whose CLI P3 can run a login through; see `exowattHarnessConfig.ts`. */
-export const ExowattMcpServersHarness = Schema.Literals(["phi", "codex", "claude"]);
-export type ExowattMcpServersHarness = typeof ExowattMcpServersHarness.Type;
-
-export const ExowattMcpServerStatusEntry = Schema.Struct({
-  /** The server's name as the harness knows it, e.g. `claude.ai Gmail` or `slack`. */
-  name: TrimmedNonEmptyStringSchema,
-  status: ExowattMcpServerAuthStatus,
-  /** One line of the harness's own words: the failure, or the tool's auth error. */
-  detail: Schema.optional(TrimmedNonEmptyStringSchema),
-});
-export type ExowattMcpServerStatusEntry = typeof ExowattMcpServerStatusEntry.Type;
-
-const ExowattMcpServersUpdatedPayload = Schema.Struct({
-  harness: ExowattMcpServersHarness,
-  /**
-   * Where the rows came from. `session-init` and `status-probe` are whole
-   * inventories; `status-update` and `tool-result` name only the servers that
-   * changed and leave the rest of the last inventory standing.
-   */
-  source: Schema.Literals(["session-init", "status-probe", "status-update", "tool-result"]),
-  /** True when `servers` lists only the changed rows, not the whole inventory. */
-  partial: Schema.Boolean,
-  servers: Schema.Array(ExowattMcpServerStatusEntry),
-});
-export type ExowattMcpServersUpdatedPayload = typeof ExowattMcpServersUpdatedPayload.Type;
 
 const ModelReroutedPayload = Schema.Struct({
   fromModel: TrimmedNonEmptyStringSchema,
@@ -994,14 +944,6 @@ const ProviderRuntimeUserInputResolvedEvent = Schema.Struct({
 export type ProviderRuntimeUserInputResolvedEvent =
   typeof ProviderRuntimeUserInputResolvedEvent.Type;
 
-const ProviderRuntimeWorkspaceStateRecordedEvent = Schema.Struct({
-  ...ProviderRuntimeEventBase.fields,
-  type: WorkspaceStateRecordedType,
-  payload: WorkspaceStateRecordedPayload,
-});
-export type ProviderRuntimeWorkspaceStateRecordedEvent =
-  typeof ProviderRuntimeWorkspaceStateRecordedEvent.Type;
-
 const ProviderRuntimeTaskStartedEvent = Schema.Struct({
   ...ProviderRuntimeEventBase.fields,
   type: TaskStartedType,
@@ -1102,14 +1044,6 @@ const ProviderRuntimeMcpOauthCompletedEvent = Schema.Struct({
 export type ProviderRuntimeMcpOauthCompletedEvent =
   typeof ProviderRuntimeMcpOauthCompletedEvent.Type;
 
-const ProviderRuntimeExowattMcpServersUpdatedEvent = Schema.Struct({
-  ...ProviderRuntimeEventBase.fields,
-  type: ExowattMcpServersUpdatedType,
-  payload: ExowattMcpServersUpdatedPayload,
-});
-export type ProviderRuntimeExowattMcpServersUpdatedEvent =
-  typeof ProviderRuntimeExowattMcpServersUpdatedEvent.Type;
-
 const ProviderRuntimeModelReroutedEvent = Schema.Struct({
   ...ProviderRuntimeEventBase.fields,
   type: ModelReroutedType,
@@ -1161,16 +1095,6 @@ const ProviderRuntimeErrorEvent = Schema.Struct({
 export type ProviderRuntimeErrorEvent = typeof ProviderRuntimeErrorEvent.Type;
 
 export const ProviderRuntimeEventV2 = Schema.Union([
-  Schema.Struct({
-    ...ProviderRuntimeEventBase.fields,
-    type: Schema.Literal("input.failed"),
-    payload: Schema.Struct({ messageId: MessageId, error: Schema.String }),
-  }),
-  Schema.Struct({
-    ...ProviderRuntimeEventBase.fields,
-    type: Schema.Literal("input.consumed"),
-    payload: Schema.Struct({ messageId: MessageId }),
-  }),
   ProviderRuntimeSessionStartedEvent,
   ProviderRuntimeSessionConfiguredEvent,
   ProviderRuntimeSessionStateChangedEvent,
@@ -1199,7 +1123,6 @@ export const ProviderRuntimeEventV2 = Schema.Union([
   ProviderRuntimeRequestResolvedEvent,
   ProviderRuntimeUserInputRequestedEvent,
   ProviderRuntimeUserInputResolvedEvent,
-  ProviderRuntimeWorkspaceStateRecordedEvent,
   ProviderRuntimeTaskStartedEvent,
   ProviderRuntimeTaskProgressEvent,
   ProviderRuntimeTaskUpdatedEvent,
@@ -1214,7 +1137,6 @@ export const ProviderRuntimeEventV2 = Schema.Union([
   ProviderRuntimeAccountRateLimitsUpdatedEvent,
   ProviderRuntimeMcpStatusUpdatedEvent,
   ProviderRuntimeMcpOauthCompletedEvent,
-  ProviderRuntimeExowattMcpServersUpdatedEvent,
   ProviderRuntimeModelReroutedEvent,
   ProviderRuntimeConfigWarningEvent,
   ProviderRuntimeDeprecationNoticeEvent,

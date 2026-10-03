@@ -34,7 +34,6 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -273,7 +272,7 @@ const ServerSettingsJson = fromLenientJson(
   Schema.Struct({
     ...ServerSettings.fields,
     responseStreamingMode: PersistedResponseStreamingMode.pipe(
-      Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
+      Schema.withDecodingDefault(Effect.succeed("token" as const)), // exowatt: stream-default
     ),
     projectSettingsOverrides: Schema.Record(
       ProjectId,

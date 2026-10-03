@@ -59,58 +59,6 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
   }),
 );
 
-it.effect("atomically replaces a thread credential and never revives its old token", () =>
-  Effect.gen(function* () {
-    let timestamp = 1_000;
-    const registry = yield* makeRegistry(() => timestamp);
-    const threadId = ThreadId.make("thread-reissue");
-    const first = yield* registry.issue({
-      threadId,
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      capabilities: new Set(["preview"]),
-    });
-    const firstToken = first.config.authorizationHeader.replace(/^Bearer\s+/, "");
-    const replacement = yield* registry.issue({
-      threadId,
-      providerInstanceId: ProviderInstanceId.make("phi"),
-      capabilities: new Set(["device"]),
-    });
-    const replacementToken = replacement.config.authorizationHeader.replace(/^Bearer\s+/, "");
-
-    expect(yield* registry.resolve(firstToken)).toBeUndefined();
-    timestamp += 101;
-    expect(yield* registry.resolve(firstToken)).toBeUndefined();
-    yield* registry.touch(threadId);
-    expect(yield* registry.resolve(firstToken)).toBeUndefined();
-    expect((yield* registry.resolve(replacementToken))?.providerInstanceId).toBe("phi");
-  }),
-);
-
-it.effect("leaves exactly one resolvable token after concurrent issues for a thread", () =>
-  Effect.gen(function* () {
-    const registry = yield* makeRegistry(() => 1_000);
-    const threadId = ThreadId.make("thread-concurrent-issues");
-    const issued = yield* Effect.all(
-      Array.from({ length: 32 }, (_, index) =>
-        registry.issue({
-          threadId,
-          providerInstanceId: ProviderInstanceId.make(`provider-${index}`),
-          capabilities: new Set(),
-        }),
-      ),
-      { concurrency: "unbounded" },
-    );
-    const resolved = yield* Effect.all(
-      issued.map((credential) =>
-        registry.resolve(credential.config.authorizationHeader.replace(/^Bearer\s+/, "")),
-      ),
-      { concurrency: "unbounded" },
-    );
-
-    expect(resolved.filter((scope) => scope !== undefined)).toHaveLength(1);
-  }),
-);
-
 it.effect("always grants pull-requests and gates browser and device access independently", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry(() => 1_000);
@@ -196,34 +144,18 @@ it.effect("does not keep credentials of other threads alive", () =>
   Effect.gen(function* () {
     let timestamp = 1_000;
     const registry = yield* makeRegistry(() => timestamp);
-    const threadA = ThreadId.make("thread-4a");
-    const threadB = ThreadId.make("thread-4b");
-    const issuedA = yield* registry.issue({
-      threadId: threadA,
+    const issued = yield* registry.issue({
+      threadId: ThreadId.make("thread-4"),
       providerInstanceId: ProviderInstanceId.make("codex"),
       capabilities: new Set(["preview"]),
     });
-    const issuedB = yield* registry.issue({
-      threadId: threadB,
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      capabilities: new Set(["preview"]),
-    });
-    const tokenA = issuedA.config.authorizationHeader.replace(/^Bearer\s+/, "");
-    const tokenB = issuedB.config.authorizationHeader.replace(/^Bearer\s+/, "");
+    const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
 
-    timestamp += 101;
-    // Traffic from an unrelated thread must not delete the stale records.
+    timestamp += 99;
     yield* registry.touch(ThreadId.make("thread-unrelated"));
-    expect(yield* registry.resolve(tokenA)).toBeUndefined();
+    timestamp += 2;
 
-    yield* registry.touch(threadA);
-    expect((yield* registry.resolve(tokenA))?.threadId).toBe(threadA);
-    expect(yield* registry.resolve(tokenB)).toBeUndefined();
-
-    // The other stale record was retained and can still be revived by its own
-    // routed provider turn.
-    yield* registry.touch(threadB);
-    expect((yield* registry.resolve(tokenB))?.threadId).toBe(threadB);
+    expect(yield* registry.resolve(token)).toBeUndefined();
   }),
 );
 

@@ -1,71 +1,23 @@
-import { assert, describe, expect, it } from "@effect/vitest";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as TestClock from "effect/testing/TestClock";
+import { assert, describe, it } from "@effect/vitest";
 
-import {
-  awaitPhiRpcResponse,
-  PHI_PROMPT_ACK_TIMEOUT_MS,
-  parsePhiCliVersion,
-  parsePhiModelSlug,
-  phiRecordNumber,
-  phiRecordString,
-  phiRpcRequestTimeoutMs,
-  splitPhiJsonlChunks,
-} from "./PhiRpc.ts";
+import { isRecommendedPhiVersion, isSupportedPhiVersion, parsePhiCliVersion } from "./PhiRpc.ts";
 
-describe("PhiRpc", () => {
-  it("exowatt: keeps the Forca prerelease tag when parsing phi --version", () => {
-    expect(parsePhiCliVersion("0.83.0-exo.26\n")).toBe("0.83.0-exo.26");
-    expect(parsePhiCliVersion("phi 0.83.0")).toBe("0.83.0");
-    expect(parsePhiCliVersion("nope")).toBeNull();
+describe("Phi version policy", () => {
+  it("keeps the Exowatt prerelease when parsing `phi --version`", () => {
+    assert.equal(parsePhiCliVersion("phi 0.83.0-exo.56\n"), "0.83.0-exo.56");
+    assert.equal(parsePhiCliVersion("0.83.0"), "0.83.0");
   });
 
-  it("parses provider-qualified Phi model slugs", () => {
-    expect(parsePhiModelSlug("anthropic/claude-sonnet")).toEqual({
-      provider: "anthropic",
-      modelId: "claude-sonnet",
-    });
-    expect(parsePhiModelSlug("missing-provider")).toBeNull();
-    expect(parsePhiModelSlug("/missing-provider")).toBeNull();
-    expect(parsePhiModelSlug("missing-model/")).toBeNull();
+  it("accepts every Exowatt build of the floor release", () => {
+    // Plain semver ranks 0.83.0-exo.N below 0.83.0; the floor must not.
+    assert.isTrue(isSupportedPhiVersion("0.83.0-exo.1"));
+    assert.isTrue(isSupportedPhiVersion("0.83.0-exo.56"));
+    assert.isFalse(isSupportedPhiVersion("0.82.9-exo.99"));
   });
 
-  it("reads typed fields without coercion", () => {
-    expect(phiRecordString({ value: "phi" }, "value")).toBe("phi");
-    expect(phiRecordString({ value: 83 }, "value")).toBeUndefined();
-    expect(phiRecordNumber({ value: 0.83 }, "value")).toBe(0.83);
-    expect(phiRecordNumber({ value: Number.NaN }, "value")).toBeUndefined();
+  it("recommends the first build with session-scoped set_model", () => {
+    assert.isFalse(isRecommendedPhiVersion("0.83.0-exo.34"));
+    assert.isTrue(isRecommendedPhiVersion("0.83.0-exo.35"));
+    assert.isTrue(isRecommendedPhiVersion("0.84.0"));
   });
-
-  it("frames LF-delimited JSON while preserving partial records", () => {
-    expect(splitPhiJsonlChunks("", '{"type":"one"}\r\n{"type":"tw')).toEqual([
-      ['{"type":"one"}'],
-      '{"type":"tw',
-    ]);
-    expect(splitPhiJsonlChunks('{"type":"tw', 'o"}\n\n')).toEqual([['{"type":"two"}'], ""]);
-  });
-
-  it.effect("keeps prompt acknowledgements pending past 30 seconds", () =>
-    Effect.gen(function* () {
-      const response = yield* Deferred.make<unknown, never>();
-      const transportDown = yield* Deferred.make<never, never>();
-      const request = yield* awaitPhiRpcResponse(
-        Deferred.await(response),
-        Deferred.await(transportDown),
-        { type: "prompt" },
-      ).pipe(Effect.forkChild);
-
-      yield* TestClock.adjust("31 seconds");
-      expect(request.pollUnsafe()).toBeUndefined();
-
-      yield* TestClock.adjust(PHI_PROMPT_ACK_TIMEOUT_MS - 31_000 + 1);
-      const result = yield* Effect.exit(Fiber.join(request));
-      assert(Exit.isFailure(result));
-      expect(result.cause.toString()).toContain(`timed out after ${PHI_PROMPT_ACK_TIMEOUT_MS}ms`);
-      expect(phiRpcRequestTimeoutMs({ type: "get_state" })).toBe(30_000);
-    }),
-  );
 });

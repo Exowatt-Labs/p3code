@@ -158,8 +158,6 @@ function TimelineListFooter({
 }
 
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
-const EMPTY_THREADS_DIGESTS: ReadonlyArray<ExowattThreadsDigest> = [];
-const EMPTY_THREADS_NOTES: ReadonlyArray<ExowattThreadsNote> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
   on: {

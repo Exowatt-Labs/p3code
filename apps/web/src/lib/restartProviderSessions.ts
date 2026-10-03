@@ -1,3 +1,4 @@
+import type { ThreadRuntimeSummary } from "@t3tools/client-runtime/state/models";
 import type {
   EnvironmentId,
   ProviderDriverKind,
@@ -5,15 +6,15 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
+/** The shell fields the restart-all loop reads. */
 export interface RestartableProviderSessionThread {
   readonly environmentId: EnvironmentId;
   readonly id: ThreadId;
-  readonly modelSelection: { readonly instanceId: ProviderInstanceId };
-  readonly session: {
-    readonly status: string;
-    readonly activeTurnId: string | null;
-    readonly providerInstanceId?: ProviderInstanceId | undefined;
-  } | null;
+  readonly archivedAt: string | null;
+  readonly runtime: Pick<
+    ThreadRuntimeSummary,
+    "status" | "activeRunId" | "providerInstanceId"
+  > | null;
 }
 
 export interface RestartProviderSessionsResult {
@@ -22,10 +23,28 @@ export interface RestartProviderSessionsResult {
   readonly skippedRunning: number;
 }
 
+/** Stops run a few at a time: each one reads the thread projection first. */
+const STOP_CONCURRENCY = 4;
+
+function runtimeIsInFlight(runtime: NonNullable<RestartableProviderSessionThread["runtime"]>) {
+  switch (runtime.status) {
+    case "preparing":
+    case "starting":
+    case "running":
+    case "waiting":
+      return true;
+    case "queued":
+      return runtime.activeRunId !== null;
+    default:
+      return false;
+  }
+}
+
 /**
- * Stop every live session for the requested provider driver. A subsequent turn
- * follows the normal session-start path, so this deliberately does not create a
- * second provider restart protocol.
+ * Exowatt: stop the provider session of every unarchived thread whose runtime
+ * belongs to `driver`, skipping threads with a run in flight. The next message
+ * follows the normal session-start path, so this is a plain client loop over
+ * `stopThreadSession`, not a second restart protocol.
  */
 export async function restartProviderSessions(input: {
   readonly threads: ReadonlyArray<RestartableProviderSessionThread>;
@@ -38,24 +57,28 @@ export async function restartProviderSessions(input: {
 }): Promise<RestartProviderSessionsResult> {
   let skippedRunning = 0;
   const eligible = input.threads.filter((thread) => {
-    const session = thread.session;
-    if (session === null || session.status === "stopped") return false;
-    const instanceId = session.providerInstanceId ?? thread.modelSelection.instanceId;
-    if (input.resolveDriver(thread.environmentId, instanceId) !== input.driver) return false;
-    // Any running/starting session is in flight — including one waiting on an
-    // approval, which reports `running` with a null activeTurnId.
-    if (session.status === "running" || session.status === "starting") {
+    const runtime = thread.runtime;
+    if (runtime === null || thread.archivedAt !== null) return false;
+    if (input.resolveDriver(thread.environmentId, runtime.providerInstanceId) !== input.driver) {
+      return false;
+    }
+    if (runtimeIsInFlight(runtime)) {
       skippedRunning += 1;
       return false;
     }
     return true;
   });
 
-  const settled = await Promise.allSettled(eligible.map((thread) => input.stop(thread)));
-  const failed = settled.filter((result) => result.status === "rejected").length;
-  return {
-    restarted: settled.length - failed,
-    failed,
-    skippedRunning,
-  };
+  let restarted = 0;
+  let failed = 0;
+  for (let index = 0; index < eligible.length; index += STOP_CONCURRENCY) {
+    const settled = await Promise.allSettled(
+      eligible.slice(index, index + STOP_CONCURRENCY).map((thread) => input.stop(thread)),
+    );
+    for (const result of settled) {
+      if (result.status === "rejected") failed += 1;
+      else restarted += 1;
+    }
+  }
+  return { restarted, failed, skippedRunning };
 }

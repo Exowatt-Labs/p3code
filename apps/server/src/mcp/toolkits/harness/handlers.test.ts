@@ -36,6 +36,7 @@ import * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchEnviro
 import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
+import { makeEnvironmentSessionScope } from "../../McpToolVisibility.ts";
 import {
   connectorAddPayload,
   connectorAvailableIn,
@@ -51,20 +52,19 @@ const NOW = "2026-09-09T12:00:00.000Z";
 /** The only principal these tools accept: a human-minted `t3 agent token`. */
 function environmentSession(): McpInvocationScope {
   return {
-    principal: "environment-session",
-    environmentId: EnvironmentId.make("environment-1"),
-    threadId: null,
-    sessionId: AuthSessionId.make("session-agent"),
-    subject: "claude-code",
+    ...makeEnvironmentSessionScope({
+      environmentId: EnvironmentId.make("environment-1"),
+      sessionId: AuthSessionId.make("session-agent"),
+      subject: "claude-code",
+      issuedAt: 0,
+    }),
     capabilities: new Set(["command-center"]),
-    issuedAt: 0,
   };
 }
 
 /** An agent running inside P3; may reconfigure the harness it runs on. */
 function providerSession(): McpInvocationScope {
   return {
-    principal: "provider-session",
     environmentId: EnvironmentId.make("environment-1"),
     threadId: ThreadId.make("thread-1"),
     providerSessionId: "session-1",
@@ -302,11 +302,11 @@ describe("requireP3Access", () => {
       const outside = yield* requireP3Access("harness_mcp_add").pipe(
         Effect.provideService(McpInvocationContext, environmentSession()),
       );
-      assert.strictEqual(outside.principal, "environment-session");
+      assert.strictEqual(outside.environmentSession?.subject, "claude-code");
       const inside = yield* requireP3Access("harness_mcp_add").pipe(
         Effect.provideService(McpInvocationContext, providerSession()),
       );
-      assert.strictEqual(inside.principal, "provider-session");
+      assert.strictEqual(inside.environmentSession, undefined);
     }),
   );
 });

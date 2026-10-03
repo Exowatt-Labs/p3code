@@ -85,26 +85,18 @@ export const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const linkedContext =
               input.linkedContext ??
-              (sourceControl === undefined
-                ? undefined
-                : yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
-                    Effect.provideService(
-                      SourceControlProviderRegistry.SourceControlProviderRegistry,
-                      sourceControl,
-                    ),
-                  ));
+              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+                Effect.provideService(
+                  SourceControlProviderRegistry.SourceControlProviderRegistry,
+                  sourceControl,
+                ),
+              ));
             return yield* textGeneration.generateThreadTitle({ ...input, linkedContext });
           }),
         ),
       );
     }),
   });
-
-/** @public Service construction is part of the canonical Effect module API. */
-export const make = Effect.gen(function* () {
-  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-  const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
-  return makeTextGenerationFromRegistry(registry, sourceControl);
 });
 
 export const layer = Layer.effect(TextGeneration, make);

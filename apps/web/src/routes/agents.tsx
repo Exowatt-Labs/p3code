@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ExowattAgentsFleetPage } from "../components/exowatt/ExowattAgentsFleetPage";
+import { ExowattAgentsPage } from "../components/exowatt/ExowattAgentsPage";
 
 export const Route = createFileRoute("/agents")({
-  component: ExowattAgentsFleetPage,
+  component: ExowattAgentsPage,
 });

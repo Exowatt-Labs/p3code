@@ -80,8 +80,8 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   errorCode?: string | null;
   onDismiss?: () => void;
 }) {
-  // Gateway/model errors arrive as full upstream bodies (hundreds of chars).
-  // The clamp keeps the banner compact; expanding shows every word, selectable.
+  // exowatt: gateway/model errors arrive as full upstream bodies (hundreds of
+  // chars). The clamp keeps the banner compact; expanding shows every word.
   const [expanded, setExpanded] = useState(false);
   if (!error) return null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
