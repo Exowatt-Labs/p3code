@@ -127,8 +127,10 @@ export default mergeConfig(
         // false from `alwaysBundle` only means "no opinion", so a transitive
         // dependency would still be bundled — which silently inlined native
         // loaders such as node-gyp-build, losing native acceleration.
-        alwaysBundle: shouldBundleCliDependency,
-        neverBundle: (id: string) => isExternalCliDependency(id),
+        alwaysBundle: (id: string) =>
+          packExecutable && id === "@ff-labs/fff-node" ? true : shouldBundleCliDependency(id),
+        neverBundle: (id: string) =>
+          packExecutable && id === "@ff-labs/fff-node" ? false : isExternalCliDependency(id),
         onlyBundle: false,
       },
       banner: {

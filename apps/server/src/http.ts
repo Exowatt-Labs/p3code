@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
+import * as ByteSize from "effect/ByteSize";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -378,24 +379,13 @@ export const otlpTracesProxyRouteLayer = HttpRouter.add(
   ),
 );
 
-const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([OTLP_TRACES_PROXY_PATH]);
-
-// Skips the HTTP server span for UNTRACED_REQUEST_PATHS. That span starts
-// before routing, so a route handler cannot skip it. TracerDisabledWhen is one
-// predicate for the whole server and the last layer to provide it wins, so
-// makeRoutesLayer provides this one last. Add paths here instead of providing
-// TracerDisabledWhen again; server.test.ts fails if a later layer replaces it.
-// The query string is ignored, as in routing.
-export const untracedRequestsLayer = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) => {
-  const queryIndex = request.url.indexOf("?");
-  return UNTRACED_REQUEST_PATHS.has(
-    queryIndex === -1 ? request.url : request.url.slice(0, queryIndex),
-  );
-});
-
-export const assetRouteLayer = HttpRouter.add(
-  "GET",
-  `${ASSET_ROUTE_PREFIX}/*`,
+/**
+ * Raw WAV endpoint used by the client-runtime voice helper. It intentionally lives
+ * outside the JSON API contract because the request is a bounded binary body.
+ */
+export const voiceTranscriptionRouteLayer = HttpRouter.add(
+  "POST",
+  VOICE_TRANSCRIPTION_PATH,
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -412,32 +402,17 @@ export const assetRouteLayer = HttpRouter.add(
     const contentType = request.headers["content-type"];
     const wav = yield* request.arrayBuffer.pipe(
       Effect.map((body) => new Uint8Array(body)),
-      Effect.provideService(HttpServerRequest.MaxBodySize, FileSystem.Size(MAX_VOICE_WAV_BYTES)),
+      Effect.provideService(HttpServerRequest.MaxBodySize, ByteSize.bytes(MAX_VOICE_WAV_BYTES)),
       Effect.mapError(() => new VoiceInvalidAudioError({ reason: "oversized" })),
     );
-    if (!asset) {
-      return HttpServerResponse.text("Not Found", { status: 404 });
-    }
-    if (asset.kind === "github-media") {
-      return yield* githubMediaResponse(asset, request.headers).pipe(
-        Effect.tapError((cause) =>
-          Effect.logWarning("Failed to fetch GitHub media.", { url: asset.url, cause }),
-        ),
-        Effect.orElseSucceed(() =>
-          HttpServerResponse.empty({
-            status: 502,
-            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
-          }),
-        ),
-      );
-    }
-    return yield* assetFileResponse(
-      asset,
-      request.method === "GET" ? request.headers.range : undefined,
-      request.headers["if-range"],
-      request.method === "HEAD" ? "HEAD" : "GET",
-    ).pipe(
-      Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
+    yield* validateWav(wav, contentType);
+    return yield* transcribeWav(wav).pipe(
+      Effect.map((transcript) =>
+        HttpServerResponse.text(transcript, {
+          contentType: "text/plain; charset=utf-8",
+          headers: { "cache-control": "no-store" },
+        }),
+      ),
     );
   }).pipe(
     Effect.catchTags({
@@ -461,6 +436,21 @@ export const assetRouteLayer = HttpRouter.add(
     }),
   ),
 );
+
+const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([OTLP_TRACES_PROXY_PATH]);
+
+// Skips the HTTP server span for UNTRACED_REQUEST_PATHS. That span starts
+// before routing, so a route handler cannot skip it. TracerDisabledWhen is one
+// predicate for the whole server and the last layer to provide it wins, so
+// makeRoutesLayer provides this one last. Add paths here instead of providing
+// TracerDisabledWhen again; server.test.ts fails if a later layer replaces it.
+// The query string is ignored, as in routing.
+export const untracedRequestsLayer = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) => {
+  const queryIndex = request.url.indexOf("?");
+  return UNTRACED_REQUEST_PATHS.has(
+    queryIndex === -1 ? request.url : request.url.slice(0, queryIndex),
+  );
+});
 
 export const assetRouteLayer = Layer.merge(
   voiceTranscriptionRouteLayer,
@@ -486,6 +476,22 @@ export const assetRouteLayer = Layer.merge(
       );
       if (!asset) {
         return HttpServerResponse.text("Not Found", { status: 404 });
+      }
+      if (asset.kind === "github-media") {
+        return yield* githubMediaResponse(asset, request.headers).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("Failed to fetch GitHub media.", { url: asset.url, cause }),
+          ),
+          Effect.orElseSucceed(() =>
+            HttpServerResponse.empty({
+              status: 502,
+              headers: {
+                "cache-control": "private, no-store",
+                "x-content-type-options": "nosniff",
+              },
+            }),
+          ),
+        );
       }
       return yield* assetFileResponse(
         asset,

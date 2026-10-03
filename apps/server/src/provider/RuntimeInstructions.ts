@@ -2,6 +2,14 @@ const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
 When the t3-code MCP server exposes link_pull_request, you must use it to register every pull request you create or work on for this thread. Call link_pull_request with the full PR URL immediately after creating a PR or starting work on an existing PR. For a stack, call it for every layer, not just the current branch or the top PR. This applies when creating or updating PRs through gh, gh stack, another CLI, or the host API: those operations do not register the PRs with this thread. Linking an already-linked PR is safe. Before finishing PR work, call list_thread_pull_requests and link any PR from your work that is missing. Do not link unrelated PRs mentioned only as background. If a linking call fails, report that failure instead of claiming the PR is linked.
 </pull_request_linking>`;
 
+// Exowatt: the Hub panel mirrors the harness's task list and its subagents.
+// Neither fills unless the model actually reaches for those tools, and left
+// alone most harnesses don't, so this nudges. Tool names are listed as
+// examples because this block is shared across harnesses.
+const WORK_TRACKING_INSTRUCTIONS = `<work_tracking>
+The user follows your progress in a Hub panel that mirrors your task list and your subagents. For any work with more than a couple of steps, keep a live task list with the harness's task/plan tool (TaskCreate/TaskUpdate, update_plan, todowrite, or whatever equivalent is available): write the items before you start, mark each in progress as you begin it and complete the moment it lands, and add items you discover along the way. Hand separable chunks (an independent investigation, a parallel edit, a review pass) to subagents through the harness's subagent tool (Agent, Task, spawn_agent, or equivalent) instead of doing everything inline. Skip both for a quick answer or a single trivial edit.
+</work_tracking>`;
+
 /**
  * Shared runtime context; omit model and effort when the harness manages them dynamically.
  * `modelName` is the display name users see in the model picker; `model` is the slug.

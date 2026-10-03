@@ -394,9 +394,6 @@ export function HomeScreen(props: HomeScreenProps) {
           ),
     [v2ScopedProjectGroup],
   );
-  const relationshipProjectKeys = threadListV2Enabled
-    ? v2ScopedProjectKeys
-    : selectedProjectRefKeys;
   const threadRelationships = useMemo(
     () =>
       buildExowattThreadRelationships(
@@ -405,13 +402,11 @@ export function HomeScreen(props: HomeScreenProps) {
             thread.archivedAt === null &&
             (props.selectedEnvironmentId === null ||
               thread.environmentId === props.selectedEnvironmentId) &&
-            (relationshipProjectKeys === null ||
-              relationshipProjectKeys.has(
-                scopedProjectKey(thread.environmentId, thread.projectId),
-              )),
+            (v2ScopedProjectKeys === null ||
+              v2ScopedProjectKeys.has(scopedProjectKey(thread.environmentId, thread.projectId))),
         ),
       ),
-    [props.selectedEnvironmentId, props.threads, relationshipProjectKeys],
+    [props.selectedEnvironmentId, props.threads, v2ScopedProjectKeys],
   );
   // Thread List v2 (beta): one flat list in creation order, no grouping.
   // Settled threads collapse into a recency tail below the card block.

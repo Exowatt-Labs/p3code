@@ -28,6 +28,11 @@ import type {
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
 } from "./desktopAppActivation.ts";
+import type {
+  ExowattPushDevServerResult,
+  ExowattRemoteServerEvent,
+  ExowattRemoteStockServerStopResult,
+} from "./exowatt.ts";
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;

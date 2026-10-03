@@ -214,7 +214,7 @@ export function ExowattCustomizeAppearancePage() {
               <div className="flex items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="size-2.5 animate-status-pulse rounded-full bg-blue-500"
+                  className="size-2.5 animate-status-pulse rounded-full bg-info"
                   data-status-light="running"
                 />
                 <Switch

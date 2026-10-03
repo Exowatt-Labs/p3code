@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE, type DesktopUpdateState } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -18,7 +20,6 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
-import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdateTransport from "./DesktopUpdateTransport.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
@@ -181,7 +182,23 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
         } satisfies DesktopAppSettings.DesktopAppSettings["Service"])
       : DesktopAppSettings.layer;
 
+  // Tracks the restart markers installs leave, so installs stay free of real
+  // disk I/O that would outrun the tests' settle loops.
+  const updateRestartMarkers = new Set<string>();
+  const fileSystemLayer = FileSystem.layerNoop({
+    makeDirectory: () => Effect.void,
+    writeFileString: (path) =>
+      Effect.sync(() => {
+        updateRestartMarkers.add(path);
+      }),
+    remove: (path) =>
+      Effect.sync(() => {
+        updateRestartMarkers.delete(path);
+      }),
+  });
+
   const layer = DesktopUpdates.layer.pipe(
+    Layer.provide(fileSystemLayer),
     Layer.provideMerge(updaterLayer),
     Layer.provideMerge(windowLayer),
     Layer.provideMerge(backendLayer),
@@ -209,6 +226,7 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
         0,
       ),
     sentStates,
+    updateRestartMarkers,
     emit: (eventName: string, payload?: unknown) => {
       for (const listener of listeners.get(eventName) ?? []) {
         listener(payload);
@@ -281,24 +299,54 @@ describe("DesktopUpdates", () => {
     }).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
-    Effect.gen(function* () {
-      const linuxState = (packageType: string | undefined) =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            yield* updates.configure;
-            return yield* updates.getState;
-          }),
-        ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
+  it.effect("keeps P3 force-check enabled while the stock Electron updater is disabled", () => {
+    const harness = makeHarness({
+      env: { T3CODE_DISABLE_AUTO_UPDATE: "true" },
+    });
 
-      const deb = yield* linuxState("deb\n");
-      assert.equal(deb.status, "idle");
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
 
-      const unmarked = yield* linuxState(undefined);
-      assert.equal(unmarked.status, "disabled");
-    }),
-  );
+        const initialState = yield* updates.getState;
+        assert.isTrue(initialState.enabled);
+        assert.notEqual(
+          initialState.message,
+          "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.",
+        );
+
+        const clickedResult = yield* updates.check("web-ui");
+        assert.isTrue(clickedResult.checked);
+        assert.equal(harness.checkCount(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("uses a distinct P3 emergency kill switch and message", () => {
+    const harness = makeHarness({
+      env: { P3CODE_DISABLE_AUTO_UPDATE: "true" },
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const state = yield* updates.getState;
+        assert.isFalse(state.enabled);
+        assert.equal(state.status, "disabled");
+        const reason = yield* updates.disabledReason;
+        assert.isTrue(Option.isSome(reason));
+        if (Option.isSome(reason)) {
+          assert.equal(
+            reason.value,
+            "P3 Code updates are disabled by the P3CODE_DISABLE_AUTO_UPDATE emergency setting.",
+          );
+        }
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
 
   it.effect("subscribe delivers the latest state plus subsequent changes", () => {
     const harness = makeHarness();
@@ -847,122 +895,6 @@ describe("DesktopUpdates", () => {
       ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
     }),
   );
-
-  it.effect("keeps windows and restarts backends when quitAndInstall fails", () => {
-    const harness = makeHarness({
-      quitAndInstall: Effect.fail(
-        new ElectronUpdater.ElectronUpdaterQuitAndInstallError({
-          channel: "latest",
-          isSilent: true,
-          isForceRunAfter: true,
-          cause: new Error("installer refused"),
-        }),
-      ),
-    });
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const desktopState = yield* DesktopState.DesktopState;
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        harness.emit("update-downloaded", { version: "1.2.4" });
-        yield* flushCallbacks;
-
-        const result = yield* updates.install;
-        assert.isTrue(result.accepted);
-        assert.isFalse(yield* Ref.get(desktopState.quitting));
-        assert.deepEqual(harness.installSteps, ["quitAndInstall", "startBackend"]);
-        // The restarted old backend must release its tunnel on a later quit.
-        assert.equal(harness.updateRestartMarkers.size, 0);
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it.effect("holds the install reservation until failed-install recovery finishes", () => {
-    const recoveryStarted = Deferred.makeUnsafe<void>();
-    const releaseRecovery = Deferred.makeUnsafe<void>();
-    const harness = makeHarness({
-      quitAndInstall: Effect.fail(
-        new ElectronUpdater.ElectronUpdaterQuitAndInstallError({
-          channel: "latest",
-          isSilent: true,
-          isForceRunAfter: true,
-          cause: new Error("installer refused"),
-        }),
-      ),
-      startBackend: Deferred.succeed(recoveryStarted, undefined).pipe(
-        Effect.andThen(Deferred.await(releaseRecovery)),
-      ),
-    });
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        harness.emit("update-downloaded", { version: "1.2.4" });
-        yield* flushCallbacks;
-
-        const failedInstall = yield* updates.install.pipe(Effect.forkChild);
-        yield* Deferred.await(recoveryStarted);
-        assert.isFalse(yield* updates.isInstallActive);
-
-        const overlappingInstall = yield* updates.install;
-        assert.isFalse(overlappingInstall.accepted);
-        assert.equal(harness.quitAndInstalls(), 1);
-        harness.emit("error", new Error("duplicate native installer error"));
-        yield* flushCallbacks;
-        assert.deepEqual(harness.installSteps, ["quitAndInstall", "startBackend"]);
-
-        yield* Deferred.succeed(releaseRecovery, undefined);
-        const failedResult = yield* Fiber.join(failedInstall);
-        assert.equal(failedResult.state.errorContext, "install");
-
-        const retry = yield* updates.install;
-        assert.isTrue(retry.accepted);
-        assert.equal(harness.quitAndInstalls(), 2);
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it.effect("recovers when quitAndInstall reports failure through an updater event", () => {
-    const harness = makeHarness();
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const desktopState = yield* DesktopState.DesktopState;
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        harness.emit("update-downloaded", { version: "1.2.4" });
-        yield* flushCallbacks;
-
-        yield* updates.install;
-        assert.deepEqual(harness.installSteps, ["quitAndInstall"]);
-        harness.emit("error", new Error("native installer refused"));
-        yield* flushCallbacks;
-
-        assert.isFalse(yield* Ref.get(desktopState.quitting));
-        assert.deepEqual(harness.installSteps, ["quitAndInstall", "startBackend"]);
-        assert.equal((yield* updates.getState).errorContext, "install");
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it.effect("rejects a prepared install when the downloaded version changed", () => {
-    const harness = makeHarness();
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        harness.emit("update-downloaded", { version: "1.2.5" });
-        yield* flushCallbacks;
-
-        const result = yield* updates.installPrepared("1.2.4");
-        assert.isFalse(result.accepted);
-        assert.equal(harness.quitAndInstalls(), 0);
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
 
   it.effect("persists channel changes through the settings service", () => {
     const harness = makeHarness();

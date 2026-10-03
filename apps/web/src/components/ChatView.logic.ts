@@ -28,6 +28,7 @@ import {
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import * as DateTime from "effect/DateTime";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   squashAtomCommandFailure,
@@ -466,16 +467,6 @@ export function hasEnvironmentReconnectWarningGraceElapsed(
   elapsedEnvironmentId: EnvironmentId | null,
 ): boolean {
   return activeEnvironmentId !== null && activeEnvironmentId === elapsedEnvironmentId;
-}
-
-export function shouldFoldReconnectThroughVersionSkew(input: {
-  environmentReconnecting: boolean;
-  versionMismatchRecorded: boolean;
-  connectionError: string | null;
-}): boolean {
-  return (
-    input.environmentReconnecting && input.versionMismatchRecorded && input.connectionError === null
-  );
 }
 
 export function startNewThreadForProject(

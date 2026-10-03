@@ -148,7 +148,7 @@ describe("buildTraitsTriggerDisplay", () => {
         primarySelectDescriptorId: "thinkingLevel",
         ultrathinkPromptControlled: false,
       }),
-    ).toEqual({ label: "High", showFastModeIcon: tier === "fast" });
+    ).toEqual({ label: "High", speedIcon: tier === "fast" ? "fast" : null });
   });
 
   it("keeps the Codex service tier readable when it is the only trait", () => {

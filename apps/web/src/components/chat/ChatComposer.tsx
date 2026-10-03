@@ -25,7 +25,6 @@ import type {
   ModelSelection,
   ProjectId,
   PullRequestListInput,
-  MessageDeliveryMode,
   PreviewAnnotationPayload,
   ProviderApprovalDecision,
   ThreadContextRecord,
@@ -3894,9 +3893,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selection: { start: number; end: number };
     contextIds: string[];
   } => {
-    const editorSnapshot = composerEditorRef.current?.readSnapshot();
-    if (editorSnapshot) {
-      return editorSnapshot;
+    const editor = composerEditorRef.current;
+    const editorSnapshot = editor?.readSnapshot();
+    if (editor && editorSnapshot) {
+      return { ...editorSnapshot, selection: editor.readSelectionRange() };
     }
     const expandedCursor = expandCollapsedComposerCursor(promptRef.current, composerCursor);
     return {
@@ -6543,11 +6543,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       isComposerModelPickerOpen,
       openModelPicker,
       readComposerSnapshot,
+      readCurrentModelDispatchState,
       resetComposerTrigger,
       setComposerTrigger,
-      selectedModel,
-      selectedModelOptionsForDispatch,
-      selectedModelSelection,
       multipleModelSelections,
       setMultipleModelSelections,
       routeKind,
@@ -7430,10 +7428,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                 ? "Enable a provider in Settings to send a message"
                                 : phase === "disconnected"
                                   ? DISCONNECTED_COMPOSER_PLACEHOLDER
-                                  : props.supportsMessageQueue &&
-                                      (props.queuedMessageCount ?? 0) > 0
-                                    ? "Add another message to the queue…"
-                                    : "Ask anything, @tag files/folders, $use skills, or / for commands"
+                                  : "Ask anything, @tag files/folders, $use skills, or / for commands"
                     }
                     disabled={
                       isConnecting ||

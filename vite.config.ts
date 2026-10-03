@@ -286,6 +286,18 @@ export default defineConfig({
         rules: { "shadcn/no-arbitrary-values": "off" },
       },
       {
+        // exowatt: the pets panel and sprite are vendored from upstream pets and
+        // keep their own pixel-art styling; restyling them would fork the vendor copy.
+        files: ["apps/web/src/components/exowatt-pets/vendor/**"],
+        rules: {
+          "shadcn/no-arbitrary-values": "off",
+          "shadcn/no-raw-colors": "off",
+          "shadcn/no-restyle": "off",
+          "shadcn/no-unknown-classes": "off",
+          "shadcn/require-static-classes": "off",
+        },
+      },
+      {
         // Shared client code must not call APIs missing from Hermes. Our ESNext
         // TypeScript target accepts them even when they would crash mobile at launch.
         // Tests run on Node and are exempt.

@@ -47,12 +47,10 @@ export function ExowattAgentsSectionHeader({
         )}
       />
       <span className="min-w-0 truncate text-xs font-semibold text-foreground/85">{title}</span>
-      {source ? (
-        <span className="shrink-0 text-[11px] text-muted-foreground/70">{source}</span>
-      ) : null}
+      {source ? <span className="shrink-0 text-2xs text-muted-foreground/70">{source}</span> : null}
       <span className="h-px flex-1 bg-border/60" />
       {aside ? (
-        <span className="shrink-0 truncate text-[11px] tabular-nums text-muted-foreground">
+        <span className="shrink-0 truncate text-2xs tabular-nums text-muted-foreground">
           {aside}
         </span>
       ) : null}

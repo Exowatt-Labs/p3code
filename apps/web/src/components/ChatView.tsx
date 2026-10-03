@@ -55,8 +55,8 @@ import {
   type ChatAttachment as ContractChatAttachment,
   type EnvironmentId,
   type MessageId,
-  type MessageDeliveryMode,
   type ModelSelection,
+  PROJECT_FILE_BACKED_SETTINGS,
   type ProjectScript,
   type ProjectId,
   type ProviderApprovalDecision,
@@ -3098,12 +3098,43 @@ export default function ChatView(props: ChatViewProps) {
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         icon: <WifiOffIcon />,
         title: `${activeEnvironmentUnavailableState.label} is ${environmentReconnecting ? "reconnecting" : "offline"}`,
+        description: unavailableConnection.error ?? undefined,
         actions: (
           <>
+            {exowattStockRemoteServerAction !== null ? (
+              <Button
+                size="xs"
+                disabled={exowattStoppingStockRemoteServer}
+                onClick={() =>
+                  void handleExowattStopStockRemoteServer(
+                    activeEnvironmentUnavailableState.environmentId,
+                  )
+                }
+              >
+                {exowattStoppingStockRemoteServer
+                  ? "Stopping..."
+                  : EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL}
+              </Button>
+            ) : null}
+            {exowattPushDevServerAction !== null ? (
+              <Button
+                size="xs"
+                disabled={exowattPushingDevServer}
+                onClick={() =>
+                  void handleExowattPushDevServer(activeEnvironmentUnavailableState.environmentId)
+                }
+              >
+                {exowattPushingDevServer ? "Pushing..." : EXOWATT_PUSH_DEV_SERVER_LABEL}
+              </Button>
+            ) : null}
             {!environmentReconnecting ? (
               <Button
                 size="xs"
-                variant="ghost"
+                variant={
+                  exowattStockRemoteServerAction !== null || exowattPushDevServerAction !== null
+                    ? "outline"
+                    : "ghost"
+                }
                 onClick={() =>
                   void handleReconnectActiveEnvironment(
                     activeEnvironmentUnavailableState.environmentId,
@@ -4095,7 +4126,11 @@ export default function ChatView(props: ChatViewProps) {
             workspaceRoot: activeProject.workspaceRoot,
             defaultModelSelection: activeProjectSettings.settings.defaultModelSelection,
             defaultRuntimeMode: activeProjectSettings.settings.defaultRuntimeMode,
-            defaultThreadEnvMode: activeProjectSettings.settings.defaultThreadEnvMode,
+            // Null defers to the project's t3.json, which this summary does not
+            // read; show the built-in default (current checkout) instead.
+            defaultThreadEnvMode:
+              activeProjectSettings.settings.defaultThreadEnvMode ??
+              PROJECT_FILE_BACKED_SETTINGS.defaultThreadEnvMode.builtIn,
             sources: activeProjectSettings.sources,
             providerEntries: providerInstanceEntries,
           })
@@ -8881,6 +8916,7 @@ export default function ChatView(props: ChatViewProps) {
       await dockStarted;
     }
     beginLocalDispatch({
+      messageId: messageIdForSend,
       preparingWorktree: multipleModelSelections !== null || Boolean(baseBranchForWorktree),
       submissionIntent,
     });

@@ -379,6 +379,10 @@
       "types": "./src/cliRelease.ts",
       "import": "./src/cliRelease.ts"
     },
+    "./threadArtifacts": {
+      "types": "./src/threadArtifacts.ts",
+      "import": "./src/threadArtifacts.ts"
+    },
     "./gitPatchPath": {
       "types": "./src/gitPatchPath.ts",
       "import": "./src/gitPatchPath.ts"

@@ -12,7 +12,7 @@ function ExowattMark({ className }: { readonly className?: string }) {
   // A plain "E" in the tile: the brand mark itself is not in this bundle, and
   // a monogram in the foreground color reads the same way in both themes.
   return (
-    <span className={cn("text-[11px] font-semibold tracking-tight", className)} aria-hidden>
+    <span className={cn("text-2xs font-semibold tracking-tight", className)} aria-hidden>
       E
     </span>
   );
@@ -35,12 +35,12 @@ function GlyphBody({ glyph }: { readonly glyph: ExowattConnectorGlyph }) {
       );
     }
     case "p3":
-      return <img src={P3_ICON_URL} alt="" className="size-4 rounded-[3px]" draggable={false} />;
+      return <img src={P3_ICON_URL} alt="" className="size-4 rounded-xs" draggable={false} />;
     case "exowatt":
       return <ExowattMark />;
     case "monogram":
       return (
-        <span className="text-[10px] font-semibold tracking-tight" aria-hidden>
+        <span className="text-3xs font-semibold tracking-tight" aria-hidden>
           {glyph.letters}
         </span>
       );

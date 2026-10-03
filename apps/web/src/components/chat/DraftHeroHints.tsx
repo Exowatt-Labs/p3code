@@ -4,7 +4,6 @@ import { type ReactNode, useMemo } from "react";
 
 import { cn } from "~/lib/utils";
 import { StartTruncatedPath } from "../StartTruncatedPath";
-import { Kbd } from "../ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   buildDraftHeroKeybindingHints,
@@ -133,9 +132,9 @@ function ShortcutsCard({
         {hints.map((hint) => (
           <li key={hint.command} className="flex items-center justify-between gap-3">
             <span className="truncate text-foreground/85">{hint.label}</span>
-            <Kbd className="h-6 min-w-6 shrink-0 rounded-md bg-muted px-2 text-xs text-foreground/80">
+            <kbd className="pointer-events-none inline-flex h-6 min-w-6 shrink-0 select-none items-center justify-center gap-1 rounded-md bg-muted px-2 font-medium font-sans text-xs text-foreground/80">
               {hint.shortcut}
-            </Kbd>
+            </kbd>
           </li>
         ))}
       </ul>
@@ -168,7 +167,7 @@ function ProjectCard({
         className="grid grid-cols-2 gap-x-6 gap-y-4 @min-[36rem]/draft-hero:grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]"
       >
         <ProjectFact icon={<FolderIcon className="size-3.5" aria-hidden />} label="Folder">
-          <StartTruncatedPath path={project.folder} className="font-mono text-[13px]" />
+          <StartTruncatedPath path={project.folder} className="font-mono text-xs" />
         </ProjectFact>
         <ProjectFact
           icon={

@@ -3732,7 +3732,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
-  const dmgOnly = yield* Config.boolean("T3CODE_DESKTOP_DMG_ONLY").pipe(Config.withDefault(false));
+  const dmgOnly = yield* Config.Boolean("T3CODE_DESKTOP_DMG_ONLY").pipe(Config.withDefault(false));
   const stagePackageJson: StagePackageJson = {
     name: "t3code",
     version: appVersion,
@@ -3740,9 +3740,9 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     t3codeCommitHash: commitHash,
     private: true,
     packageManager: rootPackageJson.packageManager,
-    description: "T3 Code desktop build",
+    description: "P3 Code desktop build",
     // Required by the .deb control file.
-    homepage: "https://t3.codes",
+    homepage: "https://github.com/Exowatt-Labs/p3code",
     author: "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(

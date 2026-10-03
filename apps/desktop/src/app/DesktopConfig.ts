@@ -58,11 +58,11 @@ export const DesktopConfig = Config.all({
   appImagePath: trimmedString("APPIMAGE"),
   // Keep the upstream signed Electron updater disabled in the unsigned P3
   // distro. P3's Homebrew transport has its own independent emergency switch.
-  disableAutoUpdate: Config.boolean("T3CODE_DISABLE_AUTO_UPDATE").pipe(
+  disableAutoUpdate: Config.Boolean("T3CODE_DISABLE_AUTO_UPDATE").pipe(
     Config.option,
     Config.map(Option.getOrElse(() => true)),
   ),
-  disableP3AutoUpdate: Config.boolean("P3CODE_DISABLE_AUTO_UPDATE").pipe(
+  disableP3AutoUpdate: Config.Boolean("P3CODE_DISABLE_AUTO_UPDATE").pipe(
     Config.option,
     Config.map(Option.getOrElse(() => false)),
   ),
