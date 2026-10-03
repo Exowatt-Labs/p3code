@@ -234,6 +234,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         <ComposerBanner.Scroll>
           <ComposerBanner.Body className="pe-1 pb-1 wrap-anywhere">
             <p className="text-sm text-foreground/85">{activeQuestion.question}</p>
+            {/* exowatt: free-text questions are answered in the composer. */}
             {activeQuestion.options.length === 0 ? (
               <p className="mt-1 text-secondary-label text-xs">
                 Type your answer in the composer below.

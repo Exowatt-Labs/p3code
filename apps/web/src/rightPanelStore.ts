@@ -92,7 +92,9 @@ const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 // v11 stops persisting the pull-request list's shared panel, so a restart opens the page fresh.
 // v12 adds the device surface.
 // v14 removes the agents surface; lineage lives in the thread title bar.
-const RIGHT_PANEL_STORAGE_VERSION = 14;
+// exowatt: v15 re-runs the migration for P3 builds, whose own v14 persisted the
+// removed "hub" and "agents" surfaces and an `openHubByDefault` flag.
+const RIGHT_PANEL_STORAGE_VERSION = 15;
 
 /** A fixed workspace-level ref: each PR surface carries its own real environment. */
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
@@ -424,12 +426,6 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
   if (!persistedState || typeof persistedState !== "object") {
     return { byThreadKey: {}, threadPanelVisibilityByThreadKey: {} };
   }
-  // v14: the preference is new, so pre-v14 state has to land on the default
-  // rather than on `undefined`, which would read as "off".
-  const openHubByDefault =
-    "openHubByDefault" in persistedState && typeof persistedState.openHubByDefault === "boolean"
-      ? persistedState.openHubByDefault
-      : DEFAULT_OPEN_HUB_BY_DEFAULT;
   const byThreadKey =
     "byThreadKey" in persistedState &&
     persistedState.byThreadKey &&
@@ -444,7 +440,8 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                 ? validThreadState.surfaces.flatMap<RightPanelSurface>((surface) => {
                     // Removed surfaces: plans render inline, agents in thread lineage.
                     const kind = (surface as { kind?: string }).kind;
-                    if (kind === "plan" || kind === "agents") return [];
+                    // exowatt: P3's removed "hub" surface.
+                    if (kind === "plan" || kind === "agents" || kind === "hub") return [];
                     if (surface.kind === "file") {
                       const revealLine =
                         typeof surface.revealLine === "number" &&
@@ -533,7 +530,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
               // agents selections also keep a survivor ready while the panel is closed.
               const activeSurfaceId =
                 persistedActiveSurfaceId ??
-                (isOpen || rawActiveSurfaceId === "agents" ? (surfaces[0]?.id ?? null) : null);
+                (isOpen || rawActiveSurfaceId === "agents" || rawActiveSurfaceId === "hub"
+                  ? (surfaces[0]?.id ?? null)
+                  : null);
               return [
                 threadKey,
                 {
@@ -577,20 +576,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       byThreadKey: {},
       threadPanelVisibilityByThreadKey: {},
       userActionRevisionByThreadKey: {},
-      openHubByDefault: DEFAULT_OPEN_HUB_BY_DEFAULT,
-      setOpenHubByDefault: (enabled) => set({ openHubByDefault: enabled }),
-      openDefaultSurface: (ref) =>
-        set((state) => {
-          const threadKey = scopedThreadKey(ref);
-          if (!state.openHubByDefault) return state;
-          // Any persisted or in-session state for this thread means the user
-          // has a layout here already, including one they deliberately closed.
-          if (threadKey in state.byThreadKey) return state;
-          if ((state.userActionRevisionByThreadKey[threadKey] ?? 0) > 0) return state;
-          return automaticUpdate(state, threadKey, (current) =>
-            upsertSurface(current, singletonSurface("hub")),
-          );
-        }),
       getUserActionRevision: (ref) =>
         get().userActionRevisionByThreadKey[scopedThreadKey(ref)] ?? 0,
       openProactive: (ref, surface, expectedUserActionRevision) => {
@@ -1012,7 +997,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
-        openHubByDefault: state.openHubByDefault,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).filter(
             ([threadKey]) => !isPullRequestsPanelKey(threadKey),

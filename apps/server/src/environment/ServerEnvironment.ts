@@ -218,10 +218,6 @@ export const make = Effect.gen(function* () {
       connectionProbe: true,
       attachmentUploads: true,
       questionAttachments: true,
-      // Exowatt: the durable server-side queue is off. Clients use the native
-      // client-side queue (Enter queues while a turn runs; ⌘Enter stops the
-      // turn and sends). The server plumbing stays for mobile's outbox.
-      messageQueue: false,
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
       pullRequests: true,
       pullRequestChecks: true,
@@ -245,7 +241,6 @@ export const make = Effect.gen(function* () {
       threadVisitedTracking: true,
       threadPullRequests: true,
       pullRequestStackActions: true,
-      threadArtifacts: true,
       threadPullRequestLinking: true,
       serverResolvedCommandContext: true,
       environmentIcon: true,

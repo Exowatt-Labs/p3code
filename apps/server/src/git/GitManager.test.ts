@@ -319,10 +319,6 @@ function createTextGeneration(
       Effect.succeed({
         title: "Update workflow",
       }),
-    generateSubagentIcon: () =>
-      Effect.succeed({
-        icon: "code-2",
-      }),
     ...overrides,
   };
 
@@ -366,17 +362,6 @@ function createTextGeneration(
           (cause) =>
             new TextGenerationError({
               operation: "generateThreadTitle",
-              detail: "fake text generation failed",
-              ...(cause !== undefined ? { cause } : {}),
-            }),
-        ),
-      ),
-    generateSubagentIcon: (input) =>
-      implementation.generateSubagentIcon(input).pipe(
-        Effect.mapError(
-          (cause) =>
-            new TextGenerationError({
-              operation: "generateSubagentIcon",
               detail: "fake text generation failed",
               ...(cause !== undefined ? { cause } : {}),
             }),

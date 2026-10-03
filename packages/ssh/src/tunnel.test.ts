@@ -636,9 +636,9 @@ describe("ssh tunnel scripts", () => {
       Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Layer.succeed(HttpClient.HttpClient, httpClient),
       Layer.succeed(NetService.NetService, testNetService),
-      SshPasswordPrompt.disabledLayer,
+      SshAuth.SshPasswordPrompt.disabledLayer,
       TestClock.layer(),
-      SshEnvironmentManager.layer({
+      SshTunnel.SshEnvironmentManager.layer({
         resolveCliRunner: Effect.succeed(ARCHIVE),
         prepareRemoteRunner: () =>
           Effect.sync(() => {
@@ -651,7 +651,7 @@ describe("ssh tunnel scripts", () => {
       }),
     );
     return Effect.gen(function* () {
-      const manager = yield* SshEnvironmentManager;
+      const manager = yield* SshTunnel.SshEnvironmentManager;
 
       yield* manager.ensureEnvironment(target);
       assert.equal(prepareCalls, 1);
@@ -891,8 +891,9 @@ describe("archive runner script", () => {
 });
 
 describe("configured SSH health-check timeout", () => {
-  for (const probeTimeoutMs of [5_000, 30_000]) {
-    it.effect(`connects and reuses a slow tunnel with a ${probeTimeoutMs}ms timeout`, () =>
+  it.effect.each([5_000, 30_000])(
+    "connects and reuses a slow tunnel with a %sms timeout",
+    (probeTimeoutMs) =>
       Effect.gen(function* () {
         const requests = yield* Queue.unbounded<void>();
         let tunnelStarts = 0;
@@ -924,12 +925,12 @@ describe("configured SSH health-check timeout", () => {
           Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Layer.succeed(HttpClient.HttpClient, slowHttpClient),
           Layer.succeed(NetService.NetService, testNetService),
-          SshPasswordPrompt.disabledLayer,
-          SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          SshAuth.SshPasswordPrompt.disabledLayer,
+          SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
           TestClock.layer(),
         );
         yield* Effect.gen(function* () {
-          const manager = yield* SshEnvironmentManager;
+          const manager = yield* SshTunnel.SshEnvironmentManager;
           const target = { alias: "vm", hostname: "vm", username: "dev", port: 22 };
           const first = yield* Effect.forkChild(
             manager.ensureEnvironment(target, { probeTimeoutMs }),
@@ -951,8 +952,7 @@ describe("configured SSH health-check timeout", () => {
           assert.equal(tunnelStops, 0);
         }).pipe(Effect.provide(layer), Effect.scoped);
       }),
-    );
-  }
+  );
 
   it.effect("keeps the one-second default for callers without a preference", () => {
     let completed = 0;
@@ -966,7 +966,9 @@ describe("configured SSH health-check timeout", () => {
     );
     return Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
-        Effect.result(waitForHttpReady({ baseUrl: "http://127.0.0.1:3773/", timeoutMs: 4_000 })),
+        Effect.result(
+          SshTunnel.waitForHttpReady({ baseUrl: "http://127.0.0.1:3773/", timeoutMs: 4_000 }),
+        ),
       );
       yield* TestClock.adjust(Duration.seconds(4));
       assert.isTrue(Result.isFailure(yield* Fiber.join(fiber)));

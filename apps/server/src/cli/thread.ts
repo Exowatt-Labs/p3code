@@ -1,30 +1,22 @@
 // @effect-diagnostics nodeBuiltinImport:off - this CLI is the filesystem/HTTP process boundary.
 // @effect-diagnostics globalFetch:off - the installed CLI calls its colocated live server.
-// @effect-diagnostics globalDate:off - command timestamps are created at this process boundary.
+// @effect-diagnostics globalDate:off - the start wait is a wall-clock deadline at this process boundary.
 // @effect-diagnostics globalTimers:off - bounded polling waits for asynchronous provider startup.
 // @effect-diagnostics preferSchemaOverJson:off - request/response bodies cross the HTTP boundary.
 // @effect-diagnostics globalErrorInEffectCatch:off - CLI failures are normalized for terminal output.
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  DEFAULT_RUNTIME_MODE,
   type ModelSelection,
-  MessageId,
-  ProjectId,
   ProviderInstanceId,
-  ThreadId,
 } from "@t3tools/contracts";
 import * as Console from "effect/Console";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/unstable/cli";
-import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -42,19 +34,6 @@ type ShellProject = {
   readonly title: string;
   readonly workspaceRoot: string;
   readonly defaultModelSelection: ModelSelection | null;
-};
-
-type ShellThread = {
-  readonly id: string;
-  readonly session: null | {
-    readonly status: "starting" | "ready" | "running" | "error" | "stopped";
-    readonly lastError: string | null;
-  };
-};
-
-type ShellSnapshot = {
-  readonly projects: ReadonlyArray<ShellProject>;
-  readonly threads: ReadonlyArray<ShellThread>;
 };
 
 type ProviderCache = {
@@ -84,139 +63,167 @@ const jsonFlag = Flag.Boolean("json").pipe(
   Flag.withDefault(false),
 );
 
-function makeId<T extends string>(): T {
-  return NodeCrypto.randomUUID() as T;
-}
-
 function projectMatches(project: ShellProject, identifier: string): boolean {
   if (project.id === identifier) return true;
   return NodePath.resolve(project.workspaceRoot) === NodePath.resolve(identifier);
 }
 
-async function requestJson(
-  origin: string,
-  token: string,
-  path: string,
-  init?: RequestInit,
-): Promise<unknown> {
-  const response = await fetch(`${origin}${path}`, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: "application/json",
-      ...(init?.body === undefined ? {} : { "content-type": "application/json" }),
-      ...init?.headers,
-    },
-  });
-  const text = await response.text();
-  let body: unknown;
-  try {
-    body = text.length > 0 ? JSON.parse(text) : undefined;
-  } catch {
-    body = text;
+/** One P3 MCP tool call: resolves to the tool's structured result, rejects on a tool error. */
+export type McpToolCall = (name: string, args: Record<string, unknown>) => Promise<unknown>;
+
+const MCP_PROTOCOL_VERSION = "2025-06-18";
+
+/** Read the JSON-RPC message out of a plain JSON or a single-event SSE response body. */
+function parseJsonRpcBody(contentType: string | null, text: string): unknown {
+  if (contentType?.startsWith("text/event-stream") === true) {
+    const data = text
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice("data:".length).trim())
+      .findLast((line) => line.length > 0);
+    return data === undefined ? undefined : JSON.parse(data);
   }
-  if (!response.ok) {
-    throw new ThreadCliError(
-      `P3 server request ${path} failed (${response.status}): ${typeof body === "string" ? body : JSON.stringify(body)}`,
-    );
-  }
-  return body;
+  return text.length > 0 ? JSON.parse(text) : undefined;
 }
 
-type JsonRequest = typeof requestJson;
-
-async function waitForThreadStart(
+/**
+ * A minimal MCP client for the server's own `/mcp` endpoint, authenticated
+ * with an environment session. `t3 thread start` goes through the same P3
+ * `thread_create` tool outside agents use; v2 has no HTTP dispatch route.
+ */
+export async function openMcpToolCaller(
   origin: string,
   token: string,
+): Promise<{ readonly call: McpToolCall; readonly close: () => Promise<void> }> {
+  let sessionId: string | null = null;
+  let nextId = 1;
+  const post = async (body: Record<string, unknown>) => {
+    const response = await fetch(`${origin}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        ...(sessionId === null
+          ? {}
+          : { "mcp-session-id": sessionId, "mcp-protocol-version": MCP_PROTOCOL_VERSION }),
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      throw new ThreadCliError(`P3 MCP request failed (${response.status}): ${text}`);
+    }
+    sessionId = response.headers.get("mcp-session-id") ?? sessionId;
+    return parseJsonRpcBody(response.headers.get("content-type"), text) as
+      | { readonly result?: unknown; readonly error?: { readonly message?: string } }
+      | undefined;
+  };
+  const initialized = await post({
+    jsonrpc: "2.0",
+    id: nextId++,
+    method: "initialize",
+    params: {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "t3-thread-cli", version: "1.0.0" },
+    },
+  });
+  if (initialized?.error !== undefined) {
+    throw new ThreadCliError(`P3 MCP initialize failed: ${initialized.error.message ?? "error"}`);
+  }
+  await post({ jsonrpc: "2.0", method: "notifications/initialized" });
+  return {
+    call: async (name, args) => {
+      const reply = await post({
+        jsonrpc: "2.0",
+        id: nextId++,
+        method: "tools/call",
+        params: { name, arguments: args },
+      });
+      if (reply?.error !== undefined) {
+        throw new ThreadCliError(`${name} failed: ${reply.error.message ?? "error"}`);
+      }
+      const result = reply?.result as
+        | {
+            readonly isError?: boolean;
+            readonly structuredContent?: unknown;
+            readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
+          }
+        | undefined;
+      const text = result?.content?.find((part) => part.type === "text")?.text;
+      if (result?.isError === true) {
+        throw new ThreadCliError(`${name} failed: ${text ?? "tool error"}`);
+      }
+      return result?.structuredContent ?? (text === undefined ? undefined : JSON.parse(text));
+    },
+    close: async () => {
+      if (sessionId === null) return;
+      await fetch(`${origin}/mcp`, {
+        method: "DELETE",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "mcp-session-id": sessionId,
+          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+        },
+      }).catch(() => undefined);
+    },
+  };
+}
+
+type ThreadStatus = {
+  readonly state: string;
+  readonly lastError: string | null;
+  readonly latestRun: null | { readonly runId: string; readonly startedAt: string | null };
+};
+
+/** Wait until the first run has started (or settled); a failure is reported with its error. */
+async function waitForThreadStart(
+  call: McpToolCall,
   threadId: string,
-  request: JsonRequest = requestJson,
-): Promise<ShellThread["session"]> {
+  pollMs = 250,
+): Promise<ThreadStatus> {
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
-    const shell = (await request(origin, token, "/api/orchestration/shell")) as ShellSnapshot;
-    const session = shell.threads.find((thread) => thread.id === threadId)?.session;
-    if (session?.status === "error") {
-      throw new ThreadCliError(session.lastError ?? "Provider session failed to start.");
+    const status = (await call("thread_status", { threadId })) as ThreadStatus;
+    if (status.state === "failed") {
+      throw new ThreadCliError(status.lastError ?? "The thread's first run failed to start.");
     }
-    if (session?.status === "ready" || session?.status === "running") return session;
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (
+      status.latestRun?.startedAt != null ||
+      status.state === "finished" ||
+      status.state === "needs-you"
+    ) {
+      return status;
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
   throw new ThreadCliError(`Timed out waiting for thread '${threadId}' to start.`);
 }
 
+/**
+ * Launch a thread with its first message through P3's `thread_create` tool,
+ * then wait for that run to start. The launch is one v2 command, so a failure
+ * leaves no half-made thread behind.
+ */
 export async function dispatchThreadStart(input: {
-  readonly origin: string;
-  readonly token: string;
+  readonly call: McpToolCall;
   readonly projectId: string;
-  readonly title: string;
+  readonly title: string | undefined;
   readonly message: string;
   readonly worktreePath: string | null;
   readonly modelSelection: ModelSelection;
-  readonly adoptedPhiSession: string | null;
-  readonly createdAt: string;
-  readonly request?: JsonRequest;
-  readonly randomId?: () => string;
+  readonly pollMs?: number;
 }) {
-  const request = input.request ?? requestJson;
-  const randomId = input.randomId ?? (() => makeId<string>());
-  const threadId = ThreadId.make(randomId());
-  const createCommand = {
-    type: "thread.create" as const,
-    commandId: CommandId.make(randomId()),
-    threadId,
-    projectId: ProjectId.make(input.projectId),
-    title: input.title,
+  const created = (await input.call("thread_create", {
+    projectId: input.projectId,
+    text: input.message,
     modelSelection: input.modelSelection,
-    runtimeMode: DEFAULT_RUNTIME_MODE,
-    interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-    branch: null,
-    worktreePath: input.worktreePath,
-    createdAt: input.createdAt,
-  };
-  const createResult = await request(input.origin, input.token, "/api/orchestration/dispatch", {
-    method: "POST",
-    body: JSON.stringify(createCommand),
-  });
-  try {
-    const turnResult = await request(input.origin, input.token, "/api/orchestration/dispatch", {
-      method: "POST",
-      body: JSON.stringify({
-        type: "thread.turn.start",
-        commandId: CommandId.make(randomId()),
-        threadId,
-        message: {
-          messageId: MessageId.make(randomId()),
-          role: "user",
-          text: input.message,
-          attachments: [],
-        },
-        modelSelection: input.modelSelection,
-        ...(input.adoptedPhiSession
-          ? {
-              adoptProviderSession: {
-                driver: "phi",
-                sessionPath: input.adoptedPhiSession,
-              },
-            }
-          : {}),
-        runtimeMode: DEFAULT_RUNTIME_MODE,
-        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-        createdAt: input.createdAt,
-      }),
-    });
-    const session = await waitForThreadStart(input.origin, input.token, threadId, request);
-    return { threadId, createResult, turnResult, session };
-  } catch (cause) {
-    await request(input.origin, input.token, "/api/orchestration/dispatch", {
-      method: "POST",
-      body: JSON.stringify({
-        type: "thread.delete",
-        commandId: CommandId.make(randomId()),
-        threadId,
-      }),
-    }).catch(() => undefined);
-    throw cause;
-  }
+    ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.worktreePath === null ? {} : { worktreePath: input.worktreePath }),
+  })) as { readonly threadId: string; readonly title: string; readonly runId: string | null };
+  const status = await waitForThreadStart(input.call, created.threadId, input.pollMs);
+  return { threadId: created.threadId, title: created.title, runId: created.runId, status };
 }
 
 function withTemporarySession<A, E, R>(
@@ -331,10 +338,6 @@ const threadStartCommand = Command.make("start", {
     Flag.withDescription("Phi reasoning effort."),
     Flag.optional,
   ),
-  adoptPhiSession: Flag.String("adopt-phi-session").pipe(
-    Flag.withDescription("Exact existing Phi JSONL session path to adopt."),
-    Flag.optional,
-  ),
   json: jsonFlag,
 }).pipe(
   Command.withDescription("Create a P3 thread and start its first turn."),
@@ -349,66 +352,58 @@ const threadStartCommand = Command.make("start", {
         if (Option.isNone(runtime)) {
           return yield* Effect.fail(new ThreadCliError("No running P3 server was discovered."));
         }
-        const commandCreatedAt = DateTime.formatIso(yield* DateTime.now);
         const output = yield* withTemporarySession(environmentAuth, (token) =>
           Effect.tryPromise({
             try: async () => {
-              const shell = (await requestJson(
-                runtime.value.origin,
-                token,
-                "/api/orchestration/shell",
-              )) as ShellSnapshot;
-              const identifier = flags.project.trim();
-              const project = shell.projects.find((candidate) =>
-                projectMatches(candidate, identifier),
-              );
-              if (!project)
-                throw new ThreadCliError(`No active project found for '${identifier}'.`);
+              const mcp = await openMcpToolCaller(runtime.value.origin, token);
+              try {
+                const listed = (await mcp.call("project_list", {})) as {
+                  readonly projects: ReadonlyArray<{
+                    readonly projectId: string;
+                    readonly title: string;
+                    readonly workspaceRoot: string;
+                    readonly defaultModelSelection: ModelSelection | null;
+                  }>;
+                };
+                const identifier = flags.project.trim();
+                const project = listed.projects
+                  .map((candidate) => ({ ...candidate, id: candidate.projectId }))
+                  .find((candidate) => projectMatches(candidate, identifier));
+                if (!project)
+                  throw new ThreadCliError(`No active project found for '${identifier}'.`);
 
-              const worktree = Option.getOrUndefined(flags.worktree);
-              const effectiveCwd = worktree
-                ? await NodeFSP.realpath(NodePath.resolve(worktree))
-                : await NodeFSP.realpath(project.workspaceRoot);
-              const selection = await resolveThreadCliModelSelection({
-                cacheDir: config.providerStatusCacheDir,
-                project,
-                ...(Option.isSome(flags.instance) ? { instanceId: flags.instance.value } : {}),
-                ...(Option.isSome(flags.model) ? { model: flags.model.value } : {}),
-                ...(Option.isSome(flags.thinkingLevel)
-                  ? { thinkingLevel: flags.thinkingLevel.value }
-                  : {}),
-              });
-              const adoptionPath = Option.isSome(flags.adoptPhiSession)
-                ? NodePath.resolve(flags.adoptPhiSession.value)
-                : undefined;
-              const cache = await loadProviderCache(
-                config.providerStatusCacheDir,
-                selection.instanceId,
-              );
-              if (adoptionPath !== undefined && cache.driver !== "phi") {
-                throw new ThreadCliError("--adopt-phi-session requires a Phi provider instance.");
+                const worktree = Option.getOrUndefined(flags.worktree);
+                const effectiveCwd = worktree
+                  ? await NodeFSP.realpath(NodePath.resolve(worktree))
+                  : await NodeFSP.realpath(project.workspaceRoot);
+                const selection = await resolveThreadCliModelSelection({
+                  cacheDir: config.providerStatusCacheDir,
+                  project,
+                  ...(Option.isSome(flags.instance) ? { instanceId: flags.instance.value } : {}),
+                  ...(Option.isSome(flags.model) ? { model: flags.model.value } : {}),
+                  ...(Option.isSome(flags.thinkingLevel)
+                    ? { thinkingLevel: flags.thinkingLevel.value }
+                    : {}),
+                });
+                const worktreePath = worktree ? effectiveCwd : null;
+                const title = Option.getOrUndefined(flags.title)?.trim();
+                const dispatched = await dispatchThreadStart({
+                  call: mcp.call,
+                  projectId: project.id,
+                  title: title === undefined || title.length === 0 ? undefined : title,
+                  message: flags.message,
+                  worktreePath,
+                  modelSelection: selection,
+                });
+                return {
+                  ...dispatched,
+                  projectId: project.id,
+                  worktreePath,
+                  modelSelection: selection,
+                };
+              } finally {
+                await mcp.close();
               }
-
-              const worktreePath = worktree ? effectiveCwd : null;
-              const adoptedPhiSession = adoptionPath ?? null;
-              const dispatched = await dispatchThreadStart({
-                origin: runtime.value.origin,
-                token,
-                projectId: project.id,
-                title: Option.getOrUndefined(flags.title)?.trim() || "New thread",
-                message: flags.message,
-                worktreePath,
-                modelSelection: selection,
-                adoptedPhiSession,
-                createdAt: commandCreatedAt,
-              });
-              return {
-                ...dispatched,
-                projectId: project.id,
-                worktreePath,
-                modelSelection: selection,
-                adoptedPhiSession,
-              };
             },
             catch: (cause) => (cause instanceof Error ? cause : new ThreadCliError(String(cause))),
           }),

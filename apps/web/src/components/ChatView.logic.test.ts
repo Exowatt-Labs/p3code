@@ -2003,19 +2003,6 @@ describe("worktree setup visibility", () => {
     expect(findRecordedWorktreeSetup(activities, ThreadId.make("other"))).toBeNull();
   });
 
-  it("unblocks follow-up sends when the projected turn proves handoff", () => {
-    const stale = { ...base, stages: [stage("checkout", "done"), stage("agent", "pending")] };
-    expect(worktreeSetupBlocksFollowUp({ snapshot: stale, turnStarted: false })).toBe(true);
-    expect(worktreeSetupBlocksFollowUp({ snapshot: stale, turnStarted: true })).toBe(false);
-    // Keep the existing stage-based fallback for the brief pre-projection gap.
-    expect(
-      worktreeSetupBlocksFollowUp({
-        snapshot: { ...stale, stages: [stage("checkout", "done"), stage("agent", "done")] },
-        turnStarted: false,
-      }),
-    ).toBe(false);
-  });
-
   it("shows a running setup and drops a clean one once the turn started", () => {
     const visible = (snapshot: WorktreeSetupSnapshot | null, turnStarted: boolean) =>
       resolveVisibleWorktreeSetup({

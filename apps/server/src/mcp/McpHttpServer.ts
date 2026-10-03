@@ -1,10 +1,4 @@
 import * as NodeCrypto from "node:crypto";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  EXOWATT_THREADS_MCP_CAPABILITY,
-  EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS,
-} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -18,14 +12,27 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import { McpProtocol, McpSchema, McpServer, Tool } from "effect/unstable/ai";
-import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 import { PreviewAutomationError } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+// exowatt: environment-session principal and the P3 toolkits.
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ExowattMcpPrincipal from "./McpToolVisibility.ts";
+import { ClientSettingsToolkitHandlersLive } from "./toolkits/clientSettings/handlers.ts";
+import { ClientSettingsToolkit } from "./toolkits/clientSettings/tools.ts";
+import { HarnessToolkitHandlersLive } from "./toolkits/harness/handlers.ts";
+import { HarnessToolkit } from "./toolkits/harness/tools.ts";
+import { SettingsToolkitHandlersLive } from "./toolkits/settings/handlers.ts";
+import { SettingsToolkit } from "./toolkits/settings/tools.ts";
+import { ThreadFocusToolkitHandlersLive } from "./toolkits/threadFocus/handlers.ts";
+import { ThreadFocusToolkit } from "./toolkits/threadFocus/tools.ts";
+import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
+import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
@@ -40,7 +47,6 @@ import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { ThreadToolkitHandlersLive } from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
-import { isMcpToolVisibleToScope } from "./McpToolVisibility.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import { OrchestratorToolkitHandlersLive } from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
@@ -48,8 +54,6 @@ import {
   PreviewSnapshotToolkitHandlersLive,
   PreviewStandardToolkitHandlersLive,
 } from "./toolkits/preview/handlers.ts";
-import { SettingsToolkitHandlersLive } from "./toolkits/settings/handlers.ts";
-import { SettingsToolkit } from "./toolkits/settings/tools.ts";
 import {
   PreviewSnapshotTool,
   PreviewSnapshotToolkit,
@@ -110,149 +114,52 @@ export const normalizeMcpHttpResponse = (
     : response;
 };
 
-export { isMcpToolVisibleToScope } from "./McpToolVisibility.ts";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * Rewrites the JSON text of a JSON-RPC `tools/list` result so it lists only
- * the tools the scope may call. Returns `null` when the text is not a
- * `tools/list` result or nothing would change, so callers can keep the
- * original response bytes.
- */
-export const filterMcpToolsListJson = (
-  scope: McpInvocationContext.McpInvocationScope,
-  text: string,
-): string | null => {
-  if (!text.includes('"tools"')) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed) || !isRecord(parsed.result) || !Array.isArray(parsed.result.tools)) {
-    return null;
-  }
-  const tools = parsed.result.tools;
-  const visible = tools.filter(
-    (tool) =>
-      !isRecord(tool) || typeof tool.name !== "string" || isMcpToolVisibleToScope(scope, tool.name),
-  );
-  const variant = EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS;
-  let metadataChanged = false;
-  const rewritten = visible.map((tool) => {
-    if (!isRecord(tool) || typeof tool.name !== "string") return tool;
-    const descriptions =
-      tool.name === "thread_forward"
-        ? {
-            description: variant.threadForward,
-            textDescription: variant.threadForwardText,
-          }
-        : tool.name === "thread_create"
-          ? {
-              description: variant.threadCreate,
-              textDescription: variant.threadCreateText,
-            }
-          : undefined;
-    if (!descriptions) return tool;
-    metadataChanged = true;
-    const inputSchema = isRecord(tool.inputSchema) ? tool.inputSchema : undefined;
-    const properties =
-      inputSchema && isRecord(inputSchema.properties) ? inputSchema.properties : {};
-    const textProperty = isRecord(properties.text) ? properties.text : {};
-    return {
-      ...tool,
-      description: descriptions.description,
-      inputSchema: {
-        ...inputSchema,
-        properties: {
-          ...properties,
-          text: { ...textProperty, description: descriptions.textDescription },
-        },
-      },
-    };
-  });
-  if (visible.length === tools.length && !metadataChanged) return null;
-  return JSON.stringify({ ...parsed, result: { ...parsed.result, tools: rewritten } });
-};
-
-/**
- * Applies {@link filterMcpToolsListJson} to a complete JSON response body. The
- * McpServer HTTP transport answers `tools/list` with a fully materialised
- * `application/json` body (the handler is synchronous), which is the only shape
- * rewritten here; anything else passes through unchanged.
- */
-export const filterMcpToolsListResponse = (
-  scope: McpInvocationContext.McpInvocationScope,
-  response: HttpServerResponse.HttpServerResponse,
-): HttpServerResponse.HttpServerResponse => {
-  const body = response.body;
-  if (body._tag !== "Uint8Array" || !body.contentType.startsWith("application/json")) {
-    return response;
-  }
-  const rewritten = filterMcpToolsListJson(scope, new TextDecoder().decode(body.body));
-  if (rewritten === null) return response;
-  return HttpServerResponse.setBody(response, HttpBody.text(rewritten, body.contentType));
-};
-
-const insufficientScope = HttpServerResponse.jsonUnsafe(
-  {
-    error: "insufficient_scope",
-    message: `The bearer session must hold the ${AuthOrchestrationOperateScope} scope to use the MCP tools.`,
-  },
-  {
-    status: 403,
-    headers: {
-      "cache-control": "no-store",
-      "www-authenticate": `Bearer scope="${AuthOrchestrationOperateScope}"`,
-    },
-  },
-);
-
-/**
- * Exowatt: resolve an ordinary environment-auth bearer session into an MCP
- * scope. This is how a coding agent outside P3 (Claude Code, Cursor, a
- * script) gets the thread tools: `t3 agent token` issues a session, the agent
- * presents it at `/mcp`, and the same session is listed and revocable in the
- * Authorized Clients UI. `orchestration:operate` is the bar — it is what the
- * WebSocket requires to dispatch the same commands these tools wrap.
- */
-export const environmentSessionMcpScope = (input: {
-  readonly environmentId: EnvironmentId;
-  readonly session: EnvironmentAuth.AuthenticatedSession;
-  readonly issuedAt: number;
-}): McpInvocationContext.McpEnvironmentSessionScope | "insufficient_scope" =>
-  input.session.scopes.includes(AuthOrchestrationOperateScope)
-    ? {
-        principal: "environment-session",
-        environmentId: input.environmentId,
-        threadId: null,
-        sessionId: input.session.sessionId,
-        subject: input.session.subject,
-        capabilities: new Set<McpInvocationContext.McpCapability>([EXOWATT_THREADS_MCP_CAPABILITY]),
-        issuedAt: input.issuedAt,
-      }
-    : "insufficient_scope";
-
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
-  const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  // exowatt: optional so upstream test layers that build only the registry
+  // keep working; the server always provides all three.
+  const environmentAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+  const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
 
+  // exowatt: provider sessions get the P3 toolkits while the user's agent-tool
+  // settings allow it. Read per request so a settings change applies at once.
+  const withExowattCapabilities = (scope: McpInvocationContext.McpInvocationScope) =>
+    Option.isNone(serverSettings)
+      ? Effect.succeed(scope)
+      : serverSettings.value.getSettings.pipe(
+          Effect.map((settings) =>
+            ExowattMcpPrincipal.providerSessionsGetCommandCenter(settings)
+              ? ExowattMcpPrincipal.withCommandCenter(scope)
+              : scope,
+          ),
+          Effect.orElseSucceed(() => scope),
+        );
+
+  // exowatt: a bearer that is not a provider-session credential may be an
+  // environment auth session minted by `t3 agent token`.
   const resolveEnvironmentSession = (request: HttpServerRequest.HttpServerRequest) =>
-    environmentAuth.authenticateHttpRequest(request).pipe(
-      Effect.map((session) => ({ _tag: "session" as const, session })),
-      Effect.catch((error) =>
-        Effect.succeed({
-          _tag: "rejected" as const,
-          reason: EnvironmentAuth.isServerAuthCredentialError(error)
-            ? EnvironmentAuth.serverAuthCredentialReason(error)
-            : "internal_error",
-        }),
-      ),
-    );
+    Effect.gen(function* () {
+      if (Option.isNone(environmentAuth) || Option.isNone(serverEnvironment)) {
+        return undefined;
+      }
+      const session = yield* environmentAuth.value
+        .authenticateHttpRequest(request)
+        .pipe(Effect.option);
+      if (Option.isNone(session)) return undefined;
+      const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
+        environmentId: yield* serverEnvironment.value.getEnvironmentId,
+        session: session.value,
+        issuedAt: yield* Clock.currentTimeMillis,
+      });
+      if (scope === "insufficient_scope") {
+        yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
+          sessionId: session.value.sessionId,
+          subject: session.value.subject,
+        });
+      }
+      return scope;
+    });
 
   const middleware: McpAuthMiddleware = Effect.fn("McpHttpServer.authenticateRequest")(
     function* (httpEffect) {
@@ -262,26 +169,15 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         authorization?.startsWith("Bearer ") === true
           ? authorization.slice("Bearer ".length).trim()
           : "";
-      let invocation: McpInvocationContext.McpInvocationScope | undefined =
-        yield* registry.resolve(token);
-      if (!invocation && token.length > 0) {
-        // Not a provider-session credential: try it as an environment session.
-        const resolved = yield* resolveEnvironmentSession(request);
-        if (resolved._tag === "session") {
-          const scope = environmentSessionMcpScope({
-            environmentId,
-            session: resolved.session,
-            issuedAt: yield* Clock.currentTimeMillis,
-          });
-          if (scope === "insufficient_scope") {
-            yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
-              sessionId: resolved.session.sessionId,
-              subject: resolved.session.subject,
-            });
-            return insufficientScope;
-          }
-          invocation = scope;
-        }
+      const providerInvocation = yield* registry.resolve(token);
+      const invocation =
+        providerInvocation !== undefined
+          ? yield* withExowattCapabilities(providerInvocation)
+          : token.length > 0
+            ? yield* resolveEnvironmentSession(request)
+            : undefined;
+      if (invocation === "insufficient_scope") {
+        return ExowattMcpPrincipal.insufficientScopeResponse();
       }
       if (!invocation) {
         // Without this the only symptom of a dead credential is the agent
@@ -292,11 +188,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         });
         return unauthorized;
       }
-      const scope = invocation;
       return yield* httpEffect.pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
         Effect.map((response) =>
-          normalizeMcpHttpResponse(filterMcpToolsListResponse(scope, response)),
+          normalizeMcpHttpResponse(
+            ExowattMcpPrincipal.filterMcpToolsListResponse(invocation, response),
+          ),
         ),
       );
     },
@@ -885,44 +782,17 @@ export const DeviceToolkitRegistrationLive = Layer.mergeAll(
   DeviceScreenshotRegistrationLive,
 );
 
-// Exowatt: Threads coordination tools. Registered for every session; each
-// handler checks the "command-center" capability on the credential, so a
-// provider session that lists them gets a clear refusal, not access.
-export const ThreadsToolkitRegistrationLive = McpServer.toolkit(ThreadsToolkit).pipe(
-  Layer.provide(ThreadsToolkitHandlersLive),
-);
-
-/** @deprecated Use ThreadsToolkitRegistrationLive. */
-export const CommandCenterToolkitRegistrationLive = ThreadsToolkitRegistrationLive;
-
-// Exowatt: client-settings push. Each handler requires the "command-center"
-// capability, which every P3-issued credential carries.
-export const ClientSettingsToolkitRegistrationLive = McpServer.toolkit(ClientSettingsToolkit).pipe(
-  Layer.provide(ClientSettingsToolkitHandlersLive),
-);
-
-// Exowatt: bring a thread on screen in every connected client. Requires the
-// "command-center" capability. Deliberately not in the Phi in-app tool
-// catalog: an agent must not yank the user's view around.
-export const ThreadFocusToolkitRegistrationLive = McpServer.toolkit(ThreadFocusToolkit).pipe(
-  Layer.provide(ThreadFocusToolkitHandlersLive),
-);
-
-// Exowatt: harness, connector and feads tools. Each handler requires the
-// "command-center" capability; in-app agents may reconfigure their own harness.
-export const HarnessToolkitRegistrationLive = McpServer.toolkit(HarnessToolkit).pipe(
-  Layer.provide(HarnessToolkitHandlersLive),
-);
-
-// Exowatt: the Settings tools. Each handler requires the "command-center"
-// capability, so a credential minted without it gets a clear refusal.
-export const SettingsToolkitRegistrationLive = McpServer.toolkit(SettingsToolkit).pipe(
-  Layer.provide(SettingsToolkitHandlersLive),
+// exowatt: the P3 toolkits, gated by the "command-center" capability.
+export const ExowattToolkitRegistrationLive = Layer.mergeAll(
+  McpServer.toolkit(ThreadsToolkit).pipe(Layer.provide(ThreadsToolkitHandlersLive)),
+  McpServer.toolkit(ThreadFocusToolkit).pipe(Layer.provide(ThreadFocusToolkitHandlersLive)),
+  McpServer.toolkit(HarnessToolkit).pipe(Layer.provide(HarnessToolkitHandlersLive)),
+  McpServer.toolkit(SettingsToolkit).pipe(Layer.provide(SettingsToolkitHandlersLive)),
+  McpServer.toolkit(ClientSettingsToolkit).pipe(Layer.provide(ClientSettingsToolkitHandlersLive)),
 );
 
 const McpTransportLive = McpServer.layerHttp({
-  // Exowatt: what an MCP client shows as the server's identity.
-  name: "P3 Code",
+  name: "T3 Code",
   version: packageJson.version,
   path: "/mcp",
   protocols: [McpProtocol.v2025_06_18],
@@ -939,9 +809,5 @@ export const layer = Layer.mergeAll(
   WorktreeToolkitRegistrationLive,
   PullRequestsToolkitRegistrationLive,
   DeviceToolkitRegistrationLive,
-  ThreadsToolkitRegistrationLive,
-  ClientSettingsToolkitRegistrationLive,
-  ThreadFocusToolkitRegistrationLive,
-  HarnessToolkitRegistrationLive,
-  SettingsToolkitRegistrationLive,
+  ExowattToolkitRegistrationLive, // exowatt
 ).pipe(Layer.provideMerge(McpTransportLive));

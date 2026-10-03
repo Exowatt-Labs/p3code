@@ -88,7 +88,7 @@ export interface RemoteT3RunnerOptions {
 export type SshPrepareRemoteRunner = (
   target: DesktopSshEnvironmentTarget,
   runner: RemoteT3RunnerOptions | undefined,
-  authOptions: SshAuthOptions,
+  authOptions: SshAuth.SshAuthOptions,
 ) => Effect.Effect<
   RemoteT3RunnerOptions | undefined,
   SshCommandError | SshInvalidTargetError | SshLaunchError,
@@ -195,7 +195,7 @@ export interface SshEnvironmentManagerShape {
 
 export type SshRemoteOperation<T> = (
   resolvedTarget: DesktopSshEnvironmentTarget,
-  authOptions: SshAuthOptions,
+  authOptions: SshAuth.SshAuthOptions,
 ) => Effect.Effect<
   T,
   SshCommandError | SshInvalidTargetError | SshLaunchError,

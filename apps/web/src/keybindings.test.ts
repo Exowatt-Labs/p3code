@@ -713,6 +713,24 @@ describe("chat/editor shortcuts", () => {
     );
   });
 
+  // exowatt: Open Settings shortcut.
+  it("matches Open Settings from normal screens, including editable fields", () => {
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: "p", metaKey: true, shiftKey: true }), DEFAULT_BINDINGS, {
+        platform: "MacIntel",
+        context: { terminalFocus: false },
+      }),
+      "settings.open",
+    );
+    assert.notStrictEqual(
+      resolveShortcutCommand(event({ key: "p", metaKey: true, shiftKey: true }), DEFAULT_BINDINGS, {
+        platform: "MacIntel",
+        context: { terminalFocus: true },
+      }),
+      "settings.open",
+    );
+  });
+
   it("resolves a user-configured thread panel shortcut without assigning a default", () => {
     const bindings = compile([
       { shortcut: modShortcut("b", { shiftKey: true }), command: "threadPanel.toggle" },

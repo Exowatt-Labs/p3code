@@ -28,7 +28,6 @@ import {
   latestRootProviderFailure,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
-import { useP3PetActivity } from "./exowatt-pets/useP3PetActivity";
 import {
   collectProviderUsageLimits,
   hasProviderUsageLimits,
@@ -56,7 +55,6 @@ import {
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
-  PROJECT_FILE_BACKED_SETTINGS,
   type ProjectScript,
   type ProjectId,
   type ProviderApprovalDecision,
@@ -317,7 +315,6 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useRemoveClonedProject } from "../hooks/useRemoveClonedProject";
-import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { resolveAppModelSelectionForInstance } from "../modelSelection";
 import {
   getComposerPromptInjectionState,
@@ -330,10 +327,7 @@ import {
   preventRepeatedTerminalCloseShortcut,
   preventTerminalCloseShortcut,
 } from "../lib/terminalCloseShortcut";
-import {
-  hasExplicitComposerModelSelection,
-  resolveNewDraftStartFromOrigin,
-} from "../lib/chatThreadActions";
+import { resolveNewDraftStartFromOrigin } from "../lib/chatThreadActions";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
@@ -345,7 +339,6 @@ import {
 } from "../sidebarPendingFileDropStore";
 import {
   beginBackgroundDraftSubmissionByRef,
-  beginOptimisticComposerModelSelection,
   clearBackgroundDraftSubmissionByRef,
   finalizePromotedDraftThreadByRef,
   markPromotedDraftThreadByRef,
@@ -410,13 +403,11 @@ import {
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
-import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { createPageScrollController, type PageScrollKey } from "./chat/pageScrollController";
 import { isTimelineScrollTarget } from "./chat/timelineScrollTarget";
+// exowatt: sunrise artwork behind the empty new-thread hero.
+import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
-import { DraftHeroDefaultModelPicker } from "./chat/DraftHeroDefaultModelPicker";
-import { DraftHeroHints } from "./chat/DraftHeroHints";
-import { resolveDraftHeroProjectSummary } from "./chat/DraftHeroHints.logic";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
@@ -545,6 +536,7 @@ import { previewEnvironment } from "../state/preview";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { fileAttachmentCapabilityBlockReason } from "./chat/composerAttachmentFiles";
+// exowatt: SSH remote recovery actions (stop stock T3 server, push dev server).
 import {
   describeExowattStockRemoteServerStop,
   EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL,
@@ -555,6 +547,8 @@ import {
   resolveExowattPushDevServerAction,
   shouldOfferExowattPushDevServer,
 } from "./chat/exowattRemoteServer";
+// exowatt: P3 pets follow the active thread's activity.
+import { useP3PetActivity } from "./exowatt-pets/useP3PetActivity";
 import { assetEnvironment } from "../state/assets";
 import { readPreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -872,11 +866,7 @@ function useLocalDispatchState(input: {
   );
   const activeLocalDispatch = serverAcknowledgedLocalDispatch ? null : localDispatch;
   const beginLocalDispatch = useCallback(
-    (options?: {
-      messageId?: MessageId;
-      preparingWorktree?: boolean;
-      submissionIntent?: ComposerSubmissionIntent;
-    }) => {
+    (options?: { preparingWorktree?: boolean; submissionIntent?: ComposerSubmissionIntent }) => {
       const preparingWorktree = Boolean(options?.preparingWorktree);
       setLocalDispatch((current) => {
         const active = serverAcknowledgedLocalDispatch ? null : current;
@@ -1534,8 +1524,7 @@ export default function ChatView(props: ChatViewProps) {
   } = props;
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
-  const { settleThread, pinThread, confirmAndUnpinThread, restartThreadSession } =
-    useThreadActions();
+  const { settleThread, pinThread, confirmAndUnpinThread } = useThreadActions();
   const routeThreadRef = useMemo(
     () => scopeThreadRef(environmentId, threadId),
     [environmentId, threadId],
@@ -1560,9 +1549,6 @@ export default function ChatView(props: ChatViewProps) {
   const createThread = useAtomCommand(threadEnvironment.create, { reportFailure: false });
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
-    reportFailure: false,
-  });
-  const setThreadModelSelection = useAtomCommand(threadEnvironment.setModelSelection, {
     reportFailure: false,
   });
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
@@ -2330,15 +2316,6 @@ export default function ChatView(props: ChatViewProps) {
       .reconcileBrowserSurfaces(activeThreadRef, Object.keys(activePreviewState.sessions));
   }, [activePreviewState.sessions, activeThreadRef]);
 
-  // A thread with no panel state of its own opens on the hub once it exists
-  // on the server — an empty new tab stays clean. Inline layout only: the
-  // mobile sheet covers the conversation, so opening it unasked would hide
-  // the thread the user just navigated to.
-  useEffect(() => {
-    if (!activeThreadRef || !isServerThread || shouldUseRightPanelSheet) return;
-    useRightPanelStore.getState().openDefaultSurface(activeThreadRef);
-  }, [activeThreadRef, isServerThread, shouldUseRightPanelSheet]);
-
   useEffect(() => {
     if (!activeThreadRef || activePreviewMiniPlayer?.source.kind !== "browser") return;
     const miniTabStillExists = Boolean(
@@ -2527,18 +2504,6 @@ export default function ChatView(props: ChatViewProps) {
     !isServerThread && activeProject
       ? deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings)
       : undefined;
-  // A new project default should show up in the composer the user is
-  // looking at, but an explicit pick in this draft still stands (the same
-  // rule useHandleNewThread applies when it seeds a draft).
-  const handleDraftDefaultModelSaved = useCallback(
-    (selection: ModelSelection) => {
-      if (isServerThread) return;
-      const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
-      if (hasExplicitComposerModelSelection(draft)) return;
-      setComposerDraftModelSelection(composerDraftTarget, selection, { replaceOptions: true });
-    },
-    [composerDraftTarget, isServerThread, setComposerDraftModelSelection],
-  );
   const handleOpenDraftProjectSettings = useCallback(() => {
     if (!activeDraftLogicalProjectKey) return;
     void navigate({
@@ -2677,7 +2642,7 @@ export default function ChatView(props: ChatViewProps) {
     },
     [navigate, setEnvironmentEnabled],
   );
-  // Exowatt: the remote refused because a stock T3 server owns ~/.t3 there.
+  // exowatt: the remote refused because a stock T3 server owns ~/.t3 there.
   const exowattStockRemoteServerAction = useMemo(
     () =>
       resolveExowattStockRemoteServerAction({
@@ -2718,7 +2683,7 @@ export default function ChatView(props: ChatViewProps) {
     },
     [exowattStockRemoteServerAction, handleReconnectActiveEnvironment],
   );
-  // Exowatt (dev builds): nothing compatible on the remote and no bundled
+  // exowatt (dev builds): nothing compatible on the remote and no bundled
   // server; offer to install the worktree's packed server instead of stock t3.
   const exowattPushDevServerAction = useMemo(() => {
     const action = resolveExowattPushDevServerAction({
@@ -3098,9 +3063,11 @@ export default function ChatView(props: ChatViewProps) {
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         icon: <WifiOffIcon />,
         title: `${activeEnvironmentUnavailableState.label} is ${environmentReconnecting ? "reconnecting" : "offline"}`,
+        // exowatt: surface the connect error (stock-server / compat refusals explain themselves).
         description: unavailableConnection.error ?? undefined,
         actions: (
           <>
+            {/* exowatt: stop a stock T3 server / push the dev server on SSH remotes. */}
             {exowattStockRemoteServerAction !== null ? (
               <Button
                 size="xs"
@@ -3623,6 +3590,16 @@ export default function ChatView(props: ChatViewProps) {
     isConnecting ||
     isCompacting ||
     runlessWorkStartedAt !== null;
+  // exowatt: drive the P3 pet from the v2 run/runtime state.
+  useP3PetActivity({
+    threadKey: routeThreadKey,
+    isWorking,
+    hasPendingApproval: pendingApprovals.length > 0,
+    hasPendingUserInput: pendingUserInputs.length > 0,
+    latestTurnOutcome: activeLatestRun?.status ?? null,
+    completedAt: activeLatestRun?.completedAt ?? null,
+    hasThreadError: Boolean(threadError),
+  });
   const activeContextWindow = useMemo(
     () =>
       deriveLatestContextWindowSnapshot(
@@ -3931,8 +3908,7 @@ export default function ChatView(props: ChatViewProps) {
       previous?.threadKey === activeThreadKey ? previous.projection : null,
     );
     timelineProjectionRef.current = { threadKey: activeThreadKey, projection };
-    // Exowatt: Phi session-state cards land in the timeline by time.
-    return mergeWorkspaceStateTimelineEntries(projection.entries, workspaceStates);
+    return projection.entries;
   }, [
     activeThreadKey,
     anchoredTimelineMessages,
@@ -4045,14 +4021,6 @@ export default function ChatView(props: ChatViewProps) {
       storeEnsureTerminal(setupThreadRef, terminalId, { open: true, active: true });
     };
   }, [activeThreadRef, storeEnsureTerminal, worktreeSetup]);
-  const threadsDigests = useMemo(
-    () => deriveExowattThreadsDigests(threadActivities),
-    [threadActivities],
-  );
-  const threadsNotes = useMemo(
-    () => deriveExowattThreadsNotes(threadActivities),
-    [threadActivities],
-  );
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
@@ -4117,29 +4085,6 @@ export default function ChatView(props: ChatViewProps) {
     resourceKey: `git-status:${activeThreadKey ?? ""}:${gitStatusCwd ?? ""}`,
   });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  // What the empty new-thread screen tells the user about the selected
-  // project: folder, default model + harness, runtime mode, workspace mode.
-  const draftHeroProjectSummary = useMemo(
-    () =>
-      activeProject
-        ? resolveDraftHeroProjectSummary({
-            workspaceRoot: activeProject.workspaceRoot,
-            defaultModelSelection: activeProjectSettings.settings.defaultModelSelection,
-            defaultRuntimeMode: activeProjectSettings.settings.defaultRuntimeMode,
-            // Null defers to the project's t3.json, which this summary does not
-            // read; show the built-in default (current checkout) instead.
-            defaultThreadEnvMode:
-              activeProjectSettings.settings.defaultThreadEnvMode ??
-              PROJECT_FILE_BACKED_SETTINGS.defaultThreadEnvMode.builtIn,
-            sources: activeProjectSettings.sources,
-            providerEntries: providerInstanceEntries,
-          })
-        : null,
-    [activeProject, activeProjectSettings, providerInstanceEntries],
-  );
-  const handleOpenKeybindingsSettings = useCallback(() => {
-    void navigate({ to: "/settings/keybindings" });
-  }, [navigate]);
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
   const remoteOpenState = useRemoteOpenState(activeThread?.environmentId ?? environmentId);
   const showOpenInPicker = shouldShowOpenInPicker({
@@ -6746,24 +6691,16 @@ export default function ChatView(props: ChatViewProps) {
     composerTimelineInsetRef.current = 0;
     publishComposerOverlayHeight(composerOverlayElement.getBoundingClientRect().height);
   }, [composerMounted, composerOverlayElement, publishComposerOverlayHeight]);
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
+  // exowatt: "copy thread reference" copies a P3 thread link (`p3://thread/<id>`).
   const activeThreadReferenceCopyTarget = useMemo(
     () =>
       activeThreadId === null || !isServerThread
         ? null
         : resolveThreadReferenceCopyTarget({
             threadId: activeThreadId,
-            openPanelPullRequestUrl,
-            pullRequests: activeThread?.pullRequests,
-            linkedPullRequestUrl: linkedThreadPullRequest?.url ?? null,
+            threadTitle: activeThread?.title,
           }),
-    [
-      activeThreadId,
-      isServerThread,
-      activeThread?.pullRequests,
-      linkedThreadPullRequest?.url,
-      openPanelPullRequestUrl,
-    ],
+    [activeThreadId, isServerThread, activeThread?.title],
   );
   const copyActiveThreadReference = useCallback(() => {
     const target = activeThreadReferenceCopyTarget;
@@ -7336,14 +7273,12 @@ export default function ChatView(props: ChatViewProps) {
     const parkedThreadItems = parkedThreadBannerItem === null ? [] : [parkedThreadBannerItem];
     // The user asked for this one, so it leads the notice tier instead of trailing it.
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
-    const mcpAuthItems = mcpAuthBannerItem === null ? [] : [mcpAuthBannerItem];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
         ...limitRecoveryItems,
         ...usageLimitsItems,
-        ...mcpAuthItems,
         ...projectCloneItems,
         ...systemComposerBannerItems,
         ...backgroundWorkItems,
@@ -7356,7 +7291,6 @@ export default function ChatView(props: ChatViewProps) {
       ...feedbackBannerItems,
       ...limitRecoveryItems,
       ...usageLimitsItems,
-      ...mcpAuthItems,
       ...projectCloneItems,
       ...systemComposerBannerItems,
       ...backgroundWorkItems,
@@ -7412,7 +7346,6 @@ export default function ChatView(props: ChatViewProps) {
     isRestoringThreadBranch,
     backgroundWorkBannerItem,
     localCheckoutBranchMismatch,
-    mcpAuthBannerItem,
     parkedThreadBannerItem,
     projectCloneBannerItem,
     resumeCompactionBannerItem,
@@ -8916,7 +8849,6 @@ export default function ChatView(props: ChatViewProps) {
       await dockStarted;
     }
     beginLocalDispatch({
-      messageId: messageIdForSend,
       preparingWorktree: multipleModelSelections !== null || Boolean(baseBranchForWorktree),
       submissionIntent,
     });
@@ -10224,42 +10156,6 @@ export default function ChatView(props: ChatViewProps) {
         if (options?.focusComposer !== false) scheduleComposerFocus();
         return;
       }
-      const sessionStatus = activeThread.session?.status;
-      const hasLiveSession =
-        sessionStatus === "idle" ||
-        sessionStatus === "starting" ||
-        sessionStatus === "running" ||
-        sessionStatus === "ready" ||
-        sessionStatus === "interrupted";
-      if (hasLiveSession && resolvedDriverKind === "phi") {
-        const optimisticSelection = beginOptimisticComposerModelSelection(
-          scopeThreadRef(activeThread.environmentId, activeThread.id),
-          nextModelSelection,
-        );
-        void setThreadModelSelection({
-          environmentId: activeThread.environmentId,
-          input: {
-            threadId: activeThread.id,
-            modelSelection: nextModelSelection,
-            createdAt: new Date().toISOString(),
-          },
-        }).then((result) => {
-          if (result._tag !== "Failure") {
-            optimisticSelection.commit();
-            return;
-          }
-          optimisticSelection.rollback();
-          const error = squashAtomCommandFailure(result);
-          toastManager.add({
-            type: "error",
-            title: "Could not change model",
-            description:
-              error instanceof Error ? error.message : "The model selection request failed.",
-          });
-        });
-        scheduleComposerFocus();
-        return;
-      }
       setComposerDraftModelSelection(
         scopeThreadRef(activeThread.environmentId, activeThread.id),
         nextModelSelection,
@@ -10278,7 +10174,6 @@ export default function ChatView(props: ChatViewProps) {
       scheduleComposerFocus,
       setComposerDraftModelSelection,
       setStickyComposerModelSelection,
-      setThreadModelSelection,
       providerStatuses,
       settings,
     ],
@@ -10502,6 +10397,7 @@ export default function ChatView(props: ChatViewProps) {
     ) : renderedRightPanelSurface?.kind === "pull-request" && !supportsPullRequests ? (
       <PullRequestsUnavailableState
         title="Pull requests unavailable"
+        // exowatt: P3 branding
         error="Update this environment's P3 Code server to browse pull requests."
       />
     ) : renderedRightPanelSurface?.kind === "pull-request" ? (
@@ -10841,6 +10737,7 @@ export default function ChatView(props: ChatViewProps) {
                 </div>
               </div>
             ) : null}
+            {/* exowatt: sunrise artwork behind the empty new-thread hero. */}
             <DraftHeroBackdrop visible={isDraftHeroState} />
             {/* Banners overlay the timeline without changing its content height. */}
             <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col">
@@ -10992,12 +10889,7 @@ export default function ChatView(props: ChatViewProps) {
               data-chat-composer-overlay="true"
               className={
                 isDraftHeroState
-                  ? // Hero: the whole pane is a scroll container so headline,
-                    // composer and orientation cards stay reachable on short
-                    // windows; `@container` lets the cards key off the pane
-                    // width (sidebar and right panel included) rather than the
-                    // window width.
-                    "@container/draft-hero pointer-events-auto absolute inset-0 z-20 overflow-y-auto overscroll-contain"
+                  ? "pointer-events-none absolute inset-0 z-20 flex items-center"
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
@@ -11303,30 +11195,6 @@ export default function ChatView(props: ChatViewProps) {
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
                     />
                   </div>
-                  {isDraftHeroState ? (
-                    <DraftHeroHints
-                      keybindings={keybindings}
-                      project={draftHeroProjectSummary}
-                      defaultModelControl={
-                        activeProject && supportsProjectSettingsOverrides ? (
-                          <DraftHeroDefaultModelPicker
-                            environmentId={activeProject.environmentId}
-                            projectId={activeProject.id}
-                            settings={settings}
-                            providers={providerStatuses}
-                            providerEntries={providerInstanceEntries}
-                            selection={activeProjectDefaultModelSelection}
-                            onOpenProviderSetup={openProviderSetup}
-                            onSaved={handleDraftDefaultModelSaved}
-                          />
-                        ) : undefined
-                      }
-                      onOpenProjectSettings={
-                        activeDraftLogicalProjectKey ? handleOpenDraftProjectSettings : undefined
-                      }
-                      onOpenKeybindings={handleOpenKeybindingsSettings}
-                    />
-                  ) : null}
                 </div>
               </div>
             </div>

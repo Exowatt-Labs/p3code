@@ -6,7 +6,6 @@ import {
   type EnvironmentProject,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { buildExowattThreadRelationships } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import {
   threadSearchMatchKey,
   type EnvironmentThreadSearchMatch,
@@ -394,20 +393,6 @@ export function HomeScreen(props: HomeScreenProps) {
           ),
     [v2ScopedProjectGroup],
   );
-  const threadRelationships = useMemo(
-    () =>
-      buildExowattThreadRelationships(
-        props.threads.filter(
-          (thread) =>
-            thread.archivedAt === null &&
-            (props.selectedEnvironmentId === null ||
-              thread.environmentId === props.selectedEnvironmentId) &&
-            (v2ScopedProjectKeys === null ||
-              v2ScopedProjectKeys.has(scopedProjectKey(thread.environmentId, thread.projectId))),
-        ),
-      ),
-    [props.selectedEnvironmentId, props.threads, v2ScopedProjectKeys],
-  );
   // Thread List v2 (beta): one flat list in creation order, no grouping.
   // Settled threads collapse into a recency tail below the card block.
   // Settled threads stay in the live shell stream (settled ≠ archived), so
@@ -794,7 +779,6 @@ export function HomeScreen(props: HomeScreenProps) {
       settlementEnvironmentIds,
       snoozeEnvironmentIds,
       threadSearchMatchByKey,
-      threadRelationships,
       titleRegenerationEnvironmentIds,
       toggleSettledShelf,
       toggleSnoozedShelf,

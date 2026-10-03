@@ -5,7 +5,6 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { buildExowattThreadRelationships } from "@t3tools/client-runtime/state/exowatt-thread-relationships";
 import {
   threadSearchMatchKey,
   type EnvironmentThreadSearchMatch,
@@ -262,20 +261,6 @@ function ThreadNavigationSidebarPane(
             ),
           ),
     [selectedProjectScope],
-  );
-  const threadRelationships = useMemo(
-    () =>
-      buildExowattThreadRelationships(
-        threads.filter(
-          (thread) =>
-            thread.archivedAt === null &&
-            (options.selectedEnvironmentId === null ||
-              thread.environmentId === options.selectedEnvironmentId) &&
-            (selectedProjectRefs === null ||
-              selectedProjectRefs.has(scopedProjectKey(thread.environmentId, thread.projectId))),
-        ),
-      ),
-    [options.selectedEnvironmentId, selectedProjectRefs, threads],
   );
   const projectByKey = useMemo(() => {
     const map = new Map<string, EnvironmentProject>();

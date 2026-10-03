@@ -72,6 +72,7 @@ import {
   composerDraftHasUserContent,
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
+  readEffectiveComposerModelState,
   finalizePromotedDraftThreadByRef,
   markPromotedDraftThreadByRef,
   restoreFailedBackgroundDraftThread,
@@ -1914,19 +1915,19 @@ describe("composerDraftStore modelSelection", () => {
     resetComposerDraftStore();
   });
 
-  it("updates the draft synchronously for immediate send and rolls back a failed dispatch", () => {
+  // exowatt: send-time reads see a selection made moments before sending.
+  it("reads a just-picked model from the store without waiting for a render", () => {
     const store = useComposerDraftStore.getState();
-    const previousSelection = createModelSelection(PHI_INSTANCE, "anthropic/claude-sonnet", [
-      { id: "thinkingLevel", value: "high" },
-    ]);
-    const selectedModel = createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1");
-    store.setModelSelection(threadRef, previousSelection, {
-      explicit: true,
-      replaceOptions: true,
-    });
+    const previousSelection = createModelSelection(PHI_INSTANCE, "anthropic/claude-sonnet");
+    store.setModelSelection(
+      threadRef,
+      createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1"),
+      {
+        explicit: true,
+      },
+    );
 
-    const optimistic = beginOptimisticComposerModelSelection(threadRef, selectedModel);
-    const immediateSendState = readEffectiveComposerModelState({
+    const sendState = readEffectiveComposerModelState({
       threadRef,
       providers: [
         {
@@ -1957,63 +1958,7 @@ describe("composerDraftStore modelSelection", () => {
       settings: DEFAULT_UNIFIED_SETTINGS,
     });
 
-    expect(immediateSendState.selectedModel).toBe("anthropic/claude-sol-5-1");
-    expect(store.getComposerDraft(threadRef)?.modelSelectionByProvider[PHI_INSTANCE]).toEqual(
-      createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1", [
-        { id: "thinkingLevel", value: "high" },
-      ]),
-    );
-
-    optimistic.rollback();
-    expect(store.getComposerDraft(threadRef)?.modelSelectionByProvider[PHI_INSTANCE]).toEqual(
-      previousSelection,
-    );
-    expect(
-      useComposerDraftStore.getState().stickyModelSelectionByProvider[PHI_INSTANCE],
-    ).toBeUndefined();
-  });
-
-  it("commits a successful live selection to draft and sticky restart state", () => {
-    const store = useComposerDraftStore.getState();
-    const selectedModel = createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1");
-    const optimistic = beginOptimisticComposerModelSelection(threadRef, selectedModel);
-
-    optimistic.commit();
-    store.clearComposerContent(threadRef);
-
-    expect(store.getComposerDraft(threadRef)?.modelSelectionByProvider[PHI_INSTANCE]).toEqual(
-      selectedModel,
-    );
-    expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[PHI_INSTANCE]).toEqual(
-      selectedModel,
-    );
-
-    const restartedThreadRef = scopeThreadRef(
-      TEST_ENVIRONMENT_ID,
-      ThreadId.make("thread-model-options-restarted"),
-    );
-    useComposerDraftStore.getState().applyStickyState(restartedThreadRef);
-    expect(
-      useComposerDraftStore.getState().getComposerDraft(restartedThreadRef)
-        ?.modelSelectionByProvider[PHI_INSTANCE],
-    ).toEqual(selectedModel);
-  });
-
-  it("does not let an older failed dispatch roll back a newer picker selection", () => {
-    const first = beginOptimisticComposerModelSelection(
-      threadRef,
-      createModelSelection(PHI_INSTANCE, "anthropic/claude-fable-5-1"),
-    );
-    const secondSelection = createModelSelection(PHI_INSTANCE, "anthropic/claude-sol-5-1");
-    beginOptimisticComposerModelSelection(threadRef, secondSelection);
-
-    first.rollback();
-
-    expect(
-      useComposerDraftStore.getState().getComposerDraft(threadRef)?.modelSelectionByProvider[
-        PHI_INSTANCE
-      ],
-    ).toEqual(secondSelection);
+    expect(sendState.selectedModel).toBe("anthropic/claude-sol-5-1");
   });
 
   it("stores a model selection in the draft", () => {

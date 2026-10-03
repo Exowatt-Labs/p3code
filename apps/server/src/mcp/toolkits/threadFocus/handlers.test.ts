@@ -1,41 +1,44 @@
 import {
   AuthSessionId,
   EnvironmentId,
-  type OrchestrationThreadShell,
+  type OrchestrationV2ThreadShell,
   ThreadId,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 
-import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
+import { makeEnvironmentSessionScope } from "../../McpToolVisibility.ts";
 import { threadFocusHandlers } from "./handlers.ts";
 
 const environmentId = EnvironmentId.make("environment-thread-focus-test");
 const KNOWN_THREAD = ThreadId.make("thread-known");
 
 const scope = (capabilities: ReadonlyArray<"command-center">): McpInvocationScope => ({
-  principal: "environment-session",
-  environmentId,
-  threadId: null,
-  sessionId: AuthSessionId.make("session-1"),
-  subject: "streamdeck",
+  ...makeEnvironmentSessionScope({
+    environmentId: environmentId,
+    sessionId: AuthSessionId.make("session-1"),
+    subject: "streamdeck",
+    issuedAt: 1,
+  }),
   capabilities: new Set(capabilities),
-  issuedAt: 1,
 });
 
 // The handler only asks whether the thread exists; the shell's fields are irrelevant.
-const KNOWN_SHELL = { id: KNOWN_THREAD } as unknown as OrchestrationThreadShell;
+const KNOWN_SHELL = {
+  id: KNOWN_THREAD,
+  deletedAt: null,
+  archivedAt: null,
+} as unknown as OrchestrationV2ThreadShell;
 
 const layerFor = (invocation: McpInvocationScope) =>
   Layer.mergeAll(
     Layer.succeed(McpInvocationContext, invocation),
-    Layer.mock(ProjectionSnapshotQuery)({
-      getThreadShellById: (threadId) =>
-        Effect.succeed(threadId === KNOWN_THREAD ? Option.some(KNOWN_SHELL) : Option.none()),
+    Layer.mock(ThreadManagementService)({
+      getThreadShell: (threadId) => Effect.succeed(threadId === KNOWN_THREAD ? KNOWN_SHELL : null),
     }),
     ServerSettings.layerTest(),
   );

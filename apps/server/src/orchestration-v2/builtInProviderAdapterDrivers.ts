@@ -18,6 +18,8 @@ import {
   OpenCodeAdapterV2Driver,
   type OpenCodeAdapterV2DriverEnv,
 } from "./Adapters/OpenCodeAdapterV2.ts";
+// exowatt: Phi runs on the Pi adapter under its own driver.
+import { PhiAdapterV2Driver, type PhiAdapterV2DriverEnv } from "./Adapters/PhiAdapterV2.ts";
 import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./Adapters/PiAdapterV2.ts";
 import type { AnyProviderAdapterDriver } from "./ProviderAdapterDriver.ts";
 
@@ -28,11 +30,13 @@ export type BuiltInProviderAdapterDriversV2Env =
   | CursorAdapterV2DriverEnv
   | GrokAdapterV2DriverEnv
   | OpenCodeAdapterV2DriverEnv
+  | PhiAdapterV2DriverEnv
   | PiAdapterV2DriverEnv;
 
 const BUILT_IN_PROVIDER_ADAPTER_DRIVERS_V2: ReadonlyArray<
   AnyProviderAdapterDriver<BuiltInProviderAdapterDriversV2Env>
 > = [
+  PhiAdapterV2Driver, // exowatt
   CodexAdapterV2Driver,
   ClaudeAdapterV2Driver,
   CursorAdapterV2Driver,

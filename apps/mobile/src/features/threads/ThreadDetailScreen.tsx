@@ -15,7 +15,6 @@ import { HeaderHeightContext } from "@react-navigation/elements";
 import type {
   EnvironmentId,
   MessageId,
-  MessageQueue,
   ModelSelection,
   ProviderApprovalDecision,
   ProviderInteractionMode,
@@ -103,7 +102,6 @@ import type {
   ThreadFeedEntry,
   ThreadFeedLatestRun,
 } from "../../lib/threadActivity";
-import { MessageQueuePanel } from "./MessageQueuePanel";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
@@ -142,7 +140,6 @@ export interface ThreadDetailScreenProps {
   readonly screenTone: StatusTone;
   readonly connectionError: string | null;
   readonly environmentLabel: string | null;
-  readonly messageQueue?: MessageQueue | undefined;
   readonly feedbackSubmissions: ReadonlyArray<CodexFeedbackSubmission>;
   readonly onDismissFeedback: (id: MessageId) => void;
   readonly selectedThreadFeed: ReadonlyArray<ThreadFeedEntry>;

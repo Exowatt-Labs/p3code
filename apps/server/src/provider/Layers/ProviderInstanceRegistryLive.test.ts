@@ -274,8 +274,6 @@ describe("ProviderInstanceRegistryLive — multi-instance codex slice", () => {
     ),
     Layer.provideMerge(ModelManifest.layerTest),
     Layer.provideMerge(ResetCreditCoordinator.layerTest),
-    Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-    Layer.provideMerge(FeadsService.layerTest()),
   );
   const testLayer = ProviderOrchestrationAdapterInfrastructureLive.pipe(
     Layer.provideMerge(baseLayer),
@@ -657,8 +655,6 @@ describe("ProviderInstanceRegistryLive — all drivers slice", () => {
     ),
     Layer.provideMerge(ModelManifest.layerTest),
     Layer.provideMerge(ResetCreditCoordinator.layerTest),
-    Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-    Layer.provideMerge(FeadsService.layerTest()),
   );
   const testLayer = ProviderOrchestrationAdapterInfrastructureLive.pipe(
     Layer.provideMerge(baseLayer),

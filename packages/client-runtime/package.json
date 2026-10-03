@@ -155,10 +155,6 @@
       "types": "./src/state/exowattHarnessConfig.ts",
       "default": "./src/state/exowattHarnessConfig.ts"
     },
-    "./state/exowatt-thread-relationships": {
-      "types": "./src/state/exowattThreadRelationships.ts",
-      "default": "./src/state/exowattThreadRelationships.ts"
-    },
     "./state/exowatt-feads": {
       "types": "./src/state/exowattFeads.ts",
       "default": "./src/state/exowattFeads.ts"
@@ -234,10 +230,6 @@
     "./state/usage": {
       "types": "./src/state/usage.ts",
       "default": "./src/state/usage.ts"
-    },
-    "./state/voice-transcription": {
-      "types": "./src/state/voiceTranscriptionHttp.ts",
-      "default": "./src/state/voiceTranscriptionHttp.ts"
     },
     "./state/server": {
       "types": "./src/state/server.ts",

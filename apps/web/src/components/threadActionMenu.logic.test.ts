@@ -11,7 +11,6 @@ const baseState: ThreadActionMenuState = {
   isSnoozed: false,
   canSnoozeNow: true,
   isRegeneratingTitle: false,
-  canRestartSession: false,
   isRunning: false,
   supports: {
     settlement: true,
@@ -48,15 +47,7 @@ describe("buildThreadActionMenuItems", () => {
           titleRegeneration: false,
         },
       }),
-    ).toEqual([
-      "restart-session",
-      "rename",
-      "mark-unread",
-      "copy",
-      "project-settings",
-      "archive",
-      "delete",
-    ]);
+    ).toEqual(["rename", "mark-unread", "copy", "project-settings", "archive", "delete"]);
   });
 
   it("groups project settings with utility actions before archive", () => {
@@ -131,18 +122,6 @@ describe("buildThreadActionMenuItems", () => {
     );
     expect(snooze?.disabled).toBe(true);
     expect(snooze?.children?.map((child) => child.id)).toEqual(["snooze:hour", "snooze:custom"]);
-  });
-
-  it("always lists restart, disabled with a hint when no session is live", () => {
-    const find = (state: ThreadActionMenuState) =>
-      buildThreadActionMenuItems(state).find((item) => item.id === "restart-session");
-    expect(find({ ...baseState, canRestartSession: true })).toMatchObject({
-      label: "Restart session",
-      disabled: false,
-    });
-    const idle = find(baseState);
-    expect(idle?.disabled).toBe(true);
-    expect(idle?.label).toContain("no session running");
   });
 
   it("disables title regeneration while one is in flight", () => {

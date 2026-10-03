@@ -67,8 +67,6 @@ import type { ProviderInstance } from "../ProviderDriver.ts";
 import * as ProviderInstanceRegistry from "../Services/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../Services/ProviderRegistry.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
-import * as FeadsService from "../../feads/FeadsService.ts";
-import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 const decodeServerSettings = Schema.decodeSync(ServerSettings);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodedDefaultServerSettings = encodeServerSettings(DEFAULT_SERVER_SETTINGS);
@@ -2096,8 +2094,6 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
                 }),
               ),
               Layer.provideMerge(BackgroundPolicyAlwaysRunLayer),
-              Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-              Layer.provideMerge(FeadsService.layerTest()),
               Layer.provideMerge(NodeServices.layer),
             ),
           ).pipe(Scope.provide(scope));
@@ -2329,8 +2325,6 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
                 }),
               ),
               Layer.provideMerge(BackgroundPolicyAlwaysRunLayer),
-              Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-              Layer.provideMerge(FeadsService.layerTest()),
               Layer.provideMerge(NodeServices.layer),
             ),
           ).pipe(Scope.provide(scope));
@@ -2447,8 +2441,6 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
                 }),
               ),
               Layer.provideMerge(BackgroundPolicyAlwaysRunLayer),
-              Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-              Layer.provideMerge(FeadsService.layerTest()),
               Layer.provideMerge(NodeServices.layer),
             ),
           ).pipe(Scope.provide(scope));
@@ -2564,8 +2556,6 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
               ),
             ),
             Layer.provideMerge(BackgroundPolicyAlwaysRunLayer),
-            Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-            Layer.provideMerge(FeadsService.layerTest()),
             // NO spawner mock — `ChildProcessSpawner` is supplied by the
             // outer `NodeServices.layer` on `it.layer(...)` and will
             // genuinely spawn a subprocess. The missing-binary ENOENT is
@@ -2629,6 +2619,8 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
                   cursor: { enabled: false },
                   grok: { enabled: false },
                   opencode: { enabled: false },
+                  // exowatt: phi is a built-in driver and would otherwise be probed too.
+                  phi: { enabled: false },
                 },
               }),
             ),
@@ -2684,8 +2676,6 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
             ),
             Layer.provideMerge(NodeServices.layer),
             Layer.provideMerge(BackgroundPolicyAlwaysRunLayer),
-            Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-            Layer.provideMerge(FeadsService.layerTest()),
           );
           const runtimeServices = yield* Layer.build(providerRegistryLayer).pipe(
             Scope.provide(scope),
@@ -2709,20 +2699,13 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
               currentCodex?.status === "error" ? currentCodex : (yield* firstError)[0];
             assert.strictEqual(initialCodex?.status, "error");
             assert.strictEqual(initialCodex?.installed, false);
-            assert.deepStrictEqual(
-              spawnedCommands.filter(
-                (command) => command === firstMissing || command === secondMissing,
-              ),
-              [firstMissing],
-            );
+            assert.deepStrictEqual(spawnedCommands, [firstMissing]);
 
             const pendingRebuild = yield* Stream.toPull(
               codexSnapshots.pipe(
                 Stream.filter((provider) => provider.status === "warning" && !provider.installed),
               ),
             );
-            // Ensure the settings watcher has subscribed before publishing the rebuild.
-            yield* Effect.yieldNow;
             yield* serverSettings.updateSettings({
               providers: {
                 codex: { enabled: true, binaryPath: secondMissing },
@@ -2741,12 +2724,7 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
             );
             yield* Deferred.succeed(releaseSecondProbe, undefined);
             const [reprobedCodex] = yield* rebuiltError;
-            assert.deepStrictEqual(
-              spawnedCommands.filter(
-                (command) => command === firstMissing || command === secondMissing,
-              ),
-              [firstMissing, secondMissing],
-            );
+            assert.deepStrictEqual(spawnedCommands, [firstMissing, secondMissing]);
             assert.strictEqual(reprobedCodex?.status, "error");
             assert.strictEqual(reprobedCodex?.installed, false);
           }).pipe(Effect.provide(runtimeServices));
@@ -2806,8 +2784,6 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
             ),
             Layer.provideMerge(NodeServices.layer),
             Layer.provideMerge(BackgroundPolicyAlwaysRunLayer),
-            Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-            Layer.provideMerge(FeadsService.layerTest()),
           );
           const runtimeServices = yield* Layer.build(providerRegistryLayer).pipe(
             Scope.provide(scope),
@@ -2874,8 +2850,6 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
                 ),
               ),
               Layer.provideMerge(BackgroundPolicyAlwaysRunLayer),
-              Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
-              Layer.provideMerge(FeadsService.layerTest()),
               Layer.provideMerge(
                 mockCommandSpawnerLayer((command, args) => {
                   if (command === "cursor-agent") {
@@ -2921,6 +2895,7 @@ it.layer(Layer.mergeAll(TestNodeServices, ServerSettingsModule.layerTest(), Test
                 "cursor",
                 "grok",
                 "opencode",
+                "phi", // exowatt
                 "pi",
               ]);
               assert.strictEqual(cursorProvider?.enabled, false);

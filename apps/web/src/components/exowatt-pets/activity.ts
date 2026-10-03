@@ -1,4 +1,4 @@
-import type { OrchestrationLatestTurn } from "@t3tools/contracts";
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts";
 import type { PetActivity } from "./vendor/core/animation";
 
 export interface P3PetActivityInput {
@@ -6,7 +6,8 @@ export interface P3PetActivityInput {
   readonly isWorking: boolean;
   readonly hasPendingApproval: boolean;
   readonly hasPendingUserInput: boolean;
-  readonly latestTurnOutcome: OrchestrationLatestTurn["state"] | null;
+  /** The latest run's status. */
+  readonly latestTurnOutcome: OrchestrationV2RunStatus | null;
   readonly completedAt: string | null;
   readonly hasThreadError: boolean;
 }
@@ -18,7 +19,7 @@ export function resolveP3PetActivity(
 ): PetActivity {
   if (input.hasPendingApproval || input.hasPendingUserInput) return "waiting-for-user";
   if (input.isWorking) return "working";
-  if (input.hasThreadError || input.latestTurnOutcome === "error") return "error";
+  if (input.hasThreadError || input.latestTurnOutcome === "failed") return "error";
   if (
     previous?.threadKey === input.threadKey &&
     input.latestTurnOutcome === "completed" &&

@@ -78,14 +78,12 @@ import {
   type MaintainScrollAtEndOptions,
 } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
-import { normalizeCompactToolLabel } from "@t3tools/client-runtime/work-log/presentation";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import {
   type TimelineEntry,
   providerErrorPresentation,
   createMessageAttachmentPreviewProjector,
   selectMessageImageResources,
-  type WorkspaceState,
   workEntryDisplayIndicatesToolFailure,
   workEntrySignalsSevereFailure,
   workLogEntryIsToolLike,
@@ -156,7 +154,6 @@ import {
   buildExpandedImagePreview,
   ExpandedImagePreview,
 } from "./ExpandedImagePreview";
-import { SubagentIcon } from "../SubagentIcon";
 import {
   SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
   SnapShotAttachmentDetails,
@@ -216,7 +213,6 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
-import { extractTrailingRouteDirective, formatRouteCaption } from "~/lib/exowattRouteDirective";
 import {
   ContextChipPopover as UserMessageContextPopover,
   ContextChipShell,
@@ -370,8 +366,6 @@ function TimelineListFooter({ composerInset }: { readonly composerInset: number 
   );
 }
 const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">> = [];
-const EMPTY_THREADS_DIGESTS: ReadonlyArray<ExowattThreadsDigest> = [];
-const EMPTY_THREADS_NOTES: ReadonlyArray<ExowattThreadsNote> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   animated: false,
   on: {
@@ -1804,9 +1798,6 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow row={row} /> : null}
       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
-      {row.kind === "agent-digest" ? <AgentDigestTimelineRow row={row} /> : null}
-      {row.kind === "agent-note" ? <AgentNoteTimelineRow row={row} /> : null}
-      {row.kind === "workspace-state" ? <WorkspaceStateTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
         <AssistantTimelineRow row={row} />
@@ -2090,9 +2081,6 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     ],
   );
 
-  // Exowatt Command Center: a trailing <route_to> block is the routing
-  // directive, not something the user typed; show it as a caption instead.
-  const routed = extractTrailingRouteDirective(resolvedContext.text);
   return (
     <div className="group flex flex-col items-end gap-1">
       {userMessage.isAutomation ? (
@@ -2239,7 +2227,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
         <div onCopyCapture={onBodyCopyCapture}>
           <CollapsibleUserMessageBody
-            text={routed.promptText}
+            text={resolvedContext.text}
             renderContextReference={renderContextReference}
             skills={ctx.skills}
             markdownCwd={ctx.markdownCwd}
@@ -2643,82 +2631,6 @@ function AssistantMessageMeta({
         </Tooltip>
       )}
     </div>
-  );
-}
-
-function AgentDigestTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-digest" }> }) {
-  const ctx = use(TimelineRowCtx);
-  const { digest } = row;
-  const model =
-    digest.model && /luna/i.test(digest.model)
-      ? "Luna"
-      : formatSubagentModelLabel(digest.model, null);
-  return (
-    <div
-      className={cn(
-        "min-w-0 border-l-2 py-0.5 pl-3",
-        digest.tone === "error"
-          ? "border-destructive"
-          : digest.tone === "muted"
-            ? "border-border"
-            : "border-info/50",
-      )}
-      data-threads-digest-tone={digest.tone}
-    >
-      <div className="mb-1 flex min-w-0 items-baseline gap-2 text-xs text-muted-foreground">
-        <span className="truncate font-medium text-foreground">{digest.title}</span>
-        <span className="shrink-0">reports</span>
-        {model ? <span className="shrink-0">{model}</span> : null}
-        <span className="ms-auto shrink-0 tabular-nums text-muted-foreground/70">
-          {formatDayAwareTimestamp(digest.createdAt, ctx.timestampFormat)}
-        </span>
-      </div>
-      <ChatMarkdown
-        text={digest.text}
-        cwd={ctx.markdownCwd}
-        threadRef={ctx.threadRef ?? undefined}
-        lineBreaks={shouldPreserveAssistantLineBreaks(digest.text)}
-        skills={ctx.skills}
-        onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-        onImageExpand={ctx.onImageExpand}
-      />
-    </div>
-  );
-}
-
-function AgentNoteTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-note" }> }) {
-  const ctx = use(TimelineRowCtx);
-  const { note } = row;
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 items-baseline gap-2 border-l-2 border-dashed py-0.5 pl-3 text-xs",
-        note.tone === "error"
-          ? "border-destructive/60 text-destructive-foreground"
-          : "border-border text-muted-foreground",
-      )}
-      data-threads-note-kind={note.kind}
-      data-threads-note-tone={note.tone}
-    >
-      <span className="min-w-0 truncate">{note.text}</span>
-      <span className="ms-auto shrink-0 tabular-nums text-muted-foreground/70">
-        {formatDayAwareTimestamp(note.createdAt, ctx.timestampFormat)}
-      </span>
-    </div>
-  );
-}
-
-/** "via Threads" under a user message another thread forwarded here. */
-function ForwardedViaCaption({ origin }: { origin: NonNullable<ChatMessage["origin"]> }) {
-  const ctx = use(TimelineRowCtx);
-  const sourceThread = useThreadShell({
-    environmentId: ctx.activeThreadEnvironmentId,
-    threadId: origin.threadId,
-  });
-  return (
-    <p data-forwarded-via className="max-w-[80%] truncate pe-1 text-2xs text-muted-foreground/70">
-      via {sourceThread?.title ?? "another thread"}
-    </p>
   );
 }
 
@@ -4965,70 +4877,6 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   }
 
   return workToneIcon(workEntry.tone).iconName;
-}
-
-function workspaceStateLabel(endState: WorkspaceState["endState"]): string {
-  switch (endState) {
-    case "complete":
-      return "Complete";
-    case "awaiting-human":
-      return "Awaiting you";
-    case "mid-work":
-      return "Mid-work";
-    case "blocked-approval":
-      return "Blocked on approval";
-  }
-}
-
-const WorkspaceStateTimelineRow = memo(function WorkspaceStateTimelineRow(props: {
-  row: Extract<MessagesTimelineRow, { kind: "workspace-state" }>;
-}) {
-  const { workspaceState } = props.row;
-  return (
-    <section className="mx-auto my-3 w-full max-w-3xl rounded-xl border border-primary/20 bg-primary/[0.035] px-4 py-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium text-foreground">Session state</span>
-        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-          {workspaceStateLabel(workspaceState.endState)}
-        </span>
-      </div>
-      {workspaceState.question ? (
-        <p className="mt-2 font-medium text-foreground">{workspaceState.question}</p>
-      ) : null}
-      {workspaceState.openItems.length > 0 ? (
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-          {workspaceState.openItems.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      ) : null}
-      {workspaceState.feadsEpic ? (
-        <a
-          className="mt-2 inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-primary hover:underline"
-          href={`https://feads.apps.exowatt.com/#/issues?issue=${encodeURIComponent(workspaceState.feadsEpic)}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {workspaceState.feadsEpic}
-        </a>
-      ) : null}
-    </section>
-  );
-});
-
-function capitalizePhrase(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return value;
-  }
-  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
-}
-
-function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
-  if (!workEntry.toolTitle) {
-    return capitalizePhrase(normalizeCompactToolLabel(workEntry.label));
-  }
-  return capitalizePhrase(normalizeCompactToolLabel(workEntry.toolTitle));
 }
 
 const stopRowToggle = (e: { stopPropagation: () => void }) => e.stopPropagation();

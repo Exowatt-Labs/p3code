@@ -93,8 +93,6 @@ function ThreadHeader(
     readonly onToggleInspector: () => void;
     readonly onOpenGitInspector: () => void;
     readonly onOpenFilesInspector: () => void;
-    /** Exowatt: opens the thread Hub screen (outputs and sources). */
-    readonly onOpenHub?: () => void;
   },
 ) {
   const navigation = useNavigation();
@@ -126,13 +124,6 @@ function ThreadHeader(
         onPress: () => onOpenTerminal(null),
       });
     }
-    if (props.onOpenHub) {
-      actions.push({
-        accessibilityLabel: "Open hub",
-        icon: "cube",
-        onPress: props.onOpenHub,
-      });
-    }
     actions.push({
       accessibilityLabel: "Open git controls",
       icon: "point.topleft.down.curvedto.point.bottomright.up",
@@ -153,7 +144,6 @@ function ThreadHeader(
     onOpenTerminal,
     onMergeBack,
     props.onOpenGitInspector,
-    props.onOpenHub,
     toggleAuxiliaryPane,
     props.onReturnToThread,
     props.hasThreadCwd,
@@ -553,15 +543,6 @@ function ThreadRouteContent(
     setInspectorSelection({ routeThreadIdentity, mode: "git" });
     showAuxiliaryPane("inspector");
   }, [fileInspector.supported, navigation, routeThreadIdentity, selectedThread, showAuxiliaryPane]);
-  const handleOpenHub = useCallback(() => {
-    if (selectedThread === null) {
-      return;
-    }
-    navigation.navigate("ThreadHub", {
-      environmentId: String(selectedThread.environmentId),
-      threadId: String(selectedThread.id),
-    });
-  }, [navigation, selectedThread]);
   const handleOpenFilesInspector = useCallback(() => {
     if (selectedThread === null || selectedThreadCwd === null) {
       return;
@@ -1117,7 +1098,6 @@ function ThreadRouteContent(
         onToggleInspector={handleToggleInspector}
         onOpenGitInspector={handleOpenGitInspector}
         onOpenFilesInspector={handleOpenFilesInspector}
-        onOpenHub={handleOpenHub}
         onReturnToThread={props.onReturnToThread}
       />
 

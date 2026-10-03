@@ -6,7 +6,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 const COLLAPSED_SECTIONS_KEY = "t3code:exowatt-agents:collapsed-sections";
 const EMPTY: readonly string[] = [];
 
-export type ExowattAgentsSectionId = "agentwatch" | "my-board" | "p3-agents";
+export type ExowattAgentsSectionId = "agentwatch" | "my-board";
 
 /**
  * Which stacked sections of /agents are folded. Device-local like the sidebar's

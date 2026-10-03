@@ -69,33 +69,22 @@ describe("ComposerPendingUserInputPanel", () => {
     expect(markup).toContain("Big bang");
   });
 
+  // exowatt: free-text questions are answered in the composer.
   it("points a free-text question at the composer instead of showing no way to answer", () => {
-    const markup = renderToStaticMarkup(
-      <ComposerPendingUserInputPanel
-        pendingUserInputs={[
-          {
-            requestId: ApprovalRequestId.make("request-free-text"),
-            createdAt: "2026-08-15T00:00:00.000Z",
-            dismissible: false,
-            questions: [
-              {
-                id: "value",
-                header: "Decision",
-                question: "Should I file the request, or will you take it directly?",
-                options: [],
-                multiSelect: false,
-              },
-            ],
-          },
-        ]}
-        respondingRequestIds={[]}
-        answers={{}}
-        questionIndex={0}
-        onToggleOption={() => {}}
-        onAdvance={() => {}}
-        onDismiss={() => {}}
-      />,
-    );
+    const markup = renderPanel({
+      ...prompt,
+      requestId: RuntimeRequestId.make("request-free-text"),
+      dismissible: false,
+      questions: [
+        {
+          id: "value",
+          header: "Decision",
+          question: "Should I file the request, or will you take it directly?",
+          options: [],
+          multiSelect: false,
+        },
+      ],
+    });
 
     expect(markup).toContain("Should I file the request, or will you take it directly?");
     expect(markup).toContain("Type your answer in the composer below.");

@@ -21,11 +21,12 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 describe("ServerSettings response streaming", () => {
-  it("defaults to paragraph buffering", () => {
-    expect(decodeServerSettings({}).responseStreamingMode).toBe("paragraph");
+  // exowatt: P3 keeps token streaming and makes it the default.
+  it("defaults to token streaming", () => {
+    expect(decodeServerSettings({}).responseStreamingMode).toBe("token");
   });
 
-  it.each(["turn", "paragraph"])(
+  it.each(["turn", "paragraph", "token"])(
     "round-trips %s as an environment setting and project override",
     (responseStreamingMode) => {
       const input = {
@@ -37,7 +38,7 @@ describe("ServerSettings response streaming", () => {
     },
   );
 
-  it.each(["token", "unsupported"])("rejects %s in settings snapshots and writes", (mode) => {
+  it.each(["unsupported"])("rejects %s in settings snapshots and writes", (mode) => {
     for (const input of [
       { responseStreamingMode: mode },
       { projectSettingsOverrides: { project: { responseStreamingMode: mode } } },
@@ -1193,6 +1194,28 @@ it("validates remote device hosts and rejects ambiguous host ids", () => {
     decodeDeviceHostSettings({ deviceHosts: [{ ...host, target: "-oProxyCommand=bad" }] }),
   ).toThrow();
   expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
+});
+
+describe("remote health-check timeout", () => {
+  it("defaults existing settings to one second", () => {
+    expect(decodeClientSettings({}).remoteHealthCheckTimeoutSeconds).toBe(1);
+  });
+
+  it.each([1, 2, 5, 10, 30])("round-trips %s seconds", (value) => {
+    const settings = decodeClientSettings({ remoteHealthCheckTimeoutSeconds: value });
+    expect(
+      decodeClientSettings(encodeClientSettings(settings)).remoteHealthCheckTimeoutSeconds,
+    ).toBe(value);
+    expect(
+      decodeClientSettingsPatch({ remoteHealthCheckTimeoutSeconds: value })
+        .remoteHealthCheckTimeoutSeconds,
+    ).toBe(value);
+  });
+
+  it.each([0, -1, 1.5, 3, 60, "5", null])("rejects unsupported timeout %s", (value) => {
+    expect(() => decodeClientSettings({ remoteHealthCheckTimeoutSeconds: value })).toThrow();
+    expect(() => decodeClientSettingsPatch({ remoteHealthCheckTimeoutSeconds: value })).toThrow();
+  });
 });
 
 describe("branch naming settings", () => {

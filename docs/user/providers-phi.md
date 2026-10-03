@@ -49,36 +49,9 @@ ELECTRON_RUN_AS_NODE=1 "$P3_APP/Contents/MacOS/P3 Code" \
 ```
 
 The command discovers the running local server, creates a short-lived authenticated session scoped
-to orchestration read/write, and revokes that session before exiting. If starting the first turn
-fails, it removes the newly created empty thread.
-
-Raw HTTP clients must dispatch `thread.create` followed by `thread.turn.start`. The
-`bootstrap.createThread` convenience is a WebSocket operation; the HTTP endpoint rejects it with
-`thread_turn_start_bootstrap_requires_websocket` instead of silently accepting it and later failing
-on a missing thread.
-
-### Adopt an existing Phi session
-
-A new P3 thread can resume an exact Phi JSONL transcript instead of beginning a fresh conversation:
-
-```bash
-t3 thread start <project-id-or-workspace-root> "Continue from where we stopped" \
-  --title "Resume gateway decision" \
-  --worktree /absolute/path/to/existing/worktree \
-  --adopt-phi-session /absolute/path/to/session.jsonl \
-  --instance phi \
-  --model exowatt/fable \
-  --thinking-level high \
-  --json
-```
-
-Adoption uses Phi's native session-switch operation. P3 does not copy transcript text or edit its
-SQLite database. Before starting Phi, the server verifies that the resolved transcript is a regular
-`.jsonl` file beneath Phi's configured `sessions` directory, that its session header names the same
-working directory as the P3 thread, and that another active P3 thread has not adopted it. Historical
-bindings from stopped threads do not block adoption. Adoption is valid only on a thread's first
-turn; use the exact path rather than `phi --continue`, which can select a different recently modified
-session.
+to orchestration read/write, starts the thread through the server's `thread_create` MCP tool, and
+revokes that session before exiting. Creating the thread and its first message is one step, so a
+failure leaves no empty thread behind.
 
 ## Supported now
 

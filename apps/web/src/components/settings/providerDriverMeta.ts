@@ -6,6 +6,7 @@ import {
   CursorSettings,
   GrokSettings,
   OpenCodeSettings,
+  PhiSettings,
   PiSettings,
   ProviderDriverKind,
 } from "@t3tools/contracts";
@@ -47,10 +48,10 @@ export interface ProviderEnvironmentFieldDefinition {
 }
 
 const PROVIDER_CLIENT_DEFINITIONS: readonly ProviderClientDefinition[] = [
+  // exowatt: Phi, P3's default harness (icon: Pi's, in ProviderInstanceIcon).
   {
     value: ProviderDriverKind.make("phi"),
     label: "Phi",
-    icon: PiAgentIcon,
     badgeLabel: "Stable Adapter",
     settingsSchema: PhiSettings,
   },

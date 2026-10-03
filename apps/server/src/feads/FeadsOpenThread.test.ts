@@ -3,7 +3,6 @@ import {
   type ExowattFeadsIssue,
   ProjectId,
   ProviderInstanceId,
-  type OrchestrationCommand,
   type OrchestrationProjectShell,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -11,8 +10,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
-import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import { ProjectService } from "../project/ProjectService.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as FeadsBridge from "./FeadsBridge.ts";
 import { feadsOpenedThreadComment, openBeadThread } from "./FeadsOpenThread.ts";
@@ -55,19 +54,20 @@ interface HarnessOptions {
 const makeHarness = Effect.fn("makeFeadsOpenThreadHarness")(function* (
   options: HarnessOptions = {},
 ) {
-  const commands = yield* Ref.make<ReadonlyArray<OrchestrationCommand>>([]);
+  const launches = yield* Ref.make<ReadonlyArray<ThreadLaunch.ThreadLaunchInput>>([]);
   const comments = yield* Ref.make<ReadonlyArray<{ issueId: string; text: string }>>([]);
   const project = options.project === undefined ? PROJECT : options.project;
 
   const layer = Layer.mergeAll(
-    Layer.mock(OrchestrationEngineService)({
-      dispatch: (command) =>
-        Ref.update(commands, (recorded) => [...recorded, command]).pipe(
-          Effect.as({ sequence: 42 }),
+    Layer.mock(ThreadLaunch.ThreadLaunchService)({
+      launch: (input) =>
+        Ref.update(launches, (recorded) => [...recorded, input]).pipe(
+          // openBeadThread reads nothing back from the launch result.
+          Effect.as({} as never),
         ),
     }),
-    Layer.mock(ProjectionSnapshotQuery)({
-      getProjectShellById: (projectId) =>
+    Layer.mock(ProjectService)({
+      getShell: (projectId) =>
         Effect.succeed(
           project !== null && projectId === project.id ? Option.some(project) : Option.none(),
         ),
@@ -94,7 +94,7 @@ const makeHarness = Effect.fn("makeFeadsOpenThreadHarness")(function* (
         ),
     }),
   );
-  return { layer, commands, comments };
+  return { layer, launches, comments };
 });
 
 describe("openBeadThread", () => {
@@ -108,22 +108,20 @@ describe("openBeadThread", () => {
       expect(result.commentPosted).toBe(true);
       expect(result.commentError).toBeNull();
 
-      const commands = yield* Ref.get(harness.commands);
-      expect(commands.map((command) => command.type)).toEqual([
-        "thread.create",
-        "thread.turn.start",
-      ]);
-      const [create, turn] = commands;
-      expect(create).toMatchObject({
+      const launches = yield* Ref.get(harness.launches);
+      expect(launches).toHaveLength(1);
+      const [launch] = launches;
+      expect(launch).toMatchObject({
         threadId: result.threadId,
         projectId: PROJECT_ID,
         title: result.title,
         modelSelection: PROJECT_MODEL,
+        workspaceStrategy: { type: "root" },
+        createdBy: "user",
+        creationSource: "server",
       });
       // The brief is the first user message, and it is built server-side.
-      expect(turn).toMatchObject({ threadId: result.threadId });
-      const text =
-        turn?.type === "thread.turn.start" && turn.message !== undefined ? turn.message.text : "";
+      const text = launch?.initialMessage?.text ?? "";
       expect(text).toContain("# forca-oru: Open a bead as a P3 thread");
       expect(text).toContain("**Bead:** task · priority 2 · open · assigned to tim-phi · Forca");
       expect(text).toContain("- **luna**: the REST route does not exist");
@@ -144,7 +142,7 @@ describe("openBeadThread", () => {
       );
       expect(result.commentPosted).toBe(false);
       expect(result.commentError).toBe("not_identified");
-      expect(yield* Ref.get(harness.commands)).toHaveLength(2);
+      expect(yield* Ref.get(harness.launches)).toHaveLength(1);
     }),
   );
 
@@ -162,7 +160,7 @@ describe("openBeadThread", () => {
         Effect.flip,
       );
       expect(blank.reason).toBe("no_issue_id");
-      expect(yield* Ref.get(harness.commands)).toEqual([]);
+      expect(yield* Ref.get(harness.launches)).toEqual([]);
     }),
   );
 });

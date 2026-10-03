@@ -78,6 +78,7 @@ import {
 } from "../ProviderAdapterDriver.ts";
 import { makeProviderFailure, makeProviderRetryTurnItem } from "../ProviderFailure.ts";
 import { turnScopedSelectionTransition } from "../ProviderSelectionTransition.ts";
+import type { ProviderContinuationRequest } from "../ProviderContinuationRequests.ts";
 import {
   makePiRpcConnection,
   parsePiModelSlug,
@@ -227,6 +228,101 @@ export interface PiAdapterV2Options {
   readonly fileSystem: FileSystem.FileSystem;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly serverConfig: ServerConfig.ServerConfig["Service"];
+  /**
+   * Driver kind this adapter reports. Runtimes that speak Pi's RPC protocol
+   * (a Pi fork) reuse the adapter under their own driver; defaults to `pi`.
+   */
+  readonly driver?: ProviderDriverKind;
+  readonly flavor?: PiAdapterV2Flavor;
+  /** Overlay read at every session open, for credentials that can change while the server runs. */
+  readonly sessionEnvironment?: Effect.Effect<NodeJS.ProcessEnv>;
+  /** Required for `flavor.unsolicitedRuns: "continuation"`; see ProviderContinuationRequests. */
+  readonly continuationRequests?: {
+    readonly offer: (request: ProviderContinuationRequest) => Effect.Effect<void>;
+  };
+}
+
+/**
+ * Behavior a Pi-compatible runtime layers on top of the Pi protocol. Every
+ * field is optional; an empty flavor is plain Pi.
+ */
+export interface PiAdapterV2Flavor {
+  /** Product name used in user-facing failure messages. Defaults to "Pi". */
+  readonly label?: string;
+  /**
+   * What to do when the runtime starts an agent run with no T3 turn open
+   * (extension follow-ups, background subagent results). `stop` (default)
+   * terminates the process. `continuation` holds the run's events and asks
+   * the orchestrator for a continuation turn that replays them; a user turn
+   * sent meanwhile joins the run as a follow-up instead.
+   */
+  readonly unsolicitedRuns?: "stop" | "continuation";
+  /**
+   * Send `set_model` with `persist: false`, so a thread's model pick never
+   * rewrites the runtime's own default model.
+   */
+  readonly sessionScopedModelSwitch?: boolean;
+  /** Per-session hooks for protocol events Pi itself does not define. */
+  readonly makeSessionHooks?: (context: PiAdapterV2SessionHookContext) => PiAdapterV2SessionHooks;
+}
+
+export interface PiAdapterV2HookTurn {
+  readonly turnInput: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly providerTurn: OrchestrationV2ProviderTurn;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  /** Stable timeline ordinal for a native item within this turn. */
+  readonly itemOrdinal: (nativeItemId: string) => number;
+}
+
+export interface PiAdapterV2SessionHookContext {
+  readonly driver: ProviderDriverKind;
+  readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+  readonly activeTurn: () => PiAdapterV2HookTurn | null;
+  readonly emit: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<void>;
+  /** Completed notice row in the active turn, shaped like an extension `notify`. */
+  readonly emitNotice: (input: {
+    readonly message: string;
+    readonly notifyType: "info" | "warning" | "error";
+  }) => Effect.Effect<void>;
+  /**
+   * The runtime switched models on its own. `reassertSelection` makes the next
+   * turn re-send the thread's selection even when it did not change.
+   */
+  readonly adoptModel: (input: {
+    readonly model: string;
+    readonly thinkingLevel?: string;
+    readonly reassertSelection: boolean;
+  }) => Effect.Effect<void>;
+}
+
+export interface PiAdapterV2SessionHooks {
+  /** Events the Pi adapter does not handle itself. */
+  readonly onUnhandledEvent?: (event: PiRpcRecord) => Effect.Effect<void>;
+  /** A turn (user or continuation) became active, before any of its events. */
+  readonly onTurnStart?: (turn: PiAdapterV2HookTurn) => Effect.Effect<void>;
+}
+
+/** A continuation turn answers a held unsolicited run and prompts nothing. */
+const isContinuationTurn = (turnInput: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+  turnInput.message.createdBy === "agent" && turnInput.message.creationSource === "provider";
+
+/** An agent run the runtime started outside a T3 turn, held for its continuation turn. */
+interface PiWake {
+  readonly events: Array<PiRpcRecord>;
+  running: boolean;
+  /** Taken by a user turn or the session closed: its continuation is not needed. */
+  dropped: boolean;
+}
+
+/** Events that must be handled when they arrive, even while a wake is held. */
+function piEventBypassesWake(event: PiRpcRecord): boolean {
+  const type = recordString(event, "type") ?? "";
+  return (
+    type === "extension_ui_request" ||
+    type === "extension_error" ||
+    type === "response" ||
+    type.startsWith("t3.")
+  );
 }
 
 /** Concatenate the `text` fields of a Pi content-block array. */
@@ -240,13 +336,6 @@ function contentText(content: unknown): string {
       return "";
     })
     .join("");
-}
-
-function providerRef(
-  nativeId: string,
-  strength: "strong" | "weak" = "strong",
-): OrchestrationV2ProviderRef {
-  return { driver: PI_PROVIDER, nativeId, strength };
 }
 
 const PI_THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -371,6 +460,17 @@ export function makePiAdapterV2(
   options: PiAdapterV2Options,
 ): ProviderAdapter.ProviderAdapterV2Shape {
   const { idAllocator } = options;
+  // Shadows the module constant so a Pi-compatible runtime reports its own
+  // driver on every event, ref, and derived id.
+  const PI_PROVIDER = options.driver ?? PI_DRIVER_KIND;
+  const label = options.flavor?.label ?? "Pi";
+  const setModelScope = options.flavor?.sessionScopedModelSwitch === true ? { persist: false } : {};
+  const continuationRequests =
+    options.flavor?.unsolicitedRuns === "continuation" ? options.continuationRequests : undefined;
+  const providerRef = (
+    nativeId: string,
+    strength: "strong" | "weak" = "strong",
+  ): OrchestrationV2ProviderRef => ({ driver: PI_PROVIDER, nativeId, strength });
 
   const protocolError = (detail: string, payload?: unknown) =>
     new ProviderAdapter.ProviderAdapterProtocolError({
@@ -412,9 +512,13 @@ export function makePiAdapterV2(
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
+      const environment =
+        options.sessionEnvironment === undefined
+          ? options.environment
+          : { ...options.environment, ...(yield* options.sessionEnvironment) };
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
-        environment: options.environment,
+        environment,
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
@@ -479,6 +583,14 @@ export function makePiAdapterV2(
       // settled. Until orchestration has a first-class provider-initiated run,
       // stop that runtime before it can execute tools without a timeline owner.
       let unsolicitedActivityDetected = false;
+      /** Unsolicited runs held for continuation turns, oldest first. */
+      const wakes: Array<PiWake> = [];
+      // A closed session has no held run to replay, so pending continuations drop.
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          for (const wake of wakes.splice(0)) wake.dropped = true;
+        }),
+      );
       let appliedModel: string | null = null;
       let appliedThinking: string | null = null;
       /** Last thread title synced into pi's session name (`/resume` listing). */
@@ -1116,6 +1228,27 @@ export function makePiAdapterV2(
 
       // ── extension UI prompts ──────────────────────────────
 
+      const emitNotice = Effect.fnUntraced(function* (message: string, notifyType: string) {
+        const turn = threadState?.activeTurn ?? null;
+        if (turn === null || message.length === 0) return;
+        const emittedAt = yield* DateTime.now;
+        const nativeItemId = `notify:${turn.nextItemOrdinal}`;
+        yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
+        yield* emit({
+          type: "turn_item.updated",
+          driver: PI_PROVIDER,
+          turnItem: {
+            ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
+            status: "completed",
+            completedAt: emittedAt,
+            title: "notify",
+            type: "dynamic_tool",
+            toolName: "notify",
+            input: { message, notifyType },
+          },
+        });
+      });
+
       const cancelPrompt = (pending: PendingPiPrompt, resolvedAt: DateTime.Utc) =>
         Effect.gen(function* () {
           yield* connection
@@ -1167,29 +1300,8 @@ export function makePiAdapterV2(
         const nativeRequestId = recordString(event, "id");
         if (method === undefined) return;
         if (method === "notify") {
-          const state = threadState;
-          const turn = state?.activeTurn ?? null;
           const message = recordString(event, "message") ?? "";
-          if (turn === null || message.length === 0) return;
-          const emittedAt = yield* DateTime.now;
-          const nativeItemId = `notify:${turn.nextItemOrdinal}`;
-          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
-          yield* emit({
-            type: "turn_item.updated",
-            driver: PI_PROVIDER,
-            turnItem: {
-              ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
-              status: "completed",
-              completedAt: emittedAt,
-              title: "notify",
-              type: "dynamic_tool",
-              toolName: "notify",
-              input: {
-                message,
-                notifyType: recordString(event, "notifyType") ?? "info",
-              },
-            },
-          });
+          yield* emitNotice(message, recordString(event, "notifyType") ?? "info");
           return;
         }
         if (
@@ -1544,9 +1656,88 @@ export function makePiAdapterV2(
         );
       };
 
+      const hookTurn = (state: PiThreadState, turn: ActivePiTurn): PiAdapterV2HookTurn => ({
+        turnInput: turn.turnInput,
+        providerTurn: turn.providerTurn,
+        providerThread: state.providerThread,
+        itemOrdinal: (nativeItemId) => itemOrdinal(turn, nativeItemId),
+      });
+
+      const sessionHooks: PiAdapterV2SessionHooks =
+        options.flavor?.makeSessionHooks?.({
+          driver: PI_PROVIDER,
+          providerSessionId: input.providerSessionId,
+          activeTurn: () => {
+            const state = threadState;
+            return state?.activeTurn == null ? null : hookTurn(state, state.activeTurn);
+          },
+          emit,
+          emitNotice: ({ message, notifyType }) => emitNotice(message, notifyType),
+          adoptModel: Effect.fnUntraced(function* ({ model, thinkingLevel, reassertSelection }) {
+            // Recording the runtime's model as the applied one makes the next
+            // selection differ from it, so applySelection sends the thread's
+            // model again (or restores the baseline for the default slug).
+            if (reassertSelection) {
+              appliedModel = model;
+              appliedThinking = thinkingLevel ?? null;
+            }
+            contextWindow = modelContextWindows.get(model) ?? contextWindow;
+            const updatedAt = yield* DateTime.now;
+            sessionEntity = { ...sessionEntity, model, updatedAt };
+            yield* emit({
+              type: "provider_session.updated",
+              driver: PI_PROVIDER,
+              providerSession: sessionEntity,
+            });
+          }),
+        }) ?? {};
+
+      /**
+       * Holds an agent run the runtime started on its own and asks the
+       * orchestrator for the continuation turn that will replay it.
+       */
+      const openWake = Effect.fnUntraced(function* (state: PiThreadState, event: PiRpcRecord) {
+        const threadId = state.providerThread.appThreadId;
+        if (continuationRequests === undefined || threadId === null) return false;
+        const wake: PiWake = { events: [event], running: true, dropped: false };
+        wakes.push(wake);
+        yield* Effect.logInfo(`${label} started a run on its own; asking for a continuation.`, {
+          providerThreadId: state.providerThread.id,
+        });
+        yield* continuationRequests.offer({
+          threadId,
+          providerThreadId: state.providerThread.id,
+          driver: PI_PROVIDER,
+          detail: `${label} continued on its own.`,
+          notification: {
+            source: { kind: "background_task" },
+            outcome: "updated",
+            summary: `${label} continued on its own`,
+          },
+          dispatchIfCurrent: (dispatch) =>
+            wake.dropped ? Effect.succeed(Option.none()) : Effect.map(dispatch, Option.some),
+          clearIfCurrent: () =>
+            Effect.sync(() => {
+              wake.dropped = true;
+              const index = wakes.indexOf(wake);
+              if (index >= 0) wakes.splice(index, 1);
+            }),
+        });
+        return true;
+      });
+
       const handleSessionEvent = Effect.fnUntraced(function* (event: PiRpcRecord) {
         const state = threadState;
         const turn = state?.activeTurn ?? null;
+        if (turn === null && state !== null && continuationRequests !== undefined) {
+          const held = wakes.at(-1);
+          if (held?.running === true && !piEventBypassesWake(event)) {
+            held.events.push(event);
+            if (event["type"] === "agent_settled") held.running = false;
+            return;
+          }
+          if (event["type"] === "agent_start" && (yield* openWake(state, event))) return;
+        }
         switch (event["type"]) {
           case "agent_start": {
             if (turn === null) {
@@ -1605,7 +1796,8 @@ export function makePiAdapterV2(
             yield* completeOpenStreamItems(turn);
             if (recordString(message, "stopReason") === "error" && turn.failure === null) {
               turn.failure = makeProviderFailure({
-                message: recordString(message, "errorMessage") ?? "Pi reported a model error.",
+                message:
+                  recordString(message, "errorMessage") ?? `${label} reported a model error.`,
                 class: "provider_error",
               });
             }
@@ -1657,7 +1849,7 @@ export function makePiAdapterV2(
                 return;
               }
               const errorMessage =
-                recordString(event, "errorMessage") ?? "Pi context compaction failed.";
+                recordString(event, "errorMessage") ?? `${label} context compaction failed.`;
               yield* emitCompaction(turn, compaction, "failed", {
                 summary: errorMessage.slice(0, 1_000),
               });
@@ -1697,7 +1889,7 @@ export function makePiAdapterV2(
             );
             const retryDelayMs = Math.max(0, Math.trunc(recordNumber(event, "delayMs") ?? 0));
             const failure = makeProviderFailure({
-              message: recordString(event, "errorMessage") ?? "Pi provider request failed.",
+              message: recordString(event, "errorMessage") ?? `${label} provider request failed.`,
               class: "provider_error",
               retryable: true,
             });
@@ -1739,7 +1931,7 @@ export function makePiAdapterV2(
               return;
             }
             const failure = makeProviderFailure({
-              message: recordString(event, "finalError") ?? "Pi auto-retry failed.",
+              message: recordString(event, "finalError") ?? `${label} auto-retry failed.`,
               class: "provider_error",
               retryable: false,
             });
@@ -1812,7 +2004,7 @@ export function makePiAdapterV2(
               }
               if (!compactTurn.sawCompaction) {
                 compactTurn.failure = makeProviderFailure({
-                  message: recordString(event, "error") ?? "Pi compact failed.",
+                  message: recordString(event, "error") ?? `${label} compact failed.`,
                   class: "provider_error",
                 });
                 if (state !== null) yield* finalizeTurn(state);
@@ -1860,7 +2052,7 @@ export function makePiAdapterV2(
                   : null;
             if (failedTurn !== null) {
               failedTurn.failure = makeProviderFailure({
-                message: recordString(event, "error") ?? "Pi rejected the prompt.",
+                message: recordString(event, "error") ?? `${label} rejected the prompt.`,
                 class: "provider_error",
               });
               if (state !== null) yield* finalizeTurn(state);
@@ -1919,8 +2111,17 @@ export function makePiAdapterV2(
             return;
           }
           default:
+            if (sessionHooks.onUnhandledEvent !== undefined) {
+              yield* sessionHooks.onUnhandledEvent(event);
+            }
             return;
         }
+      });
+
+      /** Feeds a held run's events to the turn now active on this session. */
+      const replayWake = Effect.fnUntraced(function* (wake: PiWake) {
+        wake.dropped = true;
+        for (const event of wake.events.splice(0)) yield* handleSessionEvent(event);
       });
 
       yield* Effect.gen(function* () {
@@ -1935,6 +2136,7 @@ export function makePiAdapterV2(
               // Transport death finalizes any live turn. Stop-with-restart
               // closes the provider stream cleanly; only an unexpected death
               // is surfaced as an event-stream failure.
+              for (const wake of wakes.splice(0)) wake.dropped = true;
               const state = threadState;
               const interrupted = state?.activeTurn?.interrupted === true;
               if (state?.activeTurn != null) {
@@ -1942,7 +2144,7 @@ export function makePiAdapterV2(
                   ? null
                   : makeProviderFailure({
                       cause,
-                      message: "Pi process exited unexpectedly.",
+                      message: `${label} process exited unexpectedly.`,
                       class: "transport_error",
                     });
                 yield* finalizeTurn(state, false);
@@ -1956,7 +2158,9 @@ export function makePiAdapterV2(
               } else {
                 yield* updateProviderSession(
                   "error",
-                  interrupted ? "Pi process was stopped." : "Pi process exited unexpectedly.",
+                  interrupted
+                    ? `${label} process was stopped.`
+                    : `${label} process exited unexpectedly.`,
                 );
                 yield* Queue.fail(
                   events,
@@ -2109,7 +2313,11 @@ export function makePiAdapterV2(
           // Returning to "Pi default" after an explicit pick has to replay the
           // captured baseline, otherwise Pi stays on the last model applied.
           if (appliedModel !== null && baselineModel !== null) {
-            const restoredModel = yield* request({ type: "set_model", ...baselineModel });
+            const restoredModel = yield* request({
+              type: "set_model",
+              ...baselineModel,
+              ...setModelScope,
+            });
             contextWindow = rememberModelContextWindow(restoredModel);
             appliedModel = null;
             const updatedAt = yield* DateTime.now;
@@ -2143,6 +2351,7 @@ export function makePiAdapterV2(
             type: "set_model",
             provider: parsed.provider,
             modelId: parsed.modelId,
+            ...setModelScope,
           });
           contextWindow = rememberModelContextWindow(selectedModel);
           appliedModel = modelSelection.model;
@@ -2275,11 +2484,15 @@ export function makePiAdapterV2(
             // The orchestrator adopts a fork under its already-allocated row.
             // Future session updates must retain that authoritative identity.
             state.providerThread = turnInput.providerThread;
-            yield* applySelection(turnInput.modelSelection);
+            // A continuation turn replays a run the runtime already started,
+            // so it applies no selection and sends no prompt.
+            const continuation =
+              continuationRequests !== undefined && isContinuationTurn(turnInput);
+            if (!continuation) yield* applySelection(turnInput.modelSelection);
             // Mirror the thread title into pi's session name so the session
             // stays identifiable in pi's own /resume listing. Best-effort:
             // naming must never block a turn.
-            if (turnInput.appThread.title !== appliedSessionName) {
+            if (!continuation && turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",
                 name: turnInput.appThread.title,
@@ -2297,11 +2510,16 @@ export function makePiAdapterV2(
             // extension's before_agent_start system-prompt hook, never by
             // wrapping the user text: a wrapped first message would no
             // longer start with "/" and slash commands would stop expanding.
-            const compactCommand = parsePiCompactCommand(turnInput.message.text);
+            const compactCommand = continuation
+              ? null
+              : parsePiCompactCommand(turnInput.message.text);
             const payload =
-              compactCommand === null
-                ? yield* resolvePromptPayload(turnInput.message.text, turnInput.message.attachments)
-                : null;
+              continuation || compactCommand !== null
+                ? null
+                : yield* resolvePromptPayload(
+                    turnInput.message.text,
+                    turnInput.message.attachments,
+                  );
             const startedAt = yield* DateTime.now;
             const syntheticNativeTurnId = `${state.providerThread.id}:attempt:${turnInput.attemptId}`;
             const providerTurn: OrchestrationV2ProviderTurn = {
@@ -2348,6 +2566,9 @@ export function makePiAdapterV2(
             // and answered instead of deadlocking the caller.
             yield* Effect.gen(function* () {
               state.activeTurn = activeTurn;
+              // The runtime is mid-run on its own: this prompt joins that run
+              // as a follow-up, so the turn takes the held run's events.
+              const joinsWake = !continuation && wakes.at(-1)?.running === true;
               if (compactCommand !== null) {
                 yield* connection.send(compactRpcRecord(compactCommand));
                 pendingCompactResponses.push({
@@ -2358,6 +2579,7 @@ export function makePiAdapterV2(
                 yield* connection.send({
                   type: "prompt",
                   message: payload.message,
+                  ...(joinsWake ? { streamingBehavior: "followUp" } : {}),
                   ...(payload.images.length === 0 ? {} : { images: payload.images }),
                 });
                 pendingPromptResponses.push({
@@ -2379,6 +2601,18 @@ export function makePiAdapterV2(
               yield* updateProviderSession("running", null);
               if (outOfTurnExtensionErrors.length > 0) {
                 yield* Queue.offer(connection.events, { type: "t3.flush_extension_errors" });
+              }
+              if (sessionHooks.onTurnStart !== undefined) {
+                yield* sessionHooks.onTurnStart(hookTurn(state, activeTurn));
+              }
+              if (continuation) {
+                const wake = wakes.shift();
+                // A user turn already took the run: nothing is left to replay.
+                if (wake === undefined) yield* finalizeTurn(state);
+                else yield* replayWake(wake);
+              } else if (joinsWake) {
+                const wake = wakes.pop();
+                if (wake !== undefined) yield* replayWake(wake);
               }
             }).pipe(
               sessionEventPermit.withPermits(1),
@@ -2740,7 +2974,7 @@ export function makePiAdapterV2(
             // This short-lived process never prompts or runs user extensions.
             const forkLaunch = buildPiRpcLaunch({
               launchArgs: resolvedLaunchArgs.args,
-              environment: options.environment,
+              environment,
               mcpSession: undefined,
               extensionPath: undefined,
               disableExtensions: true,

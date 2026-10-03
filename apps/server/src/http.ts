@@ -6,7 +6,6 @@ import {
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
-import * as ByteSize from "effect/ByteSize";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -47,16 +46,9 @@ import {
   failEnvironmentInternal,
 } from "./auth/http.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
-import {
-  MAX_VOICE_WAV_BYTES,
-  transcribeWav,
-  validateWav,
-  VoiceInvalidAudioError,
-} from "./voice/VoiceTranscription.ts";
 import { browserApiCorsAllowedHeaders, browserApiCorsAllowedMethods } from "./httpCors.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
-export const VOICE_TRANSCRIPTION_PATH = "/api/voice/transcribe";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
 const DESKTOP_RENDERER_ORIGINS = ["t3code://app", "t3code-dev://app"];
 const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
@@ -379,64 +371,6 @@ export const otlpTracesProxyRouteLayer = HttpRouter.add(
   ),
 );
 
-/**
- * Raw WAV endpoint used by the client-runtime voice helper. It intentionally lives
- * outside the JSON API contract because the request is a bounded binary body.
- */
-export const voiceTranscriptionRouteLayer = HttpRouter.add(
-  "POST",
-  VOICE_TRANSCRIPTION_PATH,
-  Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const contentLength = request.headers["content-length"];
-    if (contentLength !== undefined) {
-      const parsedLength = Number(contentLength);
-      if (!Number.isSafeInteger(parsedLength) || parsedLength < 0) {
-        return HttpServerResponse.text("Invalid Content-Length.", { status: 400 });
-      }
-      if (parsedLength > MAX_VOICE_WAV_BYTES) {
-        return HttpServerResponse.text("Audio body is too large.", { status: 413 });
-      }
-    }
-    const contentType = request.headers["content-type"];
-    const wav = yield* request.arrayBuffer.pipe(
-      Effect.map((body) => new Uint8Array(body)),
-      Effect.provideService(HttpServerRequest.MaxBodySize, ByteSize.bytes(MAX_VOICE_WAV_BYTES)),
-      Effect.mapError(() => new VoiceInvalidAudioError({ reason: "oversized" })),
-    );
-    yield* validateWav(wav, contentType);
-    return yield* transcribeWav(wav).pipe(
-      Effect.map((transcript) =>
-        HttpServerResponse.text(transcript, {
-          contentType: "text/plain; charset=utf-8",
-          headers: { "cache-control": "no-store" },
-        }),
-      ),
-    );
-  }).pipe(
-    Effect.catchTags({
-      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
-      EnvironmentInternalError: HttpServerRespondable.toResponse,
-      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
-      VoiceInvalidAudioError: (error) =>
-        Effect.succeed(
-          HttpServerResponse.text(`Invalid audio (${error.reason}).`, {
-            status: error.reason === "oversized" ? 413 : 400,
-          }),
-        ),
-      VoiceCredentialError: () =>
-        Effect.succeed(
-          HttpServerResponse.text("Voice transcription is not configured.", { status: 503 }),
-        ),
-      VoiceGatewayError: () =>
-        Effect.succeed(
-          HttpServerResponse.text("Voice transcription gateway request failed.", { status: 502 }),
-        ),
-    }),
-  ),
-);
-
 const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([OTLP_TRACES_PROXY_PATH]);
 
 // Skips the HTTP server span for UNTRACED_REQUEST_PATHS. That span starts
@@ -452,59 +386,51 @@ export const untracedRequestsLayer = Layer.succeed(HttpMiddleware.TracerDisabled
   );
 });
 
-export const assetRouteLayer = Layer.merge(
-  voiceTranscriptionRouteLayer,
-  HttpRouter.add(
-    "GET",
-    `${ASSET_ROUTE_PREFIX}/*`,
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const url = HttpServerRequest.toURL(request);
-      if (Option.isNone(url)) {
-        return HttpServerResponse.text("Bad Request", { status: 400 });
-      }
+export const assetRouteLayer = HttpRouter.add(
+  "GET",
+  `${ASSET_ROUTE_PREFIX}/*`,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const url = HttpServerRequest.toURL(request);
+    if (Option.isNone(url)) {
+      return HttpServerResponse.text("Bad Request", { status: 400 });
+    }
 
-      const suffix = url.value.pathname.slice(`${ASSET_ROUTE_PREFIX}/`.length);
-      const separatorIndex = suffix.indexOf("/");
-      if (separatorIndex <= 0) {
-        return HttpServerResponse.text("Not Found", { status: 404 });
-      }
+    const suffix = url.value.pathname.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+    const separatorIndex = suffix.indexOf("/");
+    if (separatorIndex <= 0) {
+      return HttpServerResponse.text("Not Found", { status: 404 });
+    }
 
-      const asset = yield* resolveAsset(
-        suffix.slice(0, separatorIndex),
-        suffix.slice(separatorIndex + 1),
-      );
-      if (!asset) {
-        return HttpServerResponse.text("Not Found", { status: 404 });
-      }
-      if (asset.kind === "github-media") {
-        return yield* githubMediaResponse(asset, request.headers).pipe(
-          Effect.tapError((cause) =>
-            Effect.logWarning("Failed to fetch GitHub media.", { url: asset.url, cause }),
-          ),
-          Effect.orElseSucceed(() =>
-            HttpServerResponse.empty({
-              status: 502,
-              headers: {
-                "cache-control": "private, no-store",
-                "x-content-type-options": "nosniff",
-              },
-            }),
-          ),
-        );
-      }
-      return yield* assetFileResponse(
-        asset,
-        request.method === "GET" ? request.headers.range : undefined,
-        request.headers["if-range"],
-        request.method === "HEAD" ? "HEAD" : "GET",
-      ).pipe(
+    const asset = yield* resolveAsset(
+      suffix.slice(0, separatorIndex),
+      suffix.slice(separatorIndex + 1),
+    );
+    if (!asset) {
+      return HttpServerResponse.text("Not Found", { status: 404 });
+    }
+    if (asset.kind === "github-media") {
+      return yield* githubMediaResponse(asset, request.headers).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Failed to fetch GitHub media.", { url: asset.url, cause }),
+        ),
         Effect.orElseSucceed(() =>
-          HttpServerResponse.text("Internal Server Error", { status: 500 }),
+          HttpServerResponse.empty({
+            status: 502,
+            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+          }),
         ),
       );
-    }),
-  ),
+    }
+    return yield* assetFileResponse(
+      asset,
+      request.method === "GET" ? request.headers.range : undefined,
+      request.headers["if-range"],
+      request.method === "HEAD" ? "HEAD" : "GET",
+    ).pipe(
+      Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
+    );
+  }),
 );
 
 export const attachmentUploadRouteLayer = HttpRouter.add(

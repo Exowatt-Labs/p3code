@@ -14,7 +14,7 @@ import {
   ThreadsCreateProjectResult,
   ThreadsCreateThreadInput,
   ThreadsCreateThreadResult,
-  EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS,
+  EXOWATT_THREAD_TOOL_DESCRIPTIONS,
   ThreadsDeleteProjectInput,
   ThreadsDeleteThreadInput,
   ThreadsDiffInput,
@@ -34,11 +34,8 @@ import {
   ThreadsSearchInput,
   ThreadsSearchResult,
   ThreadsSnoozeInput,
-  ThreadsArtifactsInput,
-  ThreadsArtifactsResult,
   ThreadsSummariesInput,
   ThreadsSummariesToolResult,
-  ThreadsSuperviseInput,
   ThreadsThreadDetail,
   ThreadsThreadListInput,
   ThreadsThreadListResult,
@@ -54,18 +51,18 @@ import { Tool, Toolkit } from "effect/unstable/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
-import * as OrchestrationEngine from "../../../orchestration/Services/OrchestrationEngine.ts";
-import * as ProjectionSnapshotQuery from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
-import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
+import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
-  OrchestrationEngine.OrchestrationEngineService,
-  ProjectionSnapshotQuery.ProjectionSnapshotQuery,
-  // `thread_diff` reads checkpoint patches; `project_create`/`project_update`
-  // normalize a workspace root the same way the WebSocket layer does.
+  ThreadManagement.ThreadManagementService,
+  ThreadLaunch.ThreadLaunchService,
+  ThreadSearch.ThreadSearch,
+  ProjectService.ProjectService,
   CheckpointDiffQuery.CheckpointDiffQuery,
-  WorkspacePaths.WorkspacePaths,
 ];
 
 export const ProjectListTool = Tool.make("project_list", {
@@ -117,7 +114,7 @@ export const ProjectDeleteTool = Tool.make("project_delete", {
 
 export const ThreadListTool = Tool.make("thread_list", {
   description:
-    'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"], includeSettled: false` is what the user must still look at (it drops the threads they already moved to the settled shelf). Every row carries `settled`, `settledAt` and `settledOverride`. Pass a parseable ISO `updatedAfter` to return only threads whose `updatedAt`, latest turn `requestedAt`, or latest turn `completedAt` is strictly newer. The result echoes it, includes `total` and `hasMore`, and provides a `serverTime` read boundary: use that boundary as the next `updatedAfter` only when `hasMore` is false; when true, repeat the same `updatedAfter` with a larger `limit`. Read-only.',
+    'List threads, most recently updated first, with where each stands (running, needs-you, finished, failed, idle, archived). Filter by project and by state; `state: ["needs-you"], includeSettled: false` is what the user must still look at (it drops the threads they already moved to the settled shelf). Every row carries `settled`, `settledAt` and `settledOverride`. Pass a parseable ISO `updatedAfter` to return only threads whose `updatedAt`, latest run `requestedAt`, or latest run `completedAt` is strictly newer. Provider subagent threads are left out unless `includeSubagents: true`. The result echoes it, includes `total` and `hasMore`, and provides a `serverTime` read boundary: use that boundary as the next `updatedAfter` only when `hasMore` is false; when true, repeat the same `updatedAfter` with a larger `limit`. Read-only.',
   parameters: ThreadsThreadListInput,
   success: ThreadsThreadListResult,
   failure: ThreadsToolError,
@@ -143,7 +140,7 @@ export const ThreadTranscriptTool = Tool.make("thread_transcript", {
 
 export const ThreadSummariesTool = Tool.make("thread_summaries", {
   description:
-    "Read the summaries a thread already produced, without running a model: the assistant's final message of the latest turn, latestWorkspaceState (the latest turn's endState, question, openItems, feadsEpic, and recordedAt; null once another turn starts), the digests its subagents and workflows reported when they finished, and the thread work log of what it did to other threads. Pass exactly one of `threadId` for the existing single-thread response or `threadIds` for `{ summaries: [...] }` in request order; batches accept 1–20 IDs and fail atomically if any thread is missing or archived. pendingRequests remains authoritative for actionable questions. Read-only.",
+    "Read the summaries a thread already produced, without running a model: the assistant's final message of the latest run and the results its subagents reported when they finished. Pass exactly one of `threadId` for the existing single-thread response or `threadIds` for `{ summaries: [...] }` in request order; batches accept 1–20 IDs and fail atomically if any thread is missing or archived. pendingRequests remains authoritative for actionable questions. Read-only.",
   parameters: ThreadsSummariesInput,
   success: ThreadsSummariesToolResult,
   failure: ThreadsToolError,
@@ -154,22 +151,9 @@ export const ThreadSummariesTool = Tool.make("thread_summaries", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-export const ThreadArtifactsTool = Tool.make("thread_artifacts", {
-  description:
-    "Read what a thread produced and consulted, without running a model. `outputs` are files it changed (from tool calls and turn checkpoints), previews it opened, and pull requests linked to it; `sources` are files it read, pages it fetched, web searches, MCP tools, skills, and subagents. Each row carries how many tool items touched it and when it was first and last seen; pinned rows come first. Pass `pinnedOnly` for the user's shortlist. Read-only.",
-  parameters: ThreadsArtifactsInput,
-  success: ThreadsArtifactsResult,
-  failure: ThreadsToolError,
-  dependencies,
-})
-  .annotate(Tool.Title, "Get thread artifacts")
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
-
 export const ThreadStatusTool = Tool.make("thread_status", {
   description:
-    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. latestWorkspaceState contains the latest turn's endState, question, openItems, feadsEpic, and recordedAt, and is null once another turn starts. `pendingRequests` remains authoritative for actionable questions and lists what it is waiting on, in its own words. Read-only.",
+    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. `pendingRequests` lists what it is waiting on, in its own words; `latestRun` is the run to pass as thread_interrupt.turnId. Read-only.",
   parameters: ThreadsThreadTargetInput,
   success: ThreadsThreadStatus,
   failure: ThreadsToolError,
@@ -195,7 +179,7 @@ export const ThreadSearchTool = Tool.make("thread_search", {
 
 export const ThreadDetailTool = Tool.make("thread_detail", {
   description:
-    "Everything about one thread that thread_status leaves out: its model, permission and interaction modes, branch, worktree, linked pull request, whether it is pinned, snoozed, settled or archived, its icon, who dispatched it, and what it is waiting on. Read this before thread_update. Read-only.",
+    "Everything about one thread that thread_status leaves out: its model, permission and interaction modes, branch, worktree, linked pull request, whether it is pinned, snoozed, settled or archived, who created it and from where, and what it is waiting on. Read this before thread_update. Read-only.",
   parameters: ThreadsThreadTargetInput,
   success: ThreadsThreadDetail,
   failure: ThreadsToolError,
@@ -220,7 +204,7 @@ export const ThreadDiffTool = Tool.make("thread_diff", {
   .annotate(Tool.Idempotent, true);
 
 export const ThreadForwardTool = Tool.make("thread_forward", {
-  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadForward,
+  description: EXOWATT_THREAD_TOOL_DESCRIPTIONS.threadForward,
   parameters: ThreadsForwardInput,
   success: ThreadsForwardResult,
   failure: ThreadsToolError,
@@ -230,7 +214,7 @@ export const ThreadForwardTool = Tool.make("thread_forward", {
   .annotate(Tool.Destructive, false);
 
 export const ThreadCreateTool = Tool.make("thread_create", {
-  description: EXOWATT_THREAD_TOOL_DESCRIPTION_VARIANTS.threadCreate,
+  description: EXOWATT_THREAD_TOOL_DESCRIPTIONS.threadCreate,
   parameters: ThreadsCreateThreadInput,
   success: ThreadsCreateThreadResult,
   failure: ThreadsToolError,
@@ -241,7 +225,7 @@ export const ThreadCreateTool = Tool.make("thread_create", {
 
 export const ThreadUpdateTool = Tool.make("thread_update", {
   description:
-    "Change a thread without sending it a message: rename it (or `regenerateTitle: true` to have the server re-derive one), switch its model, permission mode or interaction mode for the next turn, set its icon, branch or worktree, pin or unpin it, snooze it until a time or wake it, settle or unsettle it, archive or restore it. Pass only the fields to change. Does not interrupt a running turn.",
+    "Change a thread without sending it a message: rename it (or `regenerateTitle: true` to have the server re-derive one), switch its model, permission mode or interaction mode for the next turn, set its branch or worktree, pin or unpin it, snooze it until a time or wake it, settle or unsettle it, archive or restore it. Pass only the fields to change. Does not interrupt a running turn.",
   parameters: ThreadsUpdateInput,
   success: ThreadsMutationResult,
   failure: ThreadsToolError,
@@ -264,7 +248,7 @@ export const ThreadRespondTool = Tool.make("thread_respond", {
 
 export const ThreadInterruptTool = Tool.make("thread_interrupt", {
   description:
-    "Stop the turn a thread is running, the way the composer's stop button does. The thread keeps its session and history, so it can be sent a new message right after. Pass `turnId` to be sure you are stopping the turn you looked at.",
+    "Stop the turn a thread is running, the way the composer's stop button does. The thread keeps its session and history, so it can be sent a new message right after. Pass `turnId` (thread_status.latestRun.runId) to be sure you are stopping the run you looked at.",
   parameters: ThreadsInterruptInput,
   success: ThreadsMutationResult,
   failure: ThreadsToolError,
@@ -365,41 +349,6 @@ export const ThreadRevertTool = Tool.make("thread_revert", {
   .annotate(Tool.Title, "Revert to checkpoint")
   .annotate(Tool.Destructive, true);
 
-export const ThreadSuperviseTool = Tool.make("thread_supervise", {
-  description:
-    "Put a thread under server-side supervision so it is nudged if it stalls and restarted once if it crashes. Also releases an existing hold. Quiet by default: nothing is emitted unless something goes wrong.",
-  parameters: ThreadsSuperviseInput,
-  success: ThreadsMutationResult,
-  failure: ThreadsToolError,
-  dependencies,
-})
-  .annotate(Tool.Title, "Supervise thread")
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
-
-export const ThreadReleaseTool = Tool.make("thread_release", {
-  description:
-    "Release a supervision hold after the user has looked at a thread that failed repeatedly, keeping its current policy. Use only when the user asks.",
-  parameters: ThreadsThreadTargetInput,
-  success: ThreadsMutationResult,
-  failure: ThreadsToolError,
-  dependencies,
-})
-  .annotate(Tool.Title, "Release supervision hold")
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
-
-export const ThreadUnsuperviseTool = Tool.make("thread_unsupervise", {
-  description: "Stop supervising a thread. Safe to call on a thread that is not supervised.",
-  parameters: ThreadsThreadTargetInput,
-  success: ThreadsMutationResult,
-  failure: ThreadsToolError,
-  dependencies,
-})
-  .annotate(Tool.Title, "Stop supervising thread")
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
-
 export const ThreadListenTool = Tool.make("thread_listen", {
   description:
     "Wait on a thread until it reaches a milestone: finished, needs-you, or failed. Blocks until then or until timeoutMs elapses, in which case it returns `timeout` and you should call it again. Stay attached until a real milestone; do not report progress in between.",
@@ -423,7 +372,6 @@ export const ThreadsToolkit = Toolkit.make(
   ThreadDetailTool,
   ThreadTranscriptTool,
   ThreadSummariesTool,
-  ThreadArtifactsTool,
   ThreadDiffTool,
   ThreadForwardTool,
   ThreadCreateTool,
@@ -438,11 +386,5 @@ export const ThreadsToolkit = Toolkit.make(
   ThreadSnoozeTool,
   ThreadUnsnoozeTool,
   ThreadRevertTool,
-  ThreadSuperviseTool,
-  ThreadReleaseTool,
-  ThreadUnsuperviseTool,
   ThreadListenTool,
 );
-
-/** @deprecated Use ThreadsToolkit. */
-export const CommandCenterToolkit = ThreadsToolkit;

@@ -22,7 +22,6 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | "rename"
   | "regenerate-title"
-  | "restart-session"
   | "mark-unread"
   | "copy"
   | "copy-path"
@@ -116,23 +115,7 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
-    // Always listed so it is findable right after a P3 restart or upgrade,
-    // when most threads have no live session: disabled then, with the hint in
-    // the label because native menus carry no description.
-    {
-      id: "restart-session" as const,
-      label: state.canRestartSession
-        ? "Restart session"
-        : "Restart session (no session running — next message starts fresh)",
-      icon: "refresh-cw",
-      separatorBefore: true,
-      disabled: !state.canRestartSession,
-    },
-    {
-      id: "rename",
-      label: "Rename thread",
-      icon: "pencil",
-    },
+    { id: "rename", label: "Rename thread", icon: "pencil", separatorBefore: true },
     ...(state.supports.titleRegeneration
       ? [
           {
