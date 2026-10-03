@@ -269,6 +269,8 @@ describe("ProviderInstanceRegistryLive — multi-instance codex slice", () => {
     Layer.provideMerge(Layer.succeed(ProviderEventLoggers, NoOpProviderEventLoggers)),
     Layer.provideMerge(ModelManifest.layerTest),
     Layer.provideMerge(ResetCreditCoordinator.layerTest),
+    Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
+    Layer.provideMerge(FeadsService.layerTest()),
   );
 
   it.live("boots two independent codex instances from a ProviderInstanceConfigMap", () =>
@@ -638,6 +640,8 @@ describe("ProviderInstanceRegistryLive — all drivers slice", () => {
     Layer.provideMerge(Layer.succeed(ProviderEventLoggers, NoOpProviderEventLoggers)),
     Layer.provideMerge(ModelManifest.layerTest),
     Layer.provideMerge(ResetCreditCoordinator.layerTest),
+    Layer.provideMerge(HarnessLaunchEnvironment.layerTest(undefined)),
+    Layer.provideMerge(FeadsService.layerTest()),
   );
 
   it.live("boots one instance of every shipped driver from a single config map", () =>

@@ -24,7 +24,6 @@ import type {
   ModelSelection,
   ProjectId,
   PullRequestListInput,
-  MessageDeliveryMode,
   PreviewAnnotationPayload,
   ProviderApprovalDecision,
   ProviderInteractionMode,
@@ -1219,9 +1218,6 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
   isEnvironmentUnavailable: boolean;
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
-  queueWhileRunning?: boolean;
-  onSendNow?: () => void;
-  onStopAndSend?: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -1255,9 +1251,6 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
         isPreparingWorktree={props.isPreparingWorktree}
         hasSendableContent={props.hasSendableContent}
         preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
-        queueWhileRunning={props.queueWhileRunning ?? false}
-        onSendNow={props.onSendNow}
-        onStopAndSend={props.onStopAndSend}
         onPreviousPendingQuestion={props.onPreviousPendingQuestion}
         onInterrupt={props.onInterrupt}
         onImplementPlanInNewThread={props.onImplementPlanInNewThread}
@@ -1461,13 +1454,7 @@ export interface ChatComposerProps {
 
   // Callbacks
   onCompactContext: () => void;
-  supportsMessageQueue?: boolean;
-  queuedMessageCount?: number;
-  onSend: (
-    e?: { preventDefault: () => void },
-    intent?: ComposerSubmissionIntent,
-    deliveryMode?: MessageDeliveryMode,
-  ) => void;
+  onSend: (e?: { preventDefault: () => void }, intent?: ComposerSubmissionIntent) => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
   onRespondToApproval: (
@@ -3635,9 +3622,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selection: { start: number; end: number };
     contextIds: string[];
   } => {
-    const editorSnapshot = composerEditorRef.current?.readSnapshot();
-    if (editorSnapshot) {
-      return editorSnapshot;
+    const editor = composerEditorRef.current;
+    const editorSnapshot = editor?.readSnapshot();
+    if (editor && editorSnapshot) {
+      return { ...editorSnapshot, selection: editor.readSelectionRange() };
     }
     const expandedCursor = expandCollapsedComposerCursor(promptRef.current, composerCursor);
     return {
@@ -3897,11 +3885,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ]);
 
   const submitComposer = useCallback(
-    (
-      event?: { preventDefault: () => void },
-      intent: ComposerSubmissionIntent = "foreground",
-      deliveryMode?: MessageDeliveryMode,
-    ) => {
+    (event?: { preventDefault: () => void }, intent: ComposerSubmissionIntent = "foreground") => {
       if (noProviderAvailable || isSendDisabled || speechInput.blocksSubmission) {
         event?.preventDefault();
         return;
@@ -3941,7 +3925,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           // ChatView reports its final composed-input preflight through the
           // composer handle before its first asynchronous send step.
           providerInputRejectedRef.current = false;
-          onSend(sendEvent, intent, deliveryMode);
+          onSend(sendEvent, intent);
           return !providerInputRejectedRef.current;
         },
       });
@@ -4136,18 +4120,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onSelectComposerItem(selectedItem);
         return true;
       }
-    }
-    if (
-      key === "Enter" &&
-      !event.shiftKey &&
-      (event.metaKey || event.ctrlKey) &&
-      phase === "running" &&
-      !activePendingProgress
-    ) {
-      // ⌘Enter while a turn runs: stop it and send this message, on every
-      // harness. Plain Enter queues (or steers, per the follow-up setting).
-      submitComposer(undefined, "foreground", "interrupt");
-      return true;
     }
     if (key === "ArrowUp" || key === "ArrowDown") {
       return navigatePromptHistory(key === "ArrowUp" ? "backward" : "forward", event);
@@ -6138,34 +6110,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           composerEditorRef.current?.focusAt(nextCollapsedCursor);
         });
       },
-      getSendContext: () => ({
-        prompt: promptRef.current,
-        images: composerImagesRef.current,
-        files: composerFilesRef.current,
-        terminalContexts: composerTerminalContextsRef.current,
-        previewAnnotations: composerPreviewAnnotations,
-        reviewComments: composerReviewComments,
-        selectedPromptEffort,
-        selectedModelOptionsForDispatch,
-        selectedModelSelection,
-        multipleModelSelections:
-          routeKind === "draft" && multipleModelSelections !== null
-            ? multipleModelSelections.map((selection) =>
-                selection.instanceId === selectedModelSelection.instanceId &&
-                selection.model === selectedModelSelection.model
-                  ? selectedModelSelection
-                  : selection,
-              )
-            : null,
-        providerAvailable:
-          multipleModelSelections !== null ||
-          (!noProviderAvailable && providerSendBlockReason === null),
-        selectedProvider,
-        selectedModel,
-        selectedProviderModels,
-        interactionMode,
-        interactionModeEnabled: planModeUiEnabled,
-      }),
+      getSendContext: () => {
+        // Read the model state from the draft store at send time so a model
+        // picked moments before sending is the one dispatched.
+        const dispatchState = readCurrentModelDispatchState();
+        return {
+          prompt: promptRef.current,
+          images: composerImagesRef.current,
+          files: composerFilesRef.current,
+          terminalContexts: composerTerminalContextsRef.current,
+          previewAnnotations: composerPreviewAnnotations,
+          reviewComments: composerReviewComments,
+          ...dispatchState,
+          multipleModelSelections:
+            routeKind === "draft" && multipleModelSelections !== null
+              ? multipleModelSelections.map((selection) =>
+                  selection.instanceId === dispatchState.selectedModelSelection.instanceId &&
+                  selection.model === dispatchState.selectedModelSelection.model
+                    ? dispatchState.selectedModelSelection
+                    : selection,
+                )
+              : null,
+          providerAvailable:
+            multipleModelSelections !== null ||
+            (!noProviderAvailable && providerSendBlockReason === null),
+          interactionMode,
+          interactionModeEnabled: planModeUiEnabled,
+        };
+      },
       setMultipleModelSelections,
       validateProviderInput: (providerInput: string) => {
         const validationMessage = getComposerSubmissionValidationMessage({
@@ -6206,11 +6178,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       isComposerModelPickerOpen,
       openModelPicker,
       readComposerSnapshot,
+      readCurrentModelDispatchState,
       resetComposerTrigger,
       setComposerTrigger,
-      selectedModel,
-      selectedModelOptionsForDispatch,
-      selectedModelSelection,
       multipleModelSelections,
       setMultipleModelSelections,
       routeKind,
@@ -7042,10 +7012,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                 ? "Enable a provider in Settings to send a message"
                                 : phase === "disconnected"
                                   ? DISCONNECTED_COMPOSER_PLACEHOLDER
-                                  : props.supportsMessageQueue &&
-                                      (props.queuedMessageCount ?? 0) > 0
-                                    ? "Add another message to the queue…"
-                                    : "Ask anything, @tag files/folders, $use skills, or / for commands"
+                                  : "Ask anything, @tag files/folders, $use skills, or / for commands"
                     }
                     disabled={
                       isConnecting ||
@@ -7210,12 +7177,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isPreparingWorktree={isPreparingWorktree}
                     hasSendableContent={composerSendState.hasSendableContent}
                     preserveComposerFocusOnPointerDown={isMobileViewport || isComposerResting}
-                    queueWhileRunning={
-                      props.supportsMessageQueue === true &&
-                      (phase === "running" || (props.queuedMessageCount ?? 0) > 0)
-                    }
-                    onSendNow={() => submitComposer(undefined, "foreground", "steer")}
-                    onStopAndSend={() => submitComposer(undefined, "foreground", "interrupt")}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                     onInterrupt={handleInterruptPrimaryAction}
                     onImplementPlanInNewThread={handleImplementPlanInNewThreadPrimaryAction}

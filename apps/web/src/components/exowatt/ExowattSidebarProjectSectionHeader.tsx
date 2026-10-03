@@ -32,7 +32,7 @@ export function ExowattSidebarProjectSectionHeader({
         <span className="min-w-0 truncate text-xs font-semibold text-sidebar-foreground/85">
           {title}
         </span>
-        <span className="shrink-0 text-[11px] tabular-nums text-sidebar-muted-foreground/60">
+        <span className="shrink-0 text-2xs tabular-nums text-sidebar-muted-foreground/60">
           {threadCount}
         </span>
         <span className="h-px flex-1 bg-sidebar-border/60" />

@@ -357,12 +357,10 @@ export function NativeMarkdownSelectableText(props: {
       {keyedRuns.map(({ key, run, text, linkIcon, chip, androidChip }) => {
         const href = run.href;
         const contextMenu = run.fileIcon && href ? menu?.fileContextMenu(href) : undefined;
-        const onPress = href
-          ? () => {
-              if (props.onLinkPress) props.onLinkPress(href);
-              else void Linking.openURL(href);
-            }
-          : undefined;
+        const onPress = nativeMarkdownLinkPressHandler(href, (target) => {
+          if (props.onLinkPress) props.onLinkPress(target);
+          else void Linking.openURL(target);
+        });
         const fileIconUri = run.fileIcon
           ? markdownIconAssetUri(markdownFileIconSource(run.fileIcon))
           : undefined;

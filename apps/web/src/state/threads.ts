@@ -11,6 +11,14 @@ import {
   isThreadSessionRunning,
 } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId, OrchestrationThreadShell, ThreadId } from "@t3tools/contracts";
+// exowatt: name the thread-artifact command inputs so the inferred
+// `threadEnvironment` type is portable (TS2883).
+import type {
+  AddThreadArtifactInput,
+  PinThreadArtifactInput,
+  RemoveThreadArtifactInput,
+  UnpinThreadArtifactInput,
+} from "@t3tools/client-runtime/operations";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/unstable/reactivity";
 

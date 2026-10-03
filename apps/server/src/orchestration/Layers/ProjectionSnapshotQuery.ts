@@ -1196,22 +1196,57 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             AND threads.archived_at IS NULL
             AND projects.deleted_at IS NULL
             AND messages.is_streaming = 0
-            -- Only these two roles are searchable, and the CASE above depends
-            -- on it: reasoning is deliberately excluded so a thinking trace
-            -- cannot surface in the command palette, and widening this filter
-            -- would label it 'assistant' rather than adding a source.
-            AND (
-              messages.role = 'user'
-              OR (
-                messages.role = 'assistant'
-                AND messages.message_id IN (
-                  SELECT turns.assistant_message_id
-                  FROM projection_turns AS turns
-                  WHERE turns.assistant_message_id IS NOT NULL
-                )
-              )
-            )
-            AND messages.text LIKE ${pattern} ESCAPE '!'
+            AND messages.role IN ('user', 'assistant')
+        ), normalized_searchable AS (
+          SELECT
+            thread_id,
+            project_id,
+            source,
+            match_text,
+            message_created_at,
+            match_rank,
+            thread_updated_at,
+            message_id,
+            trim(
+              replace(replace(replace(replace(replace(replace(replace(replace(
+                replace(replace(replace(replace(replace(replace(replace(replace(
+                  replace(replace(replace(replace(replace(replace(replace(replace(raw_text,
+                    char(9), ' '), char(10), ' '), char(11), ' '), char(12), ' '),
+                    char(13), ' '), char(160), ' '), char(5760), ' '), char(8192), ' '),
+                    char(8193), ' '), char(8194), ' '), char(8195), ' '), char(8196), ' '),
+                    char(8197), ' '), char(8198), ' '), char(8199), ' '), char(8200), ' '),
+                    char(8201), ' '), char(8202), ' '), char(8232), ' '), char(8233), ' '),
+                    char(8239), ' '), char(8287), ' '), char(12288), ' '), char(65279), ' ')
+            ) AS normalized_text
+          FROM raw_searchable
+          UNION ALL
+          SELECT
+            thread_id,
+            project_id,
+            source,
+            match_text,
+            message_created_at,
+            match_rank,
+            thread_updated_at,
+            message_id,
+            replace(normalized_text, '  ', ' ')
+          FROM normalized_searchable
+          WHERE instr(normalized_text, '  ') > 0
+        ), ranked AS (
+          SELECT
+            thread_id,
+            project_id,
+            source,
+            match_text,
+            message_created_at,
+            match_rank,
+            thread_updated_at,
+            ROW_NUMBER() OVER (
+              PARTITION BY thread_id
+              ORDER BY match_rank ASC, message_created_at DESC, message_id ASC, match_text ASC
+            ) AS thread_match_rank
+          FROM normalized_searchable
+          WHERE normalized_text LIKE ${pattern} ESCAPE '!'
         )
         SELECT
           thread_id AS "threadId",

@@ -613,7 +613,7 @@ describe("ProviderCommandReactor", () => {
       );
     }
     if (input?.subagentActivityBeforeStart) {
-      await Effect.runPromise(
+      await runEffect(
         engine.dispatch({
           type: "thread.activity.append",
           commandId: CommandId.make("cmd-subagent-activity-before-reactor-start"),
@@ -624,7 +624,7 @@ describe("ProviderCommandReactor", () => {
       );
     }
     if (input?.userMessageBeforeStart !== undefined) {
-      await Effect.runPromise(
+      await runEffect(
         engine.dispatch({
           type: "thread.turn.start",
           commandId: CommandId.make("cmd-turn-start-before-reactor-start"),
@@ -641,7 +641,7 @@ describe("ProviderCommandReactor", () => {
         }),
       );
       if (input.archiveBeforeStart === true) {
-        await Effect.runPromise(
+        await runEffect(
           engine.dispatch({
             type: "thread.archive",
             commandId: CommandId.make("cmd-archive-before-reactor-start"),
@@ -921,14 +921,14 @@ describe("ProviderCommandReactor", () => {
       );
     }),
   );
-  it("selects and persists a validated icon for a direct subagent", async () => {
-    const harness = await createHarness();
-    const now = "2026-01-01T00:00:00.000Z";
-    harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "shield-check" }));
-    await Effect.runPromise(Effect.yieldNow);
+  effectIt.effect("selects and persists a validated icon for a direct subagent", () =>
+    Effect.gen(function* () {
+      const harness = yield* Effect.promise(() => createHarness());
+      const now = "2026-01-01T00:00:00.000Z";
+      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "shield-check" }));
+      yield* Effect.yieldNow;
 
-    await harness.runEffect(
-      harness.engine.dispatch({
+      yield* harness.engine.dispatch({
         type: "thread.activity.append",
         commandId: CommandId.make("cmd-direct-agent-start"),
         threadId: ThreadId.make("thread-1"),
@@ -950,45 +950,47 @@ describe("ProviderCommandReactor", () => {
           createdAt: now,
         },
         createdAt: now,
-      }),
-    );
+      });
 
-    await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
-    await harness.drain();
+      yield* Effect.promise(() =>
+        waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1),
+      );
+      yield* Effect.promise(() => harness.drain());
 
-    expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
-      cwd: "/tmp/provider-project",
-      parentContext: expect.stringContaining("Thread title: Thread"),
-      title: "Review authentication",
-      description: "Audit access controls and session boundaries.",
-      modelSelection: {
-        instanceId: "codex",
-        model: "gpt-5.6-luna",
-        options: [{ id: "reasoningEffort", value: "low" }],
-      },
-    });
-    const thread = (await harness.readModel()).threads.find(
-      (entry) => entry.id === ThreadId.make("thread-1"),
-    );
-    expect(
-      thread?.activities.some(
-        (activity) =>
-          activity.kind === "task.updated" &&
-          typeof activity.payload === "object" &&
-          activity.payload !== null &&
-          (activity.payload as Record<string, unknown>).taskId === "agent-1" &&
-          (activity.payload as Record<string, unknown>).icon === "shield-check",
-      ),
-    ).toBe(true);
-  });
+      expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
+        cwd: "/tmp/provider-project",
+        parentContext: expect.stringContaining("Thread title: Thread"),
+        title: "Review authentication",
+        description: "Audit access controls and session boundaries.",
+        modelSelection: {
+          instanceId: "codex",
+          model: "gpt-6-luna",
+          options: [{ id: "reasoningEffort", value: "low" }],
+        },
+      });
+      const thread = (yield* Effect.promise(() => harness.readModel())).threads.find(
+        (entry) => entry.id === ThreadId.make("thread-1"),
+      );
+      expect(
+        thread?.activities.some(
+          (activity) =>
+            activity.kind === "task.updated" &&
+            typeof activity.payload === "object" &&
+            activity.payload !== null &&
+            (activity.payload as Record<string, unknown>).taskId === "agent-1" &&
+            (activity.payload as Record<string, unknown>).icon === "shield-check",
+        ),
+      ).toBe(true);
+    }),
+  );
 
-  it("keeps the persisted fallback when icon selection fails", async () => {
-    const harness = await createHarness();
-    const now = "2026-01-01T00:00:00.000Z";
-    await Effect.runPromise(Effect.yieldNow);
+  effectIt.effect("keeps the persisted fallback when icon selection fails", () =>
+    Effect.gen(function* () {
+      const harness = yield* Effect.promise(() => createHarness());
+      const now = "2026-01-01T00:00:00.000Z";
+      yield* Effect.yieldNow;
 
-    await harness.runEffect(
-      harness.engine.dispatch({
+      yield* harness.engine.dispatch({
         type: "thread.activity.append",
         commandId: CommandId.make("cmd-direct-agent-fallback"),
         threadId: ThreadId.make("thread-1"),
@@ -1009,346 +1011,410 @@ describe("ProviderCommandReactor", () => {
           createdAt: now,
         },
         createdAt: now,
-      }),
-    );
+      });
 
-    await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
-    await harness.drain();
+      yield* Effect.promise(() =>
+        waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1),
+      );
+      yield* Effect.promise(() => harness.drain());
 
-    const thread = (await harness.readModel()).threads.find(
-      (entry) => entry.id === ThreadId.make("thread-1"),
-    );
-    const iconPayloads = thread?.activities
-      .filter(
-        (activity) =>
-          typeof activity.payload === "object" &&
-          activity.payload !== null &&
-          (activity.payload as Record<string, unknown>).taskId === "agent-fallback",
-      )
-      .map((activity) => (activity.payload as Record<string, unknown>).icon);
-    expect(iconPayloads).toEqual(["database"]);
-  });
-
-  it("backfills and persists a semantic icon for an existing direct subagent", async () => {
-    const now = "2026-01-01T00:00:00.000Z";
-    const harness = await createHarness({
-      subagentActivityBeforeStart: {
-        id: EventId.make("activity-existing-agent"),
-        tone: "info",
-        kind: "task.started",
-        summary: "Subagent started",
-        payload: {
-          taskId: "agent-existing",
-          agentKind: "agent",
-          parentAgentId: "thread-1",
-          title: "Research provider behavior",
-          detail: "Investigate current model configuration.",
-        },
-        turnId: null,
-        createdAt: now,
-      },
-    });
-
-    await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
-    await waitFor(async () => {
-      const thread = (await harness.readModel()).threads.find(
+      const thread = (yield* Effect.promise(() => harness.readModel())).threads.find(
         (entry) => entry.id === ThreadId.make("thread-1"),
       );
-      return (
-        thread?.activities.some(
+      const iconPayloads = thread?.activities
+        .filter(
           (activity) =>
-            activity.kind === "task.updated" &&
             typeof activity.payload === "object" &&
             activity.payload !== null &&
-            (activity.payload as Record<string, unknown>).taskId === "agent-existing" &&
-            (activity.payload as Record<string, unknown>).icon === "search",
-        ) ?? false
+            (activity.payload as Record<string, unknown>).taskId === "agent-fallback",
+        )
+        .map((activity) => (activity.payload as Record<string, unknown>).icon);
+      expect(iconPayloads).toEqual(["database"]);
+    }),
+  );
+
+  effectIt.effect("backfills and persists a semantic icon for an existing direct subagent", () =>
+    Effect.gen(function* () {
+      const now = "2026-01-01T00:00:00.000Z";
+      const harness = yield* Effect.promise(() =>
+        createHarness({
+          subagentActivityBeforeStart: {
+            id: EventId.make("activity-existing-agent"),
+            tone: "info",
+            kind: "task.started",
+            summary: "Subagent started",
+            payload: {
+              taskId: "agent-existing",
+              agentKind: "agent",
+              parentAgentId: "thread-1",
+              title: "Research provider behavior",
+              detail: "Investigate current model configuration.",
+            },
+            turnId: null,
+            createdAt: now,
+          },
+        }),
       );
-    });
-  });
+
+      yield* Effect.promise(() =>
+        waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1),
+      );
+      yield* Effect.promise(() =>
+        waitFor(async () => {
+          const thread = (await harness.readModel()).threads.find(
+            (entry) => entry.id === ThreadId.make("thread-1"),
+          );
+          return (
+            thread?.activities.some(
+              (activity) =>
+                activity.kind === "task.updated" &&
+                typeof activity.payload === "object" &&
+                activity.payload !== null &&
+                (activity.payload as Record<string, unknown>).taskId === "agent-existing" &&
+                (activity.payload as Record<string, unknown>).icon === "search",
+            ) ?? false
+          );
+        }),
+      );
+    }),
+  );
 
   describe("exowatt thread icons", () => {
-    const readThread = async (harness: Awaited<ReturnType<typeof createHarness>>) =>
+    type Harness = Awaited<ReturnType<typeof createHarness>>;
+
+    const readThread = async (harness: Harness) =>
       (await harness.readModel()).threads.find((entry) => entry.id === ThreadId.make("thread-1"));
 
+    const readThreadIcon = (harness: Harness) =>
+      Effect.promise(async () => (await readThread(harness))?.icon ?? null);
+
+    const waitForThreadIcon = (harness: Harness, icon: SubagentIconName) =>
+      Effect.promise(() => waitFor(async () => (await readThread(harness))?.icon === icon));
+
+    const waitForIconCalls = (harness: Harness, count: number) =>
+      Effect.promise(() => waitFor(() => harness.generateSubagentIcon.mock.calls.length === count));
+
     const startFirstTurn = (
-      harness: Awaited<ReturnType<typeof createHarness>>,
+      harness: Harness,
       text: string,
       commandId = "cmd-thread-icon-turn-start",
     ) =>
-      harness.runEffect(
-        harness.engine.dispatch({
-          type: "thread.turn.start",
-          commandId: CommandId.make(commandId),
-          threadId: ThreadId.make("thread-1"),
-          message: {
-            messageId: asMessageId(`${commandId}-message`),
-            role: "user",
-            text,
-            attachments: [],
-          },
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-          runtimeMode: "approval-required",
-          createdAt: "2026-01-01T00:00:00.000Z",
-        }),
-      );
-
-    it("selects and persists a Luna icon when a thread gets its first user message", async () => {
-      const harness = await createHarness();
-      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "bug" }));
-      await Effect.runPromise(Effect.yieldNow);
-
-      await startFirstTurn(harness, "Fix the crash when opening settings\nIt throws on load.");
-
-      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
-      await waitFor(async () => (await readThread(harness))?.icon === "bug");
-
-      expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
-        cwd: "/tmp/provider-project",
-        parentContext: expect.stringContaining("Project: Provider Project"),
-        // The harness thread already carries a real title; untitled threads use the prompt's first line.
-        title: "Thread",
-        description: "Fix the crash when opening settings\nIt throws on load.",
-        modelSelection: { instanceId: "codex", model: "gpt-5.6-luna" },
-      });
-    });
-
-    it("keeps the icon unset when Luna is unavailable so the client shows the fallback", async () => {
-      const harness = await createHarness();
-      await Effect.runPromise(Effect.yieldNow);
-
-      await startFirstTurn(harness, "Review the database migration plan");
-
-      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
-      await harness.drain();
-
-      const thread = await readThread(harness);
-      expect(thread?.icon ?? null).toBeNull();
-      expect(harness.generateSubagentIcon.mock.calls.length).toBe(1);
-    });
-
-    it("ignores icons outside the allowlist", async () => {
-      const harness = await createHarness();
-      harness.generateSubagentIcon.mockReturnValue(
-        Effect.succeed({ icon: "rocket" as unknown as "bug" }),
-      );
-      await Effect.runPromise(Effect.yieldNow);
-
-      await startFirstTurn(harness, "Ship it");
-
-      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
-      await harness.drain();
-
-      expect((await readThread(harness))?.icon ?? null).toBeNull();
-    });
-
-    it("selects once: a later title change does not re-run Luna for an iconed thread", async () => {
-      const harness = await createHarness();
-      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "palette" }));
-      await Effect.runPromise(Effect.yieldNow);
-
-      await startFirstTurn(harness, "Refresh the sidebar styling");
-      await waitFor(async () => (await readThread(harness))?.icon === "palette");
-
-      await harness.runEffect(
-        harness.engine.dispatch({
-          type: "thread.meta.update",
-          commandId: CommandId.make("cmd-thread-icon-title-rename"),
-          threadId: ThreadId.make("thread-1"),
-          title: "Sidebar restyle",
-        }),
-      );
-      await harness.drain();
-
-      expect(harness.generateSubagentIcon.mock.calls.length).toBe(1);
-      expect((await readThread(harness))?.icon).toBe("palette");
-    });
-
-    it("a title arriving after a failed first attempt triggers one more selection", async () => {
-      const harness = await createHarness();
-      await Effect.runPromise(Effect.yieldNow);
-
-      await startFirstTurn(harness, "Investigate slow startup");
-      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 1);
-      await harness.drain();
-
-      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "gauge" }));
-      await harness.runEffect(
-        harness.engine.dispatch({
-          type: "thread.meta.update",
-          commandId: CommandId.make("cmd-thread-icon-generated-title"),
-          threadId: ThreadId.make("thread-1"),
-          title: "Startup performance",
-        }),
-      );
-
-      await waitFor(() => harness.generateSubagentIcon.mock.calls.length === 2);
-      await waitFor(async () => (await readThread(harness))?.icon === "gauge");
-      expect(harness.generateSubagentIcon.mock.calls[1]?.[0]).toMatchObject({
-        title: "Startup performance",
-      });
-    });
-
-    it("backfills existing threads that have a prompt but no icon on startup", async () => {
-      const harness = await createHarness({
-        userMessageBeforeStart: "Audit the auth flow for session leaks",
-        iconSelectionResult: "shield-check",
-      });
-
-      await waitFor(() => harness.generateSubagentIcon.mock.calls.length >= 1);
-      await waitFor(async () => (await readThread(harness))?.icon === "shield-check");
-      expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
-        description: "Audit the auth flow for session leaks",
-      });
-    });
-
-    it("backfills archived threads too, since they still render in the archive list", async () => {
-      const harness = await createHarness({
-        userMessageBeforeStart: "Migrate the billing cron to the new scheduler",
-        archiveBeforeStart: true,
-        iconSelectionResult: "database",
-      });
-
-      await waitFor(() => harness.generateSubagentIcon.mock.calls.length >= 1);
-      await waitFor(async () => (await readThread(harness))?.icon === "database");
-      expect((await readThread(harness))?.archivedAt).not.toBeNull();
-    });
-
-    it("does not backfill threads that never received a user message", async () => {
-      const harness = await createHarness();
-      harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "search" }));
-      await Effect.runPromise(Effect.yieldNow);
-      await harness.drain();
-
-      expect(harness.generateSubagentIcon.mock.calls.length).toBe(0);
-      expect((await readThread(harness))?.icon ?? null).toBeNull();
-    });
-  });
-
-  it("passes an adopted Phi session cursor to the first provider session", async () => {
-    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-phi-adopt-"));
-    const workspaceRoot = NodePath.join(baseDir, "workspace");
-    const agentDir = NodePath.join(baseDir, "phi-agent");
-    const sessionDir = NodePath.join(agentDir, "sessions", "encoded-workspace");
-    NodeFS.mkdirSync(workspaceRoot, { recursive: true });
-    NodeFS.mkdirSync(sessionDir, { recursive: true });
-    const sessionPath = NodePath.join(sessionDir, "session.jsonl");
-    NodeFS.writeFileSync(
-      sessionPath,
-      `${JSON.stringify({ type: "session", cwd: workspaceRoot })}\n`,
-    );
-    const previousAgentDir = process.env.PHI_CODING_AGENT_DIR;
-    process.env.PHI_CODING_AGENT_DIR = agentDir;
-    try {
-      const harness = await createHarness({
-        baseDir,
-        workspaceRoot,
-        threadModelSelection: {
-          instanceId: ProviderInstanceId.make("phi"),
-          model: "exowatt/fable",
-        },
-      });
-
-      await Effect.runPromise(
-        harness.engine.dispatch({
-          type: "thread.turn.start",
-          commandId: CommandId.make("cmd-turn-start-adopt"),
-          threadId: ThreadId.make("thread-1"),
-          message: {
-            messageId: asMessageId("user-message-adopt"),
-            role: "user",
-            text: "continue the existing session",
-            attachments: [],
-          },
-          adoptProviderSession: { driver: "phi", sessionPath },
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-          runtimeMode: "approval-required",
-          createdAt: "2026-01-01T00:00:00.000Z",
-        }),
-      );
-
-      await waitFor(() => harness.startSession.mock.calls.length === 1);
-      expect(harness.startSession.mock.calls[0]?.[1]).toMatchObject({
-        provider: "phi",
-        cwd: workspaceRoot,
-        resumeCursor: { schemaVersion: 1, sessionPath: NodeFS.realpathSync(sessionPath) },
-      });
-    } finally {
-      if (previousAgentDir === undefined) delete process.env.PHI_CODING_AGENT_DIR;
-      else process.env.PHI_CODING_AGENT_DIR = previousAgentDir;
-    }
-  });
-
-  it("rejects adopting a Phi session that is active in another thread", async () => {
-    const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-phi-duplicate-"));
-    const workspaceRoot = NodePath.join(baseDir, "workspace");
-    const agentDir = NodePath.join(baseDir, "phi-agent");
-    const sessionDir = NodePath.join(agentDir, "sessions", "encoded-workspace");
-    NodeFS.mkdirSync(workspaceRoot, { recursive: true });
-    NodeFS.mkdirSync(sessionDir, { recursive: true });
-    const sessionPath = NodePath.join(sessionDir, "session.jsonl");
-    NodeFS.writeFileSync(
-      sessionPath,
-      `${JSON.stringify({ type: "session", cwd: workspaceRoot })}\n`,
-    );
-    const previousAgentDir = process.env.PHI_CODING_AGENT_DIR;
-    process.env.PHI_CODING_AGENT_DIR = agentDir;
-    try {
-      const harness = await createHarness({
-        baseDir,
-        workspaceRoot,
-        threadModelSelection: {
-          instanceId: ProviderInstanceId.make("phi"),
-          model: "exowatt/fable",
-        },
-      });
-      harness.runtimeSessions.push({
-        provider: ProviderDriverKind.make("phi"),
-        providerInstanceId: ProviderInstanceId.make("phi"),
-        status: "ready",
-        runtimeMode: "full-access",
-        cwd: workspaceRoot,
-        model: "exowatt/fable",
-        threadId: ThreadId.make("other-thread"),
-        resumeCursor: { schemaVersion: 1, sessionPath: NodeFS.realpathSync(sessionPath) },
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:00.000Z",
-      });
-
-      await Effect.runPromise(
-        harness.engine.dispatch({
-          type: "thread.turn.start",
-          commandId: CommandId.make("cmd-turn-start-adopt-duplicate"),
-          threadId: ThreadId.make("thread-1"),
-          message: {
-            messageId: asMessageId("user-message-adopt-duplicate"),
-            role: "user",
-            text: "continue",
-            attachments: [],
-          },
-          adoptProviderSession: { driver: "phi", sessionPath },
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-          runtimeMode: "approval-required",
-          createdAt: "2026-01-01T00:00:00.000Z",
-        }),
-      );
-
-      await waitFor(async () => {
-        const thread = (await harness.readModel()).threads.find((entry) => entry.id === "thread-1");
-        return thread?.session?.status === "error";
-      });
-      expect(harness.startSession).not.toHaveBeenCalled();
-    } finally {
-      if (previousAgentDir === undefined) delete process.env.PHI_CODING_AGENT_DIR;
-      else process.env.PHI_CODING_AGENT_DIR = previousAgentDir;
-    }
-  });
-
-  it("rejects Phi session adoption when the selected provider is not Phi", async () => {
-    const harness = await createHarness();
-
-    await Effect.runPromise(
       harness.engine.dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make(commandId),
+        threadId: ThreadId.make("thread-1"),
+        message: {
+          messageId: asMessageId(`${commandId}-message`),
+          role: "user",
+          text,
+          attachments: [],
+        },
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        runtimeMode: "approval-required",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      });
+
+    effectIt.effect(
+      "selects and persists a Luna icon when a thread gets its first user message",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* Effect.promise(() => createHarness());
+          harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "bug" }));
+          yield* Effect.yieldNow;
+
+          yield* startFirstTurn(harness, "Fix the crash when opening settings\nIt throws on load.");
+
+          yield* waitForIconCalls(harness, 1);
+          yield* waitForThreadIcon(harness, "bug");
+
+          expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
+            cwd: "/tmp/provider-project",
+            parentContext: expect.stringContaining("Project: Provider Project"),
+            // The harness thread already carries a real title; untitled threads use the prompt's first line.
+            title: "Thread",
+            description: "Fix the crash when opening settings\nIt throws on load.",
+            modelSelection: { instanceId: "codex", model: "gpt-6-luna" },
+          });
+        }),
+    );
+
+    effectIt.effect(
+      "keeps the icon unset when Luna is unavailable so the client shows the fallback",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* Effect.promise(() => createHarness());
+          yield* Effect.yieldNow;
+
+          yield* startFirstTurn(harness, "Review the database migration plan");
+
+          yield* waitForIconCalls(harness, 1);
+          yield* Effect.promise(() => harness.drain());
+
+          expect(yield* readThreadIcon(harness)).toBeNull();
+          expect(harness.generateSubagentIcon.mock.calls.length).toBe(1);
+        }),
+    );
+
+    effectIt.effect("ignores icons outside the allowlist", () =>
+      Effect.gen(function* () {
+        const harness = yield* Effect.promise(() => createHarness());
+        harness.generateSubagentIcon.mockReturnValue(
+          Effect.succeed({ icon: "rocket" as unknown as "bug" }),
+        );
+        yield* Effect.yieldNow;
+
+        yield* startFirstTurn(harness, "Ship it");
+
+        yield* waitForIconCalls(harness, 1);
+        yield* Effect.promise(() => harness.drain());
+
+        expect(yield* readThreadIcon(harness)).toBeNull();
+      }),
+    );
+
+    effectIt.effect(
+      "selects once: a later title change does not re-run Luna for an iconed thread",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* Effect.promise(() => createHarness());
+          harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "palette" }));
+          yield* Effect.yieldNow;
+
+          yield* startFirstTurn(harness, "Refresh the sidebar styling");
+          yield* waitForThreadIcon(harness, "palette");
+
+          yield* harness.engine.dispatch({
+            type: "thread.meta.update",
+            commandId: CommandId.make("cmd-thread-icon-title-rename"),
+            threadId: ThreadId.make("thread-1"),
+            title: "Sidebar restyle",
+          });
+          yield* Effect.promise(() => harness.drain());
+
+          expect(harness.generateSubagentIcon.mock.calls.length).toBe(1);
+          expect(yield* readThreadIcon(harness)).toBe("palette");
+        }),
+    );
+
+    effectIt.effect(
+      "a title arriving after a failed first attempt triggers one more selection",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* Effect.promise(() => createHarness());
+          yield* Effect.yieldNow;
+
+          yield* startFirstTurn(harness, "Investigate slow startup");
+          yield* waitForIconCalls(harness, 1);
+          yield* Effect.promise(() => harness.drain());
+
+          harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "gauge" }));
+          yield* harness.engine.dispatch({
+            type: "thread.meta.update",
+            commandId: CommandId.make("cmd-thread-icon-generated-title"),
+            threadId: ThreadId.make("thread-1"),
+            title: "Startup performance",
+          });
+
+          yield* waitForIconCalls(harness, 2);
+          yield* waitForThreadIcon(harness, "gauge");
+          expect(harness.generateSubagentIcon.mock.calls[1]?.[0]).toMatchObject({
+            title: "Startup performance",
+          });
+        }),
+    );
+
+    effectIt.effect("backfills existing threads that have a prompt but no icon on startup", () =>
+      Effect.gen(function* () {
+        const harness = yield* Effect.promise(() =>
+          createHarness({
+            userMessageBeforeStart: "Audit the auth flow for session leaks",
+            iconSelectionResult: "shield-check",
+          }),
+        );
+
+        yield* Effect.promise(() =>
+          waitFor(() => harness.generateSubagentIcon.mock.calls.length >= 1),
+        );
+        yield* waitForThreadIcon(harness, "shield-check");
+        expect(harness.generateSubagentIcon.mock.calls[0]?.[0]).toMatchObject({
+          description: "Audit the auth flow for session leaks",
+        });
+      }),
+    );
+
+    effectIt.effect(
+      "backfills archived threads too, since they still render in the archive list",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* Effect.promise(() =>
+            createHarness({
+              userMessageBeforeStart: "Migrate the billing cron to the new scheduler",
+              archiveBeforeStart: true,
+              iconSelectionResult: "database",
+            }),
+          );
+
+          yield* Effect.promise(() =>
+            waitFor(() => harness.generateSubagentIcon.mock.calls.length >= 1),
+          );
+          yield* waitForThreadIcon(harness, "database");
+          expect((yield* Effect.promise(() => readThread(harness)))?.archivedAt).not.toBeNull();
+        }),
+    );
+
+    effectIt.effect("does not backfill threads that never received a user message", () =>
+      Effect.gen(function* () {
+        const harness = yield* Effect.promise(() => createHarness());
+        harness.generateSubagentIcon.mockReturnValue(Effect.succeed({ icon: "search" }));
+        yield* Effect.yieldNow;
+        yield* Effect.promise(() => harness.drain());
+
+        expect(harness.generateSubagentIcon.mock.calls.length).toBe(0);
+        expect(yield* readThreadIcon(harness)).toBeNull();
+      }),
+    );
+  });
+
+  const writePhiSessionHeader = (sessionPath: string, cwd: string) =>
+    NodeFS.writeFileSync(sessionPath, `${JSON.stringify({ type: "session", cwd })}\n`);
+
+  const withPhiAgentDir = <A, E, R>(agentDir: string, effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const previousAgentDir = process.env.PHI_CODING_AGENT_DIR;
+        process.env.PHI_CODING_AGENT_DIR = agentDir;
+        return previousAgentDir;
+      }),
+      () => effect,
+      (previousAgentDir) =>
+        Effect.sync(() => {
+          if (previousAgentDir === undefined) delete process.env.PHI_CODING_AGENT_DIR;
+          else process.env.PHI_CODING_AGENT_DIR = previousAgentDir;
+        }),
+    );
+
+  effectIt.effect("passes an adopted Phi session cursor to the first provider session", () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-phi-adopt-"));
+      const workspaceRoot = NodePath.join(baseDir, "workspace");
+      const agentDir = NodePath.join(baseDir, "phi-agent");
+      const sessionDir = NodePath.join(agentDir, "sessions", "encoded-workspace");
+      NodeFS.mkdirSync(workspaceRoot, { recursive: true });
+      NodeFS.mkdirSync(sessionDir, { recursive: true });
+      const sessionPath = NodePath.join(sessionDir, "session.jsonl");
+      writePhiSessionHeader(sessionPath, workspaceRoot);
+      yield* withPhiAgentDir(
+        agentDir,
+        Effect.gen(function* () {
+          const harness = yield* Effect.promise(() =>
+            createHarness({
+              baseDir,
+              workspaceRoot,
+              threadModelSelection: {
+                instanceId: ProviderInstanceId.make("phi"),
+                model: "exowatt/fable",
+              },
+            }),
+          );
+
+          yield* harness.engine.dispatch({
+            type: "thread.turn.start",
+            commandId: CommandId.make("cmd-turn-start-adopt"),
+            threadId: ThreadId.make("thread-1"),
+            message: {
+              messageId: asMessageId("user-message-adopt"),
+              role: "user",
+              text: "continue the existing session",
+              attachments: [],
+            },
+            adoptProviderSession: { driver: "phi", sessionPath },
+            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+            runtimeMode: "approval-required",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          });
+
+          yield* Effect.promise(() => waitFor(() => harness.startSession.mock.calls.length === 1));
+          expect(harness.startSession.mock.calls[0]?.[1]).toMatchObject({
+            provider: "phi",
+            cwd: workspaceRoot,
+            resumeCursor: { schemaVersion: 1, sessionPath: NodeFS.realpathSync(sessionPath) },
+          });
+        }),
+      );
+    }),
+  );
+
+  effectIt.effect("rejects adopting a Phi session that is active in another thread", () =>
+    Effect.gen(function* () {
+      const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-phi-duplicate-"));
+      const workspaceRoot = NodePath.join(baseDir, "workspace");
+      const agentDir = NodePath.join(baseDir, "phi-agent");
+      const sessionDir = NodePath.join(agentDir, "sessions", "encoded-workspace");
+      NodeFS.mkdirSync(workspaceRoot, { recursive: true });
+      NodeFS.mkdirSync(sessionDir, { recursive: true });
+      const sessionPath = NodePath.join(sessionDir, "session.jsonl");
+      writePhiSessionHeader(sessionPath, workspaceRoot);
+      yield* withPhiAgentDir(
+        agentDir,
+        Effect.gen(function* () {
+          const harness = yield* Effect.promise(() =>
+            createHarness({
+              baseDir,
+              workspaceRoot,
+              threadModelSelection: {
+                instanceId: ProviderInstanceId.make("phi"),
+                model: "exowatt/fable",
+              },
+            }),
+          );
+          harness.runtimeSessions.push({
+            provider: ProviderDriverKind.make("phi"),
+            providerInstanceId: ProviderInstanceId.make("phi"),
+            status: "ready",
+            runtimeMode: "full-access",
+            cwd: workspaceRoot,
+            model: "exowatt/fable",
+            threadId: ThreadId.make("other-thread"),
+            resumeCursor: { schemaVersion: 1, sessionPath: NodeFS.realpathSync(sessionPath) },
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          });
+
+          yield* harness.engine.dispatch({
+            type: "thread.turn.start",
+            commandId: CommandId.make("cmd-turn-start-adopt-duplicate"),
+            threadId: ThreadId.make("thread-1"),
+            message: {
+              messageId: asMessageId("user-message-adopt-duplicate"),
+              role: "user",
+              text: "continue",
+              attachments: [],
+            },
+            adoptProviderSession: { driver: "phi", sessionPath },
+            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+            runtimeMode: "approval-required",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          });
+
+          yield* Effect.promise(() =>
+            waitFor(async () => {
+              const thread = (await harness.readModel()).threads.find(
+                (entry) => entry.id === "thread-1",
+              );
+              return thread?.session?.status === "error";
+            }),
+          );
+          expect(harness.startSession).not.toHaveBeenCalled();
+        }),
+      );
+    }),
+  );
+
+  effectIt.effect("rejects Phi session adoption when the selected provider is not Phi", () =>
+    Effect.gen(function* () {
+      const harness = yield* Effect.promise(() => createHarness());
+
+      yield* harness.engine.dispatch({
         type: "thread.turn.start",
         commandId: CommandId.make("cmd-turn-start-adopt-wrong-provider"),
         threadId: ThreadId.make("thread-1"),
@@ -1362,15 +1428,19 @@ describe("ProviderCommandReactor", () => {
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         runtimeMode: "approval-required",
         createdAt: "2026-01-01T00:00:00.000Z",
-      }),
-    );
+      });
 
-    await waitFor(async () => {
-      const thread = (await harness.readModel()).threads.find((entry) => entry.id === "thread-1");
-      return thread?.session?.status === "error";
-    });
-    expect(harness.startSession).not.toHaveBeenCalled();
-  });
+      yield* Effect.promise(() =>
+        waitFor(async () => {
+          const thread = (await harness.readModel()).threads.find(
+            (entry) => entry.id === "thread-1",
+          );
+          return thread?.session?.status === "error";
+        }),
+      );
+      expect(harness.startSession).not.toHaveBeenCalled();
+    }),
+  );
 
   it("reacts to thread.turn.start by ensuring session and sending provider turn", async () => {
     const harness = await createHarness();
@@ -4349,7 +4419,13 @@ describe("ProviderCommandReactor", () => {
             const thread = (await harness.readModel()).threads.find(
               (entry) => entry.id === ThreadId.make("thread-1"),
             );
-            return thread?.session?.status === "stopped";
+            // The failure activity is appended right after the session stops.
+            return (
+              thread?.session?.status === "stopped" &&
+              thread.activities.some(
+                (activity) => activity.kind === "provider.turn.interrupt.failed",
+              )
+            );
           }),
         );
 

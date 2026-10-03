@@ -445,6 +445,12 @@ interface ClaudeSessionContext {
    */
   readonly pendingTaskModels: Map<string, string>;
   /**
+   * Exowatt: slug → name of every MCP server the `init` message listed, so a
+   * failed `mcp__<server>__<tool>` result can name the server that needs a
+   * login (see `exowattMcpServerStatus.ts`).
+   */
+  readonly mcpServerNamesBySlug: Map<string, string>;
+  /**
    * tool_use_id → parent_tool_use_id for tool calls made inside a subagent.
    * The SDK forwards those calls only as assistant snapshots, never as stream
    * events, so task_started reads this to find the owner of a task launched
@@ -5235,6 +5241,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         claudeTasks,
         taskAgents,
         pendingTaskModels,
+        mcpServerNamesBySlug: new Map(),
         subagentToolParents,
         workflowMemberFingerprints,
         liveTaskIds,

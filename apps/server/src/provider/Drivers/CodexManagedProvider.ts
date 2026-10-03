@@ -244,6 +244,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       protect("generateBranchName", nativeGeneration.generateBranchName(value)),
     generateThreadTitle: (value) =>
       protect("generateThreadTitle", nativeGeneration.generateThreadTitle(value)),
+    generateSubagentIcon: (value) =>
+      protect("generateSubagentIcon", nativeGeneration.generateSubagentIcon(value)),
   };
   return {
     instanceId,

@@ -87,7 +87,6 @@ export function DraftHeroDefaultModelPicker({
       lockedProvider={null}
       instanceEntries={providerEntries}
       modelOptionsByInstance={modelOptions}
-      triggerVariant="outline"
       // Flush with the card's other facts: no fixed cap, fill the cell.
       triggerClassName="-ml-2 h-7 min-h-7 w-[calc(100%+0.5rem)] max-w-none text-foreground/85 hover:text-foreground"
       triggerAriaLabel="Default model for this project"

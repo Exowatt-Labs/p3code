@@ -699,6 +699,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         iconSize: 120,
         iconTextSize: 12,
       });
+      assert.deepStrictEqual((mac.mac as Record<string, unknown>).target, ["dmg", "zip"]);
+      assert.deepStrictEqual((mac.mac as Record<string, unknown>).extendInfo, {
+        // Upstream's screen-capture prompt plus the Exowatt dictation prompt.
+        NSScreenCaptureUsageDescription:
+          "T3 Code captures the active window when you use the window capture shortcut.",
+        NSMicrophoneUsageDescription: MAC_MICROPHONE_USAGE_DESCRIPTION,
+      });
+      assert.deepStrictEqual((macDmgOnly.mac as Record<string, unknown>).target, ["dmg"]);
       // A Linux AppImage build also emits the .deb from the same run.
       assert.deepStrictEqual((linux.linux as Record<string, unknown>).target, ["AppImage", "deb"]);
       // Linux must register the renderer schemes so the generated .desktop

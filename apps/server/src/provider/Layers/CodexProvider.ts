@@ -354,7 +354,7 @@ export function buildCodexInitializeParams(): CodexSchema.V1InitializeParams {
   return {
     clientInfo: {
       name: "T3 Code",
-      title: "T3 Code",
+      title: "P3 Code",
       version: packageJson.version,
     },
     capabilities: {

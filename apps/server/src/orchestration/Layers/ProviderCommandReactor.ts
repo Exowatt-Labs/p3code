@@ -1,3 +1,4 @@
+import type { MessageId } from "@t3tools/contracts";
 import { withWorkspaceLease } from "../../workspace/workspaceLease.ts";
 import {
   type ChatAttachment,
@@ -76,6 +77,13 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
 import { GitWorkflowService } from "../../git/GitWorkflowService.ts";
+import {
+  EXOWATT_THREAD_ICON_BACKFILL_CONCURRENCY,
+  EXOWATT_THREAD_ICON_BACKFILL_SPACING,
+  exowattThreadIconBackfillCandidates,
+  exowattThreadIconSelection,
+  exowattThreadNeedsIcon,
+} from "./exowattThreadIcon.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
 const isProviderAdapterProcessError = Schema.is(ProviderAdapterProcessError);
 const isProviderAdapterRequestError = Schema.is(ProviderAdapterRequestError);
@@ -1117,6 +1125,61 @@ const make = Effect.gen(function* () {
           .refreshWorkspaceSnapshot({ instanceId: desiredInstanceId, cwd: effectiveCwd })
           .pipe(Effect.forkDetach)
       : Effect.void;
+    const adoptionResumeCursor =
+      options?.adoptProviderSession === undefined
+        ? undefined
+        : effectiveCwd === undefined
+          ? yield* new ProviderAdapterRequestError({
+              provider: preferredProvider,
+              method: "adopt_session",
+              detail: `Thread '${threadId}' has no workspace path for Phi session adoption.`,
+            })
+          : yield* validatePhiSessionAdoption({
+              sessionPath: options.adoptProviderSession.sessionPath,
+              effectiveCwd,
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapterRequestError({
+                    provider: preferredProvider,
+                    method: "adopt_session",
+                    detail: cause.message,
+                    cause,
+                  }),
+              ),
+            );
+    if (adoptionResumeCursor !== undefined) {
+      const duplicate = activeSessions.find(
+        (session) =>
+          session.threadId !== threadId &&
+          session.provider === "phi" &&
+          session.status !== "closed" &&
+          phiSessionPathFromResumeCursor(session.resumeCursor) === adoptionResumeCursor.sessionPath,
+      );
+      if (duplicate !== undefined) {
+        return yield* new ProviderAdapterRequestError({
+          provider: preferredProvider,
+          method: "adopt_session",
+          detail: `Phi session is already active in thread '${duplicate.threadId}'.`,
+        });
+      }
+    }
+    if (options?.pendingTurnStart === true && thread.session?.status !== "running") {
+      yield* setThreadSession({
+        threadId,
+        session: {
+          threadId,
+          status: "starting",
+          providerName: activeSession?.provider ?? preferredProvider,
+          providerInstanceId: activeSession?.providerInstanceId ?? desiredInstanceId,
+          runtimeMode: desiredRuntimeMode,
+          activeTurnId: null,
+          lastError: null,
+          updatedAt: createdAt,
+        },
+        createdAt,
+      });
+    }
     // OpenCode skips SessionPrompt.ensureTitle when session.create already has
     // a title. Prompt seeds and "New thread" are not user titles, so omit them
     // and let the provider generate one. A real rename is source "manual" and
@@ -1265,6 +1328,9 @@ const make = Effect.gen(function* () {
     }
     yield* ensureSessionForThread(input.threadId, input.createdAt, {
       ...(input.modelSelection !== undefined ? { modelSelection: input.modelSelection } : {}),
+      ...(input.adoptProviderSession !== undefined
+        ? { adoptProviderSession: input.adoptProviderSession }
+        : {}),
       ...(input.titleSeed !== undefined ? { titleSeed: input.titleSeed } : {}),
       pendingTurnStart: true,
     });

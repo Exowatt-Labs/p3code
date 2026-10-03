@@ -978,6 +978,23 @@ export function useThreadActions() {
     [resolveThreadTarget, snoozeThreadMutation, unsnoozeThread],
   );
 
+  const restartThreadSession = useCallback(
+    (target: ScopedThreadRef) => {
+      const resolved = resolveThreadTarget(target);
+      const localApi = readLocalApi();
+      return restartThreadSessionFlow({
+        target,
+        session: resolved?.thread.session ?? null,
+        title: resolved?.thread.title ?? "",
+        confirm: localApi
+          ? (message) => localApi.dialogs.confirm(message, { variant: "destructive" })
+          : null,
+        stop: (input) => restartSessionCommand({ environmentId: target.environmentId, input }),
+      });
+    },
+    [resolveThreadTarget, restartSessionCommand],
+  );
+
   const confirmAndDeleteThread = useCallback(
     async (target: ScopedThreadRef) => {
       const localApi = readLocalApi();
@@ -1022,6 +1039,7 @@ export function useThreadActions() {
       confirmAndUnpinThread,
       reorderPinnedThread,
       reorderActiveThread,
+      restartThreadSession,
       setThreadAutoSettle,
     }),
     [
@@ -1032,6 +1050,7 @@ export function useThreadActions() {
       pinThread,
       reorderPinnedThread,
       reorderActiveThread,
+      restartThreadSession,
       setThreadAutoSettle,
       settleThread,
       snoozeThread,

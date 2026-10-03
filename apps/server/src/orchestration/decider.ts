@@ -50,6 +50,11 @@ import {
 } from "./commandInvariants.ts";
 import { projectEvent } from "./projector.ts";
 import { threadHasQueuedTurnStart } from "./ThreadSettlementPolicy.ts";
+import {
+  advanceMessageQueue,
+  emptyMessageQueue,
+  updateMessageQueue,
+} from "./ThreadMessageQueue.ts";
 
 const monogramSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 

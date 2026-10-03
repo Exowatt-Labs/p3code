@@ -32,6 +32,7 @@ function makeReadModel(input: {
         branch: null,
         worktreePath: null,
         pullRequests: [],
+        artifacts: [],
         latestTurn: null,
         createdAt: NOW,
         updatedAt: NOW,

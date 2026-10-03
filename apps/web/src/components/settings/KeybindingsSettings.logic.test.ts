@@ -37,15 +37,12 @@ describe("KeybindingsSettings.logic", () => {
       });
     }
   });
-  it.each(["pu", "pull request", "copy link", "thread id"])(
-    "finds the copy link shortcut with %s",
-    (query) => {
-      const rows = buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS, query);
-      expect(rows).toContainEqual(
-        expect.objectContaining({ command: "thread.copyReference", key: "mod+shift+c" }),
-      );
-    },
-  );
+  it.each(["th", "thread link", "copy"])("finds the copy link shortcut with %s", (query) => {
+    const rows = buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS, query);
+    expect(rows).toContainEqual(
+      expect.objectContaining({ command: "thread.copyReference", key: "mod+shift+c" }),
+    );
+  });
   it("orders Usage bindings and command choices like the page", () => {
     const expected = [
       "usage.cost",

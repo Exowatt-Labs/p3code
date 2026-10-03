@@ -100,12 +100,16 @@ export type McpCapabilityScope<C extends McpCapability> = C extends McpThreadBou
 
 export const requireMcpCapability = <const C extends McpCapability>(
   capability: C,
-): Effect.Effect<McpInvocationScope, McpCapabilityError<C>, McpInvocationContext> =>
+): Effect.Effect<McpCapabilityScope<C>, McpCapabilityError<C>, McpInvocationContext> =>
   McpInvocationContext.pipe(
     Effect.filterOrFail(
-      (invocation) => invocation.capabilities.has(capability),
+      (invocation) =>
+        invocation.capabilities.has(capability) &&
+        (capability === "command-center" || invocation.principal !== "environment-session"),
       // The conditional type narrows what the literal argument decided at runtime.
       (invocation) => missingCapability(invocation, capability) as McpCapabilityError<C>,
     ),
+    // Exowatt: thread-bound capabilities only pass for provider sessions (checked above).
+    Effect.map((invocation) => invocation as McpCapabilityScope<C>),
     Effect.withSpan("mcp.requireCapability"),
   );

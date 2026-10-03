@@ -79,7 +79,7 @@ function Elapsed({ startedAt }: { startedAt: string }) {
     return () => clearInterval(id);
   }, [startedAt]);
   return (
-    <span ref={ref} className="shrink-0 text-[.6875rem] tabular-nums text-foreground/80">
+    <span ref={ref} className="shrink-0 text-2xs tabular-nums text-foreground/80">
       {formatElapsed(startedAt)}
     </span>
   );
@@ -123,16 +123,14 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
                 {agent.title}
               </span>
               {isLive ? (
-                <span className="truncate text-[.6875rem] text-muted-foreground">
-                  {agentLine(agent)}
-                </span>
+                <span className="truncate text-2xs text-muted-foreground">{agentLine(agent)}</span>
               ) : null}
             </span>
             {agent.startedAt ? (
               isLive ? (
                 <Elapsed startedAt={agent.startedAt} />
               ) : (
-                <span className="shrink-0 text-[.6875rem] tabular-nums text-muted-foreground/60">
+                <span className="shrink-0 text-2xs tabular-nums text-muted-foreground/60">
                   {formatElapsed(agent.startedAt, agent.completedAt ?? agent.updatedAt)}
                 </span>
               )
@@ -170,12 +168,7 @@ export function HubLiveAgents({
       countLabel={live > 0 ? `${live} running` : `${agents.length} finished`}
       countTone={live > 0 ? "primary" : "neutral"}
       action={
-        <Button
-          className="text-muted-foreground hover:text-foreground"
-          onClick={onOpenAgents}
-          size="micro"
-          variant="ghost"
-        >
+        <Button onClick={onOpenAgents} size="micro" variant="ghost-muted">
           View all
           <ArrowUpRightIcon />
         </Button>

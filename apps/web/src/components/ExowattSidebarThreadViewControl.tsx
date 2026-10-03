@@ -109,10 +109,15 @@ export function ExowattSidebarThreadViewControl<P extends ExowattSidebarViewProj
         <TooltipTrigger
           render={
             <MenuTrigger
-              aria-label={label}
-              data-testid="exowatt-sidebar-view-trigger"
-              data-filtered={isActive ? "" : undefined}
-              className="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring data-filtered:text-primary"
+              render={
+                <button
+                  type="button"
+                  aria-label={label}
+                  data-testid="exowatt-sidebar-view-trigger"
+                  data-filtered={isActive ? "" : undefined}
+                  className="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring data-filtered:text-primary"
+                />
+              }
             />
           }
         >

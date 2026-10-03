@@ -47,7 +47,6 @@ import {
   getAntigravitySendBlockReason,
   getStartedThreadModelChangeBlockReason,
   hasEnvironmentReconnectWarningGraceElapsed,
-  shouldFoldReconnectThroughVersionSkew,
   hasServerAcknowledgedLocalDispatch,
   shouldRefocusComposerOnWindowFocus,
   isBranchMismatchDismissedForSession,
@@ -838,30 +837,6 @@ describe("environment reconnect warning grace", () => {
     expect(hasEnvironmentReconnectWarningGraceElapsed(anotherEnvironmentId, environmentId)).toBe(
       false,
     );
-  });
-
-  it("only folds version-skew reconnects without a recorded connection error", () => {
-    expect(
-      shouldFoldReconnectThroughVersionSkew({
-        environmentReconnecting: true,
-        versionMismatchRecorded: true,
-        connectionError: null,
-      }),
-    ).toBe(true);
-    expect(
-      shouldFoldReconnectThroughVersionSkew({
-        environmentReconnecting: true,
-        versionMismatchRecorded: true,
-        connectionError: "ssh: connect to host 100.73.176.90 port 2222: Connection refused",
-      }),
-    ).toBe(false);
-    expect(
-      shouldFoldReconnectThroughVersionSkew({
-        environmentReconnecting: false,
-        versionMismatchRecorded: true,
-        connectionError: null,
-      }),
-    ).toBe(false);
   });
 });
 
@@ -2454,6 +2429,19 @@ describe("worktree setup visibility", () => {
     ];
     expect(findRecordedWorktreeSetup(activities, threadId)).toEqual(settledDone);
     expect(findRecordedWorktreeSetup(activities, ThreadId.make("other"))).toBeNull();
+  });
+
+  it("unblocks follow-up sends when the projected turn proves handoff", () => {
+    const stale = { ...base, stages: [stage("checkout", "done"), stage("agent", "pending")] };
+    expect(worktreeSetupBlocksFollowUp({ snapshot: stale, turnStarted: false })).toBe(true);
+    expect(worktreeSetupBlocksFollowUp({ snapshot: stale, turnStarted: true })).toBe(false);
+    // Keep the existing stage-based fallback for the brief pre-projection gap.
+    expect(
+      worktreeSetupBlocksFollowUp({
+        snapshot: { ...stale, stages: [stage("checkout", "done"), stage("agent", "done")] },
+        turnStarted: false,
+      }),
+    ).toBe(false);
   });
 
   it("shows a running setup and drops a clean one once the turn started", () => {

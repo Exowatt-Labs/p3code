@@ -264,6 +264,20 @@ function ThreadNavigationSidebarPane(
           ),
     [selectedProjectScope],
   );
+  const threadRelationships = useMemo(
+    () =>
+      buildExowattThreadRelationships(
+        threads.filter(
+          (thread) =>
+            thread.archivedAt === null &&
+            (options.selectedEnvironmentId === null ||
+              thread.environmentId === options.selectedEnvironmentId) &&
+            (selectedProjectRefs === null ||
+              selectedProjectRefs.has(scopedProjectKey(thread.environmentId, thread.projectId))),
+        ),
+      ),
+    [options.selectedEnvironmentId, selectedProjectRefs, threads],
+  );
   const projectByKey = useMemo(() => {
     const map = new Map<string, EnvironmentProject>();
     for (const project of projects) {
@@ -751,6 +765,10 @@ function ThreadNavigationSidebarPane(
               project={projectByKey.get(scopeKey) ?? null}
               projectTitle={projectTitleByProjectKey.get(scopeKey)}
               providerInstance={resolveProviderInstance(thread)}
+              relationshipOrigin={threadRelationships.originOf(thread.environmentId, thread.id)}
+              relationshipCreatedCount={
+                threadRelationships.createdBy(thread.environmentId, thread.id).length
+              }
               environmentLabel={
                 Object.keys(savedConnectionsById).length > 1
                   ? (savedConnectionsById[thread.environmentId]?.environmentLabel ?? null)
@@ -857,6 +875,7 @@ function ThreadNavigationSidebarPane(
       props.selectedThreadKey,
       props.width,
       savedConnectionsById,
+      threadRelationships,
       titleRegenerationEnvironmentIds,
       settleThread,
       settlementEnvironmentIds,

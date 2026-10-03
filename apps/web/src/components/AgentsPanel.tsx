@@ -155,27 +155,35 @@ function AgentTranscriptDialog({
       <DialogPopup className="flex max-h-[85vh] w-[min(56rem,calc(100vw-2rem))] max-w-none flex-col overflow-hidden">
         {agent ? (
           <>
-            <DialogHeader className="border-b border-border/70">
-              <DialogTitle className="flex items-center gap-2 text-base">
-                <StatusDot status={agent.status} />
-                <span className="truncate">{agent.title}</span>
-              </DialogTitle>
-              <DialogDescription className="font-mono text-[.7rem]">
-                {[
-                  EXOWATT_SUBAGENT_STATUS_LABELS[agent.status],
-                  agent.role,
-                  modelLabel,
-                  agent.usage ? `${formatSubagentTokenCount(agent.usage.totalTokens)} tok` : null,
-                  agent.usage?.toolUses !== undefined ? `${agent.usage.toolUses} tools` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogPanel className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+            <div className="border-b border-border/70">
+              <DialogHeader>
+                <DialogTitle className="flex items-center">
+                  <span className="flex min-w-0 items-center gap-2 text-base">
+                    <StatusDot status={agent.status} />
+                    <span className="truncate">{agent.title}</span>
+                  </span>
+                </DialogTitle>
+                <DialogDescription>
+                  <span className="font-mono text-2xs">
+                    {[
+                      EXOWATT_SUBAGENT_STATUS_LABELS[agent.status],
+                      agent.role,
+                      modelLabel,
+                      agent.usage
+                        ? `${formatSubagentTokenCount(agent.usage.totalTokens)} tok`
+                        : null,
+                      agent.usage?.toolUses !== undefined ? `${agent.usage.toolUses} tools` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </DialogDescription>
+              </DialogHeader>
+            </div>
+            <DialogPanel className="min-h-0 flex-1 overflow-y-auto">
               <div className="flex flex-col gap-4 text-xs">
                 <section>
-                  <div className="mb-1 text-[.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+                  <div className="mb-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
                     Steps ({agent.recentActivity.length})
                   </div>
                   {agent.recentActivity.length === 0 ? (
@@ -184,7 +192,7 @@ function AgentTranscriptDialog({
                     <ol className="flex flex-col gap-1.5">
                       {agent.recentActivity.map((entry) => (
                         <li key={`${entry.at}\u0000${entry.summary}`} className="flex gap-3">
-                          <span className="shrink-0 font-mono text-[.65rem] tabular-nums text-muted-foreground/70">
+                          <span className="shrink-0 font-mono text-3xs tabular-nums text-muted-foreground/70">
                             {formatActivityTime(entry.at)}
                           </span>
                           <span className="min-w-0 whitespace-pre-wrap break-words">
@@ -197,7 +205,7 @@ function AgentTranscriptDialog({
                 </section>
                 {agent.error ? (
                   <section>
-                    <div className="mb-1 text-[.65rem] font-medium uppercase tracking-wider text-destructive-foreground">
+                    <div className="mb-1 text-3xs font-medium uppercase tracking-wider text-destructive-foreground">
                       Error
                     </div>
                     <pre className="whitespace-pre-wrap break-words font-sans text-destructive-foreground">
@@ -207,14 +215,14 @@ function AgentTranscriptDialog({
                 ) : null}
                 {agent.result ? (
                   <section>
-                    <div className="mb-1 text-[.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+                    <div className="mb-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
                       Result
                     </div>
                     <pre className="whitespace-pre-wrap break-words font-sans">{agent.result}</pre>
                   </section>
                 ) : null}
                 {agent.runHandles?.transcriptDir || agent.runHandles?.sessionUrl ? (
-                  <section className="font-mono text-[.65rem] text-muted-foreground">
+                  <section className="font-mono text-3xs text-muted-foreground">
                     {agent.runHandles.sessionUrl ?? agent.runHandles.transcriptDir}
                   </section>
                 ) : null}
@@ -654,41 +662,44 @@ export function AgentsPanel({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-2 p-2">
-          {model.workflows.map((group) => (
-            <WorkflowSection
-              key={group.workflow.id}
-              group={group}
-              environmentId={environmentId}
-              threadId={threadId}
-            />
-          ))}
-          {model.directAgents.length > 0 ? (
-            <section>
-              <div className="px-1.5 pt-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
-                Direct spawns
-              </div>
-              {model.directAgents.map((agent) => (
-                <AgentRow key={agent.id} agent={agent} />
-              ))}
-            </section>
-          ) : null}
-        </div>
-      </ScrollArea>
-      <footer className="flex items-center justify-between border-t border-border/60 px-3 py-1.5 font-mono text-2xs text-muted-foreground">
-        <span className="flex items-center gap-2">
-          {model.runningCount + model.waitingCount > 0 ? (
-            <span className="text-info-foreground">
-              ● {model.runningCount + model.waitingCount} working
-            </span>
-          ) : null}
-          {model.idleCount > 0 ? <span>{model.idleCount} idle</span> : null}
-          {model.settledCount > 0 ? <span>{model.settledCount} settled</span> : null}
-        </span>
-        <span className="tabular-nums">Σ {formatSubagentTokenCount(model.totalTokens)} tok</span>
-      </footer>
-    </div>
+    <OpenAgentContext.Provider value={openAgentRow}>
+      <div className="flex h-full min-h-0 flex-col">
+        <AgentTranscriptDialog agent={openAgent} onClose={() => setOpenAgentId(null)} />
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="flex flex-col gap-2 p-2">
+            {model.workflows.map((group) => (
+              <WorkflowSection
+                key={group.workflow.id}
+                group={group}
+                environmentId={environmentId}
+                threadId={threadId}
+              />
+            ))}
+            {model.directAgents.length > 0 ? (
+              <section>
+                <div className="px-1.5 pt-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Direct spawns
+                </div>
+                {model.directAgents.map((agent) => (
+                  <AgentRow key={agent.id} agent={agent} />
+                ))}
+              </section>
+            ) : null}
+          </div>
+        </ScrollArea>
+        <footer className="flex items-center justify-between border-t border-border/60 px-3 py-1.5 font-mono text-2xs text-muted-foreground">
+          <span className="flex items-center gap-2">
+            {model.runningCount + model.waitingCount > 0 ? (
+              <span className="text-info-foreground">
+                ● {model.runningCount + model.waitingCount} working
+              </span>
+            ) : null}
+            {model.idleCount > 0 ? <span>{model.idleCount} idle</span> : null}
+            {model.settledCount > 0 ? <span>{model.settledCount} settled</span> : null}
+          </span>
+          <span className="tabular-nums">Σ {formatSubagentTokenCount(model.totalTokens)} tok</span>
+        </footer>
+      </div>
+    </OpenAgentContext.Provider>
   );
 }

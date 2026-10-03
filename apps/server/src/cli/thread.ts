@@ -79,7 +79,7 @@ class ThreadCliError extends Error {
 
 const isProviderInstanceId = Schema.is(ProviderInstanceId);
 
-const jsonFlag = Flag.boolean("json").pipe(
+const jsonFlag = Flag.Boolean("json").pipe(
   Flag.withDescription("Emit JSON instead of human-readable output."),
   Flag.withDefault(false),
 );
@@ -310,28 +310,28 @@ export async function resolveThreadCliModelSelection(input: {
 
 const threadStartCommand = Command.make("start", {
   ...authLocationFlags,
-  project: Argument.string("project").pipe(
+  project: Argument.String("project").pipe(
     Argument.withDescription("Project id or workspace root containing the new thread."),
   ),
-  message: Argument.string("message").pipe(Argument.withDescription("Initial user message.")),
-  title: Flag.string("title").pipe(Flag.withDescription("Thread title."), Flag.optional),
-  worktree: Flag.string("worktree").pipe(
+  message: Argument.String("message").pipe(Argument.withDescription("Initial user message.")),
+  title: Flag.String("title").pipe(Flag.withDescription("Thread title."), Flag.optional),
+  worktree: Flag.String("worktree").pipe(
     Flag.withDescription("Existing worktree path; defaults to the project's main checkout."),
     Flag.optional,
   ),
-  instance: Flag.string("instance").pipe(
+  instance: Flag.String("instance").pipe(
     Flag.withDescription("Provider instance id; defaults to the project selection."),
     Flag.optional,
   ),
-  model: Flag.string("model").pipe(
+  model: Flag.String("model").pipe(
     Flag.withDescription("Model slug; defaults to the project selection."),
     Flag.optional,
   ),
-  thinkingLevel: Flag.choice("thinking-level", THINKING_LEVELS).pipe(
+  thinkingLevel: Flag.Literals("thinking-level", THINKING_LEVELS).pipe(
     Flag.withDescription("Phi reasoning effort."),
     Flag.optional,
   ),
-  adoptPhiSession: Flag.string("adopt-phi-session").pipe(
+  adoptPhiSession: Flag.String("adopt-phi-session").pipe(
     Flag.withDescription("Exact existing Phi JSONL session path to adopt."),
     Flag.optional,
   ),

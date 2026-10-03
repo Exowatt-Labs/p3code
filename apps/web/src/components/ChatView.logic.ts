@@ -18,8 +18,10 @@ import {
   type ThreadId,
   type ThreadLinkedPullRequest,
   type TurnId,
+  type WorktreeSetupSnapshot,
 } from "@t3tools/contracts";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   squashAtomCommandFailure,
@@ -244,6 +246,22 @@ export {
   resolveVisibleWorktreeSetup,
 } from "@t3tools/client-runtime/worktree-setup";
 
+/**
+ * Follow-up sends can proceed once either the setup stage or the projected
+ * turn proves the handoff. The turn covers stale setup activities after a
+ * restart, while the stage preserves the brief pre-projection gap behavior.
+ */
+export function worktreeSetupBlocksFollowUp(input: {
+  snapshot: WorktreeSetupSnapshot;
+  turnStarted: boolean;
+}): boolean {
+  return (
+    input.snapshot.phase === "running" &&
+    !input.turnStarted &&
+    !worktreeSetupAgentStarted(input.snapshot)
+  );
+}
+
 export function resolveDraftHeroState(input: {
   isLocalDraftThread: boolean;
   hasTimelineEntries: boolean;
@@ -427,16 +445,6 @@ export function hasEnvironmentReconnectWarningGraceElapsed(
   elapsedEnvironmentId: EnvironmentId | null,
 ): boolean {
   return activeEnvironmentId !== null && activeEnvironmentId === elapsedEnvironmentId;
-}
-
-export function shouldFoldReconnectThroughVersionSkew(input: {
-  environmentReconnecting: boolean;
-  versionMismatchRecorded: boolean;
-  connectionError: string | null;
-}): boolean {
-  return (
-    input.environmentReconnecting && input.versionMismatchRecorded && input.connectionError === null
-  );
 }
 
 export function startNewThreadForProject(

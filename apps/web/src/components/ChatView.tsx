@@ -27,8 +27,8 @@ import {
   DEFAULT_MODEL,
   type EnvironmentId,
   type MessageId,
-  type MessageDeliveryMode,
   type ModelSelection,
+  PROJECT_FILE_BACKED_SETTINGS,
   type ProjectScript,
   type ProjectId,
   type ProviderApprovalDecision,
@@ -445,7 +445,6 @@ import {
   deriveComposerSendState,
   dismissBranchMismatchForSession,
   hasEnvironmentReconnectWarningGraceElapsed,
-  shouldFoldReconnectThroughVersionSkew,
   latestTurnStartFailureId,
   scheduleEnvironmentReconnectWarning,
   hasServerAcknowledgedLocalDispatch,
@@ -2864,12 +2863,43 @@ export default function ChatView(props: ChatViewProps) {
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         icon: <WifiOffIcon />,
         title: `${activeEnvironmentUnavailableState.label} is ${environmentReconnecting ? "reconnecting" : "offline"}`,
+        description: unavailableConnection.error ?? undefined,
         actions: (
           <>
+            {exowattStockRemoteServerAction !== null ? (
+              <Button
+                size="xs"
+                disabled={exowattStoppingStockRemoteServer}
+                onClick={() =>
+                  void handleExowattStopStockRemoteServer(
+                    activeEnvironmentUnavailableState.environmentId,
+                  )
+                }
+              >
+                {exowattStoppingStockRemoteServer
+                  ? "Stopping..."
+                  : EXOWATT_STOP_STOCK_REMOTE_SERVER_LABEL}
+              </Button>
+            ) : null}
+            {exowattPushDevServerAction !== null ? (
+              <Button
+                size="xs"
+                disabled={exowattPushingDevServer}
+                onClick={() =>
+                  void handleExowattPushDevServer(activeEnvironmentUnavailableState.environmentId)
+                }
+              >
+                {exowattPushingDevServer ? "Pushing..." : EXOWATT_PUSH_DEV_SERVER_LABEL}
+              </Button>
+            ) : null}
             {!environmentReconnecting ? (
               <Button
                 size="xs"
-                variant="ghost"
+                variant={
+                  exowattStockRemoteServerAction !== null || exowattPushDevServerAction !== null
+                    ? "outline"
+                    : "ghost"
+                }
                 onClick={() =>
                   void handleReconnectActiveEnvironment(
                     activeEnvironmentUnavailableState.environmentId,
@@ -3867,7 +3897,11 @@ export default function ChatView(props: ChatViewProps) {
             workspaceRoot: activeProject.workspaceRoot,
             defaultModelSelection: activeProjectSettings.settings.defaultModelSelection,
             defaultRuntimeMode: activeProjectSettings.settings.defaultRuntimeMode,
-            defaultThreadEnvMode: activeProjectSettings.settings.defaultThreadEnvMode,
+            // Null defers to the project's t3.json, which this summary does not
+            // read; show the built-in default (current checkout) instead.
+            defaultThreadEnvMode:
+              activeProjectSettings.settings.defaultThreadEnvMode ??
+              PROJECT_FILE_BACKED_SETTINGS.defaultThreadEnvMode.builtIn,
             sources: activeProjectSettings.sources,
             providerEntries: providerInstanceEntries,
           })
@@ -6219,7 +6253,6 @@ export default function ChatView(props: ChatViewProps) {
     if (!composerOverlayElement) return;
     publishScrollToEndClearance(composerOverlayHeightRef.current);
   }, [composerOverlayElement, publishScrollToEndClearance, showScrollToBottom]);
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
   const activeThreadReferenceCopyTarget = useMemo(
     () =>
       activeThreadId === null || !isServerThread
@@ -8149,6 +8182,7 @@ export default function ChatView(props: ChatViewProps) {
     }
     const messageIdForSend = newMessageId();
     beginLocalDispatch({
+      messageId: messageIdForSend,
       preparingWorktree: multipleModelSelections !== null || Boolean(baseBranchForWorktree),
       submissionIntent: resolvedSubmissionIntent,
     });
@@ -10265,11 +10299,23 @@ export default function ChatView(props: ChatViewProps) {
             >
               <div
                 ref={attachDraftHeroTransitionGroupRef}
-                className="w-full ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)"
+                className={cn(
+                  "w-full ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)",
+                  isDraftHeroState && "flex min-h-full flex-col",
+                )}
               >
                 <div
                   data-chat-composer-stack="true"
-                  className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-max-width)"
+                  className={cn(
+                    "group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-max-width)",
+                    // Hero: one centered group (auto margins, so an overflowing
+                    // group scrolls from its top instead of losing the
+                    // headline). Single column; on a pane wide enough for the
+                    // composer plus a 16rem card, a second column carries the
+                    // shortcuts beside the composer.
+                    isDraftHeroState &&
+                      "my-auto grid grid-cols-[minmax(0,1fr)] items-start py-6 @min-[68rem]/draft-hero:max-w-[65.25rem] @min-[68rem]/draft-hero:grid-cols-[minmax(0,48rem)_16rem] @min-[68rem]/draft-hero:gap-x-5",
+                  )}
                 >
                   {isDraftHeroState ? (
                     <div
@@ -10407,9 +10453,7 @@ export default function ChatView(props: ChatViewProps) {
                             onPageScrollKeyUp={onComposerPageScrollKeyUp}
                             onPageScrollRelease={onComposerPageScrollRelease}
                             onCompactContext={onCompactContext}
-                            onSend={(event, intent, deliveryMode) => {
-                              void onSend(event, intent, undefined, undefined, deliveryMode);
-                            }}
+                            onSend={onSend}
                             onInterrupt={onInterrupt}
                             onImplementPlanInNewThread={onImplementPlanInNewThread}
                             onRespondToApproval={onRespondToApproval}

@@ -29,9 +29,6 @@ interface ComposerPrimaryActionsProps {
   isPreparingWorktree: boolean;
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
-  queueWhileRunning?: boolean;
-  onSendNow?: (() => void) | undefined;
-  onStopAndSend?: (() => void) | undefined;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -77,9 +74,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   isPreparingWorktree,
   hasSendableContent,
   preserveComposerFocusOnPointerDown = false,
-  queueWhileRunning = false,
-  onSendNow,
-  onStopAndSend,
   onPreviousPendingQuestion,
   onInterrupt,
   onImplementPlanInNewThread,
@@ -217,38 +211,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     );
   }
 
-  const queueActions =
-    queueWhileRunning && hasSendableContent && !pendingAction ? (
-      <div className="flex items-center gap-1">
-        <Button
-          type="submit"
-          size="sm"
-          className="rounded-full"
-          disabled={isSendBusy || isSendDisabled || isConnecting || isEnvironmentUnavailable}
-        >
-          Queue
-        </Button>
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Message delivery options"
-                disabled={isSendBusy || isSendDisabled || isConnecting || isEnvironmentUnavailable}
-              />
-            }
-          >
-            <ChevronDownIcon className="size-3.5" />
-          </MenuTrigger>
-          <MenuPopup align="end" side="top">
-            <MenuItem onClick={onStopAndSend}>Stop and send · Ctrl/⌘ Enter</MenuItem>
-            <MenuItem onClick={onSendNow}>Send now, without stopping</MenuItem>
-          </MenuPopup>
-        </Menu>
-      </div>
-    ) : null;
-
   const sendButton = (
     <button
       type="submit"
@@ -304,7 +266,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   );
 
   if (!isRunning) {
-    return queueActions ?? sendButton;
+    return sendButton;
   }
 
   // While a turn runs, a sendable draft queues for the next tool boundary, so
@@ -312,7 +274,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   return (
     <>
       {renderStopGenerationButton(false)}
-      {queueActions ?? (hasSendableContent ? sendButton : null)}
+      {hasSendableContent ? sendButton : null}
     </>
   );
 });

@@ -77,7 +77,6 @@ import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
 // (scripts/build-desktop-artifact.ts) while a dev binary reports "Electron", so
 // the connection catalog and saved environments would be unreadable. Must run
 // synchronously at module load, before Electron finishes pre-ready init.
-// oxlint-disable-next-line t3code/no-global-process-runtime -- pre-ready Electron setup; no Effect runtime exists yet.
 const keychainAppNameOverride = process.env.T3CODE_DESKTOP_KEYCHAIN_APP_NAME?.trim();
 if (keychainAppNameOverride && !Electron.app.isPackaged) {
   Electron.app.setName(keychainAppNameOverride);

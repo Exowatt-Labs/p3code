@@ -2,7 +2,6 @@ import { memo, useState } from "react";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { CircleAlertIcon, XIcon } from "lucide-react";
-import { cn } from "~/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
@@ -71,6 +70,10 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               <p className="font-medium">ChatGPT usage limit reached</p>
               <p>Review your usage settings in ChatGPT to continue.</p>
             </div>
+          ) : expanded ? (
+            <div className="max-h-80 overflow-auto whitespace-pre-wrap break-words select-text">
+              {error}
+            </div>
           ) : (
             <Tooltip>
               <TooltipTrigger render={<div className="line-clamp-3" />}>{error}</TooltipTrigger>
@@ -79,6 +82,16 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
               </TooltipPopup>
             </Tooltip>
           )}
+          {canExpand && !chatGptUsageLimit ? (
+            <button
+              type="button"
+              className="mt-1 text-xs font-medium underline underline-offset-2 opacity-80 hover:opacity-100"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? "Show less" : "Show full error"}
+            </button>
+          ) : null}
         </AlertDescription>
         {(chatGptUsageLimit || onDismiss) && (
           <AlertAction>

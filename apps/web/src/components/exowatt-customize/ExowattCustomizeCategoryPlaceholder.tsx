@@ -84,12 +84,12 @@ function HarnessAssetSection({
     <SettingsSection title={inventory.label} icon={<Icon className="size-4.5" />}>
       {inventory.assets.length === 0 ? (
         <div className="mx-3 rounded-xl border border-dashed sm:mx-4">
-          <Empty className="min-h-36 gap-3 p-6">
+          <Empty size="compact" className="min-h-36">
             <EmptyMedia variant="icon">
               <Icon />
             </EmptyMedia>
             <EmptyHeader>
-              <EmptyTitle className="text-base">No {inventory.kind} configured</EmptyTitle>
+              <EmptyTitle>No {inventory.kind} configured</EmptyTitle>
               <EmptyDescription>
                 {inventory.sourcePaths.length === 0
                   ? `${inventory.label} does not expose a separate ${inventory.kind} surface.`
@@ -134,7 +134,7 @@ function HarnessAssetSection({
                       {asset.status}
                     </Badge>
                   </div>
-                  <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
+                  <p className="mt-1 break-all font-mono text-2xs text-muted-foreground">
                     {asset.sourcePath}
                   </p>
                 </div>
