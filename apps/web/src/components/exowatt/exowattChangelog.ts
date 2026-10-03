@@ -25,7 +25,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.0.42",
+    upstream: "0.0.45",
+    items: [],
+  },
+  {
+    version: "0.0.45-exowatt.112",
+    date: "2026-10-03",
+    upstream: "0.0.45",
     items: [
       "P3 Code is now based on T3 Code 0.0.45. New from upstream: back and forward with Cmd+[ and Cmd+], restart the agent session from Cmd+K to load new skills, one-click provider updates on every machine, threads without a project, a chat width setting, undo for settle/snooze/archive (Cmd+Z), shell commands from chat, and pull request files you can mark as viewed. Where upstream now covers a P3 feature (history navigation, the restart-session command, the theme picker), P3 uses upstream's version.",
       "Phi models that support Fast now offer Standard/Fast in the model traits picker, with the same lightning indicator as Codex. Switching to a model without Fast returns the session to Standard.",
