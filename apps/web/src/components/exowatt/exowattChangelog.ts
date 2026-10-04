@@ -26,7 +26,11 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      'Sidebar: the sliders button next to search is back. Sort active threads by last activity (the default), created, name, status or Manual (drag to arrange), and filter to the last 24h / 48h / 7d, this device only, needs me only or hide settled; a dot shows when a filter is on. Subagents and delegated tasks sit under their parent thread behind a "+N" chip that shows when one is running or needs you; click it to see them.',
+      "The Hub is back in the right panel (Cmd+Option+H, or + → Hub). For the open thread it shows the agents it started (subagents and delegated tasks, with status, time and model; click one to open it), its task list, what it made (files, code edits, pull requests, commits, links) and what it looked at (pages, searches, MCP tools, files read), plus your MCP connectors. A row's jump button scrolls the chat to the step it came from, and Copy as markdown is in the ··· menu. A thread with no panel tabs yet opens on the Hub; turn that off in the same menu. Imported threads only show what their messages mention, since older P3 builds kept only the messages.",
+      'Threads imported from older P3 builds no longer all show as "Waiting" in the sidebar.',
+    ],
   },
   {
     version: "0.0.46-exowatt.114",

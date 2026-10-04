@@ -64,7 +64,9 @@ it("keeps the P3 release deterministic and desktop-only", () => {
 it("stamps one release version into the app bundle, updater, and published assets", () => {
   const stamp = stepNamed("Stamp P3 release version");
   assert.equal(stamp.id, "release_version");
-  assert.include(stamp.run ?? "", 'RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"');
+  // A prerelease upstream tag (nightly) is stripped to X.Y.Z before stamping.
+  assert.include(stamp.run ?? "", 'BASEVER="${BASEVER%%-*}"');
+  assert.include(stamp.run ?? "", 'RELVER="${BASEVER}-exowatt.${GITHUB_RUN_NUMBER}"');
   assert.include(stamp.run ?? "", 'node scripts/update-release-package-versions.ts "${RELVER}"');
   assert.include(stamp.run ?? "", 'echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"');
 
@@ -73,7 +75,7 @@ it("stamps one release version into the app bundle, updater, and published asset
   assert.equal(finalize.id, "finalize_changelog");
   assert.include(finalize.run ?? "", "scripts/exowatt-changelog-finalize.ts");
   assert.include(finalize.run ?? "", '--version "${RELVER}"');
-  assert.include(finalize.run ?? "", '--upstream "${TAG#v}"');
+  assert.include(finalize.run ?? "", '--upstream "$(v="${TAG#v}"; echo "${v%%-*}")"');
   assert.include(finalize.run ?? "", 'git commit -m "exowatt: changelog: finalize ${RELVER}"');
   const buildIndex = release.steps.indexOf(stepNamed("Build unsigned arm64 DMG"));
   const finalizeIndex = release.steps.indexOf(finalize);
@@ -82,7 +84,7 @@ it("stamps one release version into the app bundle, updater, and published asset
 
   const publish = stepNamed("Publish release");
   assert.equal(publish.env?.RELVER, "${{ steps.release_version.outputs.relver }}");
-  assert.notInclude(publish.run ?? "", 'RELVER="${TAG#v}-exowatt.${GITHUB_RUN_NUMBER}"');
+  assert.notInclude(publish.run ?? "", 'RELVER="${BASEVER}-exowatt.${GITHUB_RUN_NUMBER}"');
 });
 
 it("never rewrites exowatt/main when the stack is already on the upstream tag", () => {

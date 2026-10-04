@@ -1838,7 +1838,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             activeOrder: activeKeys,
             activeKeysById,
             activeReorderableKeys: activeReorderableThreadKeys,
-            activeTimeOrdered: workingShelfEnabled,
+            // exowatt: rows only arrange inside Active in Manual sort.
+            activeTimeOrdered: workingShelfEnabled || exowattActiveTimeOrdered,
           }).kind !== "none"
         );
       },
@@ -2803,6 +2804,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </ComboboxPopup>
                 </Combobox>
               }
+              threadView={exowattSidebarView.control /* exowatt: sort + filters */}
               onNewProject={openAddProjectCommandPalette}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
@@ -3296,6 +3298,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     Add project
                   </button>
                 </>
+              ) : exowattSidebarView.filterActive ? (
+                "No threads match the sidebar filters" // exowatt
               ) : scopedProjectGroup ? (
                 `No threads in ${scopedProjectGroup.displayName} yet`
               ) : (
