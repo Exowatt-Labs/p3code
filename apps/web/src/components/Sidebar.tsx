@@ -27,7 +27,7 @@ import {
   type DragStartEvent,
   type Modifier,
 } from "@dnd-kit/core";
-import { SortableContext, useSortable } from "@dnd-kit/sortable";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -279,6 +279,9 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
+import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
+import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
+import { useExowattSidebarProjects } from "./exowatt/useExowattSidebarProjects";
 // exowatt: P3 sidebar sort, filters and nested subagents.
 import { useExowattSidebarView } from "./exowatt/useExowattSidebarView";
 import {
@@ -2292,7 +2295,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {props.project ? (
                 <ProjectFavicon project={props.project} className="size-4 shrink-0" />
               ) : null}
-              {props.projectDisplayName ? (
+              {props.projectDisplayName && !props.exowattHideProjectLabel ? (
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate text-secondary-label text-xs",
@@ -3667,7 +3670,15 @@ export default function Sidebar() {
     if (source === undefined) return createSidebarCollisionDetection(() => false);
     return createSidebarCollisionDetection(
       (id) => {
-        const target = resolveSidebarDropTarget(sidebarListItems, draggedThreadKey, id);
+        const over = sidebarListItems.find((item) => sidebarListItemId(item) === id);
+        if (
+          exowattProjects.grouped &&
+          (over?.kind !== "thread" ||
+            over.section !== draggedFromSection ||
+            groupedProjectByThreadKey.get(id) !== groupedProjectByThreadKey.get(draggedThreadKey))
+        )
+          return false;
+        const target = resolveSidebarDropTarget(dragPlanItems, draggedThreadKey, id);
         if (target === null) return false;
         return (
           planSidebarThreadDrop({
@@ -4790,7 +4801,14 @@ export default function Sidebar() {
                 onDragEnd={handleThreadDragEnd}
               >
                 <SidebarDragLifecycle onUnmount={cancelThreadDrag} />
-                <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
+                <SortableContext
+                  items={sortableIds}
+                  strategy={
+                    exowattProjects.grouped && !isContextDrag
+                      ? verticalListSortingStrategy
+                      : sidebarSortingStrategy
+                  }
+                >
                   <ul
                     ref={attachListMotionRef}
                     // VoiceOver treats an exposed list as an interaction boundary,
@@ -4914,6 +4932,7 @@ export default function Sidebar() {
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
+                            exowattHideProjectLabel={exowattProjects.grouped}
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??
                               EMPTY_PROVIDER_ENTRIES
@@ -4951,6 +4970,64 @@ export default function Sidebar() {
                           onDraftContextMenu={handleDraftContextMenu}
                         />,
                       ];
+                      if (exowattProjects.grouped) {
+                        for (const project of exowattProjects.sections) {
+                          const sectionKey = project.projectKey;
+                          if (sectionKey === null || project.title === null) continue;
+                          items.push(
+                            <ExowattSidebarProjectSectionHeader
+                              key={`${sectionKey}:header`}
+                              projectKey={sectionKey}
+                              title={project.title}
+                              threadCount={project.threadCount}
+                              collapsed={project.collapsed}
+                              onToggle={exowattProjects.toggleProjectCollapsed}
+                            />,
+                          );
+                          if (project.collapsed) continue;
+                          for (const thread of project.pinned)
+                            items.push(renderThreadRow(thread, "pinned"));
+                          if (project.pinned.length > 0) {
+                            items.push(
+                              <li
+                                key={`${sectionKey}:pinned-divider`}
+                                aria-hidden
+                                data-testid="sidebar-pinned-divider"
+                                className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
+                              />,
+                            );
+                          }
+                          for (const thread of project.active)
+                            items.push(renderThreadRow(thread, "active"));
+                          if (project.snoozed.length > 0) {
+                            items.push(
+                              <ExowattSidebarProjectShelfHeader
+                                key={`${sectionKey}:snoozed`}
+                                shelf="snoozed"
+                                count={project.snoozed.length}
+                                expanded={snoozedShelfExpanded}
+                                onToggle={toggleSnoozedShelf}
+                              />,
+                            );
+                            for (const thread of project.visibleSnoozed)
+                              items.push(renderThreadRow(thread, "snoozed"));
+                          }
+                          if (project.settled.length > 0) {
+                            items.push(
+                              <ExowattSidebarProjectShelfHeader
+                                key={`${sectionKey}:settled`}
+                                shelf="settled"
+                                count={project.settled.length}
+                                expanded={settledShelfExpanded}
+                                onToggle={toggleSettledShelf}
+                              />,
+                            );
+                            for (const thread of project.renderedSettled)
+                              items.push(renderThreadRow(thread, "settled"));
+                          }
+                        }
+                        return items;
+                      }
                       for (const item of sidebarListItems) {
                         if (item.kind === "thread") {
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
