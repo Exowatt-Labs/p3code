@@ -1741,6 +1741,15 @@ export default function ChatView(props: ChatViewProps) {
       );
   }, [activePreviewState.sessions, activeThreadRef, previewSessionsReady]);
 
+  // exowatt: a thread with no panel state of its own opens on the Hub once it
+  // exists on the server, so an empty new tab stays clean. Inline layout only:
+  // the narrow sheet covers the conversation, so opening it unasked would hide
+  // the thread the user just navigated to.
+  useEffect(() => {
+    if (!activeThreadRef || !isServerThread || shouldUsePlanSidebarSheet) return;
+    useRightPanelStore.getState().openDefaultSurface(activeThreadRef);
+  }, [activeThreadRef, isServerThread, shouldUsePlanSidebarSheet]);
+
   useEffect(() => {
     const source = activePreviewMiniPlayer?.source;
     if (

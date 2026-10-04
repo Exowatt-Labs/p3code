@@ -279,6 +279,13 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
+// exowatt: P3 sidebar sort, filters and nested subagents.
+import { useExowattSidebarView } from "./exowatt/useExowattSidebarView";
+import {
+  ExowattSidebarChildChip,
+  ExowattSidebarChildList,
+  type ExowattSidebarRowNesting,
+} from "./exowatt/ExowattSidebarChildThreads";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { MiddleTruncate } from "./ui/middle-truncate";
@@ -2239,6 +2246,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           </TooltipTrigger>
           {detailsTooltip}
         </Tooltip>
+        {/* exowatt: expanded subagents ride inside the parent's row. */}
+        {props.exowattNesting && !sortable?.isDragging ? (
+          <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+        ) : null}
       </li>
     );
   }
@@ -2464,6 +2475,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span className="flex-1" />
               )}
+              {/* exowatt: nested subagents. */}
+              {props.exowattNesting ? (
+                <ExowattSidebarChildChip nesting={props.exowattNesting} />
+              ) : null}
               {terminalStatusIcon}
               {prBadge}
               {diff ? (
@@ -2500,6 +2515,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         </TooltipTrigger>
         {detailsTooltip}
       </Tooltip>
+      {/* exowatt: expanded subagents ride inside the parent's row. */}
+      {props.exowattNesting && !sortable?.isDragging ? (
+        <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+      ) : null}
     </li>
   );
 });
@@ -3666,7 +3685,8 @@ export default function Sidebar() {
             activeOrder: activeKeys,
             activeKeysById,
             activeReorderableKeys: activeReorderableThreadKeys,
-            activeTimeOrdered: workingShelfEnabled,
+            // exowatt: rows only arrange inside Active in Manual sort.
+            activeTimeOrdered: workingShelfEnabled || exowattActiveTimeOrdered,
           }).kind !== "none"
         );
       },
@@ -4662,6 +4682,7 @@ export default function Sidebar() {
                   </ComboboxPopup>
                 </Combobox>
               }
+              threadView={exowattSidebarView.control /* exowatt: sort + filters */}
               onNewProject={openAddProjectCommandPalette}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
@@ -5094,6 +5115,8 @@ export default function Sidebar() {
                     Add project
                   </button>
                 </>
+              ) : exowattSidebarView.filterActive ? (
+                "No threads match the sidebar filters" // exowatt
               ) : scopedProjectGroup ? (
                 `No threads in ${scopedProjectGroup.displayName} yet`
               ) : (

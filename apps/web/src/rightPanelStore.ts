@@ -21,6 +21,8 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
+  // exowatt: P3's Hub (agents, tasks, outputs, sources, connectors for the thread).
+  "hub",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -101,6 +103,9 @@ export interface ThreadPanelVisibility {
   inlineOpen: boolean;
   popoverOpen: boolean;
 }
+
+/** exowatt: a thread with no panel state opens on the Hub unless the user turned that off. */
+export const DEFAULT_OPEN_HUB_BY_DEFAULT = true;
 
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;
@@ -214,6 +219,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "hub":
+      return { id: "hub", kind };
   }
 };
 
@@ -431,6 +438,7 @@ function normalizeRevealLine(line: number | undefined): number | null {
 export function migratePersistedRightPanelState(persistedState: unknown): {
   byThreadKey: Record<string, ThreadRightPanelState>;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
+  openHubByDefault?: boolean;
 } {
   if (!persistedState || typeof persistedState !== "object") {
     return { byThreadKey: {}, threadPanelVisibilityByThreadKey: {} };
@@ -538,9 +546,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                   : persistedActiveSurfaceId !== null);
               const activeSurfaceId =
                 persistedActiveSurfaceId ??
-                (isOpen || rawActiveSurfaceId === "agents" || rawActiveSurfaceId === "hub"
-                  ? (surfaces[0]?.id ?? null)
-                  : null);
+                (isOpen || rawActiveSurfaceId === "agents" ? (surfaces[0]?.id ?? null) : null);
               return [
                 threadKey,
                 {
@@ -576,7 +582,16 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
           }),
         )
       : {};
-  return { byThreadKey, threadPanelVisibilityByThreadKey };
+  // exowatt: keep P3's "Open Hub on new threads" choice across the bump.
+  const openHubByDefault =
+    "openHubByDefault" in persistedState && typeof persistedState.openHubByDefault === "boolean"
+      ? persistedState.openHubByDefault
+      : undefined;
+  return {
+    byThreadKey,
+    threadPanelVisibilityByThreadKey,
+    ...(openHubByDefault === undefined ? {} : { openHubByDefault }),
+  };
 }
 
 export const useRightPanelStore = create<RightPanelStoreState>()(
@@ -1063,6 +1078,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        openHubByDefault: state.openHubByDefault,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).filter(
             ([threadKey]) => !isPullRequestsPanelKey(threadKey),

@@ -137,6 +137,8 @@ interface RightPanelTabsProps {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  /** exowatt: the thread's Hub; absent where there is no thread (the PR list's panel). */
+  onAddHub?: () => void;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -144,6 +146,7 @@ interface RightPanelTabsProps {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  hubAvailable?: boolean;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -164,6 +167,8 @@ export function shouldOpenDefaultBrowserProfileFromMenuClick(
   return pointerType !== "touch";
 }
 
+const noop = () => {};
+
 const SURFACE_DISABLED_REASONS = {
   browser: "Browser previews are only available in the P3 Code desktop app.",
   terminal: "Terminal surfaces are only available from a project thread.",
@@ -172,6 +177,7 @@ const SURFACE_DISABLED_REASONS = {
   pullRequest: "This thread's branch has no pull request yet.",
   pullRequests: "No linked pull requests are available for this thread.",
   device: "Devices are only available from a thread.",
+  hub: "The Hub is only available for server threads.",
 } as const;
 
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
@@ -193,6 +199,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   pullRequest: "No pull request on this branch yet.",
   pullRequests: "No linked pull requests available.",
   device: "Available from a thread.",
+  hub: "Available for server threads.",
 } as const;
 
 type TabContextMenuAction =
@@ -314,6 +321,8 @@ function RightPanelEmptyState(props: {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  /** exowatt: the thread's Hub. */
+  onAddHub: () => void;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -321,10 +330,20 @@ function RightPanelEmptyState(props: {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  hubAvailable: boolean;
 }) {
   const [highlight, setHighlight] = useState(-1);
 
   const actions = [
+    {
+      label: "Hub",
+      description: "Agents, tasks, outputs and sources for this thread.",
+      icon: BoxesIcon,
+      shortcut: "H",
+      available: props.hubAvailable,
+      disabledReason: SURFACE_UNAVAILABLE_HINTS.hub,
+      onClick: props.onAddHub,
+    },
     {
       label: "Browser",
       icon: Globe2,
@@ -564,6 +583,8 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return "Pull requests";
+    case "hub":
+      return "Hub";
     case "device":
       return surface.title ?? surface.target?.name ?? "Device";
     case "preview": {
@@ -654,6 +675,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
+    case "hub":
+      return <BoxesIcon className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
@@ -1025,6 +1048,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
   };
 
   const addSurfaceActions = [
+    {
+      label: "Hub",
+      icon: BoxesIcon,
+      shortcut: "H",
+      available: props.hubAvailable === true && props.onAddHub !== undefined,
+      disabledReason: SURFACE_DISABLED_REASONS.hub,
+      onClick: props.onAddHub ?? noop,
+    },
     {
       label: "Browser",
       icon: Globe2,
@@ -1454,6 +1485,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            onAddHub={props.onAddHub ?? noop}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
@@ -1461,6 +1493,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
+            hubAvailable={props.hubAvailable === true && props.onAddHub !== undefined}
           />
         ) : (
           props.children
