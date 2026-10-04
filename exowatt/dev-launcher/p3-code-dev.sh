@@ -51,7 +51,7 @@ PROD_APP="${P3_DEV_PROD_APP:-/Applications/P3 Code.app}"
 PROD_PROCESS_NAME="P3 Code"
 # Files whose change since production's release means the dev server will
 # migrate the shared database forward while production is still on it.
-SCHEMA_PATHS="apps/server/src/persistence/Migrations.ts apps/server/src/persistence/ExowattSchemaPatches.ts"
+SCHEMA_PATHS="apps/server/src/persistence/Migrations.ts apps/server/src/persistence/ExowattSchemaPatches.ts apps/server/src/persistence/ExowattMigrations.ts"
 
 LOG_DIR="${P3_DEV_LOG_DIR:-$HOME/Library/Logs/$APP_NAME}"
 STATE_DIR="${P3_DEV_STATE_DIR:-$HOME/Library/Application Support/$APP_NAME}"

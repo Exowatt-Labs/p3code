@@ -70,3 +70,4 @@ export * from "./exowattMcpClientSettingsTools.ts";
 export * from "./exowattMcpThreadFocusTools.ts";
 export * from "./exowattMcpHarnessTools.ts";
 export * from "./exowattMcpSettingsTools.ts";
+export * from "./exowattThreadHub.ts";

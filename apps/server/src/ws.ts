@@ -116,6 +116,9 @@ import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsOpenThread from "./feads/FeadsOpenThread.ts"; // exowatt
 import * as FeadsService from "./feads/FeadsService.ts";
+// exowatt: the thread Hub's pin/hide/add overlay.
+import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
+import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -1177,6 +1180,9 @@ const makeWsRpcLayer = (
       const exowattAutoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
       const feads = yield* FeadsService.FeadsService;
       const feadsBridge = yield* FeadsBridge.FeadsBridge;
+      const threadHub = makeThreadHubRpcHandlers(
+        yield* ExowattThreadHubStore.ExowattThreadHubStore,
+      ); // exowatt
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -2612,6 +2618,31 @@ const makeWsRpcLayer = (
             ),
             { "rpc.aggregate": "server" },
           ),
+        // exowatt: the thread Hub overlay (pin, hide, add by hand).
+        [WS_METHODS.exowattThreadHubGet]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattThreadHubGet,
+            threadHub[WS_METHODS.exowattThreadHubGet](input),
+            { "rpc.aggregate": "orchestration" },
+          ),
+        [WS_METHODS.exowattThreadHubSubscribe]: (input) =>
+          observeRpcStream(
+            WS_METHODS.exowattThreadHubSubscribe,
+            threadHub[WS_METHODS.exowattThreadHubSubscribe](input),
+            { "rpc.aggregate": "orchestration" },
+          ),
+        [WS_METHODS.exowattThreadHubUpsert]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattThreadHubUpsert,
+            threadHub[WS_METHODS.exowattThreadHubUpsert](input),
+            { "rpc.aggregate": "orchestration" },
+          ),
+        [WS_METHODS.exowattThreadHubDelete]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.exowattThreadHubDelete,
+            threadHub[WS_METHODS.exowattThreadHubDelete](input),
+            { "rpc.aggregate": "orchestration" },
+          ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
@@ -3817,6 +3848,8 @@ export const websocketRpcRouteLayer = Layer.unwrap(
     const previewAutomationBroker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const pullRequests = yield* PullRequestService.PullRequestService;
+    // exowatt: one Hub store for every connection, so its change feed spans clients.
+    const threadHubStore = yield* ExowattThreadHubStore.ExowattThreadHubStore;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3876,6 +3909,9 @@ export const websocketRpcRouteLayer = Layer.unwrap(
               // One server-lifetime service means clients share the same PR caches, and a WS
               // mutation invalidates the HTTP diff cache that every client reads from.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+              Layer.provide(
+                Layer.succeed(ExowattThreadHubStore.ExowattThreadHubStore, threadHubStore),
+              ), // exowatt
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

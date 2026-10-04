@@ -25,6 +25,7 @@ import { ClientSettingsToolkit } from "./toolkits/clientSettings/tools.ts";
 import { HarnessToolkit } from "./toolkits/harness/tools.ts";
 import { SettingsToolkit } from "./toolkits/settings/tools.ts";
 import { ThreadFocusToolkit } from "./toolkits/threadFocus/tools.ts";
+import { ThreadHubToolkit } from "./toolkits/threadHub/tools.ts";
 import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 
 /** Tool names of the P3 toolkits, the ones gated by "command-center". */
@@ -32,6 +33,7 @@ export const EXOWATT_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(
   [
     ThreadsToolkit,
     ThreadFocusToolkit,
+    ThreadHubToolkit,
     HarnessToolkit,
     SettingsToolkit,
     ClientSettingsToolkit,
