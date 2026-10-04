@@ -119,6 +119,9 @@ import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsOpenThread from "./feads/FeadsOpenThread.ts"; // exowatt
 import * as FeadsService from "./feads/FeadsService.ts";
+// exowatt: the thread Hub's pin/hide/add overlay.
+import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
+import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -1259,6 +1262,9 @@ const layerWsRpc = (
       const exowattAutoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
       const feads = yield* FeadsService.FeadsService;
       const feadsBridge = yield* FeadsBridge.FeadsBridge;
+      const threadHub = makeThreadHubRpcHandlers(
+        yield* ExowattThreadHubStore.ExowattThreadHubStore,
+      ); // exowatt
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -3164,6 +3170,9 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
+              Layer.provide(
+                Layer.succeed(ExowattThreadHubStore.ExowattThreadHubStore, threadHubStore),
+              ), // exowatt
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

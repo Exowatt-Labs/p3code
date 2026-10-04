@@ -392,6 +392,16 @@ import {
   ExowattFeadsStatus,
   ExowattFeadsTestResult,
 } from "./exowattFeads.ts";
+// exowatt: the thread Hub's pin/hide/add overlay.
+import {
+  ExowattThreadHubDeleteInput,
+  ExowattThreadHubDeleteResult,
+  ExowattThreadHubError,
+  ExowattThreadHubGetInput,
+  ExowattThreadHubSnapshot,
+  ExowattThreadHubUpsertInput,
+  ExowattThreadHubUpsertResult,
+} from "./exowattThreadHub.ts";
 import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -553,6 +563,10 @@ export const WS_METHODS = {
   exowattFeadsInbox: "exowatt.feads.inbox",
   exowattFeadsAckNotifications: "exowatt.feads.ackNotifications",
   exowattFeadsOpenThread: "exowatt.feads.openThread",
+  exowattThreadHubGet: "exowatt.threadHub.get",
+  exowattThreadHubSubscribe: "exowatt.threadHub.subscribe",
+  exowattThreadHubUpsert: "exowatt.threadHub.upsert",
+  exowattThreadHubDelete: "exowatt.threadHub.delete",
 
   scheduledTasksList: "scheduledTasks.list",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
@@ -936,6 +950,34 @@ export const WsExowattFeadsOpenThreadRpc = Rpc.make(WS_METHODS.exowattFeadsOpenT
   payload: ExowattFeadsOpenThreadInput,
   success: ExowattFeadsOpenThreadResult,
   error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+// exowatt: the thread Hub overlay. The subscription emits the thread's entries
+// on subscribe and again after every change to that thread, from any client or
+// the `thread_hub_pin` MCP tool.
+export const WsExowattThreadHubGetRpc = Rpc.make(WS_METHODS.exowattThreadHubGet, {
+  payload: ExowattThreadHubGetInput,
+  success: ExowattThreadHubSnapshot,
+  error: Schema.Union([ExowattThreadHubError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattThreadHubSubscribeRpc = Rpc.make(WS_METHODS.exowattThreadHubSubscribe, {
+  payload: ExowattThreadHubGetInput,
+  success: ExowattThreadHubSnapshot,
+  error: Schema.Union([ExowattThreadHubError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+export const WsExowattThreadHubUpsertRpc = Rpc.make(WS_METHODS.exowattThreadHubUpsert, {
+  payload: ExowattThreadHubUpsertInput,
+  success: ExowattThreadHubUpsertResult,
+  error: Schema.Union([ExowattThreadHubError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattThreadHubDeleteRpc = Rpc.make(WS_METHODS.exowattThreadHubDelete, {
+  payload: ExowattThreadHubDeleteInput,
+  success: ExowattThreadHubDeleteResult,
+  error: Schema.Union([ExowattThreadHubError, EnvironmentAuthorizationError]),
 });
 
 export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2077,6 +2119,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattFeadsInboxRpc,
   WsExowattFeadsAckNotificationsRpc,
   WsExowattFeadsOpenThreadRpc,
+  WsExowattThreadHubGetRpc, // exowatt
+  WsExowattThreadHubSubscribeRpc, // exowatt
+  WsExowattThreadHubUpsertRpc, // exowatt
+  WsExowattThreadHubDeleteRpc, // exowatt
   WsServerDiscoverSourceControlRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,

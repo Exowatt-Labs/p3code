@@ -167,6 +167,10 @@
       "types": "./src/state/exowattFeads.ts",
       "default": "./src/state/exowattFeads.ts"
     },
+    "./state/exowatt-thread-hub": {
+      "types": "./src/state/exowattThreadHub.ts",
+      "default": "./src/state/exowattThreadHub.ts"
+    },
     "./state/filesystem": {
       "types": "./src/state/filesystem.ts",
       "default": "./src/state/filesystem.ts"
