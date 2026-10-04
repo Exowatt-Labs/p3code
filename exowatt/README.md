@@ -107,8 +107,8 @@ timeout (`apps/server/src/persistence/Layers/Sqlite.ts`), the dev server is
 pinned to its own ports, and the dev Electron runs as `P3 Code (Dev)` under its
 own bundle id, so windows, Dock tiles and ports never collide. The one thing
 the launcher calls out — as a notification, never a dialog — is schema drift:
-when production is running and `Migrations.ts` / `ExowattSchemaPatches.ts`
-changed since the installed production release (`/Applications/P3 Code.app`
+when production is running and `Migrations.ts` / `ExowattSchemaPatches.ts` /
+`ExowattMigrations.ts` changed since the installed production release (`/Applications/P3 Code.app`
 version → tag `v<version>`), the dev server will migrate the shared state
 forward while production is still on it.
 

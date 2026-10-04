@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
+import { runExowattMigrations } from "./ExowattMigrations.ts";
 import MigrationPullRequestFilesViewed from "./Migrations/053_PullRequestFilesViewed.ts";
 
 /**
@@ -20,6 +21,9 @@ import MigrationPullRequestFilesViewed from "./Migrations/053_PullRequestFilesVi
  * supervision, message queue) and the artifacts table are no longer created:
  * orchestration v2 reads none of them, and they survive untouched in databases
  * that already have them.
+ *
+ * New P3 tables are numbered migrations in P3's own ledger
+ * (`ExowattMigrations.ts`), run here after the repairs.
  */
 const tableExists = (table: string) =>
   Effect.gen(function* () {
@@ -65,5 +69,6 @@ export const applyExowattSchemaPatches = Effect.fn("applyExowattSchemaPatches")(
       Effect.annotateLogs({ patches: added }),
     );
   }
+  yield* runExowattMigrations();
   return added as ReadonlyArray<string>;
 });

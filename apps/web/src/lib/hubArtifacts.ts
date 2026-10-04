@@ -14,6 +14,7 @@
  * pointed at v2 item shapes instead of v1 activity payloads.
  */
 import {
+  type ExowattThreadHubItemKind,
   type OrchestrationV2TurnItem,
   type RunId,
   type ThreadPullRequestLink,
@@ -24,20 +25,12 @@ import * as DateTime from "effect/DateTime";
 
 export type HubTurnFilter = "all" | "current";
 
-export type HubArtifactKind =
-  // Outputs
-  | "file-output"
-  | "pull-request"
-  | "commit"
-  | "link-output"
-  | "preview"
-  | "attachment"
-  // Sources
-  | "file-read"
-  | "url-fetch"
-  | "web-search"
-  | "mcp-tool"
-  | "skill";
+/**
+ * Every kind a Hub row can be. The server's overlay store keys entries on the
+ * same kinds, so the union lives in the contract; `note-output` and
+ * `note-source` only come from manual entries (`hubOverlay.ts`).
+ */
+export type HubArtifactKind = ExowattThreadHubItemKind;
 
 const OUTPUT_KINDS: ReadonlySet<HubArtifactKind> = new Set([
   "file-output",
@@ -46,6 +39,7 @@ const OUTPUT_KINDS: ReadonlySet<HubArtifactKind> = new Set([
   "link-output",
   "preview",
   "attachment",
+  "note-output",
 ]);
 
 export function isHubOutputKind(kind: HubArtifactKind): boolean {
@@ -77,6 +71,12 @@ export interface HubArtifact extends HubArtifactRef {
   readonly lastRunId: RunId | null;
   /** Every run that touched it, for the "This turn" filter. */
   readonly runIds: readonly RunId[];
+  /** Pinned in the thread's Hub overlay: shown in the section's Pinned group. */
+  readonly pinned?: boolean;
+  /** Added by hand rather than derived from the thread's items. */
+  readonly manual?: boolean;
+  /** The text of a manual note. */
+  readonly note?: string;
 }
 
 const MAX_REFS_PER_ITEM = 24;
@@ -206,6 +206,71 @@ function mcpRefs(
       detail: tool,
     },
   ];
+}
+
+/** The identity key a typed path gets, so a hand-added file matches the derived row. */
+export function hubNormalizePath(value: string): string | undefined {
+  return normalizePath(value);
+}
+
+/** The identity key a typed URL gets, or undefined for anything but http(s). */
+export function hubNormalizeUrl(value: string): string | undefined {
+  return parseHttpUrl(value)?.href;
+}
+
+/** Display label for a link row: host and path. */
+export function hubUrlLabel(href: string): string {
+  const url = parseHttpUrl(href);
+  return url ? urlLabel(url) : truncateLabel(href);
+}
+
+/**
+ * A row's ref rebuilt from its overlay identity alone, for a pinned item whose
+ * turn items are not loaded (older history behind "Load earlier"). Kinds whose
+ * key does not carry enough to draw the row (attachments, notes) return null.
+ */
+export function hubRefFromIdentity(kind: HubArtifactKind, key: string): HubArtifactRef | null {
+  switch (kind) {
+    case "file-output":
+    case "file-read":
+      return fileRef(kind, key) ?? null;
+    case "link-output":
+    case "url-fetch":
+      return urlRef(kind, key) ?? null;
+    case "preview": {
+      const url = parseHttpUrl(key);
+      return url ? { kind, key, label: urlLabel(url), url: url.href } : null;
+    }
+    case "web-search":
+      return key.startsWith("search:") ? (webSearchRef(key.slice("search:".length)) ?? null) : null;
+    case "skill":
+      return skillRef(key) ?? null;
+    case "commit":
+      return { kind, key, label: key.slice(0, 7), detail: key.slice(0, 7) };
+    case "mcp-tool": {
+      const slash = key.indexOf("/");
+      if (slash <= 0 || slash === key.length - 1) return null;
+      const server = key.slice(0, slash);
+      const tool = key.slice(slash + 1);
+      return { kind, key, label: truncateLabel(`${server} · ${tool}`), server, detail: tool };
+    }
+    case "pull-request": {
+      const match = /^([^/]+)\/(.+)#(\d+)$/u.exec(key);
+      if (!match) return null;
+      const [, host, repository, number] = match;
+      return {
+        kind,
+        key,
+        label: `${repository}#${number}`,
+        // GitHub's shape; the key is lowercased, which GitHub URLs tolerate.
+        ...(host === "github.com"
+          ? { url: `https://github.com/${repository}/pull/${number}` }
+          : {}),
+      };
+    }
+    default:
+      return null;
+  }
 }
 
 /** Claude and OpenCode: `mcp__server__tool`. */
@@ -559,6 +624,8 @@ export interface HubMcpServerGroup {
 }
 
 export interface HubOutputs {
+  /** Pinned outputs of any kind, held above the kind groups. */
+  readonly pinned: readonly HubArtifact[];
   /** Documents, images and other files: what a reader opens. */
   readonly files: readonly HubFileGroup[];
   /** Code files are folded on their own: the Diff surface is where they are read. */
@@ -568,16 +635,22 @@ export interface HubOutputs {
   readonly links: readonly HubArtifact[];
   readonly previews: readonly HubArtifact[];
   readonly attachments: readonly HubArtifact[];
+  readonly notes: readonly HubArtifact[];
   readonly total: number;
+  /** Hidden outputs, after the turn filter; listed behind "Show N hidden". */
+  readonly hidden: readonly HubArtifact[];
 }
 
 export interface HubSources {
+  readonly pinned: readonly HubArtifact[];
   readonly links: readonly HubArtifact[];
   readonly searches: readonly HubArtifact[];
   readonly mcpServers: readonly HubMcpServerGroup[];
   readonly skills: readonly HubArtifact[];
   readonly fileReads: readonly HubArtifact[];
+  readonly notes: readonly HubArtifact[];
   readonly total: number;
+  readonly hidden: readonly HubArtifact[];
 }
 
 export interface HubModel {
@@ -856,22 +929,41 @@ function groupMcpTools(artifacts: readonly HubArtifact[]): readonly HubMcpServer
     });
 }
 
+/**
+ * "This turn" keeps what the latest run touched. Pinned and hand-added rows
+ * stay too: the user put them there to keep them in view.
+ */
 export function filterHubArtifactsByTurn(
   artifacts: readonly HubArtifact[],
   turnFilter: HubTurnFilter,
   latestRunId: RunId | null,
 ): readonly HubArtifact[] {
   if (turnFilter === "all" || latestRunId === null) return artifacts;
-  return artifacts.filter((artifact) => artifact.runIds.includes(latestRunId));
+  return artifacts.filter(
+    (artifact) =>
+      artifact.pinned === true || artifact.manual === true || artifact.runIds.includes(latestRunId),
+  );
 }
 
 export function buildHubModel(
   artifacts: readonly HubArtifact[],
-  options: { turnFilter: HubTurnFilter; latestRunId: RunId | null },
+  options: {
+    turnFilter: HubTurnFilter;
+    latestRunId: RunId | null;
+    /** Rows the overlay hides (`applyHubOverlay`), listed behind "Show N hidden". */
+    hidden?: readonly HubArtifact[];
+  },
 ): HubModel {
   const visible = filterHubArtifactsByTurn(artifacts, options.turnFilter, options.latestRunId);
+  const hidden = filterHubArtifactsByTurn(
+    options.hidden ?? [],
+    options.turnFilter,
+    options.latestRunId,
+  );
+  const pinned = visible.filter((artifact) => artifact.pinned === true);
   const byKind = new Map<HubArtifactKind, HubArtifact[]>();
   for (const artifact of visible) {
+    if (artifact.pinned === true) continue;
     const bucket = byKind.get(artifact.kind);
     if (bucket) bucket.push(artifact);
     else byKind.set(artifact.kind, [artifact]);
@@ -884,24 +976,37 @@ export function buildHubModel(
   const outputLinks = sorted(of("link-output"));
   const previews = sorted(of("preview"));
   const attachments = sorted(of("attachment"));
+  const outputNotes = sorted(of("note-output"));
+  const pinnedOutputs = sorted(pinned.filter((artifact) => isHubOutputKind(artifact.kind)));
   const outputsTotal =
+    pinnedOutputs.length +
     of("file-output").length +
     pullRequests.length +
     commits.length +
     outputLinks.length +
     previews.length +
-    attachments.length;
+    attachments.length +
+    outputNotes.length;
 
   const links = sorted(of("url-fetch"));
   const searches = sorted(of("web-search"));
   const mcpServers = groupMcpTools(of("mcp-tool"));
   const skills = sorted(of("skill"));
   const fileReads = sorted(of("file-read"));
+  const sourceNotes = sorted(of("note-source"));
+  const pinnedSources = sorted(pinned.filter((artifact) => !isHubOutputKind(artifact.kind)));
   const sourcesTotal =
-    links.length + searches.length + of("mcp-tool").length + skills.length + fileReads.length;
+    pinnedSources.length +
+    links.length +
+    searches.length +
+    of("mcp-tool").length +
+    skills.length +
+    fileReads.length +
+    sourceNotes.length;
 
   return {
     outputs: {
+      pinned: pinnedOutputs,
       files,
       codeFiles: code,
       pullRequests,
@@ -909,9 +1014,21 @@ export function buildHubModel(
       links: outputLinks,
       previews,
       attachments,
+      notes: outputNotes,
       total: outputsTotal,
+      hidden: sorted(hidden.filter((artifact) => isHubOutputKind(artifact.kind))),
     },
-    sources: { links, searches, mcpServers, skills, fileReads, total: sourcesTotal },
+    sources: {
+      pinned: pinnedSources,
+      links,
+      searches,
+      mcpServers,
+      skills,
+      fileReads,
+      notes: sourceNotes,
+      total: sourcesTotal,
+      hidden: sorted(hidden.filter((artifact) => !isHubOutputKind(artifact.kind))),
+    },
     total: outputsTotal + sourcesTotal,
     totalAllTurns: artifacts.length,
   };
@@ -947,6 +1064,21 @@ export function hubArtifactsMarkdown(
   }
 
   const { outputs, sources } = model;
+  const pinnedList = (artifacts: readonly HubArtifact[]) => {
+    if (artifacts.length === 0) return;
+    lines.push("", "### Pinned");
+    for (const artifact of artifacts) {
+      const target = artifact.url ?? artifact.path;
+      lines.push(
+        `- ${artifact.url ? markdownLink(artifact.label, artifact.url) : target ? `\`${target}\`` : artifact.label}${artifact.note ? ` — ${artifact.note}` : ""}`,
+      );
+    }
+  };
+  const noteList = (artifacts: readonly HubArtifact[]) => {
+    if (artifacts.length === 0) return;
+    lines.push("", "### Notes");
+    for (const artifact of artifacts) lines.push(`- ${artifact.note ?? artifact.label}`);
+  };
   const fileList = (heading: string, artifacts: readonly HubArtifact[]) => {
     if (artifacts.length === 0) return;
     lines.push("", `### ${heading}`);
@@ -956,6 +1088,7 @@ export function hubArtifactsMarkdown(
   };
   if (outputs.total > 0) {
     lines.push("", "## Outputs");
+    pinnedList(outputs.pinned);
     for (const group of outputs.files) fileList(group.label, group.artifacts);
     fileList(FILE_GROUP_LABELS.code, outputs.codeFiles);
     if (outputs.pullRequests.length > 0) {
@@ -987,10 +1120,12 @@ export function hubArtifactsMarkdown(
       lines.push("", "### Attachments");
       for (const artifact of outputs.attachments) lines.push(`- ${artifact.label}`);
     }
+    noteList(outputs.notes);
   }
 
   if (sources.total > 0) {
     lines.push("", "## Sources");
+    pinnedList(sources.pinned);
     if (sources.links.length > 0) {
       lines.push("", "### Pages");
       for (const artifact of sources.links) {
@@ -1024,6 +1159,7 @@ export function hubArtifactsMarkdown(
         lines.push(`- \`${artifact.path ?? artifact.label}\`${countSuffix(artifact.count)}`);
       }
     }
+    noteList(sources.notes);
   }
 
   if (model.total === 0 && agents.length === 0) lines.push("", "_No outputs or sources yet._");

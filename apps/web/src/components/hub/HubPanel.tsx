@@ -8,43 +8,42 @@
  * runs) and its loaded turn items. There is no server-side artifact index in
  * v2, so outputs and sources only cover the history the client has loaded;
  * "Load earlier" in the transcript extends them.
+ *
+ * What the user did to those rows (pin, hide) and what they added by hand
+ * lives in a small server-side overlay (`useThreadHubOverlay`), merged in by
+ * `applyHubOverlay`, so it is the same on every client and survives restarts.
  */
 import type { OrchestrationV2ThreadShell, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import {
   BookOpenIcon,
   BoxesIcon,
-  CodeIcon,
   CopyIcon,
-  ExternalLinkIcon,
   FileDiffIcon,
-  FileTextIcon,
   FolderOutputIcon,
-  GitCommitHorizontalIcon,
-  GlobeIcon,
-  LinkIcon,
-  MonitorPlayIcon,
   MoreHorizontalIcon,
-  PaperclipIcon,
-  SearchIcon,
-  SparklesIcon,
+  PlusIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useThreadHubOverlay } from "~/hooks/useThreadHubOverlay";
 import {
   buildHubModel,
   deriveHubArtifacts,
-  hubArtifactBasename,
-  hubArtifactHostname,
+  hubArtifactKey,
   hubArtifactsMarkdown,
-  hubDisplayPath,
-  hubWorkspaceRelativePath,
   type HubArtifact,
   type HubPathRoots,
   type HubTurnFilter,
 } from "~/lib/hubArtifacts";
-import { faviconUrlForOrigin } from "~/lib/favicon";
+import {
+  applyHubOverlay,
+  hubManualUpsert,
+  type HubManualType,
+  type HubSectionId,
+} from "~/lib/hubOverlay";
+import { randomUUID } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   useProjects,
@@ -67,10 +66,10 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { FaviconImage } from "~/components/preview/PreviewFaviconIcon";
-import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 
+import { HUB_ADD_INVALID_MESSAGE, HubAddForm } from "./HubAddForm";
 import { HubAgents } from "./HubAgents";
+import { HubArtifactRow, type HubRowOverlayActions } from "./HubArtifactRow";
 import { deriveHubAgents, type HubChildThread } from "./hubAgents.logic";
 import { HubConnectors } from "./HubConnectors";
 import { hubHarnessForDriver } from "./hubConnectors.logic";
@@ -79,7 +78,6 @@ import {
   HubGroupLabel,
   HubIconAction,
   HubIconTile,
-  HubRow,
   HubSection,
 } from "./HubPrimitives";
 import { HubTasks } from "./HubTasks";
@@ -120,63 +118,6 @@ async function copyText(value: string, what: string) {
   }
 }
 
-function LinkFavicon({ url }: { url: string | undefined }) {
-  return (
-    <FaviconImage
-      className="size-3.5 shrink-0 rounded-sm object-contain"
-      fallback={<GlobeIcon className="size-3.5 shrink-0" />}
-      sources={[faviconUrlForOrigin(url ?? null, 32)]}
-    />
-  );
-}
-
-/**
- * Containing folder of a display path ("src" for "apps/web/src/a.ts"), or null
- * for a bare name. The row label is the basename and the tooltip has the full
- * path, so the secondary column only needs enough to tell two README.md apart.
- */
-function hubParentFolder(display: string): string | null {
-  const segments = display.split("/").filter((segment) => segment.length > 0);
-  return segments.length < 2 ? null : (segments.at(-2) ?? null);
-}
-
-function HubFileRow({
-  artifact,
-  icon,
-  pathRoots,
-  onOpenFile,
-  onJump,
-}: {
-  artifact: HubArtifact;
-  icon?: React.ReactNode;
-  pathRoots: HubPathRoots;
-  onOpenFile: (relativePath: string) => void;
-  onJump: () => void;
-}) {
-  const path = artifact.path;
-  const display = path === undefined ? null : hubDisplayPath(path, pathRoots);
-  const openable = path === undefined ? null : hubWorkspaceRelativePath(path, pathRoots);
-  return (
-    <HubRow
-      actions={
-        <HubIconAction
-          label="Copy path"
-          onClick={() => void copyText(path ?? artifact.label, "path")}
-        >
-          <CopyIcon className="size-3.5" />
-        </HubIconAction>
-      }
-      count={artifact.count}
-      detail={display === null ? null : hubParentFolder(display)}
-      icon={icon ?? <FileTextIcon />}
-      label={hubArtifactBasename(path ?? artifact.label)}
-      onActivate={openable ? () => onOpenFile(openable) : undefined}
-      onJump={onJump}
-      title={display ?? artifact.label}
-    />
-  );
-}
-
 function childThreadOf(
   shell: ReturnType<typeof useThreadShells>[number],
 ): HubChildThread & { readonly source: OrchestrationV2ThreadShell } {
@@ -199,8 +140,14 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
   const [turnFilter, setTurnFilter] = useState<HubTurnFilter>("all");
   const [fileReadsOpen, setFileReadsOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
+  const [hiddenOpen, setHiddenOpen] = useState<Record<HubSectionId, boolean>>({
+    outputs: false,
+    sources: false,
+  });
+  const [adding, setAdding] = useState<HubSectionId | null>(null);
   const openLink = useOpenLink(threadRef);
   const openHubByDefault = useRightPanelStore((state) => state.openHubByDefault);
+  const overlay = useThreadHubOverlay(threadRef);
 
   const shell = useThreadShell(threadRef);
   const projection = useThreadProjection(threadRef)?.projection ?? null;
@@ -224,13 +171,17 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
   const latestRunId = shell?.latestRun?.runId ?? null;
   const pullRequests = shell?.pullRequests;
 
-  const artifacts = useMemo(
+  const derived = useMemo(
     () => deriveHubArtifacts({ items, pullRequests: pullRequests ?? [] }),
     [items, pullRequests],
   );
+  const overlaid = useMemo(
+    () => applyHubOverlay(derived, overlay.entries),
+    [derived, overlay.entries],
+  );
   const model = useMemo(
-    () => buildHubModel(artifacts, { turnFilter, latestRunId }),
-    [artifacts, latestRunId, turnFilter],
+    () => buildHubModel(overlaid.visible, { turnFilter, latestRunId, hidden: overlaid.hidden }),
+    [latestRunId, overlaid, turnFilter],
   );
 
   const environmentShells = useMemo(
@@ -280,6 +231,7 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
     },
     [openLink],
   );
+  const copy = useCallback((value: string, what: string) => void copyText(value, what), []);
 
   const jumpAction = useCallback(
     (artifact: HubArtifact) => () => {
@@ -296,6 +248,78 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
     [runUserMessageIds],
   );
 
+  // Overlay writes: the new state comes back through the subscription, so a
+  // failure is the only thing to report here.
+  const overlayAction = useCallback(
+    (write: () => Promise<boolean>, failure: string) => () => {
+      void write().then((ok) => {
+        if (!ok) notify(failure, "error");
+      });
+    },
+    [],
+  );
+  const rowOverlay = useCallback(
+    (artifact: HubArtifact, hidden: boolean): HubRowOverlayActions | undefined => {
+      if (!overlay.available) return undefined;
+      const remove = artifact.manual
+        ? overlayAction(() => overlay.remove(artifact), "Failed to remove it")
+        : undefined;
+      if (hidden) {
+        return {
+          onUnhide: overlayAction(() => overlay.setHidden(artifact, false), "Failed to unhide it"),
+          onRemove: remove,
+        };
+      }
+      return {
+        onTogglePin: overlayAction(
+          () => overlay.setPinned(artifact, !artifact.pinned),
+          artifact.pinned ? "Failed to unpin it" : "Failed to pin it",
+        ),
+        // A hand-added row is removed rather than hidden: hiding is for the
+        // rows the thread derives, which would otherwise come straight back.
+        onHide: artifact.manual
+          ? undefined
+          : overlayAction(() => overlay.setHidden(artifact, true), "Failed to hide it"),
+        onRemove: remove,
+      };
+    },
+    [overlay, overlayAction],
+  );
+
+  const renderRow = (artifact: HubArtifact, hidden = false) => (
+    <HubArtifactRow
+      key={hubArtifactKey(artifact)}
+      artifact={artifact}
+      copyText={copy}
+      dimmed={hidden}
+      onJump={artifact.lastItemId || artifact.lastRunId ? jumpAction(artifact) : undefined}
+      onOpenFile={onOpenFile}
+      openUrl={openUrl}
+      overlay={rowOverlay(artifact, hidden)}
+      pathRoots={pathRoots}
+    />
+  );
+
+  const addManual = useCallback(
+    async (section: HubSectionId, type: HubManualType, value: string) => {
+      const input = hubManualUpsert({
+        threadId: threadRef.threadId,
+        section,
+        type,
+        value,
+        newId: randomUUID,
+      });
+      if (input === null) return HUB_ADD_INVALID_MESSAGE[type];
+      // Adding what was hidden brings it back.
+      return (await overlay.add({ ...input, hidden: false })) ? null : "Could not save it.";
+    },
+    [overlay, threadRef.threadId],
+  );
+  const startAdding = (section: HubSectionId) => {
+    setAdding(section);
+    if (turnFilter === "current") setTurnFilter("all");
+  };
+
   const copyMarkdown = useCallback(() => {
     void copyText(
       hubArtifactsMarkdown(model, {
@@ -308,31 +332,84 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
   }, [agents, model, shell?.title, turnFilter]);
 
   const { outputs, sources } = model;
-  const empty = model.total === 0;
+  const showOutputs = outputs.total > 0 || outputs.hidden.length > 0 || adding === "outputs";
+  const showSources = sources.total > 0 || sources.hidden.length > 0 || adding === "sources";
+  const empty = !showOutputs && !showSources;
   const historyImported = projection?.thread.historyOrigin === "v1_import";
   // Group labels only earn their row when a card holds more than one kind.
   const outputGroups =
     outputs.files.length +
     [
+      outputs.pinned,
       outputs.codeFiles,
       outputs.pullRequests,
       outputs.commits,
       outputs.links,
       outputs.previews,
       outputs.attachments,
+      outputs.notes,
     ].filter((it) => it.length > 0).length;
   const sourceGroups = [
+    sources.pinned,
     sources.links,
     sources.searches,
     sources.mcpServers,
     sources.skills,
     sources.fileReads,
+    sources.notes,
   ].filter((it) => it.length > 0).length;
   const outputLabel = (label: string) =>
     outputGroups > 1 ? <HubGroupLabel>{label}</HubGroupLabel> : null;
   const sourceLabel = (label: string) =>
     sourceGroups > 1 ? <HubGroupLabel>{label}</HubGroupLabel> : null;
   const collapseCode = outputs.codeFiles.length > CODE_ROWS_BEFORE_COLLAPSE;
+
+  const group = (
+    label: ReactNode,
+    artifacts: readonly HubArtifact[],
+    key: string = typeof label === "string" ? label : "",
+  ) =>
+    artifacts.length === 0 ? null : (
+      <div key={key} className="flex flex-col gap-0.5">
+        {label}
+        {artifacts.map((artifact) => renderRow(artifact))}
+      </div>
+    );
+  // Pinned always says so: it is why those rows sit above their kind.
+  const pinnedGroup = (artifacts: readonly HubArtifact[]) =>
+    group(<HubGroupLabel>Pinned</HubGroupLabel>, artifacts, "pinned");
+  const hiddenGroup = (section: HubSectionId, artifacts: readonly HubArtifact[]) => {
+    if (artifacts.length === 0) return null;
+    const open = hiddenOpen[section];
+    return (
+      <div className="flex flex-col gap-0.5">
+        <HubDisclosure
+          onToggle={() => setHiddenOpen((current) => ({ ...current, [section]: !open }))}
+          open={open}
+        >
+          {open ? `${artifacts.length} hidden` : `Show ${artifacts.length} hidden`}
+        </HubDisclosure>
+        {open ? artifacts.map((artifact) => renderRow(artifact, true)) : null}
+      </div>
+    );
+  };
+  const addForm = (section: HubSectionId) =>
+    adding === section ? (
+      <HubAddForm
+        onCancel={() => setAdding(null)}
+        onSubmit={(type, value) => addManual(section, type, value)}
+        section={section}
+      />
+    ) : null;
+  const addAction = (section: HubSectionId) =>
+    overlay.available ? (
+      <HubIconAction
+        label={section === "outputs" ? "Add output" : "Add source"}
+        onClick={() => startAdding(section)}
+      >
+        <PlusIcon className="size-3.5" />
+      </HubIconAction>
+    ) : undefined;
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-hub-panel>
@@ -364,6 +441,19 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
             }
           />
           <MenuPopup align="end">
+            {overlay.available ? (
+              <>
+                <MenuItem onClick={() => startAdding("outputs")}>
+                  <FolderOutputIcon />
+                  Add output…
+                </MenuItem>
+                <MenuItem onClick={() => startAdding("sources")}>
+                  <BookOpenIcon />
+                  Add source…
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            ) : null}
             <MenuItem onClick={copyMarkdown}>
               <CopyIcon />
               Copy as markdown
@@ -414,68 +504,36 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
                       : "Files the agent writes, pull requests, commits, previews, and the pages and tools it consults collect here."}
                 </p>
               </div>
+              {overlay.available ? (
+                <div className="flex gap-1.5">
+                  <Button onClick={() => startAdding("outputs")} size="micro" variant="outline">
+                    <PlusIcon />
+                    Add output
+                  </Button>
+                  <Button onClick={() => startAdding("sources")} size="micro" variant="outline">
+                    <PlusIcon />
+                    Add source
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
-          {outputs.total > 0 ? (
+          {showOutputs ? (
             <HubSection
               title="Outputs"
               icon={<FolderOutputIcon />}
-              description="What this thread made: files it wrote, pull requests, commits, links, previews, attachments."
+              description="What this thread made: files it wrote, pull requests, commits, links, previews, attachments, and what you added."
               count={outputs.total}
+              action={addAction("outputs")}
             >
-              {outputs.pullRequests.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {outputLabel("Pull requests")}
-                  {outputs.pullRequests.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      detail={artifact.detail ?? null}
-                      icon={<PullRequestGlyph.pullRequest />}
-                      label={artifact.label}
-                      onActivate={() => openUrl(artifact.url)}
-                      onJump={artifact.lastItemId ? jumpAction(artifact) : undefined}
-                      title={artifact.detail ? `${artifact.label}: ${artifact.detail}` : undefined}
-                    />
-                  ))}
-                </div>
-              ) : null}
-              {outputs.commits.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {outputLabel("Commits")}
-                  {outputs.commits.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      actions={
-                        <HubIconAction
-                          label="Copy commit hash"
-                          onClick={() => void copyText(artifact.key, "commit hash")}
-                        >
-                          <CopyIcon className="size-3.5" />
-                        </HubIconAction>
-                      }
-                      detail={artifact.detail ?? null}
-                      icon={<GitCommitHorizontalIcon />}
-                      label={artifact.label}
-                      onJump={jumpAction(artifact)}
-                    />
-                  ))}
-                </div>
-              ) : null}
-              {outputs.files.map((group) => (
-                <div key={group.id} className="flex flex-col gap-0.5">
-                  {outputLabel(group.label)}
-                  {group.artifacts.map((artifact) => (
-                    <HubFileRow
-                      key={artifact.key}
-                      artifact={artifact}
-                      onJump={jumpAction(artifact)}
-                      onOpenFile={onOpenFile}
-                      pathRoots={pathRoots}
-                    />
-                  ))}
-                </div>
-              ))}
+              {addForm("outputs")}
+              {pinnedGroup(outputs.pinned)}
+              {group(outputLabel("Pull requests"), outputs.pullRequests, "pull-requests")}
+              {group(outputLabel("Commits"), outputs.commits, "commits")}
+              {outputs.files.map((fileGroup) =>
+                group(outputLabel(fileGroup.label), fileGroup.artifacts, fileGroup.id),
+              )}
               {outputs.codeFiles.length > 0 ? (
                 <div className="flex flex-col gap-0.5">
                   <div className="flex items-center">
@@ -501,144 +559,51 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
                     ) : null}
                   </div>
                   {!collapseCode || codeOpen
-                    ? outputs.codeFiles.map((artifact) => (
-                        <HubFileRow
-                          key={artifact.key}
-                          artifact={artifact}
-                          icon={<CodeIcon />}
-                          onJump={jumpAction(artifact)}
-                          onOpenFile={onOpenFile}
-                          pathRoots={pathRoots}
-                        />
-                      ))
+                    ? outputs.codeFiles.map((artifact) => renderRow(artifact))
                     : null}
                 </div>
               ) : null}
-              {outputs.links.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {outputLabel("Links")}
-                  {outputs.links.map((artifact) => {
-                    const host = hubArtifactHostname(artifact.url);
-                    return (
-                      <HubRow
-                        key={artifact.key}
-                        count={artifact.count}
-                        detail={host && !artifact.label.includes(host) ? host : null}
-                        icon={<LinkIcon />}
-                        label={artifact.label}
-                        onActivate={() => openUrl(artifact.url)}
-                        onJump={jumpAction(artifact)}
-                        title={artifact.url ?? artifact.label}
-                      />
-                    );
-                  })}
-                </div>
-              ) : null}
-              {outputs.previews.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {outputLabel("Previews")}
-                  {outputs.previews.map((artifact) => {
-                    const host = hubArtifactHostname(artifact.url);
-                    return (
-                      <HubRow
-                        key={artifact.key}
-                        detail={host && !artifact.label.includes(host) ? host : null}
-                        icon={<MonitorPlayIcon />}
-                        label={artifact.label}
-                        onActivate={artifact.url ? () => openUrl(artifact.url) : undefined}
-                        onJump={jumpAction(artifact)}
-                        title={artifact.url ?? artifact.label}
-                      />
-                    );
-                  })}
-                </div>
-              ) : null}
-              {outputs.attachments.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {outputLabel("Attachments")}
-                  {outputs.attachments.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      icon={<PaperclipIcon />}
-                      label={artifact.label}
-                      onJump={jumpAction(artifact)}
-                    />
-                  ))}
-                </div>
-              ) : null}
+              {group(outputLabel("Links"), outputs.links, "links")}
+              {group(outputLabel("Previews"), outputs.previews, "previews")}
+              {group(outputLabel("Attachments"), outputs.attachments, "attachments")}
+              {group(outputLabel("Notes"), outputs.notes, "notes")}
+              {hiddenGroup("outputs", outputs.hidden)}
             </HubSection>
           ) : null}
 
-          {sources.total > 0 ? (
+          {showSources ? (
             <HubSection
               title="Sources"
               icon={<BookOpenIcon />}
-              description="What the agent looked at to get there: pages, searches, MCP tools, skills, files it read."
+              description="What the agent looked at to get there: pages, searches, MCP tools, skills, files it read, and what you added."
               count={sources.total}
+              action={addAction("sources")}
             >
-              {sources.links.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {sourceLabel("Pages")}
-                  {sources.links.map((artifact) => {
-                    const host = hubArtifactHostname(artifact.url);
-                    return (
-                      <HubRow
-                        key={artifact.key}
-                        actions={
-                          <HubIconAction
-                            label="Open externally"
-                            onClick={() => openUrl(artifact.url)}
-                          >
-                            <ExternalLinkIcon className="size-3.5" />
-                          </HubIconAction>
-                        }
-                        count={artifact.count}
-                        detail={host && !artifact.label.includes(host) ? host : null}
-                        icon={<LinkFavicon url={artifact.url} />}
-                        label={artifact.label}
-                        onActivate={() => openUrl(artifact.url)}
-                        onJump={jumpAction(artifact)}
-                        title={artifact.url ?? artifact.label}
-                      />
-                    );
-                  })}
-                </div>
-              ) : null}
-              {sources.searches.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {sourceLabel("Searches")}
-                  {sources.searches.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      count={artifact.count}
-                      icon={<SearchIcon />}
-                      label={artifact.detail ?? artifact.label}
-                      onJump={jumpAction(artifact)}
-                    />
-                  ))}
-                </div>
-              ) : null}
+              {addForm("sources")}
+              {pinnedGroup(sources.pinned)}
+              {group(sourceLabel("Pages"), sources.links, "pages")}
+              {group(sourceLabel("Searches"), sources.searches, "searches")}
               {sources.mcpServers.length > 0 ? (
                 <div className="flex flex-col gap-0.5">
                   {sourceLabel("MCP tools")}
-                  {sources.mcpServers.map((group) => (
-                    <div key={group.server} className="flex gap-2.5 px-1 py-1.5">
+                  {sources.mcpServers.map((mcpGroup) => (
+                    <div key={mcpGroup.server} className="flex gap-2.5 px-1 py-1.5">
                       <HubIconTile>
                         <WrenchIcon />
                       </HubIconTile>
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-0.5">
                         <div className="flex items-center gap-2">
                           <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                            {group.server}
+                            {mcpGroup.server}
                           </span>
-                          {group.count > 1 ? (
+                          {mcpGroup.count > 1 ? (
                             <span className="text-3xs tabular-nums text-muted-foreground/60">
-                              ×{group.count}
+                              ×{mcpGroup.count}
                             </span>
                           ) : null}
                         </div>
                         <div className="flex flex-wrap gap-1">
-                          {group.tools.map((entry) => (
+                          {mcpGroup.tools.map((entry) => (
                             <Tooltip key={entry.artifact.key}>
                               <TooltipTrigger
                                 render={
@@ -657,7 +622,7 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
                                 }
                               />
                               <TooltipPopup side="top">
-                                {group.server} · {entry.tool}: jump to where it ran
+                                {mcpGroup.server} · {entry.tool}: jump to where it ran
                               </TooltipPopup>
                             </Tooltip>
                           ))}
@@ -667,20 +632,7 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
                   ))}
                 </div>
               ) : null}
-              {sources.skills.length > 0 ? (
-                <div className="flex flex-col gap-0.5">
-                  {sourceLabel("Skills")}
-                  {sources.skills.map((artifact) => (
-                    <HubRow
-                      key={artifact.key}
-                      count={artifact.count}
-                      icon={<SparklesIcon />}
-                      label={artifact.detail ?? artifact.label}
-                      onJump={jumpAction(artifact)}
-                    />
-                  ))}
-                </div>
-              ) : null}
+              {group(sourceLabel("Skills"), sources.skills, "skills")}
               {sources.fileReads.length > 0 ? (
                 <div className="flex flex-col gap-0.5">
                   <HubDisclosure
@@ -692,15 +644,9 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
                   </HubDisclosure>
                   {fileReadsOpen ? (
                     <>
-                      {sources.fileReads.slice(0, MAX_FILE_READ_ROWS).map((artifact) => (
-                        <HubFileRow
-                          key={artifact.key}
-                          artifact={artifact}
-                          onJump={jumpAction(artifact)}
-                          onOpenFile={onOpenFile}
-                          pathRoots={pathRoots}
-                        />
-                      ))}
+                      {sources.fileReads
+                        .slice(0, MAX_FILE_READ_ROWS)
+                        .map((artifact) => renderRow(artifact))}
                       {sources.fileReads.length > MAX_FILE_READ_ROWS ? (
                         <p className="px-2 py-1 text-2xs text-muted-foreground/70">
                           Showing the {MAX_FILE_READ_ROWS} most recent of {sources.fileReads.length}
@@ -711,6 +657,8 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
                   ) : null}
                 </div>
               ) : null}
+              {group(sourceLabel("Notes"), sources.notes, "notes")}
+              {hiddenGroup("sources", sources.hidden)}
             </HubSection>
           ) : null}
 
