@@ -264,6 +264,10 @@ const isRuntimeRequest = (
   event: ProviderAdapterV2Event,
 ): event is Extract<ProviderAdapterV2Event, { type: "runtime_request.updated" }> =>
   event.type === "runtime_request.updated";
+const isWorkspaceState = (
+  event: ProviderAdapterV2Event,
+): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
+  event.type === "turn_item.updated" && event.turnItem.type === "workspace_state";
 
 const assistantRun = (text: string): ReadonlyArray<PiRpcRecord> => [
   { type: "agent_start" },
@@ -367,6 +371,13 @@ describe("PhiAdapterV2", () => {
           question.turnItem.responseMode === "message" &&
           question.turnItem.questions[0]?.question === "Ship it to prod?",
       );
+      const state = yield* takeEvent(isWorkspaceState);
+      assert.equal(state.turnItem.type, "workspace_state");
+      if (state.turnItem.type === "workspace_state") {
+        assert.equal(state.turnItem.payload.endState, "awaiting-human");
+        assert.equal(state.turnItem.payload.question, "Ship it to prod?");
+        assert.equal(state.turnItem.providerTurnId, question.turnItem.providerTurnId);
+      }
       yield* takeEvent(isTerminal);
 
       yield* startTurn(runtime, providerThread, { ordinal: 2 });
@@ -377,6 +388,66 @@ describe("PhiAdapterV2", () => {
       // the structured user-input form.
       yield* fake.takeRequest("prompt");
       assert.lengthOf(fake.requestsOfType("prompt"), 2);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("persists the latest valid workspace state on each settled turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const { runtime, providerThread, takeEvent } = yield* openPhi(fake);
+      yield* startTurn(runtime, providerThread, { ordinal: 1 });
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: { type: "custom", customType: "workspace-state", data: { end_state: "complete" } },
+      });
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: {
+          type: "custom",
+          customType: "workspace-state",
+          data: {
+            version: 1,
+            end_state: "mid-work",
+            open_items: ["  Finish tests  ", "", 42, "Push the PR"],
+            feads: { epic: "ex-123" },
+            source: "tool",
+          },
+        },
+      });
+      yield* fake.emit({ type: "agent_settled" });
+      const recorded = yield* takeEvent(isWorkspaceState);
+      assert.equal(recorded.turnItem.type, "workspace_state");
+      if (recorded.turnItem.type === "workspace_state") {
+        assert.deepEqual(recorded.turnItem.payload, {
+          endState: "mid-work",
+          openItems: ["Finish tests", "Push the PR"],
+          feadsEpic: "ex-123",
+          recordedAt: DateTime.formatIso(recorded.turnItem.completedAt!),
+        });
+        assert.equal(recorded.turnItem.status, "completed");
+        assert.equal(recorded.turnItem.threadId, THREAD_ID);
+      }
+      assert.equal((yield* takeEvent(isTerminal)).status, "completed");
+
+      // A malformed record on the next settled turn never copies the previous one.
+      yield* startTurn(runtime, providerThread, { ordinal: 2 });
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: { type: "custom", customType: "workspace-state", data: { end_state: "unknown" } },
+      });
+      yield* fake.emit({ type: "agent_settled" });
+      const next = yield* takeEvent(
+        (
+          event,
+        ): event is Extract<
+          ProviderAdapterV2Event,
+          { type: "turn.terminal" | "turn_item.updated" }
+        > => isTerminal(event) || isWorkspaceState(event),
+      );
+      assert.equal(next.type, "turn.terminal");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

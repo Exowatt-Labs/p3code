@@ -1243,7 +1243,20 @@ export const OrchestrationV2WebSearchResult = Schema.Struct({
 });
 export type OrchestrationV2WebSearchResult = typeof OrchestrationV2WebSearchResult.Type;
 
+const OrchestrationV2WorkspaceStatePayload = Schema.Struct({
+  endState: Schema.Literals(["complete", "awaiting-human", "mid-work", "blocked-approval"]),
+  question: Schema.optional(Schema.String),
+  openItems: Schema.Array(Schema.String),
+  feadsEpic: Schema.optional(Schema.String),
+  recordedAt: Schema.String,
+});
+
 export const OrchestrationV2TurnItem = Schema.Union([
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    type: Schema.Literal("workspace_state"),
+    payload: OrchestrationV2WorkspaceStatePayload,
+  }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("notification"),
@@ -1967,6 +1980,11 @@ const OrchestrationV2TurnItemJsonBaseFields = {
 } as const;
 
 export const OrchestrationV2TurnItemJson = Schema.Union([
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
+    type: Schema.Literal("workspace_state"),
+    payload: OrchestrationV2WorkspaceStatePayload,
+  }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("notification"),

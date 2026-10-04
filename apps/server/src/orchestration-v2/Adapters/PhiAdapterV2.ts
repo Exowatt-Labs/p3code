@@ -38,6 +38,7 @@ import {
 import {
   phiWorkspaceStateFromEntryAppended,
   phiWorkspaceStateQuestion,
+  type PhiWorkspaceStateRecord,
 } from "../../provider/phi/PhiWorkspaceState.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
 import * as IdAllocator from "../IdAllocator.ts";
@@ -110,6 +111,8 @@ export function makePhiSessionHooks(
 ): (context: PiAdapterV2SessionHookContext) => PiAdapterV2SessionHooks {
   return (context) => {
     let pendingQuestion: PendingPhiQuestion | null = null;
+    let turnWorkspaceState: { providerTurnId: string; record: PhiWorkspaceStateRecord } | null =
+      null;
 
     const raiseQuestion = Effect.fnUntraced(function* (turn: PiAdapterV2HookTurn, prompt: string) {
       if (pendingQuestion !== null) yield* closeQuestion(pendingQuestion);
@@ -242,6 +245,7 @@ export function makePhiSessionHooks(
 
     return {
       onTurnStart: (turn) => {
+        turnWorkspaceState = null;
         const question = pendingQuestion;
         if (question === null) return Effect.void;
         // The question panel's answer already resolved the request in the
@@ -255,12 +259,57 @@ export function makePhiSessionHooks(
         }
         return closeQuestion(question).pipe(Effect.ignore({ log: true }));
       },
+      onTurnSettled: (turn, status, completedAt) => {
+        const pending = turnWorkspaceState;
+        turnWorkspaceState = null;
+        if (status === "interrupted" || pending?.providerTurnId !== turn.providerTurn.id) {
+          return Effect.void;
+        }
+        const { record } = pending;
+        const nativeItemId = `workspace-state:${turn.providerTurn.id}`;
+        const recordedAt = DateTime.formatIso(completedAt);
+        // A v2 turn item is the durable thread activity: the event sink persists
+        // it and projects it to every client, including after session restart.
+        return context.emit({
+          type: "turn_item.updated",
+          driver: context.driver,
+          turnItem: {
+            id: idAllocator.derive.turnItemFromProviderItem({
+              driver: context.driver,
+              nativeItemId,
+            }),
+            threadId: turn.turnInput.threadId,
+            runId: turn.turnInput.runId,
+            nodeId: turn.turnInput.rootNodeId,
+            providerThreadId: turn.providerThread.id,
+            providerTurnId: turn.providerTurn.id,
+            nativeItemRef: { driver: context.driver, nativeId: nativeItemId, strength: "weak" },
+            parentItemId: null,
+            ordinal: turn.itemOrdinal(nativeItemId),
+            status: "completed",
+            title: "Session state",
+            startedAt: completedAt,
+            completedAt,
+            updatedAt: completedAt,
+            type: "workspace_state",
+            payload: {
+              endState: record.endState,
+              ...(record.question ? { question: record.question } : {}),
+              openItems: [...record.openItems],
+              ...(record.feadsEpic ? { feadsEpic: record.feadsEpic } : {}),
+              recordedAt,
+            },
+          },
+        });
+      },
       onUnhandledEvent: (event) => {
         switch (event["type"]) {
           case "entry_appended": {
             const record = phiWorkspaceStateFromEntryAppended(event);
             const turn = context.activeTurn();
-            if (record?.endState !== "awaiting-human" || turn === null) return Effect.void;
+            if (record === undefined || turn === null) return Effect.void;
+            turnWorkspaceState = { providerTurnId: turn.providerTurn.id, record };
+            if (record.endState !== "awaiting-human") return Effect.void;
             return raiseQuestion(turn, phiWorkspaceStateQuestion(record)).pipe(
               Effect.ignore({ log: true }),
             );

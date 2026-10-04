@@ -582,6 +582,12 @@ type MessagesTimelineRowContent =
       resourceSummary?: boolean;
     }
   | {
+      kind: "workspace-state";
+      id: string;
+      createdAt: string;
+      workspaceState: Extract<TimelineEntry, { kind: "workspace-state" }>["workspaceState"];
+    }
+  | {
       kind: "proposed-plan";
       id: string;
       createdAt: string;
@@ -954,7 +960,7 @@ function deriveTurnFolds(input: {
       ? group.entries.findIndex((entry) => entry.id === group.terminalEntry?.id)
       : group.entries.length;
     for (const [index, entry] of group.entries.entries()) {
-      if (entry.id === group.terminalEntry?.id) {
+      if (entry.id === group.terminalEntry?.id || entry.kind === "workspace-state") {
         continue;
       }
       const isCompaction =
@@ -1435,6 +1441,18 @@ export function deriveMessagesTimelineRows(input: {
         createdAt: timelineEntry.createdAt,
         label: timelineEntry.entry.label,
         active,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "workspace-state") {
+      const { workspaceState } = timelineEntry;
+      if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
+      nextRows.push({
+        kind: "workspace-state",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        workspaceState,
       });
       continue;
     }
@@ -1972,6 +1990,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "proposed-plan":
       return a.proposedPlan === (b as typeof a).proposedPlan;
+
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "event":
       return (

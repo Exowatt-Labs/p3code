@@ -33,6 +33,7 @@ import {
 import { cn } from "~/lib/utils";
 
 interface ChatHeaderProps {
+  latestWorkspaceState: import("../../session-logic").WorkspaceState | null;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
@@ -66,6 +67,7 @@ export function resolveRenameCommit(input: {
 // opens immediately.
 const TITLE_MENU_OPEN_DELAY_MS = 500;
 export const ChatHeader = memo(function ChatHeader({
+  latestWorkspaceState,
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
@@ -332,6 +334,22 @@ export const ChatHeader = memo(function ChatHeader({
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {latestWorkspaceState ? (
+        <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground @2xl/header-actions:inline-flex">
+          <span className="rounded-full bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+            {latestWorkspaceState.endState === "complete"
+              ? "Complete"
+              : latestWorkspaceState.endState === "awaiting-human"
+                ? "Awaiting you"
+                : latestWorkspaceState.endState === "mid-work"
+                  ? "Mid-work"
+                  : "Blocked on approval"}
+          </span>
+          <span className="max-w-56 truncate">
+            {latestWorkspaceState.question ?? latestWorkspaceState.openItems[0] ?? "Session state"}
+          </span>
+        </span>
+      ) : null}
     </div>
   );
 });
