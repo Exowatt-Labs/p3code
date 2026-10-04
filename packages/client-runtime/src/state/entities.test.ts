@@ -4,6 +4,7 @@ import {
   NodeId,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderThreadId,
   RunId,
   RuntimeRequestId,
   TurnItemId,
@@ -72,6 +73,17 @@ describe("V2 client presentation", () => {
     expect(shell.createdAt).toBe("2026-06-20T00:00:00.000Z");
     expect(shell.runtime).toBeNull();
     expect(shell.source).toBe(v2ThreadShell);
+  });
+
+  // exowatt: v1-imported threads keep their provider thread but have no runs.
+  it("presents no runtime for an imported thread without runs", () => {
+    const shell = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestRunId: null,
+      activeProviderThreadId: ProviderThreadId.make("provider-thread-imported"),
+      status: "idle",
+    });
+    expect(shell.runtime).toBeNull();
   });
 
   it("preserves active ordering and both pull-request sources", () => {

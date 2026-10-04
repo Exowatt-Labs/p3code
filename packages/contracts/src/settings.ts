@@ -59,11 +59,14 @@ export type SidebarThreadSortOrder = typeof SidebarThreadSortOrder.Type;
 // wire field keeps its decoding default below.
 const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = "updated_at";
 
+// exowatt: "manual" is upstream's drag order (activeOrderKey) on v2; the
+// other modes ignore order keys. "activity" stays the P3 default.
 export const ExowattSidebarThreadSortMode = Schema.Literals([
   "activity",
   "created_at",
   "name",
   "status",
+  "manual",
 ]);
 export type ExowattSidebarThreadSortMode = typeof ExowattSidebarThreadSortMode.Type;
 export const DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE: ExowattSidebarThreadSortMode = "activity";

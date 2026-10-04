@@ -29,6 +29,8 @@ const RIGHT_PANEL_KINDS = [
   "terminal",
   "pull-request",
   "pull-requests",
+  // exowatt: P3's Hub (agents, tasks, outputs, sources, connectors for the thread).
+  "hub",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -84,7 +86,9 @@ export type RightPanelSurface =
       url?: string;
     }
   /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
-  | { id: "pull-requests"; kind: "pull-requests" };
+  | { id: "pull-requests"; kind: "pull-requests" }
+  /** exowatt: the thread's Hub, derived on the client from v2 thread state. */
+  | { id: "hub"; kind: "hub" };
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 // v9 removed the "plan" surface kind (plans render inline in the transcript).
@@ -93,7 +97,7 @@ const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 // v12 adds the device surface.
 // v14 removes the agents surface; lineage lives in the thread title bar.
 // exowatt: v15 re-runs the migration for P3 builds, whose own v14 persisted the
-// removed "hub" and "agents" surfaces and an `openHubByDefault` flag.
+// removed "agents" surface; their "hub" tabs and `openHubByDefault` carry over.
 const RIGHT_PANEL_STORAGE_VERSION = 15;
 
 /** A fixed workspace-level ref: each PR surface carries its own real environment. */
@@ -120,8 +124,19 @@ export interface ThreadPanelVisibility {
   popoverOpen: boolean;
 }
 
+/** exowatt: a thread with no panel state opens on the Hub unless the user turned that off. */
+export const DEFAULT_OPEN_HUB_BY_DEFAULT = true;
+
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;
+  /** exowatt: open the Hub for a thread that has never had a panel. */
+  openHubByDefault: boolean;
+  setOpenHubByDefault: (value: boolean) => void;
+  /**
+   * exowatt: open the Hub on behalf of the app for a thread that has no panel
+   * state and no user panel choice yet. A no-op when `openHubByDefault` is off.
+   */
+  openDefaultSurface: (ref: ScopedThreadRef) => void;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
   /** Session-only count of user panel choices per thread. Automatic updates do not advance it. */
   userActionRevisionByThreadKey: Record<string, number>;
@@ -210,6 +225,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "hub":
+      return { id: "hub", kind };
   }
 };
 
@@ -422,6 +439,7 @@ function normalizeRevealLine(line: number | undefined): number | null {
 export function migratePersistedRightPanelState(persistedState: unknown): {
   byThreadKey: Record<string, ThreadRightPanelState>;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
+  openHubByDefault?: boolean;
 } {
   if (!persistedState || typeof persistedState !== "object") {
     return { byThreadKey: {}, threadPanelVisibilityByThreadKey: {} };
@@ -440,8 +458,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                 ? validThreadState.surfaces.flatMap<RightPanelSurface>((surface) => {
                     // Removed surfaces: plans render inline, agents in thread lineage.
                     const kind = (surface as { kind?: string }).kind;
-                    // exowatt: P3's removed "hub" surface.
-                    if (kind === "plan" || kind === "agents" || kind === "hub") return [];
+                    if (kind === "plan" || kind === "agents") return [];
                     if (surface.kind === "file") {
                       const revealLine =
                         typeof surface.revealLine === "number" &&
@@ -530,9 +547,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
               // agents selections also keep a survivor ready while the panel is closed.
               const activeSurfaceId =
                 persistedActiveSurfaceId ??
-                (isOpen || rawActiveSurfaceId === "agents" || rawActiveSurfaceId === "hub"
-                  ? (surfaces[0]?.id ?? null)
-                  : null);
+                (isOpen || rawActiveSurfaceId === "agents" ? (surfaces[0]?.id ?? null) : null);
               return [
                 threadKey,
                 {
@@ -567,13 +582,39 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
           }),
         )
       : {};
-  return { byThreadKey, threadPanelVisibilityByThreadKey };
+  // exowatt: keep P3's "Open Hub on new threads" choice across the bump.
+  const openHubByDefault =
+    "openHubByDefault" in persistedState && typeof persistedState.openHubByDefault === "boolean"
+      ? persistedState.openHubByDefault
+      : undefined;
+  return {
+    byThreadKey,
+    threadPanelVisibilityByThreadKey,
+    ...(openHubByDefault === undefined ? {} : { openHubByDefault }),
+  };
 }
 
 export const useRightPanelStore = create<RightPanelStoreState>()(
   persist(
     (set, get) => ({
       byThreadKey: {},
+      openHubByDefault: DEFAULT_OPEN_HUB_BY_DEFAULT,
+      setOpenHubByDefault: (value) =>
+        set((state) => (state.openHubByDefault === value ? state : { openHubByDefault: value })),
+      openDefaultSurface: (ref) =>
+        set((state) => {
+          if (!state.openHubByDefault) return state;
+          const threadKey = scopedThreadKey(ref);
+          if (
+            threadKey in state.byThreadKey ||
+            (state.userActionRevisionByThreadKey[threadKey] ?? 0) > 0
+          ) {
+            return state;
+          }
+          return automaticUpdate(state, threadKey, (current) =>
+            upsertSurface(current, singletonSurface("hub")),
+          );
+        }),
       threadPanelVisibilityByThreadKey: {},
       userActionRevisionByThreadKey: {},
       getUserActionRevision: (ref) =>
@@ -997,6 +1038,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        openHubByDefault: state.openHubByDefault,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).filter(
             ([threadKey]) => !isPullRequestsPanelKey(threadKey),
