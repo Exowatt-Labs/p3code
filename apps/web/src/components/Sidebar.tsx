@@ -204,7 +204,6 @@ import {
   sortInboxThreadsByReturn,
   sortPinnedThreadsForSidebar,
   sortSidebarV2ProjectGroups,
-  sortThreadsForSidebar,
   useThreadJumpHintVisibility,
   useRetainedValue,
   useSidebarRowSubscriptionLease,
@@ -262,6 +261,13 @@ import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
+// exowatt: P3 sidebar sort, filters and nested subagents.
+import { useExowattSidebarView } from "./exowatt/useExowattSidebarView";
+import {
+  ExowattSidebarChildChip,
+  ExowattSidebarChildList,
+  type ExowattSidebarRowNesting,
+} from "./exowatt/ExowattSidebarChildThreads";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { MiddleTruncate } from "./ui/middle-truncate";
@@ -1147,6 +1153,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
     threadKey: string,
     snapshot: ThreadChangeRequestSnapshot | null,
   ) => void;
+  // exowatt: nested subagents ("+N" chip and the expanded child list).
+  exowattNesting?: ExowattSidebarRowNesting | undefined;
 }) {
   const {
     isRenaming,
@@ -1776,6 +1784,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
             {/* The PR badge stays outside the hover-fading slot: it must
               remain visible AND clickable while the row is hovered. Only
               the time/jump label yields to the settle affordance. */}
+            {/* exowatt: nested subagents. */}
+            {props.exowattNesting ? (
+              <ExowattSidebarChildChip nesting={props.exowattNesting} />
+            ) : null}
             {prBadge}
             {sortable?.isDragging ? (
               dragDestination
@@ -1872,6 +1884,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
           </TooltipTrigger>
           {detailsTooltip}
         </Tooltip>
+        {/* exowatt: expanded subagents ride inside the parent's row. */}
+        {props.exowattNesting && !sortable?.isDragging ? (
+          <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+        ) : null}
       </li>
     );
   }
@@ -2084,6 +2100,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
               ) : (
                 <span className="flex-1" />
               )}
+              {/* exowatt: nested subagents. */}
+              {props.exowattNesting ? (
+                <ExowattSidebarChildChip nesting={props.exowattNesting} />
+              ) : null}
               {terminalStatusIcon}
               {prBadge}
               {diff ? (
@@ -2116,6 +2136,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
         </TooltipTrigger>
         {detailsTooltip}
       </Tooltip>
+      {/* exowatt: expanded subagents ride inside the parent's row. */}
+      {props.exowattNesting && !sortable?.isDragging ? (
+        <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+      ) : null}
     </li>
   );
 });
@@ -2640,6 +2664,18 @@ export default function Sidebar() {
     [openProjectSettings],
   );
 
+  // exowatt: P3 sort mode, filters and subagent nesting over the same shells.
+  const exowattSidebarView = useExowattSidebarView({
+    threads,
+    routeThreadKey,
+    primaryEnvironmentId,
+  });
+  const {
+    filterThreads: exowattFilterThreads,
+    sortActive: exowattSortActive,
+    activeTimeOrdered: exowattActiveTimeOrdered,
+  } = exowattSidebarView;
+
   // Keep a dropped row at its destination while its server applies the
   // lifecycle command and any order-key writes. The next pickup waits for
   // this hold so a second drop cannot replace an unconfirmed placement.
@@ -2675,7 +2711,9 @@ export default function Sidebar() {
     const preciseNow = new Date().toISOString();
     // Subagent child threads live in the parent's Agents surface, not the
     // sidebar roster (v2 models them as real threads with lineage).
-    const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys);
+    // exowatt: subagents nest under their parent row instead; P3 filters run
+    // before classification so every shelf honours them.
+    const visible = exowattFilterThreads(filterSidebarV2VisibleThreads(threads, scopedProjectKeys));
     observeInboxReturns(workingShelfEnabled ? threads : null);
     const pinned: EnvironmentThreadShell[] = [];
     const active: EnvironmentThreadShell[] = [];
@@ -2748,7 +2786,7 @@ export default function Sidebar() {
             scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
           ),
         )
-      : sortThreadsForSidebar(active);
+      : exowattSortActive(active); // exowatt: upstream's key order is the Manual mode.
     return {
       pinnedThreads:
         optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
@@ -2780,6 +2818,8 @@ export default function Sidebar() {
       snoozeNow: preciseNow,
     };
   }, [
+    exowattFilterThreads,
+    exowattSortActive,
     nowMinute,
     optimisticDrop,
     scopedProjectKeys,
@@ -3700,9 +3740,17 @@ export default function Sidebar() {
   // slot a drop will land in, not the slot under the pointer.
   const draggedActiveOrder = useMemo(() => {
     const thread = dragState === null ? undefined : threadByKey.get(dragState.activeKey);
-    if (!workingShelfEnabled || dragState === null || thread === undefined) return undefined;
+    // exowatt: a computed sort mode is time-ordered too.
+    if (!(workingShelfEnabled || exowattActiveTimeOrdered) || dragState === null || !thread)
+      return undefined;
     const key = (candidate: EnvironmentThreadShell) =>
       scopedThreadKey(scopeThreadRef(candidate.environmentId, candidate.id));
+    if (!workingShelfEnabled) {
+      return exowattSortActive([
+        ...activeThreads.filter((candidate) => key(candidate) !== dragState.activeKey),
+        applySidebarThreadDrop(thread, "active", dragState.occurredAt),
+      ]).map(key);
+    }
     return sortInboxThreadsByReturn(
       [
         ...activeThreads.filter((candidate) => key(candidate) !== dragState.activeKey),
@@ -3710,7 +3758,14 @@ export default function Sidebar() {
       ],
       (candidate) => observedInboxReturns.get(key(candidate)),
     ).map(key);
-  }, [activeThreads, dragState, threadByKey, workingShelfEnabled]);
+  }, [
+    activeThreads,
+    dragState,
+    exowattActiveTimeOrdered,
+    exowattSortActive,
+    threadByKey,
+    workingShelfEnabled,
+  ]);
   const sidebarSortingStrategy = useMemo(
     () =>
       createSidebarSortingStrategy({
@@ -3782,7 +3837,8 @@ export default function Sidebar() {
             activeOrder: activeKeys,
             activeKeysById,
             activeReorderableKeys: activeReorderableThreadKeys,
-            activeTimeOrdered: workingShelfEnabled,
+            // exowatt: rows only arrange inside Active in Manual sort.
+            activeTimeOrdered: workingShelfEnabled || exowattActiveTimeOrdered,
           }).kind !== "none"
         );
       },
@@ -3801,6 +3857,7 @@ export default function Sidebar() {
     draggedFromSection,
     dragActivationY,
     draggableThreadKeys,
+    exowattActiveTimeOrdered,
     pinnedKeys,
     sidebarListItems,
     threadByKey,
@@ -3832,7 +3889,7 @@ export default function Sidebar() {
         activeOrder: activeKeys,
         activeKeysById,
         activeReorderableKeys: activeReorderableThreadKeys,
-        activeTimeOrdered: workingShelfEnabled,
+        activeTimeOrdered: workingShelfEnabled || exowattActiveTimeOrdered, // exowatt
       });
       if (plan.kind === "none") return;
       if (plan.kind === "settle" && settlingThreadKeysRef.current.has(activeKey)) return;
@@ -3967,6 +4024,7 @@ export default function Sidebar() {
       unsettleThread,
       unsnoozeThread,
       workingShelfEnabled,
+      exowattActiveTimeOrdered,
     ],
   );
   // One snooze per thread at a time — same double-dispatch guard as settle.
@@ -4818,6 +4876,7 @@ export default function Sidebar() {
                   </ComboboxPopup>
                 </Combobox>
               }
+              threadView={exowattSidebarView.control /* exowatt: sort + filters */}
               onNewProject={openAddProjectCommandPalette}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
@@ -5053,6 +5112,7 @@ export default function Sidebar() {
                               changeRequestSnapshotByKey.get(threadKey) ?? null
                             }
                             onChangeRequestSnapshot={setThreadChangeRequestSnapshot}
+                            exowattNesting={exowattSidebarView.rowNestingByKey.get(threadKey)}
                           />
                         );
                       };
@@ -5254,6 +5314,8 @@ export default function Sidebar() {
                     Add project
                   </button>
                 </>
+              ) : exowattSidebarView.filterActive ? (
+                "No threads match the sidebar filters" // exowatt
               ) : scopedProjectGroup ? (
                 `No threads in ${scopedProjectGroup.displayName} yet`
               ) : (

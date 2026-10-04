@@ -687,6 +687,10 @@ const DevicePanel = lazy(() =>
   import("./device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("./files/FilePreviewPanel"));
+// exowatt: P3's Hub, the thread's agents, tasks, outputs, sources and connectors.
+const HubPanel = lazy(() =>
+  import("./hub/HubPanel").then((module) => ({ default: module.HubPanel })),
+);
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 const TYPE_TO_FOCUS_EDITABLE_SELECTOR = [
   "input",
@@ -2315,6 +2319,15 @@ export default function ChatView(props: ChatViewProps) {
       .getState()
       .reconcileBrowserSurfaces(activeThreadRef, Object.keys(activePreviewState.sessions));
   }, [activePreviewState.sessions, activeThreadRef]);
+
+  // exowatt: a thread with no panel state of its own opens on the Hub once it
+  // exists on the server, so an empty new tab stays clean. Inline layout only:
+  // the narrow sheet covers the conversation, so opening it unasked would hide
+  // the thread the user just navigated to.
+  useEffect(() => {
+    if (!activeThreadRef || !isServerThread || shouldUsePlanSidebarSheet) return;
+    useRightPanelStore.getState().openDefaultSurface(activeThreadRef);
+  }, [activeThreadRef, isServerThread, shouldUsePlanSidebarSheet]);
 
   useEffect(() => {
     if (!activeThreadRef || activePreviewMiniPlayer?.source.kind !== "browser") return;
@@ -5170,6 +5183,16 @@ export default function ChatView(props: ChatViewProps) {
     if (!activeThreadRef || !pullRequestsSurfaceAvailable) return;
     useRightPanelStore.getState().open(activeThreadRef, "pull-requests");
   }, [activeThreadRef, pullRequestsSurfaceAvailable]);
+  // exowatt: the Hub reads v2 thread state, so it needs a server thread.
+  const hubSurfaceAvailable = activeThreadRef !== null && isServerThread;
+  const addHubSurface = useCallback(() => {
+    if (!activeThreadRef || !isServerThread) return;
+    useRightPanelStore.getState().open(activeThreadRef, "hub");
+  }, [activeThreadRef, isServerThread]);
+  const toggleHubSurface = useCallback(() => {
+    if (!activeThreadRef || !isServerThread) return;
+    useRightPanelStore.getState().toggle(activeThreadRef, "hub");
+  }, [activeThreadRef, isServerThread]);
   const { state: deviceState, loaded: deviceStateLoaded } = useDeviceState(
     activeThreadRef?.environmentId ?? null,
   );
@@ -7551,6 +7574,13 @@ export default function ChatView(props: ChatViewProps) {
         return;
       }
 
+      if (command === "rightPanel.hub") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) toggleHubSurface();
+        return;
+      }
+
       if (command === "threadPanel.toggle") {
         event.preventDefault();
         event.stopPropagation();
@@ -7734,6 +7764,7 @@ export default function ChatView(props: ChatViewProps) {
     copyActiveThreadReference,
     getShortcutContext,
     toggleRightPanel,
+    toggleHubSurface,
     toggleThreadPanel,
     toggleTerminalVisibility,
     composerRef,
@@ -10446,6 +10477,19 @@ export default function ChatView(props: ChatViewProps) {
       />
     ) : renderedRightPanelSurface?.kind === "pull-requests" && activeThreadRef ? (
       <ThreadPullRequestsPanel threadRef={activeThreadRef} />
+    ) : renderedRightPanelSurface?.kind === "hub" && isServerThread ? (
+      <Suspense fallback={null}>
+        <HubPanel
+          key={activeThreadKey}
+          threadRef={activeThreadRef}
+          onOpenFile={openFileSurface}
+          onOpenDiff={isGitRepo ? addDiffSurface : undefined}
+          pathRoots={{
+            worktreePath: activeThreadShell?.worktreePath ?? null,
+            projectRoot: activeProject?.workspaceRoot ?? null,
+          }}
+        />
+      </Suspense>
     ) : renderedRightPanelSurface?.kind === "device" ? (
       <Suspense fallback={null}>
         <DevicePanel
@@ -11310,6 +11354,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddFiles={addFilesSurface}
           onAddPullRequest={addPullRequestSurface}
           onAddPullRequests={addPullRequestsSurface}
+          onAddHub={addHubSurface}
+          hubAvailable={hubSurfaceAvailable}
           onAddDevice={addDeviceSurface}
           browserAvailable={isPreviewSupportedInRuntime()}
           terminalAvailable={activeProject !== null}
@@ -11364,6 +11410,8 @@ export default function ChatView(props: ChatViewProps) {
             onAddFiles={addFilesSurface}
             onAddPullRequest={addPullRequestSurface}
             onAddPullRequests={addPullRequestsSurface}
+            onAddHub={addHubSurface}
+            hubAvailable={hubSurfaceAvailable}
             onAddDevice={addDeviceSurface}
             browserAvailable={isPreviewSupportedInRuntime()}
             terminalAvailable={activeProject !== null}

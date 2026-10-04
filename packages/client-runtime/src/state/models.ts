@@ -168,6 +168,10 @@ function terminalRunStatus(status: OrchestrationV2RunStatus): boolean {
 function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary | null {
   if (thread.latestRunId === null && thread.activeProviderThreadId === null) return null;
   const parkAtIdle = (thread.pendingBackgroundTasks?.length ?? 0) > 0 && thread.status !== "failed";
+  // exowatt: threads imported from v1 keep their provider thread but have no
+  // runs. Without a run or a background roster there is no runtime to show;
+  // reporting `idle` here would paint every imported thread as "Waiting".
+  if (thread.latestRunId === null && !parkAtIdle) return null;
   const status = parkAtIdle ? "idle" : (thread.activityRunStatus ?? thread.status);
   return {
     status,

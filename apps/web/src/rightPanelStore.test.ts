@@ -389,9 +389,6 @@ describe("rightPanelStore", () => {
     { kind: "plan", isOpen: true },
     { kind: "agents", isOpen: true },
     { kind: "agents", isOpen: false },
-    // exowatt: P3's removed hub surface.
-    { kind: "hub", isOpen: true },
-    { kind: "hub", isOpen: false },
   ])("drops $kind with isOpen=$isOpen and falls back", ({ kind, isOpen }) => {
     expect(
       migratePersistedRightPanelState({
@@ -425,6 +422,28 @@ describe("rightPanelStore", () => {
         },
       },
       threadPanelVisibilityByThreadKey: {},
+    });
+  });
+
+  // exowatt: P3's v14 Hub tabs and its "open by default" choice survive v15.
+  it("keeps P3's hub surface and openHubByDefault", () => {
+    const panelState = {
+      isOpen: true,
+      activeSurfaceId: "hub",
+      surfaces: [
+        { id: "hub", kind: "hub" },
+        { id: "diff", kind: "diff" },
+      ],
+    };
+    expect(
+      migratePersistedRightPanelState({
+        byThreadKey: { "env-1:thread-A": panelState },
+        openHubByDefault: false,
+      }),
+    ).toEqual({
+      byThreadKey: { "env-1:thread-A": panelState },
+      threadPanelVisibilityByThreadKey: {},
+      openHubByDefault: false,
     });
   });
 
@@ -1063,5 +1082,48 @@ describe("rightPanelStore", () => {
         (surface) => surface.id,
       ),
     ).toEqual(["terminal:term-1", "browser:tab-b", "browser:tab-c"]);
+  });
+});
+
+// exowatt: P3's Hub surface.
+describe("hub surface", () => {
+  beforeEach(() => {
+    useRightPanelStore.setState({ openHubByDefault: true });
+  });
+
+  it("opens and toggles as a singleton tab", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "hub");
+    store.open(refA, "hub");
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "hub",
+      surfaces: [{ id: "hub", kind: "hub" }],
+    });
+    store.toggle(refA, "hub");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+    store.toggle(refA, "hub");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("hub");
+  });
+
+  it("opens the Hub by default only for a thread with no panel state or user choice", () => {
+    const store = useRightPanelStore.getState();
+    store.openDefaultSurface(refA);
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("hub");
+    // An automatic open is not a user choice: proactive panels still apply.
+    expect(store.getUserActionRevision(refA)).toBe(0);
+
+    store.open(refB, "diff");
+    store.close(refB);
+    store.openDefaultSurface(refB);
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refB)).toBeNull();
+  });
+
+  it("respects the user turning the default off", () => {
+    useRightPanelStore.getState().setOpenHubByDefault(false);
+    useRightPanelStore.getState().openDefaultSurface(refA);
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual(
+      selectThreadRightPanelState({}, refA),
+    );
   });
 });
