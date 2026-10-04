@@ -232,6 +232,7 @@ export function HubRow({
   title,
   labelIsPath = false,
   detailIsPath = false,
+  dimmed = false,
 }: {
   icon: ReactNode;
   label: string;
@@ -244,6 +245,8 @@ export function HubRow({
   /** Truncate the label from the left, for paths. */
   labelIsPath?: boolean;
   detailIsPath?: boolean;
+  /** A row the user hid, listed behind "Show N hidden". */
+  dimmed?: boolean;
 }) {
   return (
     <div
@@ -257,7 +260,10 @@ export function HubRow({
           render={
             <button
               type="button"
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default"
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default",
+                dimmed ? "opacity-55" : null,
+              )}
               disabled={!onActivate}
               onClick={onActivate}
             >

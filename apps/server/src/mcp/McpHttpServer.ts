@@ -31,6 +31,8 @@ import { SettingsToolkitHandlersLive } from "./toolkits/settings/handlers.ts";
 import { SettingsToolkit } from "./toolkits/settings/tools.ts";
 import { ThreadFocusToolkitHandlersLive } from "./toolkits/threadFocus/handlers.ts";
 import { ThreadFocusToolkit } from "./toolkits/threadFocus/tools.ts";
+import { ThreadHubToolkitHandlersLive } from "./toolkits/threadHub/handlers.ts"; // exowatt
+import { ThreadHubToolkit } from "./toolkits/threadHub/tools.ts"; // exowatt
 import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
 import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -786,6 +788,7 @@ export const DeviceToolkitRegistrationLive = Layer.mergeAll(
 export const ExowattToolkitRegistrationLive = Layer.mergeAll(
   McpServer.toolkit(ThreadsToolkit).pipe(Layer.provide(ThreadsToolkitHandlersLive)),
   McpServer.toolkit(ThreadFocusToolkit).pipe(Layer.provide(ThreadFocusToolkitHandlersLive)),
+  McpServer.toolkit(ThreadHubToolkit).pipe(Layer.provide(ThreadHubToolkitHandlersLive)),
   McpServer.toolkit(HarnessToolkit).pipe(Layer.provide(HarnessToolkitHandlersLive)),
   McpServer.toolkit(SettingsToolkit).pipe(Layer.provide(SettingsToolkitHandlersLive)),
   McpServer.toolkit(ClientSettingsToolkit).pipe(Layer.provide(ClientSettingsToolkitHandlersLive)),

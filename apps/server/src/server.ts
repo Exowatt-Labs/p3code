@@ -29,6 +29,8 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as ServerConfig from "./config.ts";
 // exowatt: harness MCP connector auto-connect.
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
+// exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
+import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import {
   otlpTracesProxyRouteLayer,
   assetRouteLayer,
@@ -677,6 +679,8 @@ const makeRoutesLayer = Layer.mergeAll(
   // Both transports consume the same service instance, so caches single-flight across clients
   // and mutations observed on WebSocket invalidate patches subsequently read over HTTP.
   Layer.provide(PullRequestServiceLive),
+  // exowatt: one store instance, so an MCP pin reaches WebSocket subscribers.
+  Layer.provide(ExowattThreadHubStore.layer),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(DesktopAppUpdateLayerLive))),
   Layer.provide(commandReadinessLayer),
