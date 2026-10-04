@@ -269,7 +269,7 @@ export function ExowattCustomizeAppearancePage() {
           />
           <SettingsRow
             title="Group by project"
-            description="Section the thread list by project with collapsible headers. Off keeps one flat stream."
+            description="Section threads under collapsible project headers; off keeps one flat stream. To merge the same repository across environments into one project, use Settings → General → Organization."
             control={
               <Switch
                 aria-label="Group threads by project"
