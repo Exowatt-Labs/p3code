@@ -7,8 +7,8 @@
  * `workspace-state` describing how the turn ended. RPC mode forwards the
  * append as `{ type: "entry_appended", entry: { type: "custom", customType,
  * data } }`, and the hook that writes it is awaited before `agent_settled`, so
- * the record reaches P3 while the turn is still open. Only an `awaiting-human`
- * record changes anything: it becomes the thread's pending question.
+ * the record reaches P3 while the turn is still open. Settled records are
+ * stored as turn items; `awaiting-human` also becomes a pending question.
  *
  * Older Phi builds emit nothing, so a missing or malformed record is `undefined`.
  */
@@ -28,6 +28,8 @@ export interface PhiWorkspaceStateRecord {
   readonly endState: PhiWorkspaceEndState;
   /** Contract `question`: the exact decision requested; present iff `awaiting-human`. */
   readonly question: string | undefined;
+  readonly openItems: ReadonlyArray<string>;
+  readonly feadsEpic: string | undefined;
 }
 
 /** Reads a `workspace-state` record out of an `entry_appended` event, ignoring other entries. */
@@ -41,7 +43,17 @@ export function phiWorkspaceStateFromEntryAppended(
   const endState = piRecordString(data, "end_state");
   if (endState === undefined || !isEndState(endState)) return undefined;
   const question = piRecordString(data, "question")?.trim();
-  return { endState, question: question && question.length > 0 ? question : undefined };
+  const rawOpenItems = piRecordField(data, "open_items");
+  const openItems = Array.isArray(rawOpenItems)
+    ? rawOpenItems.flatMap((item) => (typeof item === "string" && item.trim() ? [item.trim()] : []))
+    : [];
+  const feadsEpic = piRecordString(piRecordField(data, "feads"), "epic")?.trim();
+  return {
+    endState,
+    question: question && question.length > 0 ? question : undefined,
+    openItems,
+    feadsEpic: feadsEpic || undefined,
+  };
 }
 
 function isEndState(value: string): value is PhiWorkspaceEndState {

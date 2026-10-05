@@ -1332,6 +1332,11 @@ const OrchestrationV2SecretRequestFields = {
 export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
+    type: Schema.Literal("workspace_state"),
+    payload: OrchestrationV2WorkspaceStatePayload,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("notification"),
     ...OrchestrationV2Notification.fields,
   }),
@@ -2086,6 +2091,11 @@ const OrchestrationV2TurnItemJsonBaseFields = {
 } as const;
 
 export const OrchestrationV2TurnItemJson = Schema.Union([
+  Schema.Struct({
+    ...OrchestrationV2TurnItemJsonBaseFields,
+    type: Schema.Literal("workspace_state"),
+    payload: OrchestrationV2WorkspaceStatePayload,
+  }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("notification"),

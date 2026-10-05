@@ -509,6 +509,9 @@ export const ClientSettingsSchema = Schema.Struct({
   "exowatt.sidebarGroupByProject": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  "exowatt.workspaceStateCallouts": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   "exowatt.sidebarNestDispatched": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),

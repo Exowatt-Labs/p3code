@@ -1513,6 +1513,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           failure !== null ? "error" : "ready",
           failure?.message ?? null,
         );
+        if (sessionHooks.onTurnSettled !== undefined) {
+          yield* sessionHooks.onTurnSettled(
+            hookTurn(state, turn),
+            turn.interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
+            completedAt,
+          );
+        }
         if (failure !== null) {
           const failureItemId = `terminal-failure:${turn.providerTurn.id}`;
           if (turn.activeProviderRetry !== null) {

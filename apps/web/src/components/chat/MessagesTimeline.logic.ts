@@ -589,6 +589,12 @@ type MessagesTimelineRowContent =
       resourceSummary?: boolean;
     }
   | {
+      kind: "workspace-state";
+      id: string;
+      createdAt: string;
+      workspaceState: Extract<TimelineEntry, { kind: "workspace-state" }>["workspaceState"];
+    }
+  | {
       kind: "proposed-plan";
       id: string;
       createdAt: string;
@@ -1066,7 +1072,7 @@ function deriveTurnFolds(input: {
       ? group.entries.findIndex((entry) => entry.id === group.terminalEntry?.id)
       : group.entries.length;
     for (const [index, entry] of group.entries.entries()) {
-      if (entry.id === group.terminalEntry?.id) {
+      if (entry.id === group.terminalEntry?.id || entry.kind === "workspace-state") {
         continue;
       }
       const isCompaction =
@@ -1576,6 +1582,19 @@ export function deriveMessagesTimelineRows(input: {
         tokenCounts:
           compaction?.type === "compaction" ? contextCompactionTokenCounts(compaction) : null,
         active,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "workspace-state") {
+      if (input.showWorkspaceStateCallouts === false) continue;
+      const { workspaceState } = timelineEntry;
+      if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
+      nextRows.push({
+        kind: "workspace-state",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        workspaceState,
       });
       continue;
     }

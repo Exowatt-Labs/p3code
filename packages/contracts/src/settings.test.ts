@@ -796,6 +796,7 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.sidebarDensity"]).toBe("compact");
     expect(settings["exowatt.sidebarSort"]).toBe("activity");
     expect(settings["exowatt.sidebarGroupByProject"]).toBe(false);
+    expect(settings["exowatt.workspaceStateCallouts"]).toBe(true);
     expect(settings["exowatt.sidebarNestDispatched"]).toBe(false);
     expect(settings["exowatt.sidebarProjectSort"]).toBe("activity");
   });
@@ -819,6 +820,7 @@ describe("ClientSettings Exowatt customization", () => {
       "exowatt.sidebarDensity": "compact",
       "exowatt.sidebarSort": "status",
       "exowatt.sidebarNestDispatched": true,
+      "exowatt.workspaceStateCallouts": false,
     });
 
     expect(patch).toEqual({
@@ -828,6 +830,7 @@ describe("ClientSettings Exowatt customization", () => {
       "exowatt.sidebarDensity": "compact",
       "exowatt.sidebarSort": "status",
       "exowatt.sidebarNestDispatched": true,
+      "exowatt.workspaceStateCallouts": false,
     });
   });
 
