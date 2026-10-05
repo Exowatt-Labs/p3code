@@ -16,10 +16,14 @@ import * as Effect from "effect/Effect";
 import * as Migrator from "effect/unstable/sql/Migrator";
 
 import Exowatt001 from "./ExowattMigrations/001_ThreadHubEntries.ts";
+import Exowatt002 from "./ExowattMigrations/002_ThreadIcons.ts";
 
 export const EXOWATT_MIGRATIONS_TABLE = "exowatt_sql_migrations";
 
-const exowattMigrationEntries = [[1, "ThreadHubEntries", Exowatt001]] as const;
+const exowattMigrationEntries = [
+  [1, "ThreadHubEntries", Exowatt001],
+  [2, "ThreadIcons", Exowatt002],
+] as const;
 
 const run = Migrator.make({});
 
