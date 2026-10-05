@@ -3,11 +3,9 @@ import { splitPromptIntoComposerSegments } from "./composer-editor-mentions";
 /**
  * List continuation and indentation for the composer.
  *
- * Implemented once at the ChatComposer level (store replacement), so both
- * composer modes behave identically and serialize identically:
- * Shift+Enter on a list item continues it, Enter on an empty item exits the
- * list, and Tab indents the item. Plain Markdown markers only — no real list
- * nodes anywhere.
+ * Enter edits are applied inside the editor so the caret stays in the new
+ * item; Tab indentation is applied by ChatComposer. Both modes serialize
+ * the same plain Markdown markers (task items use native list nodes).
  */
 
 export interface ComposerListEdit {

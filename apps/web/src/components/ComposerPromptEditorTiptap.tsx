@@ -43,6 +43,7 @@ import {
   collectComposerPromptInlineTokens,
   selectionTouchesMentionBoundary,
 } from "~/composer-editor-mentions";
+import { listContinuationForEnter } from "~/composer-list-continuation";
 import {
   buildDocJson,
   buildTiptapContent,
@@ -980,6 +981,28 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
               return true;
             }
             event.preventDefault();
+            if (!isTaskItem && view.state.selection.empty) {
+              const map = serializeEditorDoc(view.state.doc);
+              const cursor = flatToMarkdown(map, pmToFlat(map, view.state.selection.from));
+              const edit = listContinuationForEnter(map.value, cursor);
+              if (edit) {
+                if (edit.replacement === "") {
+                  // Removing an empty marker leaves the current paragraph in place.
+                  const start = flatToPm(map, collapsedToFlat(map, edit.start));
+                  const end = flatToPm(map, collapsedToFlat(map, edit.end));
+                  view.dispatch(view.state.tr.delete(start, end).scrollIntoView());
+                  return true;
+                }
+                // Split in the live document rather than rebuilding the entire
+                // composer from the store. Keep the caret ahead of later paragraphs
+                // and insert the next marker without inheriting the item's marks.
+                return splitBlockKeepMarks(view.state, (tr) => {
+                  view.dispatch(
+                    tr.setStoredMarks([]).insertText(edit.replacement.slice(1)).scrollIntoView(),
+                  );
+                });
+              }
+            }
             if (
               isTaskItem &&
               instance &&
