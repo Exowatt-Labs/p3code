@@ -21,10 +21,13 @@ import type { SidebarThreadSummary } from "../../types";
 import { resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { exowattSidebarThreadNeedsUser } from "./exowattSidebarFilter";
 import type { ExowattSidebarChildSummary } from "./exowattSidebarNesting";
+import { ExowattSidebarRelationshipChip } from "./ExowattSidebarRelationshipChip";
+import type { ExowattSidebarOrigin } from "./exowattSidebarProvenance";
 
 /** Everything a parent row needs to render its nested subagents. */
 export interface ExowattSidebarRowNesting {
   readonly children: readonly SidebarThreadSummary[];
+  readonly originByKey: ReadonlyMap<string, ExowattSidebarOrigin>;
   readonly summary: ExowattSidebarChildSummary;
   readonly expanded: boolean;
   /** Key of the open child thread, so it keeps the route highlight. */
@@ -181,6 +184,10 @@ export function ExowattSidebarChildList(props: {
             >
               <KindIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
               <span className="min-w-0 flex-1 truncate">{child.title}</span>
+              <ExowattSidebarRelationshipChip
+                origin={props.nesting.originByKey.get(key)}
+                onNavigate={onOpenChild}
+              />
               {status ? (
                 <span
                   className={cn(

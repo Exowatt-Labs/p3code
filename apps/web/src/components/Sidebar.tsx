@@ -271,6 +271,8 @@ import {
   ExowattSidebarChildList,
   type ExowattSidebarRowNesting,
 } from "./exowatt/ExowattSidebarChildThreads";
+import { ExowattSidebarRelationshipChip } from "./exowatt/ExowattSidebarRelationshipChip";
+import type { ExowattSidebarOrigin } from "./exowatt/exowattSidebarProvenance";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { MiddleTruncate } from "./ui/middle-truncate";
@@ -1160,6 +1162,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   ) => void;
   // exowatt: nested subagents ("+N" chip and the expanded child list).
   exowattNesting?: ExowattSidebarRowNesting | undefined;
+  exowattOrigin?: ExowattSidebarOrigin | undefined;
 }) {
   const {
     isRenaming,
@@ -1779,6 +1782,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
             </span>
             {draftIndicator}
             {title}
+            <ExowattSidebarRelationshipChip
+              origin={props.exowattOrigin}
+              onNavigate={onThreadActivate}
+            />
             {pinIndicator}
             {terminalStatusIcon}
             {isRegeneratingTitle ? (
@@ -2105,10 +2112,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
               ) : (
                 <span className="flex-1" />
               )}
-              {/* exowatt: nested subagents. */}
+              {/* exowatt: nested subagents and lineage provenance. */}
               {props.exowattNesting ? (
                 <ExowattSidebarChildChip nesting={props.exowattNesting} />
               ) : null}
+              <ExowattSidebarRelationshipChip
+                origin={props.exowattOrigin}
+                onNavigate={onThreadActivate}
+              />
               {terminalStatusIcon}
               {prBadge}
               {diff ? (
@@ -5230,6 +5241,7 @@ export default function Sidebar() {
                             }
                             onChangeRequestSnapshot={setThreadChangeRequestSnapshot}
                             exowattNesting={exowattSidebarView.rowNestingByKey.get(threadKey)}
+                            exowattOrigin={exowattSidebarView.originByKey.get(threadKey)}
                           />
                         );
                       };
