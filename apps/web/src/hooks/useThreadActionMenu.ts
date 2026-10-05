@@ -41,6 +41,7 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { useThreadActions } from "./useThreadActions";
+import { canRestartThreadSession, useRestartThreadSession } from "./useRestartThreadSession";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -94,6 +95,7 @@ export function useThreadActionMenu(input: {
     deleteThread,
     markThreadUnread,
   } = useThreadActions();
+  const restartThreadSession = useRestartThreadSession();
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -141,7 +143,9 @@ export function useThreadActionMenu(input: {
         };
         const isRegeneratingTitle = thread.titleRegeneration != null;
         const snoozePresets = resolveSnoozePresets(now, timestampFormat);
+        const canRestartSession = await canRestartThreadSession(threadRef);
         const items = buildThreadActionMenuItems({
+          canRestartSession,
           branch: thread.branch ?? null,
           projectFilter: null,
           isPinned: thread.pinnedAt != null,
@@ -245,6 +249,9 @@ export function useThreadActionMenu(input: {
               }),
             );
             return;
+          case "restart-session":
+            await restartThreadSession(threadRef);
+            return;
           case "mark-unread":
             markThreadUnread(threadRef);
             return;
@@ -341,6 +348,7 @@ export function useThreadActionMenu(input: {
       projectGroupingSettings,
       projects,
       router,
+      restartThreadSession,
       setThreadAutoSettle,
       settleThread,
       snoozeThread,
