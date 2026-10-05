@@ -30,6 +30,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "Sidebar threads with a known parent now show a small via chip that opens the origin thread; directly nested subagents keep the simpler parent-child view.",
       "Dictation is back in the composer: record with the microphone button, then insert the gateway transcription into your draft before sending.",
       "Choose project section order from the sidebar or Customize: recent activity, date created, name, or Manual (drag project headers to reorder). The option appears when Group by project is on.",
+      "Restart session is back in the sidebar and thread menus, with confirmation for a running turn; the command palette and shortcut work too.",
       "Group by project is back in the sidebar: thread sections have collapsible project headers, keep their order and filters, and remember which projects you folded. Customize controls the sections; Settings → General separately controls whether matching repositories on different environments merge into one project.",
     ],
   },

@@ -22,6 +22,7 @@ export type ThreadActionMenuId =
   | "unsnooze"
   | "rename"
   | "regenerate-title"
+  | "restart-session"
   | "mark-unread"
   | "copy"
   | "copy-path"
@@ -48,6 +49,7 @@ export interface ThreadActionMenuState {
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
+  readonly canRestartSession: boolean;
   /** Archive rejects a thread with an attached provider, so disable it here rather than let the action fail. */
   readonly isRunning: boolean;
   readonly supports: {
@@ -126,6 +128,15 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    {
+      id: "restart-session",
+      label: state.canRestartSession
+        ? "Restart session"
+        : "Restart session (no session running — next message starts fresh)",
+      icon: "refresh-cw",
+      disabled: !state.canRestartSession,
+      separatorBefore: true,
+    },
     { id: "mark-unread", label: "Mark unread", icon: "mail-open" },
     ...(state.projectFilter
       ? [

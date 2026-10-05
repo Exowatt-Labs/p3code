@@ -11,6 +11,7 @@ const baseState: ThreadActionMenuState = {
   isSnoozed: false,
   canSnoozeNow: true,
   isRegeneratingTitle: false,
+  canRestartSession: false,
   isRunning: false,
   supports: {
     settlement: true,
@@ -35,6 +36,20 @@ function allIds(state: ThreadActionMenuState): string[] {
 }
 
 describe("buildThreadActionMenuItems", () => {
+  it("keeps restart findable without a session and enables it with one", () => {
+    const disabled = buildThreadActionMenuItems(baseState).find(
+      (item) => item.id === "restart-session",
+    );
+    expect(disabled).toMatchObject({
+      disabled: true,
+      label: expect.stringContaining("next message starts fresh"),
+    });
+    const enabled = buildThreadActionMenuItems({ ...baseState, canRestartSession: true }).find(
+      (item) => item.id === "restart-session",
+    );
+    expect(enabled).toMatchObject({ disabled: false, label: "Restart session" });
+  });
+
   it("hides lifecycle items when the environment lacks the capabilities", () => {
     expect(
       ids({
@@ -47,7 +62,15 @@ describe("buildThreadActionMenuItems", () => {
           titleRegeneration: false,
         },
       }),
-    ).toEqual(["rename", "mark-unread", "copy", "project-settings", "archive", "delete"]);
+    ).toEqual([
+      "rename",
+      "restart-session",
+      "mark-unread",
+      "copy",
+      "project-settings",
+      "archive",
+      "delete",
+    ]);
   });
 
   it("groups project settings with utility actions before archive", () => {

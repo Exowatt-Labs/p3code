@@ -181,6 +181,19 @@ export function waitForProject(
   });
 }
 
+export async function loadThreadProjection(
+  ref: ScopedThreadRef,
+): Promise<EnvironmentThread["projection"] | null> {
+  const atom = environmentThreadDetails.threadAtom(ref);
+  await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom,
+    predicate: (thread) => thread !== null,
+    timeoutMs: 4_000,
+  });
+  return appAtomRegistry.get(atom)?.projection ?? null;
+}
+
 export function readThreadShell(ref: ScopedThreadRef): EnvironmentThreadShell | null {
   return appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
 }
