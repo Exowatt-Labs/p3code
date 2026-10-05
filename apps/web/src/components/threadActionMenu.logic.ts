@@ -49,7 +49,8 @@ export interface ThreadActionMenuState {
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
-  readonly canRestartSession: boolean;
+  /** Null until the thread detail has loaded; sidebar shells do not include sessions. */
+  readonly canRestartSession: boolean | null;
   /** Archive rejects a thread with an attached provider, so disable it here rather than let the action fail. */
   readonly isRunning: boolean;
   readonly supports: {
@@ -130,11 +131,14 @@ export function buildThreadActionMenuItems(
       : []),
     {
       id: "restart-session",
-      label: state.canRestartSession
-        ? "Restart session"
-        : "Restart session (no session running — next message starts fresh)",
+      label:
+        state.canRestartSession === null
+          ? "Restart session (session status unavailable)"
+          : state.canRestartSession
+            ? "Restart session"
+            : "Restart session (no session running — next message starts fresh)",
       icon: "refresh-cw",
-      disabled: !state.canRestartSession,
+      disabled: state.canRestartSession !== true,
       separatorBefore: true,
     },
     { id: "mark-unread", label: "Mark unread", icon: "mail-open" },

@@ -131,7 +131,10 @@ import {
   useThreadSelectionStore,
 } from "../threadSelectionStore";
 import { useThreadActions } from "../hooks/useThreadActions";
-import { canRestartThreadSession, useRestartThreadSession } from "../hooks/useRestartThreadSession";
+import {
+  readRestartThreadSessionAvailability,
+  useRestartThreadSession,
+} from "../hooks/useRestartThreadSession";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useTerminalFocus } from "../hooks/useTerminalFocus";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
@@ -4519,7 +4522,7 @@ export default function Sidebar() {
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
-        const canRestartSession = await canRestartThreadSession(threadRef);
+        const canRestartSession = readRestartThreadSessionAvailability(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({

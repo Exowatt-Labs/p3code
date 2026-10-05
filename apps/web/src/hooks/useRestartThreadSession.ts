@@ -3,7 +3,11 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { useCallback } from "react";
 
 import { readLocalApi } from "../localApi";
-import { loadThreadProjection, readThreadShell } from "../state/entities";
+import {
+  loadThreadProjection,
+  readLoadedThreadProjection,
+  readThreadShell,
+} from "../state/entities";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -16,6 +20,17 @@ export function hasLiveProviderSession(
       (session) => session.status !== "stopped" && session.status !== "error",
     ) ?? false
   );
+}
+
+/** Only a loaded detail can answer synchronously; sidebar shells contain no session state. */
+export function readRestartThreadSessionAvailability(ref: ScopedThreadRef): boolean | null {
+  const projection = readLoadedThreadProjection(ref);
+  if (projection !== null) return hasLiveProviderSession(projection);
+  // Menu callers get an immediate disabled/unknown state. Loading the detail
+  // only helps a later open; a missing or unreachable environment cannot stall
+  // the current context menu.
+  void canRestartThreadSession(ref).catch(() => {});
+  return null;
 }
 
 /** The shell has no session field; the detail projection owns the attached sessions. */

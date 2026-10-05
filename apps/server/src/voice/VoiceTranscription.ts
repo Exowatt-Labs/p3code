@@ -1,4 +1,5 @@
 // @effect-diagnostics preferSchemaOverJson:off - auth.json is an untrusted, deliberately minimal shape.
+import * as NodeOS from "node:os";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -65,7 +66,7 @@ const authFilePath = (path: Path.Path): string => {
   const root =
     configuredDirectory && configuredDirectory.length > 0
       ? configuredDirectory
-      : path.join(process.env.HOME ?? "~", ".pi", "agent");
+      : path.join(NodeOS.homedir(), ".pi", "agent");
   return path.join(root, "auth.json");
 };
 

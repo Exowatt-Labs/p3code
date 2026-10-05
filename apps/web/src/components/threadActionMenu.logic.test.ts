@@ -48,6 +48,13 @@ describe("buildThreadActionMenuItems", () => {
       (item) => item.id === "restart-session",
     );
     expect(enabled).toMatchObject({ disabled: false, label: "Restart session" });
+    const unknown = buildThreadActionMenuItems({ ...baseState, canRestartSession: null }).find(
+      (item) => item.id === "restart-session",
+    );
+    expect(unknown).toMatchObject({
+      disabled: true,
+      label: "Restart session (session status unavailable)",
+    });
   });
 
   it("hides lifecycle items when the environment lacks the capabilities", () => {

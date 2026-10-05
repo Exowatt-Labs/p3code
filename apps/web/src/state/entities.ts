@@ -181,6 +181,12 @@ export function waitForProject(
   });
 }
 
+export function readLoadedThreadProjection(
+  ref: ScopedThreadRef,
+): EnvironmentThread["projection"] | null {
+  return appAtomRegistry.get(environmentThreadDetails.threadAtom(ref))?.projection ?? null;
+}
+
 export async function loadThreadProjection(
   ref: ScopedThreadRef,
 ): Promise<EnvironmentThread["projection"] | null> {

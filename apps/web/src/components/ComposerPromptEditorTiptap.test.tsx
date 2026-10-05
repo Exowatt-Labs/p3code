@@ -68,6 +68,25 @@ async function pressShiftEnter() {
   });
 }
 
+describe("composer dictation selection", () => {
+  it("reports the selected text range instead of collapsing it to the caret", async () => {
+    await act(() => root.render(<ComposerProbe initial="replace target now" richText={false} />));
+    await act(() => editor!.focusAt(8));
+    const paragraph = container.querySelector('[data-testid="composer-editor"] p')!;
+    const text = paragraph.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 8);
+    range.setEnd(text, 14);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    await act(async () => document.dispatchEvent(new Event("selectionchange")));
+
+    expect(editor!.readSnapshot().value).toBe("replace target now");
+    expect(editor!.readSelectionRange()).toEqual({ start: 8, end: 14 });
+  });
+});
+
 describe("composer list continuation before trailing paragraph", () => {
   it.each([
     { richText: true, separator: "\n" },
