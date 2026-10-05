@@ -65,6 +65,7 @@ export type ExowattCustomizationSettings = Pick<
   | "exowatt.sidebarDensity"
   | "exowatt.sidebarGroupByProject"
   | "exowatt.sidebarProjectSort"
+  | "exowatt.workspaceStateCallouts"
   | "exowatt.sidebarNestDispatched"
   | "exowatt.sidebarSort"
   | "exowatt.statusLightBlink"
@@ -80,6 +81,7 @@ export function selectExowattCustomization(settings: ClientSettings): ExowattCus
     "exowatt.sidebarDensity": settings["exowatt.sidebarDensity"],
     "exowatt.sidebarGroupByProject": settings["exowatt.sidebarGroupByProject"],
     "exowatt.sidebarProjectSort": settings["exowatt.sidebarProjectSort"],
+    "exowatt.workspaceStateCallouts": settings["exowatt.workspaceStateCallouts"],
     "exowatt.sidebarNestDispatched": settings["exowatt.sidebarNestDispatched"],
     "exowatt.sidebarSort": settings["exowatt.sidebarSort"],
     "exowatt.statusLightBlink": settings["exowatt.statusLightBlink"],

@@ -352,6 +352,22 @@ export function ExowattCustomizeAppearancePage() {
           />
         </SettingsSection>
 
+        <SettingsSection icon={<SparklesIcon className="size-4.5" />} title="Chat">
+          <SettingsRow
+            title="Session-state callouts"
+            description="Show how Phi turns ended: the state chip and question in the chat header, and the timeline card with open items and the feads epic. The pending-question banner is unaffected."
+            control={
+              <Switch
+                aria-label="Session-state callouts"
+                checked={settings["exowatt.workspaceStateCallouts"]}
+                onCheckedChange={(checked) =>
+                  updateSettings({ "exowatt.workspaceStateCallouts": checked })
+                }
+              />
+            }
+          />
+        </SettingsSection>
+
         <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold">Looking for the rest?</h2>
