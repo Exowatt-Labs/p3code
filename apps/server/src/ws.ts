@@ -120,6 +120,8 @@ import * as FeadsService from "./feads/FeadsService.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
+// exowatt: per-thread Font Awesome icons.
+import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -1363,6 +1365,7 @@ export const layerWsRpc = (
       const threadHub = makeThreadHubRpcHandlers(
         yield* ExowattThreadHubStore.ExowattThreadHubStore,
       ); // exowatt
+      const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore; // exowatt
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -3409,6 +3412,9 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(
                 Layer.succeed(ExowattThreadHubStore.ExowattThreadHubStore, threadHubStore),
+              ), // exowatt
+              Layer.provide(
+                Layer.succeed(ExowattThreadIconStore.ExowattThreadIconStore, threadIconStore),
               ), // exowatt
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
