@@ -119,6 +119,8 @@ import * as FeadsService from "./feads/FeadsService.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
+// exowatt: per-thread Font Awesome icons.
+import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -1183,6 +1185,7 @@ const makeWsRpcLayer = (
       const threadHub = makeThreadHubRpcHandlers(
         yield* ExowattThreadHubStore.ExowattThreadHubStore,
       ); // exowatt
+      const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore; // exowatt
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
       yield* Effect.addFinalizer(() =>
         Ref.get(rpcClientIds).pipe(
@@ -2643,6 +2646,11 @@ const makeWsRpcLayer = (
             threadHub[WS_METHODS.exowattThreadHubDelete](input),
             { "rpc.aggregate": "orchestration" },
           ),
+        // exowatt: every thread's icon, as a snapshot then changes.
+        [WS_METHODS.exowattThreadIconsSubscribe]: (_input) =>
+          observeRpcStream(WS_METHODS.exowattThreadIconsSubscribe, threadIcons.subscribe(), {
+            "rpc.aggregate": "orchestration",
+          }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
@@ -3850,6 +3858,7 @@ export const websocketRpcRouteLayer = Layer.unwrap(
     const pullRequests = yield* PullRequestService.PullRequestService;
     // exowatt: one Hub store for every connection, so its change feed spans clients.
     const threadHubStore = yield* ExowattThreadHubStore.ExowattThreadHubStore;
+    const threadIconStore = yield* ExowattThreadIconStore.ExowattThreadIconStore; // exowatt
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3911,6 +3920,9 @@ export const websocketRpcRouteLayer = Layer.unwrap(
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(
                 Layer.succeed(ExowattThreadHubStore.ExowattThreadHubStore, threadHubStore),
+              ), // exowatt
+              Layer.provide(
+                Layer.succeed(ExowattThreadIconStore.ExowattThreadIconStore, threadIconStore),
               ), // exowatt
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(

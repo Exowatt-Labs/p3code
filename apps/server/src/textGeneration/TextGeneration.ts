@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 import type {
   BranchNamingOptions,
   ChatAttachment,
+  ExowattThreadIconName,
   ModelSelection,
   ProviderInstanceId,
 } from "@t3tools/contracts";
@@ -81,6 +82,20 @@ export interface ThreadTitleGenerationResult {
   needsRefinement?: boolean | undefined;
 }
 
+// exowatt: a Font Awesome icon for a thread (`ExowattThreadIconPrompt.ts`).
+export interface ThreadIconGenerationInput {
+  cwd: string;
+  title: string;
+  /** Opening request or task prompt, for when the title alone is ambiguous. */
+  context?: string | undefined;
+  /** What model and provider to use for generation. */
+  modelSelection: ModelSelection;
+}
+
+export interface ThreadIconGenerationResult {
+  icon: ExowattThreadIconName;
+}
+
 /**
  * TextGeneration - Service tag for commit and change request text generation.
  */
@@ -112,6 +127,15 @@ export class TextGeneration extends Context.Service<
     readonly generateThreadTitle: (
       input: ThreadTitleGenerationInput,
     ) => Effect.Effect<ThreadTitleGenerationResult, TextGenerationError>;
+
+    /**
+     * exowatt: pick a thread's Font Awesome icon. Optional so providers (and
+     * test doubles) without it keep compiling; callers fall back to the
+     * keyword pick in `fallbackExowattThreadIcon`.
+     */
+    readonly generateThreadIcon?: (
+      input: ThreadIconGenerationInput,
+    ) => Effect.Effect<ThreadIconGenerationResult, TextGenerationError>;
   }
 >()("t3/textGeneration/TextGeneration") {}
 
@@ -119,7 +143,8 @@ type TextGenerationOp =
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
-  | "generateThreadTitle";
+  | "generateThreadTitle"
+  | "generateThreadIcon";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -170,6 +195,19 @@ export const make = Effect.gen(function* () {
               ));
             return yield* textGeneration.generateThreadTitle({ ...input, linkedContext });
           }),
+        ),
+      ),
+    generateThreadIcon: (input) =>
+      resolveInstance(registry, "generateThreadIcon", input.modelSelection.instanceId).pipe(
+        Effect.flatMap((textGeneration) =>
+          textGeneration.generateThreadIcon
+            ? textGeneration.generateThreadIcon(input)
+            : Effect.fail(
+                new TextGenerationError({
+                  operation: "generateThreadIcon",
+                  detail: `Provider instance '${input.modelSelection.instanceId}' cannot pick thread icons.`,
+                }),
+              ),
         ),
       ),
   });

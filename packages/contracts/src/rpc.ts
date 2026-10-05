@@ -366,6 +366,12 @@ import {
   ExowattThreadHubUpsertInput,
   ExowattThreadHubUpsertResult,
 } from "./exowattThreadHub.ts";
+// exowatt: a Font Awesome icon per thread.
+import {
+  ExowattThreadIconsError,
+  ExowattThreadIconsStreamEvent,
+  ExowattThreadIconsSubscribeInput,
+} from "./exowattThreadIcons.ts";
 import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
@@ -531,6 +537,7 @@ export const WS_METHODS = {
   exowattThreadHubSubscribe: "exowatt.threadHub.subscribe",
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
   exowattThreadHubDelete: "exowatt.threadHub.delete",
+  exowattThreadIconsSubscribe: "exowatt.threadIcons.subscribe",
 
   // Scheduled tasks
   scheduledTasksList: "scheduledTasks.list",
@@ -929,6 +936,14 @@ export const WsExowattThreadHubDeleteRpc = Rpc.make(WS_METHODS.exowattThreadHubD
   payload: ExowattThreadHubDeleteInput,
   success: ExowattThreadHubDeleteResult,
   error: Schema.Union([ExowattThreadHubError, EnvironmentAuthorizationError]),
+});
+
+// exowatt: every thread's Font Awesome icon, as a snapshot then upserts.
+export const WsExowattThreadIconsSubscribeRpc = Rpc.make(WS_METHODS.exowattThreadIconsSubscribe, {
+  payload: ExowattThreadIconsSubscribeInput,
+  success: ExowattThreadIconsStreamEvent,
+  error: Schema.Union([ExowattThreadIconsError, EnvironmentAuthorizationError]),
+  stream: true,
 });
 
 export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -1950,6 +1965,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattThreadHubSubscribeRpc, // exowatt
   WsExowattThreadHubUpsertRpc, // exowatt
   WsExowattThreadHubDeleteRpc, // exowatt
+  WsExowattThreadIconsSubscribeRpc, // exowatt
   WsServerDiscoverSourceControlRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,

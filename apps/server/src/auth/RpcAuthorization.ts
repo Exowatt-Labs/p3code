@@ -175,6 +175,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattThreadHubSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattThreadHubDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattThreadIconsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeVcsStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
