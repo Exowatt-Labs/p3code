@@ -25,7 +25,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.0.46",
+    upstream: "0.0.45",
+    items: [],
+  },
+  {
+    version: "0.0.45-exowatt.123",
+    date: "2026-10-05",
+    upstream: "0.0.45",
     items: [
       "Subagents and delegated tasks in the sidebar each get their own icon, picked from the thread's title once it has one, with a small colored dot for its status: blue while working, amber or indigo when it needs you, red if it failed, green when done.",
     ],
