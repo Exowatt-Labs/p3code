@@ -8,7 +8,7 @@
  * append as `{ type: "entry_appended", entry: { type: "custom", customType,
  * data } }`, and the hook that writes it is awaited before `agent_settled`, so
  * the record reaches P3 while the turn is still open. Settled records are
- * stored as turn items; `awaiting-human` also becomes a pending question.
+ * stored as turn items; `awaiting-human` is a passive hand-back.
  *
  * Older Phi builds emit nothing, so a missing or malformed record is `undefined`.
  */
@@ -58,13 +58,4 @@ export function phiWorkspaceStateFromEntryAppended(
 
 function isEndState(value: string): value is PhiWorkspaceEndState {
   return (PHI_WORKSPACE_END_STATES as ReadonlyArray<string>).includes(value);
-}
-
-/**
- * Prompt text for the pending question. The contract requires `question` for
- * `awaiting-human`, but Phi's heuristic classifier may record the state
- * without one, and the question panel needs a non-empty prompt.
- */
-export function phiWorkspaceStateQuestion(record: PhiWorkspaceStateRecord): string {
-  return record.question ?? "Phi is waiting on your decision.";
 }

@@ -907,6 +907,7 @@ type ShellThreadRow = {
   readonly blocking_run_completed_at: string | null;
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
+  readonly latest_workspace_state_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
   readonly item_count: number;
@@ -1289,6 +1290,18 @@ function buildVisibleTurnItems(input: {
   ]);
 }
 
+function latestWorkspaceStateForShell(
+  providerTurnId: OrchestrationV2ThreadProjection["providerTurns"][number]["id"] | null,
+  turnItems: OrchestrationV2ThreadProjection["turnItems"],
+): OrchestrationV2ThreadShell["latestWorkspaceState"] {
+  if (providerTurnId === null) return null;
+  const item = turnItems.findLast(
+    (candidate) =>
+      candidate.providerTurnId === providerTurnId && candidate.type === "workspace_state",
+  );
+  return item?.type === "workspace_state" ? item.payload : null;
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -1382,6 +1395,10 @@ export function threadShellFromProjection(
             kind: pendingRuntimeRequest.kind,
             createdAt: pendingRuntimeRequest.createdAt,
           },
+    latestWorkspaceState: latestWorkspaceStateForShell(
+      projection.providerTurns?.at(-1)?.id ?? null,
+      projection.turnItems ?? [],
+    ),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -1469,6 +1486,7 @@ type ShellThreadState = {
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null;
+  readonly latestWorkspaceState: OrchestrationV2ThreadShell["latestWorkspaceState"];
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
@@ -1613,6 +1631,7 @@ function shellFromState(input: {
             kind: input.state.pendingRuntimeRequest.kind,
             createdAt: input.state.pendingRuntimeRequest.createdAt,
           },
+    latestWorkspaceState: input.state.latestWorkspaceState,
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
@@ -4836,6 +4855,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 LIMIT 1
               ) AS pending_request_payload_json,
               (
+                SELECT item.payload_json
+                FROM orchestration_v2_projection_turn_items item
+                  INDEXED BY orchestration_v2_projection_turn_items_provider_turn_idx
+                WHERE item.thread_id = t.thread_id
+                  AND item.type = 'workspace_state'
+                  AND item.provider_turn_id = (
+                    SELECT turn.provider_turn_id
+                    FROM orchestration_v2_projection_provider_turns turn
+                    WHERE turn.thread_id = t.thread_id
+                    ORDER BY turn.rowid DESC LIMIT 1
+                  )
+                ORDER BY item.ordinal DESC LIMIT 1
+              ) AS latest_workspace_state_payload_json,
+              (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id
@@ -5175,6 +5208,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           row.pending_request_payload_json === null
             ? null
             : yield* decodeRuntimeRequestPayload(row.pending_request_payload_json);
+        const workspaceStateItem =
+          row.latest_workspace_state_payload_json === null
+            ? null
+            : yield* decodeTurnItemPayload(row.latest_workspace_state_payload_json);
         let terminalFailureItem =
           row.terminal_failure_payload_json === null
             ? null
@@ -5260,6 +5297,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             row.last_error,
           ),
           pendingRuntimeRequest,
+          latestWorkspaceState:
+            workspaceStateItem?.type === "workspace_state" ? workspaceStateItem.payload : null,
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

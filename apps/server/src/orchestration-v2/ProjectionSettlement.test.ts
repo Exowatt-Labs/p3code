@@ -453,7 +453,15 @@ it.effect("shell failure lookups stay on the thread's own turn items", () =>
     // A failed run's root node is often null, and every runless item shares that
     // node_id, so a node_ordinal lookup walks the whole history once per thread.
     const itemLookups = plan.filter((row) => row.detail.startsWith("SEARCH item "));
-    assert.lengthOf(itemLookups, 2);
-    assert.isTrue(itemLookups.every((row) => row.detail.includes("turn_items_thread_run_idx")));
+    // Two failure lookups by (thread, run) plus the latest provider turn's
+    // workspace-state item by provider_turn_id; none walks thread history.
+    assert.lengthOf(itemLookups, 3);
+    assert.isTrue(
+      itemLookups.every(
+        (row) =>
+          row.detail.includes("turn_items_thread_run_idx") ||
+          row.detail.includes("turn_items_provider_turn_idx"),
+      ),
+    );
   }).pipe(Effect.provide(SqlLayer)),
 );

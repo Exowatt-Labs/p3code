@@ -1112,7 +1112,10 @@ import {
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
-import type { PendingUserInputDraftAnswer } from "../../pendingUserInput";
+import {
+  canInsertWithPendingUserInputs,
+  type PendingUserInputDraftAnswer,
+} from "../../pendingUserInput";
 import type {
   LatestProposedPlanState,
   PendingApproval,
@@ -6081,6 +6084,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event.stopPropagation();
   };
 
+  const hasBlockingUserInput = !canInsertWithPendingUserInputs(pendingUserInputs);
   const insertComposerText = useCallback(
     (
       text: string,
@@ -6095,7 +6099,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         text.length === 0 ||
         isConnecting ||
         isComposerApprovalState ||
-        pendingUserInputs.length > 0 ||
+        hasBlockingUserInput ||
         projectSelectionRequired ||
         (options?.citationCommentAnchor && !composerEditorRef.current)
       ) {
@@ -6130,7 +6134,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       applyPromptReplacement,
       isComposerApprovalState,
       isConnecting,
-      pendingUserInputs.length,
+      hasBlockingUserInput,
       projectSelectionRequired,
       promptRef,
       readComposerSnapshot,
