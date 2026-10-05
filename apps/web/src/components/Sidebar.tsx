@@ -197,6 +197,7 @@ import {
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
   resolveSidebarThreadStatus,
+  resolveThreadStatusPill,
   resolveThreadLastVisitedAt,
   searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
@@ -269,6 +270,12 @@ import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProj
 import { EXOWATT_SIDEBAR_OTHER_SECTION_KEY } from "./exowatt/exowattSidebarSections";
 import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
 import { useExowattSidebarProjects } from "./exowatt/useExowattSidebarProjects";
+import { ExowattSidebarCompactLead } from "./exowatt/ExowattSidebarCompactLead";
+import {
+  exowattCompactPullRequestCount,
+  resolveExowattSidebarRowProjectPrefix,
+  resolveExowattSidebarRowVariant,
+} from "./exowatt/exowattSidebarDensity";
 // exowatt: P3 sidebar sort, filters and nested subagents.
 import { useExowattSidebarView } from "./exowatt/useExowattSidebarView";
 import {
@@ -451,8 +458,10 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  compactPullRequestCount,
 }: {
   thread: SidebarThreadSummary;
+  compactPullRequestCount?: number | undefined;
   project: ProjectFaviconProject | null;
   projectDisplayName: string | null;
   environmentLabel: string | null;
@@ -505,6 +514,14 @@ function SidebarThreadTooltip({
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={thread.branch} className="flex" />
+          </div>
+        ) : null}
+        {compactPullRequestCount !== undefined && thread.worktreePath ? (
+          <div className="min-w-0 truncate text-foreground/75">Worktree: {thread.worktreePath}</div>
+        ) : null}
+        {compactPullRequestCount !== undefined && compactPullRequestCount > 0 ? (
+          <div className="text-foreground/75">
+            {compactPullRequestCount} pull request{compactPullRequestCount === 1 ? "" : "s"}
           </div>
         ) : null}
         {branchMismatch ? (
@@ -1101,6 +1118,8 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 const SidebarThreadRow = memo(function SidebarThreadRow(props: {
   thread: SidebarThreadSummary;
   variant: "card" | "slim";
+  exowattCompact: boolean;
+  exowattProjectPrefix: string | null;
   // Slim rows are either settled (action: un-settle) or merely quiet
   // (seen Ready threads — action: settle).
   variantAction: "settle" | "unsettle" | "unsnooze";
@@ -1379,6 +1398,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      compactPullRequestCount={
+        props.exowattCompact
+          ? exowattCompactPullRequestCount(thread, pr || currentLinkedPr ? 1 : 0)
+          : undefined
+      }
     />
   );
 
@@ -1764,6 +1788,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
                 data-testid="sidebar-row-slim"
+                data-exowatt-compact-row={props.exowattCompact || undefined}
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(rowSurfaceClassName, "flex h-9 items-center gap-2.5 px-2.5")}
                 onClick={handleClick}
@@ -1774,18 +1799,44 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
             }
           >
             {accessibleTitle}
-            {/* Settled history recedes: dimmed favicon at rest, restored on
-              hover so the tail stays scannable when you're hunting. */}
-            <span
-              className={cn(
-                "shrink-0 transition-opacity",
-                (!props.isActive || variantAction === "unsettle") &&
-                  "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-              )}
-            >
-              {props.project ? <ProjectFavicon project={props.project} className="size-4" /> : null}
-            </span>
+            {props.exowattCompact ? (
+              <ExowattSidebarCompactLead
+                status={topStatus}
+                planReady={resolveThreadStatusPill({ thread })?.label === "Plan Ready"}
+                harness={
+                  providerEntry ? (
+                    <SidebarProviderStack
+                      thread={thread}
+                      providerEntryByInstanceId={props.providerEntryByInstanceId}
+                    />
+                  ) : props.project ? (
+                    <ProjectFavicon project={props.project} className="size-3.5" />
+                  ) : null
+                }
+              />
+            ) : (
+              /* Settled history recedes: dimmed favicon at rest, restored on hover. */
+              <span
+                className={cn(
+                  "shrink-0 transition-opacity",
+                  (!props.isActive || variantAction === "unsettle") &&
+                    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                )}
+              >
+                {props.project ? (
+                  <ProjectFavicon project={props.project} className="size-4" />
+                ) : null}
+              </span>
+            )}
             {draftIndicator}
+            {props.exowattCompact && props.exowattProjectPrefix ? (
+              <span
+                data-exowatt-project-prefix=""
+                className="max-w-18 shrink-0 truncate text-3xs font-medium text-sidebar-muted-foreground/65"
+              >
+                {props.exowattProjectPrefix}
+              </span>
+            ) : null}
             {title}
             <ExowattSidebarRelationshipChip
               origin={props.exowattOrigin}
@@ -1805,7 +1856,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
             {props.exowattNesting ? (
               <ExowattSidebarChildChip nesting={props.exowattNesting} />
             ) : null}
-            {prBadge}
+            {!props.exowattCompact ? prBadge : null}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -2334,6 +2385,7 @@ export default function Sidebar() {
   const projectOrder = useUiStateStore((store) => store.projectOrder);
   const reorderProjects = useUiStateStore((store) => store.reorderProjects);
   const exowattProjectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
+  const exowattDensity = useClientSettings((s) => s["exowatt.sidebarDensity"]);
   const threads = useThreadShells();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -5174,14 +5226,7 @@ export default function Sidebar() {
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
-                        // Settled and snoozed are the ONLY things that collapse a
-                        // row: every other thread is a full card. Density comes
-                        // from users (or the auto rules) actually parking work,
-                        // not from the sidebar second-guessing what still matters.
-                        // Working rows stay cards so their live status shows.
-                        const isCard =
-                          section === "active" || section === "pinned" || section === "working";
-                        const rowVariant = isCard ? "card" : "slim";
+                        const rowVariant = resolveExowattSidebarRowVariant(section, exowattDensity);
                         return (
                           <SidebarThreadRow
                             // Fade between card and compact rows while the outer
@@ -5189,6 +5234,16 @@ export default function Sidebar() {
                             key={`${threadKey}:${rowVariant}`}
                             thread={thread}
                             variant={rowVariant}
+                            exowattCompact={exowattDensity === "compact"}
+                            exowattProjectPrefix={resolveExowattSidebarRowProjectPrefix({
+                              density: exowattDensity,
+                              grouped: exowattProjects.grouped,
+                              scopedToOneProject: scopedProjectKeys !== null,
+                              projectTitle:
+                                projectDisplayNameByKey.get(
+                                  `${thread.environmentId}:${thread.projectId}`,
+                                ) ?? null,
+                            })}
                             // Snoozed rows wake, settled rows un-settle, and cards settle.
                             variantAction={
                               section === "snoozed"
