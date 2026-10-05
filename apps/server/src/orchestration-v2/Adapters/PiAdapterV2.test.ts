@@ -1367,20 +1367,31 @@ describe("PiAdapterV2", () => {
         toolName: "subagent",
         isError: false,
         result: {
-          details: { runs: [{ id: "lost-1", name: "scout", task: "look", status: "pending" }] },
+          details: {
+            runs: [
+              { id: "lost-1", name: "scout", task: "look", status: "pending" },
+              { id: "kept-2", name: "scout", task: "look again", status: "pending" },
+            ],
+          },
         },
       });
       const running = yield* takeEvent(
         (event) => event.type === "subagent.updated" && event.subagent.status === "running",
       );
       assert.isTrue(running.type === "subagent.updated");
+      yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
       yield* fake.emit({ type: "agent_settled" });
       yield* takeEvent((event) => event.type === "turn.terminal");
+      // Running children are processes of this session: it must not idle-release.
+      assert.isTrue(yield* runtime.hasPendingBackgroundWork!);
       yield* fake.emit({
         type: "message_start",
         message: {
           role: "custom",
           customType: "subagent-lost",
+          // Ids are authoritative; the shared name must not take kept-2 down.
           details: { runIds: ["lost-1"], names: ["scout"] },
         },
       });
@@ -1392,6 +1403,23 @@ describe("PiAdapterV2", () => {
       assert.equal(interrupted.subagent.id, running.subagent.id);
       assert.equal(interrupted.subagent.result, "lost in a phi restart");
       assert.equal(interrupted.subagent.parentNodeId, running.subagent.parentNodeId);
+      assert.isTrue(yield* runtime.hasPendingBackgroundWork!, "kept-2 is still running");
+      yield* fake.emit({
+        type: "message_start",
+        message: {
+          role: "custom",
+          customType: "subagent-results",
+          details: {
+            runs: [
+              { id: "kept-2", name: "scout", task: "look again", status: "done", finalText: "ok" },
+            ],
+          },
+        },
+      });
+      yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isFalse(yield* runtime.hasPendingBackgroundWork!);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

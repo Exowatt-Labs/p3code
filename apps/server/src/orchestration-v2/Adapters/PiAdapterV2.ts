@@ -1409,11 +1409,12 @@ export function makePiAdapterV2(
           const names = recordField(details, "names");
           for (const [runId, existing] of phiSubagentRuns) {
             if (existing.status !== "running") continue;
-            if (
-              !(Array.isArray(ids) && ids.includes(runId)) &&
-              !(Array.isArray(names) && names.includes(existing.name))
-            )
-              continue;
+            // Stable ids are authoritative; names (not unique) are only a
+            // fallback for payloads that carry no ids at all.
+            const lost = Array.isArray(ids)
+              ? ids.includes(runId)
+              : Array.isArray(names) && names.includes(existing.name);
+            if (!lost) continue;
             yield* emitPhiSubagentRuns({
               runs: [
                 {
@@ -2637,6 +2638,11 @@ export function makePiAdapterV2(
         get providerSession() {
           return sessionEntity;
         },
+        // Phi background subagents are child processes of this session's
+        // process; idle-releasing it would kill them before they report.
+        hasPendingBackgroundWork: Effect.sync(() =>
+          [...phiSubagentRuns.values()].some((run) => run.status === "running"),
+        ),
         events: Stream.fromQueue(events),
         getModelContextWindow: (selection) => {
           if (selection.instanceId !== options.instanceId) return undefined;
