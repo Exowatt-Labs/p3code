@@ -100,7 +100,7 @@ jobs:
             git rebase --abort || true
             ISSUE_URL="$(gh issue create \
               --title "Patch rebase conflict onto ${TAG}" \
-              --body "The exowatt/main patch stack does not apply cleanly onto upstream ${TAG}. A maintainer (or the maintainer agent) needs to resolve the conflict and re-run the exowatt-release workflow. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+              --body "The exowatt/main patch stack does not apply cleanly onto upstream ${TAG}. A maintainer (or the maintainer agent) needs to resolve the conflict and re-run the exowatt-release workflow. Read docs/internals/exowatt-delta.md before resolving. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
               --label "pipeline-conflict" || true)"
             echo "conflict=true" >> "${GITHUB_OUTPUT}"
             gh workflow run p3-notify.yml --ref exowatt/main \
