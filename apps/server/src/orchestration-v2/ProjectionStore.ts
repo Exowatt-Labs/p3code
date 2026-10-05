@@ -1396,8 +1396,8 @@ export function threadShellFromProjection(
             createdAt: pendingRuntimeRequest.createdAt,
           },
     latestWorkspaceState: latestWorkspaceStateForShell(
-      projection.providerTurns.at(-1)?.id ?? null,
-      projection.turnItems,
+      projection.providerTurns?.at(-1)?.id ?? null,
+      projection.turnItems ?? [],
     ),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -4857,6 +4857,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               (
                 SELECT item.payload_json
                 FROM orchestration_v2_projection_turn_items item
+                  INDEXED BY orchestration_v2_projection_turn_items_provider_turn_idx
                 WHERE item.thread_id = t.thread_id
                   AND item.type = 'workspace_state'
                   AND item.provider_turn_id = (
