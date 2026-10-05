@@ -309,7 +309,12 @@ export function makePhiSessionHooks(
             const turn = context.activeTurn();
             if (record === undefined || turn === null) return Effect.void;
             turnWorkspaceState = { providerTurnId: turn.providerTurn.id, record };
-            if (record.endState !== "awaiting-human") return Effect.void;
+            if (record.endState !== "awaiting-human") {
+              // A later record in the same turn supersedes an earlier hand-back's question.
+              return pendingQuestion === null
+                ? Effect.void
+                : closeQuestion(pendingQuestion).pipe(Effect.ignore({ log: true }));
+            }
             return raiseQuestion(turn, phiWorkspaceStateQuestion(record)).pipe(
               Effect.ignore({ log: true }),
             );

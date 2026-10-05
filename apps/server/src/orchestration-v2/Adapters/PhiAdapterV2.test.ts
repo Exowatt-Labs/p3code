@@ -391,6 +391,41 @@ describe("PhiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.effect(
+    "expires an earlier awaiting-human question when a later record in the turn is not",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePhi;
+        const { runtime, providerThread, takeEvent } = yield* openPhi(fake);
+        yield* startTurn(runtime, providerThread, { ordinal: 1 });
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({
+          type: "entry_appended",
+          entry: {
+            type: "custom",
+            customType: "workspace-state",
+            data: { end_state: "awaiting-human", question: "Ship it to prod?" },
+          },
+        });
+        const raised = yield* takeEvent(isRuntimeRequest);
+        assert.equal(raised.runtimeRequest.status, "pending");
+        yield* fake.emit({
+          type: "entry_appended",
+          entry: { type: "custom", customType: "workspace-state", data: { end_state: "complete" } },
+        });
+        const closed = yield* takeEvent(isRuntimeRequest);
+        assert.equal(closed.runtimeRequest.id, raised.runtimeRequest.id);
+        assert.equal(closed.runtimeRequest.status, "expired");
+        yield* fake.emit({ type: "agent_settled" });
+        const state = yield* takeEvent(isWorkspaceState);
+        if (state.turnItem.type === "workspace_state") {
+          assert.equal(state.turnItem.payload.endState, "complete");
+        }
+        yield* takeEvent(isTerminal);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.effect("persists the latest valid workspace state on each settled turn", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhi;
