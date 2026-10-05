@@ -32,6 +32,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "Choose project section order from the sidebar or Customize: recent activity, date created, name, or Manual (drag project headers to reorder). The option appears when Group by project is on.",
       "Restart session is back in the sidebar and thread menus, with confirmation for a running turn; the command palette and shortcut work too.",
       "Shift+Enter now continues a list in the chat composer without moving the caret into text below it.",
+      "When Phi hands a question back to you, the regular composer stays available: reply normally, cite the assistant, or paste screenshots without a pending-question form blocking them.",
       "Group by project is back in the sidebar: thread sections have collapsible project headers, keep their order and filters, and remember which projects you folded. Customize controls the sections; Settings → General separately controls whether matching repositories on different environments merge into one project.",
     ],
   },

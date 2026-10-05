@@ -4446,6 +4446,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               payload: { ...sourcePlan, status: "completed" },
             });
 
+      // Phi workspace-state hand-backs are passive: any ordinary next message
+      // supersedes the question, even if the provider session was recreated and
+      // its in-memory onTurnStart hook no longer remembers the pending request.
+      if (command.notification === undefined && delegatedCompletion === undefined) {
+        for (const request of projection.runtimeRequests) {
+          if (
+            request.status !== "pending" ||
+            request.kind !== "user_input" ||
+            request.responseCapability.type !== "message" ||
+            request.nativeRequestRef?.driver !== "phi" ||
+            !request.nativeRequestRef.nativeId?.startsWith("workspace-state:")
+          ) {
+            continue;
+          }
+          yield* dispatchRuntimeRequestRespond(
+            {
+              type: "runtime-request.respond",
+              commandId: command.commandId,
+              threadId: command.threadId,
+              requestId: request.id,
+              decision: "cancel",
+            },
+            events,
+            effects,
+          );
+        }
+      }
+
       if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
         yield* dispatchSteerIntoRun({
           command,
