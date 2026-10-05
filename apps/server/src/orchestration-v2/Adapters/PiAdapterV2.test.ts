@@ -347,8 +347,11 @@ const openRuntime = Effect.fnUntraced(function* (
     runtimePolicy,
   });
   const emitted = yield* Queue.unbounded<ProviderAdapterV2Event>();
+  const observed: ProviderAdapterV2Event[] = [];
   yield* runtime.events.pipe(
-    Stream.runForEach((event) => Queue.offer(emitted, event)),
+    Stream.runForEach((event) =>
+      Effect.sync(() => observed.push(event)).pipe(Effect.andThen(Queue.offer(emitted, event))),
+    ),
     Effect.forkScoped,
   );
   const takeEvent = (predicate: (event: ProviderAdapterV2Event) => boolean) =>
@@ -358,7 +361,7 @@ const openRuntime = Effect.fnUntraced(function* (
         if (predicate(event)) return event;
       }
     });
-  return { runtime, takeEvent };
+  return { runtime, takeEvent, observed };
 });
 
 const makeAppThread = Effect.fnUntraced(function* (model: string, threadId = THREAD_ID) {
@@ -1152,6 +1155,243 @@ describe("PiAdapterV2", () => {
           subagentItem.turnItem.type === "subagent" &&
           subagentItem.turnItem.childThreadId === null,
       );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("tracks Phi background subagents by run id across turns and management calls", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const run = {
+        id: "legacy-run-id",
+        runId: "phi-run-1",
+        name: "scout",
+        task: "map the repo",
+        modelLabel: "luna:medium",
+        status: "running",
+        startedAt: 1_700_000_000_000,
+        inFlightText: "looking at packages",
+      };
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "launch-sub",
+        toolName: "subagent",
+        isError: false,
+        result: { details: { mode: "single", background: true, runs: [run] } },
+      });
+      const launched = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(launched.type === "subagent.updated");
+      if (launched.type !== "subagent.updated") return;
+      assert.equal(launched.subagent.title, "scout");
+      assert.equal(launched.subagent.model, "luna:medium");
+      assert.equal(launched.subagent.prompt, "map the repo");
+      assert.equal(launched.subagent.progress, "looking at packages");
+      assert.equal(launched.subagent.nativeTaskRef?.nativeId, "subagent:phi-run-1");
+      assert.equal(launched.subagent.startedAt?.epochMilliseconds, run.startedAt);
+      const launchingItem = yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "subagent" &&
+          event.turnItem.status === "running",
+      );
+      assert.isTrue(
+        launchingItem.type === "turn_item.updated" &&
+          launchingItem.turnItem.type === "subagent" &&
+          launchingItem.turnItem.runId === launched.subagent.runId,
+      );
+
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      const finished = {
+        ...run,
+        status: "done",
+        endedAt: 1_700_000_001_000,
+        finalText: "repo has one file",
+      };
+      // This custom message arrives after the launching turn is already closed.
+      yield* fake.emit({
+        type: "message_start",
+        message: {
+          role: "custom",
+          customType: "subagent-results",
+          details: { mode: "single", runs: [finished] },
+          content: "results",
+        },
+      });
+      const completed = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isTrue(completed.type === "subagent.updated");
+      if (completed.type !== "subagent.updated") return;
+      assert.equal(completed.subagent.id, launched.subagent.id);
+      assert.equal(completed.ingestWithoutRun, true);
+      assert.equal(completed.subagent.parentNodeId, launched.subagent.parentNodeId);
+      assert.equal(completed.subagent.runId, launched.subagent.runId);
+      assert.equal(completed.subagent.result, "repo has one file");
+      assert.equal(completed.subagent.completedAt?.epochMilliseconds, finished.endedAt);
+      const completedItem = yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "subagent" &&
+          event.turnItem.status === "completed",
+      );
+      assert.isTrue(
+        completedItem.type === "turn_item.updated" &&
+          completedItem.ingestWithoutRun === true &&
+          completedItem.turnItem.type === "subagent" &&
+          completedItem.turnItem.id ===
+            (launchingItem.type === "turn_item.updated" ? launchingItem.turnItem.id : null),
+      );
+
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "management-status",
+        toolName: "subagent",
+        args: { action: "status" },
+        isError: false,
+        result: {
+          details: {
+            mode: "single",
+            runs: [
+              finished,
+              {
+                ...run,
+                id: "unknown-run",
+                runId: "unknown-run",
+                name: "untracked",
+              },
+            ],
+          },
+        },
+      });
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      assert.deepEqual(
+        observed
+          .filter((event) => event.type === "subagent.updated")
+          .map((event) => event.subagent.id),
+        [launched.subagent.id, launched.subagent.id],
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("reads durable Phi board updates without creating unlaunched rows", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const run = { id: "board-run", name: "reader", task: "read files", status: "running" };
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: {
+          type: "custom",
+          customType: "subagents-board",
+          data: { runs: [run] },
+        },
+      });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "launch-board",
+        toolName: "subagent",
+        isError: false,
+        result: { details: { runs: [run] } },
+      });
+      const launched = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(launched.type === "subagent.updated");
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: {
+          type: "custom",
+          customType: "subagents-board",
+          data: {
+            runs: [
+              {
+                ...run,
+                status: "done",
+                finalText: "files read",
+              },
+            ],
+          },
+        },
+      });
+      const completed = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isTrue(completed.type === "subagent.updated" && launched.type === "subagent.updated");
+      if (completed.type !== "subagent.updated" || launched.type !== "subagent.updated") return;
+      assert.equal(completed.subagent.id, launched.subagent.id);
+      assert.equal(completed.subagent.result, "files read");
+      assert.equal(observed.filter((event) => event.type === "subagent.updated").length, 2);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("interrupts lost Phi runs using their launch owner between turns", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "launch",
+        toolName: "subagent",
+        isError: false,
+        result: {
+          details: { runs: [{ id: "lost-1", name: "scout", task: "look", status: "pending" }] },
+        },
+      });
+      const running = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(running.type === "subagent.updated");
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      yield* fake.emit({
+        type: "message_start",
+        message: {
+          role: "custom",
+          customType: "subagent-lost",
+          details: { runIds: ["lost-1"], names: ["scout"] },
+        },
+      });
+      const interrupted = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "interrupted",
+      );
+      assert.isTrue(interrupted.type === "subagent.updated" && running.type === "subagent.updated");
+      if (interrupted.type !== "subagent.updated" || running.type !== "subagent.updated") return;
+      assert.equal(interrupted.subagent.id, running.subagent.id);
+      assert.equal(interrupted.subagent.result, "lost in a phi restart");
+      assert.equal(interrupted.subagent.parentNodeId, running.subagent.parentNodeId);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

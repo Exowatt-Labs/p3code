@@ -320,6 +320,12 @@ function piEventBypassesWake(event: PiRpcRecord): boolean {
   return (
     type === "extension_ui_request" ||
     type === "extension_error" ||
+    (type === "entry_appended" &&
+      recordString(recordField(event, "entry"), "customType") === "subagents-board") ||
+    (type === "message_start" &&
+      ["subagent-results", "subagent-lost"].includes(
+        recordString(recordField(event, "message"), "customType") ?? "",
+      )) ||
     type === "response" ||
     type.startsWith("t3.")
   );
@@ -597,6 +603,22 @@ export function makePiAdapterV2(
       let appliedSessionName: string | null = null;
       /** Extension failures raised during startup are attached to the next turn. */
       const outOfTurnExtensionErrors: Array<PiRpcRecord> = [];
+      // Phi's launch receipt and later custom results may belong to different turns.
+      // Keep the launch owner, not the current turn, for every subsequent update.
+      const phiSubagentRuns = new Map<
+        string,
+        {
+          turn: ActivePiTurn;
+          nativeTaskId: string;
+          parentNodeId: OrchestrationV2ExecutionNode["id"];
+          name: string;
+          task: string;
+          model: string | null;
+          startedAt: DateTime.Utc;
+          status: "running" | "completed" | "failed" | "interrupted";
+          signature: string;
+        }
+      >();
       /**
        * Leaf entry id of the pi session tree as of the last turn boundary.
        * Turn-start user entries are located relative to it, giving each
@@ -1127,6 +1149,12 @@ export function makePiAdapterV2(
         });
         if (toolName === "subagent") {
           yield* emitSubagentTasks(turn, toolCallId, resultRecord, completed);
+          yield* emitPhiSubagentRuns(
+            recordField(resultRecord, "details"),
+            turn,
+            toolCallId,
+            recordString(args, "action") !== undefined,
+          );
         }
       });
 
@@ -1223,6 +1251,181 @@ export function makePiAdapterV2(
               result: resultText,
             },
           });
+        }
+      });
+
+      /** Phi snapshots have stable run ids; management reads and custom messages update existing rows only. */
+      const emitPhiSubagentRuns = Effect.fnUntraced(function* (
+        details: unknown,
+        launchingTurn?: ActivePiTurn,
+        toolCallId?: string,
+        existingOnly = true,
+      ) {
+        const runs = recordField(details, "runs");
+        if (!Array.isArray(runs)) return;
+        for (const run of runs) {
+          const runId = recordString(run, "runId") ?? recordString(run, "id");
+          if (runId === undefined) continue;
+          const existing = phiSubagentRuns.get(runId);
+          if (
+            existing === undefined &&
+            (existingOnly || launchingTurn === undefined || toolCallId === undefined)
+          )
+            continue;
+          const name = recordString(run, "name") ?? existing?.name;
+          const task = recordString(run, "task") ?? existing?.task;
+          const runStatus = recordString(run, "status");
+          if (
+            name === undefined ||
+            task === undefined ||
+            !["pending", "running", "done", "failed", "aborted"].includes(runStatus ?? "")
+          )
+            continue;
+          const turn = existing?.turn ?? launchingTurn!;
+          const nativeTaskId = existing?.nativeTaskId ?? `subagent:${runId}`;
+          const status =
+            runStatus === "done"
+              ? "completed"
+              : runStatus === "failed"
+                ? "failed"
+                : runStatus === "aborted"
+                  ? "interrupted"
+                  : "running";
+          // An older status receipt must not resurrect a finished child.
+          if (existing !== undefined && existing.status !== "running" && status === "running")
+            continue;
+          const finished = status !== "running";
+          const progress = finished ? undefined : recordString(run, "inFlightText")?.slice(0, 200);
+          const resultText = finished
+            ? ((recordString(run, "finalText") || recordString(run, "errorMessage") || null)?.slice(
+                0,
+                10_000,
+              ) ?? null)
+            : null;
+          const model =
+            recordString(run, "modelLabel") ??
+            recordString(run, "model") ??
+            existing?.model ??
+            null;
+          const signature = [
+            status,
+            name,
+            task,
+            model,
+            progress,
+            resultText,
+            recordNumber(run, "startedAt"),
+            recordNumber(run, "endedAt"),
+          ].join("\0");
+          if (existing?.signature === signature) continue;
+          const emittedAt = yield* DateTime.now;
+          const timestamp = (value: number | undefined, fallback: DateTime.Utc) =>
+            value === undefined ? fallback : Option.getOrElse(DateTime.make(value), () => fallback);
+          const startedAt = timestamp(
+            recordNumber(run, "startedAt"),
+            existing?.startedAt ?? turn.toolStartedAt.get(toolCallId ?? "") ?? emittedAt,
+          );
+          const completedAt = finished ? timestamp(recordNumber(run, "endedAt"), emittedAt) : null;
+          const subagentId = idAllocator.derive.nodeFromProviderItem({
+            driver: PI_PROVIDER,
+            nativeItemId: nativeTaskId,
+          });
+          const parentNodeId =
+            existing?.parentNodeId ??
+            idAllocator.derive.nodeFromProviderItem({
+              driver: PI_PROVIDER,
+              nativeItemId: toolCallId!,
+            });
+          phiSubagentRuns.set(runId, {
+            turn,
+            nativeTaskId,
+            parentNodeId,
+            name,
+            task,
+            model,
+            startedAt,
+            status,
+            signature,
+          });
+          const ingestWithoutRun = threadState?.activeTurn !== turn;
+          yield* emit({
+            type: "subagent.updated",
+            driver: PI_PROVIDER,
+            ...(ingestWithoutRun ? { ingestWithoutRun: true } : {}),
+            subagent: {
+              id: subagentId,
+              threadId: turn.turnInput.threadId,
+              runId: turn.turnInput.runId,
+              parentNodeId,
+              origin: "provider_native",
+              createdBy: "agent",
+              driver: PI_PROVIDER,
+              providerInstanceId: options.instanceId,
+              providerThreadId: turn.turnInput.providerThread.id,
+              childThreadId: null,
+              nativeTaskRef: providerRef(nativeTaskId),
+              prompt: task,
+              title: name,
+              model,
+              status,
+              ...(progress === undefined ? {} : { progress }),
+              result: resultText,
+              startedAt,
+              completedAt,
+              updatedAt: emittedAt,
+            },
+          });
+          // Old turn ownership is valid even when Phi reports completion between turns.
+          yield* emit({
+            type: "turn_item.updated",
+            driver: PI_PROVIDER,
+            ...(ingestWithoutRun ? { ingestWithoutRun: true } : {}),
+            turnItem: {
+              ...baseItemFields(turn, nativeTaskId, startedAt, emittedAt),
+              status,
+              title: name,
+              completedAt,
+              type: "subagent",
+              subagentId,
+              origin: "provider_native",
+              driver: PI_PROVIDER,
+              providerInstanceId: options.instanceId,
+              childThreadId: null,
+              prompt: task,
+              ...(progress === undefined ? {} : { progress }),
+              result: resultText,
+            },
+          });
+        }
+      });
+
+      const emitPhiSubagentMessage = Effect.fnUntraced(function* (message: unknown) {
+        const customType = recordString(message, "customType");
+        if (customType === "subagent-results") {
+          yield* emitPhiSubagentRuns(recordField(message, "details"));
+        } else if (customType === "subagent-lost") {
+          const details = recordField(message, "details");
+          const ids = recordField(details, "runIds");
+          const names = recordField(details, "names");
+          for (const [runId, existing] of phiSubagentRuns) {
+            if (existing.status !== "running") continue;
+            if (
+              !(Array.isArray(ids) && ids.includes(runId)) &&
+              !(Array.isArray(names) && names.includes(existing.name))
+            )
+              continue;
+            yield* emitPhiSubagentRuns({
+              runs: [
+                {
+                  id: runId,
+                  name: existing.name,
+                  task: existing.task,
+                  status: "aborted",
+                  finalText: "lost in a phi restart",
+                },
+              ],
+            });
+          }
         }
       });
 
@@ -1751,6 +1954,10 @@ export function makePiAdapterV2(
             return;
           }
           case "message_start": {
+            if (recordString(event["message"], "role") === "custom") {
+              yield* emitPhiSubagentMessage(event["message"]);
+              return;
+            }
             if (turn !== null && recordString(event["message"], "role") === "assistant") {
               turn.sawAgentActivity = true;
               turn.messageOrdinal += 1;
@@ -1786,6 +1993,19 @@ export function makePiAdapterV2(
                 recordString(delta, "content") ?? recordString(delta, "thinking"),
               );
               return;
+            }
+            return;
+          }
+          case "entry_appended": {
+            const entry = event["entry"];
+            if (
+              recordString(entry, "type") === "custom" &&
+              recordString(entry, "customType") === "subagents-board"
+            ) {
+              yield* emitPhiSubagentRuns(recordField(entry, "data"));
+            }
+            if (sessionHooks.onUnhandledEvent !== undefined) {
+              yield* sessionHooks.onUnhandledEvent(event);
             }
             return;
           }

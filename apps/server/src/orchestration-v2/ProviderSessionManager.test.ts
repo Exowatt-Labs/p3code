@@ -3,6 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  NodeId,
+  RunId,
+  TurnItemId,
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
@@ -2447,6 +2450,119 @@ it.effect("ProviderSessionManagerV2 persists session-scoped runtime requests wit
 
     yield* effect.pipe(Effect.provide(makeTestLayer({ state, idleTimeoutMs: 1000 })));
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 persists Phi child completions after the run subscriber closes",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "phi-child-completion",
+        });
+        const threadId = yield* idAllocator.allocate.thread({
+          fixtureName: "phi-child-completion",
+          projectId,
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        const runId = RunId.make("original-phi-run");
+        const nodeId = NodeId.make("original-phi-child");
+        const parentNodeId = NodeId.make("original-phi-tool");
+        const subagent = {
+          id: nodeId,
+          threadId,
+          runId,
+          parentNodeId,
+          origin: "provider_native" as const,
+          createdBy: "agent" as const,
+          driver: CODEX_DRIVER,
+          providerInstanceId: modelSelection.instanceId,
+          providerThreadId: providerThread.id,
+          childThreadId: null,
+          nativeTaskRef: {
+            driver: CODEX_DRIVER,
+            nativeId: "subagent:phi-run",
+            strength: "strong" as const,
+          },
+          prompt: "inspect",
+          title: "scout",
+          model: "luna",
+          status: "completed" as const,
+          result: "inspection complete",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+        };
+        const itemId = TurnItemId.make("original-phi-item");
+        const turnItem = {
+          id: itemId,
+          threadId,
+          runId,
+          nodeId,
+          providerThreadId: providerThread.id,
+          providerTurnId: null,
+          nativeItemRef: subagent.nativeTaskRef,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed" as const,
+          title: "scout",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          type: "subagent" as const,
+          subagentId: nodeId,
+          origin: "provider_native" as const,
+          driver: CODEX_DRIVER,
+          providerInstanceId: modelSelection.instanceId,
+          childThreadId: null,
+          prompt: "inspect",
+          result: "inspection complete",
+        };
+        const afterSequence = yield* eventSink.latestSequence({ threadId });
+        const persistedFiber = yield* eventSink.stream({ threadId, afterSequence }).pipe(
+          Stream.filter(
+            (stored) =>
+              stored.event.type === "subagent.updated" || stored.event.type === "turn-item.updated",
+          ),
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        const adapterEvents = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+        assert.isDefined(adapterEvents);
+        yield* Queue.offerAll(adapterEvents!, [
+          { type: "subagent.updated", driver: CODEX_DRIVER, subagent, ingestWithoutRun: true },
+          { type: "turn_item.updated", driver: CODEX_DRIVER, turnItem, ingestWithoutRun: true },
+        ]);
+        yield* Fiber.join(persistedFiber);
+        const projection = yield* projectionStore.getThreadProjection(threadId);
+        assert.equal(
+          projection.subagents.find((agent) => agent.id === nodeId)?.result,
+          "inspection complete",
+        );
+        assert.equal(projection.turnItems.find((item) => item.id === itemId)?.runId, runId);
+      });
+      yield* effect.pipe(Effect.provide(makeTestLayer({ state, idleTimeoutMs: 1000 })));
+    }),
 );
 
 it.effect(
