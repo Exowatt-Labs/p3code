@@ -8,7 +8,7 @@ export function ExowattSidebarProjectShelfHeader(props: {
   readonly onToggle: () => void;
 }) {
   return (
-    <li data-thread-selection-safe className="mx-0.5 mt-2 list-none">
+    <li data-thread-selection-safe data-exowatt-project-shelf className="mx-0.5 mt-2 list-none">
       <CollapsibleSectionHeader
         onClick={props.onToggle}
         expanded={props.expanded}

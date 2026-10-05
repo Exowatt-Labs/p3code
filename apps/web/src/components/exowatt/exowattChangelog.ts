@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "Compact sidebar density now fits threads on a single line, keeping status, subagents and origin links while moving branch and pull request details to hover.",
+    ],
   },
   {
     version: "0.0.46-exowatt.120",
