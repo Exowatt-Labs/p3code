@@ -175,9 +175,8 @@ html[data-exowatt-sidebar-density="compact"] [data-sidebar="menu"] {
   gap: 0.125rem;
 }
 
-/* Default-sidebar thread stream in compact density: single-line 28px rows
-   (Sidebar.tsx already switches every row to the slim variant), tighter
-   shelf headers and pinned divider. */
+/* Compact rows use a single 28px line, including live and pinned threads.
+   Retain a one-pixel list gap and trim project/shelf header spacing. */
 html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid="sidebar-row-slim"] {
   height: 1.75rem;
   gap: 0.5rem;
@@ -185,6 +184,18 @@ html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid="si
 
 html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-thread-item] {
   contain-intrinsic-size: auto 1.75rem;
+}
+
+html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-exowatt-project-shelf] {
+  margin-top: 0.25rem;
+}
+
+html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-exowatt-sidebar-project-section] button[draggable] {
+  margin-top: 0.375rem;
+}
+
+html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-exowatt-compact-row] [data-exowatt-relationship-chip] {
+  max-width: 4rem;
 }
 
 html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid$="-shelf-toggle"],
