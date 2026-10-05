@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "Phi's awaiting-human hand-back is passive again: no question banner blocks the composer. The question stays in the header, citations and pastes work, and the sidebar and thread_status show that the thread needs you.",
+    ],
   },
   {
     version: "0.0.46-exowatt.117",

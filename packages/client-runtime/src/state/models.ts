@@ -103,6 +103,8 @@ export interface EnvironmentThreadShell {
   readonly latestUserMessageAt: string | null;
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
+  /** Latest settled Phi turn requested a passive response, not a runtime input. */
+  readonly hasAwaitingHumanHandback?: boolean;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -245,6 +247,9 @@ export function presentThreadShell(
       thread.pendingRuntimeRequest.kind !== "user_input" &&
       thread.pendingRuntimeRequest.kind !== "auth_refresh",
     hasPendingUserInput: thread.pendingRuntimeRequest?.kind === "user_input",
+    hasAwaitingHumanHandback:
+      thread.latestWorkspaceState?.endState === "awaiting-human" &&
+      !threadRunStatusIsActive(thread.activityRunStatus ?? thread.status),
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     providerInstanceHistory: thread.providerInstanceHistory ?? [],

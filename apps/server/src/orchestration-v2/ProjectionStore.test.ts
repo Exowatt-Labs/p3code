@@ -234,6 +234,83 @@ const addOrphanedRecoveryCandidate = Effect.fn("addOrphanedRecoveryCandidate")(f
   return threadId;
 });
 
+it.effect("projects the latest Phi hand-back into both memory and persisted shell snapshots", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addOrphanedRecoveryCandidate("phi-handback");
+    const now = yield* DateTime.now;
+    const providerThreadId = ProviderThreadId.make("provider-thread:phi-handback");
+    const nodeId = NodeId.make("node:phi-handback");
+    const putTurn = (ordinal: number) =>
+      store.apply({
+        id: EventId.make(`event:phi-handback:turn:${ordinal}`),
+        type: "provider-turn.updated",
+        threadId,
+        driver,
+        occurredAt: now,
+        payload: {
+          id: ProviderTurnId.make(`provider-turn:phi-handback:${ordinal}`),
+          providerThreadId,
+          nodeId,
+          runAttemptId: null,
+          nativeTurnRef: null,
+          ordinal,
+          status: "completed" as const,
+          startedAt: now,
+          completedAt: now,
+        },
+      });
+    yield* putTurn(1);
+    yield* store.apply({
+      id: EventId.make("event:phi-handback:item"),
+      type: "turn-item.updated",
+      threadId,
+      nodeId,
+      driver,
+      occurredAt: now,
+      payload: {
+        id: TurnItemId.make("item:phi-handback"),
+        threadId,
+        runId: null,
+        nodeId,
+        providerThreadId,
+        providerTurnId: ProviderTurnId.make("provider-turn:phi-handback:1"),
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "completed" as const,
+        title: "Session state",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "workspace_state" as const,
+        payload: {
+          endState: "awaiting-human" as const,
+          question: "Ship it?",
+          openItems: [],
+          recordedAt: DateTime.formatIso(now),
+        },
+      },
+    });
+    const read = () =>
+      Effect.gen(function* () {
+        const projection = yield* store.getThreadProjection(threadId);
+        const memory = ProjectionStore.threadShellFromProjection(projection);
+        const sql = (yield* store.getShellSnapshot()).threads.find(
+          (thread) => thread.id === threadId,
+        );
+        return { memory: memory.latestWorkspaceState, sql: sql?.latestWorkspaceState };
+      });
+    const handback = yield* read();
+    assert.equal(handback.memory?.endState, "awaiting-human");
+    assert.deepEqual(handback.sql, handback.memory);
+    yield* putTurn(2);
+    const superseded = yield* read();
+    assert.isNull(superseded.memory);
+    assert.isNull(superseded.sql);
+  }).pipe(Effect.provide(TestLayer)),
+);
+
 it("includes imported runless history when selecting fork context through a run", () => {
   const firstRunId = RunId.make("run:projection-imported-fork:1");
   const secondRunId = RunId.make("run:projection-imported-fork:2");

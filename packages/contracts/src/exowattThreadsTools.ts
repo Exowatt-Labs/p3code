@@ -67,19 +67,27 @@ export type ThreadsMilestone = typeof ThreadsMilestone.Type;
 
 /**
  * One thing a thread is waiting on the user for, in the words the thread
- * used. The agent shows it verbatim and passes the user's answer back with
- * `thread_respond`.
+ * used. Approvals and questions are respondable with `thread_respond`;
+ * a Phi hand-back is informational and starts its next turn via `thread_forward`.
  */
-export const ThreadsPendingRequest = Schema.Struct({
-  requestId: RuntimeRequestId,
-  kind: Schema.Literals(["approval", "question"]),
-  /** What the thread asked: the approval detail or the question text(s). */
-  prompt: TrimmedNonEmptyString,
-  /** Choices offered, when any; approvals accept `decision`, questions `answers`. */
-  options: Schema.Array(TrimmedNonEmptyString),
-  /** Question ids to key `answers` by; empty for approvals. */
-  questionIds: Schema.Array(TrimmedNonEmptyString),
-});
+export const ThreadsPendingRequest = Schema.Union([
+  Schema.Struct({
+    requestId: RuntimeRequestId,
+    kind: Schema.Literals(["approval", "question"]),
+    /** What the thread asked: the approval detail or the question text(s). */
+    prompt: TrimmedNonEmptyString,
+    /** Choices offered, when any; approvals accept `decision`, questions `answers`. */
+    options: Schema.Array(TrimmedNonEmptyString),
+    /** Question ids to key `answers` by; empty for approvals. */
+    questionIds: Schema.Array(TrimmedNonEmptyString),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("handback"),
+    prompt: TrimmedNonEmptyString,
+    options: Schema.Array(TrimmedNonEmptyString),
+    questionIds: Schema.Array(TrimmedNonEmptyString),
+  }),
+]);
 export type ThreadsPendingRequest = typeof ThreadsPendingRequest.Type;
 
 /** The thread's latest run, as the sidebar row reads it. */

@@ -176,6 +176,16 @@ describe("resolveThreadListV2Status", () => {
     ).toBe("waiting");
   });
 
+  it("shows Input for a passive hand-back without a pending runtime request", () => {
+    const thread = makeThread({
+      id: ThreadId.make("phi"),
+      title: "Phi",
+      hasAwaitingHumanHandback: true,
+    });
+    expect(resolveThreadListV2Status(thread)).toBe("input");
+    expect(resolveThreadListV2Status({ ...thread, hasAwaitingHumanHandback: false })).toBe("ready");
+  });
+
   it("resolves ready for quiescent threads", () => {
     expect(resolveThreadListV2Status(makeThread({ id: ThreadId.make("t"), title: "t" }))).toBe(
       "ready",

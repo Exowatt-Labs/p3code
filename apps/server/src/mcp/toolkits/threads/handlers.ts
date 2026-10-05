@@ -135,6 +135,10 @@ const hasPendingApprovals = (shell: Shell) =>
   shell.pendingRuntimeRequest.kind !== "user_input" &&
   shell.pendingRuntimeRequest.kind !== "auth_refresh";
 const hasPendingUserInput = (shell: Shell) => shell.pendingRuntimeRequest?.kind === "user_input";
+const hasPhiHandback = (shell: Shell) =>
+  shell.latestWorkspaceState?.endState === "awaiting-human" &&
+  (shell.activityRunStatus ?? null) === null &&
+  !RUNNING_STATUSES.has(shell.status);
 
 /**
  * Where a thread stands from an agent's point of view. Pure, so the tests and
@@ -142,7 +146,12 @@ const hasPendingUserInput = (shell: Shell) => shell.pendingRuntimeRequest?.kind 
  */
 export function threadsThreadState(shell: Shell): ThreadsThreadState {
   if (shell.archivedAt !== null) return "archived";
-  if (hasPendingApprovals(shell) || hasPendingUserInput(shell) || shell.hasActionableProposedPlan) {
+  if (
+    hasPendingApprovals(shell) ||
+    hasPendingUserInput(shell) ||
+    hasPhiHandback(shell) ||
+    shell.hasActionableProposedPlan
+  ) {
     return "needs-you";
   }
   if ((shell.activityRunStatus ?? null) !== null || RUNNING_STATUSES.has(shell.status)) {
@@ -338,7 +347,9 @@ export function threadsListenSummary(
         ? "waiting for an approval"
         : status.hasPendingUserInput
           ? "waiting for an answer"
-          : "has a plan to review";
+          : status.pendingRequests.some((request) => request.kind === "handback")
+            ? "waiting for your reply (use thread_forward)"
+            : "has a plan to review";
       const asked = status.pendingRequests
         .map((request) =>
           request.options.length > 0
@@ -596,12 +607,24 @@ const readRecords = <
  * The thread's open approvals and questions. Skipped unless the shell says
  * something is pending, so `thread_listen`'s re-reads stay cheap.
  */
-const readPendingRequests = (tool: ThreadsToolName, shell: Shell) =>
-  shell.pendingRuntimeRequest === null
-    ? Effect.succeed([] as ReadonlyArray<ThreadsPendingRequest>)
+const readPendingRequests = (tool: ThreadsToolName, shell: Shell) => {
+  const handback: ReadonlyArray<ThreadsPendingRequest> = hasPhiHandback(shell)
+    ? [
+        {
+          kind: "handback",
+          prompt:
+            shell.latestWorkspaceState?.question?.trim() || "Phi is waiting on your decision.",
+          options: [],
+          questionIds: [],
+        },
+      ]
+    : [];
+  return shell.pendingRuntimeRequest === null
+    ? Effect.succeed(handback)
     : readRecords(tool, shell, ["runtimeRequests", "turnItems"], {
         turnItemTypes: ["approval_request", "user_input_request"],
-      }).pipe(Effect.map(threadsPendingRequests));
+      }).pipe(Effect.map((projection) => [...threadsPendingRequests(projection), ...handback]));
+};
 
 const readStatus = (tool: ThreadsToolName, threadId: ThreadId) =>
   Effect.gen(function* () {
@@ -1187,7 +1210,10 @@ const threadRespond = Effect.fn("ThreadsToolkit.thread_respond")(function* (
   // When the thread has exactly one open request of the kind, callers need
   // not carry its id around: that is the one being answered.
   const wanted = input.decision !== undefined ? "approval" : "question";
-  const candidates = status.pendingRequests.filter((request) => request.kind === wanted);
+  const candidates = status.pendingRequests.filter(
+    (request): request is Extract<ThreadsPendingRequest, { requestId: unknown }> =>
+      request.kind !== "handback" && request.kind === wanted,
+  );
   const request =
     input.requestId !== undefined
       ? candidates.find((candidate) => candidate.requestId === input.requestId)
@@ -1201,7 +1227,9 @@ const threadRespond = Effect.fn("ThreadsToolkit.thread_respond")(function* (
       input.requestId !== undefined
         ? `no pending ${wanted} ${input.requestId} on this thread`
         : candidates.length === 0
-          ? `the thread has no pending ${wanted}`
+          ? status.pendingRequests.some((candidate) => candidate.kind === "handback")
+            ? "Phi's awaiting-human hand-back is passive; use thread_forward to send the next message, not thread_respond"
+            : `the thread has no pending ${wanted}`
           : `the thread has ${candidates.length} pending ${wanted}s; pass requestId (${candidates.map((candidate) => candidate.requestId).join(", ")})`,
     );
   }
