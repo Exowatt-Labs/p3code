@@ -122,6 +122,7 @@ A user-visible `exowatt:` PR still adds one plain-language bullet (what changed 
 
 ## Patch stack rules
 
+- Every `exowatt:` change that alters behaviour gets a row in [`docs/internals/exowatt-delta.md`](../docs/internals/exowatt-delta.md) — the rebaser reads it before resolving conflicts.
 - One commit per logical change, prefixed `exowatt:`.
 - Keep patches additive where possible; anything invasive should be proposed
   upstream instead.
@@ -141,10 +142,11 @@ one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
 - `PR Check` is the single required status check on `exowatt/main` (repo
   ruleset, admins may bypass). `gh pr merge --auto --squash` merges as soon as
   it is green; `gh pr merge --admin` skips it.
-- Upstream workflows (CI, previews, mobile, vouch/size, relay deploy) are
-  deleted in this fork; deletions rebase cleanly. `release.yml` is kept on disk
-  because an upstream test reads it, but is disabled in the Actions UI — leave
-  it disabled after every rebase.
+- Upstream release and preview workflows are not P3's release path. `release.yml`
+  remains on disk because an upstream test reads it, but is disabled in the
+  Actions UI — leave it disabled after every rebase. `ci.yml` is also on disk,
+  trimmed to GitHub-hosted runners (no Blacksmith) for non-gate checks; `PR
+  Check` remains the sole required status.
 - Copilot code review and CodeQL are org-level rules, not repo workflows; they
   do not block merge.
 
@@ -181,7 +183,7 @@ remote, which would leave the remote without the Phi adapter. P3 instead:
 ### Compatibility, not equality
 
 The desktop and the remote server are loosely coupled by a compatibility token
-`EXOWATT_P3_SERVER_COMPAT` (currently `p3.2`,
+`EXOWATT_P3_SERVER_COMPAT` (defined in
 [`packages/contracts/src/exowatt.ts`](../packages/contracts/src/exowatt.ts)).
 The tarball manifest carries it as `exowattP3Compat`; the connect-time probe
 lists every `versions/*` install with its token and the desktop picks:
