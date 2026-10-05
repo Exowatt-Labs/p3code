@@ -93,7 +93,7 @@ import {
   replaceTextRange,
 } from "../../composer-logic";
 import { DISCONNECTED_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
-import { listContinuationForEnter, listIndentForTab } from "../../composer-list-continuation";
+import { listIndentForTab } from "../../composer-list-continuation";
 import {
   deriveComposerSendState,
   getAntigravitySendBlockReason,
@@ -4263,20 +4263,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const selection = composerEditorRef.current?.readSelectionRange();
       const snapshot = readComposerSnapshot();
       if (selection && selection.start === selection.end && snapshot.value === promptRef.current) {
-        const edit =
-          key === "Enter"
-            ? listContinuationForEnter(snapshot.value, selection.start)
-            : listIndentForTab(snapshot.value, selection.start, selection.end);
+        const edit = listIndentForTab(snapshot.value, selection.start, selection.end);
         if (
           edit &&
-          applyPromptReplacement(
-            edit.start,
-            edit.end,
-            edit.replacement,
-            key === "Tab"
-              ? { expandedCursorAfterReplace: selection.start + edit.replacement.length }
-              : undefined,
-          )
+          applyPromptReplacement(edit.start, edit.end, edit.replacement, {
+            expandedCursorAfterReplace: selection.start + edit.replacement.length,
+          })
         ) {
           return true;
         }
@@ -7182,6 +7174,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     }
                     disabled={
                       isConnecting ||
+                      speechInput.freezesEditor ||
                       isComposerApprovalState ||
                       projectSelectionRequired ||
                       isChoiceOnlyPendingQuestion ||
@@ -7204,7 +7197,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       showPlanFollowUpPrompt={false}
                       promptHasText={false}
                       isSendBusy={isSendBusy}
-                      sendDisabledReason={sendDisabledReason}
+                      sendDisabledReason={voiceSendDisabledReason}
                       isConnecting={isConnecting}
                       isEnvironmentUnavailable={
                         environmentUnavailable !== null ||
@@ -7263,6 +7256,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   }
                   className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
                 >
+                  <ComposerSpeechButton
+                    state={speechInput.state}
+                    progress={null}
+                    disabled={
+                      !speechInput.available ||
+                      isConnecting ||
+                      isComposerApprovalState ||
+                      activePendingProgress !== null
+                    }
+                    disabledReason={
+                      activePendingProgress !== null
+                        ? "Voice input is unavailable while answering a question"
+                        : !speechInput.available
+                          ? "Voice input is unavailable in this browser"
+                          : undefined
+                    }
+                    onStart={speechInput.start}
+                    onCancel={speechInput.cancel}
+                  />
                   {showComposerAttachAction ? (
                     <>
                       <input
@@ -7333,7 +7345,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     }
                     promptHasText={prompt.trim().length > 0}
                     isSendBusy={isSendBusy}
-                    sendDisabledReason={sendDisabledReason}
+                    sendDisabledReason={voiceSendDisabledReason}
                     isConnecting={isConnecting}
                     isEnvironmentUnavailable={
                       environmentUnavailable !== null ||
@@ -7361,6 +7373,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       ? { onCompactContext: compactThreadContextStable }
                       : {})}
                   />
+                  {speechInput.available ? (
+                    <ComposerSpeechRecordingPill
+                      state={speechInput.state}
+                      progress={null}
+                      level={speechInput.level}
+                      onStop={() => void speechInput.stop()}
+                      onCancel={speechInput.cancel}
+                    />
+                  ) : null}
                 </div>
               </div>
             )}

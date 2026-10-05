@@ -280,6 +280,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
+import { EXOWATT_SIDEBAR_OTHER_SECTION_KEY } from "./exowatt/exowattSidebarSections";
 import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
 import { useExowattSidebarProjects } from "./exowatt/useExowattSidebarProjects";
 // exowatt: P3 sidebar sort, filters and nested subagents.
@@ -289,6 +290,8 @@ import {
   ExowattSidebarChildList,
   type ExowattSidebarRowNesting,
 } from "./exowatt/ExowattSidebarChildThreads";
+import { ExowattSidebarRelationshipChip } from "./exowatt/ExowattSidebarRelationshipChip";
+import type { ExowattSidebarOrigin } from "./exowatt/exowattSidebarProvenance";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "./ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { MiddleTruncate } from "./ui/middle-truncate";
@@ -2137,6 +2140,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             </span>
             {draftIndicator}
             {title}
+            <ExowattSidebarRelationshipChip
+              origin={props.exowattOrigin}
+              onNavigate={onThreadActivate}
+            />
             {pinIndicator}
             {terminalStatusIcon}
             {isRegeneratingTitle ? (
@@ -2478,10 +2485,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span className="flex-1" />
               )}
-              {/* exowatt: nested subagents. */}
+              {/* exowatt: nested subagents and lineage provenance. */}
               {props.exowattNesting ? (
                 <ExowattSidebarChildChip nesting={props.exowattNesting} />
               ) : null}
+              <ExowattSidebarRelationshipChip
+                origin={props.exowattOrigin}
+                onNavigate={onThreadActivate}
+              />
               {terminalStatusIcon}
               {prBadge}
               {diff ? (
@@ -4246,6 +4257,7 @@ export default function Sidebar() {
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
+        const canRestartSession = readRestartThreadSessionAvailability(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
@@ -4266,6 +4278,7 @@ export default function Sidebar() {
               isSnoozed,
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
               isRegeneratingTitle,
+              canRestartSession,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
               supports: {
                 settlement: supportsSettlement,
@@ -4381,6 +4394,9 @@ export default function Sidebar() {
             }
             return;
           }
+          case "restart-session":
+            await restartThreadSession(threadRef);
+            return;
           case "mark-unread":
             markThreadUnread(threadRef);
             return;
@@ -4982,6 +4998,12 @@ export default function Sidebar() {
                               threadCount={project.threadCount}
                               collapsed={project.collapsed}
                               onToggle={exowattProjects.toggleProjectCollapsed}
+                              onMove={
+                                exowattProjectSort === "manual" &&
+                                sectionKey !== EXOWATT_SIDEBAR_OTHER_SECTION_KEY
+                                  ? moveExowattProjectSection
+                                  : undefined
+                              }
                             />,
                           );
                           if (project.collapsed) continue;

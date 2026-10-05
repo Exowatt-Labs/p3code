@@ -1,5 +1,6 @@
 import type {
   ExowattSidebarFilterWindow,
+  ExowattSidebarProjectSort,
   ExowattSidebarThreadSortMode,
 } from "@t3tools/contracts/settings";
 import {
@@ -11,6 +12,7 @@ import {
   SlidersHorizontalIcon,
 } from "lucide-react";
 
+import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
 import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import {
   Menu,
@@ -34,6 +36,7 @@ import {
   type ExowattSidebarFilterState,
 } from "./exowattSidebarFilter";
 import { EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS } from "./exowattSidebarThreadSort";
+import { EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS } from "./exowattSidebarProjectSort";
 
 /**
  * P3's sliders control in the sidebar header row: how the Active list sorts
@@ -55,6 +58,9 @@ export function ExowattSidebarThreadViewControl({
   /** Puts every filter back to its default (sort is a preference, not a filter). */
   readonly onReset: () => void;
 }) {
+  const grouped = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
+  const projectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
+  const updateSettings = useUpdateClientSettings();
   const activeCount = countActiveExowattSidebarFilters(filter);
   const isActive = activeCount > 0;
   const label = isActive
@@ -108,6 +114,32 @@ export function ExowattSidebarThreadViewControl({
             })}
           </MenuRadioGroup>
         </MenuGroup>
+        {grouped ? (
+          <>
+            <MenuSeparator />
+            <MenuGroup>
+              <MenuGroupLabel>Sort projects</MenuGroupLabel>
+              <MenuRadioGroup
+                value={projectSort}
+                onValueChange={(value) =>
+                  updateSettings({
+                    "exowatt.sidebarProjectSort": value as ExowattSidebarProjectSort,
+                  })
+                }
+              >
+                {EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS.map((option) => (
+                  <MenuRadioItem
+                    key={option.value}
+                    value={option.value}
+                    data-testid={`exowatt-sidebar-project-sort-${option.value}`}
+                  >
+                    {option.label}
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuGroup>
+          </>
+        ) : null}
         <MenuSeparator />
         <MenuGroup>
           <MenuGroupLabel>Filter</MenuGroupLabel>

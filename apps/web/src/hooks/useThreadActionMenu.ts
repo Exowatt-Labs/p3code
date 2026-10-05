@@ -46,6 +46,7 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { useThreadActions } from "./useThreadActions";
+import { canRestartThreadSession, useRestartThreadSession } from "./useRestartThreadSession";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
