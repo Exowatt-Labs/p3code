@@ -34,7 +34,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "Shift+Enter now continues a list in the chat composer without moving the caret into text below it.",
       "When Phi hands a question back to you, the regular composer stays available: reply normally, cite the assistant, or paste screenshots without a pending-question form blocking them.",
       "Group by project is back in the sidebar: thread sections have collapsible project headers, keep their order and filters, and remember which projects you folded. Customize controls the sections; Settings → General separately controls whether matching repositories on different environments merge into one project.",
-      "Phi's session state is back in the chat: the header shows how the latest turn ended and any question for you, while open items and a feads epic appear in a durable timeline card.",
+      "Phi's session state is back in the chat: the header shows how the latest turn ended and any question for you, while open items and a feads epic appear in a durable timeline card. Turn off Session-state callouts in Customize to hide the header and timeline callouts without affecting the pending-question banner or saved history.",
     ],
   },
   {

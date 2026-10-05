@@ -1201,6 +1201,8 @@ export function deriveMessagesTimelineRows(input: {
   activeTurnStartedAt?: string | null;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   supportsConversationRollback: boolean;
+  /** Client-local display preference; turn items remain available when turned back on. */
+  showWorkspaceStateCallouts?: boolean;
   /** Task ids of subagents still working, used by the active tool indicator. */
   liveAgentTaskIds?: ReadonlySet<string> | undefined;
   /** Live bootstrap progress. Renders a stage card under the first user message. */
@@ -1446,6 +1448,7 @@ export function deriveMessagesTimelineRows(input: {
     }
 
     if (timelineEntry.kind === "workspace-state") {
+      if (input.showWorkspaceStateCallouts === false) continue;
       const { workspaceState } = timelineEntry;
       if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
       nextRows.push({

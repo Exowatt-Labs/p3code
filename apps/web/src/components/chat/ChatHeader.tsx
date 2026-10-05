@@ -20,6 +20,7 @@ import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
+import { useClientSettings } from "~/hooks/useSettings";
 import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -77,6 +78,9 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
 }: ChatHeaderProps) {
+  const showWorkspaceStateCallouts = useClientSettings(
+    (settings) => settings["exowatt.workspaceStateCallouts"],
+  );
   const activeProjectName = activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadRef = useMemo(
@@ -334,7 +338,7 @@ export const ChatHeader = memo(function ChatHeader({
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {latestWorkspaceState ? (
+      {showWorkspaceStateCallouts && latestWorkspaceState ? (
         <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground @2xl/header-actions:inline-flex">
           <span className="rounded-full bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
             {latestWorkspaceState.endState === "complete"

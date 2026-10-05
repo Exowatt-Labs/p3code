@@ -1064,6 +1064,39 @@ describe("native provider presentation in the v2 timeline", () => {
     ).toEqual([]);
   });
 
+  it("skips workspace-state timeline rows when callouts are off without discarding the state", () => {
+    const handback: OrchestrationV2TurnItem = {
+      ...base,
+      id: TurnItemId.make("phi-hidden-handback"),
+      type: "workspace_state",
+      payload: {
+        endState: "awaiting-human",
+        question: "Ship it?",
+        openItems: ["Review the deployment"],
+        feadsEpic: "ex-123",
+        recordedAt: DateTime.formatIso(timestamp),
+      },
+    };
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [visible(handback)],
+      optimisticMessages: [],
+    });
+    const input = {
+      timelineEntries: entries,
+      latestRun: null,
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    };
+
+    expect(entries.map((entry) => entry.kind)).toEqual(["workspace-state"]);
+    expect(deriveMessagesTimelineRows({ ...input, showWorkspaceStateCallouts: false })).toEqual([]);
+    expect(
+      deriveMessagesTimelineRows({ ...input, showWorkspaceStateCallouts: true }),
+    ).toMatchObject([{ kind: "workspace-state", workspaceState: { feadsEpic: "ex-123" } }]);
+  });
+
   it("never folds a workspace-state card under the completed turn's work", () => {
     const work: OrchestrationV2TurnItem = {
       ...base,
