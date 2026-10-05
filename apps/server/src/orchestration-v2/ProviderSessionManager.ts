@@ -255,9 +255,13 @@ function sessionScopedRuntimeRequestThreadId(event: ProviderAdapterV2Event): Thr
       return event.node.runId === null && event.node.runtimeRequestId !== null
         ? event.node.threadId
         : undefined;
+    case "subagent.updated":
+      return event.ingestWithoutRun === true ? event.subagent.threadId : undefined;
     case "turn_item.updated":
-      return event.turnItem.runId === null &&
-        (event.turnItem.type === "approval_request" || event.turnItem.type === "user_input_request")
+      return event.ingestWithoutRun === true ||
+        (event.turnItem.runId === null &&
+          (event.turnItem.type === "approval_request" ||
+            event.turnItem.type === "user_input_request"))
         ? event.turnItem.threadId
         : undefined;
     default:
@@ -1445,10 +1449,10 @@ export const layerWithOptions = (
               ),
               Effect.andThen(
                 Effect.gen(function* () {
-                  // Some providers can block before a run subscriber exists
-                  // (project trust, login, or session-switch hooks). Persist
-                  // their runless request artifacts directly so the normal T3
-                  // request UI can answer them and unblock session setup.
+                  // Requests without a run subscriber, and provider-native
+                  // background updates after their original run closed, go
+                  // directly to ingestion instead of being dropped by the
+                  // now-empty (or unrelated) run subscription.
                   const threadId = sessionScopedRuntimeRequestThreadId(event);
                   if (threadId !== undefined) {
                     yield* Effect.gen(function* () {
