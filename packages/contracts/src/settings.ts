@@ -564,6 +564,9 @@ export const ClientSettingsFields = Schema.Struct({
   "exowatt.sidebarGroupByProject": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  "exowatt.workspaceStateCallouts": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   "exowatt.sidebarNestDispatched": Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -747,6 +750,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   "exowatt.sidebarGroupByProject": Schema.optionalKey(Schema.Boolean),
+  "exowatt.workspaceStateCallouts": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarNestDispatched": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarFilterWindow": Schema.optionalKey(ExowattSidebarFilterWindow),
   "exowatt.sidebarFilterThisDevice": Schema.optionalKey(Schema.Boolean),

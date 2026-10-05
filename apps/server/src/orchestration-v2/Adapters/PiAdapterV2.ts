@@ -300,6 +300,12 @@ export interface PiAdapterV2SessionHooks {
   readonly onUnhandledEvent?: (event: PiRpcRecord) => Effect.Effect<void>;
   /** A turn (user or continuation) became active, before any of its events. */
   readonly onTurnStart?: (turn: PiAdapterV2HookTurn) => Effect.Effect<void>;
+  /** Called before the terminal event, after the provider turn has settled. */
+  readonly onTurnSettled?: (
+    turn: PiAdapterV2HookTurn,
+    status: "completed" | "failed" | "interrupted",
+    completedAt: DateTime.Utc,
+  ) => Effect.Effect<void>;
 }
 
 /** A continuation turn answers a held unsolicited run and prompts nothing. */
@@ -1564,6 +1570,13 @@ export function makePiAdapterV2(
           failure !== null ? "error" : "ready",
           failure?.message ?? null,
         );
+        if (sessionHooks.onTurnSettled !== undefined) {
+          yield* sessionHooks.onTurnSettled(
+            hookTurn(state, turn),
+            turn.interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
+            completedAt,
+          );
+        }
         if (failure !== null) {
           const failureItemId = `terminal-failure:${turn.providerTurn.id}`;
           if (turn.activeProviderRetry !== null) {

@@ -177,6 +177,7 @@ import {
   derivePendingApprovals,
   derivePendingUserInputs,
   derivePhase,
+  deriveLatestWorkspaceState,
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   selectHandoffImageResources,
   type TimelineEntriesProjection,
@@ -1662,6 +1663,14 @@ export default function ChatView(props: ChatViewProps) {
     return null;
   }, [serverProjection?.providerTurns]);
   const serverVisibleTurnItems = useThreadVisibleTurnItems(routeThreadDetailRef);
+  const latestWorkspaceState = useMemo(
+    () =>
+      deriveLatestWorkspaceState(
+        serverVisibleTurnItems,
+        serverProjection?.providerTurns.at(-1)?.id ?? null,
+      ),
+    [serverVisibleTurnItems, serverProjection?.providerTurns],
+  );
   const serverThreadHistory = useThreadHistory(routeThreadDetailRef);
   const threadHistoryControls = useMemo<MessagesTimelineHistoryControls | undefined>(() => {
     if (routeThreadDetailRef === null || !shouldShowLoadEarlierControl(serverThreadHistory)) {
@@ -10743,6 +10752,7 @@ export default function ChatView(props: ChatViewProps) {
           {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
           {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
           <ChatHeader
+            latestWorkspaceState={latestWorkspaceState}
             activeThreadEnvironmentId={activeThread.environmentId}
             activeThreadId={activeThread.id}
             isServerThread={isServerThread}
