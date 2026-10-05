@@ -299,15 +299,22 @@ it.effect("projects the latest Phi hand-back into both memory and persisted shel
         const sql = (yield* store.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         );
-        return { memory: memory.latestWorkspaceState, sql: sql?.latestWorkspaceState };
+        const perThread = yield* store.getThreadShell(threadId);
+        return {
+          memory: memory.latestWorkspaceState,
+          sql: sql?.latestWorkspaceState,
+          perThread: perThread?.latestWorkspaceState,
+        };
       });
     const handback = yield* read();
     assert.equal(handback.memory?.endState, "awaiting-human");
     assert.deepEqual(handback.sql, handback.memory);
+    assert.deepEqual(handback.perThread, handback.memory);
     yield* putTurn(2);
     const superseded = yield* read();
     assert.isNull(superseded.memory);
     assert.isNull(superseded.sql);
+    assert.isNull(superseded.perThread);
   }).pipe(Effect.provide(TestLayer)),
 );
 

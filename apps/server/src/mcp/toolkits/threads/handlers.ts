@@ -1224,13 +1224,14 @@ const threadRespond = Effect.fn("ThreadsToolkit.thread_respond")(function* (
     return yield* toolError(
       "thread_respond",
       input.threadId,
-      input.requestId !== undefined
-        ? `no pending ${wanted} ${input.requestId} on this thread`
-        : candidates.length === 0
-          ? status.pendingRequests.some((candidate) => candidate.kind === "handback")
-            ? "Phi's awaiting-human hand-back is passive; use thread_forward to send the next message, not thread_respond"
-            : `the thread has no pending ${wanted}`
-          : `the thread has ${candidates.length} pending ${wanted}s; pass requestId (${candidates.map((candidate) => candidate.requestId).join(", ")})`,
+      candidates.length === 0 &&
+        status.pendingRequests.some((candidate) => candidate.kind === "handback")
+        ? "Phi's awaiting-human hand-back is passive; use thread_forward to send the next message, not thread_respond"
+        : input.requestId !== undefined
+          ? `no pending ${wanted} ${input.requestId} on this thread`
+          : candidates.length === 0
+            ? `the thread has no pending ${wanted}`
+            : `the thread has ${candidates.length} pending ${wanted}s; pass requestId (${candidates.map((candidate) => candidate.requestId).join(", ")})`,
     );
   }
   const { sequence } = yield* dispatch("thread_respond", input.threadId, {

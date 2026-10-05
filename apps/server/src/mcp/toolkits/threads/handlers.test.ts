@@ -585,6 +585,16 @@ describe("Threads toolkit handlers", () => {
         threadsHandlers.thread_respond({ threadId: WORKER, answers: { answer: "yes" } }),
       ).pipe(Effect.flip);
       assert.include(error.detail, "thread_forward");
+      const explicit = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_respond({
+          threadId: WORKER,
+          requestId: RuntimeRequestId.make("workspace-state:1"),
+          answers: { answer: "yes" },
+        }),
+      ).pipe(Effect.flip);
+      assert.include(explicit.detail, "thread_forward");
       assert.lengthOf(yield* Ref.get(harness.commands), 0);
       assert.strictEqual(
         threadsThreadState(
