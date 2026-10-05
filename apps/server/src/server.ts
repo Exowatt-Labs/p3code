@@ -41,6 +41,7 @@ import {
   httpCompressionLayer,
   untracedRequestsLayer,
 } from "./http.ts";
+import { voiceTranscriptionRouteLayer } from "./voice/ExowattVoiceTranscriptionRoute.ts";
 import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
 import { fixPath } from "./os-jank.ts";
 import { websocketRpcRouteLayer } from "./ws.ts";
@@ -659,6 +660,7 @@ const makeRoutesLayer = Layer.mergeAll(
       Layer.provide(environmentAuthenticatedAuthLayer),
     ),
     otlpTracesProxyRouteLayer,
+    voiceTranscriptionRouteLayer,
     assetRouteLayer,
     attachmentUploadRouteLayer,
     deviceHubProxyRouteLayer,

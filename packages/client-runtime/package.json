@@ -159,6 +159,10 @@
       "types": "./src/state/exowattFeads.ts",
       "default": "./src/state/exowattFeads.ts"
     },
+    "./state/exowatt-voice-transcription": {
+      "types": "./src/state/voiceTranscriptionHttp.ts",
+      "default": "./src/state/voiceTranscriptionHttp.ts"
+    },
     "./state/exowatt-thread-hub": {
       "types": "./src/state/exowattThreadHub.ts",
       "default": "./src/state/exowattThreadHub.ts"

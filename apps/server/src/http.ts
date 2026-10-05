@@ -272,7 +272,7 @@ export function resolveDevRedirectUrl(devUrl: URL, requestUrl: URL): string {
   return redirectUrl.toString();
 }
 
-const authenticateRawRouteWithScope = (
+export const authenticateRawRouteWithScope = (
   scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
 ) =>
   Effect.gen(function* () {
@@ -417,7 +417,10 @@ export const assetRouteLayer = HttpRouter.add(
         Effect.orElseSucceed(() =>
           HttpServerResponse.empty({
             status: 502,
-            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+            headers: {
+              "cache-control": "private, no-store",
+              "x-content-type-options": "nosniff",
+            },
           }),
         ),
       );
