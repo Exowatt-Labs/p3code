@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
+    items: [],
+  },
+  {
+    version: "0.0.46-exowatt.117",
+    date: "2026-10-05",
+    upstream: "0.0.46",
     items: [
       "Sidebar threads with a known parent now show a small via chip that opens the origin thread; directly nested subagents keep the simpler parent-child view.",
       "Dictation is back in the composer: record with the microphone button, then insert the gateway transcription into your draft before sending.",
