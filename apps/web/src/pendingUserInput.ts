@@ -14,6 +14,13 @@ export function projectPendingUserInputAnswer(
   });
 }
 
+/** Message-mode questions accept an ordinary next message, so context inserts stay available. */
+export function canInsertWithPendingUserInputs(
+  inputs: ReadonlyArray<{ readonly responseMode?: "message" }>,
+): boolean {
+  return inputs.every((input) => input.responseMode === "message");
+}
+
 export interface PendingUserInputDraftAnswer {
   selectedOptionValues?: string[];
   customAnswer?: string;

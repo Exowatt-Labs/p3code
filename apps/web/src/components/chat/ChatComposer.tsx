@@ -1081,7 +1081,10 @@ import {
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
-import type { PendingUserInputDraftAnswer } from "../../pendingUserInput";
+import {
+  canInsertWithPendingUserInputs,
+  type PendingUserInputDraftAnswer,
+} from "../../pendingUserInput";
 import type {
   LatestProposedPlanState,
   PendingApproval,

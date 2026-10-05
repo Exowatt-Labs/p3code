@@ -916,6 +916,11 @@ describe("resolveSidebarThreadStatus", () => {
     ).toBe("approval");
   });
 
+  it("shows Input for a passive Phi hand-back without pending user input", () => {
+    expect(resolveSidebarThreadStatus({ ...idle, hasAwaitingHumanHandback: true })).toBe("input");
+    expect(resolveSidebarThreadStatus({ ...idle, hasAwaitingHumanHandback: false })).toBe("ready");
+  });
+
   it("reports working for running and starting runtimes", () => {
     expect(resolveSidebarThreadStatus({ ...idle, runtime })).toBe("working");
     expect(

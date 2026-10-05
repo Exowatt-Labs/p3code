@@ -87,6 +87,29 @@ describe("V2 client presentation", () => {
     expect(shell.runtime).toBeNull();
   });
 
+  it("derives a passive hand-back from a settled shell, clearing it during the next run", () => {
+    const handback = { endState: "awaiting-human" as const, question: "Ship it?" };
+    const settled = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestWorkspaceState: handback,
+      status: "completed",
+    });
+    expect(settled.hasAwaitingHumanHandback).toBe(true);
+    expect(settled.hasPendingUserInput).toBe(false);
+    const running = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestWorkspaceState: handback,
+      status: "running",
+    });
+    expect(running.hasAwaitingHumanHandback).toBe(false);
+    expect(
+      presentThreadShell(environmentId, {
+        ...v2ThreadShell,
+        latestWorkspaceState: { endState: "complete" },
+      }).hasAwaitingHumanHandback,
+    ).toBe(false);
+  });
+
   it("preserves active ordering and both pull-request sources", () => {
     const linkedPullRequest = {
       projectId: v2ThreadShell.projectId,

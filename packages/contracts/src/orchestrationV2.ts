@@ -1832,6 +1832,15 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   lastErrorClass: Schema.optional(Schema.NullOr(OrchestrationV2ProviderFailureClass)),
   usageLimitResetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
+  /** Passive hand-back of the latest provider turn, not a respondable runtime request. */
+  latestWorkspaceState: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        endState: OrchestrationV2WorkspaceStatePayload.fields.endState,
+        question: OrchestrationV2WorkspaceStatePayload.fields.question,
+      }),
+    ),
+  ),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /**

@@ -5,6 +5,7 @@ import { threadContextRecord, threadContextReference } from "./lib/composerConte
 
 import {
   buildPendingUserInputAnswers,
+  canInsertWithPendingUserInputs,
   carryDisplacedCustomAnswerIntoPrompt,
   countAnsweredPendingUserInputQuestions,
   derivePendingUserInputProgress,
@@ -83,6 +84,14 @@ const nativeChoiceQuestion = {
   allowCustomAnswer: false,
   multiSelect: false,
 } as const;
+
+describe("composer context inserts while awaiting input", () => {
+  it("allows no request or only message-mode requests, but not a live form", () => {
+    expect(canInsertWithPendingUserInputs([])).toBe(true);
+    expect(canInsertWithPendingUserInputs([{ responseMode: "message" }])).toBe(true);
+    expect(canInsertWithPendingUserInputs([{ responseMode: "message" }, {}])).toBe(false);
+  });
+});
 
 describe("resolvePendingUserInputAnswer", () => {
   it("preserves exact editor text, including a deliberately cleared answer", () => {
