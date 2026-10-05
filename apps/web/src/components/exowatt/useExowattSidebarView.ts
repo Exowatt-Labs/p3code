@@ -23,6 +23,8 @@ import {
   resolveExowattSidebarActivityMs,
   sortExowattSidebarThreads,
 } from "./exowattSidebarThreadSort";
+import { buildExowattSidebarProvenance } from "./exowattSidebarProvenance";
+import type { ExowattSidebarOrigin } from "./exowattSidebarProvenance";
 import { useExowattSidebarSubagentDisclosure } from "./useExowattSidebarSubagentDisclosure";
 
 const keyOf = (thread: EnvironmentThreadShell) =>
@@ -38,6 +40,8 @@ export interface ExowattSidebarView {
   readonly sortActive: (threads: readonly EnvironmentThreadShell[]) => EnvironmentThreadShell[];
   /** Nested-subagent props for a parent row, undefined for rows without children. */
   readonly rowNestingByKey: ReadonlyMap<string, ExowattSidebarRowNesting>;
+  /** Origins of visible rows and flattened grandchildren. */
+  readonly originByKey: ReadonlyMap<string, ExowattSidebarOrigin>;
   /** Any filter is away from its default (the empty state says so). */
   readonly filterActive: boolean;
   /** The header control. */
@@ -69,6 +73,10 @@ export function useExowattSidebarView(input: {
   const filterActive = isExowattSidebarFilterActive(filter);
 
   const nesting = useMemo(() => buildExowattSidebarNesting(threads, keyOf), [threads]);
+  const originByKey = useMemo(
+    () => buildExowattSidebarProvenance(threads, nesting, keyOf),
+    [threads, nesting],
+  );
   const summaryByParentKey = useMemo(() => {
     const map = new Map<string, ExowattSidebarChildSummary>();
     for (const [parentKey, children] of nesting.childrenByParentKey) {
@@ -129,6 +137,7 @@ export function useExowattSidebarView(input: {
       );
       map.set(parentKey, {
         children,
+        originByKey,
         summary: summaryByParentKey.get(parentKey)!,
         expanded,
         activeChildKey,
@@ -136,7 +145,7 @@ export function useExowattSidebarView(input: {
       });
     }
     return map;
-  }, [disclosure, nestExpandedByDefault, nesting, routeThreadKey, summaryByParentKey]);
+  }, [disclosure, nestExpandedByDefault, nesting, originByKey, routeThreadKey, summaryByParentKey]);
 
   const control = createElement(ExowattSidebarThreadViewControl, {
     mode: sortMode,
@@ -164,6 +173,7 @@ export function useExowattSidebarView(input: {
     filterThreads,
     sortActive,
     rowNestingByKey,
+    originByKey,
     filterActive,
     control,
   };

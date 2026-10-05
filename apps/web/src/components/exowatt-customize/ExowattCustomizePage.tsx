@@ -1,6 +1,7 @@
 import type {
   ExowattAccent,
   ExowattSidebarDensity,
+  ExowattSidebarProjectSort,
   ExowattSidebarThreadSortMode,
   ExowattStatusLightBlink,
 } from "@t3tools/contracts/settings";
@@ -24,6 +25,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS } from "../exowatt/exowattSidebarProjectSort";
 import { EXOWATT_ACCENT_PRESETS, selectExowattCustomization } from "./exowattCustomize";
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreferenceMode; label: string }> = [
@@ -280,6 +282,43 @@ export function ExowattCustomizeAppearancePage() {
               />
             }
           />
+          {settings["exowatt.sidebarGroupByProject"] ? (
+            <SettingsRow
+              title="Project sort order"
+              description="Choose how project sections appear. Manual lets you drag section headers to reorder them."
+              control={
+                <Select
+                  value={settings["exowatt.sidebarProjectSort"]}
+                  onValueChange={(value) => {
+                    if (
+                      EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS.some((option) => option.value === value)
+                    ) {
+                      updateSettings({
+                        "exowatt.sidebarProjectSort": value as ExowattSidebarProjectSort,
+                      });
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="Project sort order" className="w-44">
+                    <SelectValue>
+                      {
+                        EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS.find(
+                          (option) => option.value === settings["exowatt.sidebarProjectSort"],
+                        )?.label
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          ) : null}
           <SettingsRow
             title="Nest dispatched threads under their origin"
             description="Show visible dispatched threads directly below the thread that created them, with collapsible parent rows."

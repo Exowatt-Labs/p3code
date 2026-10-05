@@ -373,6 +373,10 @@ describe("PhiAdapterV2", () => {
       const closed = yield* takeEvent(isRuntimeRequest);
       assert.equal(closed.runtimeRequest.id, raised.runtimeRequest.id);
       assert.equal(closed.runtimeRequest.status, "expired");
+      // The ordinary reply is a new Phi turn, not an answer submitted through
+      // the structured user-input form.
+      yield* fake.takeRequest("prompt");
+      assert.lengthOf(fake.requestsOfType("prompt"), 2);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

@@ -22,6 +22,7 @@ import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { dispatchPreviewAction } from "../components/preview/previewActionBus";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useScratchProject } from "../hooks/useScratchProject";
+import { useRestartThreadSession } from "../hooks/useRestartThreadSession";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
@@ -45,6 +46,7 @@ function ChatRouteGlobalShortcuts() {
     AuthPreviewOperateScope,
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const restartThreadSession = useRestartThreadSession();
   const legacySidebarEnabled = useLegacySidebarEnabled();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const projects = useProjects();
@@ -130,6 +132,15 @@ function ChatRouteGlobalShortcuts() {
         return;
       }
 
+      if (command === "thread.restartSession") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && routeThreadRef && activeThread) {
+          void restartThreadSession(routeThreadRef);
+        }
+        return;
+      }
+
       if (command === "preview.toggle") {
         event.preventDefault();
         event.stopPropagation();
@@ -188,6 +199,7 @@ function ChatRouteGlobalShortcuts() {
     primaryEnvironmentId,
     projectGroupCount,
     routeThreadRef,
+    restartThreadSession,
     scratchEnvironmentId,
     selectedThreadKeysSize,
     startScratchThread,

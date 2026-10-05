@@ -64,6 +64,7 @@ import {
   collectComposerPromptInlineTokens,
   selectionTouchesMentionBoundary,
 } from "~/composer-editor-mentions";
+import { listContinuationForEnter } from "~/composer-list-continuation";
 import {
   buildDocJson,
   ComposerBlockExtensions,

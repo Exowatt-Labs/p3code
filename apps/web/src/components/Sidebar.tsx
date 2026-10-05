@@ -2395,6 +2395,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
+        const canRestartSession = readRestartThreadSessionAvailability(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
@@ -2415,6 +2416,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               isSnoozed,
               canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
               isRegeneratingTitle,
+              canRestartSession,
               isRunning: !threadRuntimeCanArchive(thread.runtime),
               canShareWithGuest: appAtomRegistry.get(
                 canShareWithGuestAtom(threadRef.environmentId),
@@ -2536,6 +2538,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }
             return;
           }
+          case "restart-session":
+            await restartThreadSession(threadRef);
+            return;
           case "mark-unread":
             markThreadUnread(threadRef);
             return;
@@ -3146,6 +3151,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               threadCount={project.threadCount}
                               collapsed={project.collapsed}
                               onToggle={exowattProjects.toggleProjectCollapsed}
+                              onMove={
+                                exowattProjectSort === "manual" &&
+                                sectionKey !== EXOWATT_SIDEBAR_OTHER_SECTION_KEY
+                                  ? moveExowattProjectSection
+                                  : undefined
+                              }
                             />,
                           );
                           if (project.collapsed) continue;

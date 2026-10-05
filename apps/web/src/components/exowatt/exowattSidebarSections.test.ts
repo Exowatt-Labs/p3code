@@ -159,11 +159,22 @@ describe("orderExowattSidebarSectionProjects", () => {
     ).toEqual(["Alpha", "Beta"]);
   });
 
-  it("follows the user's manual project order", () => {
+  it("follows the user's manual project order after a reorder", () => {
     expect(
       orderExowattSidebarSectionProjects([alpha, beta], threads, "manual", manualRank).map(
         (p) => p.displayName,
       ),
     ).toEqual(["Beta", "Alpha"]);
+    expect(
+      orderExowattSidebarSectionProjects(
+        [alpha, beta],
+        threads,
+        "manual",
+        new Map([
+          ["env:a", 0],
+          ["env:b", 1],
+        ]),
+      ).map((p) => p.displayName),
+    ).toEqual(["Alpha", "Beta"]);
   });
 });

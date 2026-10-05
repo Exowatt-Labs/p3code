@@ -519,7 +519,10 @@ export const assetRouteLayer = HttpRouter.add(
         Effect.orElseSucceed(() =>
           HttpServerResponse.empty({
             status: 502,
-            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+            headers: {
+              "cache-control": "private, no-store",
+              "x-content-type-options": "nosniff",
+            },
           }),
         ),
       );
