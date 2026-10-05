@@ -6445,6 +6445,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             row.last_error,
           ),
           pendingRuntimeRequest,
+          latestWorkspaceState:
+            workspaceStateItem?.type === "workspace_state" ? workspaceStateItem.payload : null,
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

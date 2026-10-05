@@ -8,19 +8,12 @@
  * - unsolicited runs (extension follow-ups, background subagent results)
  *   become continuation turns instead of stopping the session;
  * - `set_model` is session-scoped (`persist: false`);
- * - the `workspace-state` record's `awaiting-human` end state becomes the
- *   thread's pending question, superseded by the next turn;
+ * - the `workspace-state` record becomes a passive, durable turn item;
+ *   `awaiting-human` never creates a runtime question;
  * - refusal/error fallbacks adopt the model Phi switched to and leave a notice;
  * - the session environment carries P3's feads credential, read per session.
  */
-import {
-  MessageId,
-  PhiSettings,
-  ProviderDriverKind,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { PhiSettings, ProviderDriverKind } from "@t3tools/contracts";
 import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,7 +30,6 @@ import {
 } from "../../provider/phi/PhiFeadsEnvironment.ts";
 import {
   phiWorkspaceStateFromEntryAppended,
-  phiWorkspaceStateQuestion,
   type PhiWorkspaceStateRecord,
 } from "../../provider/phi/PhiWorkspaceState.ts";
 import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
@@ -51,7 +43,6 @@ import * as ProviderContinuationRequests from "../ProviderContinuationRequests.t
 import {
   makePiAdapterV2,
   type PiAdapterV2Flavor,
-  type PiAdapterV2HookTurn,
   type PiAdapterV2SessionHookContext,
   type PiAdapterV2SessionHooks,
 } from "./PiAdapterV2.ts";
@@ -61,13 +52,6 @@ export const PHI_PROVIDER = ProviderDriverKind.make("phi");
 const DEFAULT_PHI_SETTINGS: PhiSettings = Schema.decodeSync(PhiSettings)({});
 
 const PHI_MCP_BROWSER_AUTH_ENV = "PHI_MCP_BROWSER_AUTH";
-
-/** A question raised by an `awaiting-human` record, open until answered or superseded. */
-interface PendingPhiQuestion {
-  readonly runtimeRequest: OrchestrationV2RuntimeRequest;
-  readonly node: OrchestrationV2ExecutionNode;
-  readonly turnItem: OrchestrationV2TurnItem;
-}
 
 const PHI_FALLBACK_EVENTS = new Set([
   "refusal_fallback",
@@ -110,122 +94,8 @@ export function makePhiSessionHooks(
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
 ): (context: PiAdapterV2SessionHookContext) => PiAdapterV2SessionHooks {
   return (context) => {
-    let pendingQuestion: PendingPhiQuestion | null = null;
     let turnWorkspaceState: { providerTurnId: string; record: PhiWorkspaceStateRecord } | null =
       null;
-
-    const raiseQuestion = Effect.fnUntraced(function* (turn: PiAdapterV2HookTurn, prompt: string) {
-      if (pendingQuestion !== null) yield* closeQuestion(pendingQuestion);
-      const createdAt = yield* DateTime.now;
-      const nativeRequestId = `workspace-state:${turn.providerTurn.id}`;
-      const requestId = yield* idAllocator.allocate.runtimeRequest({
-        driver: context.driver,
-        providerTurnId: turn.providerTurn.id,
-        nativeRequestId,
-      });
-      const nodeId = idAllocator.derive.approvalNode({ requestId });
-      const nativeRef = {
-        driver: context.driver,
-        nativeId: nativeRequestId,
-        strength: "weak" as const,
-      };
-      // Message-mode: the answer is an ordinary next message, so the question
-      // outlives the Phi process and never blocks the thread.
-      const runtimeRequest: OrchestrationV2RuntimeRequest = {
-        id: requestId,
-        nodeId,
-        providerTurnId: turn.providerTurn.id,
-        nativeRequestRef: nativeRef,
-        kind: "user_input",
-        status: "pending",
-        responseCapability: { type: "message" },
-        createdAt,
-        resolvedAt: null,
-      };
-      const node: OrchestrationV2ExecutionNode = {
-        id: nodeId,
-        threadId: turn.turnInput.threadId,
-        runId: turn.turnInput.runId,
-        parentNodeId: turn.turnInput.rootNodeId,
-        rootNodeId: turn.turnInput.rootNodeId,
-        kind: "user_input_request",
-        status: "waiting",
-        countsForRun: false,
-        providerThreadId: turn.providerThread.id,
-        providerTurnId: turn.providerTurn.id,
-        nativeItemRef: nativeRef,
-        runtimeRequestId: requestId,
-        checkpointScopeId: null,
-        startedAt: createdAt,
-        completedAt: null,
-      };
-      const turnItem: OrchestrationV2TurnItem = {
-        id: idAllocator.derive.approvalTurnItem({ requestId }),
-        threadId: turn.turnInput.threadId,
-        runId: turn.turnInput.runId,
-        nodeId,
-        providerThreadId: turn.providerThread.id,
-        providerTurnId: turn.providerTurn.id,
-        nativeItemRef: nativeRef,
-        parentItemId: null,
-        ordinal: turn.itemOrdinal(nativeRequestId),
-        status: "waiting",
-        title: "Waiting on you",
-        startedAt: createdAt,
-        completedAt: null,
-        updatedAt: createdAt,
-        type: "user_input_request",
-        requestId,
-        responseMode: "message",
-        questions: [
-          {
-            id: "decision",
-            header: "Phi",
-            question: prompt,
-            options: [],
-            allowCustomAnswer: true,
-          },
-        ],
-      };
-      pendingQuestion = { runtimeRequest, node, turnItem };
-      yield* context.emit({
-        type: "runtime_request.updated",
-        driver: context.driver,
-        threadId: turn.turnInput.threadId,
-        runtimeRequest,
-      });
-      yield* context.emit({ type: "node.updated", driver: context.driver, node });
-      yield* context.emit({ type: "turn_item.updated", driver: context.driver, turnItem });
-    });
-
-    /** A new turn makes the question stale: the record described the previous turn's end. */
-    const closeQuestion = Effect.fnUntraced(function* (question: PendingPhiQuestion) {
-      pendingQuestion = null;
-      const closedAt = yield* DateTime.now;
-      // `expired`, not `cancelled`: message-mode cancellations are filtered as
-      // stale by the event sink, which would leave the question pending.
-      yield* context.emit({
-        type: "runtime_request.updated",
-        driver: context.driver,
-        threadId: question.node.threadId,
-        runtimeRequest: { ...question.runtimeRequest, status: "expired", resolvedAt: closedAt },
-      });
-      yield* context.emit({
-        type: "node.updated",
-        driver: context.driver,
-        node: { ...question.node, status: "completed", completedAt: closedAt },
-      });
-      yield* context.emit({
-        type: "turn_item.updated",
-        driver: context.driver,
-        turnItem: {
-          ...question.turnItem,
-          status: "completed",
-          completedAt: closedAt,
-          updatedAt: closedAt,
-        },
-      });
-    });
 
     const onFallback = Effect.fnUntraced(function* (type: string, event: PiRpcRecord) {
       const target = piRecordString(event, "to");
@@ -244,20 +114,9 @@ export function makePhiSessionHooks(
     });
 
     return {
-      onTurnStart: (turn) => {
+      onTurnStart: () => {
         turnWorkspaceState = null;
-        const question = pendingQuestion;
-        if (question === null) return Effect.void;
-        // The question panel's answer already resolved the request in the
-        // same transaction that dispatched this message.
-        if (
-          turn.turnInput.message.messageId ===
-          MessageId.make(`async-answer:${question.runtimeRequest.id}`)
-        ) {
-          pendingQuestion = null;
-          return Effect.void;
-        }
-        return closeQuestion(question).pipe(Effect.ignore({ log: true }));
+        return Effect.void;
       },
       onTurnSettled: (turn, status, completedAt) => {
         const pending = turnWorkspaceState;
@@ -308,16 +167,9 @@ export function makePhiSessionHooks(
             const record = phiWorkspaceStateFromEntryAppended(event);
             const turn = context.activeTurn();
             if (record === undefined || turn === null) return Effect.void;
+            // Only the final record of this turn is emitted at settlement.
             turnWorkspaceState = { providerTurnId: turn.providerTurn.id, record };
-            if (record.endState !== "awaiting-human") {
-              // A later record in the same turn supersedes an earlier hand-back's question.
-              return pendingQuestion === null
-                ? Effect.void
-                : closeQuestion(pendingQuestion).pipe(Effect.ignore({ log: true }));
-            }
-            return raiseQuestion(turn, phiWorkspaceStateQuestion(record)).pipe(
-              Effect.ignore({ log: true }),
-            );
+            return Effect.void;
           }
           default: {
             const type = piRecordString(event, "type") ?? "";

@@ -260,10 +260,15 @@ const isAssistantText =
     event.turnItem.type === "assistant_message" &&
     event.turnItem.text === text &&
     event.turnItem.status === "completed";
-const isRuntimeRequest = (
+const isQuestionOrWorkspaceState = (
   event: ProviderAdapterV2Event,
-): event is Extract<ProviderAdapterV2Event, { type: "runtime_request.updated" }> =>
-  event.type === "runtime_request.updated";
+): event is Extract<
+  ProviderAdapterV2Event,
+  { type: "runtime_request.updated" | "turn_item.updated" }
+> =>
+  event.type === "runtime_request.updated" ||
+  (event.type === "turn_item.updated" &&
+    (event.turnItem.type === "user_input_request" || event.turnItem.type === "workspace_state"));
 const isWorkspaceState = (
   event: ProviderAdapterV2Event,
 ): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
@@ -342,7 +347,7 @@ describe("PhiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("raises awaiting-human as a message-mode question, superseded by the next turn", () =>
+  it.effect("keeps awaiting-human passive and carries its question in the settled item", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhi;
       const { runtime, providerThread, takeEvent } = yield* openPhi(fake);
@@ -359,40 +364,31 @@ describe("PhiAdapterV2", () => {
         },
       });
       yield* fake.emit({ type: "agent_settled" });
-      const raised = yield* takeEvent(isRuntimeRequest);
-      assert.equal(raised.runtimeRequest.status, "pending");
-      assert.deepEqual(raised.runtimeRequest.responseCapability, { type: "message" });
-      const question = yield* takeEvent(
-        (event): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
-          event.type === "turn_item.updated" && event.turnItem.type === "user_input_request",
-      );
-      assert.isTrue(
-        question.turnItem.type === "user_input_request" &&
-          question.turnItem.responseMode === "message" &&
-          question.turnItem.questions[0]?.question === "Ship it to prod?",
-      );
-      const state = yield* takeEvent(isWorkspaceState);
-      assert.equal(state.turnItem.type, "workspace_state");
-      if (state.turnItem.type === "workspace_state") {
+      const state = yield* takeEvent(isQuestionOrWorkspaceState);
+      assert.equal(state.type, "turn_item.updated");
+      if (state.type === "turn_item.updated" && state.turnItem.type === "workspace_state") {
         assert.equal(state.turnItem.payload.endState, "awaiting-human");
         assert.equal(state.turnItem.payload.question, "Ship it to prod?");
-        assert.equal(state.turnItem.providerTurnId, question.turnItem.providerTurnId);
       }
-      yield* takeEvent(isTerminal);
+      const terminal = yield* takeEvent(
+        (
+          event,
+        ): event is Extract<
+          ProviderAdapterV2Event,
+          { type: "turn.terminal" | "runtime_request.updated" | "turn_item.updated" }
+        > => isTerminal(event) || isQuestionOrWorkspaceState(event),
+      );
+      assert.equal(terminal.type, "turn.terminal");
 
+      // The ordinary reply starts a new Phi turn without expiring any request.
       yield* startTurn(runtime, providerThread, { ordinal: 2 });
-      const closed = yield* takeEvent(isRuntimeRequest);
-      assert.equal(closed.runtimeRequest.id, raised.runtimeRequest.id);
-      assert.equal(closed.runtimeRequest.status, "expired");
-      // The ordinary reply is a new Phi turn, not an answer submitted through
-      // the structured user-input form.
       yield* fake.takeRequest("prompt");
       assert.lengthOf(fake.requestsOfType("prompt"), 2);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.effect(
-    "expires an earlier awaiting-human question when a later record in the turn is not",
+    "replaces an earlier awaiting-human record with the later settled record in the same turn",
     () =>
       Effect.gen(function* () {
         const fake = yield* makeFakePhi;
@@ -408,21 +404,26 @@ describe("PhiAdapterV2", () => {
             data: { end_state: "awaiting-human", question: "Ship it to prod?" },
           },
         });
-        const raised = yield* takeEvent(isRuntimeRequest);
-        assert.equal(raised.runtimeRequest.status, "pending");
         yield* fake.emit({
           type: "entry_appended",
           entry: { type: "custom", customType: "workspace-state", data: { end_state: "complete" } },
         });
-        const closed = yield* takeEvent(isRuntimeRequest);
-        assert.equal(closed.runtimeRequest.id, raised.runtimeRequest.id);
-        assert.equal(closed.runtimeRequest.status, "expired");
         yield* fake.emit({ type: "agent_settled" });
-        const state = yield* takeEvent(isWorkspaceState);
-        if (state.turnItem.type === "workspace_state") {
+        const state = yield* takeEvent(isQuestionOrWorkspaceState);
+        assert.equal(state.type, "turn_item.updated");
+        if (state.type === "turn_item.updated" && state.turnItem.type === "workspace_state") {
           assert.equal(state.turnItem.payload.endState, "complete");
+          assert.isUndefined(state.turnItem.payload.question);
         }
-        yield* takeEvent(isTerminal);
+        const terminal = yield* takeEvent(
+          (
+            event,
+          ): event is Extract<
+            ProviderAdapterV2Event,
+            { type: "turn.terminal" | "runtime_request.updated" | "turn_item.updated" }
+          > => isTerminal(event) || isQuestionOrWorkspaceState(event),
+        );
+        assert.equal(terminal.type, "turn.terminal");
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

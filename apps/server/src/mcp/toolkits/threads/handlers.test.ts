@@ -557,6 +557,66 @@ describe("Threads toolkit handlers", () => {
     }),
   );
 
+  it.effect("Phi hand-back needs you without a runtime request and cannot be responded to", () =>
+    Effect.gen(function* () {
+      const shell = makeShell(WORKER, {
+        latestWorkspaceState: { endState: "awaiting-human", question: "Ship it to prod?" },
+      });
+      const harness = yield* makeHarness({ shells: [shell] });
+      const status = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_status({ threadId: WORKER }),
+      );
+      assert.strictEqual(status.state, "needs-you");
+      assert.isFalse(status.hasPendingUserInput);
+      assert.deepStrictEqual(status.pendingRequests, [
+        {
+          kind: "handback",
+          prompt: "Ship it to prod?",
+          options: [],
+          questionIds: [],
+        },
+      ]);
+      assert.strictEqual(yield* Ref.get(harness.recordReads), 0);
+      const error = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_respond({ threadId: WORKER, answers: { answer: "yes" } }),
+      ).pipe(Effect.flip);
+      assert.include(error.detail, "thread_forward");
+      const explicit = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_respond({
+          threadId: WORKER,
+          requestId: RuntimeRequestId.make("workspace-state:1"),
+          answers: { answer: "yes" },
+        }),
+      ).pipe(Effect.flip);
+      assert.include(explicit.detail, "thread_forward");
+      assert.lengthOf(yield* Ref.get(harness.commands), 0);
+      assert.strictEqual(
+        threadsThreadState(
+          makeShell(WORKER, {
+            ...shell,
+            status: "running",
+          }),
+        ),
+        "running",
+      );
+      assert.strictEqual(
+        threadsThreadState(
+          makeShell(WORKER, {
+            ...shell,
+            latestWorkspaceState: { endState: "complete" },
+          }),
+        ),
+        "finished",
+      );
+    }),
+  );
+
   it.effect("thread_status fails cleanly for an unknown or deleted thread", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ shells: [makeShell(WORKER, { deletedAt: NOW })] });
