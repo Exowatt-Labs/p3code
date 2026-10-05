@@ -1073,6 +1073,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         });
         if (toolName === "subagent") {
           yield* emitSubagentTasks(turn, toolCallId, resultRecord, completed);
+          yield* emitPhiSubagentRuns(
+            recordField(resultRecord, "details"),
+            turn,
+            toolCallId,
+            recordString(args, "action") !== undefined,
+          );
         }
       });
 
@@ -1702,6 +1708,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return;
           }
           case "message_start": {
+            if (recordString(event["message"], "role") === "custom") {
+              yield* emitPhiSubagentMessage(event["message"]);
+              return;
+            }
             if (turn !== null && recordString(event["message"], "role") === "assistant") {
               turn.sawAgentActivity = true;
               turn.messageOrdinal += 1;
@@ -1737,6 +1747,19 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 recordString(delta, "content") ?? recordString(delta, "thinking"),
               );
               return;
+            }
+            return;
+          }
+          case "entry_appended": {
+            const entry = event["entry"];
+            if (
+              recordString(entry, "type") === "custom" &&
+              recordString(entry, "customType") === "subagents-board"
+            ) {
+              yield* emitPhiSubagentRuns(recordField(entry, "data"));
+            }
+            if (sessionHooks.onUnhandledEvent !== undefined) {
+              yield* sessionHooks.onUnhandledEvent(event);
             }
             return;
           }
@@ -2366,6 +2389,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         get providerSession() {
           return sessionEntity;
         },
+        // Phi background subagents are child processes of this session's
+        // process; idle-releasing it would kill them before they report.
+        hasPendingBackgroundWork: Effect.sync(() =>
+          [...phiSubagentRuns.values()].some((run) => run.status === "running"),
+        ),
         events: Stream.fromQueue(events),
         hasPendingBackgroundWork: Effect.sync(() => pendingWake !== null),
         hasPendingBackgroundWorkForThread: (providerThread) =>

@@ -108,6 +108,8 @@ export const ProviderAdapterV2Event = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("subagent.updated"),
     driver: ProviderDriverKind,
+    // Provider-native background work may report after its run subscriber has closed.
+    ingestWithoutRun: Schema.optional(Schema.Boolean),
     subagent: OrchestrationV2Subagent,
   }),
   Schema.Struct({
@@ -118,6 +120,7 @@ export const ProviderAdapterV2Event = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("turn_item.updated"),
     driver: ProviderDriverKind,
+    ingestWithoutRun: Schema.optional(Schema.Boolean),
     turnItem: OrchestrationV2TurnItem,
   }),
   /** Unpersisted deltas go only to clients showing the row; final output arrives in turn_item.updated. */

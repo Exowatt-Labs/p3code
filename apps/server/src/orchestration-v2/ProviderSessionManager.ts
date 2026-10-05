@@ -253,9 +253,13 @@ function sessionScopedRuntimeRequestThreadId(
       return event.node.runId === null && event.node.runtimeRequestId !== null
         ? event.node.threadId
         : undefined;
+    case "subagent.updated":
+      return event.ingestWithoutRun === true ? event.subagent.threadId : undefined;
     case "turn_item.updated":
-      return event.turnItem.runId === null &&
-        (event.turnItem.type === "approval_request" || event.turnItem.type === "user_input_request")
+      return event.ingestWithoutRun === true ||
+        (event.turnItem.runId === null &&
+          (event.turnItem.type === "approval_request" ||
+            event.turnItem.type === "user_input_request"))
         ? event.turnItem.threadId
         : undefined;
     default:
