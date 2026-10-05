@@ -26,6 +26,7 @@ import {
   buildPrContentPrompt,
   buildThreadTitlePrompt,
 } from "./TextGenerationPrompts.ts";
+import { buildThreadIconPrompt } from "./ExowattThreadIconPrompt.ts"; // exowatt
 import {
   sanitizeCommitSubject,
   sanitizePrTitle,
@@ -53,7 +54,8 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
       | "generateCommitMessage"
       | "generatePrContent"
       | "generateBranchName"
-      | "generateThreadTitle";
+      | "generateThreadTitle"
+      | "generateThreadIcon";
     cwd: string;
     prompt: string;
     outputSchemaJson: S;
@@ -247,10 +249,26 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
       } satisfies TextGeneration.ThreadTitleGenerationResult;
     });
 
+  // exowatt: a Font Awesome icon for the thread (see ExowattThreadIconPrompt.ts).
+  const generateThreadIcon: NonNullable<
+    TextGeneration.TextGeneration["Service"]["generateThreadIcon"]
+  > = Effect.fn("PiTextGeneration.generateThreadIcon")(function* (input) {
+    const { prompt, outputSchema } = buildThreadIconPrompt(input);
+    const generated = yield* runPiJson({
+      operation: "generateThreadIcon",
+      cwd: input.cwd,
+      prompt,
+      outputSchemaJson: outputSchema,
+      modelSelection: input.modelSelection,
+    });
+    return { icon: generated.icon } satisfies TextGeneration.ThreadIconGenerationResult;
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
+    generateThreadIcon,
   } satisfies TextGeneration.TextGeneration["Service"];
 });

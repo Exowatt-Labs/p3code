@@ -31,6 +31,9 @@ import * as ServerConfig from "./config.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 // exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
+// exowatt: a Font Awesome icon per thread, picked when its title lands.
+import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIconReactor.ts";
+import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
 import {
   otlpTracesProxyRouteLayer,
   assetRouteLayer,
@@ -552,6 +555,18 @@ const RuntimeCoreDependenciesBaseLive = Layer.mergeAll(
   ReplayMarkers.layer,
   // exowatt: writes the P3 MCP connector into installed harness configs.
   ExowattConnectorAutoConnect.layer,
+  // exowatt: thread icons. The store is merged out so the WebSocket feed
+  // reads the same instance the reactor writes to.
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const reactor = yield* ExowattThreadIconReactor.ExowattThreadIconReactor;
+      yield* reactor.start();
+    }),
+  ).pipe(
+    Layer.provide(ExowattThreadIconReactor.layer),
+    Layer.provideMerge(ExowattThreadIconStore.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
 ).pipe(
   // Core Services
   Layer.provideMerge(OrchestrationApplicationLayerLive),

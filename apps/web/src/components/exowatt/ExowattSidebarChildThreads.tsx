@@ -6,7 +6,6 @@ import {
   CircleAlertIcon,
   CircleDashedIcon,
   MessageCircleQuestionIcon,
-  SendIcon,
   ShieldQuestionIcon,
 } from "lucide-react";
 import type {
@@ -22,6 +21,7 @@ import { resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { exowattSidebarThreadNeedsUser } from "./exowattSidebarFilter";
 import type { ExowattSidebarChildSummary } from "./exowattSidebarNesting";
 import { ExowattSidebarRelationshipChip } from "./ExowattSidebarRelationshipChip";
+import { ExowattThreadIcon, type ExowattThreadIconStatus } from "./ExowattThreadIcon";
 import type { ExowattSidebarOrigin } from "./exowattSidebarProvenance";
 
 /** Everything a parent row needs to render its nested subagents. */
@@ -123,6 +123,15 @@ function childStatus(thread: SidebarThreadSummary): {
   return null;
 }
 
+/** The status light on a child's icon: same hues as its status label. */
+function childIconStatus(thread: SidebarThreadSummary): ExowattThreadIconStatus {
+  const status = resolveSidebarThreadStatus(thread);
+  if (status === "approval" || status === "input") return status;
+  if (exowattSidebarThreadNeedsUser(thread)) return "plan";
+  if (status === "working" || status === "failed" || status === "limited") return status;
+  return thread.latestRun?.status === "completed" ? "done" : "idle";
+}
+
 function childTimeLabel(thread: SidebarThreadSummary): string {
   const timestamp =
     thread.latestRun?.completedAt ?? thread.latestUserMessageAt ?? thread.latestRun?.requestedAt;
@@ -153,7 +162,6 @@ export function ExowattSidebarChildList(props: {
         const StatusIcon = status?.icon ?? null;
         const isActive = key === activeChildKey;
         const delegated = child.source.creationSource === "mcp";
-        const KindIcon = delegated ? SendIcon : BotIcon;
         const kindLabel = delegated ? "Delegated task" : "Subagent";
         return (
           <li key={key} className="list-none">
@@ -182,7 +190,13 @@ export function ExowattSidebarChildList(props: {
                   : "text-secondary-label hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
               )}
             >
-              <KindIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
+              <ExowattThreadIcon
+                environmentId={child.environmentId}
+                threadId={child.id}
+                title={child.title}
+                status={childIconStatus(child)}
+                className="text-muted-foreground"
+              />
               <span className="min-w-0 flex-1 truncate">{child.title}</span>
               <ExowattSidebarRelationshipChip
                 origin={props.nesting.originByKey.get(key)}

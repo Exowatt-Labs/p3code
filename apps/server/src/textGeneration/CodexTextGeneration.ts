@@ -28,6 +28,7 @@ import {
   buildPrContentPrompt,
   buildThreadTitlePrompt,
 } from "./TextGenerationPrompts.ts";
+import { buildThreadIconPrompt } from "./ExowattThreadIconPrompt.ts"; // exowatt
 import {
   normalizeCliError,
   sanitizeCommitSubject,
@@ -121,7 +122,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       | "generateCommitMessage"
       | "generatePrContent"
       | "generateBranchName"
-      | "generateThreadTitle",
+      | "generateThreadTitle"
+      | "generateThreadIcon",
     value: unknown,
   ): Effect.Effect<string, TextGenerationError> =>
     encodeJsonString(value).pipe(
@@ -140,7 +142,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       | "generateCommitMessage"
       | "generatePrContent"
       | "generateBranchName"
-      | "generateThreadTitle",
+      | "generateThreadTitle"
+      | "generateThreadIcon",
     attachments: TextGeneration.BranchNameGenerationInput["attachments"],
   ): Effect.fn.Return<MaterializedImageAttachments, TextGenerationError> {
     if (!attachments || attachments.length === 0) {
@@ -182,7 +185,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       | "generateCommitMessage"
       | "generatePrContent"
       | "generateBranchName"
-      | "generateThreadTitle";
+      | "generateThreadTitle"
+      | "generateThreadIcon";
     cwd: string;
     prompt: string;
     outputSchemaJson: S;
@@ -453,10 +457,26 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       } satisfies TextGeneration.ThreadTitleGenerationResult;
     });
 
+  // exowatt: a Font Awesome icon for the thread (see ExowattThreadIconPrompt.ts).
+  const generateThreadIcon: NonNullable<
+    TextGeneration.TextGeneration["Service"]["generateThreadIcon"]
+  > = Effect.fn("CodexTextGeneration.generateThreadIcon")(function* (input) {
+    const { prompt, outputSchema } = buildThreadIconPrompt(input);
+    const generated = yield* runCodexJson({
+      operation: "generateThreadIcon",
+      cwd: input.cwd,
+      prompt,
+      outputSchemaJson: outputSchema,
+      modelSelection: input.modelSelection,
+    });
+    return { icon: generated.icon } satisfies TextGeneration.ThreadIconGenerationResult;
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
+    generateThreadIcon,
   } satisfies TextGeneration.TextGeneration["Service"];
 });
