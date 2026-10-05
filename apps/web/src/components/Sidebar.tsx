@@ -262,6 +262,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
+import { EXOWATT_SIDEBAR_OTHER_SECTION_KEY } from "./exowatt/exowattSidebarSections";
 import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
 import { useExowattSidebarProjects } from "./exowatt/useExowattSidebarProjects";
 // exowatt: P3 sidebar sort, filters and nested subagents.
@@ -2327,6 +2328,8 @@ const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
 export default function Sidebar() {
   const projects = useProjects();
   const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const reorderProjects = useUiStateStore((store) => store.reorderProjects);
+  const exowattProjectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
   const threads = useThreadShells();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -3038,6 +3041,30 @@ export default function Sidebar() {
     threads,
     shelves: exowattShelves,
   });
+  const moveExowattProjectSection = (sourceKey: string, targetKey: string) => {
+    if (
+      exowattProjectSort !== "manual" ||
+      !groupByProject ||
+      sourceKey === EXOWATT_SIDEBAR_OTHER_SECTION_KEY ||
+      targetKey === EXOWATT_SIDEBAR_OTHER_SECTION_KEY
+    )
+      return;
+    const source = projectGroups.find((project) => project.projectKey === sourceKey);
+    const target = projectGroups.find((project) => project.projectKey === targetKey);
+    if (!source || !target) return;
+    const physicalKeys = new Map(
+      projects.map(
+        (project) =>
+          [`${project.environmentId}:${project.id}`, getProjectOrderKey(project)] as const,
+      ),
+    );
+    const keys = (project: typeof source) =>
+      project.memberProjectRefs.flatMap((ref) => {
+        const key = physicalKeys.get(`${ref.environmentId}:${ref.projectId}`);
+        return key ? [key] : [];
+      });
+    reorderProjects(orderedProjects.map(getProjectOrderKey), keys(source), keys(target));
+  };
   const orderedThreads = useMemo(
     () =>
       exowattProjects.grouped
@@ -5294,6 +5321,12 @@ export default function Sidebar() {
                               threadCount={project.threadCount}
                               collapsed={project.collapsed}
                               onToggle={exowattProjects.toggleProjectCollapsed}
+                              onMove={
+                                exowattProjectSort === "manual" &&
+                                sectionKey !== EXOWATT_SIDEBAR_OTHER_SECTION_KEY
+                                  ? moveExowattProjectSection
+                                  : undefined
+                              }
                             />,
                           );
                           if (project.collapsed) continue;
