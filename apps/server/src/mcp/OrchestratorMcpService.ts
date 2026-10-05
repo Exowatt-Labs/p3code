@@ -708,6 +708,15 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":
       return jsonText({ toolName: item.toolName, input: item.input, output: item.output });
+    case "workspace_state":
+      return [
+        `Session state: ${item.payload.endState}`,
+        item.payload.question,
+        ...item.payload.openItems.map((openItem) => `- ${openItem}`),
+        item.payload.feadsEpic === undefined ? undefined : `feads: ${item.payload.feadsEpic}`,
+      ]
+        .filter((line): line is string => line !== undefined)
+        .join("\n");
   }
 }
 
