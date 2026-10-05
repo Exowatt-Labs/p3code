@@ -211,6 +211,7 @@ import {
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
   resolveSidebarThreadStatus,
+  resolveThreadStatusPill,
   resolveThreadLastVisitedAt,
   searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
@@ -283,6 +284,12 @@ import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProj
 import { EXOWATT_SIDEBAR_OTHER_SECTION_KEY } from "./exowatt/exowattSidebarSections";
 import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
 import { useExowattSidebarProjects } from "./exowatt/useExowattSidebarProjects";
+import { ExowattSidebarCompactLead } from "./exowatt/ExowattSidebarCompactLead";
+import {
+  exowattCompactPullRequestCount,
+  resolveExowattSidebarRowProjectPrefix,
+  resolveExowattSidebarRowVariant,
+} from "./exowatt/exowattSidebarDensity";
 // exowatt: P3 sidebar sort, filters and nested subagents.
 import { useExowattSidebarView } from "./exowatt/useExowattSidebarView";
 import {
@@ -943,8 +950,10 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  compactPullRequestCount,
 }: {
   thread: SidebarThreadSummary;
+  compactPullRequestCount?: number | undefined;
   project: ProjectFaviconProject | null;
   projectDisplayName: string | null;
   environmentLabel: string | null;
@@ -997,6 +1006,14 @@ function SidebarThreadTooltip({
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={thread.branch} className="flex" />
+          </div>
+        ) : null}
+        {compactPullRequestCount !== undefined && thread.worktreePath ? (
+          <div className="min-w-0 truncate text-foreground/75">Worktree: {thread.worktreePath}</div>
+        ) : null}
+        {compactPullRequestCount !== undefined && compactPullRequestCount > 0 ? (
+          <div className="text-foreground/75">
+            {compactPullRequestCount} pull request{compactPullRequestCount === 1 ? "" : "s"}
           </div>
         ) : null}
         {branchMismatch ? (
@@ -1766,6 +1783,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      compactPullRequestCount={
+        props.exowattCompact
+          ? exowattCompactPullRequestCount(thread, pr || currentLinkedPr ? 1 : 0)
+          : undefined
+      }
     />
   );
 
@@ -2119,6 +2141,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
                 data-testid="sidebar-row-slim"
+                data-exowatt-compact-row={props.exowattCompact || undefined}
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(rowSurfaceClassName, "flex h-9 items-center gap-2.5 px-2.5")}
                 onClick={handleClick}
@@ -2139,6 +2162,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {props.project ? <ProjectFavicon project={props.project} className="size-4" /> : null}
             </span>
             {draftIndicator}
+            {props.exowattCompact && props.exowattProjectPrefix ? (
+              <span
+                data-exowatt-project-prefix=""
+                className="max-w-18 shrink-0 truncate text-3xs font-medium text-sidebar-muted-foreground/65"
+              >
+                {props.exowattProjectPrefix}
+              </span>
+            ) : null}
             {title}
             <ExowattSidebarRelationshipChip
               origin={props.exowattOrigin}
