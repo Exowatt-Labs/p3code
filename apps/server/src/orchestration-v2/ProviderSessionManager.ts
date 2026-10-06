@@ -254,10 +254,15 @@ function sessionScopedRuntimeRequestThreadId(
   switch (event.type) {
     case "runtime_request.updated":
       return event.runtimeRequest.providerTurnId === null ? event.threadId : undefined;
+    case "app_thread.created":
+      return event.ingestWithoutRun === true ? event.appThread.id : undefined;
     case "node.updated":
-      return event.node.runId === null && event.node.runtimeRequestId !== null
+      return event.ingestWithoutRun === true ||
+        (event.node.runId === null && event.node.runtimeRequestId !== null)
         ? event.node.threadId
         : undefined;
+    case "message.updated":
+      return event.ingestWithoutRun === true ? event.message.threadId : undefined;
     case "subagent.updated":
       return event.ingestWithoutRun === true ? event.subagent.threadId : undefined;
     case "turn_item.updated":

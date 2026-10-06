@@ -17,6 +17,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
@@ -348,6 +349,39 @@ function compactionTitle(status: PiCompactionStatus): string {
     case "cancelled":
       return "Context compaction stopped";
   }
+}
+
+/**
+ * One transcript step of a phi subagent, rendered into the subagent's child
+ * thread. `ordinal` is stable across snapshots so later updates replace the
+ * same item instead of appending a duplicate.
+ */
+export type PiSubagentChildEntry =
+  | {
+      readonly key: string;
+      readonly ordinal: number;
+      readonly kind: "assistant";
+      readonly text: string;
+    }
+  | {
+      readonly key: string;
+      readonly ordinal: number;
+      readonly kind: "tool";
+      readonly toolName: string;
+      readonly title: string;
+      readonly input: unknown;
+      readonly output?: string;
+      readonly status: "running" | "completed" | "failed" | "interrupted";
+    };
+
+/** Child-thread bookkeeping for one provider-native phi subagent. */
+interface PiSubagentChild {
+  readonly childThreadId: OrchestrationV2Subagent["threadId"];
+  readonly childRootNodeId: OrchestrationV2ExecutionNode["id"];
+  /** Last emitted signature per entry key; unchanged entries are not re-emitted. */
+  readonly emitted: Map<string, string>;
+  /** First time each entry was seen, so updates keep one start timestamp. */
+  readonly entryStartedAt: Map<string, DateTime.Utc>;
 }
 
 interface ActivePiTurn {
@@ -1121,6 +1155,20 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           const progress =
             !finished && outputText.length > 0 ? { progress: outputText.slice(0, 200) } : {};
           const resultText = finished && outputText.length > 0 ? outputText.slice(0, 10_000) : null;
+          const model = recordString(result, "model") ?? null;
+          const childThreadId = yield* syncSubagentChildThread({
+            turn,
+            nativeTaskId,
+            subagentId,
+            title: agent,
+            prompt: task,
+            model,
+            status,
+            startedAt,
+            completedAt: finished ? emittedAt : null,
+            entries: piExampleSubagentEntries(result, status, failed ? outputText : undefined),
+            ingestWithoutRun: false,
+          });
           yield* emit({
             type: "subagent.updated",
             driver: PI_PROVIDER,
@@ -1134,11 +1182,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               driver: PI_PROVIDER,
               providerInstanceId: options.instanceId,
               providerThreadId: turn.turnInput.providerThread.id,
-              childThreadId: null,
+              childThreadId,
               nativeTaskRef: providerRef(nativeTaskId),
               prompt: task,
               title: agent,
-              model: recordString(result, "model") ?? null,
+              model,
               status,
               ...progress,
               result: resultText,
@@ -1160,7 +1208,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               origin: "provider_native",
               driver: PI_PROVIDER,
               providerInstanceId: options.instanceId,
-              childThreadId: null,
+              childThreadId,
               prompt: task,
               ...progress,
               result: resultText,
@@ -3220,6 +3268,185 @@ function piSubagentOutput(result: unknown): string {
     if (text.length > 0) return text;
   }
   return "";
+}
+
+type PiSubagentStatus = "running" | "completed" | "failed" | "interrupted";
+
+/** Change-detection key for one child-thread entry (tool inputs are plain records). */
+function piSubagentChildEntrySignature(entry: PiSubagentChildEntry): string {
+  return entry.kind === "assistant"
+    ? ["a", entry.ordinal, entry.text].join("\0")
+    : [
+        "t",
+        entry.ordinal,
+        entry.toolName,
+        entry.title,
+        entry.status,
+        entry.output ?? "",
+        Object.entries(typeof entry.input === "object" && entry.input !== null ? entry.input : {})
+          .map(([key, value]) => `${key}=${String(value)}`)
+          .join("\u0001"),
+      ].join("\0");
+}
+
+function phiSubagentEntriesSignature(entries: ReadonlyArray<PiSubagentChildEntry>): string {
+  return entries.map(piSubagentChildEntrySignature).join("\u0002");
+}
+
+/** Whether a phi timeline snippet (capped with a trailing ellipsis) is the start of `full`. */
+function isPhiTextSnippetOf(snippet: string, full: string): boolean {
+  if (snippet === full) return true;
+  const prefix = snippet.endsWith("\u2026") ? snippet.slice(0, -1) : snippet;
+  return prefix.length > 0 && full.startsWith(prefix);
+}
+
+/**
+ * Child-thread transcript of one phi background subagent. Phi keeps a rolling
+ * timeline of the child's assistant text (snippets) and tool calls; its index
+ * plus `timelineDropped` is a stable position, so earlier items keep their
+ * place after the window slides. A finished child's full final answer
+ * replaces the snippet it ended on.
+ */
+export function phiSubagentRunEntries(
+  run: unknown,
+  status: PiSubagentStatus,
+): ReadonlyArray<PiSubagentChildEntry> {
+  const timeline = recordField(run, "timeline");
+  const items: ReadonlyArray<unknown> = Array.isArray(timeline) ? timeline : [];
+  const dropped = recordNumber(run, "timelineDropped") ?? 0;
+  const finished = status !== "running";
+  const activity = recordString(run, "activity");
+  const entries: Array<PiSubagentChildEntry> = [];
+  let lastTextIndex = -1;
+  for (const [index, item] of items.entries()) {
+    const position = dropped + index;
+    const key = `t${position}`;
+    const ordinal = 2 + position;
+    const kind = recordString(item, "kind");
+    if (kind === "text") {
+      const text = recordString(item, "text");
+      if (text === undefined || text.length === 0) continue;
+      lastTextIndex = entries.length;
+      entries.push({ key, ordinal, kind: "assistant", text });
+    } else if (kind === "tool") {
+      const toolName = recordString(item, "name") ?? "tool";
+      const detail = recordString(item, "detail") ?? toolName;
+      const isLast = index === items.length - 1;
+      entries.push({
+        key,
+        ordinal,
+        kind: "tool",
+        toolName,
+        title: detail,
+        input: { detail },
+        status:
+          recordField(item, "isError") === true
+            ? "failed"
+            : isLast && !finished && activity === detail
+              ? "running"
+              : isLast && status === "interrupted"
+                ? "interrupted"
+                : "completed",
+      });
+    }
+  }
+  if (finished) {
+    const finalText = recordString(run, "finalText");
+    const errorMessage = recordString(run, "errorMessage");
+    const last = lastTextIndex >= 0 ? entries[lastTextIndex] : undefined;
+    if (
+      finalText !== undefined &&
+      finalText.length > 0 &&
+      last?.kind === "assistant" &&
+      isPhiTextSnippetOf(last.text, finalText)
+    ) {
+      entries[lastTextIndex] = { ...last, text: finalText };
+    } else {
+      const text =
+        finalText !== undefined && finalText.length > 0
+          ? finalText
+          : errorMessage !== undefined && errorMessage.length > 0
+            ? `Subagent ${status}: ${errorMessage}`
+            : undefined;
+      if (text !== undefined) {
+        entries.push({
+          key: "final",
+          ordinal: 2 + dropped + items.length,
+          kind: "assistant",
+          text,
+        });
+      }
+    }
+  }
+  return entries;
+}
+
+/**
+ * Child-thread transcript of one Pi example-extension subagent: its reported
+ * messages, with each tool call paired to its result.
+ */
+export function piExampleSubagentEntries(
+  result: unknown,
+  status: PiSubagentStatus,
+  failure: string | undefined,
+): ReadonlyArray<PiSubagentChildEntry> {
+  const messages = recordField(result, "messages");
+  const entries: Array<PiSubagentChildEntry> = [];
+  const toolIndexes = new Map<string, number>();
+  const finished = status !== "running";
+  let ordinal = 2;
+  for (const [messageIndex, message] of (Array.isArray(messages) ? messages : []).entries()) {
+    const role = recordString(message, "role");
+    if (role === "assistant") {
+      const content = recordField(message, "content");
+      for (const [partIndex, part] of (Array.isArray(content) ? content : []).entries()) {
+        const type = recordString(part, "type");
+        if (type === "text") {
+          const text = recordString(part, "text")?.trim();
+          if (text === undefined || text.length === 0) continue;
+          entries.push({
+            key: `m${messageIndex}c${partIndex}`,
+            ordinal: ordinal++,
+            kind: "assistant",
+            text,
+          });
+        } else if (type === "toolCall") {
+          const id = recordString(part, "id");
+          const toolName = recordString(part, "name") ?? "tool";
+          if (id !== undefined) toolIndexes.set(id, entries.length);
+          entries.push({
+            key: `tool:${id ?? `m${messageIndex}c${partIndex}`}`,
+            ordinal: ordinal++,
+            kind: "tool",
+            toolName,
+            title: toolName,
+            input: recordField(part, "arguments") ?? {},
+            // A call with no result keeps the child's terminal state: a failed
+            // or interrupted child must not report that call as completed.
+            status: finished ? (status === "completed" ? "completed" : status) : "running",
+          });
+        }
+      }
+    } else if (role === "toolResult") {
+      const index = toolIndexes.get(recordString(message, "toolCallId") ?? "");
+      const entry = index === undefined ? undefined : entries[index];
+      if (index === undefined || entry?.kind !== "tool") continue;
+      entries[index] = {
+        ...entry,
+        output: contentText(recordField(message, "content")).slice(0, 10_000),
+        status: recordField(message, "isError") === true ? "failed" : "completed",
+      };
+    }
+  }
+  if (failure !== undefined && failure.length > 0) {
+    entries.push({
+      key: "failure",
+      ordinal,
+      kind: "assistant",
+      text: `Subagent ${status}: ${failure}`,
+    });
+  }
+  return entries;
 }
 
 function piExtensionDisplayName(extensionPath: string | undefined): string {
