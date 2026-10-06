@@ -40,7 +40,12 @@ import {
   type ProviderAdapterV2SessionRuntime,
 } from "../ProviderAdapter.ts";
 import { handoffBudget } from "../ContextHandoffBudget.ts";
-import { makePiAdapterV2, PI_PROVIDER } from "./PiAdapterV2.ts";
+import {
+  makePiAdapterV2,
+  phiSubagentRunEntries,
+  piExampleSubagentEntries,
+  PI_PROVIDER,
+} from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
 
 const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
@@ -1066,10 +1071,10 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("observes official subagent results without inventing child threads", () =>
+  it.effect("gives official subagent results their own child thread", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
-      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
       const providerThread = yield* runtime.ensureThread({
         threadId: THREAD_ID,
         modelSelection: modelSelection("default"),
@@ -1109,8 +1114,17 @@ describe("PiAdapterV2", () => {
           running.subagent.title === "scout" &&
           running.subagent.prompt === "map the repo" &&
           running.subagent.progress === "scanning files" &&
-          running.subagent.childThreadId === null,
+          running.subagent.childThreadId !== null,
       );
+      if (running.type !== "subagent.updated") return;
+      const childThreadId = running.subagent.childThreadId;
+      const created = observed.filter((event) => event.type === "app_thread.created");
+      assert.equal(created.length, 1);
+      const childThread = created[0]?.type === "app_thread.created" ? created[0].appThread : null;
+      assert.equal(childThread?.id, childThreadId);
+      assert.equal(childThread?.lineage.parentThreadId, THREAD_ID);
+      assert.equal(childThread?.lineage.relationshipToParent, "subagent");
+      assert.deepEqual(childThread?.forkedFrom, { type: "node", nodeId: running.subagent.id });
 
       yield* fake.emit({
         type: "tool_execution_end",
@@ -1142,7 +1156,7 @@ describe("PiAdapterV2", () => {
       assert.isTrue(
         doneCard.type === "subagent.updated" &&
           doneCard.subagent.result === "repo has one file" &&
-          doneCard.subagent.childThreadId === null,
+          doneCard.subagent.childThreadId === childThreadId,
       );
       const subagentItem = yield* takeEvent(
         (event) =>
@@ -1153,7 +1167,26 @@ describe("PiAdapterV2", () => {
       assert.isTrue(
         subagentItem.type === "turn_item.updated" &&
           subagentItem.turnItem.type === "subagent" &&
-          subagentItem.turnItem.childThreadId === null,
+          subagentItem.turnItem.childThreadId === childThreadId,
+      );
+      // Still exactly one child thread after the update and completion.
+      assert.equal(observed.filter((event) => event.type === "app_thread.created").length, 1);
+      const childMessages = new Map<string, { role: string; text: string }>();
+      for (const event of observed) {
+        if (event.type === "message.updated" && event.message.threadId === childThreadId) {
+          childMessages.set(event.message.id, {
+            role: event.message.role,
+            text: event.message.text,
+          });
+        }
+      }
+      assert.deepEqual(
+        [...childMessages.values()],
+        // The streamed snapshot's first message is updated in place, not duplicated.
+        [
+          { role: "user", text: "map the repo" },
+          { role: "assistant", text: "repo has one file" },
+        ],
       );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
@@ -1212,11 +1245,18 @@ describe("PiAdapterV2", () => {
 
       yield* fake.emit({ type: "agent_settled" });
       yield* takeEvent((event) => event.type === "turn.terminal");
+      const launchedChildThreadId = launched.subagent.childThreadId;
+      assert.isNotNull(launchedChildThreadId);
       const finished = {
         ...run,
         status: "done",
         endedAt: 1_700_000_001_000,
         finalText: "repo has one file",
+        timelineDropped: 0,
+        timeline: [
+          { kind: "tool", name: "bash", detail: "$ ls" },
+          { kind: "text", text: "repo has one file" },
+        ],
       };
       // This custom message arrives after the launching turn is already closed.
       yield* fake.emit({
@@ -1239,6 +1279,45 @@ describe("PiAdapterV2", () => {
       assert.equal(completed.subagent.runId, launched.subagent.runId);
       assert.equal(completed.subagent.result, "repo has one file");
       assert.equal(completed.subagent.completedAt?.epochMilliseconds, finished.endedAt);
+      assert.equal(completed.subagent.childThreadId, launchedChildThreadId);
+      // Child-thread transcript updates after the launching turn closed bypass
+      // the closed run subscription, like the subagent row itself.
+      const lateChildEvents = observed.filter(
+        (event) =>
+          (event.type === "turn_item.updated" &&
+            event.turnItem.threadId === launchedChildThreadId) ||
+          (event.type === "message.updated" && event.message.threadId === launchedChildThreadId),
+      );
+      const childTool = lateChildEvents.find(
+        (event) => event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool",
+      );
+      assert.isTrue(
+        childTool?.type === "turn_item.updated" &&
+          childTool.ingestWithoutRun === true &&
+          childTool.turnItem.type === "dynamic_tool" &&
+          childTool.turnItem.toolName === "bash" &&
+          childTool.turnItem.title === "$ ls",
+      );
+      const childAnswer = lateChildEvents.find(
+        (event) =>
+          event.type === "message.updated" &&
+          event.message.role === "assistant" &&
+          event.message.text === "repo has one file",
+      );
+      assert.isTrue(
+        childAnswer?.type === "message.updated" && childAnswer.ingestWithoutRun === true,
+      );
+      const childRoot = observed.findLast(
+        (event) =>
+          event.type === "node.updated" &&
+          event.node.threadId === launchedChildThreadId &&
+          event.node.kind === "root_turn",
+      );
+      assert.isTrue(
+        childRoot?.type === "node.updated" &&
+          childRoot.node.status === "completed" &&
+          childRoot.ingestWithoutRun === true,
+      );
       const completedItem = yield* takeEvent(
         (event) =>
           event.type === "turn_item.updated" &&
@@ -2490,6 +2569,116 @@ describe("PiAdapterV2", () => {
       assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "completed");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
+});
+
+describe("Pi subagent child-thread transcripts", () => {
+  it("keeps phi timeline positions stable as the window slides", () => {
+    const entries = phiSubagentRunEntries(
+      {
+        timelineDropped: 3,
+        activity: "$ bun test",
+        timeline: [
+          { kind: "text", text: "checking" },
+          { kind: "tool", name: "bash", detail: "$ bun test" },
+        ],
+      },
+      "running",
+    );
+    assert.deepEqual(
+      entries.map((entry) => [entry.key, entry.ordinal, entry.kind]),
+      [
+        ["t3", 5, "assistant"],
+        ["t4", 6, "tool"],
+      ],
+    );
+    assert.equal(entries[1]?.kind === "tool" ? entries[1].status : null, "running");
+  });
+
+  it("replaces a truncated final snippet with the full answer", () => {
+    const full = `${"a".repeat(399)}b and more`;
+    const entries = phiSubagentRunEntries(
+      {
+        timeline: [{ kind: "text", text: `${"a".repeat(399)}\u2026` }],
+        finalText: full,
+      },
+      "completed",
+    );
+    assert.deepEqual(
+      entries.map((entry) => (entry.kind === "assistant" ? entry.text : entry.title)),
+      [full],
+    );
+  });
+
+  it("appends a failure when a phi child ends without an answer", () => {
+    const entries = phiSubagentRunEntries(
+      {
+        timeline: [{ kind: "tool", name: "read", detail: "read a.ts", isError: true }],
+        errorMessage: "boom",
+      },
+      "failed",
+    );
+    assert.deepEqual(
+      entries.map((entry) => [entry.kind, entry.kind === "assistant" ? entry.text : entry.status]),
+      [
+        ["tool", "failed"],
+        ["assistant", "Subagent failed: boom"],
+      ],
+    );
+  });
+
+  it("pairs example-extension tool calls with their results", () => {
+    const entries = piExampleSubagentEntries(
+      {
+        messages: [
+          {
+            role: "assistant",
+            content: [
+              { type: "text", text: "looking" },
+              { type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } },
+            ],
+          },
+          { role: "toolResult", toolCallId: "c1", content: [{ type: "text", text: "a.ts" }] },
+          { role: "assistant", content: [{ type: "text", text: "one file" }] },
+        ],
+      },
+      "running",
+      undefined,
+    );
+    assert.deepEqual(
+      entries.map((entry) =>
+        entry.kind === "assistant"
+          ? ["assistant", entry.text]
+          : ["tool", entry.toolName, entry.output, entry.status],
+      ),
+      [
+        ["assistant", "looking"],
+        ["tool", "bash", "a.ts", "completed"],
+        ["assistant", "one file"],
+      ],
+    );
+  });
+
+  it("keeps an unanswered example-extension tool call failed when the child fails", () => {
+    const entries = piExampleSubagentEntries(
+      {
+        messages: [
+          {
+            role: "assistant",
+            content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
+          },
+        ],
+      },
+      "failed",
+      "exited",
+    );
+    assert.deepEqual(
+      entries.map((entry) => [entry.kind, entry.kind === "assistant" ? entry.text : entry.status]),
+      [
+        ["tool", "failed"],
+        ["assistant", "Subagent failed: exited"],
+      ],
+    );
+  });
 });
 
 describe("PiRpc framing", () => {

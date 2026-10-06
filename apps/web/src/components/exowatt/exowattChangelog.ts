@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "Phi subagents now get their own thread, like Claude, Codex and Cursor subagents: they nest under the parent in the sidebar, open from the Hub's Agents list, and show the subagent's task, tool calls and reply.",
+    ],
   },
   {
     version: "0.0.46-exowatt.124",
