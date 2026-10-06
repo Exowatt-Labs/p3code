@@ -1306,7 +1306,9 @@ export function makePiAdapterV2(
             turnItem: prompt.turnItem,
           });
         }
-        const rootSignature = `root\0${input.status}`;
+        const rootSignature = ["root", input.status, input.startedAt, input.completedAt ?? ""].join(
+          "\0",
+        );
         if (child.emitted.get("root") !== rootSignature) {
           child.emitted.set("root", rootSignature);
           yield* emit({
@@ -1468,7 +1470,11 @@ export function makePiAdapterV2(
             status,
             startedAt,
             completedAt: finished ? emittedAt : null,
-            entries: piExampleSubagentEntries(result, status, failed ? outputText : undefined),
+            entries: piExampleSubagentEntries(
+              result,
+              status,
+              failed || interrupted ? outputText : undefined,
+            ),
             ingestWithoutRun: false,
           });
           yield* emit({
@@ -3628,7 +3634,7 @@ function piSubagentOutput(result: unknown): string {
 type PiSubagentStatus = "running" | "completed" | "failed" | "interrupted";
 
 /** Change-detection key for one child-thread entry (tool inputs are plain records). */
-function piSubagentChildEntrySignature(entry: PiSubagentChildEntry): string {
+export function piSubagentChildEntrySignature(entry: PiSubagentChildEntry): string {
   return entry.kind === "assistant"
     ? ["a", entry.ordinal, entry.text].join("\0")
     : [
@@ -3638,10 +3644,22 @@ function piSubagentChildEntrySignature(entry: PiSubagentChildEntry): string {
         entry.title,
         entry.status,
         entry.output ?? "",
-        Object.entries(typeof entry.input === "object" && entry.input !== null ? entry.input : {})
-          .map(([key, value]) => `${key}=${String(value)}`)
-          .join("\u0001"),
+        jsonShapeSignature(entry.input),
       ].join("\0");
+}
+
+/** Order-stable encoding of a JSON-shaped value; nested objects and arrays included. */
+function jsonShapeSignature(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(jsonShapeSignature).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    return `{${Object.keys(value)
+      .toSorted()
+      .map((key) => `${key}:${jsonShapeSignature((value as Record<string, unknown>)[key])}`)
+      .join(",")}}`;
+  }
+  return typeof value === "string"
+    ? `s${value.length}:${value}`
+    : `${typeof value}:${String(value)}`;
 }
 
 function phiSubagentEntriesSignature(entries: ReadonlyArray<PiSubagentChildEntry>): string {

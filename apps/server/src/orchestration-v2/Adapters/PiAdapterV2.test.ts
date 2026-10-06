@@ -44,6 +44,7 @@ import {
   makePiAdapterV2,
   phiSubagentRunEntries,
   piExampleSubagentEntries,
+  piSubagentChildEntrySignature,
   PI_PROVIDER,
 } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
@@ -2656,6 +2657,25 @@ describe("Pi subagent child-thread transcripts", () => {
         ["assistant", "one file"],
       ],
     );
+  });
+
+  it("re-signs a child tool entry when only a nested input changes", () => {
+    const tool = (input: Record<string, unknown>) =>
+      piSubagentChildEntrySignature({
+        key: "tool:c1",
+        ordinal: 2,
+        kind: "tool",
+        toolName: "edit",
+        title: "edit",
+        input,
+        status: "running",
+      });
+    assert.notEqual(
+      tool({ edits: [{ oldText: "a", newText: "b" }] }),
+      tool({ edits: [{ oldText: "a", newText: "c" }] }),
+    );
+    assert.equal(tool({ a: 1, b: { c: [1, "x"] } }), tool({ b: { c: [1, "x"] }, a: 1 }));
+    assert.notEqual(tool({ a: 1 }), tool({ a: "1" }));
   });
 
   it("keeps an unanswered example-extension tool call failed when the child fails", () => {
