@@ -3,6 +3,7 @@ import {
   type PhiSettings,
   type ServerProvider,
   type ServerProviderModel,
+  type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { compareSemverVersions } from "@t3tools/shared/semver";
@@ -114,6 +115,29 @@ export function phiModelsFromRpc(
   return providerModelsFromSettings(discovered, customModels, EMPTY_CAPABILITIES);
 }
 
+/**
+ * Skills and prompt templates from phi's `get_commands`, as slash commands. A
+ * pick inserts `/skill:name`, which phi expands natively on `prompt`.
+ * Extension commands are left out: some need interactive UI the RPC host lacks.
+ */
+export function phiSlashCommandsFromRpc(input: unknown): ReadonlyArray<ServerProviderSlashCommand> {
+  const commands = isRecord(input) ? phiRecordField(input, "commands") : undefined;
+  if (!Array.isArray(commands)) return [];
+  const seen = new Set<string>();
+  const result: ServerProviderSlashCommand[] = [];
+  for (const value of commands) {
+    if (!isRecord(value)) continue;
+    const source = phiRecordString(value, "source");
+    if (source !== "skill" && source !== "prompt") continue;
+    const name = phiRecordString(value, "name")?.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const description = phiRecordString(value, "description")?.trim();
+    result.push({ name, ...(description ? { description } : {}) });
+  }
+  return result;
+}
+
 const runPhiVersionCommand = (settings: PhiSettings, environment: NodeJS.ProcessEnv) =>
   Effect.gen(function* () {
     const command = settings.binaryPath || "phi";
@@ -144,8 +168,14 @@ const discoverPhiModels = (settings: PhiSettings, environment: NodeJS.ProcessEnv
     });
     const rpc = yield* makePhiRpcConnection({ ...launch, cwd });
     const models = yield* rpc.request({ type: "get_available_models" }, RPC_DISCOVERY_TIMEOUT_MS);
+    const commands = yield* rpc
+      .request({ type: "get_commands" }, RPC_DISCOVERY_TIMEOUT_MS)
+      .pipe(Effect.orElseSucceed(() => undefined));
     yield* rpc.terminate;
-    return phiModelsFromRpc(models, settings.customModels);
+    return {
+      models: phiModelsFromRpc(models, settings.customModels),
+      slashCommands: phiSlashCommandsFromRpc(commands),
+    };
   }).pipe(Effect.scoped);
 
 export function buildInitialPhiProviderSnapshot(
@@ -311,12 +341,13 @@ export const checkPhiProviderStatus = Effect.fn("checkPhiProviderStatus")(functi
     presentation: PHI_PRESENTATION,
     enabled: true,
     checkedAt,
-    models: discovered.value,
+    models: discovered.value.models,
+    slashCommands: discovered.value.slashCommands,
     probe: {
       installed: true,
       version,
       status: "ready",
-      auth: { status: discovered.value.length > 1 ? "authenticated" : "unknown" },
+      auth: { status: discovered.value.models.length > 1 ? "authenticated" : "unknown" },
     },
   });
 });

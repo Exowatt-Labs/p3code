@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { phiModelsFromRpc } from "./PhiProvider.ts";
+import { phiModelsFromRpc, phiSlashCommandsFromRpc } from "./PhiProvider.ts";
 
 describe("PhiProvider", () => {
   it("keeps native default selection and discovers provider-qualified models", () => {
@@ -49,5 +49,23 @@ describe("PhiProvider", () => {
       "openrouter/custom",
     ]);
     expect(models[2]?.isCustom).toBe(true);
+  });
+
+  it("exposes skills and prompt templates from get_commands as slash commands", () => {
+    const commands = phiSlashCommandsFromRpc({
+      commands: [
+        { name: "skill:report-tldr", description: "Emoji TL;DR", source: "skill" },
+        { name: "fix-tests", description: "  ", source: "prompt" },
+        { name: "ponytail", description: "Set mode", source: "extension" },
+        { name: "skill:report-tldr", source: "skill" },
+        { name: "", source: "skill" },
+      ],
+    });
+
+    expect(commands).toEqual([
+      { name: "skill:report-tldr", description: "Emoji TL;DR" },
+      { name: "fix-tests" },
+    ]);
+    expect(phiSlashCommandsFromRpc(undefined)).toEqual([]);
   });
 });
