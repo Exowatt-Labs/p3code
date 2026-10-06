@@ -1244,60 +1244,90 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("keeps a Phi child's first completion time when later receipts omit endedAt", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      yield* startTurn(runtime, providerThread);
-      yield* fake.takeRequest("prompt");
-      yield* fake.emit({ type: "agent_start" });
-      const run = {
-        runId: "phi-run-ended",
-        name: "scout",
-        task: "map the repo",
-        status: "done",
-        startedAt: 1_700_000_000_000,
-        finalText: "first answer",
-      };
-      yield* fake.emit({
-        type: "tool_execution_end",
-        toolCallId: "launch-sub",
-        toolName: "subagent",
-        isError: false,
-        result: { details: { mode: "single", background: true, runs: [run] } },
-      });
-      const first = yield* takeEvent(
-        (event) => event.type === "subagent.updated" && event.subagent.result === "first answer",
-      );
-      if (first.type !== "subagent.updated") return;
-      yield* TestClock.adjust(Duration.seconds(30));
-      // A later receipt changes the transcript but still carries no endedAt.
-      yield* fake.emit({
-        type: "tool_execution_end",
-        toolCallId: "status-sub",
-        toolName: "subagent",
-        isError: false,
-        result: { details: { mode: "single", runs: [{ ...run, finalText: "second answer" }] } },
-      });
-      yield* takeEvent(
-        (event) => event.type === "subagent.updated" && event.subagent.result === "second answer",
-      );
-      const rootCompletions = observed.flatMap((event) =>
-        event.type === "node.updated" &&
-        event.node.threadId === first.subagent.childThreadId &&
-        event.node.kind === "root_turn" &&
-        event.node.completedAt !== null
-          ? [event.node.completedAt.epochMilliseconds]
-          : [],
-      );
-      assert.isAtLeast(rootCompletions.length, 1);
-      assert.deepEqual(new Set(rootCompletions).size, 1);
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  it.effect(
+    "keeps a Phi child's fallback completion time until an explicit endedAt corrects it",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const run = {
+          runId: "phi-run-ended",
+          name: "scout",
+          task: "map the repo",
+          status: "done",
+          startedAt: 1_700_000_000_000,
+          finalText: "first answer",
+        };
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "launch-sub",
+          toolName: "subagent",
+          isError: false,
+          result: { details: { mode: "single", background: true, runs: [run] } },
+        });
+        const first = yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.result === "first answer",
+        );
+        if (first.type !== "subagent.updated") return;
+        yield* TestClock.adjust(Duration.seconds(30));
+        // A later receipt changes the transcript but still carries no endedAt.
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "status-sub",
+          toolName: "subagent",
+          isError: false,
+          result: { details: { mode: "single", runs: [{ ...run, finalText: "second answer" }] } },
+        });
+        yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.result === "second answer",
+        );
+        const rootCompletions = observed.flatMap((event) =>
+          event.type === "node.updated" &&
+          event.node.threadId === first.subagent.childThreadId &&
+          event.node.kind === "root_turn" &&
+          event.node.completedAt !== null
+            ? [event.node.completedAt.epochMilliseconds]
+            : [],
+        );
+        assert.isAtLeast(rootCompletions.length, 1);
+        assert.deepEqual(new Set(rootCompletions).size, 1);
+
+        // An explicit endedAt with the same terminal status corrects the child root.
+        const endedAt = 1_700_000_005_000;
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "status-sub-2",
+          toolName: "subagent",
+          isError: false,
+          result: {
+            details: { mode: "single", runs: [{ ...run, finalText: "second answer", endedAt }] },
+          },
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === "subagent.updated" &&
+            event.subagent.completedAt?.epochMilliseconds === endedAt,
+        );
+        const correctedRoot = observed.findLast(
+          (event) =>
+            event.type === "node.updated" &&
+            event.node.threadId === first.subagent.childThreadId &&
+            event.node.kind === "root_turn",
+        );
+        assert.isTrue(
+          correctedRoot?.type === "node.updated" &&
+            correctedRoot.node.status === "completed" &&
+            correctedRoot.node.completedAt?.epochMilliseconds === endedAt,
+        );
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.effect("tracks Phi background subagents by run id across turns and management calls", () =>
