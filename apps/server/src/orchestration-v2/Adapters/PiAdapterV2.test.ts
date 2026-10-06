@@ -44,6 +44,7 @@ import {
   makePiAdapterV2,
   phiSubagentRunEntries,
   piExampleSubagentEntries,
+  piSubagentChildEntrySignature,
   PI_PROVIDER,
 } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
@@ -1189,6 +1190,144 @@ describe("PiAdapterV2", () => {
         ],
       );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("explains an aborted official subagent in its child thread", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_sub",
+        toolName: "subagent",
+        isError: true,
+        result: {
+          content: [{ type: "text", text: "aborted" }],
+          details: {
+            mode: "single",
+            results: [
+              {
+                agent: "scout",
+                task: "map the repo",
+                exitCode: 0,
+                stopReason: "aborted",
+                errorMessage: "cancelled by the user",
+                stderr: "",
+                messages: [],
+              },
+            ],
+          },
+        },
+      });
+      const interrupted = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "interrupted",
+      );
+      if (interrupted.type !== "subagent.updated") return;
+      const childThreadId = interrupted.subagent.childThreadId;
+      assert.isNotNull(childThreadId);
+      const childTexts = observed.flatMap((event) =>
+        event.type === "message.updated" &&
+        event.message.threadId === childThreadId &&
+        event.message.role === "assistant"
+          ? [event.message.text]
+          : [],
+      );
+      assert.deepEqual(childTexts, ["Subagent interrupted: cancelled by the user"]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "keeps a Phi child's fallback completion time until an explicit endedAt corrects it",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const run = {
+          runId: "phi-run-ended",
+          name: "scout",
+          task: "map the repo",
+          status: "done",
+          startedAt: 1_700_000_000_000,
+          finalText: "first answer",
+        };
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "launch-sub",
+          toolName: "subagent",
+          isError: false,
+          result: { details: { mode: "single", background: true, runs: [run] } },
+        });
+        const first = yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.result === "first answer",
+        );
+        if (first.type !== "subagent.updated") return;
+        yield* TestClock.adjust(Duration.seconds(30));
+        // A later receipt changes the transcript but still carries no endedAt.
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "status-sub",
+          toolName: "subagent",
+          isError: false,
+          result: { details: { mode: "single", runs: [{ ...run, finalText: "second answer" }] } },
+        });
+        yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.result === "second answer",
+        );
+        const rootCompletions = observed.flatMap((event) =>
+          event.type === "node.updated" &&
+          event.node.threadId === first.subagent.childThreadId &&
+          event.node.kind === "root_turn" &&
+          event.node.completedAt !== null
+            ? [event.node.completedAt.epochMilliseconds]
+            : [],
+        );
+        assert.isAtLeast(rootCompletions.length, 1);
+        assert.deepEqual(new Set(rootCompletions).size, 1);
+
+        // An explicit endedAt with the same terminal status corrects the child root.
+        const endedAt = 1_700_000_005_000;
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "status-sub-2",
+          toolName: "subagent",
+          isError: false,
+          result: {
+            details: { mode: "single", runs: [{ ...run, finalText: "second answer", endedAt }] },
+          },
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === "subagent.updated" &&
+            event.subagent.completedAt?.epochMilliseconds === endedAt,
+        );
+        const correctedRoot = observed.findLast(
+          (event) =>
+            event.type === "node.updated" &&
+            event.node.threadId === first.subagent.childThreadId &&
+            event.node.kind === "root_turn",
+        );
+        assert.isTrue(
+          correctedRoot?.type === "node.updated" &&
+            correctedRoot.node.status === "completed" &&
+            correctedRoot.node.completedAt?.epochMilliseconds === endedAt,
+        );
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.effect("tracks Phi background subagents by run id across turns and management calls", () =>
@@ -2656,6 +2795,27 @@ describe("Pi subagent child-thread transcripts", () => {
         ["assistant", "one file"],
       ],
     );
+  });
+
+  it("re-signs a child tool entry when only a nested input changes", () => {
+    const tool = (input: Record<string, unknown>) =>
+      piSubagentChildEntrySignature({
+        key: "tool:c1",
+        ordinal: 2,
+        kind: "tool",
+        toolName: "edit",
+        title: "edit",
+        input,
+        status: "running",
+      });
+    assert.notEqual(
+      tool({ edits: [{ oldText: "a", newText: "b" }] }),
+      tool({ edits: [{ oldText: "a", newText: "c" }] }),
+    );
+    assert.equal(tool({ a: 1, b: { c: [1, "x"] } }), tool({ b: { c: [1, "x"] }, a: 1 }));
+    assert.notEqual(tool({ a: 1 }), tool({ a: "1" }));
+    // Keys are length-prefixed too, so a key cannot impersonate other entries.
+    assert.notEqual(tool({ a: "b", c: "d" }), tool({ "a:s1:b,c": "d" }));
   });
 
   it("keeps an unanswered example-extension tool call failed when the child fails", () => {
