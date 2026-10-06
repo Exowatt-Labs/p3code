@@ -79,6 +79,9 @@ export const ProviderAdapterV2Event = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("app_thread.created"),
     driver: ProviderDriverKind,
+    // Provider-native subagent child threads may be created or updated after
+    // the launching run's subscriber has closed (phi background subagents).
+    ingestWithoutRun: Schema.optional(Schema.Boolean),
     appThread: OrchestrationV2AppThread,
   }),
   Schema.Struct({
@@ -100,6 +103,7 @@ export const ProviderAdapterV2Event = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("node.updated"),
     driver: ProviderDriverKind,
+    ingestWithoutRun: Schema.optional(Schema.Boolean),
     node: OrchestrationV2ExecutionNode,
   }),
   Schema.Struct({
@@ -112,6 +116,7 @@ export const ProviderAdapterV2Event = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("message.updated"),
     driver: ProviderDriverKind,
+    ingestWithoutRun: Schema.optional(Schema.Boolean),
     message: OrchestrationV2ConversationMessage,
   }),
   Schema.Struct({

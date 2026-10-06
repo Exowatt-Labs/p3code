@@ -40,6 +40,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
@@ -94,6 +95,11 @@ import {
   resolvePiLaunchArgs,
 } from "./piT3McpInjection.ts";
 import { PI_FILE_CHANGE_TOOLS } from "./piT3McpExtensionSource.ts";
+import {
+  makeSubagentChildThread,
+  makeSubagentConversationArtifacts,
+  subagentThreadTitle,
+} from "../SubagentProjection.ts";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
 const PI_DRIVER_KIND = PI_PROVIDER;
@@ -390,6 +396,39 @@ function compactionTitle(status: PiCompactionStatus): string {
   }
 }
 
+/**
+ * One transcript step of a phi subagent, rendered into the subagent's child
+ * thread. `ordinal` is stable across snapshots so later updates replace the
+ * same item instead of appending a duplicate.
+ */
+export type PiSubagentChildEntry =
+  | {
+      readonly key: string;
+      readonly ordinal: number;
+      readonly kind: "assistant";
+      readonly text: string;
+    }
+  | {
+      readonly key: string;
+      readonly ordinal: number;
+      readonly kind: "tool";
+      readonly toolName: string;
+      readonly title: string;
+      readonly input: unknown;
+      readonly output?: string;
+      readonly status: "running" | "completed" | "failed" | "interrupted";
+    };
+
+/** Child-thread bookkeeping for one provider-native phi subagent. */
+interface PiSubagentChild {
+  readonly childThreadId: OrchestrationV2Subagent["threadId"];
+  readonly childRootNodeId: OrchestrationV2ExecutionNode["id"];
+  /** Last emitted signature per entry key; unchanged entries are not re-emitted. */
+  readonly emitted: Map<string, string>;
+  /** First time each entry was seen, so updates keep one start timestamp. */
+  readonly entryStartedAt: Map<string, DateTime.Utc>;
+}
+
 interface ActivePiTurn {
   readonly turnInput: ProviderAdapter.ProviderAdapterV2TurnInput;
   readonly providerTurn: OrchestrationV2ProviderTurn;
@@ -625,6 +664,8 @@ export function makePiAdapterV2(
           signature: string;
         }
       >();
+      /** Child threads for provider-native subagents, keyed by native task id. */
+      const subagentChildren = new Map<string, PiSubagentChild>();
       /**
        * Leaf entry id of the pi session tree as of the last turn boundary.
        * Turn-start user entries are located relative to it, giving each
@@ -1165,9 +1206,213 @@ export function makePiAdapterV2(
       });
 
       /**
+       * Give a provider-native subagent its own child thread, the same shape
+       * Claude, Codex and Cursor children use: it nests under the parent in the
+       * sidebar, opens from the Agents panel, and carries the child's
+       * transcript (its task, assistant text and tool calls) as it streams.
+       * Phi children run with --no-session, so the transcript is rebuilt from
+       * the snapshots the subagent tool reports rather than a child session.
+       */
+      const syncSubagentChildThread = Effect.fnUntraced(function* (input: {
+        readonly turn: ActivePiTurn;
+        readonly nativeTaskId: string;
+        readonly subagentId: OrchestrationV2ExecutionNode["id"];
+        readonly title: string;
+        readonly prompt: string;
+        readonly model: string | null;
+        readonly status: OrchestrationV2Subagent["status"];
+        readonly startedAt: DateTime.Utc;
+        readonly completedAt: DateTime.Utc | null;
+        readonly entries: ReadonlyArray<PiSubagentChildEntry>;
+        readonly ingestWithoutRun: boolean;
+      }) {
+        const flag = input.ingestWithoutRun ? { ingestWithoutRun: true as const } : {};
+        const now = yield* DateTime.now;
+        const parentThread = input.turn.turnInput.appThread;
+        let child = subagentChildren.get(input.nativeTaskId);
+        if (child === undefined) {
+          child = {
+            childThreadId: idAllocator.derive.threadFromProviderThread({
+              driver: PI_PROVIDER,
+              nativeThreadId: `${input.turn.turnInput.threadId}:${input.nativeTaskId}`,
+            }),
+            childRootNodeId: idAllocator.derive.nodeFromProviderItem({
+              driver: PI_PROVIDER,
+              nativeItemId: `${input.nativeTaskId}:child-root`,
+            }),
+            emitted: new Map(),
+            entryStartedAt: new Map(),
+          };
+          subagentChildren.set(input.nativeTaskId, child);
+          const parentSelection = input.turn.turnInput.modelSelection;
+          // Phi reports the child's model as a pi `provider/model` slug.
+          const modelSelection =
+            input.model !== null && input.model.includes("/")
+              ? { ...parentSelection, model: input.model }
+              : parentSelection;
+          yield* emit({
+            type: "app_thread.created",
+            driver: PI_PROVIDER,
+            ...flag,
+            appThread: makeSubagentChildThread({
+              parentThread,
+              childThreadId: child.childThreadId,
+              parentNodeId: input.subagentId,
+              activeProviderThreadId: null,
+              providerInstanceId: options.instanceId,
+              modelSelection,
+              title: subagentThreadTitle({
+                parentTitle: parentThread.title,
+                title: input.title,
+                prompt: input.prompt,
+                ordinal: subagentChildren.size,
+              }),
+              now,
+              createdBy: "agent",
+              creationSource: "provider",
+            }),
+          });
+          const promptNativeId = `${input.nativeTaskId}:child:prompt`;
+          const prompt = makeSubagentConversationArtifacts({
+            senderThreadId: input.turn.turnInput.threadId,
+            messageId: idAllocator.derive.messageFromProviderItem({
+              driver: PI_PROVIDER,
+              nativeItemId: promptNativeId,
+            }),
+            turnItemId: idAllocator.derive.turnItemFromProviderItem({
+              driver: PI_PROVIDER,
+              nativeItemId: promptNativeId,
+            }),
+            threadId: child.childThreadId,
+            rootNodeId: child.childRootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: { driver: PI_PROVIDER, nativeId: promptNativeId, strength: "weak" },
+            role: "user",
+            text: input.prompt,
+            ordinal: 1,
+            now: input.startedAt,
+          });
+          yield* emit({
+            type: "message.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            message: prompt.message,
+          });
+          yield* emit({
+            type: "turn_item.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            turnItem: prompt.turnItem,
+          });
+        }
+        const rootSignature = `root\0${input.status}`;
+        if (child.emitted.get("root") !== rootSignature) {
+          child.emitted.set("root", rootSignature);
+          yield* emit({
+            type: "node.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            node: {
+              id: child.childRootNodeId,
+              threadId: child.childThreadId,
+              runId: null,
+              parentNodeId: null,
+              rootNodeId: child.childRootNodeId,
+              kind: "root_turn",
+              status: input.status,
+              countsForRun: false,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: providerRef(input.nativeTaskId),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: input.startedAt,
+              completedAt: input.completedAt,
+            },
+          });
+        }
+        for (const entry of input.entries) {
+          const signature = piSubagentChildEntrySignature(entry);
+          if (child.emitted.get(entry.key) === signature) continue;
+          child.emitted.set(entry.key, signature);
+          const entryStartedAt = child.entryStartedAt.get(entry.key) ?? now;
+          child.entryStartedAt.set(entry.key, entryStartedAt);
+          const nativeItemId = `${input.nativeTaskId}:child:${entry.key}`;
+          const ref = { driver: PI_PROVIDER, nativeId: nativeItemId, strength: "weak" as const };
+          if (entry.kind === "assistant") {
+            const artifacts = makeSubagentConversationArtifacts({
+              messageId: idAllocator.derive.messageFromProviderItem({
+                driver: PI_PROVIDER,
+                nativeItemId,
+              }),
+              turnItemId: idAllocator.derive.turnItemFromProviderItem({
+                driver: PI_PROVIDER,
+                nativeItemId,
+              }),
+              threadId: child.childThreadId,
+              rootNodeId: child.childRootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: ref,
+              role: "assistant",
+              text: entry.text,
+              ordinal: entry.ordinal,
+              now,
+            });
+            yield* emit({
+              type: "message.updated",
+              driver: PI_PROVIDER,
+              ...flag,
+              message: artifacts.message,
+            });
+            yield* emit({
+              type: "turn_item.updated",
+              driver: PI_PROVIDER,
+              ...flag,
+              turnItem: artifacts.turnItem,
+            });
+            continue;
+          }
+          const finished = entry.status !== "running";
+          yield* emit({
+            type: "turn_item.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            turnItem: {
+              id: idAllocator.derive.turnItemFromProviderItem({
+                driver: PI_PROVIDER,
+                nativeItemId,
+              }),
+              threadId: child.childThreadId,
+              runId: null,
+              nodeId: child.childRootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: ref,
+              parentItemId: null,
+              ordinal: entry.ordinal,
+              status: entry.status,
+              title: entry.title,
+              startedAt: entryStartedAt,
+              completedAt: finished ? now : null,
+              updatedAt: now,
+              type: "dynamic_tool",
+              toolName: entry.toolName,
+              input: entry.input,
+              ...(entry.output === undefined || entry.output.length === 0
+                ? {}
+                : { output: entry.output }),
+            },
+          });
+        }
+        return child.childThreadId;
+      });
+
+      /**
        * Observe the result shape from Pi's official example subagent extension.
-       * The extension runs children with --no-session, so these entries are
-       * visible in T3's shared subagent UI without inventing a child thread.
+       * The extension runs children with --no-session; each child's reported
+       * messages become the transcript of its own child thread.
        * Unknown or changed result shapes stay ordinary dynamic tool output.
        */
       const emitSubagentTasks = Effect.fnUntraced(function* (
@@ -1212,6 +1457,20 @@ export function makePiAdapterV2(
           const progress =
             !finished && outputText.length > 0 ? { progress: outputText.slice(0, 200) } : {};
           const resultText = finished && outputText.length > 0 ? outputText.slice(0, 10_000) : null;
+          const model = recordString(result, "model") ?? null;
+          const childThreadId = yield* syncSubagentChildThread({
+            turn,
+            nativeTaskId,
+            subagentId,
+            title: agent,
+            prompt: task,
+            model,
+            status,
+            startedAt,
+            completedAt: finished ? emittedAt : null,
+            entries: piExampleSubagentEntries(result, status, failed ? outputText : undefined),
+            ingestWithoutRun: false,
+          });
           yield* emit({
             type: "subagent.updated",
             driver: PI_PROVIDER,
@@ -1225,11 +1484,11 @@ export function makePiAdapterV2(
               driver: PI_PROVIDER,
               providerInstanceId: options.instanceId,
               providerThreadId: turn.turnInput.providerThread.id,
-              childThreadId: null,
+              childThreadId,
               nativeTaskRef: providerRef(nativeTaskId),
               prompt: task,
               title: agent,
-              model: recordString(result, "model") ?? null,
+              model,
               status,
               ...progress,
               result: resultText,
@@ -1251,7 +1510,7 @@ export function makePiAdapterV2(
               origin: "provider_native",
               driver: PI_PROVIDER,
               providerInstanceId: options.instanceId,
-              childThreadId: null,
+              childThreadId,
               prompt: task,
               ...progress,
               result: resultText,
@@ -1322,6 +1581,9 @@ export function makePiAdapterV2(
             resultText,
             recordNumber(run, "startedAt"),
             recordNumber(run, "endedAt"),
+            // Timeline steps feed the child thread's transcript.
+            recordNumber(run, "timelineDropped"),
+            phiSubagentEntriesSignature(phiSubagentRunEntries(run, status)),
           ].join("\0");
           if (existing?.signature === signature) continue;
           const emittedAt = yield* DateTime.now;
@@ -1354,6 +1616,19 @@ export function makePiAdapterV2(
             signature,
           });
           const ingestWithoutRun = threadState?.activeTurn !== turn;
+          const childThreadId = yield* syncSubagentChildThread({
+            turn,
+            nativeTaskId,
+            subagentId,
+            title: name,
+            prompt: task,
+            model: recordString(run, "model") ?? null,
+            status,
+            startedAt,
+            completedAt,
+            entries: phiSubagentRunEntries(run, status),
+            ingestWithoutRun,
+          });
           yield* emit({
             type: "subagent.updated",
             driver: PI_PROVIDER,
@@ -1368,7 +1643,7 @@ export function makePiAdapterV2(
               driver: PI_PROVIDER,
               providerInstanceId: options.instanceId,
               providerThreadId: turn.turnInput.providerThread.id,
-              childThreadId: null,
+              childThreadId,
               nativeTaskRef: providerRef(nativeTaskId),
               prompt: task,
               title: name,
@@ -1396,7 +1671,7 @@ export function makePiAdapterV2(
               origin: "provider_native",
               driver: PI_PROVIDER,
               providerInstanceId: options.instanceId,
-              childThreadId: null,
+              childThreadId,
               prompt: task,
               ...(progress === undefined ? {} : { progress }),
               result: resultText,
@@ -3348,6 +3623,183 @@ function piSubagentOutput(result: unknown): string {
     if (text.length > 0) return text;
   }
   return "";
+}
+
+type PiSubagentStatus = "running" | "completed" | "failed" | "interrupted";
+
+/** Change-detection key for one child-thread entry (tool inputs are plain records). */
+function piSubagentChildEntrySignature(entry: PiSubagentChildEntry): string {
+  return entry.kind === "assistant"
+    ? ["a", entry.ordinal, entry.text].join("\0")
+    : [
+        "t",
+        entry.ordinal,
+        entry.toolName,
+        entry.title,
+        entry.status,
+        entry.output ?? "",
+        Object.entries(typeof entry.input === "object" && entry.input !== null ? entry.input : {})
+          .map(([key, value]) => `${key}=${String(value)}`)
+          .join("\u0001"),
+      ].join("\0");
+}
+
+function phiSubagentEntriesSignature(entries: ReadonlyArray<PiSubagentChildEntry>): string {
+  return entries.map(piSubagentChildEntrySignature).join("\u0002");
+}
+
+/** Whether a phi timeline snippet (capped with a trailing ellipsis) is the start of `full`. */
+function isPhiTextSnippetOf(snippet: string, full: string): boolean {
+  if (snippet === full) return true;
+  const prefix = snippet.endsWith("\u2026") ? snippet.slice(0, -1) : snippet;
+  return prefix.length > 0 && full.startsWith(prefix);
+}
+
+/**
+ * Child-thread transcript of one phi background subagent. Phi keeps a rolling
+ * timeline of the child's assistant text (snippets) and tool calls; its index
+ * plus `timelineDropped` is a stable position, so earlier items keep their
+ * place after the window slides. A finished child's full final answer
+ * replaces the snippet it ended on.
+ */
+export function phiSubagentRunEntries(
+  run: unknown,
+  status: PiSubagentStatus,
+): ReadonlyArray<PiSubagentChildEntry> {
+  const timeline = recordField(run, "timeline");
+  const items: ReadonlyArray<unknown> = Array.isArray(timeline) ? timeline : [];
+  const dropped = recordNumber(run, "timelineDropped") ?? 0;
+  const finished = status !== "running";
+  const activity = recordString(run, "activity");
+  const entries: Array<PiSubagentChildEntry> = [];
+  let lastTextIndex = -1;
+  for (const [index, item] of items.entries()) {
+    const position = dropped + index;
+    const key = `t${position}`;
+    const ordinal = 2 + position;
+    const kind = recordString(item, "kind");
+    if (kind === "text") {
+      const text = recordString(item, "text");
+      if (text === undefined || text.length === 0) continue;
+      lastTextIndex = entries.length;
+      entries.push({ key, ordinal, kind: "assistant", text });
+    } else if (kind === "tool") {
+      const toolName = recordString(item, "name") ?? "tool";
+      const detail = recordString(item, "detail") ?? toolName;
+      const isLast = index === items.length - 1;
+      entries.push({
+        key,
+        ordinal,
+        kind: "tool",
+        toolName,
+        title: detail,
+        input: { detail },
+        status:
+          recordField(item, "isError") === true
+            ? "failed"
+            : isLast && !finished && activity === detail
+              ? "running"
+              : isLast && status === "interrupted"
+                ? "interrupted"
+                : "completed",
+      });
+    }
+  }
+  if (finished) {
+    const finalText = recordString(run, "finalText");
+    const errorMessage = recordString(run, "errorMessage");
+    const last = lastTextIndex >= 0 ? entries[lastTextIndex] : undefined;
+    if (
+      finalText !== undefined &&
+      finalText.length > 0 &&
+      last?.kind === "assistant" &&
+      isPhiTextSnippetOf(last.text, finalText)
+    ) {
+      entries[lastTextIndex] = { ...last, text: finalText };
+    } else {
+      const text =
+        finalText !== undefined && finalText.length > 0
+          ? finalText
+          : errorMessage !== undefined && errorMessage.length > 0
+            ? `Subagent ${status}: ${errorMessage}`
+            : undefined;
+      if (text !== undefined) {
+        entries.push({
+          key: "final",
+          ordinal: 2 + dropped + items.length,
+          kind: "assistant",
+          text,
+        });
+      }
+    }
+  }
+  return entries;
+}
+
+/**
+ * Child-thread transcript of one Pi example-extension subagent: its reported
+ * messages, with each tool call paired to its result.
+ */
+export function piExampleSubagentEntries(
+  result: unknown,
+  status: PiSubagentStatus,
+  failure: string | undefined,
+): ReadonlyArray<PiSubagentChildEntry> {
+  const messages = recordField(result, "messages");
+  const entries: Array<PiSubagentChildEntry> = [];
+  const toolIndexes = new Map<string, number>();
+  const finished = status !== "running";
+  let ordinal = 2;
+  for (const [messageIndex, message] of (Array.isArray(messages) ? messages : []).entries()) {
+    const role = recordString(message, "role");
+    if (role === "assistant") {
+      const content = recordField(message, "content");
+      for (const [partIndex, part] of (Array.isArray(content) ? content : []).entries()) {
+        const type = recordString(part, "type");
+        if (type === "text") {
+          const text = recordString(part, "text")?.trim();
+          if (text === undefined || text.length === 0) continue;
+          entries.push({
+            key: `m${messageIndex}c${partIndex}`,
+            ordinal: ordinal++,
+            kind: "assistant",
+            text,
+          });
+        } else if (type === "toolCall") {
+          const id = recordString(part, "id");
+          const toolName = recordString(part, "name") ?? "tool";
+          if (id !== undefined) toolIndexes.set(id, entries.length);
+          entries.push({
+            key: `tool:${id ?? `m${messageIndex}c${partIndex}`}`,
+            ordinal: ordinal++,
+            kind: "tool",
+            toolName,
+            title: toolName,
+            input: recordField(part, "arguments") ?? {},
+            status: finished ? (status === "interrupted" ? "interrupted" : "completed") : "running",
+          });
+        }
+      }
+    } else if (role === "toolResult") {
+      const index = toolIndexes.get(recordString(message, "toolCallId") ?? "");
+      const entry = index === undefined ? undefined : entries[index];
+      if (index === undefined || entry?.kind !== "tool") continue;
+      entries[index] = {
+        ...entry,
+        output: contentText(recordField(message, "content")).slice(0, 10_000),
+        status: recordField(message, "isError") === true ? "failed" : "completed",
+      };
+    }
+  }
+  if (failure !== undefined && failure.length > 0) {
+    entries.push({
+      key: "failure",
+      ordinal,
+      kind: "assistant",
+      text: `Subagent ${status}: ${failure}`,
+    });
+  }
+  return entries;
 }
 
 function piExtensionDisplayName(extensionPath: string | undefined): string {
