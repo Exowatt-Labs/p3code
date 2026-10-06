@@ -24,6 +24,7 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 
 import * as ServerConfig from "../../config.ts";
 import { FeadsService } from "../../feads/FeadsService.ts";
+import { phiCompactionEnvironment } from "../../provider/phi/PhiCompactionEnvironment.ts";
 import {
   phiFeadsEnvironment,
   type P3FeadsCredential,
@@ -230,6 +231,7 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         sessionEnvironment: feadsCredential.pipe(
           Effect.map((p3Feads) => ({
             ...phiFeadsEnvironment({ environment, p3Feads }),
+            ...phiCompactionEnvironment({ environment }),
             [PHI_MCP_BROWSER_AUTH_ENV]: "1",
           })),
         ),
