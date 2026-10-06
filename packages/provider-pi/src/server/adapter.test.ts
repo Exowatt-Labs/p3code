@@ -4247,6 +4247,27 @@ describe("Pi subagent child-thread transcripts", () => {
     );
   });
 
+  it("re-signs a child tool entry when only a nested input changes", () => {
+    const tool = (input: Record<string, unknown>) =>
+      piSubagentChildEntrySignature({
+        key: "tool:c1",
+        ordinal: 2,
+        kind: "tool",
+        toolName: "edit",
+        title: "edit",
+        input,
+        status: "running",
+      });
+    assert.notEqual(
+      tool({ edits: [{ oldText: "a", newText: "b" }] }),
+      tool({ edits: [{ oldText: "a", newText: "c" }] }),
+    );
+    assert.equal(tool({ a: 1, b: { c: [1, "x"] } }), tool({ b: { c: [1, "x"] }, a: 1 }));
+    assert.notEqual(tool({ a: 1 }), tool({ a: "1" }));
+    // Keys are length-prefixed too, so a key cannot impersonate other entries.
+    assert.notEqual(tool({ a: "b", c: "d" }), tool({ "a:s1:b,c": "d" }));
+  });
+
   it("keeps an unanswered example-extension tool call failed when the child fails", () => {
     const entries = piExampleSubagentEntries(
       {
