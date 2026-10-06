@@ -3776,7 +3776,9 @@ export function piExampleSubagentEntries(
             toolName,
             title: toolName,
             input: recordField(part, "arguments") ?? {},
-            status: finished ? (status === "interrupted" ? "interrupted" : "completed") : "running",
+            // A call with no result keeps the child's terminal state: a failed
+            // or interrupted child must not report that call as completed.
+            status: finished ? (status === "completed" ? "completed" : status) : "running",
           });
         }
       }

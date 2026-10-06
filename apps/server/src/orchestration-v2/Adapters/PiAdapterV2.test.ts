@@ -2657,6 +2657,28 @@ describe("Pi subagent child-thread transcripts", () => {
       ],
     );
   });
+
+  it("keeps an unanswered example-extension tool call failed when the child fails", () => {
+    const entries = piExampleSubagentEntries(
+      {
+        messages: [
+          {
+            role: "assistant",
+            content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
+          },
+        ],
+      },
+      "failed",
+      "exited",
+    );
+    assert.deepEqual(
+      entries.map((entry) => [entry.kind, entry.kind === "assistant" ? entry.text : entry.status]),
+      [
+        ["tool", "failed"],
+        ["assistant", "Subagent failed: exited"],
+      ],
+    );
+  });
 });
 
 describe("PiRpc framing", () => {
