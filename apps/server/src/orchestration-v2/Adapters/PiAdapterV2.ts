@@ -660,6 +660,8 @@ export function makePiAdapterV2(
           task: string;
           model: string | null;
           startedAt: DateTime.Utc;
+          /** First observed completion time, kept when later receipts omit `endedAt`. */
+          completedAt: DateTime.Utc | null;
           status: "running" | "completed" | "failed" | "interrupted";
           signature: string;
         }
@@ -1599,7 +1601,9 @@ export function makePiAdapterV2(
             recordNumber(run, "startedAt"),
             existing?.startedAt ?? turn.toolStartedAt.get(toolCallId ?? "") ?? emittedAt,
           );
-          const completedAt = finished ? timestamp(recordNumber(run, "endedAt"), emittedAt) : null;
+          const completedAt = finished
+            ? timestamp(recordNumber(run, "endedAt"), existing?.completedAt ?? emittedAt)
+            : null;
           const subagentId = idAllocator.derive.nodeFromProviderItem({
             driver: PI_PROVIDER,
             nativeItemId: nativeTaskId,
@@ -1618,6 +1622,7 @@ export function makePiAdapterV2(
             task,
             model,
             startedAt,
+            completedAt,
             status,
             signature,
           });
@@ -3654,7 +3659,10 @@ function jsonShapeSignature(value: unknown): string {
   if (typeof value === "object" && value !== null) {
     return `{${Object.keys(value)
       .toSorted()
-      .map((key) => `${key}:${jsonShapeSignature((value as Record<string, unknown>)[key])}`)
+      .map(
+        (key) =>
+          `${jsonShapeSignature(key)}:${jsonShapeSignature((value as Record<string, unknown>)[key])}`,
+      )
       .join(",")}}`;
   }
   return typeof value === "string"
