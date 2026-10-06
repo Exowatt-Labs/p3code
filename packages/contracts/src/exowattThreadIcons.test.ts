@@ -14,7 +14,7 @@ describe("exowatt thread icons", () => {
   it("picks by keyword", () => {
     expect(fallbackExowattThreadIcon("Fix the login crash")).toBe("bug");
     expect(fallbackExowattThreadIcon("Review PR #212")).toBe("magnifying-glass-chart");
-    expect(fallbackExowattThreadIcon("Deploy gruntworks to prod")).toBe("rocket");
+    expect(fallbackExowattThreadIcon("Deploy feads to prod")).toBe("rocket");
     expect(fallbackExowattThreadIcon("Research Meshy pricing")).toBe("magnifying-glass");
     expect(fallbackExowattThreadIcon("Book the pugs a vet visit")).toBe("heart-pulse");
   });

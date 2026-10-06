@@ -184,7 +184,7 @@ const KEYWORD_RULES: ReadonlyArray<readonly [RegExp, ExowattThreadIconName]> = [
   [/\b(dog|pug|cat|pet)s?\b/, "paw"],
   [/\b(travel|flight|trip|hotel)\w*/, "plane"],
   [/\b(home|house|apartment)\w*/, "house"],
-  [/\b(agent|subagent|bot|grunt)\w*/, "robot"],
+  [/\b(agent|subagent|bot)\w*/, "robot"],
   [/\b(terminal|shell|cli|script|bash)\w*/, "terminal"],
   [/\b(code|implement|build|feature|port)\w*/, "code"],
 ];
