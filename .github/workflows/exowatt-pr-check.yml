@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SERVER_SHARDS: 5
+  SERVER_SHARDS: 4
   WEB_SHARDS: 3
 
 jobs:
@@ -72,11 +72,12 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Setup Vite+ and install
-        uses: ./.github/actions/vp-install
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
         with:
-          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
-          save-store: "true"
+          node-version-file: package.json
+          cache: true
+          run-install: true
 
       - name: Typecheck affected packages
         run: vp run --concurrency-limit 2 ${{ needs.changes.outputs.typecheck_filters }} typecheck
@@ -96,14 +97,21 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      # Why: plain apt-get stalled on azure.archive.ubuntu.com on 2026-10-07 until
+      # the job's 10-minute timeout (twice). The shared action adds mirror
+      # failover with 15 s timeouts, as ci.yml's build already uses.
+      - uses: ./.github/actions/setup-apt-mirrors
+
       - name: Install browser secret helper build libraries
+        timeout-minutes: 4
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
 
-      - name: Setup Vite+ and install
-        uses: ./.github/actions/vp-install
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
         with:
-          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
-          save-store: "true"
+          node-version-file: package.json
+          cache: true
+          run-install: true
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
@@ -132,11 +140,12 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Setup Vite+ and install
-        uses: ./.github/actions/vp-install
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
         with:
-          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
-          save-store: "true"
+          node-version-file: package.json
+          cache: true
+          run-install: true
 
       - name: Test web shard
         run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ env.WEB_SHARDS }}
@@ -152,7 +161,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -162,11 +171,12 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Setup Vite+ and install
-        uses: ./.github/actions/vp-install
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
         with:
-          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
-          save-store: "true"
+          node-version-file: package.json
+          cache: true
+          run-install: true
 
       - name: Test server shard
         run: vp run --filter t3 test --shard ${{ matrix.shard }}/${{ env.SERVER_SHARDS }}

@@ -92,11 +92,12 @@ jobs:
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
-      - name: Setup Vite+ and install
-        uses: ./.github/actions/vp-install
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
         with:
-          # Main pushes refresh the shared pnpm store cache that PR jobs restore.
-          save-store: ${{ github.event_name == 'push' && github.ref == 'refs/heads/exowatt/main' }}
+          node-version-file: package.json
+          cache: true
+          run-install: true
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron

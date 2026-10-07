@@ -24,8 +24,7 @@ const ignored = [
   /\.md$/i,
   /^docs\//,
   /^exowatt\/(?!affected-packages\.mjs$)/,
-  // The PR Check workflow and its install action change how every job runs.
-  /^\.github\/(?!workflows\/exowatt-pr-check\.yml$|actions\/vp-install\/)/,
+  /^\.github\/(?!workflows\/exowatt-pr-check\.yml$)/,
   /^\.cursor\//,
   /^\.claude\//,
   /^\.vscode\//,
