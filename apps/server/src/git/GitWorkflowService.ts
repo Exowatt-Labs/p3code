@@ -123,6 +123,11 @@ export class GitWorkflowService extends Context.Service<
     readonly switchRef: (
       input: VcsSwitchRefInput,
     ) => Effect.Effect<VcsSwitchRefResult, GitCommandError>;
+    readonly reattachDetachedHead: (input: {
+      readonly cwd: string;
+      readonly refName: string;
+      readonly expectedSha: string;
+    }) => Effect.Effect<{ readonly refName: string }, GitCommandError>;
     readonly renameBranch: (input: {
       readonly exactName?: boolean;
       readonly cwd: string;
