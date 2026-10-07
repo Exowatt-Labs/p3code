@@ -119,10 +119,12 @@ function bareToolName(name: string): string {
 }
 
 // Exact names (bare or prefixed, comma/space separated) load exactly those
-// tools; otherwise keywords rank name matches above description matches.
+// tools; otherwise keywords rank not-yet-loaded tools, name matches above
+// description matches, so repeating a query reaches lower-ranked matches.
 function findDeferredTools(
   query: string,
   catalog: ReadonlyArray<McpTool>,
+  loaded: ReadonlySet<string>,
   limit: number,
 ): McpTool[] {
   const byName = new Map(catalog.map((tool) => [tool.name.toLowerCase(), tool]));
@@ -133,6 +135,7 @@ function findDeferredTools(
   const terms = [...new Set(query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))];
   const scored: Array<{ tool: McpTool; score: number }> = [];
   for (const tool of catalog) {
+    if (loaded.has(tool.name)) continue;
     const name = tool.name.toLowerCase();
     const text = (tool.description ?? "").toLowerCase();
     let score = 0;
@@ -408,7 +411,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
           typeof input.limit === "number" && Number.isFinite(input.limit)
             ? Math.min(FIND_MAX_LIMIT, Math.max(1, Math.floor(input.limit)))
             : FIND_DEFAULT_LIMIT;
-        const matches = findDeferredTools(query, deferred, limit);
+        const matches = findDeferredTools(query, deferred, loaded, limit);
         if (matches.length === 0) {
           return {
             content: [{ type: "text", text: \`No t3-code tool matched "\${query}". Not loaded yet: \${names}.\` }],

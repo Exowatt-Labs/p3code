@@ -165,6 +165,9 @@ describe("Pi t3-code tool deferral", () => {
 
     await finder.execute("2", { query: "server settings" });
     assert.include(active(), "mcp__t3-code__settings_update");
+
+    const repeat = await finder.execute("3", { query: "settings", limit: 1 });
+    assert.include(repeat.content[0]!.text, "No t3-code tool matched");
   });
 
   it("keeps tools a resumed session already loaded", async () => {
