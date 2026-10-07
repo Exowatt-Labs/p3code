@@ -1,25 +1,33 @@
 # Exowatt internal T3 Code distro pipeline.
 name: exowatt-release
 #
-# Tracks upstream stable releases (not nightlies). On a new upstream stable
-# tag: rebases the exowatt/main patch stack onto it, builds an unsigned
-# (ad-hoc) arm64 DMG, publishes a GitHub Release on this repo, and bumps the
-# cask in Exowatt-Labs/homebrew-exowatt. Rebase conflicts and build failures
-# open an issue for the maintainer agent instead of shipping.
+# Pushes to exowatt/main build the merged HEAD on its current upstream base.
+# The weekday check still rebases onto new upstream stable tags. Both paths
+# publish an unsigned arm64 DMG and bump Exowatt-Labs/homebrew-exowatt;
+# rebase conflicts and build failures notify the maintainer agent.
 
 on:
+  push:
+    branches: [exowatt/main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/exowatt-pr-check.yml"
+      - ".github/workflows/windows-tests.yml"
   workflow_dispatch:
     inputs:
       upstream_tag:
-        description: "Upstream stable tag to build (default: latest stable release)"
+        description: "Upstream tag to rebase onto (empty: build exowatt/main HEAD as-is)"
         required: false
         default: ""
       force:
-        description: "Build even if already based on the resolved tag"
+        description: "Build even if already based on the specified upstream tag"
         type: boolean
         default: false
   schedule:
-    # Weekdays 09:17 ET: check for a new upstream stable release.
+    # Weekdays 14:17 UTC: check for a new upstream stable release.
     - cron: "17 14 * * 1-5"
 
 permissions:
@@ -28,26 +36,47 @@ permissions:
   # Dispatching the p3-notify relay workflow (Slack status updates).
   actions: write
 
-concurrency:
-  group: exowatt-release
-  cancel-in-progress: false
-
 env:
   UPSTREAM_REPO: pingdotgg/t3code
   TAP_REPO: Exowatt-Labs/homebrew-exowatt
 
 jobs:
   release:
+    # The release pushes its changelog commit with a deploy key (not GITHUB_TOKEN),
+    # so that push can trigger Actions. Ignore it and explicit skip markers.
+    if: >-
+      github.event_name != 'push' ||
+      (!startsWith(github.event.head_commit.message, 'exowatt: changelog: finalize ') &&
+       !contains(github.event.head_commit.message, '[skip release]'))
     runs-on: macos-15
     timeout-minutes: 150
+    # A skipped bot push must not occupy (or replace) a waiting merge release.
+    concurrency:
+      group: exowatt-release
+      cancel-in-progress: false
+      queue: max
     steps:
       - name: Check out patch branch
         uses: actions/checkout@v4
         with:
-          ref: exowatt/main
+          ref: ${{ github.event_name == 'push' && github.sha || 'exowatt/main' }}
           fetch-depth: 0
 
-      - name: Resolve upstream stable tag
+      - name: Check push lineage
+        if: github.event_name == 'push'
+        id: lineage
+        run: |
+          set -euo pipefail
+          git fetch origin "+refs/heads/exowatt/main:refs/remotes/origin/exowatt/main"
+          if git merge-base --is-ancestor "${GITHUB_SHA}" origin/exowatt/main; then
+            echo "skip=false" >> "${GITHUB_OUTPUT}"
+          else
+            # A queued stable rebase already published this change on a new
+            # lineage; do not publish the old pre-rebase SHA over it.
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Resolve upstream tag
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,9 +85,40 @@ jobs:
           set -euo pipefail
           if [ -n "${REQUESTED_TAG}" ]; then
             TAG="${REQUESTED_TAG}"
-          else
-            # `gh release view` without a tag resolves the latest non-prerelease.
+          elif [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
+            # The scheduled check tracks upstream stable releases, not nightlies.
             TAG="$(gh release view --repo "${UPSTREAM_REPO}" --json tagName --jq .tagName)"
+          else
+            # Pushes and no-tag dispatches build HEAD as-is. Origin does not
+            # mirror upstream tag refs, so compare upstream tags against commits
+            # already in the checked-out history, newest version first.
+            TAG=""
+            while IFS=$'\t' read -r candidate sha; do
+              if git cat-file -e "${sha}^{commit}" 2>/dev/null &&
+                 git merge-base --is-ancestor "${sha}" HEAD; then
+                TAG="${candidate}"
+                break
+              fi
+            done < <(
+              git ls-remote --tags "https://github.com/${UPSTREAM_REPO}.git" 'refs/tags/v*' |
+                awk -F '\t' '{
+                  tag = $2
+                  sub(/^refs\/tags\//, "", tag)
+                  sub(/\^\{\}$/, "", tag)
+                  if (tag ~ /^v[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]+\.[0-9]+)?$/) {
+                    raw = tag
+                    sub(/^v/, "", raw)
+                    split(raw, v, /[.-]/)
+                    # Numeric version order without GNU sort -V (macOS runner).
+                    printf "%012d.%012d.%012d.%d.%012d.%012d\t%s\t%s\n", \
+                      v[1], v[2], v[3], (v[4] == ""), v[5], v[6], tag, $1
+                  }
+                }' | LC_ALL=C sort -r | cut -f 2,3
+            )
+            if [ -z "${TAG}" ]; then
+              echo "::error::No upstream stable/nightly tag is an ancestor of HEAD."
+              exit 1
+            fi
           fi
           echo "Resolved upstream tag: ${TAG}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
@@ -69,8 +129,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.resolve.outputs.tag }}
           FORCE: ${{ inputs.force }}
+          REQUESTED_TAG: ${{ inputs.upstream_tag }}
         run: |
           set -euo pipefail
+          if [ "${{ steps.lineage.outputs.skip }}" = "true" ]; then
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] ||
+             { [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -z "${REQUESTED_TAG}" ]; }; then
+            echo "Building $(git rev-parse HEAD) on its existing upstream base; no rebase."
+            echo "skip=false" >> "${GITHUB_OUTPUT}"
+            echo "rebased=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           git config user.name "exowatt-t3-bot"
           git config user.email "software@exowatt.com"
           git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
@@ -176,15 +248,22 @@ jobs:
           RELVER: ${{ steps.release_version.outputs.relver }}
         run: |
           set -euo pipefail
+          git config user.name "exowatt-t3-bot"
+          git config user.email "software@exowatt.com"
           node scripts/exowatt-changelog-finalize.ts \
             --version "${RELVER}" \
             --upstream "$(v="${TAG#v}"; echo "${v%%-*}")" \
             --date "$(date -u +%F)"
           if git diff --quiet -- apps/web/src/components/exowatt/exowattChangelog.ts; then
             echo "changed=false" >> "${GITHUB_OUTPUT}"
+            if [ "${{ steps.rebase.outputs.rebased }}" = "true" ]; then
+              # Even when there are no notes, mark a scheduled rebase push so
+              # its deploy-key-triggered push does not publish a second release.
+              git commit --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"
+            fi
           else
             git add apps/web/src/components/exowatt/exowattChangelog.ts
-            git commit -m "exowatt: changelog: finalize ${RELVER}"
+            git commit -m "exowatt: changelog: finalize ${RELVER} [skip release]"
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
 
@@ -211,6 +290,31 @@ jobs:
           T3CODE_DESKTOP_VERSION: ${{ steps.release_version.outputs.relver }}
           T3CODE_DESKTOP_VERBOSE: "true"
         run: vp run dist:desktop:dmg:arm64
+
+      # An upstream rebase must be persisted before publication. A push run's
+      # changelog is different: a newer merge must not prevent its own release.
+      - name: Push release patch branch
+        if: >-
+          github.event_name != 'push' && steps.rebase.outputs.skip != 'true' &&
+          (steps.rebase.outputs.rebased == 'true' || steps.finalize_changelog.outputs.changed == 'true')
+        env:
+          # Write deploy key with DeployKey bypass on the exowatt/main ruleset.
+          # GITHUB_TOKEN cannot bypass the required "PR Check" status, and GitHub
+          # does not allow the Actions app itself as a ruleset bypass actor.
+          DEPLOY_KEY: ${{ secrets.EXOWATT_MAIN_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_KEY:-}" ]; then
+            echo "::error::EXOWATT_MAIN_DEPLOY_KEY secret not set; cannot push exowatt/main past the ruleset."
+            exit 1
+          fi
+          KEY_FILE="$(mktemp)"
+          printf '%s\n' "${DEPLOY_KEY}" > "${KEY_FILE}"
+          chmod 600 "${KEY_FILE}"
+          trap 'rm -f "${KEY_FILE}"' EXIT
+          GIT_SSH_COMMAND="ssh -i ${KEY_FILE} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git push --force-with-lease="exowatt/main:$(git rev-parse origin/exowatt/main)" \
+              "git@github.com:${GITHUB_REPOSITORY}.git" HEAD:exowatt/main
 
       - name: Publish release
         if: steps.rebase.outputs.skip != 'true'
@@ -261,30 +365,6 @@ jobs:
           echo "sha256=${SHA}" >> "${GITHUB_OUTPUT}"
           echo "phi_version=${PHI_VERSION}" >> "${GITHUB_OUTPUT}"
 
-      # Push a real rebase or the changelog commit made for a forced rebuild.
-      - name: Push release patch branch
-        if: >-
-          steps.rebase.outputs.skip != 'true' &&
-          (steps.rebase.outputs.rebased == 'true' || steps.finalize_changelog.outputs.changed == 'true')
-        env:
-          # Write deploy key with DeployKey bypass on the exowatt/main ruleset.
-          # GITHUB_TOKEN cannot bypass the required "PR Check" status, and GitHub
-          # does not allow the Actions app itself as a ruleset bypass actor.
-          DEPLOY_KEY: ${{ secrets.EXOWATT_MAIN_DEPLOY_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -z "${DEPLOY_KEY:-}" ]; then
-            echo "::error::EXOWATT_MAIN_DEPLOY_KEY secret not set; cannot push exowatt/main past the ruleset."
-            exit 1
-          fi
-          KEY_FILE="$(mktemp)"
-          printf '%s\n' "${DEPLOY_KEY}" > "${KEY_FILE}"
-          chmod 600 "${KEY_FILE}"
-          trap 'rm -f "${KEY_FILE}"' EXIT
-          GIT_SSH_COMMAND="ssh -i ${KEY_FILE} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-            git push --force-with-lease="exowatt/main:$(git rev-parse origin/exowatt/main)" \
-              "git@github.com:${GITHUB_REPOSITORY}.git" HEAD:exowatt/main
-
       - name: Bump Homebrew cask
         if: steps.rebase.outputs.skip != 'true'
         env:
@@ -306,6 +386,28 @@ jobs:
           git add Casks/p3-code.rb
           git commit -m "t3-code-exowatt ${RELVER}"
           git push
+
+      # A push run has already published its exact triggering SHA. A later merge
+      # may have advanced main during the build; don't block this release or
+      # overwrite that merge just to persist the local changelog rotation.
+      - name: Push merge changelog
+        if: github.event_name == 'push' && steps.finalize_changelog.outputs.changed == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.EXOWATT_MAIN_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_KEY:-}" ]; then
+            echo "::warning::EXOWATT_MAIN_DEPLOY_KEY is not set; the release is published but the changelog commit was not pushed."
+            exit 0
+          fi
+          KEY_FILE="$(mktemp)"
+          printf '%s\n' "${DEPLOY_KEY}" > "${KEY_FILE}"
+          chmod 600 "${KEY_FILE}"
+          trap 'rm -f "${KEY_FILE}"' EXIT
+          if ! GIT_SSH_COMMAND="ssh -i ${KEY_FILE} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git push "git@github.com:${GITHUB_REPOSITORY}.git" HEAD:exowatt/main; then
+            echo "::warning::A newer merge advanced exowatt/main; release and cask were published, but this changelog rotation could not fast-forward. Reconcile pending notes on the next release."
+          fi
 
       # After the cask bump so `brew upgrade` is actionable when announced.
       - name: Notify release published

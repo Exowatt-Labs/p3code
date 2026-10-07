@@ -16,8 +16,22 @@ interface WorkflowStep {
 }
 
 interface ReleaseWorkflow {
+  readonly on: {
+    readonly push: {
+      readonly branches: ReadonlyArray<string>;
+      readonly "paths-ignore": ReadonlyArray<string>;
+    };
+    readonly schedule: ReadonlyArray<{ readonly cron: string }>;
+    readonly workflow_dispatch: unknown;
+  };
   readonly jobs: {
     readonly release: {
+      readonly if: string;
+      readonly concurrency: {
+        readonly group: string;
+        readonly "cancel-in-progress": boolean;
+        readonly queue: string;
+      };
       readonly "runs-on": string;
       readonly steps: ReadonlyArray<WorkflowStep>;
     };
@@ -43,7 +57,7 @@ function stepNamed(name: string): WorkflowStep {
 it("keeps the P3 release deterministic and desktop-only", () => {
   assert.equal(release["runs-on"], "macos-15");
   assert.deepStrictEqual(stepNamed("Check out patch branch").with, {
-    ref: "exowatt/main",
+    ref: "${{ github.event_name == 'push' && github.sha || 'exowatt/main' }}",
     "fetch-depth": 0,
   });
 
@@ -76,7 +90,10 @@ it("stamps one release version into the app bundle, updater, and published asset
   assert.include(finalize.run ?? "", "scripts/exowatt-changelog-finalize.ts");
   assert.include(finalize.run ?? "", '--version "${RELVER}"');
   assert.include(finalize.run ?? "", '--upstream "$(v="${TAG#v}"; echo "${v%%-*}")"');
-  assert.include(finalize.run ?? "", 'git commit -m "exowatt: changelog: finalize ${RELVER}"');
+  assert.include(
+    finalize.run ?? "",
+    'git commit -m "exowatt: changelog: finalize ${RELVER} [skip release]"',
+  );
   const buildIndex = release.steps.indexOf(stepNamed("Build unsigned arm64 DMG"));
   const finalizeIndex = release.steps.indexOf(finalize);
   assert.isBelow(stampIndex, finalizeIndex);
@@ -85,6 +102,41 @@ it("stamps one release version into the app bundle, updater, and published asset
   const publish = stepNamed("Publish release");
   assert.equal(publish.env?.RELVER, "${{ steps.release_version.outputs.relver }}");
   assert.notInclude(publish.run ?? "", 'RELVER="${BASEVER}-exowatt.${GITHUB_RUN_NUMBER}"');
+});
+
+it("releases each merged HEAD on its existing upstream base without looping", () => {
+  assert.deepStrictEqual(workflow.on.push.branches, ["exowatt/main"]);
+  assert.include(workflow.on.push["paths-ignore"], "docs/**");
+  assert.notInclude(workflow.on.push["paths-ignore"], ".github/workflows/exowatt-release.yml");
+  assert.equal(workflow.on.schedule[0]?.cron, "17 14 * * 1-5");
+  assert.property(workflow.on, "workflow_dispatch");
+  assert.equal(release.concurrency.group, "exowatt-release");
+  assert.isFalse(release.concurrency["cancel-in-progress"]);
+  assert.equal(release.concurrency.queue, "max");
+  assert.include(
+    release.if,
+    "startsWith(github.event.head_commit.message, 'exowatt: changelog: finalize '",
+  );
+  assert.include(release.if, "contains(github.event.head_commit.message, '[skip release]')");
+
+  const resolve = stepNamed("Resolve upstream tag");
+  assert.include(resolve.run ?? "", 'elif [ "${GITHUB_EVENT_NAME}" = "schedule" ]');
+  assert.include(resolve.run ?? "", "git ls-remote --tags");
+  assert.include(resolve.run ?? "", 'git merge-base --is-ancestor "${sha}" HEAD');
+  assert.include(resolve.run ?? "", "LC_ALL=C sort -r | cut -f 2,3");
+  const lineage = stepNamed("Check push lineage");
+  assert.include(
+    lineage.run ?? "",
+    'git merge-base --is-ancestor "${GITHUB_SHA}" origin/exowatt/main',
+  );
+  const rebase = stepNamed("Rebase patch stack onto upstream tag");
+  assert.include(rebase.run ?? "", 'if [ "${{ steps.lineage.outputs.skip }}" = "true" ]; then');
+  assert.include(rebase.run ?? "", '[ "${GITHUB_EVENT_NAME}" = "push" ]');
+  assert.include(rebase.run ?? "", '[ -z "${REQUESTED_TAG}" ]');
+  assert.include(
+    stepNamed("Finalize Exowatt changelog").run ?? "",
+    'git commit --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"',
+  );
 });
 
 it("never rewrites exowatt/main when the stack is already on the upstream tag", () => {
@@ -102,9 +154,23 @@ it("never rewrites exowatt/main when the stack is already on the upstream tag", 
   assert.isAbove(rebaseCall, forcedRebuild);
 
   const push = stepNamed("Push release patch branch") as WorkflowStep & { readonly if?: string };
+  assert.include(String(push.if), "github.event_name != 'push'");
   assert.include(String(push.if), "steps.rebase.outputs.rebased == 'true'");
   assert.include(String(push.if), "steps.finalize_changelog.outputs.changed == 'true'");
   assert.include(String(push.run), "--force-with-lease");
+  assert.isBelow(release.steps.indexOf(push), release.steps.indexOf(stepNamed("Publish release")));
+
+  const mergePush = stepNamed("Push merge changelog") as WorkflowStep & { readonly if?: string };
+  assert.include(String(mergePush.if), "github.event_name == 'push'");
+  assert.include(
+    String(mergePush.run),
+    'git push "git@github.com:${GITHUB_REPOSITORY}.git" HEAD:exowatt/main',
+  );
+  assert.include(String(mergePush.run), "if ! GIT_SSH_COMMAND=");
+  assert.isBelow(
+    release.steps.indexOf(stepNamed("Bump Homebrew cask")),
+    release.steps.indexOf(mergePush),
+  );
 });
 
 it("attaches the bundled P3 server tarball to the release for remote hosts", () => {

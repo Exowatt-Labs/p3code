@@ -5,16 +5,18 @@ This repo is Exowatt's internal distribution of
 
 ## How it works
 
-- `exowatt/main` = the latest **upstream stable tag** + a small, ordered patch
+- `exowatt/main` = an upstream stable or nightly tag + a small, ordered patch
   stack (every Exowatt change is its own commit on top of the tag).
 - The [`exowatt-release`](../.github/workflows/exowatt-release.yml) workflow
-  checks for new upstream stable releases on weekdays (and on manual dispatch):
-  1. Rebases the patch stack onto the new tag. Conflicts abort the run and open
-     a `pipeline-conflict` issue for the maintainer agent.
-  2. Builds an unsigned (ad-hoc signed) arm64 DMG with
-     `pnpm dist:desktop:dmg:arm64`.
-  3. Publishes a GitHub Release `v<upstream>-exowatt.<run>` with the DMG.
-  4. Bumps the cask in `Exowatt-Labs/homebrew-exowatt`.
+  builds eligible merges to `exowatt/main` from that exact commit without a
+  rebase. The weekday check rebases onto a newly published upstream **stable**
+  tag; manual dispatch with an explicit tag can do the same, while a no-tag
+  dispatch builds HEAD as-is. Rebase conflicts abort the run and open a
+  `pipeline-conflict` issue for the maintainer agent. Every build publishes an
+  unsigned (ad-hoc signed) arm64 DMG as a GitHub Release
+  `v<upstream-base>-exowatt.<run>` and bumps the cask in
+  `Exowatt-Labs/homebrew-exowatt`. Upstream nightly tags contribute their
+  `X.Y.Z` base, not the nightly suffix.
 
 ## Installing
 
@@ -145,8 +147,8 @@ one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
 - Upstream release and preview workflows are not P3's release path. `release.yml`
   remains on disk because an upstream test reads it, but is disabled in the
   Actions UI — leave it disabled after every rebase. `ci.yml` is also on disk,
-  trimmed to GitHub-hosted runners (no Blacksmith) for non-gate checks; `PR
-  Check` remains the sole required status.
+  trimmed to GitHub-hosted runners (no Blacksmith) for non-gate checks; `PR Check`
+  remains the sole required status.
 - Copilot code review and CodeQL are org-level rules, not repo workflows; they
   do not block merge.
 
