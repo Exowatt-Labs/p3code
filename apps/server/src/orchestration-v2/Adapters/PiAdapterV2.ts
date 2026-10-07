@@ -56,6 +56,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/unstable/process";
@@ -116,7 +117,6 @@ const STREAM_FLUSH_MS = 50;
 const PI_REQUEST_TIMEOUT_MS = 15_000;
 // Session lifecycle hooks reload extensions, MCP servers and language servers.
 const PI_SESSION_TIMEOUT_MS = 60_000;
-const PI_SKILL_DISCOVERY_TIMEOUT_MS = 4_000;
 const PI_UNSOLICITED_ACTIVITY_ERROR =
   "Pi started agent work outside an active T3 turn. The session was stopped to prevent invisible tool execution.";
 const SETTLE_PROBE_MAX_ATTEMPTS = 3;
@@ -574,29 +574,33 @@ export function makePiAdapterV2(
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
       });
-      const connection: PiRpcConnection = yield* makePiRpcConnection({
-        command: options.settings.binaryPath || "pi",
-        args: launch.args,
-        cwd,
-        env: launch.env,
-      }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.spawner),
-        Effect.mapError(
-          (cause) =>
-            new ProviderAdapter.ProviderAdapterOpenSessionError({
-              driver: PI_PROVIDER,
-              providerSessionId: input.providerSessionId,
-              cause,
-            }),
-        ),
-      );
-      const discoverSkillNames = connection
-        .request({ type: "get_commands" }, PI_SKILL_DISCOVERY_TIMEOUT_MS)
-        .pipe(
-          Effect.map(
-            (data) => new Set(parsePiDiscoveredCommands(data).skills.map((skill) => skill.name)),
+      const spawnConnection = () =>
+        makePiRpcConnection({
+          command: options.settings.binaryPath || "pi",
+          args: launch.args,
+          cwd,
+          env: launch.env,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, options.spawner),
+          Effect.provideService(Scope.Scope, scope),
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterOpenSessionError({
+                driver: PI_PROVIDER,
+                providerSessionId: input.providerSessionId,
+                cause,
+              }),
           ),
         );
+      let connection: PiRpcConnection = yield* spawnConnection();
+      let connectionRetired = false;
+      const discoverSkillNames = Effect.suspend(() =>
+        connection.request({ type: "get_commands" }, PI_SESSION_TIMEOUT_MS),
+      ).pipe(
+        Effect.map(
+          (data) => new Set(parsePiDiscoveredCommands(data).skills.map((skill) => skill.name)),
+        ),
+      );
       let skillNames: Set<string> | null = null;
 
       const now = yield* DateTime.now;
@@ -764,8 +768,23 @@ export function makePiAdapterV2(
         return null;
       };
 
-      const lifecycleRequest = (record: PiRpcRecord) =>
+      const retireConnection = Effect.suspend(() => {
+        connectionRetired = true;
+        return connection.terminate;
+      });
+
+      // Phi can still be loading extensions/MCP or recomputing context in a
+      // model_select hook. Setup is session work, not a 15-second turn RPC.
+      const setupRequest = (record: PiRpcRecord) =>
         request(record, PI_SESSION_TIMEOUT_MS).pipe(
+          Effect.catchTags({
+            PiRpcTimeoutError: (error) => retireConnection.pipe(Effect.andThen(Effect.fail(error))),
+          }),
+          Effect.onInterrupt(() => connection.terminate),
+        );
+
+      const lifecycleRequest = (record: PiRpcRecord) =>
+        setupRequest(record).pipe(
           // A local timeout does not cancel Pi's lifecycle hook. Retire the
           // process before fallback can race its eventual switch/new-session.
           Effect.tapError((error) =>
@@ -775,11 +794,6 @@ export function makePiAdapterV2(
               errorTag: error._tag,
             }),
           ),
-          Effect.catchTags({
-            PiRpcTimeoutError: (error) =>
-              connection.terminate.pipe(Effect.andThen(Effect.fail(error))),
-          }),
-          Effect.onInterrupt(() => connection.terminate),
         );
 
       const tokenUsageFromStats = (
@@ -2644,58 +2658,65 @@ export function makePiAdapterV2(
         for (const event of wake.events.splice(0)) yield* handleSessionEvent(event);
       });
 
-      yield* Effect.gen(function* () {
-        while (true) {
-          const event = yield* Queue.take(connection.events);
-          yield* sessionEventPermit.withPermits(1)(handleSessionEvent(event));
-        }
-      }).pipe(
-        Effect.catchCause((cause) =>
-          sessionEventPermit.withPermits(1)(
-            Effect.gen(function* () {
-              // Transport death finalizes any live turn. Stop-with-restart
-              // closes the provider stream cleanly; only an unexpected death
-              // is surfaced as an event-stream failure.
-              for (const wake of wakes.splice(0)) wake.dropped = true;
-              const state = threadState;
-              const interrupted = state?.activeTurn?.interrupted === true;
-              if (state?.activeTurn != null) {
-                state.activeTurn.failure = interrupted
-                  ? null
-                  : makeProviderFailure({
+      const startEventPump = (pumpConnection: PiRpcConnection) =>
+        Effect.gen(function* () {
+          while (true) {
+            const event = yield* Queue.take(pumpConnection.events);
+            if (pumpConnection !== connection || connectionRetired) return;
+            yield* sessionEventPermit.withPermits(1)(handleSessionEvent(event));
+          }
+        }).pipe(
+          Effect.catchCause((cause) =>
+            sessionEventPermit.withPermits(1)(
+              Effect.gen(function* () {
+                // Setup retirement is recoverable in registerThread. Its old
+                // event stream must not poison the replacement runtime.
+                if (pumpConnection !== connection || connectionRetired) return;
+                // Transport death finalizes any live turn. Stop-with-restart
+                // closes the provider stream cleanly; only an unexpected death
+                // is surfaced as an event-stream failure.
+                for (const wake of wakes.splice(0)) wake.dropped = true;
+                const state = threadState;
+                const interrupted = state?.activeTurn?.interrupted === true;
+                if (state?.activeTurn != null) {
+                  state.activeTurn.failure = interrupted
+                    ? null
+                    : makeProviderFailure({
+                        cause,
+                        message: `${label} process exited unexpectedly.`,
+                        class: "transport_error",
+                      });
+                  yield* finalizeTurn(state, false);
+                }
+                if (unsolicitedActivityDetected) {
+                  yield* updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
+                  yield* Queue.end(events);
+                } else if (stopRequested) {
+                  yield* updateProviderSession("stopped", null);
+                  yield* Queue.end(events);
+                } else {
+                  yield* updateProviderSession(
+                    "error",
+                    interrupted
+                      ? `${label} process was stopped.`
+                      : `${label} process exited unexpectedly.`,
+                  );
+                  yield* Queue.fail(
+                    events,
+                    new ProviderAdapter.ProviderAdapterEventStreamError({
+                      driver: PI_PROVIDER,
+                      providerSessionId: input.providerSessionId,
                       cause,
-                      message: `${label} process exited unexpectedly.`,
-                      class: "transport_error",
-                    });
-                yield* finalizeTurn(state, false);
-              }
-              if (unsolicitedActivityDetected) {
-                yield* updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
-                yield* Queue.end(events);
-              } else if (stopRequested) {
-                yield* updateProviderSession("stopped", null);
-                yield* Queue.end(events);
-              } else {
-                yield* updateProviderSession(
-                  "error",
-                  interrupted
-                    ? `${label} process was stopped.`
-                    : `${label} process exited unexpectedly.`,
-                );
-                yield* Queue.fail(
-                  events,
-                  new ProviderAdapter.ProviderAdapterEventStreamError({
-                    driver: PI_PROVIDER,
-                    providerSessionId: input.providerSessionId,
-                    cause,
-                  }),
-                );
-              }
-            }),
+                    }),
+                  );
+                }
+              }),
+            ),
           ),
-        ),
-        Effect.forkIn(scope),
-      );
+          Effect.forkIn(scope),
+        );
+
+      yield* startEventPump(connection);
 
       // Discovery can invoke extension code and therefore raise a blocking
       // UI request. Start it only after the event pump exists, and never hold
@@ -2715,6 +2736,20 @@ export function makePiAdapterV2(
       ) {
         if (threadState !== null && threadState.activeTurn !== null) {
           return yield* protocolError("Cannot register a Pi thread while a turn is active");
+        }
+        if (connectionRetired) {
+          connection = yield* spawnConnection();
+          connectionRetired = false;
+          threadState = null;
+          appliedModel = null;
+          appliedThinking = null;
+          appliedSessionName = null;
+          baselineModel = null;
+          baselineThinking = null;
+          contextWindow = null;
+          modelsDiscovered = false;
+          skillNames = null;
+          yield* startEventPump(connection);
         }
         const existing = threadInput.existingProviderThread;
         const resumeId = existing?.nativeThreadRef?.nativeId;
@@ -2740,10 +2775,10 @@ export function makePiAdapterV2(
             return yield* protocolError("A Pi extension cancelled the session switch");
           }
         }
-        const stateData = yield* request({ type: "get_state" });
+        const stateData = yield* setupRequest({ type: "get_state" });
         if (!modelsDiscovered) {
-          const modelsData = yield* request({ type: "get_available_models" }).pipe(
-            Effect.orElseSucceed(() => undefined),
+          const modelsData = yield* setupRequest({ type: "get_available_models" }).pipe(
+            Effect.catchTags({ PiRpcError: () => Effect.succeed(undefined) }),
           );
           const models = recordField(modelsData, "models");
           if (Array.isArray(models)) {
@@ -2765,6 +2800,21 @@ export function makePiAdapterV2(
         }
         if (baselineThinking === null && appliedThinking === null) {
           baselineThinking = recordString(stateData, "thinkingLevel") ?? null;
+        }
+        // A resumed Phi session often already has the requested model. Its
+        // session-only selection need not replay model_select/context-budget
+        // hooks. Plain Pi still sends set_model to persist its global default.
+        const stateModel = recordField(stateData, "model");
+        const stateProvider = recordString(stateModel, "provider");
+        const stateModelId = recordString(stateModel, "id");
+        if (
+          options.flavor?.sessionScopedModelSwitch === true &&
+          threadInput.modelSelection.model !== PI_INHERIT_MODEL_SLUG &&
+          stateProvider !== undefined &&
+          stateModelId !== undefined &&
+          threadInput.modelSelection.model === `${stateProvider}/${stateModelId}`
+        ) {
+          appliedModel = threadInput.modelSelection.model;
         }
         // switch_session accepts a file path, not Pi's display session UUID.
         const nativeId = recordString(stateData, "sessionFile");
@@ -2810,8 +2860,8 @@ export function makePiAdapterV2(
         threadState = { providerThread, activeTurn: null };
         // Baseline the session-tree leaf so the first turn's user entry can
         // be located with a `since` cursor instead of a full entry scan.
-        const baselineEntries = yield* request({ type: "get_entries" }).pipe(
-          Effect.orElseSucceed(() => undefined),
+        const baselineEntries = yield* setupRequest({ type: "get_entries" }).pipe(
+          Effect.catchTags({ PiRpcError: () => Effect.succeed(undefined) }),
         );
         lastKnownLeaf = recordString(baselineEntries, "leafId") ?? null;
         // A successful full baseline makes the cursor trustworthy again. Only
@@ -2833,7 +2883,7 @@ export function makePiAdapterV2(
           // Returning to "Pi default" after an explicit pick has to replay the
           // captured baseline, otherwise Pi stays on the last model applied.
           if (appliedModel !== null && baselineModel !== null) {
-            const restoredModel = yield* request({
+            const restoredModel = yield* setupRequest({
               type: "set_model",
               ...baselineModel,
               ...setModelScope,
@@ -2857,7 +2907,7 @@ export function makePiAdapterV2(
             baselineThinking !== null &&
             appliedThinking !== baselineThinking
           ) {
-            yield* request({ type: "set_thinking_level", level: baselineThinking });
+            yield* setupRequest({ type: "set_thinking_level", level: baselineThinking });
             appliedThinking = null;
           }
         } else if (modelSelection.model !== appliedModel) {
@@ -2867,7 +2917,7 @@ export function makePiAdapterV2(
               `Pi model '${modelSelection.model}' must use provider/model format`,
             );
           }
-          const selectedModel = yield* request({
+          const selectedModel = yield* setupRequest({
             type: "set_model",
             provider: parsed.provider,
             modelId: parsed.modelId,
@@ -2888,7 +2938,7 @@ export function makePiAdapterV2(
           thinking !== appliedThinking &&
           PI_THINKING_LEVELS.has(thinking)
         ) {
-          yield* request({ type: "set_thinking_level", level: thinking });
+          yield* setupRequest({ type: "set_thinking_level", level: thinking });
           appliedThinking = thinking;
         }
       });
@@ -2991,6 +3041,16 @@ export function makePiAdapterV2(
           }),
         startTurn: (turnInput) =>
           Effect.gen(function* () {
+            // The manager can cache a successful thread load across turns.
+            // A failed selection after that load still needs a fresh process.
+            if (connectionRetired) {
+              yield* registerThread({
+                threadId: turnInput.threadId,
+                modelSelection: turnInput.modelSelection,
+                runtimePolicy: turnInput.runtimePolicy,
+                existingProviderThread: turnInput.providerThread,
+              });
+            }
             const state = threadState;
             if (state === null) {
               return yield* protocolError("Pi session has no registered thread");
