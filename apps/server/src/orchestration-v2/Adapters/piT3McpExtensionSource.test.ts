@@ -7,6 +7,7 @@ import {
   PI_T3_FIND_TOOLS_NAME,
   PI_T3_LOADED_TOOL_ENTRY,
   PI_T3_MCP_EXTENSION_SOURCE,
+  PI_T3_ORCHESTRATION_INSTRUCTIONS,
 } from "./piT3McpExtensionSource.ts";
 
 type RequestHook = (
@@ -77,6 +78,8 @@ const FAKE_MCP_TOOLS = [
     description: "Delegate one task to a child agent of this thread. More detail.",
   },
   { name: "t3_thread_read", description: "Read a thread." },
+  { name: "t3_thread_launch", description: "Create an ordinary top-level thread." },
+  { name: "preview_open", description: "Open the shared preview." },
   { name: "schedule_task", description: "Create persistent recurring work in the app scheduler." },
   { name: "settings_update", description: "Change server settings with a sparse patch." },
   { name: "theme_set", description: "Set this environment's theme." },
@@ -135,7 +138,7 @@ async function loadExtensionWithTools(branch: unknown[] = []) {
       sessionManager: { getBranch: () => branch },
     },
   );
-  return { tools, appended, active: () => active };
+  return { tools, handlers, appended, active: () => active };
 }
 
 describe("Pi t3-code tool deferral", () => {
@@ -152,7 +155,10 @@ describe("Pi t3-code tool deferral", () => {
     );
     assert.isUndefined(tools.get("mcp__t3-code__delegate_task")?.promptGuidelines);
     const finder = tools.get(PI_T3_FIND_TOOLS_NAME)!;
-    assert.include(finder.description, "schedule_task, settings_update, theme_set");
+    assert.include(
+      finder.description,
+      "t3_thread_launch, preview_open, schedule_task, settings_update, theme_set",
+    );
 
     const exact = await finder.execute("1", { query: "mcp__t3-code__schedule_task, theme_set" });
     assert.include(exact.content[0]!.text, "mcp__t3-code__schedule_task, mcp__t3-code__theme_set");
@@ -180,5 +186,32 @@ describe("Pi t3-code tool deferral", () => {
 
   it("keeps every core tool name on the t3-code MCP surface", () => {
     for (const name of PI_T3_EAGER_TOOLS) assert.match(name, /^[a-z0-9_]+$/);
+  });
+});
+
+describe("Pi orchestration instructions", () => {
+  it("keeps the shared hard rules in compact form", () => {
+    for (const rule of [
+      "Use native subagent tools only for same-provider work they support",
+      "never replace delegation with thread creation",
+      "only when the user explicitly asks for separate/new/top-level threads",
+      'never merely for "subagent" or parallel delegated work',
+      "Omitting it selects root, not your worktree",
+      "check `t3_thread_list` before retrying",
+      "[title](p3://thread/<threadId>)",
+      "Register every pull request you open with `link_pull_request`",
+      "full GitHub URL, never a bare number",
+    ]) {
+      assert.include(PI_T3_ORCHESTRATION_INSTRUCTIONS, rule);
+    }
+  });
+
+  it("appends the compact rules, not the shared harness notes, to Pi's system prompt", async () => {
+    const { handlers } = await loadExtensionWithTools();
+    const result = handlers.get("before_agent_start")!({ systemPrompt: "Base." }, {}) as {
+      systemPrompt: string;
+    };
+    assert.equal(result.systemPrompt, `Base.\n\n${PI_T3_ORCHESTRATION_INSTRUCTIONS}`);
+    assert.notInclude(result.systemPrompt, "ACP fallback");
   });
 });
