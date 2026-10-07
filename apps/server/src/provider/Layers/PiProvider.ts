@@ -169,6 +169,7 @@ const discoverPiViaRpc = (
       mcpSession: undefined,
       extensionPath: undefined,
       ephemeral: true,
+      disableMcp: true,
     });
     const connection = yield* makePiRpcConnection({
       command: piSettings.binaryPath || flavor.defaultBinary,
