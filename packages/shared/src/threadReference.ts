@@ -1,6 +1,11 @@
 export function threadReferenceMarkdown(title: string, threadId: string): string {
   const safeTitle = title.replaceAll("\\", "\\\\").replaceAll("[", "\\[").replaceAll("]", "\\]");
-  return `[${safeTitle}](p3://thread/${encodeURIComponent(threadId)})`;
+  // encodeURIComponent leaves ')' literal, which ends a Markdown link destination.
+  const safeId = encodeURIComponent(threadId).replace(
+    /[!'()*]/gu,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `[${safeTitle}](p3://thread/${safeId})`;
 }
 
 export interface ThreadReferenceCopyTarget {

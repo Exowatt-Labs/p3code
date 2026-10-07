@@ -15,6 +15,18 @@ describe("T3 orchestration provider instructions", () => {
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "cross-provider");
   });
 
+  it("instructs agents to link other threads and PRs", () => {
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "[title](p3://thread/<threadId>)");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "thread:project:");
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "percent-encode it as a single URL path segment",
+    );
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "including Markdown delimiters such as `)`");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Escape backslashes and square brackets");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "full GitHub URLs, never bare PR numbers");
+  });
+
   it("documents structured schedules instead of JSON strings", () => {
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "structured object, never as JSON text");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, '"everyMs":3600000');

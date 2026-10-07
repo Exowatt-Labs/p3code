@@ -7,6 +7,9 @@ describe("threadReferenceMarkdown", () => {
     expect(threadReferenceMarkdown("Fix [links] \\now", "thread/1")).toBe(
       "[Fix \\[links\\] \\\\now](p3://thread/thread%2F1)",
     );
+    expect(threadReferenceMarkdown("Review", "thread:project:abc:delegated-task:request)1")).toBe(
+      "[Review](p3://thread/thread%3Aproject%3Aabc%3Adelegated-task%3Arequest%291)",
+    );
   });
 });
 
