@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "New threads now start with the Hub collapsed, leaving more room for chat; your saved preference to open the Hub automatically still applies.",
+    ],
   },
   {
     version: "0.0.46-exowatt.129",
