@@ -348,6 +348,43 @@ function invalidOptionSelections(
   return problems;
 }
 
+/**
+ * Carries the parent's option selections onto a delegated target that only
+ * overrides the model, dropping any option the target model does not
+ * advertise under the same id and clamping a `select` value to one of its
+ * choices (falling back to the model's own default choice, or dropping the
+ * option, when the inherited value is not offered). Options are inherited
+ * one invariant at a time, by design: a `thinkingLevel`/effort selection is
+ * meaningful across most models in the catalog, but another model-specific
+ * option carried verbatim onto an unrelated model would be silent noise at
+ * best and a wrong setting at worst.
+ */
+function inheritableOptionSelections(
+  inherited: ReadonlyArray<ProviderOptionSelection> | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ReadonlyArray<ProviderOptionSelection> {
+  if (inherited === undefined || descriptors === undefined || descriptors.length === 0) return [];
+  const result: Array<ProviderOptionSelection> = [];
+  for (const selection of inherited) {
+    const descriptor = descriptors.find((candidate) => candidate.id === selection.id);
+    if (descriptor === undefined) continue;
+    if (descriptor.type === "boolean") {
+      if (typeof selection.value === "boolean") result.push(selection);
+      continue;
+    }
+    if (descriptor.type === "select") {
+      const exact = descriptor.options.find((choice) => choice.id === selection.value);
+      if (exact !== undefined) {
+        result.push(selection);
+        continue;
+      }
+      const fallback = descriptor.options.find((choice) => choice.isDefault === true);
+      if (fallback !== undefined) result.push({ id: selection.id, value: fallback.id });
+    }
+  }
+  return result;
+}
+
 function taskStatusForRun(
   run: Pick<OrchestrationV2Run, "status" | "restartCancelledBackgroundWork"> | undefined,
 ): OrchestratorMcpDelegateTaskResult["status"] {
@@ -1330,6 +1367,27 @@ const make = Effect.gen(function* () {
         }
       }
 
+      if (
+        instanceId === inheritedSelection.instanceId &&
+        model === inheritedSelection.model &&
+        requestedOptions === undefined
+      ) {
+        return { modelSelection: inheritedSelection };
+      }
+      if (requestedOptions !== undefined) {
+        return { modelSelection: { instanceId, model, options: requestedOptions } };
+      }
+      // A target that only overrides the model (same or different provider
+      // instance) still inherits the parent's effort/reasoning level unless
+      // it explicitly supplies its own options. Without this, every model
+      // switch silently dropped the parent's effort and the child ran at
+      // whatever default the new model happens to pick (often its lowest).
+      const targetDescriptors = provider.models.find((candidate) => candidate.slug === model)
+        ?.capabilities?.optionDescriptors;
+      const inheritedOptions = inheritableOptionSelections(
+        inheritedSelection.options,
+        targetDescriptors,
+      );
       return {
         modelSelection:
           instanceId === inheritedSelection.instanceId &&
