@@ -585,8 +585,18 @@ export const layer: Layer.Layer<
               }),
             );
             if (switchResult._tag === "Failure" || switchResult.success.refName !== branch) {
+              // Only forward a validated object ID from the driver, never the
+              // raw Git error (which may include a private worktree path).
+              const recoverySha =
+                switchResult._tag === "Failure"
+                  ? /\bcommit ([a-f0-9]{40}(?:[a-f0-9]{24})?)\b/u.exec(
+                      switchResult.failure.detail,
+                    )?.[1]
+                  : undefined;
               yield* settleWorktreeFailure(
-                `The detached thread worktree could not be safely reattached to its recorded branch "${branch}". Inspect its Git state before retrying; another process may have changed it.`,
+                recoverySha === undefined
+                  ? `The detached thread worktree could not be safely reattached to its recorded branch "${branch}". Inspect its Git state and HEAD reflog before retrying; another process may have changed it.`
+                  : `The detached thread worktree changed during reattachment. Its original commit ${recoverySha} remains in the HEAD reflog; inspect its Git state before retrying.`,
               );
               return;
             }

@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
 import * as Cache from "effect/Cache";
 import * as Data from "effect/Data";
 import * as Crypto from "effect/Crypto";
@@ -3675,6 +3677,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           failure("Detached HEAD or recorded branch changed before reattachment."),
         );
       }
+      // Git's HEAD reflog records the actual detached OID at checkout, even
+      // when another process commits after our preflight. Without that journal
+      // we cannot prove which commit to restore, so fail before switching.
+      const headReflog = yield* executeGit(
+        "GitVcsDriver.reattachDetachedHead.reflog",
+        input.cwd,
+        ["reflog", "exists", "HEAD"],
+        { allowNonZeroExit: true, timeoutMs: 5_000 },
+      );
+      if (headReflog.exitCode !== 0) {
+        return yield* Effect.fail(
+          failure("HEAD reflog is unavailable; cannot safely reattach the detached commit."),
+        );
+      }
+      const reflogAction = `t3-reattach-${NodeCrypto.randomUUID()}`;
       // Git switch enforces sibling-worktree branch occupancy (unlike direct
       // symbolic-ref updates) and does not resolve a branch name as a file.
       yield* executeGit(
@@ -3683,10 +3700,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ["switch", "--no-guess", input.refName],
         {
           timeoutMs: 10_000,
+          env: { GIT_REFLOG_ACTION: reflogAction },
           fallbackErrorDetail: "Could not switch to the recorded branch; inspect Git state.",
         },
       );
-      const [attachedSha, attachedHead] = yield* Effect.all([
+      const [attachedSha, attachedHead, headReflogEntries] = yield* Effect.all([
         runGitStdout("GitVcsDriver.reattachDetachedHead.verifyCommit", input.cwd, [
           "rev-parse",
           "HEAD",
@@ -3697,8 +3715,43 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ["symbolic-ref", "-q", "HEAD"],
           { allowNonZeroExit: true },
         ),
+        runGitStdout("GitVcsDriver.reattachDetachedHead.journal", input.cwd, [
+          "reflog",
+          "-n",
+          "32",
+          "--format=%H%x09%gs",
+          "HEAD",
+        ]),
       ]);
+      const journal = headReflogEntries
+        .trim()
+        .split("\n")
+        .map((line) => {
+          const separator = line.indexOf("\t");
+          return { sha: line.slice(0, separator), action: line.slice(separator + 1) };
+        });
+      const entry = journal.findIndex((record) => record.action === reflogAction);
+      const detachedCommit = journal[entry + 1]?.sha;
       if (
+        entry < 0 ||
+        detachedCommit === undefined ||
+        !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(detachedCommit)
+      ) {
+        return yield* Effect.fail(
+          failure(
+            "Could not recover the pre-switch detached commit from the HEAD reflog; inspect Git state.",
+          ),
+        );
+      }
+      if (entry !== 0) {
+        return yield* Effect.fail(
+          failure(
+            `HEAD moved again during reattachment; original detached commit ${detachedCommit} is in the Git reflog.`,
+          ),
+        );
+      }
+      if (
+        detachedCommit !== input.expectedSha ||
         attachedSha.trim() !== input.expectedSha ||
         attachedHead.stdout.trim() !== `refs/heads/${input.refName}`
       ) {
@@ -3710,15 +3763,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           executeGit(
             "GitVcsDriver.reattachDetachedHead.restore",
             input.cwd,
-            ["switch", "--detach", input.expectedSha],
+            ["switch", "--detach", detachedCommit],
             { timeoutMs: 10_000 },
           ),
         );
         return yield* Effect.fail(
           failure(
             restored._tag === "Success"
-              ? "Recorded branch moved during reattachment; original detached HEAD restored."
-              : `Recorded branch moved during reattachment; inspect Git state and recover commit ${input.expectedSha}.`,
+              ? "Detached HEAD or recorded branch moved during reattachment; original detached commit restored."
+              : `Detached HEAD or recorded branch moved during reattachment; inspect Git reflog and recover commit ${detachedCommit}.`,
           ),
         );
       }

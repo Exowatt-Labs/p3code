@@ -749,6 +749,31 @@ effectIt.effect("does not launch when a detached worktree cannot be safely reatt
   }),
 );
 
+effectIt.effect("reports a recoverable detached commit without exposing the Git path", () =>
+  Effect.gen(function* () {
+    const originalSha = "a".repeat(40);
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      worktree: {
+        path: "/tmp/private-reattach-worktree",
+        branch: "feature/resume",
+        refName: null,
+        branches: ["feature/resume"],
+      },
+      switchFailure: {
+        detail: `HEAD moved again during reattachment; original detached commit ${originalSha} is in the Git reflog.`,
+        cwd: "/tmp/private-reattach-worktree",
+      },
+    });
+    yield* harness.start;
+    const failure = harness.projection().turnItems.at(-1);
+    if (failure?.type !== "error") throw new Error("Expected failed worktree preflight.");
+    expect(failure.failure.message).toContain(originalSha);
+    expect(failure.failure.message).toContain("HEAD reflog");
+    expect(failure.failure.message).not.toContain("/tmp/private-reattach-worktree");
+  }),
+);
+
 effectIt.effect(
   "does not create a missing recorded branch while recovering a detached worktree",
   () =>
