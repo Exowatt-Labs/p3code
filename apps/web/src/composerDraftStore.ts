@@ -4390,6 +4390,71 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
 
 export const useComposerDraftStore = composerDraftStore;
 
+/** Show a live model choice immediately without letting a late RPC undo a newer pick. */
+export function beginOptimisticComposerModelSelection(
+  threadRef: ComposerThreadTarget,
+  modelSelection: ModelSelection,
+): { readonly commit: () => void; readonly rollback: () => void } {
+  const store = useComposerDraftStore.getState();
+  const threadKey = resolveComposerDraftKey(store, threadRef);
+  if (!threadKey) return { commit: () => undefined, rollback: () => undefined };
+
+  const previousDraft = store.draftsByThreadKey[threadKey];
+  const previousModelState = {
+    modelSelectionByProvider: compactModelSelectionByProvider(
+      previousDraft?.modelSelectionByProvider ?? {},
+    ),
+    activeProvider: previousDraft?.activeProvider ?? null,
+    modelSelectionExplicit: previousDraft?.modelSelectionExplicit,
+  };
+  store.setModelSelection(threadRef, modelSelection, { explicit: true, replaceOptions: true });
+  const optimisticDraft = useComposerDraftStore.getState().draftsByThreadKey[threadKey];
+  if (!optimisticDraft) return { commit: () => undefined, rollback: () => undefined };
+  const optimisticModelState = {
+    modelSelectionByProvider: compactModelSelectionByProvider(
+      optimisticDraft.modelSelectionByProvider,
+    ),
+    activeProvider: optimisticDraft.activeProvider,
+    modelSelectionExplicit: optimisticDraft.modelSelectionExplicit,
+  };
+  const committedModelSelection =
+    optimisticDraft.modelSelectionByProvider[modelSelection.instanceId] ?? modelSelection;
+  const isStillCurrent = (current: ComposerThreadDraftState | undefined) =>
+    current !== undefined &&
+    Equal.equals(current.modelSelectionByProvider, optimisticModelState.modelSelectionByProvider) &&
+    current.activeProvider === optimisticModelState.activeProvider &&
+    current.modelSelectionExplicit === optimisticModelState.modelSelectionExplicit;
+
+  return {
+    commit: () => {
+      if (isStillCurrent(useComposerDraftStore.getState().draftsByThreadKey[threadKey])) {
+        useComposerDraftStore.getState().setStickyModelSelection(committedModelSelection);
+      }
+    },
+    rollback: () => {
+      useComposerDraftStore.setState((state) => {
+        const current = state.draftsByThreadKey[threadKey];
+        if (current === undefined || !isStillCurrent(current)) return state;
+        const { modelSelectionExplicit: _explicit, ...retained } = current;
+        const restored: ComposerThreadDraftState = {
+          ...retained,
+          modelSelectionByProvider: compactModelSelectionByProvider(
+            previousModelState.modelSelectionByProvider,
+          ),
+          activeProvider: previousModelState.activeProvider,
+          ...(previousModelState.modelSelectionExplicit === undefined
+            ? {}
+            : { modelSelectionExplicit: previousModelState.modelSelectionExplicit }),
+        };
+        const draftsByThreadKey = { ...state.draftsByThreadKey };
+        if (shouldRemoveDraft(restored)) delete draftsByThreadKey[threadKey];
+        else draftsByThreadKey[threadKey] = restored;
+        return { draftsByThreadKey };
+      });
+    },
+  };
+}
+
 export function beginBackgroundDraftSubmissionByRef(threadRef: ScopedThreadRef): void {
   const threadKey = scopedThreadKey(threadRef);
   useComposerDraftStore.setState((state) => ({

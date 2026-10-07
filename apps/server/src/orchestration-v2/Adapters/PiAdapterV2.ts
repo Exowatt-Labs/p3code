@@ -3003,6 +3003,21 @@ export function makePiAdapterV2(
               : selection.model;
           return slug === undefined ? undefined : modelContextWindows.get(slug);
         },
+        ...(options.flavor?.sessionScopedModelSwitch === true
+          ? {
+              setModelSelection: (selection: ModelSelection) =>
+                applySelection(selection).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderAdapter.ProviderAdapterProtocolError({
+                        driver: PI_PROVIDER,
+                        detail: "Could not apply the live model selection",
+                        cause,
+                      }),
+                  ),
+                ),
+            }
+          : {}),
         ensureThread: (threadInput) =>
           registerThread(threadInput).pipe(
             Effect.mapError(
