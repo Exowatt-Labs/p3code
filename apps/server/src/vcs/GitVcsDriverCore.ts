@@ -3644,6 +3644,26 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ["check-ref-format", "--branch", input.refName],
         { timeoutMs: 5_000 },
       );
+      // A detached worktree cannot adopt a branch already checked out in a
+      // sibling. update-ref bypasses checkout's built-in occupancy check.
+      const worktrees = yield* executeGit(
+        "GitVcsDriver.reattachDetachedHead.worktrees",
+        input.cwd,
+        ["worktree", "list", "--porcelain"],
+        { timeoutMs: 5_000 },
+      );
+      if (worktrees.stdout.split("\n").includes(`branch refs/heads/${input.refName}`)) {
+        return yield* Effect.fail(
+          new GitCommandError({
+            ...gitCommandContext({
+              operation: "GitVcsDriver.reattachDetachedHead",
+              cwd: input.cwd,
+              args: [],
+            }),
+            detail: "The recorded branch is checked out in another worktree.",
+          }),
+        );
+      }
       // update-ref's transaction locks the branch and this worktree's detached
       // HEAD together. Unlike checkout, a concurrent branch move fails the
       // verification without switching to its new tip or touching files.

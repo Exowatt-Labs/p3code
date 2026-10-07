@@ -2290,6 +2290,23 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("refuses to attach a branch checked out by another worktree", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const sibling = yield* makeTmpDir();
+        yield* git(cwd, ["worktree", "add", "-b", "feature/occupied", sibling]);
+        const sha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["switch", "--detach"]);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const result = yield* driver
+          .reattachDetachedHead({ cwd, refName: "feature/occupied", expectedSha: sha })
+          .pipe(Effect.exit);
+        assert.equal(result._tag, "Failure");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "");
+      }),
+    );
+
     it.effect("preserves exact custom names and refuses collisions without a suffix", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
