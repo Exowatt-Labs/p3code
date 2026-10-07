@@ -9,9 +9,9 @@ This repo is Exowatt's internal distribution of
   stack (every Exowatt change is its own commit on top of the tag).
 - The [`exowatt-release`](../.github/workflows/exowatt-release.yml) workflow
   builds eligible merges to `exowatt/main` from that exact commit without a
-  rebase. The weekday check rebases onto a newly published upstream **stable**
-  tag; manual dispatch with an explicit tag can do the same, while a no-tag
-  dispatch builds HEAD as-is. Rebase conflicts abort the run and open a
+  rebase. Rebasing onto a new upstream tag is manual only: dispatch with an
+  explicit `upstream_tag` (there is no scheduled stable rebase since
+  2026-10-07), while a no-tag dispatch builds HEAD as-is. Rebase conflicts abort the run and open a
   `pipeline-conflict` issue for the maintainer agent. Every build publishes an
   unsigned (ad-hoc signed) arm64 DMG as a GitHub Release
   `v<upstream-base>-exowatt.<run>` and bumps the cask in
