@@ -277,7 +277,12 @@ function plainDetail(text: string): string {
 }
 
 function isoOrNull(value: DateTime.Utc | null | undefined): string | null {
-  return value ? DateTime.formatIso(value) : null;
+  if (!value) return null;
+  try {
+    return DateTime.formatIso(value);
+  } catch {
+    return null; // An invalid timestamp means no activity signal, not a crashed row.
+  }
 }
 
 export function SubagentElapsed({ agent }: { agent: Parameters<typeof AgentElapsed>[0]["agent"] }) {
