@@ -21,7 +21,8 @@ interface ReleaseWorkflow {
       readonly branches: ReadonlyArray<string>;
       readonly "paths-ignore": ReadonlyArray<string>;
     };
-    readonly schedule: ReadonlyArray<{ readonly cron: string }>;
+    // No schedule since 2026-10-07: upstream rebases are manual-dispatch only.
+    readonly schedule?: ReadonlyArray<{ readonly cron: string }>;
     readonly workflow_dispatch: unknown;
   };
   readonly jobs: {
@@ -108,7 +109,7 @@ it("releases each merged HEAD on its existing upstream base without looping", ()
   assert.deepStrictEqual(workflow.on.push.branches, ["exowatt/main"]);
   assert.include(workflow.on.push["paths-ignore"], "docs/**");
   assert.notInclude(workflow.on.push["paths-ignore"], ".github/workflows/exowatt-release.yml");
-  assert.equal(workflow.on.schedule[0]?.cron, "17 14 * * 1-5");
+  assert.notProperty(workflow.on, "schedule");
   assert.property(workflow.on, "workflow_dispatch");
   assert.equal(release.concurrency.group, "exowatt-release");
   assert.isFalse(release.concurrency["cancel-in-progress"]);

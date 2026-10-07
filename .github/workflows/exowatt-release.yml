@@ -2,8 +2,9 @@
 name: exowatt-release
 #
 # Pushes to exowatt/main build the merged HEAD on its current upstream base.
-# The weekday check still rebases onto new upstream stable tags. Both paths
-# publish an unsigned arm64 DMG and bump Exowatt-Labs/homebrew-exowatt;
+# Rebasing onto a new upstream tag is manual only (workflow_dispatch with
+# upstream_tag); the weekday automatic stable rebase was removed 2026-10-07.
+# Both paths publish an unsigned arm64 DMG and bump Exowatt-Labs/homebrew-exowatt;
 # rebase conflicts and build failures notify the maintainer agent.
 
 on:
@@ -26,9 +27,6 @@ on:
         description: "Build even if already based on the specified upstream tag"
         type: boolean
         default: false
-  schedule:
-    # Weekdays 14:17 UTC: check for a new upstream stable release.
-    - cron: "17 14 * * 1-5"
 
 permissions:
   contents: write
@@ -86,7 +84,8 @@ jobs:
           if [ -n "${REQUESTED_TAG}" ]; then
             TAG="${REQUESTED_TAG}"
           elif [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
-            # The scheduled check tracks upstream stable releases, not nightlies.
+            # No schedule trigger since 2026-10-07; kept so re-adding one would
+            # still track upstream stable releases, not nightlies.
             TAG="$(gh release view --repo "${UPSTREAM_REPO}" --json tagName --jq .tagName)"
           else
             # Pushes and no-tag dispatches build HEAD as-is. Origin does not
@@ -257,7 +256,7 @@ jobs:
           if git diff --quiet -- apps/web/src/components/exowatt/exowattChangelog.ts; then
             echo "changed=false" >> "${GITHUB_OUTPUT}"
             if [ "${{ steps.rebase.outputs.rebased }}" = "true" ]; then
-              # Even when there are no notes, mark a scheduled rebase push so
+              # Even when there are no notes, mark a rebase push so
               # its deploy-key-triggered push does not publish a second release.
               git commit --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"
             fi
