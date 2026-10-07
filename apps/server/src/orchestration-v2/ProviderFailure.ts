@@ -37,7 +37,7 @@ function providerStartDiagnosis(value: unknown): string | undefined {
   // A structured code takes priority. Only diagnose message text with an error
   // signature at its start, not incidental tokens in an argv or file path.
   const diagnosed = knownCodes.find((candidate) => code === candidate) ??
-    /^(?:(?:spawn|connect|getaddrinfo|read|open)\s+(?:[^\s]+\s+)*|)(ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET)\b/u.exec(text)?.[1];
+    /^(?:(?:spawn\s+(?:\S+\s+)?|connect\s+|getaddrinfo\s+|read\s+|open\s+)?)(ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET)\b/u.exec(text)?.[1];
   const spawn = stringField(value, "syscall")?.startsWith("spawn") || /^spawn\b/u.test(text);
   switch (diagnosed) {
     case "ENOENT":
@@ -164,13 +164,17 @@ function replaceUnsafeControlCharacters(value: string): string {
 function redactProviderFailureText(value: string): string {
   return replaceUnsafeControlCharacters(value)
     .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
-    // Quoted paths may contain spaces; consume the complete path before the quote.
-    .replace(/(["'])\/(?!\/)[^"'<>]*\1/gu, "$1[REDACTED_PATH]$1")
-    .replace(/(["'])[A-Za-z]:\\[^"'<>]*\1/gu, "$1[REDACTED_PATH]$1")
+    // File URLs and quoted paths may contain spaces or the other quote type.
+    .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
+    .replace(/\bfile:\/\/[^\s<>"']+/giu, "[REDACTED_PATH]")
+    .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+    .replace(/"[A-Za-z]:\\[^"<>]*"|'[A-Za-z]:\\[^'<>]*'/gu, "[REDACTED_PATH]")
+    .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
     // Colon is a path-list separator, but not the start of a URL: the first
     // slash of :// is excluded, and the second is preceded by a slash.
     .replace(/(^|[\s("'=:])\/(?!\/)[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
     .replace(/(^|[\s("'=:])[A-Za-z]:\\[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])\\\\[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
     .replace(
       /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,

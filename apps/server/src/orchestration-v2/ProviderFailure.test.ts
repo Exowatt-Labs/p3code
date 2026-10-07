@@ -52,6 +52,15 @@ it("redacts complete quoted paths and colon-separated path lists without manglin
   assert.notInclude(failure.message, "token=private");
 });
 
+it("redacts file URLs, UNC paths, and quoted paths containing apostrophes", () => {
+  const failure = makeProviderFailure({
+    message: `file "/Users/O'Connor/private/credential.json" "C:\\Users\\O'Connor\\private.txt" file:///Users/alice/private/provider.json \\\\server\\users\\Alice\\provider.json`,
+  });
+  for (const secret of ["O'Connor", "Alice", "provider.json", "\\\\server\\users"]) {
+    assert.notInclude(failure.message, secret);
+  }
+});
+
 it("replaces unsafe control characters without stripping whitespace", () => {
   const failure = makeProviderFailure({ message: "before\u0000\u0007\t\nafter\u007f" });
 
@@ -142,9 +151,19 @@ it("diagnoses a provider-start stage without exposing arbitrary argv, environmen
     makeProviderFailure({ cause: wrap(Object.assign(new Error("connect ECONNREFUSED /tmp/ENOENT/provider.sock"), { code: "ECONNREFUSED" })) }).message,
     "Provider turn startup failed (connection): connection refused (ECONNREFUSED).",
   );
+  for (const text of ["Unsupported argument --ENOENT", "spawn failed with argv --model ENOENT"]) {
+    assert.equal(
+      makeProviderFailure({ cause: wrap(new Error(text)) }).message,
+      "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.",
+    );
+  }
   assert.equal(
-    makeProviderFailure({ cause: wrap(new Error("Unsupported argument --ENOENT")) }).message,
-    "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.",
+    makeProviderFailure({ cause: wrap(new Error("connect ECONNREFUSED --model ENOENT")) }).message,
+    "Provider turn startup failed (connection): connection refused (ECONNREFUSED).",
+  );
+  assert.equal(
+    makeProviderFailure({ cause: wrap(new Error("spawn ENOENT: --label ECONNREFUSED")) }).message,
+    "Provider turn startup failed (spawn): executable or file not found (ENOENT).",
   );
   for (const code of ["ENOENT", "EACCES"] as const) {
     const failure = makeProviderFailure({ cause: wrap(Object.assign(new Error(`read ${code} /missing/attachment.png`), { code })) });
