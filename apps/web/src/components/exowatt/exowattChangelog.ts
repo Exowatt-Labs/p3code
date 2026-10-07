@@ -28,6 +28,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.0.46",
     items: [
       "Provider startup failures now explain common missing-file, permission, and connection problems without exposing private paths or credentials.",
+      "Phi thread titles, icons, commit and PR text, model discovery and session forks no longer start your MCP servers, so they finish faster and stop opening MCP login tabs in the background.",
     ],
   },
   {
