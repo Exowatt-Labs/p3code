@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.45",
-    items: [],
+    items: [
+      "New Phi threads now receive your Feads connection when P3 Code opens outside a login shell, so the Feads MCP is available from the first message.",
+    ],
   },
   {
     version: "0.0.45-exowatt.130",
