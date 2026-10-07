@@ -1,0 +1,54 @@
+# Set up Vite+ and run a full `vp install` with the pnpm package store cached.
+#
+# Why: setup-vp's `cache: true` only caches `vp pm cache dir` (pnpm's ~145 MB
+# metadata cache), not the package store, so every job re-downloaded ~1,734 of
+# 1,752 packages (~80-90 s per job, ~10 jobs per PR Check). This caches the
+# store itself, keyed on the lockfile.
+#
+# Only callers that pass `save-store: true` (pushes to exowatt/main) write the
+# cache. Pull requests restore main's entry read-only, so each PR does not add
+# its own ~1 GB copy to the repo's 10 GB Actions cache quota.
+name: Vite+ install with cached pnpm store
+description: setup-vp plus a lockfile-keyed pnpm store cache, then vp install.
+inputs:
+  save-store:
+    description: Save the pnpm store cache when the exact key was not restored.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Setup Vite+
+      uses: voidzero-dev/setup-vp@v1
+      with:
+        node-version-file: package.json
+        cache: false
+        run-install: false
+
+    - name: Resolve pnpm store path
+      id: store
+      shell: bash
+      run: |
+        set -euo pipefail
+        path="$(vp pm store path)"
+        echo "pnpm store: $path"
+        echo "path=$path" >> "$GITHUB_OUTPUT"
+
+    - name: Restore pnpm store
+      id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install dependencies
+      shell: bash
+      run: vp install
+
+    - name: Save pnpm store
+      if: inputs.save-store == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}

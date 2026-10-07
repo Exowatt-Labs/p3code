@@ -72,12 +72,11 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+      - name: Setup Vite+ and install
+        uses: ./.github/actions/vp-install
         with:
-          node-version-file: package.json
-          cache: true
-          run-install: true
+          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
+          save-store: "true"
 
       - name: Typecheck affected packages
         run: vp run --concurrency-limit 2 ${{ needs.changes.outputs.typecheck_filters }} typecheck
@@ -100,12 +99,11 @@ jobs:
       - name: Install browser secret helper build libraries
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+      - name: Setup Vite+ and install
+        uses: ./.github/actions/vp-install
         with:
-          node-version-file: package.json
-          cache: true
-          run-install: true
+          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
+          save-store: "true"
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
@@ -134,12 +132,11 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+      - name: Setup Vite+ and install
+        uses: ./.github/actions/vp-install
         with:
-          node-version-file: package.json
-          cache: true
-          run-install: true
+          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
+          save-store: "true"
 
       - name: Test web shard
         run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ env.WEB_SHARDS }}
@@ -165,12 +162,11 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+      - name: Setup Vite+ and install
+        uses: ./.github/actions/vp-install
         with:
-          node-version-file: package.json
-          cache: true
-          run-install: true
+          # TEMPORARY for measuring on this PR; becomes main-push-only before merge.
+          save-store: "true"
 
       - name: Test server shard
         run: vp run --filter t3 test --shard ${{ matrix.shard }}/${{ env.SERVER_SHARDS }}

@@ -92,12 +92,11 @@ jobs:
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
-      - name: Setup Vite+
-        uses: voidzero-dev/setup-vp@v1
+      - name: Setup Vite+ and install
+        uses: ./.github/actions/vp-install
         with:
-          node-version-file: package.json
-          cache: true
-          run-install: true
+          # Main pushes refresh the shared pnpm store cache that PR jobs restore.
+          save-store: ${{ github.event_name == 'push' && github.ref == 'refs/heads/exowatt/main' }}
 
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
@@ -171,10 +170,6 @@ jobs:
         with:
           node-version-file: package.json
           cache: true
-          # Why: this job installs a filtered subset; saving it would store a partial
-          # dependency cache under the shared lockfile key and every full install
-          # restoring it would re-download most packages. Only full installs save.
-          cache-save: false
           run-install: |
             args:
               - --filter=@t3tools/scripts...
@@ -203,10 +198,6 @@ jobs:
         with:
           node-version-file: package.json
           cache: true
-          # Why: this job installs a filtered subset; saving it would store a partial
-          # dependency cache under the shared lockfile key and every full install
-          # restoring it would re-download most packages. Only full installs save.
-          cache-save: false
           run-install: |
             args:
               - --filter=@t3tools/scripts...
