@@ -3644,39 +3644,84 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ["check-ref-format", "--branch", input.refName],
         { timeoutMs: 5_000 },
       );
-      // A detached worktree cannot adopt a branch already checked out in a
-      // sibling. update-ref bypasses checkout's built-in occupancy check.
-      const worktrees = yield* executeGit(
-        "GitVcsDriver.reattachDetachedHead.worktrees",
-        input.cwd,
-        ["worktree", "list", "--porcelain"],
-        { timeoutMs: 5_000 },
-      );
-      if (worktrees.stdout.split("\n").includes(`branch refs/heads/${input.refName}`)) {
-        return yield* Effect.fail(
-          new GitCommandError({
-            ...gitCommandContext({
-              operation: "GitVcsDriver.reattachDetachedHead",
-              cwd: input.cwd,
-              args: [],
-            }),
-            detail: "The recorded branch is checked out in another worktree.",
+      const failure = (detail: string) =>
+        new GitCommandError({
+          ...gitCommandContext({
+            operation: "GitVcsDriver.reattachDetachedHead",
+            cwd: input.cwd,
+            args: [],
           }),
+          detail,
+        });
+      const [branchSha, detachedSha, previousHead] = yield* Effect.all([
+        runGitStdout("GitVcsDriver.reattachDetachedHead.branch", input.cwd, [
+          "rev-parse",
+          `refs/heads/${input.refName}`,
+        ]),
+        runGitStdout("GitVcsDriver.reattachDetachedHead.head", input.cwd, ["rev-parse", "HEAD"]),
+        executeGit(
+          "GitVcsDriver.reattachDetachedHead.detached",
+          input.cwd,
+          ["symbolic-ref", "-q", "HEAD"],
+          { allowNonZeroExit: true },
+        ),
+      ]);
+      if (
+        previousHead.exitCode === 0 ||
+        branchSha.trim() !== input.expectedSha ||
+        detachedSha.trim() !== input.expectedSha
+      ) {
+        return yield* Effect.fail(
+          failure("Detached HEAD or recorded branch changed before reattachment."),
         );
       }
-      // update-ref's transaction locks the branch and this worktree's detached
-      // HEAD together. Unlike checkout, a concurrent branch move fails the
-      // verification without switching to its new tip or touching files.
+      // Git switch enforces sibling-worktree branch occupancy (unlike direct
+      // symbolic-ref updates) and does not resolve a branch name as a file.
       yield* executeGit(
-        "GitVcsDriver.reattachDetachedHead",
+        "GitVcsDriver.reattachDetachedHead.switch",
         input.cwd,
-        ["update-ref", "--no-deref", "--stdin"],
+        ["switch", "--no-guess", input.refName],
         {
           timeoutMs: 10_000,
-          stdin: `start\nverify refs/heads/${input.refName} ${input.expectedSha}\nsymref-update HEAD refs/heads/${input.refName} oid ${input.expectedSha}\nprepare\ncommit\n`,
-          fallbackErrorDetail: "Detached HEAD or branch changed before reattachment.",
+          fallbackErrorDetail: "Could not switch to the recorded branch; inspect Git state.",
         },
       );
+      const [attachedSha, attachedHead] = yield* Effect.all([
+        runGitStdout("GitVcsDriver.reattachDetachedHead.verifyCommit", input.cwd, [
+          "rev-parse",
+          "HEAD",
+        ]),
+        executeGit(
+          "GitVcsDriver.reattachDetachedHead.verifyBranch",
+          input.cwd,
+          ["symbolic-ref", "-q", "HEAD"],
+          { allowNonZeroExit: true },
+        ),
+      ]);
+      if (
+        attachedSha.trim() !== input.expectedSha ||
+        attachedHead.stdout.trim() !== `refs/heads/${input.refName}`
+      ) {
+        // If the branch moved between preflight and switch, never launch the
+        // provider on its new tip. Restore the original detached commit when
+        // Git permits; if another process made edits, Git will refuse rather
+        // than discard them, and the error gives the recovery SHA.
+        const restored = yield* Effect.result(
+          executeGit(
+            "GitVcsDriver.reattachDetachedHead.restore",
+            input.cwd,
+            ["switch", "--detach", input.expectedSha],
+            { timeoutMs: 10_000 },
+          ),
+        );
+        return yield* Effect.fail(
+          failure(
+            restored._tag === "Success"
+              ? "Recorded branch moved during reattachment; original detached HEAD restored."
+              : `Recorded branch moved during reattachment; inspect Git state and recover commit ${input.expectedSha}.`,
+          ),
+        );
+      }
       return { refName: input.refName };
     });
 

@@ -593,6 +593,10 @@ effectIt.effect(
         refName: "feature/resume",
         expectedSha: "shared-commit",
       });
+      expect(harness.resolveCommit).toHaveBeenCalledWith({
+        cwd: "/tmp/resume-worktree",
+        revision: "refs/heads/feature/resume",
+      });
       expect(harness.localStatus).toHaveBeenCalledTimes(2);
       expect(harness.invalidateLocalStatus).toHaveBeenCalledTimes(2);
       expect(harness.open).toHaveBeenCalledOnce();

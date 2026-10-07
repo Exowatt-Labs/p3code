@@ -563,7 +563,7 @@ export const layer: Layer.Layer<
               gitWorkflow.resolveCommit({ cwd: worktreePath, revision: "HEAD" }),
             );
             const branchCommitResult = yield* Effect.result(
-              gitWorkflow.resolveCommit({ cwd: worktreePath, revision: branch }),
+              gitWorkflow.resolveCommit({ cwd: worktreePath, revision: `refs/heads/${branch}` }),
             );
             if (headCommitResult._tag === "Failure" || branchCommitResult._tag === "Failure") {
               yield* settleWorktreeFailure(

@@ -2290,6 +2290,34 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("restores the detached commit if its branch moves during checkout", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const originalSha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["switch", "--detach"]);
+        yield* git(cwd, ["commit", "--allow-empty", "-m", "new branch tip"]);
+        const movedSha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["switch", "--detach", originalSha]);
+        const gitDir = yield* git(cwd, ["rev-parse", "--absolute-git-dir"]);
+        const hook = `${gitDir}/hooks/post-checkout`;
+        NodeFS.writeFileSync(
+          hook,
+          `#!/bin/sh\ngit update-ref refs/heads/${initialBranch} ${movedSha}\n`,
+        );
+        NodeFS.chmodSync(hook, 0o755);
+
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const result = yield* driver
+          .reattachDetachedHead({ cwd, refName: initialBranch, expectedSha: originalSha })
+          .pipe(Effect.exit);
+        assert.equal(result._tag, "Failure");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "");
+        assert.equal(yield* git(cwd, ["rev-parse", "HEAD"]), originalSha);
+        assert.equal(yield* git(cwd, ["rev-parse", `refs/heads/${initialBranch}`]), movedSha);
+      }),
+    );
+
     it.effect("refuses to attach a branch checked out by another worktree", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
