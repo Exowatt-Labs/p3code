@@ -467,7 +467,11 @@ import {
   hasDismissedResumeCompaction,
   shouldOfferResumeCompaction,
 } from "./chat/ContextWindowMeter.logic";
-import { deriveLatestContextWindowSnapshot, formatContextWindowTokens } from "../lib/contextWindow";
+import {
+  deriveLatestContextWindowSnapshot,
+  formatContextWindowTokens,
+  withProviderTurnCost,
+} from "../lib/contextWindow";
 import {
   DRAFT_HERO_TRANSITION_ANIMATION_ID,
   DRAFT_HERO_TRANSITION_EASING,
@@ -3625,12 +3629,15 @@ export default function ChatView(props: ChatViewProps) {
   });
   const activeContextWindow = useMemo(
     () =>
-      deriveLatestContextWindowSnapshot(
-        serverVisibleTurnItems ?? [],
-        activeThreadLiveTokenUsage,
-        serverProjection?.providerThreads.find(
-          (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
+      withProviderTurnCost(
+        deriveLatestContextWindowSnapshot(
+          serverVisibleTurnItems ?? [],
+          activeThreadLiveTokenUsage,
+          serverProjection?.providerThreads.find(
+            (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
+          ),
         ),
+        serverProjection?.providerTurns ?? [],
       ),
     [activeThreadLiveTokenUsage, serverVisibleTurnItems, serverProjection],
   );
