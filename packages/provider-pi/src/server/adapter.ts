@@ -748,22 +748,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       /**
        * Pi attaches the current message's cumulative usage to every streaming update (0.84.2+).
        */
-      const reportLiveUsage = (turn: ActivePiTurn, usage: unknown) =>
+      const reportLiveUsage = (turn: ActivePiTurn, usage: PiMessageUsage | undefined) =>
         Effect.gen(function* () {
-          const usedTokens = nonNegativeInteger(usage, "totalTokens");
+          if (usage === undefined) return;
+          turn.latestUsage = usage;
           if (
-            usedTokens === undefined ||
-            usedTokens === 0 ||
-            usedTokens === turn.lastLiveUsedTokens ||
+            usage.usedTokens === turn.lastLiveUsedTokens ||
             contextWindow === null ||
             contextWindow === 0
           ) {
             return;
           }
-          turn.lastLiveUsedTokens = usedTokens;
-          const inputTokens = nonNegativeInteger(usage, "input");
-          const cachedInputTokens = nonNegativeInteger(usage, "cacheRead");
-          const outputTokens = nonNegativeInteger(usage, "output");
+          turn.lastLiveUsedTokens = usage.usedTokens;
           const updatedAt = yield* DateTime.now;
           yield* emit({
             type: "provider_turn.updated",
@@ -771,14 +767,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             threadId: turn.turnInput.threadId,
             providerTurn: {
               ...turn.providerTurn,
-              tokenUsage: {
-                usedTokens,
-                maxTokens: contextWindow,
-                ...(inputTokens === undefined ? {} : { inputTokens }),
-                ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
-                ...(outputTokens === undefined ? {} : { outputTokens }),
-                updatedAt: DateTime.formatIso(updatedAt),
-              },
+              tokenUsage: piContextTokenUsage(usage, contextWindow, updatedAt),
             },
           });
         });
@@ -1554,7 +1543,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         yield* cancelPendingPrompts(completedAt);
         const treeRefs =
           turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs();
-        const tokenUsage = readUsage
+        const statsUsage = readUsage
           ? yield* readTokenUsage(turn.latestCompactionAfterTokens, completedAt)
           : undefined;
         const failure = interrupted ? null : (turn.rejectedPromptFailure ?? turn.failure);
@@ -1570,6 +1559,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             status: interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
             completedAt,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
+            turnTokenUsage: piTurnTokenUsage(turn.usageTotals, status, turn.usedSubagents),
           },
         });
         yield* updateProviderThread(
@@ -1788,7 +1778,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           case "message_update": {
             if (turn === null) return;
             turn.sawAgentActivity = true;
-            yield* reportLiveUsage(turn, event["usage"]);
+            // Newer Pi sends a top-level `usage`; Phi streams the partial message.
+            yield* reportLiveUsage(
+              turn,
+              piMessageUsage(event["usage"] ?? recordField(event["message"], "usage")),
+            );
             const delta = event["assistantMessageEvent"];
             const deltaType = recordString(delta, "type");
             const contentIndex = recordNumber(delta, "contentIndex") ?? 0;
@@ -1835,6 +1829,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             const message = event["message"];
             if (recordString(message, "role") !== "assistant") return;
             yield* completeOpenStreamItems(turn);
+            const usage = piMessageUsage(recordField(message, "usage"));
+            if (usage !== undefined) addPiMessageUsage(turn.usageTotals, usage);
+            yield* reportLiveUsage(turn, usage);
             if (recordString(message, "stopReason") === "error" && turn.failure === null) {
               turn.failure = makeProviderFailure({
                 message:
@@ -1905,6 +1902,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             // a successful non-retrying compaction must not erase an exhausted
             // provider retry.
             if (event["willRetry"] === true) turn.failure = null;
+            // The rebuilt context is smaller than the last message's usage.
+            turn.latestUsage = null;
+            turn.lastLiveUsedTokens = null;
             turn.latestCompactionAfterTokens =
               nonNegativeInteger(result, "estimatedTokensAfter") ?? null;
             const summary = recordString(result, "summary");
@@ -2679,6 +2679,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 compactCommand !== null || (payload?.message.trimStart().startsWith("/") ?? false),
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
+              latestUsage: null,
+              usageTotals: emptyPiTurnUsageTotals(),
+              usedSubagents: false,
               settleProbeGeneration: 0,
               settleWhenIdle: false,
               sawCompaction: false,
