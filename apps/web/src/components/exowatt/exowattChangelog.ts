@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
+    items: [],
+  },
+  {
+    version: "0.0.46-exowatt.155",
+    date: "2026-10-07",
+    upstream: "0.0.46",
     items: [
       "Hovering the context-window ring in a Phi thread now shows an estimated cost for the session so far and for the last turn.",
     ],
