@@ -5,7 +5,7 @@ function currentMinute(): string {
 }
 
 let nowMinute = currentMinute();
-let timerId: number | null = null;
+let timerId: ReturnType<typeof globalThis.setTimeout> | null = null;
 let timerIsInterval = false;
 const listeners = new Set<() => void>();
 
@@ -19,11 +19,11 @@ function tick(): void {
 
 function startTimer(): void {
   timerIsInterval = false;
-  timerId = window.setTimeout(
+  timerId = globalThis.setTimeout(
     () => {
       tick();
       timerIsInterval = true;
-      timerId = window.setInterval(tick, 60_000);
+      timerId = globalThis.setInterval(tick, 60_000);
     },
     60_000 - (Date.now() % 60_000),
   );
@@ -37,8 +37,8 @@ function subscribe(listener: () => void): () => void {
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0 && timerId !== null) {
-      if (timerIsInterval) window.clearInterval(timerId);
-      else window.clearTimeout(timerId);
+      if (timerIsInterval) globalThis.clearInterval(timerId);
+      else globalThis.clearTimeout(timerId);
       timerId = null;
     }
   };

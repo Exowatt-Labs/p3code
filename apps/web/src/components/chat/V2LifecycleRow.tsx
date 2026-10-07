@@ -1,5 +1,6 @@
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
+import { RunningSubagentActivity } from "./RunningSubagentActivity";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
@@ -198,6 +199,7 @@ export function V2LifecycleRow(props: {
         progress={item.progress}
         startedAt={item.startedAt}
         completedAt={item.completedAt}
+        updatedAt={item.updatedAt}
         threadId={item.childThreadId}
         onOpenThread={props.onOpenThread}
       />
@@ -243,7 +245,12 @@ function plainDetail(text: string): string {
 }
 
 function isoOrNull(value: DateTime.Utc | null | undefined): string | null {
-  return value ? DateTime.formatIso(value) : null;
+  if (!value) return null;
+  try {
+    return DateTime.formatIso(value);
+  } catch {
+    return null; // An invalid timestamp means no activity signal, not a crashed row.
+  }
 }
 
 export function SubagentElapsed({ agent }: { agent: Parameters<typeof AgentElapsed>[0]["agent"] }) {
@@ -402,6 +409,7 @@ function SubagentTimelineLink(props: {
   readonly status: OrchestrationV2TurnItem["status"];
   readonly startedAt: DateTime.Utc | null;
   readonly completedAt: DateTime.Utc | null;
+  readonly updatedAt: DateTime.Utc;
   readonly threadId: ThreadId | null;
   readonly onOpenThread: (threadId: ThreadId) => void;
   readonly event?: {
@@ -456,17 +464,28 @@ function SubagentTimelineLink(props: {
         </span>
         <span
           className={cn(
-            "block text-2xs leading-relaxed",
+            "flex min-w-0 items-baseline gap-1 text-2xs leading-relaxed",
             failed ? "text-destructive" : "text-muted-foreground",
           )}
         >
           {detail === null ? (
-            statusLabel
+            <span className="min-w-0 truncate">{statusLabel}</span>
           ) : detail.includes("/") && !detail.includes(" ") ? (
-            <MiddleTruncate value={detail} showTitle={false} className="flex" />
+            <MiddleTruncate value={detail} showTitle={false} className="min-w-0 flex-1" />
           ) : (
-            <span className="block truncate">{detail}</span>
+            <span className="min-w-0 flex-1 truncate">{detail}</span>
           )}
+          {status === "running" ? (
+            <RunningSubagentActivity
+              environmentId={props.parentRef.environmentId}
+              childThreadId={threadId}
+              status={status}
+              startedAt={timing.startedAt}
+              updatedAt={isoOrNull(agent?.updatedAt ?? props.updatedAt)}
+              progress={progress || null}
+              showAction={detail === null}
+            />
+          ) : null}
         </span>
       </span>
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
