@@ -21,10 +21,51 @@ export const MAX_PROVIDER_FAILURE_CODE_LENGTH = 128;
 
 const DEFAULT_PROVIDER_FAILURE_MESSAGE = "Provider turn failed.";
 
+/** Only extract a known diagnosis, never an arbitrary error message: spawn errors can include argv/env. */
+function providerStartDiagnosis(value: unknown): string | undefined {
+  if (!(value instanceof Error)) return undefined;
+  const text = stringField(value, "message") ?? "";
+  const code = stringField(value, "code");
+  const knownCodes = [
+    "ENOENT",
+    "EACCES",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "ECONNRESET",
+  ] as const;
+  // A structured code takes priority. Only diagnose message text with an error
+  // signature at its start, not incidental tokens in an argv or file path.
+  const diagnosed = code === undefined
+    ? /^(?:(?:spawn\s+(?:\S+\s+)?|connect\s+|getaddrinfo\s+|read\s+|open\s+)?)(ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET)\b/u.exec(text)?.[1]
+    : knownCodes.find((candidate) => code === candidate);
+  const spawn = stringField(value, "syscall")?.startsWith("spawn") || /^spawn\b/u.test(text);
+  switch (diagnosed) {
+    case "ENOENT":
+      return spawn
+        ? "Provider turn startup failed (spawn): executable or file not found (ENOENT)."
+        : "Provider turn startup failed: file not found (ENOENT).";
+    case "EACCES":
+      return spawn
+        ? "Provider turn startup failed (spawn): permission denied (EACCES)."
+        : "Provider turn startup failed: permission denied (EACCES).";
+    case "ECONNREFUSED":
+      return "Provider turn startup failed (connection): connection refused (ECONNREFUSED).";
+    case "ETIMEDOUT":
+      return "Provider turn startup failed (connection): connection timed out (ETIMEDOUT).";
+    case "ENOTFOUND":
+      return "Provider turn startup failed (connection): host not found (ENOTFOUND).";
+    case "ECONNRESET":
+      return "Provider turn startup failed (connection): connection reset (ECONNRESET).";
+  }
+  return undefined;
+}
+
 /** Translate known categories without exposing arbitrary provider defect text. */
 function causeMessage(cause: unknown): string | undefined {
   const seen = new Set<unknown>();
   let message: string | undefined;
+  let insideProviderStartError = false;
   for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
     seen.add(cause);
     try {
@@ -32,8 +73,21 @@ function causeMessage(cause: unknown): string | undefined {
         cause = Cause.squash(cause);
         continue;
       }
-      if (typeof cause !== "object") break;
-      switch ((cause as Record<string, unknown>)._tag) {
+      if (typeof cause !== "object") {
+        if (
+          insideProviderStartError &&
+          cause === "This provider does not support context compaction."
+        ) {
+          return cause;
+        }
+        break;
+      }
+      const tag = (cause as Record<string, unknown>)._tag;
+      if (insideProviderStartError && tag === undefined) {
+        const diagnosis = providerStartDiagnosis(cause);
+        if (diagnosis !== undefined) return diagnosis;
+      }
+      switch (tag) {
         case "ContextHandoffBudgetError":
           return new ContextHandoffBudgetError().message;
         case "ClaudeBackgroundWorkBlocksQueryReplacementError":
@@ -41,6 +95,7 @@ function causeMessage(cause: unknown): string | undefined {
         case "ContextHandoffDeliveryUncertainError":
           return "T3 could not confirm whether conversation history reached the provider. Retry the turn to recover the session.";
         case "ProviderAdapterTurnStartError":
+          insideProviderStartError = true;
           message =
             "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
           break;
@@ -65,7 +120,7 @@ function causeMessage(cause: unknown): string | undefined {
   return message;
 }
 
-function stringField(value: unknown, key: "message" | "code"): string | undefined {
+function stringField(value: unknown, key: "message" | "code" | "syscall"): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
     const candidate = (value as Record<string, unknown>)[key];
@@ -110,6 +165,22 @@ function replaceUnsafeControlCharacters(value: string): string {
 function redactProviderFailureText(value: string): string {
   return replaceUnsafeControlCharacters(value)
     .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
+    // File URLs and quoted paths may contain spaces or the other quote type.
+    .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
+    .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
+    .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+    .replace(/"(?:\/\/|\.\.?\/|~\/)[^"<>]*"|'(?:\/\/|\.\.?\/|~\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+    .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
+    .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
+    // Colon is a path-list separator, but not the start of a URL: the first
+    // slash of :// is excluded, and the second is preceded by a slash.
+    // Consume whole unquoted tokens, including path-list separators and
+    // punctuation inside filenames. The quoted cases above handle spaces.
+    .replace(/(^|[\s("'=:])\/(?!\/)\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=])\/\/\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])(?:\.\.?\/|~\/)\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
     .replace(
       /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
