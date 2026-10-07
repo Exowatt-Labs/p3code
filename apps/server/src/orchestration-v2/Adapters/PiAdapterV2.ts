@@ -24,7 +24,7 @@
  * updates has no matching T3 surface and is ignored.
  */
 import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionPiThinkingLevelOptionValue } from "@t3tools/shared/model";
 import {
   defaultInstanceIdForDriver,
   PiSettings,
@@ -2885,7 +2885,7 @@ export function makePiAdapterV2(
       });
 
       const applySelection = Effect.fnUntraced(function* (modelSelection: ModelSelection) {
-        const thinking = getModelSelectionStringOptionValue(modelSelection, "thinking");
+        const thinking = getModelSelectionPiThinkingLevelOptionValue(modelSelection);
         if (modelSelection.model === PI_INHERIT_MODEL_SLUG) {
           // Returning to "Pi default" after an explicit pick has to replay the
           // captured baseline, otherwise Pi stays on the last model applied.

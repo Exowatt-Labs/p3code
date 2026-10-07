@@ -35,7 +35,14 @@ export function thinkingCapabilitiesForPiModel(
   return createModelCapabilities({
     optionDescriptors: [
       {
-        id: "thinking",
+        // exowatt: kept as "thinkingLevel" (not Pi's own "thinking") so every
+        // phi-routed model advertises the same option id as the rest of the
+        // phi/exowatt model catalog; a stored selection then survives a model
+        // switch instead of getting rejected as an unknown option. See
+        // LegacyV1ThreadImporter's `withPhiThinkingOption` for the read-side
+        // alias that still accepts the old "thinking" id from before this
+        // rename.
+        id: "thinkingLevel",
         label: "Thinking",
         type: "select",
         options: levels.map((level): ProviderOptionChoice => ({

@@ -13,7 +13,7 @@ describe("thinkingCapabilitiesForPiModel", () => {
     );
     const descriptors = capabilities.optionDescriptors ?? [];
     const thinking = descriptors[0];
-    assert.equal(thinking?.id, "thinking");
+    assert.equal(thinking?.id, "thinkingLevel");
     assert.equal(thinking?.type, "select");
     if (thinking?.type !== "select") return;
     assert.deepEqual(
