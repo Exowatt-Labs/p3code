@@ -698,7 +698,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const lifecycleRequest = (record: PiRpcRecord) =>
         setupRequest(
           record,
-          record["type"] === "switch_session" ? PI_SWITCH_SESSION_TIMEOUT_MS : PI_SESSION_TIMEOUT_MS,
+          record["type"] === "switch_session"
+            ? PI_SWITCH_SESSION_TIMEOUT_MS
+            : PI_SESSION_TIMEOUT_MS,
         ).pipe(
           // A local timeout does not cancel Pi's lifecycle hook. Retire the
           // process before fallback can race its eventual switch/new-session.
@@ -3190,6 +3192,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               environment,
               mcpSession: undefined,
               extensionPath: undefined,
+              disableMcp: true,
               disableExtensions: true,
               disableTools: true,
             });

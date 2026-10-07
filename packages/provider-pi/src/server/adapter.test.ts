@@ -2006,6 +2006,12 @@ describe("PiAdapterV2", () => {
       assert.include(args, "--no-extensions");
       assert.include(args, "--no-tools");
       assert.notInclude(args, "--no-session");
+      // The fork helper persists a session, yet must still start without MCP.
+      const forkEnv = forkFake.lastSpawn().env;
+      assert.equal(forkEnv[PHI_MCP_CONFIG_ENV], PHI_HELPER_MCP_CONFIG_PATH);
+      assert.equal(forkEnv[PHI_MCP_BROWSER_AUTH_ENV], "0");
+      // Thread sessions keep the user's MCP config.
+      assert.isUndefined(fake.lastSpawn().env[PHI_MCP_CONFIG_ENV]);
       assert.deepEqual(
         forkFake
           .allRequests()
