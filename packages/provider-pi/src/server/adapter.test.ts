@@ -135,6 +135,8 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   let vetoSwitch = false;
   let vetoNewSession = false;
   let deferredLifecycle: string | undefined;
+  let deferredSelection: string | undefined;
+  let nextProcess: FakePi | undefined;
   let sessionFile = FAKE_SESSION_FILE;
   let sessionGeneration = 0;
   let models: ReadonlyArray<unknown> = [];
@@ -230,6 +232,10 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
           deferredLifecycle = undefined;
           continue;
         }
+        if (record["type"] === deferredSelection) {
+          deferredSelection = undefined;
+          continue;
+        }
         const response = respondTo(record);
         if (response !== null) yield* emit(response);
       }
@@ -240,25 +246,28 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     env: {},
   };
   const spawner = ChildProcessSpawner.make((command) =>
-    Effect.sync(() => {
-      if (ChildProcess.isStandardCommand(command)) {
-        lastSpawn = {
-          args: command.args,
-          env: command.options.env ?? {},
-        };
-      }
-      return ChildProcessSpawner.makeHandle({
-        pid: ChildProcessSpawner.ProcessId(FAKE_PID),
-        exitCode: Effect.never,
-        isRunning: Effect.succeed(true),
-        kill: () => Effect.void,
-        unref: Effect.succeed(Effect.void),
-        stdin: Sink.forEach(handleStdinChunk),
-        stdout: Stream.fromQueue(stdout),
-        stderr: Stream.empty,
-        all: Stream.empty,
-        getInputFd: () => Sink.drain,
-        getOutputFd: () => Stream.empty,
+    Effect.suspend(() => {
+      if (nextProcess !== undefined) return nextProcess.spawner.spawn(command);
+      return Effect.sync(() => {
+        if (ChildProcess.isStandardCommand(command)) {
+          lastSpawn = {
+            args: command.args,
+            env: command.options.env ?? {},
+          };
+        }
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(FAKE_PID),
+          exitCode: Effect.never,
+          isRunning: Effect.succeed(true),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.forEach(handleStdinChunk),
+          stdout: Stream.fromQueue(stdout),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
       });
     }),
   );
@@ -1474,36 +1483,35 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("retires a timed-out lifecycle process before a late switch can race replacement", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      const { runtime, takeEvent } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      fake.deferNextLifecycle("switch_session");
-      const resumed = yield* runtime
-        .resumeThread({ providerThread })
-        .pipe(Effect.flip, Effect.forkChild);
-      const request = yield* fake.takeRequest("switch_session");
-      yield* TestClock.adjust(Duration.seconds(60));
-      const error = yield* Fiber.join(resumed);
-      assert.match(String(error.cause), /timed out after 60000ms/);
-      yield* takeEvent(
-        (event) =>
-          event.type === "provider_session.updated" && event.providerSession.status === "error",
-      );
-      yield* fake.emit({
-        type: "response",
-        id: request.id,
-        command: "switch_session",
-        success: true,
-        data: { cancelled: false },
-      });
-      yield* runtime
-        .ensureThread({
+  it.effect(
+    "restarts a timed-out lifecycle process before a late switch can race replacement",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const replacementProcess = yield* makeFakePi;
+        fake.useNextProcess(replacementProcess);
+        fake.deferNextLifecycle("switch_session");
+        const resumed = yield* runtime
+          .resumeThread({ providerThread })
+          .pipe(Effect.flip, Effect.forkChild);
+        const request = yield* fake.takeRequest("switch_session");
+        yield* TestClock.adjust(Duration.seconds(60));
+        const error = yield* Fiber.join(resumed);
+        assert.match(String(error.cause), /timed out after 60000ms/);
+        yield* fake.emit({
+          type: "response",
+          id: request.id,
+          command: "switch_session",
+          success: true,
+          data: { cancelled: false },
+        });
+        const replacement = yield* runtime.ensureThread({
           threadId: THREAD_ID,
           modelSelection: modelSelection("default"),
           runtimePolicy,
@@ -1706,6 +1714,149 @@ describe("PiAdapterV2", () => {
         updated.type === "provider_thread.updated" && updated.providerThread.id === placeholder.id,
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("waits beyond the request deadline for the first startup state", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      fake.deferNextState();
+      const registering = yield* runtime
+        .ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        })
+        .pipe(Effect.forkChild);
+      yield* fake.takeRequest("get_state");
+      yield* TestClock.adjust(Duration.seconds(20));
+      yield* fake.resolveDeferredState(recordedIdleState(FAKE_SESSION_FILE));
+      const providerThread = yield* Fiber.join(registering);
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect.each(["set_model", "set_thinking_level"] as const)(
+    "waits beyond the request deadline for %s before sending a prompt",
+    (operation) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        fake.deferNextSelection(operation);
+        const starting = yield* startTurn(runtime, providerThread, "xai/grok-4.6", [], "Hello", {
+          ...modelSelection("xai/grok-4.6"),
+          options: [{ id: "thinking", value: "high" }],
+        }).pipe(Effect.forkChild);
+        const request = yield* fake.takeRequest(operation);
+        yield* TestClock.adjust(Duration.seconds(20));
+        assert.isFalse(fake.allRequests().some((request) => request.type === "prompt"));
+        yield* fake.emit({ type: "response", id: request.id, command: operation, success: true });
+        yield* Fiber.join(starting);
+        yield* fake.takeRequest("prompt");
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("restarts after a setup timeout so fresh-session fallback can start a turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const replacementProcess = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      fake.useNextProcess(replacementProcess);
+      fake.deferNextSelection("set_model");
+      const starting = yield* startTurn(runtime, providerThread, "xai/grok-4.6").pipe(
+        Effect.flip,
+        Effect.forkChild,
+      );
+      const request = yield* fake.takeRequest("set_model");
+      yield* TestClock.adjust(Duration.seconds(60));
+      const error = yield* Fiber.join(starting);
+      assert.equal(error._tag, "ProviderAdapterTurnStartError");
+      assert.match(String(error.cause), /timed out after 60000ms/);
+      const replacement = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("xai/grok-4.6"),
+        runtimePolicy,
+        existingProviderThread: { ...providerThread, nativeThreadRef: null },
+      });
+      yield* replacementProcess.takeRequest("new_session");
+      yield* fake.emit({ type: "response", id: request.id, command: "set_model", success: true });
+      yield* startTurn(runtime, replacement, "xai/grok-4.6");
+      yield* replacementProcess.takeRequest("set_model");
+      yield* replacementProcess.takeRequest("prompt");
+      assert.equal(replacement.id, providerThread.id);
+      assert.notEqual(
+        replacement.nativeThreadRef?.nativeId,
+        providerThread.nativeThreadRef?.nativeId,
+      );
+      assert.isFalse(
+        fake
+          .allRequests()
+          .some((request) => request.type === "new_session" || request.type === "prompt"),
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("recovers a timed-out selection even when the manager cached the loaded thread", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const replacementProcess = yield* makeFakePi;
+      fake.useNextProcess(replacementProcess);
+      fake.deferNextSelection("set_model");
+      const starting = yield* startTurn(runtime, providerThread, "xai/grok-4.6").pipe(
+        Effect.flip,
+        Effect.forkChild,
+      );
+      yield* fake.takeRequest("set_model");
+      yield* TestClock.adjust(Duration.seconds(60));
+      yield* Fiber.join(starting);
+      // No ensure/resume call: ProviderSessionManager may reuse its load key.
+      yield* startTurn(runtime, providerThread, "xai/grok-4.6", [], "Try again", undefined, 2);
+      yield* replacementProcess.takeRequest("switch_session");
+      yield* replacementProcess.takeRequest("set_model");
+      yield* replacementProcess.takeRequest("prompt");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "does not repeat Phi model selection when native state already has the requested model",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        fake.queueState({ model: { provider: "exowatt", id: "sol" } });
+        const { runtime } = yield* openRuntime(
+          fake,
+          "exowatt/sol",
+          THREAD_ID,
+          SESSION_ID,
+          undefined,
+          true,
+        );
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("exowatt/sol"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread, "exowatt/sol");
+        yield* fake.takeRequest("prompt");
+        assert.isFalse(fake.allRequests().some((request) => request.type === "set_model"));
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.effect("resets applied thinking when returning to Pi default", () =>
