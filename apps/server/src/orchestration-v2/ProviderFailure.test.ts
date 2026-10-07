@@ -71,6 +71,16 @@ it("redacts entire unquoted path tokens with punctuation and Windows path lists"
   assert.include(failure.message, "https://example.test/safe/path");
 });
 
+it("redacts network and relative path prefixes without redacting HTTP URLs", () => {
+  const failure = makeProviderFailure({
+    message: `open '//server/users/Alice Smith/provider.json' open ../.config/provider/credential.json open ~/.config/provider/token.json open "../private/Alice Smith/credential.json" https://example.test/safe/path`,
+  });
+  for (const secret of ["Alice Smith", "credential.json", "provider.json", "token.json", "//server/users"]) {
+    assert.notInclude(failure.message, secret);
+  }
+  assert.include(failure.message, "https://example.test/safe/path");
+});
+
 it("replaces unsafe control characters without stripping whitespace", () => {
   const failure = makeProviderFailure({ message: "before\u0000\u0007\t\nafter\u007f" });
 

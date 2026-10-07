@@ -169,6 +169,7 @@ function redactProviderFailureText(value: string): string {
     .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
     .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
     .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+    .replace(/"(?:\/\/|\.\.?\/|~\/)[^"<>]*"|'(?:\/\/|\.\.?\/|~\/)[^'<>]*'/gu, "[REDACTED_PATH]")
     .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
     .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
     // Colon is a path-list separator, but not the start of a URL: the first
@@ -176,6 +177,8 @@ function redactProviderFailureText(value: string): string {
     // Consume whole unquoted tokens, including path-list separators and
     // punctuation inside filenames. The quoted cases above handle spaces.
     .replace(/(^|[\s("'=:])\/(?!\/)\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=])\/\/\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])(?:\.\.?\/|~\/)\S+/gu, "$1[REDACTED_PATH]")
     .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
     .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
