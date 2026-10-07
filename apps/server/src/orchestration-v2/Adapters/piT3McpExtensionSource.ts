@@ -22,6 +22,41 @@ export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
  */
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 
+/**
+ * t3-code MCP tools Pi gets in its tool list from the first turn. Every other
+ * tool stays registered but inactive until the agent loads it with
+ * `mcp__t3-code__find_tools`: eagerly sending all ~130 schemas cost ~50k
+ * prompt tokens on every fresh thread and every mid-run model switch.
+ */
+export const PI_T3_EAGER_TOOLS = [
+  "orchestrator_capabilities",
+  "delegate_task",
+  "task_status",
+  "task_cancel",
+  "preview_status",
+  "preview_open",
+  "preview_navigate",
+  "preview_click",
+  "preview_type",
+  "preview_press",
+  "preview_scroll",
+  "preview_evaluate",
+  "preview_wait_for",
+  "preview_snapshot",
+  "t3_thread_list",
+  "t3_thread_read",
+  "t3_thread_send",
+  "t3_thread_wait",
+  "t3_thread_launch",
+  "t3_worktree_status",
+  "t3_worktree_list",
+  "t3_worktree_handoff",
+  "link_pull_request",
+] as const;
+
+export const PI_T3_FIND_TOOLS_NAME = "mcp__t3-code__find_tools";
+export const PI_T3_LOADED_TOOL_ENTRY = "t3-code-loaded-tool";
+
 export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -33,6 +68,12 @@ const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRU
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
+const EAGER_TOOLS = new Set(${JSON.stringify(PI_T3_EAGER_TOOLS)});
+const TOOL_PREFIX = "mcp__t3-code__";
+const FIND_TOOLS_NAME = ${JSON.stringify(PI_T3_FIND_TOOLS_NAME)};
+const LOADED_TOOL_ENTRY = ${JSON.stringify(PI_T3_LOADED_TOOL_ENTRY)};
+const FIND_DEFAULT_LIMIT = 5;
+const FIND_MAX_LIMIT = 25;
 
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
@@ -61,6 +102,51 @@ function runtimeMode(): RuntimeMode {
     value === "full-access"
     ? value
     : "full-access";
+}
+
+// One short line per tool in the system prompt; the full description
+// already travels with the tool definition.
+function promptSnippetFor(description: string): string {
+  const line = description.split("\\n")[0] ?? description;
+  const first = line.match(/^.*?[.!?](?=\\s|$)/)?.[0] ?? line;
+  const sentence = first.length >= 40 ? first : line;
+  return sentence.length > 160 ? sentence.slice(0, 157) + "..." : sentence;
+}
+
+function bareToolName(name: string): string {
+  const trimmed = name.trim();
+  return trimmed.startsWith(TOOL_PREFIX) ? trimmed.slice(TOOL_PREFIX.length) : trimmed;
+}
+
+// Exact names (bare or prefixed, comma/space separated) load exactly those
+// tools; otherwise keywords rank not-yet-loaded tools, name matches above
+// description matches, so repeating a query reaches lower-ranked matches.
+function findDeferredTools(
+  query: string,
+  catalog: ReadonlyArray<McpTool>,
+  loaded: ReadonlySet<string>,
+  limit: number,
+): McpTool[] {
+  const byName = new Map(catalog.map((tool) => [tool.name.toLowerCase(), tool]));
+  const words = query.split(/[\\s,]+/).filter(Boolean).map((word) => bareToolName(word).toLowerCase());
+  if (words.length > 0 && words.every((word) => byName.has(word))) {
+    return [...new Set(words)].map((word) => byName.get(word)!);
+  }
+  const terms = [...new Set(query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))];
+  const scored: Array<{ tool: McpTool; score: number }> = [];
+  for (const tool of catalog) {
+    if (loaded.has(tool.name)) continue;
+    const name = tool.name.toLowerCase();
+    const text = (tool.description ?? "").toLowerCase();
+    let score = 0;
+    for (const term of terms) {
+      if (name.includes(term)) score += 3;
+      else if (text.includes(term)) score += 1;
+    }
+    if (score > 0) scored.push({ tool, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.tool.name.localeCompare(b.tool.name));
+  return scored.slice(0, limit).map((entry) => entry.tool);
 }
 
 function toolInputSummary(input: unknown): string {
@@ -260,6 +346,101 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
 
   const client = createMcpClient(endpoint, token);
   let started: Promise<void> | undefined;
+  const registered = new Set<string>();
+  const deferred: McpTool[] = [];
+  const loaded = new Set<string>();
+
+  // Withhold deferred tools that this session has not loaded. Pi rebuilds the
+  // system prompt and tool list from the active set only, so inactive tools
+  // cost nothing until find_tools activates them.
+  const applyToolModes = () => {
+    if (registered.size === 0) return;
+    const withheld = new Set(
+      deferred.filter((tool) => !loaded.has(tool.name)).map((tool) => TOOL_PREFIX + tool.name),
+    );
+    const active = pi.getActiveTools();
+    const next = active.filter((name) => !withheld.has(name));
+    for (const name of registered) {
+      if (!withheld.has(name) && !next.includes(name)) next.push(name);
+    }
+    if (next.length !== active.length || next.some((name, index) => name !== active[index])) {
+      pi.setActiveTools(next);
+    }
+  };
+
+  // Loaded tools are session state: a resumed or forked session keeps them.
+  const restoreLoadedTools = (ctx: { sessionManager?: { getBranch?: () => unknown[] } }) => {
+    loaded.clear();
+    for (const entry of ctx.sessionManager?.getBranch?.() ?? []) {
+      const record = entry as { type?: string; customType?: string; data?: { tool?: unknown } };
+      if (record.type !== "custom" || record.customType !== LOADED_TOOL_ENTRY) continue;
+      if (typeof record.data?.tool === "string") loaded.add(record.data.tool);
+    }
+  };
+
+  const registerFinder = () => {
+    if (deferred.length === 0 || registered.has(FIND_TOOLS_NAME)) return;
+    const names = deferred.map((tool) => tool.name).join(", ");
+    registered.add(FIND_TOOLS_NAME);
+    pi.registerTool({
+      name: FIND_TOOLS_NAME,
+      label: "find_tools",
+      description: [
+        "Load more t3-code MCP tools. Only core t3-code tools are loaded up front; the rest are listed here and become callable after this loads them.",
+        \`Not loaded yet: \${names}.\`,
+        "Pass exact names (comma-separated) or a few words for the capability you need.",
+      ].join(" "),
+      promptSnippet: "Load more t3-code MCP tools by name or capability",
+      promptGuidelines: [
+        \`Only core t3-code tools are loaded up front. To use any other T3 tool named in these instructions or the user's request (for example schedule_task, create_threads, thread_update or settings_update), call \${FIND_TOOLS_NAME} with its name first.\`,
+      ],
+      parameters: Type.Object({
+        query: Type.String({ description: "Exact tool names, comma-separated, or capability keywords." }),
+        limit: Type.Optional(
+          Type.Integer({
+            minimum: 1,
+            maximum: FIND_MAX_LIMIT,
+            description: \`Maximum keyword matches to load. Default \${FIND_DEFAULT_LIMIT}.\`,
+          }),
+        ),
+      }),
+      async execute(_toolCallId, params) {
+        const input = (params ?? {}) as { query?: unknown; limit?: unknown };
+        const query = typeof input.query === "string" ? input.query : "";
+        const limit =
+          typeof input.limit === "number" && Number.isFinite(input.limit)
+            ? Math.min(FIND_MAX_LIMIT, Math.max(1, Math.floor(input.limit)))
+            : FIND_DEFAULT_LIMIT;
+        const matches = findDeferredTools(query, deferred, loaded, limit);
+        if (matches.length === 0) {
+          return {
+            content: [{ type: "text", text: \`No t3-code tool matched "\${query}". Not loaded yet: \${names}.\` }],
+            details: { server: "t3-code", query, loaded: [] },
+          };
+        }
+        for (const tool of matches) {
+          if (loaded.has(tool.name)) continue;
+          loaded.add(tool.name);
+          try {
+            pi.appendEntry(LOADED_TOOL_ENTRY, { tool: tool.name });
+          } catch {
+            // Persistence is best effort; the tool is still active this run.
+          }
+        }
+        applyToolModes();
+        const loadedNames = matches.map((tool) => TOOL_PREFIX + tool.name);
+        return {
+          content: [
+            {
+              type: "text",
+              text: \`Loaded: \${loadedNames.join(", ")}. Call them directly now.\`,
+            },
+          ],
+          details: { server: "t3-code", query, loaded: loadedNames },
+        };
+      },
+    });
+  };
 
   const ensureStarted = () => {
     if (started !== undefined) return started;
@@ -269,16 +450,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       const tools = await client.listTools(signal);
       for (const tool of tools) {
         const name = tool.name;
-        const registeredName = \`mcp__t3-code__\${name}\`;
+        const registeredName = TOOL_PREFIX + name;
+        if (registered.has(registeredName)) continue;
         const description = tool.description ?? name;
+        if (!EAGER_TOOLS.has(name)) deferred.push(tool);
+        registered.add(registeredName);
         pi.registerTool({
           name: registeredName,
           label: name,
           description,
-          promptSnippet: description.split("\\n")[0] ?? name,
-          promptGuidelines: [
-            \`Use \${registeredName} from the t3-code MCP server when the user asks for T3 orchestration that this tool covers.\`,
-          ],
+          promptSnippet: promptSnippetFor(description),
           parameters: jsonSchemaToTypebox(tool.inputSchema),
           async execute(_toolCallId, params, signal) {
             const result = await client.callTool(
@@ -295,6 +476,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
           },
         });
       }
+      registerFinder();
     })();
     started = attempt;
     void attempt.catch(() => {
@@ -312,6 +494,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     try {
       await ensureStarted();
+      restoreLoadedTools(ctx);
+      applyToolModes();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`t3-code MCP unavailable: \${message}\`, "warning");
