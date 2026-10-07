@@ -48,6 +48,11 @@ import {
   PI_PROVIDER,
 } from "./PiAdapterV2.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./PiRpc.ts";
+import {
+  PHI_HELPER_MCP_CONFIG_PATH,
+  PHI_MCP_BROWSER_AUTH_ENV,
+  PHI_MCP_CONFIG_ENV,
+} from "./piT3McpInjection.ts";
 
 const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-pi-v2-adapter-",
@@ -1238,6 +1243,12 @@ describe("PiAdapterV2", () => {
       assert.include(args, "--no-extensions");
       assert.include(args, "--no-tools");
       assert.notInclude(args, "--no-session");
+      // The fork helper persists a session, yet must still start without MCP.
+      const forkEnv = forkFake.lastSpawn().env;
+      assert.equal(forkEnv[PHI_MCP_CONFIG_ENV], PHI_HELPER_MCP_CONFIG_PATH);
+      assert.equal(forkEnv[PHI_MCP_BROWSER_AUTH_ENV], "0");
+      // Thread sessions keep the user's MCP config.
+      assert.isUndefined(fake.lastSpawn().env[PHI_MCP_CONFIG_ENV]);
       assert.deepEqual(
         forkFake
           .allRequests()
