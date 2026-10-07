@@ -2439,11 +2439,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   it.effect("names an expired Claude login instead of the terminal API error", () =>
     Effect.gen(function* () {
-      const configDir = "/synthetic/Claude config";
-      const cwd = "/synthetic/project";
-      const harness = yield* makeWakeHarnessWithOptions({
-        environment: { CLAUDE_CONFIG_DIR: configDir },
-      });
+      const harness = yield* makeWakeHarness;
       const now = yield* DateTime.now;
       yield* harness.runtime.startTurn(
         makeClaudeTestTurnInput({
@@ -2453,11 +2449,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           attemptId: RunAttemptId.make("attempt-claude-auth-failure"),
           text: "Continue.",
           attachments: [],
-          runtimePolicy: ProviderAdapterV2RuntimePolicy.make({
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd,
-          }),
         }),
       );
       yield* Queue.offerAll(harness.sdkMessages, [
@@ -2476,8 +2467,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
       assert.include(terminal.failure.message, "run `claude auth login`");
-      assert.include(terminal.failure.message, configDir);
-      assert.include(terminal.failure.message, cwd);
+      // ClaudeHome.test.ts covers the path-specific login guidance. This
+      // integration test only needs to prove auth errors beat the API fallback.
       assert.notInclude(terminal.failure.message, "repeated API errors");
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, NodeServices.layer))),
   );
