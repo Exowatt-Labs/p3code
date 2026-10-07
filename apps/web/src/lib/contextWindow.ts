@@ -22,6 +22,8 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
   readonly usedPercentage: number | null;
   readonly remainingPercentage: number | null;
   readonly updatedAt: string;
+  /** exowatt: cost of the latest priced turn, when the turn before it was priced too. */
+  readonly lastTurnCost?: ContextWindowCost | null;
 };
 
 /** Newest report by timestamp; snapshots order turns by provider thread. */

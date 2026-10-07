@@ -138,9 +138,15 @@ export function ContextWindowMeter(props: {
           ) : null}
           {usage.cost != null ? (
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
-              <span className="text-secondary-label">Cost</span>
+              <span className="text-secondary-label">Est. cost</span>
               <span className="font-medium tabular-nums text-secondary-label">
                 {formatContextWindowCost(usage.cost)}
+                {usage.lastTurnCost ? (
+                  <span className="font-normal">
+                    {" "}
+                    · {formatContextWindowCost(usage.lastTurnCost)} last turn
+                  </span>
+                ) : null}
               </span>
             </div>
           ) : null}
