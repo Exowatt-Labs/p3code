@@ -3775,6 +3775,31 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ),
         );
       }
+      const postCheckoutStatus = yield* runGitStdout(
+        "GitVcsDriver.reattachDetachedHead.verifyClean",
+        input.cwd,
+        ["status", "--porcelain", "--untracked-files=all"],
+      );
+      if (postCheckoutStatus.trim().length > 0) {
+        // Hooks can write files during switch without moving HEAD. Never run
+        // the provider on this unexpected state; a normal (non-force) detach
+        // carries the edits when possible and refuses rather than dropping them.
+        const restored = yield* Effect.result(
+          executeGit(
+            "GitVcsDriver.reattachDetachedHead.restoreDirty",
+            input.cwd,
+            ["switch", "--detach", detachedCommit],
+            { timeoutMs: 10_000 },
+          ),
+        );
+        return yield* Effect.fail(
+          failure(
+            restored._tag === "Success"
+              ? "Worktree changed during reattachment; detached commit restored with edits intact."
+              : `Worktree changed during reattachment; inspect Git state and recover commit ${detachedCommit} without discarding edits.`,
+          ),
+        );
+      }
       return { refName: input.refName };
     });
 

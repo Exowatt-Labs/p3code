@@ -604,10 +604,11 @@ export const layer: Layer.Layer<
             if (
               reattachedStatus._tag === "Failure" ||
               !reattachedStatus.success.isRepo ||
-              reattachedStatus.success.refName !== branch
+              reattachedStatus.success.refName !== branch ||
+              reattachedStatus.success.hasWorkingTreeChanges
             ) {
               yield* settleWorktreeFailure(
-                `The thread worktree did not confirm branch "${branch}" after reattachment; resume stopped.`,
+                `The thread worktree did not confirm a clean branch "${branch}" after reattachment; resume stopped. Inspect Git state before retrying.`,
               );
               return;
             }

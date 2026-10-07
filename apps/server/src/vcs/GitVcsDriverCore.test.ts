@@ -2321,6 +2321,28 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
         }),
     );
 
+    it.effect("does not lose post-checkout edits while restoring the detached commit", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const originalSha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["switch", "--detach"]);
+        const gitDir = yield* git(cwd, ["rev-parse", "--absolute-git-dir"]);
+        const hook = `${gitDir}/hooks/post-checkout`;
+        NodeFS.writeFileSync(hook, `#!/bin/sh\nprintf 'hook output' > post-checkout-note.txt\n`);
+        NodeFS.chmodSync(hook, 0o755);
+
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const result = yield* driver
+          .reattachDetachedHead({ cwd, refName: initialBranch, expectedSha: originalSha })
+          .pipe(Effect.exit);
+        assert.equal(result._tag, "Failure");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "");
+        assert.equal(yield* git(cwd, ["rev-parse", "HEAD"]), originalSha);
+        assert.equal(NodeFS.readFileSync(`${cwd}/post-checkout-note.txt`, "utf8"), "hook output");
+      }),
+    );
+
     it.effect("refuses to attach a branch checked out by another worktree", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
