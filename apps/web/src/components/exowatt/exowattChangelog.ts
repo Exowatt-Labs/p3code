@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "Long Phi threads on large-context models compact in the background at a checkpoint or the end of a run, from about 500k tokens, instead of stopping mid-run to compact at about 227k.",
+    ],
   },
   {
     version: "0.0.46-exowatt.139",
