@@ -1390,6 +1390,17 @@ export const layerWithOptions = (
                 ),
               ),
             ),
+          ...(runtime.setModelSelection === undefined
+            ? {}
+            : {
+                setModelSelection: (selection: ModelSelection) =>
+                  observeActivity(providerSessionId, markBusy(providerSessionId)).pipe(
+                    Effect.andThen(runtime.setModelSelection!(selection)),
+                    Effect.ensuring(
+                      observeActivity(providerSessionId, markIdle(providerSessionId)),
+                    ),
+                  ),
+              }),
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(runtime.steerTurn(input)),

@@ -340,6 +340,7 @@ import {
 } from "../sidebarPendingFileDropStore";
 import {
   beginBackgroundDraftSubmissionByRef,
+  beginOptimisticComposerModelSelection,
   clearBackgroundDraftSubmissionByRef,
   finalizePromotedDraftThreadByRef,
   markPromotedDraftThreadByRef,
@@ -10196,6 +10197,34 @@ export default function ChatView(props: ChatViewProps) {
         if (options?.focusComposer !== false) scheduleComposerFocus();
         return;
       }
+      if (
+        resolvedDriverKind === "phi" &&
+        activeRuntime?.providerInstanceId === instanceId &&
+        activeThread.modelSelection.instanceId === instanceId
+      ) {
+        const optimistic = beginOptimisticComposerModelSelection(
+          scopeThreadRef(activeThread.environmentId, activeThread.id),
+          nextModelSelection,
+        );
+        void updateThreadMetadata({
+          environmentId: activeThread.environmentId,
+          input: { threadId: activeThread.id, modelSelection: nextModelSelection },
+        }).then((result) => {
+          if (result._tag !== "Failure") {
+            optimistic.commit();
+            return;
+          }
+          optimistic.rollback();
+          const error = squashAtomCommandFailure(result);
+          toastManager.add({
+            type: "error",
+            title: "Could not change model",
+            description: error instanceof Error ? error.message : "The model selection failed.",
+          });
+        });
+        if (options?.focusComposer !== false) scheduleComposerFocus();
+        return;
+      }
       setComposerDraftModelSelection(
         scopeThreadRef(activeThread.environmentId, activeThread.id),
         nextModelSelection,
@@ -10214,6 +10243,7 @@ export default function ChatView(props: ChatViewProps) {
       scheduleComposerFocus,
       setComposerDraftModelSelection,
       setStickyComposerModelSelection,
+      updateThreadMetadata,
       providerStatuses,
       settings,
     ],

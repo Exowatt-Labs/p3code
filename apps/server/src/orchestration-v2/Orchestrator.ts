@@ -2426,6 +2426,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           })
         : null;
 
+    // Phi can change its live agent model between tool calls. The v2
+    // transition plan only records the selection for the next turn; apply it
+    // to the current process as well, before persisting the selection. A
+    // failed set_model must not leave the thread claiming a different model.
+    if (
+      command.type === "thread.model-selection.set" &&
+      providerSwitchPlan?.transition.type === "switch_model_in_session" &&
+      thread.modelSelection.instanceId === command.modelSelection.instanceId &&
+      !modelSelectionsEqual(thread.modelSelection, command.modelSelection)
+    ) {
+      const activeProviderSessionId = providerContext?.providerThreads.find(
+        (candidate) => candidate.id === thread.activeProviderThreadId,
+      )?.providerSessionId;
+      const livePhi = (providerContext?.providerSessions ?? [])
+        .filter(
+          (session) =>
+            session.driver === "phi" &&
+            session.providerInstanceId === command.modelSelection.instanceId &&
+            (activeProviderSessionId == null || session.id === activeProviderSessionId) &&
+            session.status !== "stopped" &&
+            session.status !== "error",
+        )
+        .toSorted(
+          (a, b) =>
+            Number(b.id === activeProviderSessionId) - Number(a.id === activeProviderSessionId) ||
+            DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
+        );
+      for (const session of livePhi) {
+        const runtime = yield* mapDispatchError(command)(providerSessions.get(session.id));
+        if (Option.isNone(runtime) || runtime.value.setModelSelection === undefined) continue;
+        yield* mapDispatchError(command)(runtime.value.setModelSelection(command.modelSelection));
+        break;
+      }
+    }
+
     const now = yield* DateTime.now;
     if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
       const projection = yield* loadProjectionForCommand(

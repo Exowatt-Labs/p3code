@@ -3008,6 +3008,62 @@ export function makePiAdapterV2(
               : selection.model;
           return slug === undefined ? undefined : modelContextWindows.get(slug);
         },
+        ...(options.flavor?.sessionScopedModelSwitch === true
+          ? {
+              setModelSelection: (selection: ModelSelection) => {
+                const previousAppliedModel = appliedModel;
+                const previousAppliedThinking = appliedThinking;
+                const previousModel =
+                  previousAppliedModel === null
+                    ? baselineModel
+                    : parsePiModelSlug(previousAppliedModel);
+                const restore = Effect.gen(function* () {
+                  // set_model updates Phi before its model_select hook returns.
+                  // Even a rejected RPC may have partly changed the live agent.
+                  if (previousModel === null) return yield* retireConnection;
+                  const restored = yield* setupRequest({
+                    type: "set_model",
+                    ...previousModel,
+                    ...setModelScope,
+                  });
+                  contextWindow = rememberModelContextWindow(restored);
+                  appliedModel = previousAppliedModel;
+                  const updatedAt = yield* DateTime.now;
+                  sessionEntity = {
+                    ...sessionEntity,
+                    model: previousAppliedModel ?? PI_INHERIT_MODEL_SLUG,
+                    updatedAt,
+                  };
+                  yield* emit({
+                    type: "provider_session.updated",
+                    driver: PI_PROVIDER,
+                    providerSession: sessionEntity,
+                  });
+                  const thinking = previousAppliedThinking ?? baselineThinking;
+                  if (thinking !== null) {
+                    yield* setupRequest({ type: "set_thinking_level", level: thinking });
+                  }
+                  appliedThinking = previousAppliedThinking;
+                });
+                return applySelection(selection).pipe(
+                  Effect.catch((cause) =>
+                    restore.pipe(
+                      Effect.catch(() => retireConnection),
+                      Effect.andThen(Effect.fail(cause)),
+                    ),
+                  ),
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderAdapter.ProviderAdapterProtocolError({
+                        driver: PI_PROVIDER,
+                        detail: "Could not apply the live model selection",
+                        cause,
+                      }),
+                  ),
+                );
+              },
+            }
+          : {}),
         ensureThread: (threadInput) =>
           registerThread(threadInput).pipe(
             Effect.mapError(
