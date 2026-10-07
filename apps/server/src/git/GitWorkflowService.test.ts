@@ -55,6 +55,32 @@ describe("GitWorkflowService", () => {
     ),
   );
 
+  it.effect("resolves Git commits through the workflow service", () => {
+    const resolveCommit = vi.fn(() => Effect.succeed({ commitSha: "abc123" }));
+    const layer = GitWorkflowService.layer.pipe(
+      Layer.provide(
+        Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+          resolve: () =>
+            Effect.succeed({
+              kind: "git",
+              repository: {} as never,
+              driver: {} as never,
+            }),
+        }),
+      ),
+      Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({ resolveCommit })),
+      Layer.provide(Layer.mock(GitManager.GitManager)({})),
+    );
+
+    return Effect.gen(function* () {
+      const workflow = yield* GitWorkflowService.GitWorkflowService;
+      const result = yield* workflow.resolveCommit({ cwd: "/repo", revision: "HEAD" });
+
+      expect(result.commitSha).toBe("abc123");
+      expect(resolveCommit).toHaveBeenCalledExactlyOnceWith({ cwd: "/repo", revision: "HEAD" });
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("returns an empty local status when no VCS repository is detected", () =>
     Effect.gen(function* () {
       const workflow = yield* GitWorkflowService.GitWorkflowService;
