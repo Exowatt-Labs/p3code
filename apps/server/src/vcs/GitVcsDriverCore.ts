@@ -3694,12 +3694,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       const reflogAction = `t3-reattach-${NodeCrypto.randomUUID()}`;
       // Git switch enforces sibling-worktree branch occupancy (unlike direct
       // symbolic-ref updates) and does not resolve a branch name as a file.
-      yield* executeGit(
+      // A post-checkout hook can fail after Git has already switched HEAD.
+      // Do not short-circuit on its exit status: inspect and recover first.
+      const switchResult = yield* executeGit(
         "GitVcsDriver.reattachDetachedHead.switch",
         input.cwd,
         ["switch", "--no-guess", input.refName],
         {
           timeoutMs: 10_000,
+          allowNonZeroExit: true,
           env: { GIT_REFLOG_ACTION: reflogAction },
           fallbackErrorDetail: "Could not switch to the recorded branch; inspect Git state.",
         },
@@ -3751,6 +3754,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         );
       }
       if (
+        switchResult.exitCode !== 0 ||
         detachedCommit !== input.expectedSha ||
         attachedSha.trim() !== input.expectedSha ||
         attachedHead.stdout.trim() !== `refs/heads/${input.refName}`

@@ -2343,6 +2343,28 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("recovers when a post-checkout hook writes a file and exits nonzero", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const originalSha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["switch", "--detach"]);
+        const gitDir = yield* git(cwd, ["rev-parse", "--absolute-git-dir"]);
+        const hook = `${gitDir}/hooks/post-checkout`;
+        NodeFS.writeFileSync(hook, `#!/bin/sh\nprintf 'keep me' > hook-failure-note.txt\nexit 1\n`);
+        NodeFS.chmodSync(hook, 0o755);
+
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const result = yield* driver
+          .reattachDetachedHead({ cwd, refName: initialBranch, expectedSha: originalSha })
+          .pipe(Effect.exit);
+        assert.equal(result._tag, "Failure");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "");
+        assert.equal(yield* git(cwd, ["rev-parse", "HEAD"]), originalSha);
+        assert.equal(NodeFS.readFileSync(`${cwd}/hook-failure-note.txt`, "utf8"), "keep me");
+      }),
+    );
+
     it.effect("refuses to attach a branch checked out by another worktree", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
