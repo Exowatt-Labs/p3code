@@ -3168,6 +3168,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               environment,
               mcpSession: undefined,
               extensionPath: undefined,
+              disableMcp: true,
               disableExtensions: true,
               disableTools: true,
             });
