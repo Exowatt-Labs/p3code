@@ -556,6 +556,7 @@ describe("instance-scoped model selection", () => {
             { id: "effort", value: "max" },
           ]),
         },
+        modelSelectionExplicit: true,
       },
       providers,
       selectedProvider: driver,
@@ -594,6 +595,7 @@ describe("instance-scoped model selection", () => {
             { id: "thinkingLevel", value: "high" },
           ]),
         },
+        modelSelectionExplicit: true,
       },
       providers,
       selectedProvider: driver,
@@ -621,6 +623,7 @@ describe("instance-scoped model selection", () => {
       draft: {
         activeProvider: instanceId,
         modelSelectionByProvider: { [instanceId]: draftSelection },
+        modelSelectionExplicit: true,
       },
       providers,
       selectedProvider: driver,
@@ -831,6 +834,7 @@ describe("instance-scoped model selection", () => {
       draft: {
         activeProvider: instanceId,
         modelSelectionByProvider: { [instanceId]: draftSelection },
+        modelSelectionExplicit: true,
       },
       providers,
       selectedProvider: driver,
@@ -942,6 +946,45 @@ describe("instance-scoped model selection", () => {
     expect(resolveAppModelSelectionState(settings, [unsupported])).toEqual(
       NO_PROVIDER_MODEL_SELECTION,
     );
+  });
+
+  // Regression for the thread-model-silently-switches-and-loses-effort bug:
+  // a draft's per-provider model memory must never override the thread's
+  // real selection unless it was recorded from a genuine user pick in *this*
+  // draft. `modelSelectionByProvider` can otherwise be populated by a sticky
+  // seed, a rolled-back optimistic update, or a future bug with no explicit
+  // flag set, and the thread's own model/effort must survive that.
+  it("ignores a non-explicit draft model selection and keeps the thread's own model", () => {
+    const instanceId = ProviderInstanceId.make("phi");
+    const driver = ProviderDriverKind.make("phi");
+    const providers = [
+      provider({
+        provider: driver,
+        instanceId,
+        models: ["anthropic/claude-opus-5-5", "exowatt/luna"],
+      }),
+    ];
+    const threadSelection = createModelSelection(instanceId, "anthropic/claude-opus-5-5", [
+      { id: "thinkingLevel", value: "medium" },
+    ]);
+    // No `modelSelectionExplicit: true` here: this is exactly the shape a
+    // non-explicit write leaves behind.
+    const state = deriveEffectiveComposerModelState({
+      draft: {
+        activeProvider: instanceId,
+        modelSelectionByProvider: {
+          [instanceId]: createModelSelection(instanceId, "exowatt/luna"),
+        },
+      },
+      providers,
+      selectedProvider: driver,
+      selectedInstanceId: instanceId,
+      threadModelSelection: threadSelection,
+      projectModelSelection: null,
+      settings: settingsWithProviderInstances(),
+    });
+
+    expect(state.selectedModel).toBe("anthropic/claude-opus-5-5");
   });
 });
 

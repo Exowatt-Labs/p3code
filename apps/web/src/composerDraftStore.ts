@@ -628,6 +628,11 @@ export interface EffectiveComposerModelState {
 interface ComposerDraftModelState {
   activeProvider: ProviderInstanceId | null;
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
+  // A draft's remembered per-provider model only reflects a genuine user pick
+  // when this is true. Dropping it here let any non-explicit write (a sticky
+  // seed, a rolled-back optimistic update, a future bug) silently become the
+  // model the next send used, overriding the thread's real selection.
+  modelSelectionExplicit?: boolean;
 }
 
 function providerSelectionsFromModelSelection(
@@ -1081,7 +1086,10 @@ function legacyToModelSelectionByProvider(
 
 export function deriveEffectiveComposerModelState(input: {
   draft:
-    | Pick<ComposerThreadDraftState, "modelSelectionByProvider" | "activeProvider">
+    | Pick<
+        ComposerThreadDraftState,
+        "modelSelectionByProvider" | "activeProvider" | "modelSelectionExplicit"
+      >
     | null
     | undefined;
   providers: ReadonlyArray<ServerProvider>;
@@ -1121,9 +1129,10 @@ export function deriveEffectiveComposerModelState(input: {
     ? input.draft?.modelSelectionByProvider?.[input.selectedInstanceId]
     : undefined;
   const legacySelection =
-    input.selectedProvider === "antigravity" &&
-    input.selectedInstanceId &&
-    input.selectedInstanceId !== defaultInstanceIdForDriver(input.selectedProvider)
+    !draftSelectionIsExplicit ||
+    (input.selectedProvider === "antigravity" &&
+      input.selectedInstanceId &&
+      input.selectedInstanceId !== defaultInstanceIdForDriver(input.selectedProvider))
       ? undefined
       : input.draft?.modelSelectionByProvider?.[ProviderInstanceId.make(input.selectedProvider)];
   const activeSelection = instanceSelection ?? legacySelection;
@@ -4364,6 +4373,9 @@ export function useComposerDraftModelState(
         ? {
             activeProvider: draft.activeProvider,
             modelSelectionByProvider: draft.modelSelectionByProvider,
+            ...(draft.modelSelectionExplicit === undefined
+              ? {}
+              : { modelSelectionExplicit: draft.modelSelectionExplicit }),
           }
         : EMPTY_COMPOSER_DRAFT_MODEL_STATE;
     }),
