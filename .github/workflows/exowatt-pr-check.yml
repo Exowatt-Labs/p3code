@@ -97,7 +97,13 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      # Why: plain apt-get stalled on azure.archive.ubuntu.com on 2026-10-07 until
+      # the job's 10-minute timeout (twice). The shared action adds mirror
+      # failover with 15 s timeouts, as ci.yml's build already uses.
+      - uses: ./.github/actions/setup-apt-mirrors
+
       - name: Install browser secret helper build libraries
+        timeout-minutes: 4
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
 
       - name: Setup Vite+
