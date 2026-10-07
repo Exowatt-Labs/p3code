@@ -44,6 +44,7 @@ import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts
 
 const layerPlatformTest = Layer.merge(
   NodeServices.layer,
+  HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),

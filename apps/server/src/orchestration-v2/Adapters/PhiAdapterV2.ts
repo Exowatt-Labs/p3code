@@ -11,10 +11,10 @@
  * - the `workspace-state` record becomes a passive, durable turn item;
  *   `awaiting-human` never creates a runtime question;
  * - refusal/error fallbacks adopt the model Phi switched to and leave a notice;
- * - the session environment carries P3's feads credential, read per session.
+ * - child processes inherit the desktop-captured login-shell environment for MCP
+ *   config; P3's Feads credential is then overlaid per session.
  */
 import { PhiSettings, ProviderDriverKind } from "@t3tools/contracts";
-import { HostProcessEnvironment } from "@t3tools/shared/hostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,9 +23,13 @@ import * as Schema from "effect/Schema";
 import { ChildProcessSpawner } from "effect/unstable/process";
 
 import * as ServerConfig from "../../config.ts";
+import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
 import { FeadsService } from "../../feads/FeadsService.ts";
 import { phiCompactionEnvironment } from "../../provider/phi/PhiCompactionEnvironment.ts";
 import {
+  FEADS_AGENT_TOKEN_ENV,
+  LEGACY_FEADS_TOKEN_ENV,
+  phiFeadsDisabled,
   phiFeadsEnvironment,
   type P3FeadsCredential,
 } from "../../provider/phi/PhiFeadsEnvironment.ts";
@@ -195,6 +199,7 @@ export const makePhiAdapterV2Flavor = (
 export type PhiAdapterV2DriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
+  | HarnessLaunchEnvironment.HarnessLaunchEnvironment
   | IdAllocator.IdAllocatorV2
   | ServerConfig.ServerConfig;
 
@@ -204,7 +209,7 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
   defaultConfig: (): PhiSettings => DEFAULT_PHI_SETTINGS,
   create: Effect.fn("PhiAdapterV2Driver.create")(
     function* (input: ProviderAdapterDriverCreateInput<PhiSettings>) {
-      const hostEnvironment = yield* HostProcessEnvironment;
+      const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const fileSystem = yield* FileSystem.FileSystem;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -216,7 +221,13 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
       if (Option.isNone(feads)) {
         yield* Effect.logWarning("Phi adapter built without FeadsService; P3 feads token unused.");
       }
-      const environment = mergeProviderInstanceEnvironment(input.environment, hostEnvironment);
+      const environment = mergeProviderInstanceEnvironment(input.environment, harnessEnvironment);
+      // The overlay below cannot delete inherited keys. When Phi is opted out,
+      // strip both token names from its child environment before opening any session.
+      if (phiFeadsDisabled(environment)) {
+        delete environment[FEADS_AGENT_TOKEN_ENV];
+        delete environment[LEGACY_FEADS_TOKEN_ENV];
+      }
       const feadsCredential: Effect.Effect<P3FeadsCredential | undefined> = Option.isNone(feads)
         ? Effect.succeed(undefined)
         : feads.value.resolvedConfig.pipe(

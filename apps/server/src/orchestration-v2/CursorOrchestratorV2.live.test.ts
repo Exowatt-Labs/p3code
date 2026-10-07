@@ -46,6 +46,7 @@ import { CURSOR_MODEL_SELECTION, SUBAGENT_PROMPT } from "./testkit/fixtures/shar
 
 const layerPlatformTest = Layer.merge(
   NodeServices.layer,
+  HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),

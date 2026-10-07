@@ -102,6 +102,7 @@ const layerMcpRegistry = Layer.succeed(
 
 const layerPlatformTest = Layer.merge(
   NodeServices.layer,
+  HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),

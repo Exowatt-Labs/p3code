@@ -45,6 +45,7 @@ import { GROK_MODEL_SELECTION } from "./testkit/fixtures/shared.ts";
 
 const layerPlatformTest = Layer.merge(
   NodeServices.layer,
+  HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),
