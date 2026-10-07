@@ -104,8 +104,8 @@ export interface ThreadPanelVisibility {
   popoverOpen: boolean;
 }
 
-/** exowatt: a thread with no panel state opens on the Hub unless the user turned that off. */
-export const DEFAULT_OPEN_HUB_BY_DEFAULT = true;
+/** exowatt: new threads start with the Hub collapsed unless the user opts in. */
+export const DEFAULT_OPEN_HUB_BY_DEFAULT = false;
 
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;

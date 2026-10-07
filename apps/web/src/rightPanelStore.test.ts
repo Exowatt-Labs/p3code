@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
 import {
+  DEFAULT_OPEN_HUB_BY_DEFAULT,
   migratePersistedRightPanelState,
   pullRequestSurface,
   pullRequestSurfaceId,
@@ -554,8 +555,8 @@ describe("rightPanelStore", () => {
     });
   });
 
-  // exowatt: P3's v14 Hub tabs and its "open by default" choice survive v15.
-  it("keeps P3's hub surface and openHubByDefault", () => {
+  // exowatt: P3's v14 Hub tabs and explicit preference survive v15.
+  it.each([true, false])("keeps P3's hub surface and openHubByDefault=%s", (openHubByDefault) => {
     const panelState = {
       isOpen: true,
       activeSurfaceId: "hub",
@@ -567,12 +568,12 @@ describe("rightPanelStore", () => {
     expect(
       migratePersistedRightPanelState({
         byThreadKey: { "env-1:thread-A": panelState },
-        openHubByDefault: false,
+        openHubByDefault,
       }),
     ).toEqual({
       byThreadKey: { "env-1:thread-A": panelState },
       threadPanelVisibilityByThreadKey: {},
-      openHubByDefault: false,
+      openHubByDefault,
     });
   });
 
@@ -1350,7 +1351,7 @@ describe("rightPanelStore", () => {
 // exowatt: P3's Hub surface.
 describe("hub surface", () => {
   beforeEach(() => {
-    useRightPanelStore.setState({ openHubByDefault: true });
+    useRightPanelStore.setState({ openHubByDefault: DEFAULT_OPEN_HUB_BY_DEFAULT });
   });
 
   it("opens and toggles as a singleton tab", () => {
@@ -1368,7 +1369,23 @@ describe("hub surface", () => {
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("hub");
   });
 
+  it("defaults new threads to the Hub collapsed", () => {
+    expect(DEFAULT_OPEN_HUB_BY_DEFAULT).toBe(false);
+    const store = useRightPanelStore.getState();
+    store.openDefaultSurface(refA);
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+    expect(useRightPanelStore.getState().byThreadKey).toEqual({});
+  });
+
+  it.each([true, false])("persists the openHubByDefault preference=%s", async (value) => {
+    useRightPanelStore.getState().setOpenHubByDefault(value);
+    const options = useRightPanelStore.persist.getOptions();
+    const persisted = await options.storage?.getItem("t3code:right-panel-state:v2");
+    expect(persisted).toMatchObject({ state: { openHubByDefault: value } });
+  });
+
   it("opens the Hub by default only for a thread with no panel state or user choice", () => {
+    useRightPanelStore.getState().setOpenHubByDefault(true);
     const store = useRightPanelStore.getState();
     store.openDefaultSurface(refA);
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("hub");
