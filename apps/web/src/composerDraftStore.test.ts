@@ -2537,6 +2537,49 @@ describe("composerDraftStore live model selection", () => {
     );
   });
 
+  it("does not restore a rejected predecessor when two rapid picks both fail", () => {
+    useComposerDraftStore
+      .getState()
+      .setModelSelection(threadRef, modelSelection(CODEX_DRIVER, "initial-model"));
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "first-model"),
+    );
+    const second = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "second-model"),
+    );
+    first.rollback();
+    second.rollback();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "initial-model"));
+  });
+
+  it("restores the last confirmed model after two newer picks fail", () => {
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "confirmed-model"),
+    );
+    const second = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "rejected-model"),
+    );
+    const third = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "also-rejected-model"),
+    );
+    first.commit();
+    second.rollback();
+    third.rollback();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "confirmed-model"));
+    expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE]).toEqual(
+      modelSelection(CODEX_DRIVER, "confirmed-model"),
+    );
+  });
+
   it("restores the previous choice if the live request fails", () => {
     useComposerDraftStore
       .getState()
