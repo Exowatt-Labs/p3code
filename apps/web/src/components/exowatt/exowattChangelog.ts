@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "A clean detached thread worktree now reattaches to its recorded branch before continuing; conflicting or changed Git state stops with a clear recovery message instead.",
+    ],
   },
   {
     version: "0.0.46-exowatt.136",
@@ -35,7 +37,6 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       "Provider startup failures now explain common missing-file, permission, and connection problems without exposing private paths or credentials.",
       "Phi thread titles, icons, commit and PR text, model discovery and session forks no longer start your MCP servers, so they finish faster and stop opening MCP login tabs in the background.",
-      "A clean detached thread worktree now reattaches to its recorded branch before continuing; conflicting or changed Git state stops with a clear recovery message instead.",
     ],
   },
   {
