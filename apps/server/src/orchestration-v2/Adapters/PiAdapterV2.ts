@@ -117,6 +117,8 @@ const STREAM_FLUSH_MS = 50;
 const PI_REQUEST_TIMEOUT_MS = 15_000;
 // Session lifecycle hooks reload extensions, MCP servers and language servers.
 const PI_SESSION_TIMEOUT_MS = 60_000;
+// Restoring a large session can outlast setup hooks without being stuck.
+const PI_SWITCH_SESSION_TIMEOUT_MS = 180_000;
 const PI_UNSOLICITED_ACTIVITY_ERROR =
   "Pi started agent work outside an active T3 turn. The session was stopped to prevent invisible tool execution.";
 const SETTLE_PROBE_MAX_ATTEMPTS = 3;
@@ -775,8 +777,8 @@ export function makePiAdapterV2(
 
       // Phi can still be loading extensions/MCP or recomputing context in a
       // model_select hook. Setup is session work, not a 15-second turn RPC.
-      const setupRequest = (record: PiRpcRecord) =>
-        request(record, PI_SESSION_TIMEOUT_MS).pipe(
+      const setupRequest = (record: PiRpcRecord, timeoutMs = PI_SESSION_TIMEOUT_MS) =>
+        request(record, timeoutMs).pipe(
           Effect.catchTags({
             PiRpcTimeoutError: (error) => retireConnection.pipe(Effect.andThen(Effect.fail(error))),
           }),
@@ -784,7 +786,10 @@ export function makePiAdapterV2(
         );
 
       const lifecycleRequest = (record: PiRpcRecord) =>
-        setupRequest(record).pipe(
+        setupRequest(
+          record,
+          record["type"] === "switch_session" ? PI_SWITCH_SESSION_TIMEOUT_MS : PI_SESSION_TIMEOUT_MS,
+        ).pipe(
           // A local timeout does not cancel Pi's lifecycle hook. Retire the
           // process before fallback can race its eventual switch/new-session.
           Effect.tapError((error) =>
