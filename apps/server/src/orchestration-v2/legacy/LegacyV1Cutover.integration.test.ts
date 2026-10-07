@@ -17,6 +17,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
@@ -551,7 +552,10 @@ const makeCodexAdapter = (capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>) =
       }),
   }) satisfies ProviderAdapter.ProviderAdapterV2["Service"];
 
-const waitForIdle = Effect.fn("LegacyV1Cutover.waitForIdle")(function* (threadId: ThreadId) {
+const dispatchAndAwaitIdle = Effect.fn("LegacyV1Cutover.dispatchAndAwaitIdle")(function* (
+  threadId: ThreadId,
+  command: Parameters<Orchestrator.OrchestratorV2Shape["dispatch"]>[0],
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const isIdle = (projection: OrchestrationV2ThreadProjection) =>
@@ -678,7 +682,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
               const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
               const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
               const projections = yield* ProjectionStore.ProjectionStoreV2;
-              const orchestrator = yield* Orchestrator.OrchestratorV2;
 
               assert.equal(yield* importer.pendingThreadCount, ALL_THREADS.length);
               const shellImport = yield* importer.reconcileShells;
@@ -829,7 +832,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 attachments: [],
                 dispatchMode: { type: "start_immediately" },
               });
-              const continued = yield* waitForIdle(longThreadId);
 
               const runs = continued.runs.filter((run) => run.ordinal >= 1);
               assert.equal(runs.at(-1)?.status, "completed");
@@ -857,7 +859,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 attachments: [],
                 dispatchMode: { type: "start_immediately" },
               });
-              const continuedAgain = yield* waitForIdle(longThreadId);
               assert.equal(continuedAgain.contextHandoffs.length, 1);
               assert.equal((yield* Ref.get(capturedTurns)).length, 2);
 
