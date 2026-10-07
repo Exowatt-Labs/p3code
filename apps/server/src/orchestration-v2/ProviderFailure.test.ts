@@ -41,6 +41,17 @@ it("redacts credentials and URL secrets from provider failures", () => {
   assert.notInclude(failure.message, "sk-abcdefghijklmnop");
 });
 
+it("redacts complete quoted paths and colon-separated path lists without mangling URLs", () => {
+  const failure = makeProviderFailure({
+    message: 'file "/Users/Alice Smith/.config/provider/credential.json" PATH=/Users/alice/private:/Users/bob/private https://example.test/safe/path?token=private',
+  });
+  assert.notInclude(failure.message, "Alice Smith");
+  assert.notInclude(failure.message, "/Users/alice/private");
+  assert.notInclude(failure.message, "/Users/bob/private");
+  assert.include(failure.message, "https://example.test/safe/path");
+  assert.notInclude(failure.message, "token=private");
+});
+
 it("replaces unsafe control characters without stripping whitespace", () => {
   const failure = makeProviderFailure({ message: "before\u0000\u0007\t\nafter\u007f" });
 
@@ -127,6 +138,19 @@ it("diagnoses a provider-start stage without exposing arbitrary argv, environmen
       .message,
     "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.",
   );
+  assert.equal(
+    makeProviderFailure({ cause: wrap(Object.assign(new Error("connect ECONNREFUSED /tmp/ENOENT/provider.sock"), { code: "ECONNREFUSED" })) }).message,
+    "Provider turn startup failed (connection): connection refused (ECONNREFUSED).",
+  );
+  assert.equal(
+    makeProviderFailure({ cause: wrap(new Error("Unsupported argument --ENOENT")) }).message,
+    "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.",
+  );
+  for (const code of ["ENOENT", "EACCES"] as const) {
+    const failure = makeProviderFailure({ cause: wrap(Object.assign(new Error(`read ${code} /missing/attachment.png`), { code })) });
+    assert.notInclude(failure.message, "(spawn)");
+    assert.include(failure.message, code);
+  }
   assert.equal(
     makeProviderFailure({ cause: wrap("This provider does not support context compaction.") })
       .message,

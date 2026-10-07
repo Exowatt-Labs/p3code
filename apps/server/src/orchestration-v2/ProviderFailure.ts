@@ -26,19 +26,28 @@ function providerStartDiagnosis(value: unknown): string | undefined {
   if (!(value instanceof Error)) return undefined;
   const text = stringField(value, "message") ?? "";
   const code = stringField(value, "code");
-  const diagnosed = [
+  const knownCodes = [
     "ENOENT",
     "EACCES",
     "ECONNREFUSED",
     "ETIMEDOUT",
     "ENOTFOUND",
     "ECONNRESET",
-  ].find((candidate) => code === candidate || new RegExp(`\\b${candidate}\\b`, "u").test(text));
+  ] as const;
+  // A structured code takes priority. Only diagnose message text with an error
+  // signature at its start, not incidental tokens in an argv or file path.
+  const diagnosed = knownCodes.find((candidate) => code === candidate) ??
+    /^(?:(?:spawn|connect|getaddrinfo|read|open)\s+(?:[^\s]+\s+)*|)(ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET)\b/u.exec(text)?.[1];
+  const spawn = stringField(value, "syscall")?.startsWith("spawn") || /^spawn\b/u.test(text);
   switch (diagnosed) {
     case "ENOENT":
-      return "Provider turn startup failed (spawn): executable or file not found (ENOENT).";
+      return spawn
+        ? "Provider turn startup failed (spawn): executable or file not found (ENOENT)."
+        : "Provider turn startup failed: file not found (ENOENT).";
     case "EACCES":
-      return "Provider turn startup failed (spawn): permission denied (EACCES).";
+      return spawn
+        ? "Provider turn startup failed (spawn): permission denied (EACCES)."
+        : "Provider turn startup failed: permission denied (EACCES).";
     case "ECONNREFUSED":
       return "Provider turn startup failed (connection): connection refused (ECONNREFUSED).";
     case "ETIMEDOUT":
@@ -110,7 +119,7 @@ function causeMessage(cause: unknown): string | undefined {
   return message;
 }
 
-function stringField(value: unknown, key: "message" | "code"): string | undefined {
+function stringField(value: unknown, key: "message" | "code" | "syscall"): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
     const candidate = (value as Record<string, unknown>)[key];
@@ -155,8 +164,13 @@ function replaceUnsafeControlCharacters(value: string): string {
 function redactProviderFailureText(value: string): string {
   return replaceUnsafeControlCharacters(value)
     .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
-    .replace(/(^|[\s("'=])\/(?:[^\s<>"':,;)]+)(?=$|[\s<>"':,;)])/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=])[A-Za-z]:\\[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
+    // Quoted paths may contain spaces; consume the complete path before the quote.
+    .replace(/(["'])\/(?!\/)[^"'<>]*\1/gu, "$1[REDACTED_PATH]$1")
+    .replace(/(["'])[A-Za-z]:\\[^"'<>]*\1/gu, "$1[REDACTED_PATH]$1")
+    // Colon is a path-list separator, but not the start of a URL: the first
+    // slash of :// is excluded, and the second is preceded by a slash.
+    .replace(/(^|[\s("'=:])\/(?!\/)[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])[A-Za-z]:\\[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
     .replace(
       /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
