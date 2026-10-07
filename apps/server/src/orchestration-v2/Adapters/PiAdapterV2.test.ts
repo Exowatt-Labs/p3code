@@ -2713,6 +2713,232 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  /**
+   * Phi's final message for a cold Anthropic prompt, from a recorded Phi
+   * session file: nearly the whole prompt is a cache write.
+   */
+  const anthropicColdCacheMessage = {
+    role: "assistant",
+    content: [{ type: "text", text: "OK" }],
+    api: "anthropic-messages",
+    provider: "anthropic",
+    model: "claude-opus-5-5",
+    usage: {
+      input: 4,
+      output: 4,
+      cacheRead: 0,
+      cacheWrite: 58_557,
+      totalTokens: 58_565,
+      cost: {
+        input: 0.000016,
+        output: 0.00008,
+        cacheRead: 0,
+        cacheWrite: 0.292785,
+        total: 0.292881,
+      },
+      cacheWrite1h: 0,
+      reasoning: 0,
+    },
+    stopReason: "stop",
+    timestamp: 1_791_383_860_616,
+    responseId: "msg_011Cfo3fWMhBuP4U3MSAtDaZ",
+    responseModel: "claude-opus-5-5",
+    rawStopReason: "end_turn",
+  };
+  /** Phi's own estimate and session-wide totals, which must not describe the turn. */
+  const estimatedStats = {
+    tokens: { input: 31_379, output: 9, cacheRead: 116_950, cacheWrite: 58_557, total: 206_895 },
+    contextUsage: { tokens: 37_520, contextWindow: 1_000_000, percent: 3.752 },
+  };
+  const largeModelState = {
+    sessionFile: FAKE_SESSION_FILE,
+    model: { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 1_000_000 },
+  };
+  const providerTurnUpdates = (
+    observed: ReadonlyArray<ProviderAdapterV2Event>,
+    status: OrchestrationV2ProviderTurn["status"],
+  ) =>
+    observed.flatMap((event) =>
+      event.type === "provider_turn.updated" && event.providerTurn.status === status
+        ? [event.providerTurn]
+        : [],
+    );
+  const withoutUpdatedAt = (usage: OrchestrationV2ProviderTurn["tokenUsage"]) => {
+    assert.isDefined(usage);
+    const { updatedAt: _updatedAt, ...rest } = usage!;
+    return rest;
+  };
+
+  it.effect("reports Phi's real message usage, cache writes included, over its estimate", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      fake.queueState(largeModelState);
+      fake.queueState(largeModelState);
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+      // Phi streams the partial message, whose usage is zero until Anthropic
+      // reports the prompt, rather than a top-level `usage`.
+      for (const usage of [
+        { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+        { input: 4, output: 1, cacheRead: 0, cacheWrite: 58_557, totalTokens: 58_562 },
+      ]) {
+        yield* fake.emit({
+          type: "message_update",
+          message: { ...anthropicColdCacheMessage, usage },
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "O" },
+        });
+      }
+      yield* fake.emit({ type: "message_end", message: anthropicColdCacheMessage });
+      yield* fake.emit({ type: "turn_end", message: anthropicColdCacheMessage, toolResults: [] });
+      fake.queueStats(estimatedStats);
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+
+      assert.deepEqual(
+        providerTurnUpdates(observed, "running").flatMap((turn) =>
+          turn.tokenUsage === undefined ? [] : [withoutUpdatedAt(turn.tokenUsage)],
+        ),
+        [
+          {
+            usedTokens: 58_562,
+            maxTokens: 1_000_000,
+            inputTokens: 58_561,
+            cachedInputTokens: 0,
+            outputTokens: 1,
+          },
+          {
+            usedTokens: 58_565,
+            maxTokens: 1_000_000,
+            inputTokens: 58_561,
+            cachedInputTokens: 0,
+            outputTokens: 4,
+            reasoningOutputTokens: 0,
+          },
+        ],
+      );
+      const [settled] = providerTurnUpdates(observed, "completed");
+      assert.deepEqual(withoutUpdatedAt(settled?.tokenUsage), {
+        usedTokens: 58_565,
+        maxTokens: 1_000_000,
+        inputTokens: 58_561,
+        cachedInputTokens: 0,
+        outputTokens: 4,
+        reasoningOutputTokens: 0,
+      });
+      assert.deepEqual(settled?.turnTokenUsage, {
+        usageScope: "main_agent",
+        usageStatus: "complete",
+        inputTokens: 58_561,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 58_557,
+        outputTokens: 4,
+        reasoningTokens: 0,
+        hasSubagents: false,
+      });
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("sums a multi-message turn but meters the context of its last message", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      fake.queueState(largeModelState);
+      fake.queueState(largeModelState);
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const toolStep = {
+        ...anthropicColdCacheMessage,
+        stopReason: "toolUse",
+        usage: { input: 4, output: 120, cacheRead: 0, cacheWrite: 58_557, totalTokens: 58_681 },
+      };
+      const answer = {
+        ...anthropicColdCacheMessage,
+        usage: { input: 2, output: 30, cacheRead: 58_557, cacheWrite: 900, totalTokens: 59_489 },
+      };
+      for (const message of [toolStep, answer]) {
+        yield* fake.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+        // Newer Pi attaches the usage beside the streaming delta.
+        yield* fake.emit({
+          type: "message_update",
+          usage: message.usage,
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "x" },
+        });
+        yield* fake.emit({ type: "message_end", message });
+      }
+      fake.queueStats(estimatedStats);
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+
+      const [settled] = providerTurnUpdates(observed, "completed");
+      assert.deepEqual(withoutUpdatedAt(settled?.tokenUsage), {
+        usedTokens: 59_489,
+        maxTokens: 1_000_000,
+        inputTokens: 59_459,
+        cachedInputTokens: 58_557,
+        outputTokens: 30,
+      });
+      assert.deepEqual(settled?.turnTokenUsage, {
+        usageScope: "main_agent",
+        usageStatus: "complete",
+        inputTokens: 58_561 + 59_459,
+        cachedInputTokens: 58_557,
+        cacheCreationTokens: 58_557 + 900,
+        outputTokens: 150,
+        hasSubagents: false,
+      });
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("falls back to session stats when Pi reports no message usage", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "message_end",
+        message: { role: "assistant", content: [{ type: "text", text: "OK" }] },
+      });
+      fake.queueStats(estimatedStats);
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+
+      const [settled] = providerTurnUpdates(observed, "completed");
+      assert.deepEqual(withoutUpdatedAt(settled?.tokenUsage), {
+        usedTokens: 37_520,
+        maxTokens: 1_000_000,
+        inputTokens: 31_379,
+        cachedInputTokens: 116_950,
+        outputTokens: 9,
+      });
+      assert.deepEqual(settled?.turnTokenUsage, {
+        usageScope: "main_agent",
+        usageStatus: "unavailable",
+        hasSubagents: false,
+      });
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.effect("keeps extension-started compaction and recovery in the settled turn", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
