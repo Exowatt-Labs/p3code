@@ -21,36 +21,42 @@ export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
  * t3-code MCP tools Pi gets in its tool list from the first turn. Every other
  * tool stays registered but inactive until the agent loads it with
  * `mcp__t3-code__find_tools`: eagerly sending all ~130 schemas cost ~50k
- * prompt tokens on every fresh thread and every mid-run model switch.
+ * prompt tokens on every fresh thread and every mid-run model switch. The core
+ * set is delegation, `t3_thread_read` (context-handoff notes after a model
+ * switch or fork tell the agent to recover history with it), and PR linking,
+ * whose "register every PR" rule lives in its description. Launch, worktree,
+ * preview and the other thread tools load on demand.
  */
 export const PI_T3_EAGER_TOOLS = [
   "orchestrator_capabilities",
   "delegate_task",
   "task_status",
   "task_cancel",
-  "preview_status",
-  "preview_open",
-  "preview_navigate",
-  "preview_click",
-  "preview_type",
-  "preview_press",
-  "preview_scroll",
-  "preview_evaluate",
-  "preview_wait_for",
-  "preview_snapshot",
-  "t3_thread_list",
   "t3_thread_read",
-  "t3_thread_send",
-  "t3_thread_wait",
-  "t3_thread_launch",
-  "t3_worktree_status",
-  "t3_worktree_list",
-  "t3_worktree_handoff",
   "link_pull_request",
 ] as const;
 
 export const PI_T3_FIND_TOOLS_NAME = "mcp__t3-code__find_tools";
 export const PI_T3_LOADED_TOOL_ENTRY = "t3-code-loaded-tool";
+
+/**
+ * Pi's system-prompt addition: the hard rules of the shared
+ * `T3_CODE_ORCHESTRATION_INSTRUCTIONS`, compacted. Pi registers every t3-code
+ * tool itself, so the harness-discovery and ACP fallback notes do not apply,
+ * and per-tool detail (workspaceStrategy shapes, schedule objects) arrives
+ * with each tool's description once find_tools loads it. Keep the rules in
+ * step with the shared text.
+ */
+export const PI_T3_ORCHESTRATION_INSTRUCTIONS = `## T3 Code orchestration
+
+The \`t3-code\` MCP server provides app-owned orchestration; its tools are prefixed \`mcp__t3-code__\`. Only core tools are loaded. Before calling any other T3 tool, named here or elsewhere, load it with \`mcp__t3-code__find_tools\` (exact names); its description has the details.
+
+- Delegated tasks/subagents are child work of this thread. Pick provider and model from \`orchestrator_capabilities\` (the composer's live catalog, not a native tool's model list). Use native subagent tools only for same-provider work they support; otherwise use \`delegate_task\`, also for cross-provider or explicitly T3-owned child tasks. Keep each \`taskId\` for \`task_status\`/\`task_cancel\`. The returned \`childThreadId\` is backing storage; never replace delegation with thread creation.
+- \`t3_thread_launch\` (one thread) and \`create_threads\` (a batch sharing this checkout) create ordinary top-level conversations. Use them only when the user explicitly asks for separate/new/top-level threads or conversations, never merely for "subagent" or parallel delegated work.
+- Choose a new thread's workspace in the \`t3_thread_launch\` call with \`workspaceStrategy\`: a new \`worktree\`, an \`existing_worktree\`, or \`root\`. Omitting it selects root, not your worktree; \`git worktree add\` or \`cd\` in the prompt does not rebind the thread. \`t3_worktree_list\` finds checkouts; \`t3_worktree_handoff\` moves only the calling thread. Launch has no retry key, so check \`t3_thread_list\` before retrying.
+- Recurring work is \`schedule_task\`; the shared app browser is the \`preview_*\` tools (start with \`preview_status\`, \`preview_open\`, \`preview_navigate\`, \`preview_snapshot\`).
+- Link other P3 threads as \`[title](p3://thread/<threadId>)\`, never a bare ID: percent-encode the exact ID (including \`thread:project:…\` and \`delegated-task\` IDs) as one path segment, \`)\` included, and escape backslashes and square brackets in the title. Register every pull request you open with \`link_pull_request\` and link PRs by full GitHub URL, never a bare number.
+- Keep waits and polling bounded, do not duplicate active work, and reuse stable \`clientRequestId\` values on retries.`;
 
 export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";

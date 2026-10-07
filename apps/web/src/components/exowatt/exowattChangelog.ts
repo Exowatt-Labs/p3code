@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "Phi threads start with a much smaller prompt: browser, worktree and thread-launch tools now load only when the agent needs them.",
+    ],
   },
   {
     version: "0.0.46-exowatt.146",
