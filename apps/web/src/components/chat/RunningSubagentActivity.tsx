@@ -40,14 +40,14 @@ export function RunningSubagentActivity({
   return (
     <span
       className={cn(
-        "inline-flex min-w-0 shrink-0 items-baseline gap-1",
+        "inline-flex min-w-0 shrink items-baseline gap-1 overflow-hidden",
         activity.idle && "text-warning",
       )}
     >
       <span aria-hidden="true">·</span>
-      <span className="whitespace-nowrap tabular-nums">{activity.age}</span>
+      <span className="truncate whitespace-nowrap tabular-nums">{activity.age}</span>
       {showAction && activity.action ? (
-        <span className="max-w-32 truncate" title={activity.action}>
+        <span className="min-w-0 max-w-32 shrink-[2] truncate" title={activity.action}>
           · {activity.action}
         </span>
       ) : null}
