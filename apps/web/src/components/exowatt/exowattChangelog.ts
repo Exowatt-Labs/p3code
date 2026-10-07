@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
+    items: [],
+  },
+  {
+    version: "0.0.46-exowatt.129",
+    date: "2026-10-07",
+    upstream: "0.0.46",
     items: [
       "Running subagent rows now show how long since their last visible tool call or progress report, so you can spot a quiet helper at a glance.",
     ],
