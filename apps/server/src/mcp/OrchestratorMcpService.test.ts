@@ -1036,4 +1036,167 @@ describe("OrchestratorMcpService provider resolution", () => {
         }
       }),
   );
+
+  it.effect(
+    "carries the parent's effort option onto a same-instance target that only overrides the model",
+    () =>
+      Effect.gen(function* () {
+        const driver = ProviderDriverKind.make("codex");
+        const parentModelSelection = {
+          instanceId: codexInstanceId,
+          model: "gpt-5.4",
+          options: [{ id: "reasoningEffort", value: "high" }],
+        } as const;
+        const effortDescriptor = {
+          id: "reasoningEffort",
+          label: "Reasoning effort",
+          type: "select" as const,
+          options: [
+            { id: "medium", label: "Medium" },
+            { id: "low", label: "Low", isDefault: true },
+          ],
+        };
+        const provider: ServerProvider = {
+          instanceId: codexInstanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          version: "test",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-09-13T00:00:00.000Z",
+          models: [
+            { slug: "gpt-5.4", name: "gpt-5.4", isCustom: false, capabilities: null },
+            {
+              slug: "gpt-5.4-mini-with-high",
+              name: "gpt-5.4-mini-with-high",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    ...effortDescriptor,
+                    options: [{ id: "high", label: "High" }, ...effortDescriptor.options],
+                  },
+                ],
+              },
+            },
+            {
+              slug: "gpt-5.4-mini-no-high",
+              name: "gpt-5.4-mini-no-high",
+              isCustom: false,
+              capabilities: { optionDescriptors: [effortDescriptor] },
+            },
+            {
+              slug: "gpt-5.4-mini-no-descriptors",
+              name: "gpt-5.4-mini-no-descriptors",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+          slashCommands: [],
+          skills: [],
+        };
+        const cases = [
+          {
+            name: "target advertises the exact inherited choice",
+            targetModel: "gpt-5.4-mini-with-high",
+            expectedOptions: [{ id: "reasoningEffort", value: "high" }],
+          },
+          {
+            name: "target lacks the inherited choice but has a default",
+            targetModel: "gpt-5.4-mini-no-high",
+            expectedOptions: [{ id: "reasoningEffort", value: "low" }],
+          },
+          {
+            name: "target advertises no option descriptors",
+            targetModel: "gpt-5.4-mini-no-descriptors",
+            expectedOptions: undefined,
+          },
+        ] as const;
+
+        for (const testCase of cases) {
+          const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+          let delegated = false;
+          const task = {
+            id: taskId,
+            threadId: parentThreadId,
+            runId: parentRunId,
+            parentNodeId,
+            origin: "app_owned",
+            createdBy: "agent",
+            driver,
+            providerInstanceId: codexInstanceId,
+            providerThreadId: null,
+            childThreadId,
+            nativeTaskRef: null,
+            prompt: "Summarize the diff.",
+            title: null,
+            model: testCase.targetModel,
+            status: "running",
+            result: null,
+            startedAt: null,
+            completedAt: null,
+          };
+          const dependencies = Layer.mergeAll(
+            NodeServices.layer,
+            Layer.mock(ThreadManagementService.ThreadManagementService)({
+              getThreadRecords: (threadId) =>
+                Effect.succeed(
+                  threadId === parentThreadId
+                    ? parentProjection(delegated ? [task] : [], parentModelSelection)
+                    : childProjection,
+                ),
+              dispatch: (command) =>
+                Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      delegated = true;
+                    }),
+                  ),
+                  Effect.as({
+                    sequence: 1,
+                    storedEvents: [
+                      {
+                        sequence: 1,
+                        commandId: null,
+                        event: { type: "subagent.updated", payload: task },
+                      },
+                    ],
+                  } as never),
+                ),
+            }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed([provider]),
+            }),
+            adapterRegistryLayer([codexInstanceId]),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          );
+
+          yield* Effect.gen(function* () {
+            const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+            const result = yield* service.delegateTask(scope, {
+              task: "Summarize the diff.",
+              target: { providerInstanceId: codexInstanceId, model: testCase.targetModel },
+              mode: "async",
+              clientRequestId: `delegate-inherit-effort-${testCase.name}`,
+            });
+            assert.equal(result.status, "running", testCase.name);
+            const commands = yield* Ref.get(dispatched);
+            const request = commands[0] as {
+              modelSelection: {
+                instanceId: string;
+                model: string;
+                options?: ReadonlyArray<{ id: string; value: unknown }>;
+              };
+            };
+            assert.equal(request.modelSelection.model, testCase.targetModel, testCase.name);
+            assert.deepEqual(
+              request.modelSelection.options,
+              testCase.expectedOptions,
+              testCase.name,
+            );
+          }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
+        }
+      }),
+  );
 });
