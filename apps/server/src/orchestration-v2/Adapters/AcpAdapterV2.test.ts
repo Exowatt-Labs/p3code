@@ -5932,6 +5932,8 @@ describe("AcpAdapterV2", () => {
           new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
         );
         const baseClock = yield* Clock.Clock;
+        const promptSettled = yield* Deferred.make<void>();
+        const finalizeScheduled = yield* Deferred.make<void>();
         const finalizationClockRead = yield* Deferred.make<void>();
         const releaseFinalizationClockRead = yield* Deferred.make<void>();
         let blockNextClockRead = false;
@@ -6081,6 +6083,7 @@ describe("AcpAdapterV2", () => {
 
           while (Option.isSome(yield* Queue.poll(events))) {}
 
+          yield* Deferred.await(finalizeScheduled);
           blockNextClockRead = true;
           const adjustFiber = yield* TestClock.adjust("3 seconds").pipe(Effect.forkScoped);
           yield* Deferred.await(finalizationClockRead);
@@ -6740,6 +6743,7 @@ describe("AcpAdapterV2", () => {
         const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
           [];
         const bufferedAssistantText = "BUFFERED_WAKE_AFTER_USER_ATTACH";
+        const promptSettled = yield* Deferred.make<void>();
         const instanceId = ProviderInstanceId.make("acp-test");
         let subagentPhase: "spawn" | "complete" = "spawn";
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
@@ -7474,6 +7478,7 @@ describe("AcpAdapterV2", () => {
         const instanceId = ProviderInstanceId.make("acp-test");
         const childSessionId = "mock-child-session-pending-continuation";
         const bufferedAssistantText = "POST_SETTLE_BUFFERED_ASSISTANT_TEXT";
+        const promptSettled = yield* Deferred.make<void>();
         let subagentPhase: "spawn" | "complete" = "spawn";
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
         let sessionUpdateHandler: Parameters<RuntimeService["handleSessionUpdate"]>[0] | undefined;

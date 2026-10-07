@@ -72,6 +72,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
       const configDir = "/synthetic/Claude work's $literal";
       const message = claudeSignedOutMessage({ configDir, cwd: "/synthetic/project" });
       expect(message).toContain(`CLAUDE_CONFIG_DIR set to "${configDir}"`);
+      expect(message).toContain('from "/synthetic/project"');
       expect(message).not.toContain("CLAUDE_CONFIG_DIR=");
       expect(message).toContain("then start a new thread");
     });
