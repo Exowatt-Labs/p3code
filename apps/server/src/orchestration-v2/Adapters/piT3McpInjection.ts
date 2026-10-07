@@ -1,6 +1,7 @@
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import { devNull } from "node:os";
 
 import type { McpProviderSessionConfig } from "../../mcp/McpProviderSession.ts";
 import {
@@ -16,13 +17,14 @@ export const PHI_MCP_CONFIG_ENV = "PHI_MCP_CONFIG";
 /** Phi's switch for opening a browser for MCP OAuth logins. */
 export const PHI_MCP_BROWSER_AUTH_ENV = "PHI_MCP_BROWSER_AUTH";
 /**
- * exowatt: ephemeral helper processes (text generation, provider discovery) run
- * without MCP. Phi's built-in MCP extension ignores `--no-extensions`, so each
+ * exowatt: helper processes (text generation, provider discovery, session forks)
+ * run without MCP. Phi's built-in MCP extension ignores `--no-extensions`, so each
  * helper otherwise connected every configured server, ran OAuth refreshes, and
- * held its prompt on server instructions. `/dev/null` is not a directory, so
- * this path can never be read and Phi treats the MCP config as absent.
+ * held its prompt on server instructions. The platform null device is never a
+ * directory, so this child path can never be read and Phi treats the MCP config
+ * as absent.
  */
-export const PHI_EPHEMERAL_MCP_CONFIG_PATH = "/dev/null/p3-ephemeral-no-mcp.json";
+export const PHI_HELPER_MCP_CONFIG_PATH = `${devNull}/p3-helper-no-mcp.json`;
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
   "--continue",
@@ -268,6 +270,8 @@ export function buildPiRpcLaunch(input: {
   readonly ephemeral?: boolean;
   readonly disableExtensions?: boolean;
   readonly disableTools?: boolean;
+  /** Start Phi with no MCP servers and no browser OAuth (helper processes). */
+  readonly disableMcp?: boolean;
   readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 }): {
   readonly args: ReadonlyArray<string>;
@@ -309,9 +313,9 @@ export function buildPiRpcLaunch(input: {
     args,
     env: {
       ...environment,
-      ...(input.ephemeral === true
+      ...(input.disableMcp === true
         ? {
-            [PHI_MCP_CONFIG_ENV]: PHI_EPHEMERAL_MCP_CONFIG_PATH,
+            [PHI_MCP_CONFIG_ENV]: PHI_HELPER_MCP_CONFIG_PATH,
             [PHI_MCP_BROWSER_AUTH_ENV]: "0",
           }
         : {}),
