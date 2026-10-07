@@ -591,6 +591,31 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.effect("allows a large-session switch past the old 60-second deadline", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      fake.deferNextLifecycle("switch_session");
+      const resumed = yield* runtime.resumeThread({ providerThread }).pipe(Effect.forkChild);
+      const request = yield* fake.takeRequest("switch_session");
+      yield* TestClock.adjust(Duration.seconds(90));
+      yield* fake.emit({
+        type: "response",
+        id: request.id,
+        command: "switch_session",
+        success: true,
+        data: { cancelled: false },
+      });
+      assert.equal((yield* Fiber.join(resumed)).nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+      assert.isFalse(fake.allRequests().some((record) => record.type === "new_session"));
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.effect("creates a distinct native session after a failed resume", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -671,9 +696,9 @@ describe("PiAdapterV2", () => {
           .resumeThread({ providerThread })
           .pipe(Effect.flip, Effect.forkChild);
         const request = yield* fake.takeRequest("switch_session");
-        yield* TestClock.adjust(Duration.seconds(60));
+        yield* TestClock.adjust(Duration.seconds(180));
         const error = yield* Fiber.join(resumed);
-        assert.match(String(error.cause), /timed out after 60000ms/);
+        assert.match(String(error.cause), /timed out after 180000ms/);
         yield* fake.emit({
           type: "response",
           id: request.id,
