@@ -61,6 +61,16 @@ it("redacts file URLs, UNC paths, and quoted paths containing apostrophes", () =
   }
 });
 
+it("redacts entire unquoted path tokens with punctuation and Windows path lists", () => {
+  const failure = makeProviderFailure({
+    message: "file /Users/alice/private;credentials.json PATH=C:\\private;D:\\private https://example.test/safe/path",
+  });
+  for (const secret of ["credentials.json", "C:\\private", "D:\\private", "/Users/alice/private"]) {
+    assert.notInclude(failure.message, secret);
+  }
+  assert.include(failure.message, "https://example.test/safe/path");
+});
+
 it("replaces unsafe control characters without stripping whitespace", () => {
   const failure = makeProviderFailure({ message: "before\u0000\u0007\t\nafter\u007f" });
 

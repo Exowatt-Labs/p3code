@@ -173,9 +173,11 @@ function redactProviderFailureText(value: string): string {
     .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
     // Colon is a path-list separator, but not the start of a URL: the first
     // slash of :// is excluded, and the second is preceded by a slash.
-    .replace(/(^|[\s("'=:])\/(?!\/)[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])[A-Za-z]:\\[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])\\\\[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
+    // Consume whole unquoted tokens, including path-list separators and
+    // punctuation inside filenames. The quoted cases above handle spaces.
+    .replace(/(^|[\s("'=:])\/(?!\/)\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
     .replace(
       /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
