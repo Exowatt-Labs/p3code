@@ -94,7 +94,7 @@ function makeRestartAdapter(
     getCapabilities: () => Effect.succeed(sessionCapabilities),
     planSelectionTransition: ({ current, target }) =>
       Effect.succeed(
-        current.model === target.model
+        current.model === target.model || onLiveSelection !== undefined
           ? ({ type: "apply_on_next_turn" } as const)
           : ({ type: "restart_session" } as const),
       ),
@@ -257,6 +257,7 @@ function makeRestartAdapter(
               }
               yield* publishTerminal(active, "completed");
             }),
+          ...(onLiveSelection === undefined ? {} : { setModelSelection: onLiveSelection }),
           steerTurn: () => Effect.void,
           interruptTurn: () =>
             Effect.gen(function* () {

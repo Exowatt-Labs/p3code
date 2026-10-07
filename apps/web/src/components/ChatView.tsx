@@ -317,6 +317,7 @@ import {
 } from "../sidebarPendingFileDropStore";
 import {
   beginBackgroundDraftSubmissionByRef,
+  beginOptimisticComposerModelSelection,
   clearBackgroundDraftSubmissionByRef,
   finalizePromotedDraftThreadByRef,
   markPromotedDraftThreadByRef,

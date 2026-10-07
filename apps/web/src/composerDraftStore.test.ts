@@ -68,6 +68,7 @@ import {
   clearComposerDraftsEnvironment,
   composerDraftHasUserContent,
   beginBackgroundDraftSubmissionByRef,
+  beginOptimisticComposerModelSelection,
   clearBackgroundDraftSubmissionByRef,
   readEffectiveComposerModelState,
   finalizePromotedDraftThreadByRef,
@@ -2488,6 +2489,110 @@ describe("composerDraftStore setModelSelection", () => {
     expect(
       draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
     ).toEqual(modelSelection(CODEX_DRIVER, "gpt-5.3-codex"));
+  });
+});
+
+describe("composerDraftStore live model selection", () => {
+  const threadId = ThreadId.make("thread-live-model");
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+
+  beforeEach(() => resetComposerDraftStore());
+
+  it("commits the latest choice and does not roll it back for an older failed RPC", () => {
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "first-model"),
+    );
+    const second = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "second-model"),
+    );
+    first.rollback();
+    second.commit();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "second-model"));
+    expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE]).toEqual(
+      modelSelection(CODEX_DRIVER, "second-model"),
+    );
+  });
+
+  it("promotes an earlier successful pick when a later live RPC fails", () => {
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "first-model"),
+    );
+    const second = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "second-model"),
+    );
+    first.commit();
+    second.rollback();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "first-model"));
+    expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE]).toEqual(
+      modelSelection(CODEX_DRIVER, "first-model"),
+    );
+  });
+
+  it("does not restore a rejected predecessor when two rapid picks both fail", () => {
+    useComposerDraftStore
+      .getState()
+      .setModelSelection(threadRef, modelSelection(CODEX_DRIVER, "initial-model"));
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "first-model"),
+    );
+    const second = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "second-model"),
+    );
+    first.rollback();
+    second.rollback();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "initial-model"));
+  });
+
+  it("restores the last confirmed model after two newer picks fail", () => {
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "confirmed-model"),
+    );
+    const second = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "rejected-model"),
+    );
+    const third = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "also-rejected-model"),
+    );
+    first.commit();
+    second.rollback();
+    third.rollback();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "confirmed-model"));
+    expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE]).toEqual(
+      modelSelection(CODEX_DRIVER, "confirmed-model"),
+    );
+  });
+
+  it("restores the previous choice if the live request fails", () => {
+    useComposerDraftStore
+      .getState()
+      .setModelSelection(threadRef, modelSelection(CODEX_DRIVER, "previous-model"), {
+        explicit: true,
+      });
+    const optimistic = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "new-model"),
+    );
+    optimistic.rollback();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "previous-model"));
   });
 });
 
