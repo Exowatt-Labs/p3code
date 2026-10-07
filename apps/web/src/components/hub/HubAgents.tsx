@@ -22,6 +22,7 @@ import { BotIcon, CornerLeftUpIcon } from "lucide-react";
 import { useState } from "react";
 
 import { AgentElapsed } from "~/components/chat/AgentElapsed";
+import { RunningSubagentActivity } from "~/components/chat/RunningSubagentActivity";
 import { getTriggerDisplayModelName } from "~/components/chat/providerIconUtils";
 import { SubagentTooltipContent } from "~/components/chat/SubagentTooltipContent";
 import {
@@ -124,7 +125,20 @@ function AgentRow({
             {agent.title}
           </span>
           {subtitle ? (
-            <span className="truncate text-2xs text-muted-foreground">{subtitle}</span>
+            <span className="flex min-w-0 items-baseline gap-1 overflow-hidden text-2xs text-muted-foreground">
+              {agent.status === "running" ? (
+                <RunningSubagentActivity
+                  environmentId={context.environmentId}
+                  childThreadId={agent.childThreadId}
+                  status={agent.status}
+                  startedAt={agent.startedAt}
+                  updatedAt={agent.updatedAt}
+                  progress={agent.progress}
+                  showAction={!agent.progress?.trim()}
+                />
+              ) : null}
+              <span className="min-w-0 truncate">{subtitle}</span>
+            </span>
           ) : null}
         </span>
         <span className="flex shrink-0 flex-col items-end gap-0.5">
