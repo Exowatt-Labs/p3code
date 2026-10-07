@@ -460,6 +460,15 @@ interface ActivePiTurn {
   latestCompactionAfterTokens: number | null;
   /** Last streamed usage total already emitted on the running turn. */
   lastLiveUsedTokens: number | null;
+  /**
+   * Latest provider-reported usage of the current assistant message. It
+   * describes the live context, so compaction clears it until Pi reports again.
+   */
+  latestUsage: PiMessageUsage | null;
+  /** Sum of every finished assistant message's usage in this turn. */
+  readonly usageTotals: PiTurnUsageTotals;
+  /** A subagent ran in this turn; its tokens are outside `usageTotals`. */
+  usedSubagents: boolean;
   /** Invalidates idle snapshots when new work starts after a settle probe. */
   settleProbeGeneration: number;
   /** An extension may start compaction immediately after Pi emits agent_settled. */
@@ -505,6 +514,117 @@ function piApprovalRequestKind(title: string): "command" | "file-change" {
 interface PiThreadState {
   providerThread: OrchestrationV2ProviderThread;
   activeTurn: ActivePiTurn | null;
+}
+
+// ── usage ─────────────────────────────────────────────────────
+
+/**
+ * One assistant message's usage as Pi reports it (`message.usage`, or the
+ * top-level `usage` newer Pi attaches to streaming updates). Pi's `input`
+ * excludes the cache reads and writes reported beside it; `inputTokens` here
+ * includes both, matching the Claude adapter.
+ */
+interface PiMessageUsage {
+  readonly usedTokens: number;
+  readonly inputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly cacheCreationTokens: number;
+  readonly outputTokens: number;
+  readonly reasoningTokens: number | undefined;
+}
+
+interface PiTurnUsageTotals {
+  messages: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  cacheCreationTokens: number;
+  outputTokens: number;
+  reasoningTokens: number | undefined;
+}
+
+const piUsageCount = (usage: unknown, key: string): number | undefined => {
+  const value = recordNumber(usage, key);
+  return value === undefined ? undefined : Math.max(0, Math.trunc(value));
+};
+
+/** Undefined until the provider reports: Pi streams all-zero usage before that. */
+function piMessageUsage(usage: unknown): PiMessageUsage | undefined {
+  const cachedInputTokens = piUsageCount(usage, "cacheRead") ?? 0;
+  const cacheCreationTokens = piUsageCount(usage, "cacheWrite") ?? 0;
+  const inputTokens = (piUsageCount(usage, "input") ?? 0) + cachedInputTokens + cacheCreationTokens;
+  const outputTokens = piUsageCount(usage, "output") ?? 0;
+  const usedTokens = piUsageCount(usage, "totalTokens") ?? inputTokens + outputTokens;
+  if (usedTokens === 0) return undefined;
+  const reasoningTokens = piUsageCount(usage, "reasoning");
+  return {
+    usedTokens,
+    inputTokens,
+    cachedInputTokens,
+    cacheCreationTokens,
+    outputTokens,
+    reasoningTokens:
+      reasoningTokens === undefined ? undefined : Math.min(reasoningTokens, outputTokens),
+  };
+}
+
+/** The context meter's view of one message: its total is the live context size. */
+function piContextTokenUsage(
+  usage: PiMessageUsage,
+  maxTokens: number | null,
+  updatedAt: DateTime.Utc,
+): OrchestrationV2ProviderTurnTokenUsage {
+  return {
+    usedTokens: usage.usedTokens,
+    maxTokens,
+    inputTokens: usage.inputTokens,
+    cachedInputTokens: usage.cachedInputTokens,
+    outputTokens: usage.outputTokens,
+    ...(usage.reasoningTokens === undefined
+      ? {}
+      : { reasoningOutputTokens: usage.reasoningTokens }),
+    updatedAt: DateTime.formatIso(updatedAt),
+  };
+}
+
+const emptyPiTurnUsageTotals = (): PiTurnUsageTotals => ({
+  messages: 0,
+  inputTokens: 0,
+  cachedInputTokens: 0,
+  cacheCreationTokens: 0,
+  outputTokens: 0,
+  reasoningTokens: undefined,
+});
+
+function addPiMessageUsage(totals: PiTurnUsageTotals, usage: PiMessageUsage): void {
+  totals.messages += 1;
+  totals.inputTokens += usage.inputTokens;
+  totals.cachedInputTokens += usage.cachedInputTokens;
+  totals.cacheCreationTokens += usage.cacheCreationTokens;
+  totals.outputTokens += usage.outputTokens;
+  if (usage.reasoningTokens !== undefined) {
+    totals.reasoningTokens = (totals.reasoningTokens ?? 0) + usage.reasoningTokens;
+  }
+}
+
+/** The main agent's tokens for the whole turn: every assistant message adds up. */
+function piTurnTokenUsage(
+  totals: PiTurnUsageTotals,
+  status: OrchestrationV2ProviderTurn["status"],
+  hasSubagents: boolean,
+): NonNullable<OrchestrationV2ProviderTurn["turnTokenUsage"]> {
+  if (totals.messages === 0) {
+    return { usageScope: "main_agent", usageStatus: "unavailable", hasSubagents };
+  }
+  return {
+    usageScope: "main_agent",
+    usageStatus: status === "completed" ? "complete" : "partial",
+    inputTokens: totals.inputTokens,
+    cachedInputTokens: totals.cachedInputTokens,
+    cacheCreationTokens: totals.cacheCreationTokens,
+    outputTokens: totals.outputTokens,
+    ...(totals.reasoningTokens === undefined ? {} : { reasoningTokens: totals.reasoningTokens }),
+    hasSubagents,
+  };
 }
 
 // ── adapter ───────────────────────────────────────────────────
@@ -830,11 +950,13 @@ export function makePiAdapterV2(
       };
 
       /**
-       * Pi only reports context usage through `get_session_stats`, so the
-       * settled turn carries it on the base's per-turn `tokenUsage` (#8144).
-       * Usage is secondary telemetry: the request is bounded and a provider
-       * version without stats simply leaves the turn without a report, which
-       * keeps the meter on the last turn that had one.
+       * Fallback context usage for a settled turn that saw no provider-reported
+       * message usage (or compacted after it). `contextUsage.tokens` is Pi's own
+       * estimate and `tokens` are session-wide totals, so the turn's real
+       * message usage wins whenever there is one (#8144). Usage is secondary
+       * telemetry: the request is bounded and a provider version without stats
+       * simply leaves the turn without a report, which keeps the meter on the
+       * last turn that had one.
        */
       const readTokenUsage = (fallbackUsedTokens: number | null, updatedAt: DateTime.Utc) =>
         request({ type: "get_session_stats" }, 2_000).pipe(
@@ -844,25 +966,21 @@ export function makePiAdapterV2(
 
       /**
        * Pi attaches the current message's cumulative usage to every streaming
-       * update (0.84.2+). Emit it on the running turn only when the total
-       * changes, so the meter moves live without a burst of no-op updates.
+       * update and to `message_end`. Emit it on the running turn only when the
+       * total changes, so the meter moves live without a burst of no-op updates.
        */
-      const reportLiveUsage = (turn: ActivePiTurn, usage: unknown) =>
+      const reportLiveUsage = (turn: ActivePiTurn, usage: PiMessageUsage | undefined) =>
         Effect.gen(function* () {
-          const usedTokens = nonNegativeInteger(usage, "totalTokens");
+          if (usage === undefined) return;
+          turn.latestUsage = usage;
           if (
-            usedTokens === undefined ||
-            usedTokens === 0 ||
-            usedTokens === turn.lastLiveUsedTokens ||
+            usage.usedTokens === turn.lastLiveUsedTokens ||
             contextWindow === null ||
             contextWindow === 0
           ) {
             return;
           }
-          turn.lastLiveUsedTokens = usedTokens;
-          const inputTokens = nonNegativeInteger(usage, "input");
-          const cachedInputTokens = nonNegativeInteger(usage, "cacheRead");
-          const outputTokens = nonNegativeInteger(usage, "output");
+          turn.lastLiveUsedTokens = usage.usedTokens;
           const updatedAt = yield* DateTime.now;
           yield* emit({
             type: "provider_turn.updated",
@@ -870,14 +988,7 @@ export function makePiAdapterV2(
             threadId: turn.turnInput.threadId,
             providerTurn: {
               ...turn.providerTurn,
-              tokenUsage: {
-                usedTokens,
-                maxTokens: contextWindow,
-                ...(inputTokens === undefined ? {} : { inputTokens }),
-                ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
-                ...(outputTokens === undefined ? {} : { outputTokens }),
-                updatedAt: DateTime.formatIso(updatedAt),
-              },
+              tokenUsage: piContextTokenUsage(usage, contextWindow, updatedAt),
             },
           });
         });
@@ -1250,6 +1361,7 @@ export function makePiAdapterV2(
         readonly ingestWithoutRun: boolean;
       }) {
         const flag = input.ingestWithoutRun ? { ingestWithoutRun: true as const } : {};
+        input.turn.usedSubagents = true;
         const now = yield* DateTime.now;
         const parentThread = input.turn.turnInput.appThread;
         let child = subagentChildren.get(input.nativeTaskId);
@@ -2053,10 +2165,19 @@ export function makePiAdapterV2(
         yield* cancelPendingPrompts(completedAt);
         const treeRefs =
           turn.stopTreeRefs !== undefined ? turn.stopTreeRefs : yield* captureTurnTreeRefs();
-        const tokenUsage = readUsage
+        const statsUsage = readUsage
           ? yield* readTokenUsage(turn.latestCompactionAfterTokens, completedAt)
           : undefined;
+        const tokenUsage =
+          turn.latestUsage === null
+            ? statsUsage
+            : piContextTokenUsage(
+                turn.latestUsage,
+                contextWindow ?? statsUsage?.maxTokens ?? null,
+                completedAt,
+              );
         const failure = turn.interrupted ? null : turn.failure;
+        const status = turn.interrupted ? "interrupted" : failure !== null ? "failed" : "completed";
         yield* emit({
           type: "provider_turn.updated",
           driver: PI_PROVIDER,
@@ -2066,9 +2187,10 @@ export function makePiAdapterV2(
             ...(treeRefs?.turnStartEntryId == null
               ? {}
               : { nativeTurnRef: providerRef(treeRefs.turnStartEntryId) }),
-            status: turn.interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
+            status,
             completedAt,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
+            turnTokenUsage: piTurnTokenUsage(turn.usageTotals, status, turn.usedSubagents),
           },
         });
         yield* updateProviderThread(state, {
@@ -2288,7 +2410,11 @@ export function makePiAdapterV2(
           case "message_update": {
             if (turn === null) return;
             turn.sawAgentActivity = true;
-            yield* reportLiveUsage(turn, event["usage"]);
+            // Newer Pi sends a top-level `usage`; Phi streams the partial message.
+            yield* reportLiveUsage(
+              turn,
+              piMessageUsage(event["usage"] ?? recordField(event["message"], "usage")),
+            );
             const delta = event["assistantMessageEvent"];
             const deltaType = recordString(delta, "type");
             const contentIndex = recordNumber(delta, "contentIndex") ?? 0;
@@ -2335,6 +2461,9 @@ export function makePiAdapterV2(
             const message = event["message"];
             if (recordString(message, "role") !== "assistant") return;
             yield* completeOpenStreamItems(turn);
+            const usage = piMessageUsage(recordField(message, "usage"));
+            if (usage !== undefined) addPiMessageUsage(turn.usageTotals, usage);
+            yield* reportLiveUsage(turn, usage);
             if (recordString(message, "stopReason") === "error" && turn.failure === null) {
               turn.failure = makeProviderFailure({
                 message:
@@ -2405,6 +2534,9 @@ export function makePiAdapterV2(
             // a successful non-retrying compaction must not erase an exhausted
             // provider retry.
             if (event["willRetry"] === true) turn.failure = null;
+            // The rebuilt context is smaller than the last message's usage.
+            turn.latestUsage = null;
+            turn.lastLiveUsedTokens = null;
             turn.latestCompactionAfterTokens =
               nonNegativeInteger(result, "estimatedTokensAfter") ?? null;
             const summary = recordString(result, "summary");
@@ -3200,6 +3332,9 @@ export function makePiAdapterV2(
                 compactCommand !== null || (payload?.message.trimStart().startsWith("/") ?? false),
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
+              latestUsage: null,
+              usageTotals: emptyPiTurnUsageTotals(),
+              usedSubagents: false,
               settleProbeGeneration: 0,
               settleWhenIdle: false,
               sawCompaction: false,

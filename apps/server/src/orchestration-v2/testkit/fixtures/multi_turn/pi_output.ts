@@ -5,8 +5,8 @@ import { assertPiSettledTokenUsage } from "../simple/pi_output.ts";
 import { assertMultiTurnOutput } from "./codex_output.ts";
 
 /**
- * The second turn's settled usage is the session total from
- * `get_session_stats`, which differs from its last streamed message usage.
+ * The second turn's settled usage is its own last message usage, not the
+ * session-wide totals `get_session_stats` reports alongside it.
  */
 export function assertPiMultiTurnOutput(
   result: OrchestratorV2ScenarioResult,
