@@ -2518,6 +2518,25 @@ describe("composerDraftStore live model selection", () => {
     );
   });
 
+  it("promotes an earlier successful pick when a later live RPC fails", () => {
+    const first = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "first-model"),
+    );
+    const second = beginOptimisticComposerModelSelection(
+      threadRef,
+      modelSelection(CODEX_DRIVER, "second-model"),
+    );
+    first.commit();
+    second.rollback();
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "first-model"));
+    expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE]).toEqual(
+      modelSelection(CODEX_DRIVER, "first-model"),
+    );
+  });
+
   it("restores the previous choice if the live request fails", () => {
     useComposerDraftStore
       .getState()

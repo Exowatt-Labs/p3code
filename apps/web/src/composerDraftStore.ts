@@ -4400,6 +4400,7 @@ export function beginOptimisticComposerModelSelection(
   if (!threadKey) return { commit: () => undefined, rollback: () => undefined };
 
   const previousDraft = store.draftsByThreadKey[threadKey];
+  const previousStickySelection = store.stickyModelSelectionByProvider[modelSelection.instanceId];
   const previousModelState = {
     modelSelectionByProvider: compactModelSelectionByProvider(
       previousDraft?.modelSelectionByProvider ?? {},
@@ -4427,8 +4428,18 @@ export function beginOptimisticComposerModelSelection(
 
   return {
     commit: () => {
-      if (isStillCurrent(useComposerDraftStore.getState().draftsByThreadKey[threadKey])) {
-        useComposerDraftStore.getState().setStickyModelSelection(committedModelSelection);
+      const currentStore = useComposerDraftStore.getState();
+      // A newer pick may still be awaiting its RPC. Record this successful
+      // selection as the sticky fallback if that newer request fails, but do
+      // not override a newer choice that already committed.
+      if (
+        isStillCurrent(currentStore.draftsByThreadKey[threadKey]) ||
+        Equal.equals(
+          currentStore.stickyModelSelectionByProvider[modelSelection.instanceId],
+          previousStickySelection,
+        )
+      ) {
+        currentStore.setStickyModelSelection(committedModelSelection);
       }
     },
     rollback: () => {

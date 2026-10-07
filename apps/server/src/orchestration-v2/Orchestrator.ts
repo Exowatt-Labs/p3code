@@ -2436,6 +2436,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       thread.modelSelection.instanceId === command.modelSelection.instanceId &&
       !modelSelectionsEqual(thread.modelSelection, command.modelSelection)
     ) {
+      const activeProviderSessionId = providerContext?.providerThreads.find(
+        (candidate) => candidate.id === thread.activeProviderThreadId,
+      )?.providerSessionId;
       const livePhi = (providerContext?.providerSessions ?? [])
         .filter(
           (session) =>
@@ -2445,7 +2448,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             session.status !== "error",
         )
         .toSorted(
-          (a, b) => DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
+          (a, b) =>
+            Number(b.id === activeProviderSessionId) - Number(a.id === activeProviderSessionId) ||
+            DateTime.toEpochMillis(b.updatedAt) - DateTime.toEpochMillis(a.updatedAt),
         );
       for (const session of livePhi) {
         const runtime = yield* mapDispatchError(command)(providerSessions.get(session.id));

@@ -67,6 +67,7 @@ const makeFakePhi = Effect.gen(function* () {
   let stdinBuffer = "";
   let spawnEnv: NodeJS.ProcessEnv = {};
   let failNextModel = false;
+  let failNextThinking = false;
 
   const emit = (record: PiRpcRecord) =>
     Queue.offer(stdout, new TextEncoder().encode(`${encodeJsonLine(record)}\n`)).pipe(
@@ -79,6 +80,10 @@ const makeFakePhi = Effect.gen(function* () {
     if (record["type"] === "set_model" && failNextModel) {
       failNextModel = false;
       return { ...base, success: false, error: "model unavailable" };
+    }
+    if (record["type"] === "set_thinking_level" && failNextThinking) {
+      failNextThinking = false;
+      return { ...base, success: false, error: "thinking unavailable" };
     }
     switch (record["type"]) {
       case "get_state":
@@ -149,6 +154,9 @@ const makeFakePhi = Effect.gen(function* () {
     spawnEnv: () => spawnEnv,
     failNextModel: () => {
       failNextModel = true;
+    },
+    failNextThinking: () => {
+      failNextThinking = true;
     },
   };
 });
@@ -599,11 +607,38 @@ describe("PhiAdapterV2", () => {
         runtime.setModelSelection!(selection("anthropic/claude-opus")),
       );
       assert.equal(result._tag, "Failure");
-      assert.lengthOf(fake.requestsOfType("set_model"), 2);
+      assert.deepEqual(
+        fake.requestsOfType("set_model").map((request) => request["modelId"]),
+        ["claude-luna", "claude-opus", "claude-luna"],
+      );
       yield* fake.emit({ type: "agent_settled" });
       yield* takeEvent(isTerminal);
       yield* startTurn(runtime, providerThread, { ordinal: 2, model: "anthropic/claude-luna" });
-      assert.lengthOf(fake.requestsOfType("set_model"), 2);
+      assert.lengthOf(fake.requestsOfType("set_model"), 3);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("restores the old model when a live thinking update fails", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const { runtime, providerThread, takeEvent } = yield* openPhi(fake);
+      yield* startTurn(runtime, providerThread, { ordinal: 1, model: "anthropic/claude-luna" });
+      yield* fake.emit({ type: "agent_start" });
+      fake.failNextThinking();
+      const result = yield* Effect.exit(
+        runtime.setModelSelection!({
+          ...selection("anthropic/claude-opus"),
+          options: [{ id: "thinking", value: "low" }],
+        }),
+      );
+      assert.equal(result._tag, "Failure");
+      assert.deepEqual(
+        fake.requestsOfType("set_model").map((request) => request["modelId"]),
+        ["claude-luna", "claude-opus", "claude-luna"],
+      );
+      assert.equal(fake.requestsOfType("set_thinking_level").at(-1)?.["level"], "high");
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent(isTerminal);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
