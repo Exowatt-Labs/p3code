@@ -34,6 +34,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -674,7 +675,14 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         return null;
       };
 
-      const lifecycleRequest = (record: PiRpcRecord) =>
+      const retireConnection = Effect.suspend(() => {
+        connectionRetired = true;
+        return connection.terminate;
+      });
+
+      // Phi can still be loading extensions/MCP or recomputing context in a
+      // model_select hook. Setup is session work, not a 15-second turn RPC.
+      const setupRequest = (record: PiRpcRecord) =>
         request(record, PI_SESSION_TIMEOUT_MS).pipe(
           // Timeout does not cancel Pi's lifecycle hook; retire the process before fallback can race it.
           Effect.tapError((error) =>
@@ -684,11 +692,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               errorTag: error._tag,
             }),
           ),
-          Effect.catchTags({
-            PiRpcTimeoutError: (error) =>
-              connection.terminate.pipe(Effect.andThen(Effect.fail(error))),
-          }),
-          Effect.onInterrupt(() => connection.terminate),
         );
 
       const tokenUsageFromStats = (
@@ -2216,9 +2219,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               }
             }),
           ),
-        ),
-        Effect.forkIn(scope),
-      );
+          Effect.forkIn(scope),
+        );
+
+      yield* startEventPump(connection);
 
       const registerThread = Effect.fnUntraced(function* (
         threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
@@ -2267,10 +2271,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return yield* protocolError("A Pi extension cancelled the session switch");
           }
         }
-        const stateData = yield* request({ type: "get_state" });
+        const stateData = yield* setupRequest({ type: "get_state" });
         if (!modelsDiscovered) {
-          const modelsData = yield* request({ type: "get_available_models" }).pipe(
-            Effect.orElseSucceed(() => undefined),
+          const modelsData = yield* setupRequest({ type: "get_available_models" }).pipe(
+            Effect.catchTags({ PiRpcError: () => Effect.succeed(undefined) }),
           );
           const models = recordField(modelsData, "models");
           if (Array.isArray(models)) {
@@ -2290,6 +2294,21 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         if (baselineThinking === null && appliedThinking === null) {
           baselineThinking = recordString(stateData, "thinkingLevel") ?? null;
+        }
+        // A resumed Phi session often already has the requested model. Its
+        // session-only selection need not replay model_select/context-budget
+        // hooks. Plain Pi still sends set_model to persist its global default.
+        const stateModel = recordField(stateData, "model");
+        const stateProvider = recordString(stateModel, "provider");
+        const stateModelId = recordString(stateModel, "id");
+        if (
+          options.flavor?.sessionScopedModelSwitch === true &&
+          threadInput.modelSelection.model !== PI_INHERIT_MODEL_SLUG &&
+          stateProvider !== undefined &&
+          stateModelId !== undefined &&
+          threadInput.modelSelection.model === `${stateProvider}/${stateModelId}`
+        ) {
+          appliedModel = threadInput.modelSelection.model;
         }
         // switch_session accepts a file path, not Pi's display session UUID.
         const nativeId = recordString(stateData, "sessionFile");
@@ -2351,7 +2370,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const thinking = getModelSelectionStringOptionValue(modelSelection, "thinking");
         if (modelSelection.model === PI_INHERIT_MODEL_SLUG) {
           if (appliedModel !== null && baselineModel !== null) {
-            const restoredModel = yield* request({
+            const restoredModel = yield* setupRequest({
               type: "set_model",
               ...baselineModel,
               ...setModelScope,
@@ -2372,7 +2391,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             baselineThinking !== null &&
             appliedThinking !== baselineThinking
           ) {
-            yield* request({ type: "set_thinking_level", level: baselineThinking });
+            yield* setupRequest({ type: "set_thinking_level", level: baselineThinking });
             appliedThinking = null;
           }
         } else if (modelSelection.model !== appliedModel) {
@@ -2382,7 +2401,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               `Pi model '${modelSelection.model}' must use provider/model format`,
             );
           }
-          const selectedModel = yield* request({
+          const selectedModel = yield* setupRequest({
             type: "set_model",
             provider: parsed.provider,
             modelId: parsed.modelId,
@@ -2403,7 +2422,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           thinking !== appliedThinking &&
           PI_THINKING_LEVELS.has(thinking)
         ) {
-          yield* request({ type: "set_thinking_level", level: thinking });
+          yield* setupRequest({ type: "set_thinking_level", level: thinking });
           appliedThinking = thinking;
         }
       });
