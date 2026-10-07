@@ -403,6 +403,12 @@ export class GitVcsDriver extends Context.Service<
     readonly switchRef: (
       input: VcsSwitchRefInput,
     ) => Effect.Effect<VcsSwitchRefResult, GitCommandError>;
+    /** Atomically attach a clean detached HEAD only while both it and the branch still equal expectedSha. */
+    readonly reattachDetachedHead: (input: {
+      readonly cwd: string;
+      readonly refName: string;
+      readonly expectedSha: string;
+    }) => Effect.Effect<{ readonly refName: string }, GitCommandError>;
     readonly initRepo: (input: VcsInitInput) => Effect.Effect<void, GitCommandError>;
     readonly listLocalBranchNames: (cwd: string) => Effect.Effect<string[], GitCommandError>;
   }

@@ -2262,6 +2262,34 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("reattaches a matching detached HEAD but refuses a branch that moved", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const originalSha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["switch", "--detach"]);
+        yield* driver.reattachDetachedHead({
+          cwd,
+          refName: initialBranch,
+          expectedSha: originalSha,
+        });
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), initialBranch);
+
+        yield* git(cwd, ["switch", "--detach"]);
+        yield* git(cwd, ["commit", "--allow-empty", "-m", "moved branch tip"]);
+        const movedSha = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["update-ref", `refs/heads/${initialBranch}`, movedSha]);
+        yield* git(cwd, ["switch", "--detach", originalSha]);
+        const failed = yield* driver
+          .reattachDetachedHead({ cwd, refName: initialBranch, expectedSha: originalSha })
+          .pipe(Effect.exit);
+        assert.equal(failed._tag, "Failure");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "");
+        assert.equal(yield* git(cwd, ["rev-parse", "HEAD"]), originalSha);
+      }),
+    );
+
     it.effect("preserves exact custom names and refuses collisions without a suffix", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();

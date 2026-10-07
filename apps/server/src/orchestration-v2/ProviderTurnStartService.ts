@@ -578,11 +578,15 @@ export const layer: Layer.Layer<
               return;
             }
             const switchResult = yield* Effect.result(
-              gitWorkflow.switchRef({ cwd: worktreePath, refName: branch }),
+              gitWorkflow.reattachDetachedHead({
+                cwd: worktreePath,
+                refName: branch,
+                expectedSha: headCommitResult.success.commitSha,
+              }),
             );
             if (switchResult._tag === "Failure" || switchResult.success.refName !== branch) {
               yield* settleWorktreeFailure(
-                `The detached thread worktree could not be safely reattached to its recorded branch "${branch}"; it was left unchanged. Resolve the Git state and retry.`,
+                `The detached thread worktree could not be safely reattached to its recorded branch "${branch}". Inspect its Git state before retrying; another process may have changed it.`,
               );
               return;
             }

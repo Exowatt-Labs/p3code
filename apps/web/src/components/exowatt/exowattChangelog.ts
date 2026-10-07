@@ -44,6 +44,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       "Switching models in a running Phi thread now takes effect at its next model call, without waiting for the run to finish or starting a new session.",
       "New Phi threads now receive your Feads connection when P3 Code opens outside a login shell, so the Feads MCP is available from the first message.",
+      "A clean detached thread worktree now reattaches to its recorded branch before continuing; conflicting or changed Git state stops with a clear recovery message instead.",
     ],
   },
   {

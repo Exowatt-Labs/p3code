@@ -444,7 +444,7 @@ function makeLocalCommandHarness(input: {
           : (input.worktree?.branchCommitSha ?? "shared-commit"),
     }),
   );
-  const switchRef = vi.fn(({ refName }: { readonly refName: string }) =>
+  const reattachDetachedHead = vi.fn(({ refName }: { readonly refName: string }) =>
     input.switchFailure === undefined
       ? Effect.sync(() => {
           checkedOutBranch = refName;
@@ -504,7 +504,7 @@ function makeLocalCommandHarness(input: {
           localStatus,
           listLocalBranchNames,
           resolveCommit,
-          switchRef,
+          reattachDetachedHead,
         }),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -551,7 +551,7 @@ function makeLocalCommandHarness(input: {
     invalidateLocalStatus,
     listLocalBranchNames,
     resolveCommit,
-    switchRef,
+    reattachDetachedHead,
     tryHandlePromptCommand,
     events,
     oldInstanceId,
@@ -588,9 +588,10 @@ effectIt.effect(
 
       yield* harness.start;
 
-      expect(harness.switchRef).toHaveBeenCalledExactlyOnceWith({
+      expect(harness.reattachDetachedHead).toHaveBeenCalledExactlyOnceWith({
         cwd: "/tmp/resume-worktree",
         refName: "feature/resume",
+        expectedSha: "shared-commit",
       });
       expect(harness.localStatus).toHaveBeenCalledTimes(2);
       expect(harness.invalidateLocalStatus).toHaveBeenCalledTimes(2);
@@ -612,7 +613,7 @@ effectIt.effect("does not guess a branch for a detached worktree without recorde
 
     yield* harness.start;
 
-    expect(harness.switchRef).not.toHaveBeenCalled();
+    expect(harness.reattachDetachedHead).not.toHaveBeenCalled();
     expect(harness.open).not.toHaveBeenCalled();
     const failure = harness.projection().turnItems.at(-1);
     if (failure?.type === "error") {
@@ -640,7 +641,7 @@ effectIt.effect("does not reattach a dirty detached worktree", () =>
 
     yield* harness.start;
 
-    expect(harness.switchRef).not.toHaveBeenCalled();
+    expect(harness.reattachDetachedHead).not.toHaveBeenCalled();
     expect(harness.open).not.toHaveBeenCalled();
     expect(harness.projection().runs.at(-1)).toMatchObject({ status: "failed" });
     const failure = harness.projection().turnItems.at(-1);
@@ -671,7 +672,7 @@ effectIt.effect("does not override a worktree checked out on a different branch"
 
     yield* harness.start;
 
-    expect(harness.switchRef).not.toHaveBeenCalled();
+    expect(harness.reattachDetachedHead).not.toHaveBeenCalled();
     expect(harness.open).not.toHaveBeenCalled();
     const failure = harness.projection().turnItems.at(-1);
     if (failure?.type === "error") {
@@ -702,7 +703,7 @@ effectIt.effect("does not reattach a detached HEAD that differs from its recorde
     yield* harness.start;
 
     expect(harness.resolveCommit).toHaveBeenCalledTimes(2);
-    expect(harness.switchRef).not.toHaveBeenCalled();
+    expect(harness.reattachDetachedHead).not.toHaveBeenCalled();
     expect(harness.open).not.toHaveBeenCalled();
     const failure = harness.projection().turnItems.at(-1);
     if (failure?.type === "error") {
@@ -732,7 +733,7 @@ effectIt.effect("does not launch when a detached worktree cannot be safely reatt
 
     yield* harness.start;
 
-    expect(harness.switchRef).toHaveBeenCalledOnce();
+    expect(harness.reattachDetachedHead).toHaveBeenCalledOnce();
     expect(harness.open).not.toHaveBeenCalled();
     const failure = harness.projection().turnItems.at(-1);
     if (failure?.type === "error") {
@@ -761,7 +762,7 @@ effectIt.effect(
 
       yield* harness.start;
 
-      expect(harness.switchRef).not.toHaveBeenCalled();
+      expect(harness.reattachDetachedHead).not.toHaveBeenCalled();
       expect(harness.open).not.toHaveBeenCalled();
       const failure = harness.projection().turnItems.at(-1);
       if (failure?.type === "error") {

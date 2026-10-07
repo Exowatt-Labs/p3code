@@ -3624,6 +3624,42 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     },
   );
 
+  const reattachDetachedHead: GitVcsDriver.GitVcsDriver["Service"]["reattachDetachedHead"] =
+    Effect.fn("reattachDetachedHead")(function* (input) {
+      if (!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(input.expectedSha)) {
+        return yield* Effect.fail(
+          new GitCommandError({
+            ...gitCommandContext({
+              operation: "GitVcsDriver.reattachDetachedHead",
+              cwd: input.cwd,
+              args: [],
+            }),
+            detail: "Expected commit is not a Git object ID.",
+          }),
+        );
+      }
+      yield* executeGit(
+        "GitVcsDriver.reattachDetachedHead.validateBranch",
+        input.cwd,
+        ["check-ref-format", "--branch", input.refName],
+        { timeoutMs: 5_000 },
+      );
+      // update-ref's transaction locks the branch and this worktree's detached
+      // HEAD together. Unlike checkout, a concurrent branch move fails the
+      // verification without switching to its new tip or touching files.
+      yield* executeGit(
+        "GitVcsDriver.reattachDetachedHead",
+        input.cwd,
+        ["update-ref", "--no-deref", "--stdin"],
+        {
+          timeoutMs: 10_000,
+          stdin: `start\nverify refs/heads/${input.refName} ${input.expectedSha}\nsymref-update HEAD refs/heads/${input.refName} oid ${input.expectedSha}\nprepare\ncommit\n`,
+          fallbackErrorDetail: "Detached HEAD or branch changed before reattachment.",
+        },
+      );
+      return { refName: input.refName };
+    });
+
   const createRef: GitVcsDriver.GitVcsDriver["Service"]["createRef"] = Effect.fn("createRef")(
     function* (input) {
       yield* executeGit("GitVcsDriver.createRef", input.cwd, ["branch", input.refName], {
@@ -3733,6 +3769,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     renameBranch: (input) => withListRefsInvalidation(input.cwd, renameBranch(input)),
     createRef: (input) => withListRefsInvalidation(input.cwd, createRef(input)),
     switchRef: (input) => withListRefsInvalidation(input.cwd, switchRef(input)),
+    reattachDetachedHead: (input) =>
+      withListRefsInvalidation(input.cwd, reattachDetachedHead(input)),
     initRepo: initRepoWithListRefsInvalidation,
     listLocalBranchNames,
   });
