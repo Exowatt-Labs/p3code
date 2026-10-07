@@ -25,15 +25,9 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.0.45",
-    items: [],
-  },
-  {
-    version: "0.0.45-exowatt.130",
-    date: "2026-10-07",
-    upstream: "0.0.45",
+    upstream: "0.0.46",
     items: [
-      "New threads now start with the Hub collapsed, leaving more room for chat; your saved preference to open the Hub automatically still applies.",
+      "New Phi threads now receive your Feads connection when P3 Code opens outside a login shell, so the Feads MCP is available from the first message.",
     ],
   },
   {
@@ -113,6 +107,14 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       'Outside agents keep the same P3 MCP tools (`thread_list`, `thread_create`, `thread_forward`, `thread_listen`, `project_list`, …) with a `t3 agent token`; `t3 thread start` and feads "Open as P3 thread" work as before. Thread supervision and thread artifacts tools are gone.',
       'Removed in favour of upstream: the Hub panel, thread icons, the "via" chip and dispatched nesting, supervision, the workspace-state card, the in-thread MCP connect banner, P3 sidebar filters and sort, the agents fleet page (Agentwatch and My Board stay under Agents), Phi Fast mode, the cache indicator, gateway dictation and the new-thread hint cards.',
       "The desktop app now keeps its browser data in a new profile, so client-side preferences and drafts start fresh after this update.",
+    ],
+  },
+  {
+    version: "0.0.45-exowatt.130",
+    date: "2026-10-07",
+    upstream: "0.0.45",
+    items: [
+      "New threads now start with the Hub collapsed, leaving more room for chat; your saved preference to open the Hub automatically still applies.",
     ],
   },
   {
