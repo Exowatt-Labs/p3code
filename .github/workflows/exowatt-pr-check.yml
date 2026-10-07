@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SERVER_SHARDS: 4
+  SERVER_SHARDS: 5
   WEB_SHARDS: 3
 
 jobs:
@@ -155,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Checkout
         uses: actions/checkout@v6

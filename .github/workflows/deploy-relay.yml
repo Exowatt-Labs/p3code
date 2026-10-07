@@ -61,6 +61,10 @@ jobs:
         with:
           node-version-file: package.json
           cache: true
+          # Why: this job installs a filtered subset; saving it would store a partial
+          # dependency cache under the shared lockfile key and every full install
+          # restoring it would re-download most packages. Only full installs save.
+          cache-save: false
           run-install: |
             args:
               - --filter=t3code-relay...
