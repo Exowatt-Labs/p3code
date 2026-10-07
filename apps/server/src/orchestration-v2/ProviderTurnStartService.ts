@@ -525,12 +525,16 @@ export const layer: Layer.Layer<
           }
           const status = statusResult.success;
           if (!status.isRepo) {
-            yield* settleWorktreeFailure(
-              "The thread worktree is no longer a Git repository; resume stopped without changing it.",
-            );
-            return;
-          }
-          if (branch === null) {
+            // Scratch threads intentionally use a non-Git workspace and do
+            // not have a recorded branch. Only a formerly Git-bound thread
+            // becoming non-Git is a recovery failure.
+            if (branch !== null) {
+              yield* settleWorktreeFailure(
+                "The thread worktree is no longer a Git repository; resume stopped without changing it.",
+              );
+              return;
+            }
+          } else if (branch === null) {
             if (status.refName === null) {
               yield* settleWorktreeFailure(
                 "The thread worktree is detached and has no recorded branch to restore; resume stopped without changing it.",

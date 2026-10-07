@@ -173,6 +173,7 @@ function makeLocalCommandHarness(input: {
     readonly path: string;
     readonly branch: string | null;
     readonly refName: string | null;
+    readonly isRepo?: boolean;
     readonly hasWorkingTreeChanges?: boolean;
     readonly branches?: ReadonlyArray<string>;
     readonly headCommitSha?: string;
@@ -426,7 +427,7 @@ function makeLocalCommandHarness(input: {
   let checkedOutBranch = input.worktree?.refName ?? null;
   const localStatus = vi.fn(() =>
     Effect.succeed({
-      isRepo: true,
+      isRepo: input.worktree?.isRepo ?? true,
       hasPrimaryRemote: false,
       isDefaultRef: false,
       refName: checkedOutBranch,
@@ -601,6 +602,19 @@ effectIt.effect(
       expect(harness.invalidateLocalStatus).toHaveBeenCalledTimes(2);
       expect(harness.open).toHaveBeenCalledOnce();
     }),
+);
+
+effectIt.effect("starts a Scratch thread in a non-Git folder with no recorded branch", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      worktree: { path: "/tmp/scratch-thread", branch: null, refName: null, isRepo: false },
+      openFailure: new Error("provider session rejected"),
+    });
+    yield* harness.start;
+    expect(harness.open).toHaveBeenCalledOnce();
+    expect(harness.reattachDetachedHead).not.toHaveBeenCalled();
+  }),
 );
 
 effectIt.effect("does not guess a branch for a detached worktree without recorded intent", () =>
