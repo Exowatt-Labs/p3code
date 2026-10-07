@@ -14,6 +14,9 @@ import {
 import {
   buildPiRpcLaunch,
   materializePiT3McpExtension,
+  PHI_EPHEMERAL_MCP_CONFIG_PATH,
+  PHI_MCP_BROWSER_AUTH_ENV,
+  PHI_MCP_CONFIG_ENV,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 
@@ -143,6 +146,40 @@ describe("pi T3 MCP injection", () => {
     assert.deepInclude(resolvePiLaunchArgs("prompt pi immediately"), { ok: false });
     assert.deepInclude(resolvePiLaunchArgs("--plan @instructions.md"), { ok: false });
   });
+
+  it("runs ephemeral helpers without MCP while sessions keep the user MCP config", () => {
+    const environment = {
+      [PHI_MCP_CONFIG_ENV]: "/home/user/mcp.json",
+      [PHI_MCP_BROWSER_AUTH_ENV]: "1",
+    };
+    const helper = buildPiRpcLaunch({
+      launchArgs: [],
+      environment,
+      mcpSession: undefined,
+      extensionPath: undefined,
+      ephemeral: true,
+      disableExtensions: true,
+    });
+    assert.equal(helper.env[PHI_MCP_CONFIG_ENV], PHI_EPHEMERAL_MCP_CONFIG_PATH);
+    assert.equal(helper.env[PHI_MCP_BROWSER_AUTH_ENV], "0");
+    const session = buildPiRpcLaunch({
+      launchArgs: [],
+      environment,
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+    });
+    assert.equal(session.env[PHI_MCP_CONFIG_ENV], "/home/user/mcp.json");
+    assert.equal(session.env[PHI_MCP_BROWSER_AUTH_ENV], "1");
+  });
+
+  it.effect("points ephemeral helpers at an MCP config path that can never be read", () =>
+    Effect.gen(function* () {
+      // Phi reads the config with readFile and treats any failure as "no servers".
+      const fs = yield* FileSystem.FileSystem;
+      const read = yield* Effect.exit(fs.readFileString(PHI_EPHEMERAL_MCP_CONFIG_PATH));
+      assert.isTrue(read._tag === "Failure");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it("rejects --provider without --model, which Pi 1.0 refuses at startup", () => {
     const rejection = {
