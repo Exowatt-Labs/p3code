@@ -939,9 +939,12 @@ export function makePiAdapterV2(
         const inputTokens = nonNegativeInteger(totals, "input");
         const cachedInputTokens = nonNegativeInteger(totals, "cacheRead");
         const outputTokens = nonNegativeInteger(totals, "output");
+        // exowatt: Pi totals the session's cost from each message's priced usage.
+        const costUsd = recordNumber(stats, "cost");
         return {
           usedTokens,
           maxTokens,
+          ...(costUsd === undefined || costUsd < 0 ? {} : { costUsd }),
           ...(inputTokens === undefined ? {} : { inputTokens }),
           ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
           ...(outputTokens === undefined ? {} : { outputTokens }),
@@ -2171,11 +2174,15 @@ export function makePiAdapterV2(
         const tokenUsage =
           turn.latestUsage === null
             ? statsUsage
-            : piContextTokenUsage(
-                turn.latestUsage,
-                contextWindow ?? statsUsage?.maxTokens ?? null,
-                completedAt,
-              );
+            : {
+                ...piContextTokenUsage(
+                  turn.latestUsage,
+                  contextWindow ?? statsUsage?.maxTokens ?? null,
+                  completedAt,
+                ),
+                // exowatt: session cost only comes from stats; keep it on real usage too.
+                ...(statsUsage?.costUsd === undefined ? {} : { costUsd: statsUsage.costUsd }),
+              };
         const failure = turn.interrupted ? null : turn.failure;
         const status = turn.interrupted ? "interrupted" : failure !== null ? "failed" : "completed";
         yield* emit({

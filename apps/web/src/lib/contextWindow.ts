@@ -1,4 +1,5 @@
 import type {
+  OrchestrationV2ProviderTurn,
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2ProviderThread,
   OrchestrationV2TurnItem,
@@ -21,7 +22,55 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
   readonly usedPercentage: number | null;
   readonly remainingPercentage: number | null;
   readonly updatedAt: string;
+  /** exowatt: cost of the latest priced turn, when the turn before it was priced too. */
+  readonly lastTurnCost?: ContextWindowCost | null;
 };
+
+type ContextWindowCost = NonNullable<ContextWindowSnapshot["cost"]>;
+
+/**
+ * exowatt: overlays the provider-reported session cost (Pi/Phi `costUsd`) on
+ * the meter's snapshot. The cost rides on persisted provider turns, so it
+ * survives reload; mid-turn live reports carry no cost and keep the last one.
+ * ponytail: shows the latest provider session's total, so a thread that
+ * started a fresh native session only counts that session's spend.
+ */
+export function withProviderTurnCost(
+  snapshot: ContextWindowSnapshot | null,
+  providerTurns: ReadonlyArray<
+    Pick<OrchestrationV2ProviderTurn, "providerThreadId" | "ordinal" | "tokenUsage">
+  >,
+): ContextWindowSnapshot | null {
+  if (snapshot === null) return null;
+  let latest:
+    | {
+        readonly turn: (typeof providerTurns)[number];
+        readonly usage: OrchestrationV2ProviderTurnTokenUsage;
+      }
+    | undefined;
+  for (const turn of providerTurns) {
+    const usage = turn.tokenUsage;
+    if (usage?.costUsd === undefined) continue;
+    if (latest === undefined || usage.updatedAt >= latest.usage.updatedAt) latest = { turn, usage };
+  }
+  const totalUsd = latest?.usage.costUsd;
+  // A zero total usually means the model has no price table entry, not a free session.
+  if (latest === undefined || totalUsd === undefined || totalUsd === 0) return snapshot;
+  const { providerThreadId, ordinal } = latest.turn;
+  const previousUsd =
+    ordinal === 1
+      ? 0
+      : providerTurns.find(
+          (turn) => turn.providerThreadId === providerThreadId && turn.ordinal === ordinal - 1,
+        )?.tokenUsage?.costUsd;
+  const lastTurnUsd = previousUsd === undefined ? null : totalUsd - previousUsd;
+  return {
+    ...snapshot,
+    cost: { amount: totalUsd, currency: "USD" },
+    lastTurnCost:
+      lastTurnUsd === null || lastTurnUsd < 0 ? null : { amount: lastTurnUsd, currency: "USD" },
+  };
+}
 
 /** Prefers the provider's live usage report (#8144); falls back to the last compaction item. */
 export function deriveLatestContextWindowSnapshot(

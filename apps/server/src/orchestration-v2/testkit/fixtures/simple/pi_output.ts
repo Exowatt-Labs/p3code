@@ -77,6 +77,7 @@ export function assertPiSettledTokenUsage(
       ...(field(last, "reasoning") === undefined
         ? {}
         : { reasoningOutputTokens: count(last, "reasoning") }),
+      costUsd: field(stats, "cost"),
     });
     const sum = (read: (usage: unknown) => number) =>
       turnUsages.reduce<number>((total, usage) => total + read(usage), 0);
