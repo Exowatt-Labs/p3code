@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
+    items: [],
+  },
+  {
+    version: "0.0.46-exowatt.136",
+    date: "2026-10-07",
+    upstream: "0.0.46",
     items: [
       "Provider startup failures now explain common missing-file, permission, and connection problems without exposing private paths or credentials.",
     ],
