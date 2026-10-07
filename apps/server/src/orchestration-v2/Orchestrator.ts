@@ -2444,6 +2444,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (session) =>
             session.driver === "phi" &&
             session.providerInstanceId === command.modelSelection.instanceId &&
+            (activeProviderSessionId == null || session.id === activeProviderSessionId) &&
             session.status !== "stopped" &&
             session.status !== "error",
         )
