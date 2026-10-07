@@ -79,6 +79,7 @@ import {
   deriveEffectiveComposerModelState,
   clearComposerDraftsEnvironment,
   beginBackgroundDraftSubmissionByRef,
+  beginOptimisticComposerModelSelection,
   clearBackgroundDraftSubmissionByRef,
   readEffectiveComposerModelState,
   finalizePromotedDraftThreadByRef,
