@@ -729,9 +729,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const inputTokens = nonNegativeInteger(totals, "input");
         const cachedInputTokens = nonNegativeInteger(totals, "cacheRead");
         const outputTokens = nonNegativeInteger(totals, "output");
+        // exowatt: Pi totals the session's cost from each message's priced usage.
+        const costUsd = recordNumber(stats, "cost");
         return {
           usedTokens,
           maxTokens,
+          ...(costUsd === undefined || costUsd < 0 ? {} : { costUsd }),
           ...(inputTokens === undefined ? {} : { inputTokens }),
           ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
           ...(outputTokens === undefined ? {} : { outputTokens }),
