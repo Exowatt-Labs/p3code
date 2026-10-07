@@ -18,7 +18,11 @@ describe("T3 orchestration provider instructions", () => {
   it("instructs agents to link other threads and PRs", () => {
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "[title](p3://thread/<threadId>)");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "thread:project:");
-    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "encodeURIComponent(threadId)");
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "percent-encode it as a single URL path segment",
+    );
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "including Markdown delimiters such as `)`");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Escape backslashes and square brackets");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "full GitHub URLs, never bare PR numbers");
   });
