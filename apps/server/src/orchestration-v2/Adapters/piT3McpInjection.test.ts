@@ -144,6 +144,8 @@ describe("pi T3 MCP injection", () => {
     const environment = {
       [PHI_MCP_CONFIG_ENV]: "/home/user/mcp.json",
       [PHI_MCP_BROWSER_AUTH_ENV]: "1",
+      [T3_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
+      [T3_MCP_BEARER_ENV]: "stale-token",
     };
     const helper = buildPiRpcLaunch({
       launchArgs: [],
@@ -156,6 +158,9 @@ describe("pi T3 MCP injection", () => {
     });
     assert.equal(helper.env[PHI_MCP_CONFIG_ENV], PHI_HELPER_MCP_CONFIG_PATH);
     assert.equal(helper.env[PHI_MCP_BROWSER_AUTH_ENV], "0");
+    assert.isFalse(helper.hasT3Mcp);
+    assert.isUndefined(helper.env[T3_MCP_URL_ENV]);
+    assert.isUndefined(helper.env[T3_MCP_BEARER_ENV]);
     // The fork helper persists a session, so MCP suppression cannot depend on --no-session.
     const fork = buildPiRpcLaunch({
       launchArgs: [],
@@ -177,6 +182,10 @@ describe("pi T3 MCP injection", () => {
     });
     assert.equal(session.env[PHI_MCP_CONFIG_ENV], "/home/user/mcp.json");
     assert.equal(session.env[PHI_MCP_BROWSER_AUTH_ENV], "1");
+    assert.isTrue(session.hasT3Mcp);
+    assert.equal(session.env[T3_MCP_URL_ENV], mcpSession.endpoint);
+    assert.equal(session.env[T3_MCP_BEARER_ENV], "secret-pi-token");
+    assert.equal(environment[PHI_MCP_CONFIG_ENV], "/home/user/mcp.json");
   });
 
   it.effect("points helper processes at an MCP config path that can never be read", () =>
