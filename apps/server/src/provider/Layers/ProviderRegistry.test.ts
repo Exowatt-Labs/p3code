@@ -56,6 +56,7 @@ import {
   ProviderRegistryLive,
 } from "./ProviderRegistry.ts";
 import * as ServerConfig from "../../config.ts";
+import * as HarnessLaunchEnvironment from "../HarnessLaunchEnvironment.ts";
 import * as ServerSettingsModule from "../../serverSettings.ts";
 import {
   readProviderStatusCache,
@@ -391,6 +392,7 @@ const awaitPersistedProvider = (
 
 const TestNodeServices = Layer.mergeAll(
   NodeServices.layer,
+  HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(CodexInstallation.CodexInstallation)({
     managedDirectory: "unused-managed-installation",
   }),
