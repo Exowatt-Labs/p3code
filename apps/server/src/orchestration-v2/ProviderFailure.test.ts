@@ -101,6 +101,39 @@ it("preserves actionable handoff errors wrapped by turn startup", () => {
   );
 });
 
+it("diagnoses a provider-start stage without exposing arbitrary argv, environment or credentials", () => {
+  const wrap = (cause: unknown) =>
+    new ProviderAdapterTurnStartError({
+      driver: ProviderDriverKind.make("codex"),
+      threadId: ThreadId.make("thread:provider-start-diagnostic"),
+      providerThreadId: ProviderThreadId.make("provider-thread:provider-start-diagnostic"),
+      runId: RunId.make("run:provider-start-diagnostic"),
+      cause,
+    });
+  const nested = new Error(
+    "spawn ENOENT: --provider-key=unlabelled-private-value /Users/alice/.config/provider/credential.json API_URL=https://user:pass@example.test/start?token=url-secret MY_ENV=plain-private-value",
+  );
+  const failure = makeProviderFailure({ cause: Cause.fail(wrap(nested)), class: "provider_error" });
+
+  assert.equal(
+    failure.message,
+    "Provider turn startup failed (spawn): executable or file not found (ENOENT).",
+  );
+  for (const secret of ["private-value", "/Users/alice", "url-secret", "user:pass"]) {
+    assert.notInclude(failure.message, secret);
+  }
+  assert.equal(
+    makeProviderFailure({ cause: wrap(new Error("some arbitrary error with plain-private-value")) })
+      .message,
+    "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.",
+  );
+  assert.equal(
+    makeProviderFailure({ cause: wrap("This provider does not support context compaction.") })
+      .message,
+    "This provider does not support context compaction.",
+  );
+});
+
 it("does not expose defect text nested inside a known error category", () => {
   const failure = makeProviderFailure({
     cause: {

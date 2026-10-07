@@ -21,10 +21,41 @@ export const MAX_PROVIDER_FAILURE_CODE_LENGTH = 128;
 
 const DEFAULT_PROVIDER_FAILURE_MESSAGE = "Provider turn failed.";
 
+/** Only extract a known diagnosis, never an arbitrary error message: spawn errors can include argv/env. */
+function providerStartDiagnosis(value: unknown): string | undefined {
+  if (!(value instanceof Error)) return undefined;
+  const text = stringField(value, "message") ?? "";
+  const code = stringField(value, "code");
+  const diagnosed = [
+    "ENOENT",
+    "EACCES",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "ECONNRESET",
+  ].find((candidate) => code === candidate || new RegExp(`\\b${candidate}\\b`, "u").test(text));
+  switch (diagnosed) {
+    case "ENOENT":
+      return "Provider turn startup failed (spawn): executable or file not found (ENOENT).";
+    case "EACCES":
+      return "Provider turn startup failed (spawn): permission denied (EACCES).";
+    case "ECONNREFUSED":
+      return "Provider turn startup failed (connection): connection refused (ECONNREFUSED).";
+    case "ETIMEDOUT":
+      return "Provider turn startup failed (connection): connection timed out (ETIMEDOUT).";
+    case "ENOTFOUND":
+      return "Provider turn startup failed (connection): host not found (ENOTFOUND).";
+    case "ECONNRESET":
+      return "Provider turn startup failed (connection): connection reset (ECONNRESET).";
+  }
+  return undefined;
+}
+
 /** Translate known categories without exposing arbitrary provider defect text. */
 function causeMessage(cause: unknown): string | undefined {
   const seen = new Set<unknown>();
   let message: string | undefined;
+  let insideProviderStartError = false;
   for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
     seen.add(cause);
     try {
@@ -32,8 +63,21 @@ function causeMessage(cause: unknown): string | undefined {
         cause = Cause.squash(cause);
         continue;
       }
-      if (typeof cause !== "object") break;
-      switch ((cause as Record<string, unknown>)._tag) {
+      if (typeof cause !== "object") {
+        if (
+          insideProviderStartError &&
+          cause === "This provider does not support context compaction."
+        ) {
+          return cause;
+        }
+        break;
+      }
+      const tag = (cause as Record<string, unknown>)._tag;
+      if (insideProviderStartError && tag === undefined) {
+        const diagnosis = providerStartDiagnosis(cause);
+        if (diagnosis !== undefined) return diagnosis;
+      }
+      switch (tag) {
         case "ContextHandoffBudgetError":
           return new ContextHandoffBudgetError().message;
         case "ClaudeBackgroundWorkBlocksQueryReplacementError":
@@ -41,6 +85,7 @@ function causeMessage(cause: unknown): string | undefined {
         case "ContextHandoffDeliveryUncertainError":
           return "T3 could not confirm whether conversation history reached the provider. Retry the turn to recover the session.";
         case "ProviderAdapterTurnStartError":
+          insideProviderStartError = true;
           message =
             "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
           break;
@@ -110,6 +155,8 @@ function replaceUnsafeControlCharacters(value: string): string {
 function redactProviderFailureText(value: string): string {
   return replaceUnsafeControlCharacters(value)
     .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
+    .replace(/(^|[\s("'=])\/(?:[^\s<>"':,;)]+)(?=$|[\s<>"':,;)])/gu, "$1[REDACTED_PATH]")
+    .replace(/(^|[\s("'=])[A-Za-z]:\\[^\s<>"':,;)]+/gu, "$1[REDACTED_PATH]")
     .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
     .replace(
       /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
