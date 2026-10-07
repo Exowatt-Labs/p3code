@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
+    items: [],
+  },
+  {
+    version: "0.0.46-exowatt.139",
+    date: "2026-10-07",
+    upstream: "0.0.46",
     items: [
       "A clean detached thread worktree now reattaches to its recorded branch before continuing; conflicting or changed Git state stops with a clear recovery message instead.",
     ],
