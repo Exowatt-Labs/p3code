@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
-    items: [],
+    items: [
+      "Phi threads start faster and switch models more cheaply: only core T3 tools load up front, and the agent loads the rest when it needs them.",
+    ],
   },
   {
     version: "0.0.46-exowatt.144",
