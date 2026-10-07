@@ -577,7 +577,7 @@ const dispatchAndAwaitIdle = Effect.fn("LegacyV1Cutover.dispatchAndAwaitIdle")(f
         ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status),
     ),
     Stream.runHead,
-    Effect.forkScoped,
+    Effect.forkScoped({ startImmediately: true }),
   );
   yield* orchestrator.dispatch(command);
   const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
