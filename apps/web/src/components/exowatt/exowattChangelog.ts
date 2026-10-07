@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.0.46",
+    items: [],
+  },
+  {
+    version: "0.0.46-exowatt.144",
+    date: "2026-10-07",
+    upstream: "0.0.46",
     items: [
       "Agent replies now link to other P3 threads and pull requests so you can open them directly from the conversation.",
     ],
