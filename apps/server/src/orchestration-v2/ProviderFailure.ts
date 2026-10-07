@@ -36,8 +36,9 @@ function providerStartDiagnosis(value: unknown): string | undefined {
   ] as const;
   // A structured code takes priority. Only diagnose message text with an error
   // signature at its start, not incidental tokens in an argv or file path.
-  const diagnosed = knownCodes.find((candidate) => code === candidate) ??
-    /^(?:(?:spawn\s+(?:\S+\s+)?|connect\s+|getaddrinfo\s+|read\s+|open\s+)?)(ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET)\b/u.exec(text)?.[1];
+  const diagnosed = code === undefined
+    ? /^(?:(?:spawn\s+(?:\S+\s+)?|connect\s+|getaddrinfo\s+|read\s+|open\s+)?)(ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET)\b/u.exec(text)?.[1]
+    : knownCodes.find((candidate) => code === candidate);
   const spawn = stringField(value, "syscall")?.startsWith("spawn") || /^spawn\b/u.test(text);
   switch (diagnosed) {
     case "ENOENT":
@@ -166,9 +167,9 @@ function redactProviderFailureText(value: string): string {
     .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
     // File URLs and quoted paths may contain spaces or the other quote type.
     .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
-    .replace(/\bfile:\/\/[^\s<>"']+/giu, "[REDACTED_PATH]")
+    .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
     .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
-    .replace(/"[A-Za-z]:\\[^"<>]*"|'[A-Za-z]:\\[^'<>]*'/gu, "[REDACTED_PATH]")
+    .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
     .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
     // Colon is a path-list separator, but not the start of a URL: the first
     // slash of :// is excluded, and the second is preceded by a slash.

@@ -54,7 +54,7 @@ it("redacts complete quoted paths and colon-separated path lists without manglin
 
 it("redacts file URLs, UNC paths, and quoted paths containing apostrophes", () => {
   const failure = makeProviderFailure({
-    message: `file "/Users/O'Connor/private/credential.json" "C:\\Users\\O'Connor\\private.txt" file:///Users/alice/private/provider.json \\\\server\\users\\Alice\\provider.json`,
+    message: `file "/Users/O'Connor/private/credential.json" "C:\\Users\\O'Connor\\private.txt" "C:/Users/Alice Smith/private/provider.json" file:///Users/O'Connor/private/provider.json \\\\server\\users\\Alice\\provider.json`,
   });
   for (const secret of ["O'Connor", "Alice", "provider.json", "\\\\server\\users"]) {
     assert.notInclude(failure.message, secret);
@@ -164,6 +164,10 @@ it("diagnoses a provider-start stage without exposing arbitrary argv, environmen
   assert.equal(
     makeProviderFailure({ cause: wrap(new Error("spawn ENOENT: --label ECONNREFUSED")) }).message,
     "Provider turn startup failed (spawn): executable or file not found (ENOENT).",
+  );
+  assert.equal(
+    makeProviderFailure({ cause: wrap(Object.assign(new Error("spawn ENOENT EIO"), { code: "EIO" })) }).message,
+    "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.",
   );
   for (const code of ["ENOENT", "EACCES"] as const) {
     const failure = makeProviderFailure({ cause: wrap(Object.assign(new Error(`read ${code} /missing/attachment.png`), { code })) });
