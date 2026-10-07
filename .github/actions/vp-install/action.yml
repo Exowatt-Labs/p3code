@@ -24,13 +24,18 @@ runs:
         cache: false
         run-install: false
 
-    - name: Resolve pnpm store path
+    # `vp pm` does not forward `store path`, so pin the store location instead.
+    # pnpm reads config from npm_config_* (pnpm 10) and pnpm_config_* (11+).
+    - name: Pin pnpm store path
       id: store
       shell: bash
       run: |
         set -euo pipefail
-        path="$(vp pm store path)"
-        echo "pnpm store: $path"
+        path="$HOME/.pnpm-store"
+        {
+          echo "npm_config_store_dir=$path"
+          echo "pnpm_config_store_dir=$path"
+        } >> "$GITHUB_ENV"
         echo "path=$path" >> "$GITHUB_OUTPUT"
 
     - name: Restore pnpm store
@@ -44,7 +49,11 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: vp install
+      run: |
+        vp install
+        # Fail loudly if pnpm ignored the pinned store; caching it would be useless.
+        test -d "${{ steps.store.outputs.path }}" || { echo "::error::pnpm did not use ${{ steps.store.outputs.path }}"; exit 1; }
+        du -sh "${{ steps.store.outputs.path }}"
 
     - name: Save pnpm store
       if: inputs.save-store == 'true' && steps.restore.outputs.cache-hit != 'true'
