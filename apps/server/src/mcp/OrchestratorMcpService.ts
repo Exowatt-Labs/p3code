@@ -50,6 +50,7 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
+  type ProviderInstanceId,
   type ProviderInteractionMode,
   type ProviderInstanceId,
   type ProviderOptionDescriptor,
@@ -279,6 +280,19 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
       ? {}
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),
   };
+}
+
+/**
+ * The target provider's advertised runtime modes, used to resolve a
+ * requested "auto" runtime mode without special-casing a provider name:
+ * any provider whose `supportedRuntimeModes` omits "auto" (Pi today) is
+ * treated the same way.
+ */
+function supportedRuntimeModesFor(
+  providers: ReadonlyArray<ServerProvider>,
+  instanceId: ProviderInstanceId,
+): ReadonlyArray<RuntimeMode> | undefined {
+  return providers.find((provider) => provider.instanceId === instanceId)?.supportedRuntimeModes;
 }
 
 function providerConstraints(
@@ -590,6 +604,20 @@ function runtimeModeRank(mode: RuntimeMode): number {
 
 function interactionModeRank(mode: ProviderInteractionMode): number {
   return mode === "plan" ? 0 : 1;
+}
+
+/**
+ * Whether a provider's advertised modes include "auto". An empty or
+ * undefined list means the provider does not report a restricted set, so
+ * "auto" is assumed supported (matches `providerRuntimeMode` in
+ * RuntimePolicy.ts).
+ */
+function targetSupportsAuto(targetSupportedModes: ReadonlyArray<RuntimeMode> | undefined): boolean {
+  return (
+    targetSupportedModes === undefined ||
+    targetSupportedModes.length === 0 ||
+    targetSupportedModes.includes("auto")
+  );
 }
 
 export function resolveRuntimeMode(

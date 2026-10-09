@@ -312,8 +312,16 @@ export function buildPiRpcLaunch(input: {
         : {}),
       ...(hasT3Extension && input.runtimeMode !== undefined
         ? {
+            // Pi has no "auto" runtime mode. This is defence in depth only:
+            // the resolve path (OrchestratorMcpService.resolveRuntimeMode)
+            // should already have translated a requested "auto" into a
+            // concrete mode before it ever reaches a Pi launch. If a stray
+            // literal "auto" shows up here anyway, it must never collapse to
+            // "approval-required" — that is what makes every tool call pop
+            // an approval prompt. Fall back to the least-surprising concrete
+            // mode instead.
             [T3_PI_RUNTIME_MODE_ENV]:
-              input.runtimeMode === "auto" ? "approval-required" : input.runtimeMode,
+              input.runtimeMode === "auto" ? "auto-accept-edits" : input.runtimeMode,
           }
         : {}),
       ...(hasT3Mcp && input.mcpSession !== undefined
