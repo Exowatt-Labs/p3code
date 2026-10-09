@@ -18,6 +18,7 @@ import {
   ThreadId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
+  type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -1027,6 +1028,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     readonly driver: ProviderDriverKind;
     readonly model?: string;
     readonly enabled?: boolean;
+    readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   }): ServerProvider => ({
     instanceId: input.instanceId,
     driver: input.driver,
@@ -1043,6 +1045,9 @@ describe("OrchestratorMcpService provider resolution", () => {
         : [{ slug: input.model, name: input.model, isCustom: false, capabilities: null }],
     slashCommands: [],
     skills: [],
+    ...(input.supportedRuntimeModes === undefined
+      ? {}
+      : { supportedRuntimeModes: input.supportedRuntimeModes }),
   });
 
   const providerRegistryLayer = (providers: ReadonlyArray<ServerProvider>) =>
@@ -1435,6 +1440,101 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
   });
+
+  it.effect(
+    "delegateTask resolves a requested auto for a target with no auto mode via the target's advertised modes, never to approval-required",
+    () =>
+      Effect.gen(function* () {
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("pi"),
+          providerInstanceId: ProviderInstanceId.make("pi"),
+          providerThreadId: null,
+          childThreadId,
+          nativeTaskRef: null,
+          prompt: "Summarize the diff.",
+          title: null,
+          model: "pi-model",
+          status: "running",
+          result: null,
+          startedAt: null,
+          completedAt: null,
+        };
+        const piInstanceId = ProviderInstanceId.make("pi");
+        let delegated = false;
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            // The parent thread runs full-access, exercising "phi target +
+            // parent full-access + requested auto -> full-access".
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? parentProjection(delegated ? [task] : [])
+                  : childProjection,
+              ),
+            dispatch: (command) =>
+              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    delegated = true;
+                  }),
+                ),
+                Effect.as({
+                  sequence: 1,
+                  storedEvents: [
+                    {
+                      sequence: 1,
+                      commandId: null,
+                      event: { type: "subagent.updated", payload: task },
+                    },
+                  ],
+                } as never),
+              ),
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+              // Pi today: no "auto" in its advertised modes.
+              providerSnapshot({
+                instanceId: piInstanceId,
+                driver: ProviderDriverKind.make("pi"),
+                model: "pi-model",
+                supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+              }),
+            ]),
+          }),
+          adapterRegistryLayer([codexInstanceId, piInstanceId]),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const result = yield* service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: { providerInstanceId: piInstanceId, model: "pi-model" },
+            runtimeMode: "auto",
+            mode: "async",
+            clientRequestId: "delegate-pi-auto-1",
+          });
+          assert.equal(result.status, "running");
+          const commands = yield* Ref.get(dispatched);
+          assert.equal(commands.length, 1);
+          const request = commands[0] as { runtimeMode: string };
+          assert.equal(request.runtimeMode, "full-access");
+        }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
+      }),
+  );
 
   it.effect("rejects delegation to a provider without a registered adapter", () =>
     Effect.gen(function* () {

@@ -53,6 +53,7 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
+  type ProviderInstanceId,
   type ProviderInteractionMode,
   type ProviderInstanceId,
   type ProviderOptionDescriptor,
@@ -713,6 +714,20 @@ function runtimeModeRank(mode: RuntimeMode): number {
 
 function interactionModeRank(mode: ProviderInteractionMode): number {
   return mode === "plan" ? 0 : 1;
+}
+
+/**
+ * Whether a provider's advertised modes include "auto". An empty or
+ * undefined list means the provider does not report a restricted set, so
+ * "auto" is assumed supported (matches `providerRuntimeMode` in
+ * RuntimePolicy.ts).
+ */
+function targetSupportsAuto(targetSupportedModes: ReadonlyArray<RuntimeMode> | undefined): boolean {
+  return (
+    targetSupportedModes === undefined ||
+    targetSupportedModes.length === 0 ||
+    targetSupportedModes.includes("auto")
+  );
 }
 
 export function resolveRuntimeMode(
