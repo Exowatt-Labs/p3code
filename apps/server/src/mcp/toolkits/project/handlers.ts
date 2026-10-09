@@ -6,7 +6,9 @@ import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
+import * as ProviderRegistry from "../../../provider/Services/ProviderRegistry.ts";
 import { newCommandId, readCaller, readMutationCaller, unavailable } from "../../threadAccess.ts";
+import { resolveRuntimeMode } from "../../OrchestratorMcpService.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 function projectFailure(error: Project.ProjectServiceError) {
@@ -77,13 +79,30 @@ export const ProjectHandlersLive = ProjectToolkit.toLayer({
               ),
             )).projectId
           : (input.projectId ?? caller.projectId);
+      const modelSelection = input.modelSelection ?? caller.modelSelection;
+      // "auto" has no universal meaning across providers (Pi has no "auto"
+      // mode at all). Resolve it against the target provider's advertised
+      // modes here, the same way delegate_task/create_threads do, so a
+      // launch never silently turns "auto" into "approval-required" and
+      // forces an approval prompt on every tool call.
+      const providers = yield* ProviderRegistry.ProviderRegistry.pipe(
+        Effect.flatMap((registry) => registry.getProviders),
+      );
+      const targetSupportedRuntimeModes = providers.find(
+        (provider) => provider.instanceId === modelSelection.instanceId,
+      )?.supportedRuntimeModes;
+      const runtimeMode = yield* resolveRuntimeMode(
+        caller.runtimeMode,
+        input.runtimeMode,
+        targetSupportedRuntimeModes,
+      );
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
         projectId,
         title: input.title,
-        modelSelection: input.modelSelection ?? caller.modelSelection,
-        runtimeMode: input.runtimeMode ?? caller.runtimeMode,
+        modelSelection,
+        runtimeMode,
         interactionMode: input.interactionMode ?? caller.interactionMode,
         workspaceStrategy: input.workspaceStrategy ?? { type: "root" },
         ...(input.message === undefined && attachments.length === 0

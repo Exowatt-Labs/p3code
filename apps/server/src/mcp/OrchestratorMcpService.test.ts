@@ -9,6 +9,7 @@ import {
   RunId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
+  type RuntimeMode,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -372,6 +373,7 @@ describe("OrchestratorMcpService provider resolution", () => {
     readonly driver: ProviderDriverKind;
     readonly model?: string;
     readonly enabled?: boolean;
+    readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   }): ServerProvider => ({
     instanceId: input.instanceId,
     driver: input.driver,
@@ -387,6 +389,9 @@ describe("OrchestratorMcpService provider resolution", () => {
         : [{ slug: input.model, name: input.model, isCustom: false, capabilities: null }],
     slashCommands: [],
     skills: [],
+    ...(input.supportedRuntimeModes === undefined
+      ? {}
+      : { supportedRuntimeModes: input.supportedRuntimeModes }),
   });
 
   const adapterRegistryLayer = (instanceIds: ReadonlyArray<ProviderInstanceId>) =>
@@ -770,6 +775,101 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.equal(request.modelSelection.model, "ant-model");
       }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
     }),
+  );
+
+  it.effect(
+    "delegateTask resolves a requested auto for a target with no auto mode via the target's advertised modes, never to approval-required",
+    () =>
+      Effect.gen(function* () {
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("pi"),
+          providerInstanceId: ProviderInstanceId.make("pi"),
+          providerThreadId: null,
+          childThreadId,
+          nativeTaskRef: null,
+          prompt: "Summarize the diff.",
+          title: null,
+          model: "pi-model",
+          status: "running",
+          result: null,
+          startedAt: null,
+          completedAt: null,
+        };
+        const piInstanceId = ProviderInstanceId.make("pi");
+        let delegated = false;
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            // The parent thread runs full-access, exercising "phi target +
+            // parent full-access + requested auto -> full-access".
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? parentProjection(delegated ? [task] : [])
+                  : childProjection,
+              ),
+            dispatch: (command) =>
+              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                Effect.andThen(
+                  Effect.sync(() => {
+                    delegated = true;
+                  }),
+                ),
+                Effect.as({
+                  sequence: 1,
+                  storedEvents: [
+                    {
+                      sequence: 1,
+                      commandId: null,
+                      event: { type: "subagent.updated", payload: task },
+                    },
+                  ],
+                } as never),
+              ),
+          }),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+              // Pi today: no "auto" in its advertised modes.
+              providerSnapshot({
+                instanceId: piInstanceId,
+                driver: ProviderDriverKind.make("pi"),
+                model: "pi-model",
+                supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+              }),
+            ]),
+          }),
+          adapterRegistryLayer([codexInstanceId, piInstanceId]),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const result = yield* service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: { providerInstanceId: piInstanceId, model: "pi-model" },
+            runtimeMode: "auto",
+            mode: "async",
+            clientRequestId: "delegate-pi-auto-1",
+          });
+          assert.equal(result.status, "running");
+          const commands = yield* Ref.get(dispatched);
+          assert.equal(commands.length, 1);
+          const request = commands[0] as { runtimeMode: string };
+          assert.equal(request.runtimeMode, "full-access");
+        }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
+      }),
   );
 
   it.effect("rejects delegation to a provider without a registered adapter", () =>
@@ -1198,5 +1298,108 @@ describe("OrchestratorMcpService provider resolution", () => {
           }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
         }
       }),
+  );
+});
+
+describe("resolveRuntimeMode", () => {
+  // Pi today: no "auto" mode (bullet 1 of the fix). A deliberately bare list
+  // without "auto-accept-edits" or "full-access" in the last test shows the
+  // resolution is driven purely by `targetSupportedModes`, never a provider
+  // name check.
+  const phiSupportedModes = ["approval-required", "auto-accept-edits", "full-access"] as const;
+  // A Codex-like provider that does support "auto".
+  const codexSupportedModes = [
+    "approval-required",
+    "auto-accept-edits",
+    "auto",
+    "full-access",
+  ] as const;
+
+  it.effect(
+    "resolves a requested auto to the parent's full-access mode when the target has no auto mode",
+    () =>
+      Effect.gen(function* () {
+        const resolved = yield* OrchestratorMcpService.resolveRuntimeMode(
+          "full-access",
+          "auto",
+          phiSupportedModes,
+        );
+        assert.equal(resolved, "full-access");
+      }),
+  );
+
+  it.effect(
+    "falls back further to auto-accept-edits when the parent is itself auto and the target has no auto mode",
+    () =>
+      Effect.gen(function* () {
+        const resolved = yield* OrchestratorMcpService.resolveRuntimeMode(
+          "auto",
+          "auto",
+          phiSupportedModes,
+        );
+        // Must never collapse to "approval-required" -- that is what makes
+        // every tool call prompt for approval instead of running
+        // unattended.
+        assert.equal(resolved, "auto-accept-edits");
+      }),
+  );
+
+  it.effect("resolves an inherited (undefined) auto the same way as an explicit request", () =>
+    Effect.gen(function* () {
+      const resolved = yield* OrchestratorMcpService.resolveRuntimeMode(
+        "auto",
+        undefined,
+        phiSupportedModes,
+      );
+      assert.equal(resolved, "auto-accept-edits");
+    }),
+  );
+
+  it.effect("keeps auto when the target provider's advertised modes include it", () =>
+    Effect.gen(function* () {
+      const resolved = yield* OrchestratorMcpService.resolveRuntimeMode(
+        "auto",
+        "auto",
+        codexSupportedModes,
+      );
+      assert.equal(resolved, "auto");
+    }),
+  );
+
+  it.effect("still rejects escalation past the parent's mode", () =>
+    Effect.gen(function* () {
+      const result = yield* OrchestratorMcpService.resolveRuntimeMode(
+        "approval-required",
+        "full-access",
+        phiSupportedModes,
+      ).pipe(Effect.flip);
+      assert.equal(result.code, "runtime_mode_escalation_denied");
+    }),
+  );
+
+  it.effect("is driven by the target's advertised modes, not a special-cased provider name", () =>
+    Effect.gen(function* () {
+      // A hypothetical provider whose advertised modes omit "auto" just
+      // like Pi's, but with a different set otherwise -- the resolution
+      // must behave identically because it only consults the list.
+      const resolved = yield* OrchestratorMcpService.resolveRuntimeMode("full-access", "auto", [
+        "approval-required",
+        "full-access",
+      ]);
+      assert.equal(resolved, "full-access");
+    }),
+  );
+
+  it.effect("treats an undefined or empty supported-modes list as supporting everything", () =>
+    Effect.gen(function* () {
+      const resolvedUndefined = yield* OrchestratorMcpService.resolveRuntimeMode(
+        "auto",
+        "auto",
+        undefined,
+      );
+      assert.equal(resolvedUndefined, "auto");
+      const resolvedEmpty = yield* OrchestratorMcpService.resolveRuntimeMode("auto", "auto", []);
+      assert.equal(resolvedEmpty, "auto");
+    }),
   );
 });

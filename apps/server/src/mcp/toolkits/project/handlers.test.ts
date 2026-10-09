@@ -2,9 +2,11 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -18,6 +20,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ServerConfig from "../../../config.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as ProviderRegistry from "../../../provider/Services/ProviderRegistry.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { ProjectHandlersLive } from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
@@ -68,6 +71,7 @@ it.effect("attributes a launched thread's first message to the calling thread", 
       }),
       Layer.mock(Project.ProjectService)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-source-link-" }).pipe(
         Layer.provide(NodeServices.layer),
@@ -82,6 +86,92 @@ it.effect("attributes a launched thread's first message to the calling thread", 
     expect(result.at(-1)?.result).toMatchObject({ projectId, modelSelection });
     expect(launchedSender).toBe(sourceThreadId);
   }),
+);
+
+it.effect(
+  "t3_thread_launch resolves a requested auto for a target with no auto mode to the caller's full-access mode, never approval-required",
+  () =>
+    Effect.gen(function* () {
+      const sourceThreadId = ThreadId.make("source-thread-auto");
+      const projectId = ProjectId.make("project-auto");
+      // Pi today: no "auto" in its advertised modes.
+      const piInstanceId = ProviderInstanceId.make("pi");
+      const modelSelection = { instanceId: piInstanceId, model: "pi-model" };
+      const caller = {
+        id: sourceThreadId,
+        projectId,
+        providerInstanceId: piInstanceId,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        activeRunId: "active-run",
+        archivedAt: null,
+        deletedAt: null,
+      } as OrchestrationV2ThreadShell;
+      const piProvider: ServerProvider = {
+        instanceId: piInstanceId,
+        driver: ProviderDriverKind.make("pi"),
+        enabled: true,
+        installed: true,
+        version: "test",
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-09-13T00:00:00.000Z",
+        models: [{ slug: "pi-model", name: "pi-model", isCustom: false, capabilities: null }],
+        slashCommands: [],
+        skills: [],
+        supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+      };
+      let launchedRuntimeMode: string | undefined;
+      const dependencies = Layer.mergeAll(
+        NodeCrypto.layer,
+        Layer.succeed(McpInvocationContext.McpInvocationContext, {
+          environmentId: EnvironmentId.make("environment"),
+          threadId: sourceThreadId,
+          providerSessionId: "session",
+          providerInstanceId: piInstanceId,
+          issuedAt: 0,
+          capabilities: new Set(["orchestration" as const]),
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(caller),
+        }),
+        Layer.mock(ThreadLaunch.ThreadLaunchService)({
+          launch: (input) => {
+            launchedRuntimeMode = input.runtimeMode;
+            return Effect.succeed({
+              threadId: input.threadId,
+              projection: {
+                thread: { id: input.threadId, projectId, modelSelection },
+                runs: [],
+              },
+              resumed: false,
+            } as unknown as ThreadLaunch.ThreadLaunchResult);
+          },
+        }),
+        Layer.mock(Project.ProjectService)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed([piProvider]),
+        }),
+        NodeServices.layer,
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-launch-auto-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
+      );
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(ProjectHandlersLive.pipe(Layer.provide(dependencies))),
+      );
+      const result = yield* toolkit
+        .handle("t3_thread_launch", {
+          title: "Audit",
+          message: "Review the change",
+          runtimeMode: "auto",
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      expect(result.at(-1)?.result).toMatchObject({ projectId, modelSelection });
+      expect(launchedRuntimeMode).toBe("full-access");
+    }),
 );
 
 it.effect("launches a scratch thread into the Scratch project", () =>
@@ -133,6 +223,7 @@ it.effect("launches a scratch thread into the Scratch project", () =>
         namedProjectsRoot: "/projects",
         ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
       }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
       NodeServices.layer,
       ServerConfig.layerTest(process.cwd(), { prefix: "t3-scratch-launch-" }).pipe(
         Layer.provide(NodeServices.layer),
