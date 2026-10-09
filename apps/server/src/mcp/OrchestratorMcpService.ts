@@ -43,6 +43,7 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
+  type ProviderInstanceId,
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
@@ -204,6 +205,19 @@ function scheduledTaskSummary(task: ScheduledTask): OrchestratorMcpScheduledTask
     nextRunAt: task.nextRunAt,
     lastRunStatus: task.lastRunStatus,
   };
+}
+
+/**
+ * The target provider's advertised runtime modes, used to resolve a
+ * requested "auto" runtime mode without special-casing a provider name:
+ * any provider whose `supportedRuntimeModes` omits "auto" (Pi today) is
+ * treated the same way.
+ */
+function supportedRuntimeModesFor(
+  providers: ReadonlyArray<ServerProvider>,
+  instanceId: ProviderInstanceId,
+): ReadonlyArray<RuntimeMode> | undefined {
+  return providers.find((provider) => provider.instanceId === instanceId)?.supportedRuntimeModes;
 }
 
 function providerConstraints(
@@ -475,11 +489,37 @@ function interactionModeRank(mode: ProviderInteractionMode): number {
   return mode === "plan" ? 0 : 1;
 }
 
+/**
+ * Whether a provider's advertised modes include "auto". An empty or
+ * undefined list means the provider does not report a restricted set, so
+ * "auto" is assumed supported (matches `providerRuntimeMode` in
+ * RuntimePolicy.ts).
+ */
+function targetSupportsAuto(targetSupportedModes: ReadonlyArray<RuntimeMode> | undefined): boolean {
+  return (
+    targetSupportedModes === undefined ||
+    targetSupportedModes.length === 0 ||
+    targetSupportedModes.includes("auto")
+  );
+}
+
 export function resolveRuntimeMode(
   parentMode: RuntimeMode,
   requested: OrchestratorMcpRuntimeMode | undefined,
+  targetSupportedModes?: ReadonlyArray<RuntimeMode>,
 ): Effect.Effect<RuntimeMode, OrchestratorMcpFailure> {
-  const resolved = requested === undefined || requested === "inherit" ? parentMode : requested;
+  let resolved = requested === undefined || requested === "inherit" ? parentMode : requested;
+  // "auto" has no universal meaning: Codex-style providers treat it as a
+  // real automated mode, but Pi has no "auto" mode at all. When the target
+  // provider cannot run "auto", never let it collapse to
+  // "approval-required" (that is what makes every tool call prompt for
+  // approval). Fall back to the parent's own effective mode instead —
+  // which can never escalate past the parent — and only drop further to
+  // "auto-accept-edits" when the parent's mode is itself "auto" (e.g. the
+  // parent is running "auto" on a different provider that does support it).
+  if (resolved === "auto" && !targetSupportsAuto(targetSupportedModes)) {
+    resolved = parentMode === "auto" ? "auto-accept-edits" : parentMode;
+  }
   return runtimeModeRank(resolved) > runtimeModeRank(parentMode)
     ? Effect.fail(
         failure(
@@ -1439,7 +1479,11 @@ const make = Effect.gen(function* () {
           target: input.target,
           providers,
         });
-        const runtimeMode = yield* resolveRuntimeMode(parent.thread.runtimeMode, input.runtimeMode);
+        const runtimeMode = yield* resolveRuntimeMode(
+          parent.thread.runtimeMode,
+          input.runtimeMode,
+          supportedRuntimeModesFor(providers, target.modelSelection.instanceId),
+        );
         const interactionMode = yield* resolveInteractionMode(
           parent.thread.interactionMode,
           input.interactionMode,
@@ -1651,6 +1695,7 @@ const make = Effect.gen(function* () {
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
                 request.runtimeMode,
+                supportedRuntimeModesFor(providers, target.modelSelection.instanceId),
               );
               const interactionMode = yield* resolveInteractionMode(
                 parent.thread.interactionMode,

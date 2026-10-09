@@ -91,7 +91,7 @@ describe("pi T3 MCP injection", () => {
     assert.equal(permissionOnly.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
   });
 
-  it("falls back to Pi's first supported mode for legacy auto threads", () => {
+  it("falls back to auto-accept-edits, never approval-required, for a stray auto mode", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: [],
       environment: {},
@@ -100,7 +100,12 @@ describe("pi T3 MCP injection", () => {
       runtimeMode: "auto",
     });
 
-    assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
+    // Pi has no "auto" mode. The resolve path should already have mapped a
+    // requested "auto" to a concrete mode before launch, but if a literal
+    // "auto" reaches this fallback anyway it must not collapse to
+    // "approval-required" — that is what makes every tool call prompt for
+    // approval instead of running unattended.
+    assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
   });
 
   it("forces tools and user extensions off for unattended text generation", () => {
