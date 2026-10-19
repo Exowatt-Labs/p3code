@@ -18,15 +18,17 @@
 # ~/Library/Logs/P3 Code Dev/. The only hard stops are missing tools or a
 # failed dependency install.
 #
-# The dev app is pointed at the SAME state as the installed production app
-# (T3CODE_HOME=~/.t3 -> ~/.t3/userdata), so threads, projects, settings and
-# provider auth are identical. Production and Dev run side by side on that
-# state: the server opens SQLite in WAL mode with a busy timeout
-# (apps/server/src/persistence/Layers/Sqlite.ts), the dev server is pinned to
-# its own ports (T3CODE_DEV_INSTANCE) and the dev Electron has its own bundle id
-# and name ("P3 Code (Dev)"), so nothing collides. The only thing worth saying
-# when production is up is a schema that moved since its release — announced as
-# a notification, never a prompt.
+# The dev app runs on a SNAPSHOT of the installed production app's state, taken
+# fresh on every launch: ~/.t3/userdata is copied into the dev base dir
+# (~/.t3-p3-dev by default, T3CODE_HOME -> <base>/userdata), so threads,
+# projects, settings and provider auth match production at launch time. A
+# server holds an exclusive ownership lock on its state directory
+# (apps/server/src/serverOwnership.ts), so dev cannot open production's
+# directory while production runs; on its own copy it never contends with it,
+# and a schema migration in the live tree only ever touches the copy. Dev's own
+# changes last until the next launch replaces the copy. The dev server is
+# pinned to its own ports (T3CODE_DEV_INSTANCE) and the dev Electron has its own
+# bundle id and name ("P3 Code (Dev)"), so nothing collides.
 #
 # P3_DEV_UPDATE_ONLY=1 (or `--update-only`): fetch/fast-forward/install and
 # report, but leave any running dev app alone.
@@ -46,12 +48,15 @@ fi
 REPO="${P3_DEV_REPO:-$HOME/Developer/p3code-live}"
 # Fallback upstream when the checked-out branch has no tracking branch.
 BRANCH="${P3_DEV_BRANCH:-exowatt/main}"
-T3_HOME="${P3_DEV_T3_HOME:-$HOME/.t3}"
-PROD_APP="${P3_DEV_PROD_APP:-/Applications/P3 Code.app}"
+# Production's T3 home, snapshotted on each launch, and dev's own base dir.
+PROD_T3_HOME="${P3_DEV_PROD_T3_HOME:-$HOME/.t3}"
+T3_HOME="${P3_DEV_T3_HOME:-$HOME/.t3-p3-dev}"
 PROD_PROCESS_NAME="P3 Code"
-# Files whose change since production's release means the dev server will
-# migrate the shared database forward while production is still on it.
-SCHEMA_PATHS="apps/server/src/persistence/Migrations.ts apps/server/src/persistence/ExowattSchemaPatches.ts apps/server/src/persistence/ExowattMigrations.ts"
+# Rows that make a server act on its own (scheduled tasks, pending effects and
+# launches, provider runtime, sessions). They are cleared in the copy so the
+# dev server never repeats work production already owns; the same set
+# upstream's migrate-dev-db clears (apps/server/scripts/migrate-dev-db.ts).
+SIDE_EFFECT_TABLES="scheduled_tasks orchestration_v2_effect_outbox orchestration_v2_thread_launch_workflows orchestration_command_receipts provider_session_runtime auth_sessions auth_pairing_links"
 
 LOG_DIR="${P3_DEV_LOG_DIR:-$HOME/Library/Logs/$APP_NAME}"
 STATE_DIR="${P3_DEV_STATE_DIR:-$HOME/Library/Application Support/$APP_NAME}"
@@ -77,12 +82,15 @@ export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$PATH"
 LOGIN_PATH="$(/bin/zsh -lc 'printf %s "$PATH"' 2>/dev/null || true)"
 [ -n "$LOGIN_PATH" ] && export PATH="$LOGIN_PATH:$PATH"
 
-log "launch: repo=$REPO t3home=$T3_HOME"
-for tool in git node pnpm perl; do
+log "launch: repo=$REPO t3home=$T3_HOME snapshot-of=$PROD_T3_HOME"
+for tool in git node pnpm perl rsync sqlite3; do
   command -v "$tool" >/dev/null 2>&1 || fail "'$tool' was not found on PATH. Install it (brew) and relaunch $APP_NAME."
 done
 # `.git` is a file in a linked worktree, so ask git rather than testing for a directory.
 git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "Live worktree not found at $REPO. Run exowatt/dev-launcher/install.sh from the p3code repo first."
+mkdir -p "$T3_HOME" || fail "Cannot create the dev base dir $T3_HOME."
+[ "$(cd "$T3_HOME" && pwd -P)" != "$(cd "$PROD_T3_HOME" 2>/dev/null && pwd -P)" ] \
+  || fail "P3_DEV_T3_HOME ($T3_HOME) is production's T3 home. Dev needs its own base dir; it starts from a copy of production's state."
 
 runner_alive() {
   [ -f "$PID_FILE" ] || return 1
@@ -106,33 +114,81 @@ stop_runner() {
   rm -f "$PID_FILE"
 }
 
-# 1. Production running alongside is fine (WAL + busy timeout, separate ports and
-#    bundle id). Remember it so the schema drift check below can speak up.
-PROD_RUNNING=0
-pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1 && PROD_RUNNING=1
-[ "$PROD_RUNNING" = "1" ] && log "production is running; dev starts alongside it"
+# 1. Production running alongside is fine: dev runs on its own copy of the
+#    state, on its own ports and bundle id.
+pgrep -x "$PROD_PROCESS_NAME" >/dev/null 2>&1 && log "production is running; dev starts alongside it"
 
-# Installed production version -> its release tag, so schema drift since that
-# release can be measured against the tree being launched.
-prod_release_tag() {
-  local version
-  version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$PROD_APP/Contents/Info.plist" 2>/dev/null || true)"
-  [ -n "$version" ] || return 1
-  git rev-parse --verify --quiet "refs/tags/v$version^{commit}" >/dev/null 2>&1 || return 1
-  printf 'v%s' "$version"
-}
-# One-line heads-up (never a prompt) when the live tree carries schema changes
-# production's release does not have: the dev server migrates the shared
-# database forward while production keeps using it.
-warn_schema_drift() {
-  [ "$PROD_RUNNING" = "1" ] || return 0
-  local tag
-  tag="$(prod_release_tag)" || { log "schema drift check skipped: production release tag not found"; return 0; }
-  # shellcheck disable=SC2086
-  if ! git diff --quiet "$tag" HEAD -- $SCHEMA_PATHS; then
-    log "schema drift: $SCHEMA_PATHS changed since production $tag"
-    notify "Heads-up: schema changed since P3 Code $tag; dev migrates the shared state while production runs."
+# Copies production's state directory into dev's, replacing the previous copy.
+# Called only while no dev server runs. SQLite databases go through the online
+# backup API (`sqlite3 .backup`): a consistent page-level snapshot taken under
+# a read transaction, so production keeps writing (WAL) while it runs and no
+# half-written page or stale -wal from a plain file copy can reach dev. It is
+# a straight page copy, faster than VACUUM INTO on a large database. Logs and
+# the running server's own records (server-runtime.json, the ownership lock)
+# stay dev's own. Attachments and browser artifacts are cloned (APFS
+# copy-on-write) the first time, then kept in step by rsync.
+snapshot_production_state() {
+  local src="$PROD_T3_HOME/userdata" dst="$T3_HOME/userdata" dir db name tmp tables sql table
+  if [ ! -d "$src" ]; then
+    log "no production state at $src; dev starts on its own state"
+    return 0
   fi
+  mkdir -p "$dst" || fail "Cannot create $dst."
+  for dir in attachments browser-artifacts; do
+    if [ -d "$src/$dir" ] && [ ! -e "$dst/$dir" ]; then
+      cp -cRp "$src/$dir" "$dst/$dir" 2>/dev/null || rm -rf "$dst/$dir"
+    fi
+  done
+  rsync -a --delete \
+    --exclude='/logs/' --exclude='/server-runtime.json' --exclude='/server-owner.sqlite*' \
+    --exclude='*.sqlite' --exclude='*.sqlite-wal' --exclude='*.sqlite-shm' \
+    --exclude='*.sqlite-journal' --exclude='/.*.snapshot' \
+    "$src/" "$dst/" || fail "Could not copy production state from $src. See $LOG_DIR/launcher.log"
+  for db in "$src"/*.sqlite; do
+    [ -f "$db" ] || continue
+    name="$(basename "$db")"
+    [ "$name" = "server-owner.sqlite" ] && continue
+    tmp="$dst/.$name.snapshot"
+    rm -f "$tmp"
+    if ! sqlite3 -readonly "$db" ".timeout 10000" ".backup '$tmp'"; then
+      rm -f "$tmp"
+      fail "Could not snapshot $db. See $LOG_DIR/launcher.log"
+    fi
+    # A -wal left by the previous dev run belongs to the old copy; replaying
+    # it onto the new one would corrupt it.
+    rm -f "$dst/$name-wal" "$dst/$name-shm" "$dst/$name-journal"
+    mv -f "$tmp" "$dst/$name" || fail "Could not install the snapshot of $name."
+  done
+  db="$dst/statev2.sqlite"
+  if [ -f "$db" ]; then
+    tables="$(sqlite3 "$db" "SELECT name FROM sqlite_master WHERE type = 'table'")"
+    sql=""
+    for table in $SIDE_EFFECT_TABLES; do
+      printf '%s\n' "$tables" | grep -qx "$table" && sql="$sql DELETE FROM \"$table\";"
+    done
+    if [ -n "$sql" ]; then
+      sqlite3 "$db" "BEGIN IMMEDIATE; $sql COMMIT;" || fail "Could not prepare the dev copy of $db."
+    fi
+  fi
+  # Runs that were live in production when the copy was taken must not be
+  # resumed by dev: upstream's restart continuation would start a second agent
+  # on the same thread and repo. Turn it off in the copy, including any
+  # per-project override.
+  if [ -f "$dst/settings.json" ]; then
+    node -e '
+      const fs = require("fs"), file = process.argv[1];
+      const settings = JSON.parse(fs.readFileSync(file, "utf8"));
+      const strip = (value) => {
+        if (!value || typeof value !== "object") return;
+        delete value.continueThreadsAfterServerUpdate;
+        Object.values(value).forEach(strip);
+      };
+      strip(settings);
+      settings.continueThreadsAfterServerUpdate = false;
+      fs.writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
+    ' "$dst/settings.json" || fail "Could not prepare the dev copy of settings.json."
+  fi
+  log "snapshot: $src -> $dst"
 }
 
 # 2. Already running? A relaunch restarts on the current tree — never just a
@@ -197,7 +253,6 @@ else
 fi
 SUFFIX="$(status_suffix)"
 notify "P3 Dev live · $(short HEAD)${SUFFIX}${OFFLINE}"
-[ "$UPDATE_ONLY" = "0" ] && warn_schema_drift
 
 # 4. Install dependencies only when the lockfile changed (or never installed).
 #    Non-interactive on purpose: without a TTY pnpm must never wait on a prompt
@@ -221,7 +276,10 @@ if [ "$UPDATE_ONLY" = "1" ]; then
   exit 0
 fi
 
-# 5. Start the dev processes detached, in their own session so the next launch
+# 5. Fresh copy of production's state for this run (the runner was stopped above).
+snapshot_production_state
+
+# 6. Start the dev processes detached, in their own session so the next launch
 #    can stop the whole tree by process group:
 #      - upstream's `dev:desktop` runner: Vite dev server (renderer HMR) +
 #        `vp pack --watch` for the Electron main/preload bundles, which
@@ -238,11 +296,11 @@ ls -t "$LOG_DIR"/dev-*.log 2>/dev/null | tail -n +11 | xargs rm -f 2>/dev/null |
 
 # T3CODE_HOME + --home-dir make the base dir explicit, which is what flips both
 # the Electron side (DesktopStatePaths) and the server (deriveServerPaths) from
-# <base>/dev to <base>/userdata — the production state. T3CODE_DEV_INSTANCE
+# <base>/dev to <base>/userdata — the snapshot taken above. T3CODE_DEV_INSTANCE
 # pins the dev ports (13773+/5733+ offsets) so they never collide with the
 # production server on 3773 or other worktrees' dev runners.
 # T3CODE_DESKTOP_KEYCHAIN_APP_NAME makes the dev Electron use the packaged
-# app's Keychain item ("t3code Safe Storage") so the encrypted connection
+# app's Keychain item ("t3code Safe Storage") so the copied encrypted connection
 # catalog (remote hosts) and saved environments decrypt (apps/desktop/src/main.ts).
 export T3CODE_HOME="$T3_HOME"
 export T3CODE_DEV_INSTANCE="${T3CODE_DEV_INSTANCE:-p3code-dev}"

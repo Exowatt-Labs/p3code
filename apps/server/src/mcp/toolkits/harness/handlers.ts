@@ -45,7 +45,7 @@ import { normalizeMcpUrl } from "@t3tools/shared/mcpUrl";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import type { ChildProcessSpawner } from "effect/unstable/process";
+import type { ChildProcessSpawner } from "effect/process";
 
 import type * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -58,6 +58,7 @@ import type * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchE
 import { readPersistedServerRuntimeState } from "../../../serverRuntimeState.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
 import { HarnessToolkit } from "./tools.ts";
 
 type Deps =
@@ -99,7 +100,7 @@ export const requireP3Access = (tool: HarnessToolName) =>
 const phiBinaryPath = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   return yield* serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.providers.phi.binaryPath),
+    Effect.map(ExowattHarnessConfig.phiBinaryPathFromSettings),
     Effect.orElseSucceed(() => undefined),
   );
 });
@@ -473,4 +474,49 @@ export const harnessHandlers = {
   feads_ack: feadsAck,
 } satisfies Parameters<typeof HarnessToolkit.toLayer>[0];
 
-export const HarnessToolkitHandlersLive = HarnessToolkit.toLayer(harnessHandlers);
+// exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
+const refuse = (tool: HarnessToolName) => () =>
+  toolError(
+    tool,
+    null,
+    `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; harness tools need it.`,
+  );
+
+export const HarnessToolkitHandlersLive = McpToolAccess.toLayer(HarnessToolkit, {
+  harness_mcp_list: McpToolAccess.usesCommandCenter(refuse("harness_mcp_list"), harnessMcpList),
+  harness_mcp_add: McpToolAccess.usesCommandCenter(refuse("harness_mcp_add"), harnessMcpAdd),
+  harness_mcp_toggle: McpToolAccess.usesCommandCenter(
+    refuse("harness_mcp_toggle"),
+    harnessMcpToggle,
+  ),
+  harness_mcp_status: McpToolAccess.usesCommandCenter(
+    refuse("harness_mcp_status"),
+    harnessMcpStatus,
+  ),
+  harness_mcp_connect: McpToolAccess.usesCommandCenter(
+    refuse("harness_mcp_connect"),
+    harnessMcpConnect,
+  ),
+  harness_asset_list: McpToolAccess.usesCommandCenter(
+    refuse("harness_asset_list"),
+    harnessAssetList,
+  ),
+  harness_asset_toggle: McpToolAccess.usesCommandCenter(
+    refuse("harness_asset_toggle"),
+    harnessAssetToggle,
+  ),
+  connector_list: McpToolAccess.usesCommandCenter(refuse("connector_list"), connectorList),
+  connector_add: McpToolAccess.usesCommandCenter(refuse("connector_add"), connectorAdd),
+  connector_reconcile: McpToolAccess.usesCommandCenter(
+    refuse("connector_reconcile"),
+    connectorReconcile,
+  ),
+  feads_status: McpToolAccess.usesCommandCenter(refuse("feads_status"), feadsStatus),
+  feads_configure: McpToolAccess.usesCommandCenter(refuse("feads_configure"), feadsConfigure),
+  feads_clear: McpToolAccess.usesCommandCenter(refuse("feads_clear"), feadsClear),
+  feads_test: McpToolAccess.usesCommandCenter(refuse("feads_test"), feadsTest),
+  feads_agentwatch: McpToolAccess.usesCommandCenter(refuse("feads_agentwatch"), feadsAgentwatch),
+  feads_my_issues: McpToolAccess.usesCommandCenter(refuse("feads_my_issues"), feadsMyIssues),
+  feads_inbox: McpToolAccess.usesCommandCenter(refuse("feads_inbox"), feadsInbox),
+  feads_ack: McpToolAccess.usesCommandCenter(refuse("feads_ack"), feadsAck),
+} satisfies McpToolAccess.Handlers<typeof HarnessToolkit.tools>);

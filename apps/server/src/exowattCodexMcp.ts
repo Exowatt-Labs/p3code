@@ -17,10 +17,10 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { ChildProcess } from "effect/unstable/process";
+import { ChildProcess } from "effect/process";
 
 import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
-import { type CommandResult, spawnAndCollect } from "./provider/providerSnapshot.ts";
+import { type CommandResult, spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 
 const DEFAULT_CODEX_BINARY = "codex";
 /** `codex mcp list` reads config and the credential store; no network. */

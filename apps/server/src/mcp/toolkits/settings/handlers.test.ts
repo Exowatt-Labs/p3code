@@ -23,10 +23,11 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
-import { Tool } from "effect/unstable/ai";
+import { Tool } from "effect/ai";
 
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerRuntimeConfig from "../../../config.ts";
+import * as DirectEndpoints from "../../../environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
@@ -35,7 +36,7 @@ import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
 import * as ExternalLauncher from "../../../process/externalLauncher.ts";
 import * as ProviderMaintenanceRunner from "../../../provider/providerMaintenanceRunner.ts";
-import * as ProviderRegistry from "../../../provider/Services/ProviderRegistry.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../../McpInvocationContext.ts";
 import { makeEnvironmentSessionScope } from "../../McpToolVisibility.ts";
@@ -129,9 +130,13 @@ function environmentSessionScope(): McpInvocationScope {
 function providerSessionScope(): McpInvocationScope {
   return {
     environmentId: ENVIRONMENT_DESCRIPTOR.environmentId,
-    threadId: ThreadId.make("thread-1"),
-    providerSessionId: "session-1",
-    providerInstanceId: PHI,
+    requestNamespace: "session-1",
+    thread: {
+      threadId: ThreadId.make("thread-1"),
+      providerSessionId: "session-1",
+      providerInstanceId: PHI,
+    },
+    client: undefined,
     capabilities: new Set(["command-center"]),
     issuedAt: 0,
   };
@@ -225,6 +230,9 @@ const makeHarness = Effect.fn("makeSettingsHarness")(function* (options: Harness
     }),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
       resolveTargets: () => Effect.succeed([]),
+    }),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({
+      resolve: () => Effect.succeed([]),
     }),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       scratchRoot: Effect.succeed(Option.none()),
@@ -356,7 +364,7 @@ describe("settingsHandlers settings", () => {
       const harness = yield* makeHarness({ settings: SETTINGS_WITH_SECRET });
       const patch: ServerSettingsPatch = {
         enableAgentBrowserAccess: true,
-        providers: { phi: { enabled: true } },
+        enableAgentP3Tools: true,
       };
       const settings = yield* settingsHandlers
         .settings_update({ patch })

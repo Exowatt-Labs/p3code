@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ThreadFocusToolkit } from "./tools.ts";
 
 type Deps =
@@ -59,4 +60,10 @@ export const threadFocusHandlers = {
   thread_focus: threadFocus,
 } satisfies Parameters<typeof ThreadFocusToolkit.toLayer>[0];
 
-export const ThreadFocusToolkitHandlersLive = ThreadFocusToolkit.toLayer(threadFocusHandlers);
+// exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
+const refuse = () => () =>
+  toolError(null, `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`);
+
+export const ThreadFocusToolkitHandlersLive = McpToolAccess.toLayer(ThreadFocusToolkit, {
+  thread_focus: McpToolAccess.usesCommandCenter(refuse(), threadFocus),
+} satisfies McpToolAccess.Handlers<typeof ThreadFocusToolkit.tools>);

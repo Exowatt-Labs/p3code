@@ -1,10 +1,11 @@
 // Exowatt: the environment-session MCP principal and per-principal tool
 // visibility on `/mcp`.
 //
-// Upstream `/mcp` accepts only provider-session bearers minted for a running
-// thread. P3 also accepts an ordinary environment auth session (`t3 agent
-// token`), so an outside coding agent (Claude Code, Cursor, a script) can
-// drive the P3 Threads / settings / harness toolkits. Such a caller has no
+// Upstream `/mcp` accepts provider-session bearers minted for a running
+// thread and OAuth MCP-client sessions. P3 also accepts an ordinary
+// environment auth session (`t3 agent token`), so an outside coding agent
+// (Claude Code, Cursor, a script) can drive the P3 Threads / settings /
+// harness toolkits. Such a caller has no
 // thread, so it holds only the "command-center" capability and every upstream
 // `t3_*`/`preview_*`/`device_*` tool refuses it by capability. In-app provider
 // sessions get "command-center" too while the user's agent-tool settings allow
@@ -13,11 +14,9 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   EXOWATT_THREADS_MCP_CAPABILITY,
-  ProviderInstanceId,
   type ServerSettings,
-  ThreadId,
 } from "@t3tools/contracts";
-import { HttpBody, HttpServerResponse } from "effect/unstable/http";
+import { HttpBody, HttpServerResponse } from "effect/http";
 
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -40,9 +39,6 @@ export const EXOWATT_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(
   ].flatMap((toolkit) => Object.keys(toolkit.tools)),
 );
 
-/** Placeholder provider instance carried by environment-session scopes; matches no instance. */
-const ENVIRONMENT_SESSION_PROVIDER_INSTANCE = ProviderInstanceId.make("environment-session");
-
 export const makeEnvironmentSessionScope = (input: {
   readonly environmentId: EnvironmentId;
   readonly sessionId: EnvironmentAuth.AuthenticatedSession["sessionId"];
@@ -50,9 +46,9 @@ export const makeEnvironmentSessionScope = (input: {
   readonly issuedAt: number;
 }): McpInvocationContext.McpInvocationScope => ({
   environmentId: input.environmentId,
-  threadId: ThreadId.make(`environment-session:${input.sessionId}`),
-  providerSessionId: `environment-session:${input.sessionId}`,
-  providerInstanceId: ENVIRONMENT_SESSION_PROVIDER_INSTANCE,
+  requestNamespace: `environment-session:${input.sessionId}`,
+  thread: undefined,
+  client: undefined,
   capabilities: new Set<McpInvocationContext.McpCapability>([EXOWATT_THREADS_MCP_CAPABILITY]),
   issuedAt: input.issuedAt,
   environmentSession: { sessionId: input.sessionId, subject: input.subject },

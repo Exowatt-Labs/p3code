@@ -101,9 +101,13 @@ const makeShell = (
 const providerScope = (capabilities: ReadonlyArray<"command-center"> = ["command-center"]) =>
   ({
     environmentId,
-    threadId: RELAY,
-    providerSessionId: "provider-session-relay",
-    providerInstanceId: CODEX,
+    requestNamespace: "provider-session-relay",
+    thread: {
+      threadId: RELAY,
+      providerSessionId: "provider-session-relay",
+      providerInstanceId: CODEX,
+    },
+    client: undefined,
     capabilities: new Set(capabilities),
     issuedAt: 0,
   }) satisfies McpInvocationScope;
@@ -147,9 +151,7 @@ const pendingProjection = (
     turnItems: items,
   }) as unknown as Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "turnItems">;
 
-// ---------------------------------------------------------------------------
 // Harness: one mocked ThreadManagementService around a mutable shell map.
-// ---------------------------------------------------------------------------
 
 interface HarnessOptions {
   readonly shells?: ReadonlyArray<OrchestrationV2ThreadShell>;
@@ -241,9 +243,7 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
   return { layer, shells, commands, sends, launches, recordReads, events };
 });
 
-// ---------------------------------------------------------------------------
 // Pure projections.
-// ---------------------------------------------------------------------------
 
 describe("threadsThreadState", () => {
   it("classifies a thread from a coordinator's point of view", () => {
@@ -482,9 +482,7 @@ describe("threadsDiffRange", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Handlers.
-// ---------------------------------------------------------------------------
 
 type Harness = Effect.Success<ReturnType<typeof makeHarness>>;
 

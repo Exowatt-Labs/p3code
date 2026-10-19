@@ -22,9 +22,13 @@ const environmentSession: McpInvocationScope = {
 
 const providerSession: McpInvocationScope = {
   environmentId,
-  threadId: ThreadId.make("thread-relay"),
-  providerSessionId: "provider-session-1",
-  providerInstanceId: ProviderInstanceId.make("phi"),
+  requestNamespace: "provider-session-1",
+  thread: {
+    threadId: ThreadId.make("thread-relay"),
+    providerSessionId: "provider-session-1",
+    providerInstanceId: ProviderInstanceId.make("phi"),
+  },
+  client: undefined,
   capabilities: new Set(["command-center"]),
   issuedAt: 1,
 };

@@ -18,12 +18,14 @@ import {
   ExowattHarnessConfigError,
   ExowattMcpRuntimeStatus,
   type ExowattMcpServer,
+  ProviderInstanceId,
+  type ServerSettings,
 } from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { ChildProcess } from "effect/unstable/process";
+import { ChildProcess } from "effect/process";
 // Import the package root: under plain Node (`node src/bin.ts`, the dev runner)
 // that is the UMD build, which loads through CJS `require`. Its ESM build cannot
 // run unbundled (extensionless `./impl/*` imports) and its UMD build cannot be
@@ -39,7 +41,7 @@ import * as NodePath from "node:path";
 import * as ExowattClaudeMcp from "./exowattClaudeMcp.ts";
 import * as ExowattCodexMcp from "./exowattCodexMcp.ts";
 import * as HarnessLaunchEnvironment from "./provider/HarnessLaunchEnvironment.ts";
-import { spawnAndCollect } from "./provider/providerSnapshot.ts";
+import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 
 /** Phi's CLI on PATH when settings carry no explicit binary (mirrors the phi driver default). */
 const DEFAULT_PHI_BINARY = "phi";
@@ -892,29 +894,45 @@ const runPhiMcpCommand = Effect.fn("runPhiMcpCommand")(function* (
  * settings mean the bare binary names and the default homes.
  */
 export function harnessCliOptionsFromSettings(
-  settings:
-    | {
-        readonly providers: {
-          readonly phi: { readonly binaryPath: string };
-          readonly claudeAgent: { readonly binaryPath: string; readonly homePath: string };
-          readonly codex: { readonly binaryPath: string };
-        };
-      }
-    | undefined,
+  settings: Pick<ServerSettings, "providerInstances"> | undefined,
 ): {
   readonly phiBinaryPath: string | undefined;
   readonly claude: ExowattClaudeMcp.ClaudeCliOptions;
   readonly codex: ExowattCodexMcp.CodexCliOptions;
 } {
   return {
-    phiBinaryPath: settings?.providers.phi.binaryPath,
+    phiBinaryPath: phiBinaryPathFromSettings(settings),
     claude: {
-      binaryPath: settings?.providers.claudeAgent.binaryPath,
-      homePath: settings?.providers.claudeAgent.homePath,
+      binaryPath: defaultInstanceConfigString(settings, "claudeAgent", "binaryPath"),
+      homePath: defaultInstanceConfigString(settings, "claudeAgent", "homePath"),
     },
-    codex: { binaryPath: settings?.providers.codex.binaryPath },
+    codex: { binaryPath: defaultInstanceConfigString(settings, "codex", "binaryPath") },
   };
 }
+
+/**
+ * A string field of a driver's default provider instance config. Upstream
+ * moved per-driver settings (`providers.<driver>`) into `providerInstances`,
+ * whose `config` is driver-owned and untyped here; an unset or blank field
+ * means the harness default.
+ */
+function defaultInstanceConfigString(
+  settings: Pick<ServerSettings, "providerInstances"> | undefined,
+  driver: string,
+  field: string,
+): string | undefined {
+  const config = settings?.providerInstances[ProviderInstanceId.make(driver)]?.config;
+  const value =
+    typeof config === "object" && config !== null && Object.hasOwn(config, field)
+      ? (config as Record<string, unknown>)[field]
+      : undefined;
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
+
+/** Phi is driven through its own binary, whose path the user can override. */
+export const phiBinaryPathFromSettings = (
+  settings: Pick<ServerSettings, "providerInstances"> | undefined,
+): string | undefined => defaultInstanceConfigString(settings, "phi", "binaryPath");
 
 /**
  * Runtime status and login exist for the three harnesses with a CLI that can

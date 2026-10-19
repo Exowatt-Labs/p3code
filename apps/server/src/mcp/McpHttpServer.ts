@@ -152,6 +152,52 @@ const looksLikeProviderToken = (token: string) => token.length > 0 && !token.inc
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
+  // exowatt: optional so upstream test layers that build only the registry
+  // keep working; the server always provides all three.
+  const environmentAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+  const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+
+  // exowatt: provider sessions get the P3 toolkits while the user's agent-tool
+  // settings allow it. Read per request so a settings change applies at once.
+  const withExowattCapabilities = (scope: McpInvocationContext.McpInvocationScope) =>
+    Option.isNone(serverSettings)
+      ? Effect.succeed(scope)
+      : serverSettings.value.getSettings.pipe(
+          Effect.map((settings) =>
+            ExowattMcpPrincipal.providerSessionsGetCommandCenter(settings)
+              ? ExowattMcpPrincipal.withCommandCenter(scope)
+              : scope,
+          ),
+          Effect.orElseSucceed(() => scope),
+        );
+
+  // exowatt: a bearer that is neither a provider-session credential nor an
+  // OAuth MCP-client session may be an environment auth session minted by
+  // `t3 agent token`.
+  const resolveEnvironmentSession = (request: HttpServerRequest.HttpServerRequest) =>
+    Effect.gen(function* () {
+      if (Option.isNone(environmentAuth) || Option.isNone(serverEnvironment)) {
+        return undefined;
+      }
+      const session = yield* environmentAuth.value
+        .authenticateHttpRequest(request)
+        .pipe(Effect.option);
+      if (Option.isNone(session)) return undefined;
+      const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
+        environmentId: yield* serverEnvironment.value.getEnvironmentId,
+        session: session.value,
+        issuedAt: yield* Clock.currentTimeMillis,
+      });
+      if (scope === "insufficient_scope") {
+        yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
+          sessionId: session.value.sessionId,
+          subject: session.value.subject,
+        });
+      }
+      return scope;
+    });
+
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const authorization = request.headers.authorization;
@@ -159,11 +205,17 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       authorization?.startsWith("Bearer ") === true
         ? authorization.slice("Bearer ".length).trim()
         : "";
+    const providerInvocation = yield* registry.resolve(token);
     const invocation =
-      (yield* registry.resolve(token)) ??
-      (Option.isSome(clients) && token.length > 0
-        ? yield* clients.value.authenticate(request)
-        : undefined);
+      providerInvocation !== undefined
+        ? yield* withExowattCapabilities(providerInvocation)
+        : token.length === 0
+          ? undefined
+          : ((Option.isSome(clients) ? yield* clients.value.authenticate(request) : undefined) ??
+            (yield* resolveEnvironmentSession(request)));
+    if (invocation === "insufficient_scope") {
+      return ExowattMcpPrincipal.insufficientScopeResponse();
+    }
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason: token.length === 0 ? "missing_bearer_token" : "unknown_or_expired_token",
@@ -176,7 +228,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     }
     return yield* httpEffect.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-      Effect.map(normalizeMcpHttpResponse),
+      Effect.map((response) =>
+        normalizeMcpHttpResponse(
+          ExowattMcpPrincipal.filterMcpToolsListResponse(invocation, response),
+        ),
+      ),
     );
   }) satisfies McpAuthMiddleware;
 }).pipe(Effect.withSpan("McpHttpServer.makeAuthMiddleware"));
@@ -1033,6 +1089,16 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+// exowatt: the P3 toolkits, gated by the "command-center" capability.
+export const layerExowattToolkits = Layer.mergeAll(
+  toolkitRegistration(ThreadsToolkit, ThreadsToolkitHandlersLive),
+  toolkitRegistration(ThreadFocusToolkit, ThreadFocusToolkitHandlersLive),
+  toolkitRegistration(ThreadHubToolkit, ThreadHubToolkitHandlersLive),
+  toolkitRegistration(HarnessToolkit, HarnessToolkitHandlersLive),
+  toolkitRegistration(SettingsToolkit, SettingsToolkitHandlersLive),
+  toolkitRegistration(ClientSettingsToolkit, ClientSettingsToolkitHandlersLive),
+);
+
 export const layerMcpTransport = McpServer.layerHttp({
   name: "T3 Code",
   version: packageJson.version,
@@ -1053,4 +1119,5 @@ export const layer = Layer.mergeAll(
   layerPullRequestsToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
+  layerExowattToolkits, // exowatt
 ).pipe(Layer.provideMerge(layerMcpTransport));

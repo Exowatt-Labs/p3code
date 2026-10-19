@@ -40,6 +40,7 @@ import * as Path from "effect/Path";
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import { resolvableThemeIdsFrom, writeDefaultTheme } from "../../../cli/theme.ts";
 import * as ServerRuntimeConfig from "../../../config.ts";
+import * as DirectEndpoints from "../../../environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
@@ -48,10 +49,11 @@ import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
 import * as ExternalLauncher from "../../../process/externalLauncher.ts";
 import * as ProviderMaintenanceRunner from "../../../provider/providerMaintenanceRunner.ts";
-import * as ProviderRegistry from "../../../provider/Services/ProviderRegistry.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { loadServerConfigSnapshot } from "../../../serverConfigSnapshot.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
 import { SettingsToolkit } from "./tools.ts";
 
 type Deps =
@@ -155,6 +157,7 @@ const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function*
     serverAuth: yield* EnvironmentAuth.EnvironmentAuth,
     externalLauncher: yield* ExternalLauncher.ExternalLauncher,
     remoteOpenTargets: yield* RemoteOpenTargets.RemoteOpenTargets,
+    directEndpoints: yield* DirectEndpoints.DirectEndpoints,
     config: yield* ServerRuntimeConfig.ServerConfig,
     managedFolders: yield* ManagedProjectFolders.ManagedProjectFolders,
     usageLimitSources: yield* UsageLimitSources.UsageLimitSources,
@@ -299,4 +302,23 @@ export const settingsHandlers = {
   theme_list: themeList,
 } satisfies Parameters<typeof SettingsToolkit.toLayer>[0];
 
-export const SettingsToolkitHandlersLive = SettingsToolkit.toLayer(settingsHandlers);
+// exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
+const refuse = (tool: McpSettingsToolName) => () =>
+  toolError(
+    tool,
+    `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; settings tools need it.`,
+  );
+
+export const SettingsToolkitHandlersLive = McpToolAccess.toLayer(SettingsToolkit, {
+  settings_get: McpToolAccess.usesCommandCenter(refuse("settings_get"), settingsGet),
+  settings_update: McpToolAccess.usesCommandCenter(refuse("settings_update"), settingsUpdate),
+  server_config_get: McpToolAccess.usesCommandCenter(refuse("server_config_get"), serverConfigGet),
+  keybinding_list: McpToolAccess.usesCommandCenter(refuse("keybinding_list"), keybindingList),
+  keybinding_upsert: McpToolAccess.usesCommandCenter(refuse("keybinding_upsert"), keybindingUpsert),
+  keybinding_remove: McpToolAccess.usesCommandCenter(refuse("keybinding_remove"), keybindingRemove),
+  provider_list: McpToolAccess.usesCommandCenter(refuse("provider_list"), providerList),
+  provider_refresh: McpToolAccess.usesCommandCenter(refuse("provider_refresh"), providerRefresh),
+  provider_update: McpToolAccess.usesCommandCenter(refuse("provider_update"), providerUpdate),
+  theme_set: McpToolAccess.usesCommandCenter(refuse("theme_set"), themeSet),
+  theme_list: McpToolAccess.usesCommandCenter(refuse("theme_list"), themeList),
+} satisfies McpToolAccess.Handlers<typeof SettingsToolkit.tools>);

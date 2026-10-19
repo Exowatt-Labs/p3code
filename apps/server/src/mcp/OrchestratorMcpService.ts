@@ -55,7 +55,6 @@ import {
   type OrchestratorMcpThreadWaitResult,
   type ProviderInstanceId,
   type ProviderInteractionMode,
-  type ProviderInstanceId,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   ProviderRequestKind,
@@ -736,7 +735,19 @@ export function resolveRuntimeMode(
   target?: Pick<ResolvedTarget, "modelSelection" | "supportedRuntimeModes">,
 ): Effect.Effect<RuntimeMode, OrchestratorMcpFailure> {
   const inherited = requested === undefined || requested === "inherit";
-  const resolved = inherited ? parentMode : requested;
+  let resolved = inherited ? parentMode : requested;
+  // exowatt (#250): "auto" has no universal meaning: Codex-style providers
+  // treat it as a real automated mode, but Pi has no "auto" mode at all. When
+  // the target provider cannot run "auto", never refuse it or let it collapse
+  // to "approval-required" (that is what makes every tool call prompt for
+  // approval). Fall back to the parent's own effective mode instead — which
+  // can never escalate past the parent — and only drop further to
+  // "auto-accept-edits" when the parent's mode is itself "auto" (e.g. the
+  // parent is running "auto" on a different provider that does support it).
+  const autoFallback = resolved === "auto" && !targetSupportsAuto(target?.supportedRuntimeModes);
+  if (autoFallback) {
+    resolved = parentMode === "auto" ? "auto-accept-edits" : parentMode;
+  }
   if (runtimeModeRank(resolved) > runtimeModeRank(parentMode)) {
     return Effect.fail(
       failure(
@@ -749,7 +760,7 @@ export function resolveRuntimeMode(
   if (supported === undefined || supported.length === 0 || supported.includes(resolved)) {
     return Effect.succeed(resolved);
   }
-  if (!inherited) {
+  if (!inherited && !autoFallback) {
     return Effect.fail(
       failure(
         "invalid_request",
