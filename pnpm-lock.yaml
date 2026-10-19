@@ -19266,7 +19266,8 @@ snapshots:
 
   graphql@16.11.0: {}
 
-  graphql@16.14.1: {}
+  graphql@16.14.1:
+    optional: true
 
   h3@1.15.11:
     dependencies:
