@@ -25,7 +25,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.0.46",
+    upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.160",
+    date: "2026-10-19",
+    upstream: "0.1.1",
     items: [
       "P3 Code is now based on T3 Code 0.1.1. The sidebar update button can update P3 Code, your coding agents and other machines running the P3 Code app in one click; P3 servers still update only through P3 Code, never from npm.",
     ],
