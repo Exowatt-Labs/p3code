@@ -12,7 +12,9 @@ This repo is Exowatt's internal distribution of
   rebase. Rebasing onto a new upstream tag is manual only: dispatch with an
   explicit `upstream_tag` (there is no scheduled stable rebase since
   2026-10-07), while a no-tag dispatch builds HEAD as-is. Rebase conflicts abort the run and open a
-  `pipeline-conflict` issue for the maintainer agent. Every build publishes an
+  `pipeline-conflict` issue for the maintainer agent; a base move the workflow
+  cannot rebase is resolved locally and force-pushed (see
+  [Exowatt P3 releases](../docs/operations/release.md#exowatt-p3-releases)). Every build publishes an
   unsigned (ad-hoc signed) arm64 DMG as a GitHub Release
   `v<upstream-base>-exowatt.<run>` and bumps the cask in
   `Exowatt-Labs/homebrew-exowatt`. Upstream nightly tags contribute their
@@ -70,9 +72,13 @@ when started outside the dev runner) — is "restart on the live worktree":
    (`· offline` when the upstream could not be fetched).
    `pnpm install --frozen-lockfile` runs, non-interactively, only when
    `pnpm-lock.yaml` changed;
-4. starts the dev processes detached with `T3CODE_HOME=~/.t3`, so the dev app
-   sees exactly the production threads, projects, settings, providers and
-   remote hosts (`~/.t3/userdata`, Keychain item `t3code Safe Storage` via
+4. copies production's state (`userdata` under `~/.t3`, `P3_DEV_PROD_T3_HOME`) into
+   the dev base dir (`~/.t3-p3-dev`, `P3_DEV_T3_HOME`; the launcher refuses to
+   start if the two resolve to the same directory), replacing the previous copy,
+   and starts the dev processes detached with `T3CODE_HOME` and `--home-dir`
+   pointing there (state in `~/.t3-p3-dev/userdata`), so the dev app
+   opens on the production threads, projects, settings, providers and remote
+   hosts as they were at launch (Keychain item `t3code Safe Storage` via
    `T3CODE_DESKTOP_KEYCHAIN_APP_NAME`), on its own ports
    (`T3CODE_DEV_INSTANCE=p3code-dev`, 15231/7191) so it never collides with the
    production server on 3773 or other worktrees' dev runners.
@@ -104,15 +110,25 @@ The dev build is visually distinct everywhere (Dock, About, splash, favicon)
 through `assets/dev/blueprint-*`; production icons stay in `assets/prod/`.
 
 Running it alongside the production app is supported and the normal way to use
-it: the server opens the shared SQLite database in WAL mode with a 5 s busy
-timeout (`apps/server/src/persistence/Layers/Sqlite.ts`), the dev server is
-pinned to its own ports, and the dev Electron runs as `P3 Code (Dev)` under its
-own bundle id, so windows, Dock tiles and ports never collide. The one thing
-the launcher calls out — as a notification, never a dialog — is schema drift:
-when production is running and `Migrations.ts` / `ExowattSchemaPatches.ts` /
-`ExowattMigrations.ts` changed since the installed production release (`/Applications/P3 Code.app`
-version → tag `v<version>`), the dev server will migrate the shared state
-forward while production is still on it.
+it. A server holds an exclusive ownership lock on its state directory
+(`apps/server/src/serverOwnership.ts`), so Dev never opens production's
+`~/.t3/userdata`: each launch snapshots it instead. SQLite databases are copied
+with SQLite's online backup API (`sqlite3 .backup`, a consistent snapshot taken
+while production keeps writing); everything else is mirrored with `rsync`
+(attachments are cloned copy-on-write the first time); logs,
+`server-runtime.json` and the ownership lock stay Dev's own. The copy is cleared
+of scheduled tasks, the effect outbox, launch workflows, command receipts,
+provider session runtime, auth sessions and pairing links (the launcher's
+`SIDE_EFFECT_TABLES`, the same set upstream's `migrate-dev-db` drops), and
+`continueThreadsAfterServerUpdate` is forced off in the copy's `settings.json`
+(including per-project overrides): otherwise upstream's restart continuation
+resumes every run that was live in production at copy time as a second agent
+on the same thread and repo. So the dev server never repeats work production
+owns. Dev's own
+changes last until the next launch replaces the copy, and a schema migration in
+the live tree only ever touches the copy. The dev Electron runs as
+`P3 Code (Dev)` under its own bundle id, so windows, Dock tiles and ports never
+collide.
 
 ## Changelog (What's new)
 
@@ -166,8 +182,9 @@ one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
 
 ## Remote hosts
 
-Upstream installs `t3@<version>` from the public npm registry on every SSH
-remote, which would leave the remote without the Phi adapter. P3 instead:
+Upstream installs stock T3 on every SSH remote (a self-contained release
+archive since 0.1, `t3@<version>` from npm before), which would leave the
+remote without the Phi adapter. P3 instead:
 
 - Ships its own server build as an npm tarball inside the DMG
   (`Contents/Resources/p3-server/t3-<version>.tgz`, also attached to the
@@ -178,9 +195,12 @@ remote, which would leave the remote without the Phi adapter. P3 instead:
   remote and the launcher's `run-t3.sh` points `T3_NODE_SCRIPT_PATH` at it.
 - Requires `phi` on the remote `PATH` (the Phi adapter shells out to it) and
   fails the connection with install guidance if it is missing.
-- Never falls through to upstream's `npx t3@<spec>` bootstrap, in dev builds
-  too. A P3 desktop that cannot find or install a P3 server fails with
-  guidance rather than starting stock T3 on the remote.
+- Requires `node` on the remote (the P3 server is a Node script) and fails
+  with install guidance if it is missing, instead of handing over to
+  upstream's archive runner.
+- Never falls through to upstream's `npx t3@<spec>` bootstrap or release
+  archive, in dev builds too. A P3 desktop that cannot find or install a P3
+  server fails with guidance rather than starting stock T3 on the remote.
 
 ### Compatibility, not equality
 
@@ -202,7 +222,7 @@ connects on the installed server immediately and stages the newer build in
 the background; a "Remote updated to X" toast confirms and the new server is
 used on the next reconnect. Bump the token's revision only when the
 desktop/server wire contract changes incompatibly (including an upstream
-rebase that changes it). Installs from before the token existed
+rebase that changes it; the 0.1.1 base is `p3.4`). Installs from before the token existed
 (`0.0.37-exowatt.*`) are treated as `p3.1`.
 
 ### Dev builds
@@ -260,8 +280,13 @@ Post-release verification (each release, from the installed DMG build):
    desktop to update the remote server: it must refuse with the
    `P3 Code server` reason instead of downloading `t3@<version>`.
 
-## Why auto-update is disabled
+## Why stock auto-update is disabled
 
-In-app auto-update is patched off (`exowatt: disable in-app auto-update`):
-macOS OTA updates require a signed app, and we must not let the app replace
-itself with a stock upstream build. All updates ship through the Homebrew tap.
+Upstream's `electron-updater` feed is never wired in: macOS OTA updates require
+a signed app, and we must not let the app replace itself with a stock upstream
+build. P3's own updater
+([`P3HomebrewUpdateTransport`](../apps/desktop/src/updates/P3HomebrewUpdateTransport.ts))
+upgrades the `p3-code` cask from the Homebrew tap behind a one-click restart.
+There is no stable/nightly channel selector, upstream's "update every machine"
+skips P3 servers (they update from the P3 desktop app), and
+`P3CODE_DISABLE_AUTO_UPDATE=1` turns the updater off.
