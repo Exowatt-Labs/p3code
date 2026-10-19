@@ -4822,12 +4822,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   it.effect("names an expired Claude login instead of the terminal API error", () =>
     Effect.gen(function* () {
-      const configDir = "/synthetic/Claude config";
-      // The adapter resolves the cwd on the host, which adds a drive letter on Windows.
-      const cwd = NodePath.resolve("/synthetic/project");
-      const harness = yield* makeWakeHarnessWithOptions({
-        environment: { CLAUDE_CONFIG_DIR: configDir },
-      });
+      const harness = yield* makeWakeHarness;
       const now = yield* DateTime.now;
       yield* harness.runtime.startTurn(
         makeClaudeTestTurnInput({
@@ -4837,11 +4832,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           attemptId: RunAttemptId.make("attempt-claude-auth-failure"),
           text: "Continue.",
           attachments: [],
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd,
-          }),
         }),
       );
       yield* Queue.offerAll(harness.sdkMessages, [

@@ -1129,6 +1129,7 @@ type ShellThreadRow = {
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
+  readonly latest_workspace_state_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
@@ -1560,6 +1561,18 @@ function secretRequestAsPendingInput(
     createdAt: item.startedAt ?? item.updatedAt,
     blocking: true,
   };
+}
+
+function latestWorkspaceStateForShell(
+  providerTurnId: OrchestrationV2ThreadProjection["providerTurns"][number]["id"] | null,
+  turnItems: OrchestrationV2ThreadProjection["turnItems"],
+): OrchestrationV2ThreadShell["latestWorkspaceState"] {
+  if (providerTurnId === null) return null;
+  const item = turnItems.findLast(
+    (candidate) =>
+      candidate.providerTurnId === providerTurnId && candidate.type === "workspace_state",
+  );
+  return item?.type === "workspace_state" ? item.payload : null;
 }
 
 export function threadShellFromProjection(
@@ -5902,6 +5915,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ORDER BY secret.updated_at DESC, secret.turn_item_id DESC
                 LIMIT 1
               ) AS pending_secret_request_payload_json,
+              (
+                SELECT item.payload_json
+                FROM orchestration_v2_projection_turn_items item
+                  INDEXED BY orchestration_v2_projection_turn_items_provider_turn_idx
+                WHERE item.thread_id = t.thread_id
+                  AND item.type = 'workspace_state'
+                  AND item.provider_turn_id = (
+                    SELECT turn.provider_turn_id
+                    FROM orchestration_v2_projection_provider_turns turn
+                    WHERE turn.thread_id = t.thread_id
+                    ORDER BY turn.rowid DESC LIMIT 1
+                  )
+                ORDER BY item.ordinal DESC LIMIT 1
+              ) AS latest_workspace_state_payload_json,
               (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message

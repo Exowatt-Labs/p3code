@@ -81,7 +81,12 @@ function makeRestartAdapter(
   state: Ref.Ref<RestartAdapterState>,
   sessionCapabilities: OrchestrationV2ProviderCapabilities = pooledCapabilities,
   providerInstanceId = initialSelection.instanceId,
+  runtimeDriver = driver,
+  onLiveSelection?: (
+    selection: ModelSelection,
+  ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>,
 ): ProviderAdapter.ProviderAdapterV2["Service"] {
+  const driver = runtimeDriver;
   return {
     instanceId: providerInstanceId,
     driver,

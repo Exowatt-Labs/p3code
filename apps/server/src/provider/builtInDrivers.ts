@@ -14,6 +14,8 @@ import type {
   AnyProviderDriver,
   ProviderUsageReaderEnv,
 } from "@t3tools/provider-core/server/driver";
+// exowatt: Phi is P3 Code's default harness.
+import { PhiDriver, type PhiDriverEnv } from "./Drivers/PhiDriver.ts";
 
 export type BuiltInDriversEnv =
   | AcpRegistryDriverEnv
@@ -23,6 +25,7 @@ export type BuiltInDriversEnv =
   | CursorDriverEnv
   | GrokDriverEnv
   | OpenCodeDriverEnv
+  | PhiDriverEnv
   | PiDriverEnv
   | MuseDriverEnv;
 

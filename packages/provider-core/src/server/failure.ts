@@ -175,35 +175,41 @@ function replaceUnsafeControlCharacters(value: string): string {
 }
 
 function redactProviderFailureText(value: string): string {
-  return replaceUnsafeControlCharacters(value)
-    .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
-    // File URLs and quoted paths may contain spaces or the other quote type.
-    .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
-    .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
-    .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
-    .replace(/"(?:\/\/|\.\.?\/|~\/)[^"<>]*"|'(?:\/\/|\.\.?\/|~\/)[^'<>]*'/gu, "[REDACTED_PATH]")
-    .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
-    .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
-    // Colon is a path-list separator, but not the start of a URL: the first
-    // slash of :// is excluded, and the second is preceded by a slash.
-    // Consume whole unquoted tokens, including path-list separators and
-    // punctuation inside filenames. The quoted cases above handle spaces.
-    .replace(/(^|[\s("'=:])\/(?!\/)\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=])\/\/\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])(?:\.\.?\/|~\/)\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
-    .replace(
-      /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
-      "$1[REDACTED]$2",
-    )
-    .replace(
-      /(\b(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/giu,
-      "$1[REDACTED]",
-    )
-    .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/gu, "[REDACTED]")
-    .trim();
+  return (
+    replaceUnsafeControlCharacters(value)
+      .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
+      // File URLs and quoted paths may contain spaces or the other quote type.
+      .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
+      .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
+      .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+      .replace(/"(?:\/\/|\.\.?\/|~\/)[^"<>]*"|'(?:\/\/|\.\.?\/|~\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+      .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
+      .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
+      // Colon is a path-list separator, but not the start of a URL: the first
+      // slash of :// is excluded, and the second is preceded by a slash.
+      // Consume whole unquoted tokens, including path-list separators and
+      // punctuation inside filenames. The quoted cases above handle spaces.
+      // A bare slash command ("/compact", "/login") is guidance, not a path.
+      .replace(
+        /(^|[\s("'=:])\/(?!\/)(?![a-z][a-z0-9_-]*(?=$|[\s,.;:!?)"']))\S+/gu,
+        "$1[REDACTED_PATH]",
+      )
+      .replace(/(^|[\s("'=])\/\/\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/(^|[\s("'=:])(?:\.\.?\/|~\/)\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
+      .replace(
+        /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
+        "$1[REDACTED]$2",
+      )
+      .replace(
+        /(\b(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/giu,
+        "$1[REDACTED]",
+      )
+      .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/gu, "[REDACTED]")
+      .trim()
+  );
 }
 
 function boundedText(value: string, maxLength: number): string {

@@ -2,27 +2,45 @@
  * Exowatt: PhiAdapterV2 — Phi on upstream's Pi adapter.
  *
  * Phi is Exowatt's Pi fork and speaks Pi's RPC protocol, so it runs on
- * `makePiAdapterV2` under the `phi` driver. This file holds only what Phi adds
- * on top of Pi:
+ * `makePiAdapterV2` (packages/provider-pi) under the `phi` driver. This file
+ * holds only what Phi adds on top of Pi:
  *
- * - unsolicited runs (extension follow-ups, background subagent results)
- *   become continuation turns instead of stopping the session;
  * - `set_model` is session-scoped (`persist: false`);
  * - the `workspace-state` record becomes a passive, durable turn item;
  *   `awaiting-human` never creates a runtime question;
  * - refusal/error fallbacks adopt the model Phi switched to and leave a notice;
  * - child processes inherit the desktop-captured login-shell environment for MCP
  *   config; P3's Feads credential is then overlaid per session.
+ *
+ * Unsolicited runs (extension follow-ups, background subagent results) become
+ * continuation turns through the Pi adapter's own wake handling; nothing
+ * Phi-specific is needed for that any more.
  */
 import { PhiSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/unstable/process";
 
-import * as ServerConfig from "../../config.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import {
+  ProviderAdapterDriverCreateError,
+  type ProviderAdapterDriver,
+  type ProviderAdapterDriverCreateInput,
+} from "@t3tools/provider-core/server/adapterDriver";
+import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import {
+  makePiAdapterV2,
+  piRecordField,
+  piRecordString,
+  type PiAdapterV2DriverEnv,
+  type PiAdapterV2Flavor,
+  type PiAdapterV2SessionHookContext,
+  type PiAdapterV2SessionHooks,
+  type PiRpcRecord,
+} from "@t3tools/provider-pi/server";
+
 import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
 import { FeadsService } from "../../feads/FeadsService.ts";
 import { phiCompactionEnvironment } from "../../provider/phi/PhiCompactionEnvironment.ts";
@@ -37,21 +55,6 @@ import {
   phiWorkspaceStateFromEntryAppended,
   type PhiWorkspaceStateRecord,
 } from "../../provider/phi/PhiWorkspaceState.ts";
-import { mergeProviderInstanceEnvironment } from "../../provider/ProviderInstanceEnvironment.ts";
-import * as IdAllocator from "../IdAllocator.ts";
-import {
-  ProviderAdapterDriverCreateError,
-  type ProviderAdapterDriver,
-  type ProviderAdapterDriverCreateInput,
-} from "../ProviderAdapterDriver.ts";
-import * as ProviderContinuationRequests from "../ProviderContinuationRequests.ts";
-import {
-  makePiAdapterV2,
-  type PiAdapterV2Flavor,
-  type PiAdapterV2SessionHookContext,
-  type PiAdapterV2SessionHooks,
-} from "./PiAdapterV2.ts";
-import { piRecordField, piRecordString, type PiRpcRecord } from "./PiRpc.ts";
 
 export const PHI_PROVIDER = ProviderDriverKind.make("phi");
 const DEFAULT_PHI_SETTINGS: PhiSettings = Schema.decodeSync(PhiSettings)({});
@@ -191,17 +194,13 @@ export const makePhiAdapterV2Flavor = (
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
 ): PiAdapterV2Flavor => ({
   label: "Phi",
-  unsolicitedRuns: "continuation",
   sessionScopedModelSwitch: true,
   makeSessionHooks: makePhiSessionHooks(idAllocator),
 });
 
 export type PhiAdapterV2DriverEnv =
-  | ChildProcessSpawner.ChildProcessSpawner
-  | FileSystem.FileSystem
-  | HarnessLaunchEnvironment.HarnessLaunchEnvironment
-  | IdAllocator.IdAllocatorV2
-  | ServerConfig.ServerConfig;
+  | PiAdapterV2DriverEnv
+  | HarnessLaunchEnvironment.HarnessLaunchEnvironment;
 
 export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2DriverEnv> = {
   driverKind: PHI_PROVIDER,
@@ -210,10 +209,7 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
   create: Effect.fn("PhiAdapterV2Driver.create")(
     function* (input: ProviderAdapterDriverCreateInput<PhiSettings>) {
       const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const fileSystem = yield* FileSystem.FileSystem;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const serverConfig = yield* ServerConfig.ServerConfig;
       const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
       // Optional so registry tests can build every driver without feads; the
       // server provides it, and without it Phi falls back to the shell's token.
@@ -221,7 +217,10 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
       if (Option.isNone(feads)) {
         yield* Effect.logWarning("Phi adapter built without FeadsService; P3 feads token unused.");
       }
-      const environment = mergeProviderInstanceEnvironment(input.environment, harnessEnvironment);
+      const environment = yield* mergeProviderInstanceEnvironment(
+        input.environment,
+        harnessEnvironment,
+      );
       // The overlay below cannot delete inherited keys. When Phi is opted out,
       // strip both token names from its child environment before opening any session.
       if (phiFeadsDisabled(environment)) {
@@ -233,7 +232,7 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         : feads.value.resolvedConfig.pipe(
             Effect.map((config) => ({ token: config.token, baseUrl: config.baseUrl })),
           );
-      return makePiAdapterV2({
+      return yield* makePiAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
         environment,
@@ -246,10 +245,6 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
             [PHI_MCP_BROWSER_AUTH_ENV]: "1",
           })),
         ),
-        spawner,
-        fileSystem,
-        idAllocator,
-        serverConfig,
         driver: PHI_PROVIDER,
         flavor: makePhiAdapterV2Flavor(idAllocator),
         continuationRequests,

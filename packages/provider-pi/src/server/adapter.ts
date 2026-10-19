@@ -1,6 +1,6 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
+import { getModelSelectionPiThinkingLevelOptionValue } from "@t3tools/shared/model";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import * as Predicate from "effect/Predicate";
 import {
@@ -73,6 +73,11 @@ import {
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import { PI_FILE_CHANGE_TOOLS } from "./mcpExtensionSource.ts";
+import {
+  makeSubagentChildThread,
+  makeSubagentConversationArtifacts,
+  subagentThreadTitle,
+} from "@t3tools/provider-core/server/subagentProjection";
 
 export const PI_PROVIDER = ProviderDriverKind.make("pi");
 const PI_DRIVER_KIND = PI_PROVIDER;
@@ -194,6 +199,90 @@ export interface PiAdapterV2Options {
       request: ProviderContinuationRequests.ProviderContinuationRequest,
     ) => Effect.Effect<void>;
   };
+  /**
+   * Driver kind this adapter reports. Runtimes that speak Pi's RPC protocol
+   * (a Pi fork) reuse the adapter under their own driver; defaults to `pi`.
+   */
+  readonly driver?: ProviderDriverKind;
+  readonly flavor?: PiAdapterV2Flavor;
+  /** Overlay read at every session open, for credentials that can change while the server runs. */
+  readonly sessionEnvironment?: Effect.Effect<NodeJS.ProcessEnv>;
+}
+
+/**
+ * Behavior a Pi-compatible runtime layers on top of the Pi protocol. Every
+ * field is optional; an empty flavor is plain Pi.
+ */
+export interface PiAdapterV2Flavor {
+  /** Product name used in user-facing failure messages. Defaults to "Pi". */
+  readonly label?: string;
+  /**
+   * Send `set_model` with `persist: false`, so a thread's model pick never
+   * rewrites the runtime's own default model.
+   */
+  readonly sessionScopedModelSwitch?: boolean;
+  /** Per-session hooks for protocol events Pi itself does not define. */
+  readonly makeSessionHooks?: (context: PiAdapterV2SessionHookContext) => PiAdapterV2SessionHooks;
+}
+
+export interface PiAdapterV2HookTurn {
+  readonly turnInput: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly providerTurn: OrchestrationV2ProviderTurn;
+  readonly providerThread: OrchestrationV2ProviderThread;
+  /** Stable timeline ordinal for a native item within this turn. */
+  readonly itemOrdinal: (nativeItemId: string) => number;
+}
+
+export interface PiAdapterV2SessionHookContext {
+  readonly driver: ProviderDriverKind;
+  readonly providerSessionId: OrchestrationV2ProviderSession["id"];
+  readonly activeTurn: () => PiAdapterV2HookTurn | null;
+  readonly emit: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<void>;
+  /** Completed notice row in the active turn, shaped like an extension `notify`. */
+  readonly emitNotice: (input: {
+    readonly message: string;
+    readonly notifyType: "info" | "warning" | "error";
+  }) => Effect.Effect<void>;
+  /**
+   * The runtime switched models on its own. `reassertSelection` makes the next
+   * turn re-send the thread's selection even when it did not change.
+   */
+  readonly adoptModel: (input: {
+    readonly model: string;
+    readonly thinkingLevel?: string;
+    readonly reassertSelection: boolean;
+  }) => Effect.Effect<void>;
+}
+
+export interface PiAdapterV2SessionHooks {
+  /** Events the Pi adapter does not handle itself. */
+  readonly onUnhandledEvent?: (event: PiRpcRecord) => Effect.Effect<void>;
+  /** A turn (user or continuation) became active, before any of its events. */
+  readonly onTurnStart?: (turn: PiAdapterV2HookTurn) => Effect.Effect<void>;
+  /** Called before the terminal event, after the provider turn has settled. */
+  readonly onTurnSettled?: (
+    turn: PiAdapterV2HookTurn,
+    status: "completed" | "failed" | "interrupted",
+    completedAt: DateTime.Utc,
+  ) => Effect.Effect<void>;
+}
+
+/**
+ * exowatt: Phi background-subagent receipts are handled the moment they
+ * arrive, even while a native wake is held for its continuation turn. They
+ * update rows owned by the launching turn (`ingestWithoutRun`), so buffering
+ * them would leave a finished child "running" until the continuation runs.
+ */
+function isPhiSubagentEvent(event: PiRpcRecord): boolean {
+  const type = recordString(event, "type");
+  return (
+    (type === "entry_appended" &&
+      recordString(recordField(event, "entry"), "customType") === "subagents-board") ||
+    (type === "message_start" &&
+      ["subagent-results", "subagent-lost"].includes(
+        recordString(recordField(event, "message"), "customType") ?? "",
+      ))
+  );
 }
 
 function contentText(content: unknown): string {
@@ -301,13 +390,6 @@ function piToolOutput(result: unknown, toolName: string): unknown {
   };
 }
 
-function providerRef(
-  nativeId: string,
-  strength: "strong" | "weak" = "strong",
-): OrchestrationV2ProviderRef {
-  return { driver: PI_PROVIDER, nativeId, strength };
-}
-
 const PI_THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 interface PiStreamItemState {
@@ -396,6 +478,16 @@ interface ActivePiTurn {
   readonly promptMayBeCommandOnly: boolean;
   latestCompactionAfterTokens: number | null;
   lastLiveUsedTokens: number | null;
+  /**
+   * Latest provider-reported usage of the current assistant message. It
+   * describes the live context, so compaction clears it until Pi reports again.
+   */
+  latestUsage: PiMessageUsage | null;
+  /** Sum of every finished assistant message's usage in this turn. */
+  readonly usageTotals: PiTurnUsageTotals;
+  /** A subagent ran in this turn; its tokens are outside `usageTotals`. */
+  usedSubagents: boolean;
+  /** Invalidates idle snapshots when new work starts after a settle probe. */
   settleProbeGeneration: number;
   /** An extension may start compaction immediately after Pi emits agent_settled. */
   settleWhenIdle: boolean;
@@ -444,6 +536,118 @@ interface PiWake {
   readonly state: PiThreadState;
   readonly events: Array<PiRpcRecord>;
 }
+// ── usage ─────────────────────────────────────────────────────
+
+/**
+ * One assistant message's usage as Pi reports it (`message.usage`, or the
+ * top-level `usage` newer Pi attaches to streaming updates). Pi's `input`
+ * excludes the cache reads and writes reported beside it; `inputTokens` here
+ * includes both, matching the Claude adapter.
+ */
+interface PiMessageUsage {
+  readonly usedTokens: number;
+  readonly inputTokens: number;
+  readonly cachedInputTokens: number;
+  readonly cacheCreationTokens: number;
+  readonly outputTokens: number;
+  readonly reasoningTokens: number | undefined;
+}
+
+interface PiTurnUsageTotals {
+  messages: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  cacheCreationTokens: number;
+  outputTokens: number;
+  reasoningTokens: number | undefined;
+}
+
+const piUsageCount = (usage: unknown, key: string): number | undefined => {
+  const value = recordNumber(usage, key);
+  return value === undefined ? undefined : Math.max(0, Math.trunc(value));
+};
+
+/** Undefined until the provider reports: Pi streams all-zero usage before that. */
+function piMessageUsage(usage: unknown): PiMessageUsage | undefined {
+  const cachedInputTokens = piUsageCount(usage, "cacheRead") ?? 0;
+  const cacheCreationTokens = piUsageCount(usage, "cacheWrite") ?? 0;
+  const inputTokens = (piUsageCount(usage, "input") ?? 0) + cachedInputTokens + cacheCreationTokens;
+  const outputTokens = piUsageCount(usage, "output") ?? 0;
+  const usedTokens = piUsageCount(usage, "totalTokens") ?? inputTokens + outputTokens;
+  if (usedTokens === 0) return undefined;
+  const reasoningTokens = piUsageCount(usage, "reasoning");
+  return {
+    usedTokens,
+    inputTokens,
+    cachedInputTokens,
+    cacheCreationTokens,
+    outputTokens,
+    reasoningTokens:
+      reasoningTokens === undefined ? undefined : Math.min(reasoningTokens, outputTokens),
+  };
+}
+
+/** The context meter's view of one message: its total is the live context size. */
+function piContextTokenUsage(
+  usage: PiMessageUsage,
+  maxTokens: number | null,
+  updatedAt: DateTime.Utc,
+): OrchestrationV2ProviderTurnTokenUsage {
+  return {
+    usedTokens: usage.usedTokens,
+    maxTokens,
+    inputTokens: usage.inputTokens,
+    cachedInputTokens: usage.cachedInputTokens,
+    outputTokens: usage.outputTokens,
+    ...(usage.reasoningTokens === undefined
+      ? {}
+      : { reasoningOutputTokens: usage.reasoningTokens }),
+    updatedAt: DateTime.formatIso(updatedAt),
+  };
+}
+
+const emptyPiTurnUsageTotals = (): PiTurnUsageTotals => ({
+  messages: 0,
+  inputTokens: 0,
+  cachedInputTokens: 0,
+  cacheCreationTokens: 0,
+  outputTokens: 0,
+  reasoningTokens: undefined,
+});
+
+function addPiMessageUsage(totals: PiTurnUsageTotals, usage: PiMessageUsage): void {
+  totals.messages += 1;
+  totals.inputTokens += usage.inputTokens;
+  totals.cachedInputTokens += usage.cachedInputTokens;
+  totals.cacheCreationTokens += usage.cacheCreationTokens;
+  totals.outputTokens += usage.outputTokens;
+  if (usage.reasoningTokens !== undefined) {
+    totals.reasoningTokens = (totals.reasoningTokens ?? 0) + usage.reasoningTokens;
+  }
+}
+
+/** The main agent's tokens for the whole turn: every assistant message adds up. */
+function piTurnTokenUsage(
+  totals: PiTurnUsageTotals,
+  status: OrchestrationV2ProviderTurn["status"],
+  hasSubagents: boolean,
+): NonNullable<OrchestrationV2ProviderTurn["turnTokenUsage"]> {
+  if (totals.messages === 0) {
+    return { usageScope: "main_agent", usageStatus: "unavailable", hasSubagents };
+  }
+  return {
+    usageScope: "main_agent",
+    usageStatus: status === "completed" ? "complete" : "partial",
+    inputTokens: totals.inputTokens,
+    cachedInputTokens: totals.cachedInputTokens,
+    cacheCreationTokens: totals.cacheCreationTokens,
+    outputTokens: totals.outputTokens,
+    ...(totals.reasoningTokens === undefined ? {} : { reasoningTokens: totals.reasoningTokens }),
+    hasSubagents,
+  };
+}
+
+// ── adapter ───────────────────────────────────────────────────
 
 export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
   options: PiAdapterV2Options,
@@ -455,6 +659,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const { continuationRequests } = options;
+  // Shadows the module constant so a Pi-compatible runtime reports its own
+  // driver on every event, ref, and derived id.
+  const PI_PROVIDER = options.driver ?? PI_DRIVER_KIND;
+  const label = options.flavor?.label ?? "Pi";
+  const setModelScope = options.flavor?.sessionScopedModelSwitch === true ? { persist: false } : {};
+  const providerRef = (
+    nativeId: string,
+    strength: "strong" | "weak" = "strong",
+  ): OrchestrationV2ProviderRef => ({ driver: PI_PROVIDER, nativeId, strength });
 
   const protocolError = (detail: string, payload?: unknown) =>
     new ProviderAdapter.ProviderAdapterProtocolError({
@@ -591,6 +804,26 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       let appliedThinking: string | null = null;
       let appliedSessionName: string | null = null;
       const outOfTurnExtensionErrors: Array<PiRpcRecord> = [];
+      // Phi's launch receipt and later custom results may belong to different turns.
+      // Keep the launch owner, not the current turn, for every subsequent update.
+      const phiSubagentRuns = new Map<
+        string,
+        {
+          turn: ActivePiTurn;
+          nativeTaskId: string;
+          parentNodeId: OrchestrationV2ExecutionNode["id"];
+          name: string;
+          task: string;
+          model: string | null;
+          startedAt: DateTime.Utc;
+          /** First observed completion time, kept when later receipts omit `endedAt`. */
+          completedAt: DateTime.Utc | null;
+          status: "running" | "completed" | "failed" | "interrupted";
+          signature: string;
+        }
+      >();
+      /** Child threads for provider-native subagents, keyed by native task id. */
+      const subagentChildren = new Map<string, PiSubagentChild>();
       let lastKnownLeaf: string | null = null;
       // Failed get_entries leaves an untrustworthy turn boundary; re-sync the cursor on next capture.
       let leafCursorStale = false;
@@ -725,6 +958,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         };
       };
 
+      /**
+       * Fallback context usage for a settled turn that saw no provider-reported
+       * message usage (or compacted after it). `contextUsage.tokens` is Pi's own
+       * estimate and `tokens` are session-wide totals, so the turn's real
+       * message usage wins whenever there is one (#8144). Usage is secondary
+       * telemetry: the request is bounded and a provider version without stats
+       * simply leaves the turn without a report, which keeps the meter on the
+       * last turn that had one.
+       */
       const readTokenUsage = (fallbackUsedTokens: number | null, updatedAt: DateTime.Utc) =>
         request({ type: "get_session_stats" }, 2_000).pipe(
           Effect.map((stats) => tokenUsageFromStats(stats, fallbackUsedTokens, updatedAt)),
@@ -732,7 +974,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         );
 
       /**
-       * Pi attaches the current message's cumulative usage to every streaming update (0.84.2+).
+       * Pi attaches the current message's cumulative usage to every streaming
+       * update and to `message_end`. Emit it on the running turn only when the
+       * total changes, so the meter moves live without a burst of no-op updates.
        */
       const reportLiveUsage =
         /* Provider events include streaming deltas; avoid a span for each update. */
@@ -1112,6 +1356,219 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
+      /**
+       * Give a provider-native subagent its own child thread, the same shape
+       * Claude, Codex and Cursor children use: it nests under the parent in the
+       * sidebar, opens from the Agents panel, and carries the child's
+       * transcript (its task, assistant text and tool calls) as it streams.
+       * Phi children run with --no-session, so the transcript is rebuilt from
+       * the snapshots the subagent tool reports rather than a child session.
+       */
+      const syncSubagentChildThread = Effect.fnUntraced(function* (input: {
+        readonly turn: ActivePiTurn;
+        readonly nativeTaskId: string;
+        readonly subagentId: OrchestrationV2ExecutionNode["id"];
+        readonly title: string;
+        readonly prompt: string;
+        readonly model: string | null;
+        readonly status: OrchestrationV2Subagent["status"];
+        readonly startedAt: DateTime.Utc;
+        readonly completedAt: DateTime.Utc | null;
+        readonly entries: ReadonlyArray<PiSubagentChildEntry>;
+        readonly ingestWithoutRun: boolean;
+      }) {
+        const flag = input.ingestWithoutRun ? { ingestWithoutRun: true as const } : {};
+        input.turn.usedSubagents = true;
+        const now = yield* DateTime.now;
+        const parentThread = input.turn.turnInput.appThread;
+        let child = subagentChildren.get(input.nativeTaskId);
+        if (child === undefined) {
+          child = {
+            childThreadId: idAllocator.derive.threadFromProviderThread({
+              driver: PI_PROVIDER,
+              nativeThreadId: `${input.turn.turnInput.threadId}:${input.nativeTaskId}`,
+            }),
+            childRootNodeId: idAllocator.derive.nodeFromProviderItem({
+              driver: PI_PROVIDER,
+              nativeItemId: `${input.nativeTaskId}:child-root`,
+            }),
+            emitted: new Map(),
+            entryStartedAt: new Map(),
+          };
+          subagentChildren.set(input.nativeTaskId, child);
+          const parentSelection = input.turn.turnInput.modelSelection;
+          // Phi reports the child's model as a pi `provider/model` slug.
+          const modelSelection =
+            input.model !== null && input.model.includes("/")
+              ? { ...parentSelection, model: input.model }
+              : parentSelection;
+          yield* emit({
+            type: "app_thread.created",
+            driver: PI_PROVIDER,
+            ...flag,
+            appThread: makeSubagentChildThread({
+              parentThread,
+              childThreadId: child.childThreadId,
+              parentNodeId: input.subagentId,
+              activeProviderThreadId: null,
+              providerInstanceId: options.instanceId,
+              modelSelection,
+              title: subagentThreadTitle({
+                parentTitle: parentThread.title,
+                title: input.title,
+                prompt: input.prompt,
+                ordinal: subagentChildren.size,
+              }),
+              now,
+              createdBy: "agent",
+              creationSource: "provider",
+            }),
+          });
+          const promptNativeId = `${input.nativeTaskId}:child:prompt`;
+          const prompt = makeSubagentConversationArtifacts({
+            senderThreadId: input.turn.turnInput.threadId,
+            messageId: idAllocator.derive.messageFromProviderItem({
+              driver: PI_PROVIDER,
+              nativeItemId: promptNativeId,
+            }),
+            turnItemId: idAllocator.derive.turnItemFromProviderItem({
+              driver: PI_PROVIDER,
+              nativeItemId: promptNativeId,
+            }),
+            threadId: child.childThreadId,
+            rootNodeId: child.childRootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: { driver: PI_PROVIDER, nativeId: promptNativeId, strength: "weak" },
+            role: "user",
+            text: input.prompt,
+            ordinal: 1,
+            now: input.startedAt,
+          });
+          yield* emit({
+            type: "message.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            message: prompt.message,
+          });
+          yield* emit({
+            type: "turn_item.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            turnItem: prompt.turnItem,
+          });
+        }
+        const rootSignature = ["root", input.status, input.startedAt, input.completedAt ?? ""].join(
+          "\0",
+        );
+        if (child.emitted.get("root") !== rootSignature) {
+          child.emitted.set("root", rootSignature);
+          yield* emit({
+            type: "node.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            node: {
+              id: child.childRootNodeId,
+              threadId: child.childThreadId,
+              runId: null,
+              parentNodeId: null,
+              rootNodeId: child.childRootNodeId,
+              kind: "root_turn",
+              status: input.status,
+              countsForRun: false,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: providerRef(input.nativeTaskId),
+              runtimeRequestId: null,
+              checkpointScopeId: null,
+              startedAt: input.startedAt,
+              completedAt: input.completedAt,
+            },
+          });
+        }
+        for (const entry of input.entries) {
+          const signature = piSubagentChildEntrySignature(entry);
+          if (child.emitted.get(entry.key) === signature) continue;
+          child.emitted.set(entry.key, signature);
+          const entryStartedAt = child.entryStartedAt.get(entry.key) ?? now;
+          child.entryStartedAt.set(entry.key, entryStartedAt);
+          const nativeItemId = `${input.nativeTaskId}:child:${entry.key}`;
+          const ref = { driver: PI_PROVIDER, nativeId: nativeItemId, strength: "weak" as const };
+          if (entry.kind === "assistant") {
+            const artifacts = makeSubagentConversationArtifacts({
+              messageId: idAllocator.derive.messageFromProviderItem({
+                driver: PI_PROVIDER,
+                nativeItemId,
+              }),
+              turnItemId: idAllocator.derive.turnItemFromProviderItem({
+                driver: PI_PROVIDER,
+                nativeItemId,
+              }),
+              threadId: child.childThreadId,
+              rootNodeId: child.childRootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: ref,
+              role: "assistant",
+              text: entry.text,
+              ordinal: entry.ordinal,
+              now,
+            });
+            yield* emit({
+              type: "message.updated",
+              driver: PI_PROVIDER,
+              ...flag,
+              message: artifacts.message,
+            });
+            yield* emit({
+              type: "turn_item.updated",
+              driver: PI_PROVIDER,
+              ...flag,
+              turnItem: artifacts.turnItem,
+            });
+            continue;
+          }
+          const finished = entry.status !== "running";
+          yield* emit({
+            type: "turn_item.updated",
+            driver: PI_PROVIDER,
+            ...flag,
+            turnItem: {
+              id: idAllocator.derive.turnItemFromProviderItem({
+                driver: PI_PROVIDER,
+                nativeItemId,
+              }),
+              threadId: child.childThreadId,
+              runId: null,
+              nodeId: child.childRootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: ref,
+              parentItemId: null,
+              ordinal: entry.ordinal,
+              status: entry.status,
+              title: entry.title,
+              startedAt: entryStartedAt,
+              completedAt: finished ? now : null,
+              updatedAt: now,
+              type: "dynamic_tool",
+              toolName: entry.toolName,
+              input: entry.input,
+              ...(entry.output === undefined || entry.output.length === 0
+                ? {}
+                : { output: entry.output }),
+            },
+          });
+        }
+        return child.childThreadId;
+      });
+
+      /**
+       * Observe the result shape from Pi's official example subagent extension.
+       * The extension runs children with --no-session; each child's reported
+       * messages become the transcript of its own child thread.
+       * Unknown or changed result shapes stay ordinary dynamic tool output.
+       */
       const emitSubagentTasks = Effect.fnUntraced(function* (
         turn: ActivePiTurn,
         toolCallId: string,
@@ -1542,7 +1999,20 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const statsUsage = readUsage
           ? yield* readTokenUsage(turn.latestCompactionAfterTokens, completedAt)
           : undefined;
+        const tokenUsage =
+          turn.latestUsage === null
+            ? statsUsage
+            : {
+                ...piContextTokenUsage(
+                  turn.latestUsage,
+                  contextWindow ?? statsUsage?.maxTokens ?? null,
+                  completedAt,
+                ),
+                // exowatt: session cost only comes from stats; keep it on real usage too.
+                ...(statsUsage?.costUsd === undefined ? {} : { costUsd: statsUsage.costUsd }),
+              };
         const failure = interrupted ? null : (turn.rejectedPromptFailure ?? turn.failure);
+        const status = interrupted ? "interrupted" : failure !== null ? "failed" : "completed";
         yield* emit({
           type: "provider_turn.updated",
           driver: PI_PROVIDER,
@@ -1552,7 +2022,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ...(treeRefs === null || treeRefs.nativeTurnRef === undefined
               ? {}
               : { nativeTurnRef: treeRefs.nativeTurnRef }),
-            status: interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
+            status,
             completedAt,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
             turnTokenUsage: piTurnTokenUsage(turn.usageTotals, status, turn.usedSubagents),
@@ -1576,11 +2046,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           failure?.message ?? null,
         );
         if (sessionHooks.onTurnSettled !== undefined) {
-          yield* sessionHooks.onTurnSettled(
-            hookTurn(state, turn),
-            turn.interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
-            completedAt,
-          );
+          yield* sessionHooks.onTurnSettled(hookTurn(state, turn), status, completedAt);
         }
         if (failure !== null) {
           const failureItemId = `terminal-failure:${turn.providerTurn.id}`;
@@ -1670,6 +2136,42 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         );
       };
 
+      const hookTurn = (state: PiThreadState, turn: ActivePiTurn): PiAdapterV2HookTurn => ({
+        turnInput: turn.turnInput,
+        providerTurn: turn.providerTurn,
+        providerThread: state.providerThread,
+        itemOrdinal: (nativeItemId) => itemOrdinal(turn, nativeItemId),
+      });
+
+      const sessionHooks: PiAdapterV2SessionHooks =
+        options.flavor?.makeSessionHooks?.({
+          driver: PI_PROVIDER,
+          providerSessionId: input.providerSessionId,
+          activeTurn: () => {
+            const state = threadState;
+            return state?.activeTurn == null ? null : hookTurn(state, state.activeTurn);
+          },
+          emit,
+          emitNotice: ({ message, notifyType }) => emitNotice(message, notifyType),
+          adoptModel: Effect.fnUntraced(function* ({ model, thinkingLevel, reassertSelection }) {
+            // Recording the runtime's model as the applied one makes the next
+            // selection differ from it, so applySelection sends the thread's
+            // model again (or restores the baseline for the default slug).
+            if (reassertSelection) {
+              appliedModel = model;
+              appliedThinking = thinkingLevel ?? null;
+            }
+            contextWindow = modelContextWindows.get(model) ?? contextWindow;
+            const updatedAt = yield* DateTime.now;
+            sessionEntity = { ...sessionEntity, model, updatedAt };
+            yield* emit({
+              type: "provider_session.updated",
+              driver: PI_PROVIDER,
+              providerSession: sessionEntity,
+            });
+          }),
+        }) ?? {};
+
       const stopPendingWake = Effect.fnUntraced(function* (wake: PiWake) {
         if (pendingWake !== wake || threadState !== wake.state || closed) return;
         pendingWake = null;
@@ -1687,6 +2189,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           threadState?.activeTurn === null &&
           pendingWake !== null &&
           !interactiveUiRequest &&
+          !isPhiSubagentEvent(event) &&
           !String(event["type"]).startsWith("t3.") &&
           event["type"] !== "response"
         ) {
@@ -1697,15 +2200,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         const state = threadState;
         const turn = state?.activeTurn ?? null;
-        if (turn === null && state !== null && continuationRequests !== undefined) {
-          const held = wakes.at(-1);
-          if (held?.running === true && !piEventBypassesWake(event)) {
-            held.events.push(event);
-            if (event["type"] === "agent_settled") held.running = false;
-            return;
-          }
-          if (event["type"] === "agent_start" && (yield* openWake(state, event))) return;
-        }
         switch (event["type"]) {
           case "agent_start": {
             if (
@@ -2082,7 +2576,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                   : null;
             if (failedTurn !== null) {
               const failure = makeProviderFailure({
-                message: recordString(event, "error") ?? "Pi rejected the prompt.",
+                message: recordString(event, "error") ?? `${label} rejected the prompt.`,
                 class: "provider_error",
               });
               if (failedTurn.adoptedWake && command === "prompt") {
@@ -2164,64 +2658,64 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
-      /** Feeds a held run's events to the turn now active on this session. */
-      const replayWake = Effect.fnUntraced(function* (wake: PiWake) {
-        wake.dropped = true;
-        for (const event of wake.events.splice(0)) yield* handleSessionEvent(event);
-      });
-
-      yield* Effect.gen(function* () {
-        while (true) {
-          const event = yield* Queue.take(connection.events);
-          yield* sessionEventPermit.withPermits(1)(handleSessionEvent(event));
-        }
-      }).pipe(
-        Effect.catchCause((cause) =>
-          sessionEventPermit.withPermits(1)(
-            Effect.gen(function* () {
-              const state = threadState;
-              if (rollbackBarrier !== null)
-                yield* Deferred.fail(
-                  rollbackBarrier,
-                  protocolError("Pi transport closed during rollback"),
-                );
-              pendingWake = null;
-              const interrupted = state?.activeTurn?.interrupted === true;
-              if (state?.activeTurn != null) {
-                state.activeTurn.failure = interrupted
-                  ? null
-                  : makeProviderFailure({
+      const startEventPump = (pumpConnection: PiRpcConnection) =>
+        Effect.gen(function* () {
+          while (true) {
+            const event = yield* Queue.take(pumpConnection.events);
+            if (pumpConnection !== connection || connectionRetired) return;
+            yield* sessionEventPermit.withPermits(1)(handleSessionEvent(event));
+          }
+        }).pipe(
+          Effect.catchCause((cause) =>
+            sessionEventPermit.withPermits(1)(
+              Effect.gen(function* () {
+                // Setup retirement is recoverable in registerThread. Its old
+                // event stream must not poison the replacement runtime.
+                if (pumpConnection !== connection || connectionRetired) return;
+                const state = threadState;
+                if (rollbackBarrier !== null)
+                  yield* Deferred.fail(
+                    rollbackBarrier,
+                    protocolError("Pi transport closed during rollback"),
+                  );
+                pendingWake = null;
+                const interrupted = state?.activeTurn?.interrupted === true;
+                if (state?.activeTurn != null) {
+                  state.activeTurn.failure = interrupted
+                    ? null
+                    : makeProviderFailure({
+                        cause,
+                        message: `${label} process exited unexpectedly.`,
+                        class: "transport_error",
+                      });
+                  yield* finalizeTurn(state, false);
+                } else {
+                  yield* cancelPendingPrompts(yield* DateTime.now);
+                }
+                if (unsolicitedActivityDetected) {
+                  yield* updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
+                  yield* Queue.end(events);
+                } else if (stopRequested) {
+                  yield* updateProviderSession("stopped", null);
+                  yield* Queue.end(events);
+                } else {
+                  yield* updateProviderSession(
+                    "error",
+                    interrupted
+                      ? `${label} process was stopped.`
+                      : `${label} process exited unexpectedly.`,
+                  );
+                  yield* Queue.fail(
+                    events,
+                    new ProviderAdapter.ProviderAdapterEventStreamError({
+                      driver: PI_PROVIDER,
+                      providerSessionId: input.providerSessionId,
                       cause,
-                      message: `${label} process exited unexpectedly.`,
-                      class: "transport_error",
-                    });
-                yield* finalizeTurn(state, false);
-              } else {
-                yield* cancelPendingPrompts(yield* DateTime.now);
-              }
-              if (unsolicitedActivityDetected) {
-                yield* updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
-                yield* Queue.end(events);
-              } else if (stopRequested) {
-                yield* updateProviderSession("stopped", null);
-                yield* Queue.end(events);
-              } else {
-                yield* updateProviderSession(
-                  "error",
-                  interrupted
-                    ? `${label} process was stopped.`
-                    : `${label} process exited unexpectedly.`,
-                );
-                yield* Queue.fail(
-                  events,
-                  new ProviderAdapter.ProviderAdapterEventStreamError({
-                    driver: PI_PROVIDER,
-                    providerSessionId: input.providerSessionId,
-                    cause,
-                  }),
-                );
-              }
-            }),
+                    }),
+                  );
+                }
+              }),
+            ),
           ),
           Effect.forkIn(scope),
         );
@@ -2251,6 +2745,19 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           return yield* protocolError(
             "Cannot switch Pi threads while native work is awaiting a turn",
           );
+        }
+        if (connectionRetired) {
+          connection = yield* spawnConnection();
+          connectionRetired = false;
+          threadState = null;
+          appliedModel = null;
+          appliedThinking = null;
+          appliedSessionName = null;
+          baselineModel = null;
+          baselineThinking = null;
+          contextWindow = null;
+          modelsDiscovered = false;
+          yield* startEventPump(connection);
         }
         const existing = threadInput.existingProviderThread;
         const resumeId = existing?.nativeThreadRef?.nativeId;
@@ -2356,8 +2863,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 updatedAt: createdAt,
               };
         threadState = { providerThread, activeTurn: null };
-        const baselineEntries = yield* request({ type: "get_entries" }).pipe(
-          Effect.orElseSucceed(() => undefined),
+        // Baseline the session-tree leaf so the first turn's user entry can
+        // be located with a `since` cursor instead of a full entry scan.
+        const baselineEntries = yield* setupRequest({ type: "get_entries" }).pipe(
+          Effect.catchTags({ PiRpcError: () => Effect.succeed(undefined) }),
         );
         lastKnownLeaf = recordString(baselineEntries, "leafId") ?? null;
         leafCursorStale = baselineEntries === undefined;
@@ -2464,16 +2973,23 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         get providerSession() {
           return sessionEntity;
         },
-        // Phi background subagents are child processes of this session's
-        // process; idle-releasing it would kill them before they report.
-        hasPendingBackgroundWork: Effect.sync(() =>
-          [...phiSubagentRuns.values()].some((run) => run.status === "running"),
-        ),
         events: Stream.fromQueue(events),
-        hasPendingBackgroundWork: Effect.sync(() => pendingWake !== null),
+        // exowatt: Phi background subagents are child processes of this
+        // session's process; idle-releasing it would kill them before they report.
+        hasPendingBackgroundWork: Effect.sync(
+          () =>
+            pendingWake !== null ||
+            [...phiSubagentRuns.values()].some((run) => run.status === "running"),
+        ),
         hasPendingBackgroundWorkForThread: (providerThread) =>
           Effect.sync(
-            () => pendingWake !== null && pendingWake.state.providerThread.id === providerThread.id,
+            () =>
+              (pendingWake !== null && pendingWake.state.providerThread.id === providerThread.id) ||
+              [...phiSubagentRuns.values()].some(
+                (run) =>
+                  run.status === "running" &&
+                  run.turn.turnInput.providerThread.id === providerThread.id,
+              ),
           ),
         getModelContextWindow: (selection) => {
           if (selection.instanceId !== options.instanceId) return undefined;
@@ -2579,6 +3095,16 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           function* (turnInput) {
             if (rollbackBarrier !== null)
               return yield* protocolError("Cannot start a Pi turn during rollback");
+            // The manager can cache a successful thread load across turns.
+            // A failed selection after that load still needs a fresh process.
+            if (connectionRetired) {
+              yield* registerThread({
+                threadId: turnInput.threadId,
+                modelSelection: turnInput.modelSelection,
+                runtimePolicy: turnInput.runtimePolicy,
+                existingProviderThread: turnInput.providerThread,
+              });
+            }
             const state = threadState;
             if (state === null) {
               return yield* protocolError("Pi session has no registered thread");
@@ -2601,7 +3127,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
             if (!continuation) yield* applySelection(turnInput.modelSelection);
-            if (turnInput.appThread.title !== appliedSessionName) {
+            if (!continuation && turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",
                 name: turnInput.appThread.title,
@@ -2718,6 +3244,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                 lastRunOrdinal: turnInput.runOrdinal,
               });
               yield* updateProviderSession("running", null);
+              // Before the replay: a flavor hook resets its per-turn state here,
+              // and a held wake may already carry this turn's records.
+              if (sessionHooks.onTurnStart !== undefined) {
+                yield* sessionHooks.onTurnStart(hookTurn(state, activeTurn));
+              }
               if (wake !== null) {
                 for (const event of wake.events) {
                   if (!continuation && event["type"] === "agent_settled") {
@@ -2732,18 +3263,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               }
               if (outOfTurnExtensionErrors.length > 0) {
                 yield* Queue.offer(connection.events, { type: "t3.flush_extension_errors" });
-              }
-              if (sessionHooks.onTurnStart !== undefined) {
-                yield* sessionHooks.onTurnStart(hookTurn(state, activeTurn));
-              }
-              if (continuation) {
-                const wake = wakes.shift();
-                // A user turn already took the run: nothing is left to replay.
-                if (wake === undefined) yield* finalizeTurn(state);
-                else yield* replayWake(wake);
-              } else if (joinsWake) {
-                const wake = wakes.pop();
-                if (wake !== undefined) yield* replayWake(wake);
               }
             }).pipe(
               sessionEventPermit.withPermits(1),

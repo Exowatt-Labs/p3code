@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/unstable/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { applyExowattSchemaPatches } from "./ExowattSchemaPatches.ts";
 import { runMigrations } from "./Migrations.ts";
@@ -35,10 +35,14 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))(
             VALUES (53, 'ProjectionThreadArtifacts')
           `;
 
-          const executed = yield* runMigrations();
+          // The chain resumes right after P3's 53 and runs every later upstream id.
+          const executed = yield* runMigrations().pipe(
+            Effect.map((rows) => rows.map(([id]) => id)),
+          );
+          assert.strictEqual(executed[0], 54);
           assert.deepStrictEqual(
-            executed.map(([id]) => id),
-            [54, 55, 56],
+            executed,
+            executed.map((_, index) => 54 + index),
           );
 
           const tables = yield* sql<{ readonly name: string }>`

@@ -15,33 +15,34 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ServerConfig from "../../config.ts";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderContinuationRequest } from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { makePiAdapterV2, type PiRpcRecord } from "@t3tools/provider-pi/server";
 import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
-import * as IdAllocator from "../IdAllocator.ts";
-import {
-  ProviderAdapterV2RuntimePolicy,
-  type ProviderAdapterV2Event,
-  type ProviderAdapterV2SessionRuntime,
-  type ProviderAdapterV2TurnMessage,
-} from "../ProviderAdapter.ts";
-import type { ProviderContinuationRequest } from "../ProviderContinuationRequests.ts";
 import { makePhiAdapterV2Flavor, PhiAdapterV2Driver, PHI_PROVIDER } from "./PhiAdapterV2.ts";
-import { makePiAdapterV2 } from "./PiAdapterV2.ts";
-import type { PiRpcRecord } from "./PiRpc.ts";
 
-const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
-  prefix: "t3-phi-v2-adapter-",
-}).pipe(Layer.provide(NodeServices.layer));
-const testLayer = Layer.mergeAll(NodeServices.layer, IdAllocator.layer, serverConfigLayer);
+type ProviderAdapterV2Event = ProviderAdapter.ProviderAdapterV2Event;
+type ProviderAdapterV2SessionRuntime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
+type ProviderAdapterV2TurnMessage = ProviderAdapter.ProviderAdapterV2TurnMessage;
+
+const testLayer = Layer.mergeAll(
+  NodeServices.layer,
+  IdAllocator.layer,
+  McpProviderSessions.layer,
+  TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
+);
 
 const decodeJsonLine = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -51,7 +52,7 @@ const THREAD_ID = ThreadId.make("thread-phi-test");
 const SESSION_ID = ProviderSessionId.make("provider-session-phi-test");
 const SESSION_FILE = "/fake/.pi/agent/sessions/--workspace--/0001_phi.jsonl";
 
-const runtimePolicy = ProviderAdapterV2RuntimePolicy.make({
+const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: null,
@@ -75,6 +76,9 @@ const makeFakePhi = Effect.gen(function* () {
     );
 
   const respond = (record: PiRpcRecord): PiRpcRecord | null => {
+    // Pi acks an id-less `prompt` too; the adapter waits for it before settling
+    // a turn that joined a native run.
+    if (record["type"] === "prompt") return { type: "response", command: "prompt", success: true };
     if (typeof record["id"] !== "string") return null;
     const base = { type: "response", id: record["id"], command: record["type"], success: true };
     if (record["type"] === "set_model" && failNextModel) {
@@ -165,19 +169,15 @@ type FakePhi = Effect.Success<typeof makeFakePhi>;
 const openPhi = Effect.fnUntraced(function* (fake: FakePhi) {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const offers = yield* Queue.unbounded<ProviderContinuationRequest>();
-  const adapter = makePiAdapterV2({
+  const adapter = yield* makePiAdapterV2({
     instanceId: PHI_INSTANCE_ID,
     settings: { enabled: true, binaryPath: "phi", launchArgs: "", customModels: [] },
     environment: {},
     sessionEnvironment: Effect.succeed({ FEADS_AGENT_TOKEN: "per-session-token" }),
-    spawner: fake.spawner,
-    fileSystem: yield* FileSystem.FileSystem,
-    idAllocator,
-    serverConfig: yield* ServerConfig.ServerConfig,
     driver: PHI_PROVIDER,
     flavor: makePhiAdapterV2Flavor(idAllocator),
     continuationRequests: { offer: (request) => Queue.offer(offers, request).pipe(Effect.asVoid) },
-  });
+  }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
   const runtime = yield* adapter.openSession({
     threadId: THREAD_ID,
     providerSessionId: SESSION_ID,
@@ -396,7 +396,7 @@ describe("PhiAdapterV2", () => {
       const offer = yield* Queue.take(offers);
       assert.equal(offer.threadId, THREAD_ID);
       assert.equal(offer.driver, PHI_PROVIDER);
-      assert.equal(offer.notification?.outcome, "updated");
+      assert.equal(offer.delivery, "adapter_buffered");
 
       yield* startTurn(runtime, providerThread, { ordinal: 1, message: continuationMessage });
       const item = yield* takeEvent(isAssistantText("Background result"));
@@ -419,7 +419,7 @@ describe("PhiAdapterV2", () => {
 
       yield* startTurn(runtime, providerThread, { ordinal: 1 });
       const prompt = yield* fake.takeRequest("prompt");
-      assert.equal(prompt["streamingBehavior"], "followUp");
+      assert.equal(prompt["streamingBehavior"], "steer");
       for (const record of assistantRun("Answer").slice(1)) yield* fake.emit(record);
       yield* takeEvent(isAssistantText("Answer"));
       assert.equal((yield* takeEvent(isTerminal)).status, "completed");

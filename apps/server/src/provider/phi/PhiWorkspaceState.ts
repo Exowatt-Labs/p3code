@@ -12,7 +12,7 @@
  *
  * Older Phi builds emit nothing, so a missing or malformed record is `undefined`.
  */
-import { piRecordField, piRecordString } from "../../orchestration-v2/Adapters/PiRpc.ts";
+import { piRecordField, piRecordString } from "@t3tools/provider-pi/server";
 
 export const PHI_WORKSPACE_STATE_ENTRY = "workspace-state";
 

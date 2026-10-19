@@ -52,6 +52,7 @@ import * as OpenCodeServerLedger from "@t3tools/provider-opencode/server/OpenCod
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as ServerConfig from "../config.ts";
+import * as HarnessLaunchEnvironment from "./HarnessLaunchEnvironment.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import {
   readProviderStatusCache,
@@ -1940,7 +1941,8 @@ it.layer(
           decodeServerSettings(
             deepMerge(encodedDefaultServerSettings, {
               providerInstances: {
-                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+                // exowatt: phi is a built-in driver and would otherwise be probed too.
+                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode", "phi"),
                 [ProviderInstanceId.make("codex")]: {
                   driver: ProviderDriverKind.make("codex"),
                   enabled: true,
@@ -2033,7 +2035,8 @@ it.layer(
           );
           yield* serverSettings.updateSettings({
             providerInstances: {
-              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+              // exowatt: phi is a built-in driver and would otherwise be probed too.
+              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode", "phi"),
               [ProviderInstanceId.make("codex")]: {
                 driver: ProviderDriverKind.make("codex"),
                 enabled: true,
