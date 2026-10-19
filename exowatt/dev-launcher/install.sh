@@ -1,7 +1,7 @@
 #!/bin/bash
 # Install (or refresh) "/Applications/P3 Code Dev.app": a tiny launcher bundle
 # that runs the desktop dev build LIVE off the live worktree (Vite HMR + bundle
-# watchers) against the production data. See exowatt/README.md ("Live dev loop").
+# watchers) on a fresh copy of the production data. See exowatt/README.md ("Live dev loop").
 #
 #   exowatt/dev-launcher/install.sh [--repo DIR] [--branch NAME]
 #

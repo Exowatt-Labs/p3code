@@ -24,7 +24,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcessSpawner } from "effect/process";
 
 import type { SshAuthOptions } from "./auth.ts";
 import { runSshCommand } from "./command.ts";
@@ -363,8 +363,6 @@ export function compareExowattServerVersions(a: string, b: string): number {
 }
 
 export type ExowattRemotePreparationDecision =
-  /** Not a P3 concern here (e.g. no node on the remote): let upstream report it. */
-  | { readonly kind: "passthrough"; readonly reason: string }
   /** Run an installed compatible server; optionally stage a newer one afterwards. */
   | {
       readonly kind: "ready";
@@ -395,8 +393,15 @@ export function decideExowattRemotePreparation(input: {
   const { probe, target, source } = input;
   const host = describeTarget(target);
   if (!probe.node) {
-    // Upstream's launch script reports the missing-node case with its own guidance.
-    return { kind: "passthrough", reason: "node-missing" };
+    // The P3 server is a Node script. Handing upstream's runner back here would
+    // let its self-contained release archive, which needs no Node, download
+    // and start stock T3 instead.
+    return {
+      kind: "fail",
+      message:
+        `Remote host ${host} is missing node on PATH for non-interactive login shells. ` +
+        `The P3 Code server runs on Node: install Node or configure a supported version manager for non-interactive shells, then reconnect.`,
+    };
   }
   const external = probe.externalServer ?? null;
   if (external !== null && external.managed !== true && !isExowattServerCommand(external.command)) {
@@ -658,8 +663,6 @@ export function makeExowattPrepareRemoteRunner(
         : {}),
     });
     switch (decision.kind) {
-      case "passthrough":
-        return runner;
       case "fail":
         return yield* new SshLaunchError({ message: decision.message, stdout: probeResult.stdout });
       case "ready": {

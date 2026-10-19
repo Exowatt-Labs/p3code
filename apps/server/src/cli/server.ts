@@ -7,6 +7,7 @@ import { Command, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import * as ServerConfig from "../config.ts";
+import * as HarnessLaunchEnvironment from "../provider/HarnessLaunchEnvironment.ts";
 import { awaitLauncherLoss } from "../launcherWatch.ts";
 import { runServer } from "../server.ts";
 import { type CliServerFlags, resolveServerConfig, sharedServerCommandFlags } from "./config.ts";
@@ -24,7 +25,13 @@ const runServerCommand = (
   Effect.gen(function* () {
     const logLevel = yield* GlobalFlag.LogLevel;
     const config = yield* resolveServerConfig(flags, logLevel, options);
-    const run = runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config));
+    // exowatt: HarnessLaunchEnvironment sits beside ServerConfig at the outermost level so every
+    // harness spawn site (provider drivers, MCP commands) can require it; wiring it
+    // deeper in server.ts once left the provider layer without it (see #109 follow-up).
+    const run = runServer.pipe(
+      Effect.provide(HarnessLaunchEnvironment.layer),
+      Effect.provideService(ServerConfig.ServerConfig, config),
+    );
     if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
     return yield* Effect.raceFirst(
       run,

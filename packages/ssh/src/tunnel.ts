@@ -1171,6 +1171,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   readonly authOptions: SshAuth.SshAuthOptions;
   readonly remoteServerKind: "external" | "managed" | null;
   readonly scope: Scope.Closeable;
+  readonly runner?: RemoteT3RunnerOptions;
 }): Effect.fn.Return<
   SshTunnelEntry,
   SshCommandError | SshInvalidTargetError | SshReadinessError,
@@ -1616,6 +1617,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           authOptions,
           remoteServerKind: remoteLaunch.remoteServerKind,
           scope: entryScope,
+          ...(input.runner === undefined ? {} : { runner: input.runner }),
         }),
     }).pipe(
       Effect.onExit((exit) =>
@@ -1728,6 +1730,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       remotePort: entry.remotePort,
       cause: readinessExit.cause,
     });
+    // Closing a stale forward must not run the manager-owned remote stop.
+    tunnels.delete(key);
     yield* closeTunnelEntry(entry);
     return null;
   });
@@ -1739,41 +1743,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     runner?: RemoteT3RunnerOptions,
     existingEntry?: SshTunnelEntry | null,
   ): Effect.fn.Return<SshTunnelEntry, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
-    const entry = tunnels.get(key) ?? null;
-
-    if (entry !== null) {
-      yield* Effect.logDebug("ssh.environment.tunnel.existing.check", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-      });
-      const readinessExit = yield* Effect.exit(
-        waitForHttpReady({
-          baseUrl: entry.httpBaseUrl,
-          timeoutMs: Math.max(2_000, probeTimeoutMs * 2),
-          probeTimeoutMs,
-        }),
-      );
-      if (Exit.isSuccess(readinessExit)) {
-        yield* Effect.logDebug("ssh.environment.tunnel.reused", {
-          ...sshTargetLogFields(resolvedTarget),
-          key,
-          localPort: entry.localPort,
-          remotePort: entry.remotePort,
-        });
-        return entry;
-      }
-      yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-        cause: readinessExit.cause,
-      });
-      // Closing a stale forward must not run the manager-owned remote stop.
-      tunnels.delete(key);
-      yield* closeTunnelEntry(entry);
+    if (existingEntry !== undefined && existingEntry !== null) {
+      return existingEntry;
     }
 
     return yield* createTunnelEntry({

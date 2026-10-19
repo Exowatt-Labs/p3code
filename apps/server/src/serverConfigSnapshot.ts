@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 
 import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import type * as ServerConfig from "./config.ts";
+import type * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import type * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import type * as Keybindings from "./keybindings.ts";
@@ -26,7 +27,7 @@ import { withUsageLimitsCommands } from "@t3tools/shared/usageLimits";
 
 import type * as ExternalLauncher from "./process/externalLauncher.ts";
 import type * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
-import type * as ProviderRegistry from "./provider/Services/ProviderRegistry.ts";
+import type * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import type * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 
@@ -53,6 +54,25 @@ export const resolveFileManagerRevealKindForConfig = <E, R>(
   discovery: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
 ) => resolveDiscoveryForConfig(discovery, () => undefined);
 
+export const resolveEditorConfig = <E, R>(
+  availableEditors: ReadonlyArray<EditorId>,
+  revealKind: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
+) =>
+  Effect.gen(function* () {
+    const fileManagerRevealKind = availableEditors.includes("file-manager")
+      ? yield* revealKind
+      : undefined;
+    return {
+      availableEditors,
+      ...(fileManagerRevealKind === undefined
+        ? {}
+        : {
+            shellRevealInFileManager: true,
+            shellRevealInFileManagerKind: fileManagerRevealKind,
+          }),
+    };
+  });
+
 export interface ServerConfigSnapshotServices {
   readonly keybindings: Keybindings.Keybindings["Service"];
   readonly providerRegistry: ProviderRegistry.ProviderRegistry["Service"];
@@ -61,6 +81,7 @@ export interface ServerConfigSnapshotServices {
   readonly serverAuth: EnvironmentAuth.EnvironmentAuth["Service"];
   readonly externalLauncher: ExternalLauncher.ExternalLauncher["Service"];
   readonly remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"];
+  readonly directEndpoints: DirectEndpoints.DirectEndpoints["Service"];
   readonly config: ServerConfig.ServerConfig["Service"];
   readonly managedFolders: ManagedProjectFolders.ManagedProjectFolders["Service"];
   readonly usageLimitSources: UsageLimitSources.UsageLimitSources["Service"];
@@ -83,6 +104,7 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
     serverAuth,
     externalLauncher,
     remoteOpenTargets,
+    directEndpoints,
     config,
     managedFolders,
     usageLimitSources,
@@ -96,12 +118,10 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
   const environment = yield* serverEnvironment.getDescriptor;
   const auth = yield* serverAuth.getDescriptor();
   const scratchWorkspaceRoot = yield* managedFolders.scratchRoot;
-  const availableEditors: ReadonlyArray<EditorId> = yield* resolveAvailableEditorsForConfig(
-    externalLauncher.resolveAvailableEditors(),
+  const editorConfig = yield* resolveEditorConfig(
+    yield* resolveAvailableEditorsForConfig(externalLauncher.resolveAvailableEditors()),
+    resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind()),
   );
-  const fileManagerRevealKind = availableEditors.includes("file-manager")
-    ? yield* resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind())
-    : undefined;
 
   return {
     environment,
@@ -111,10 +131,9 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
     keybindings: keybindingsConfig.keybindings,
     issues: keybindingsConfig.issues,
     providers,
-    availableEditors,
-    // Same discovery-with-timeout treatment as editors: a slow probe must not
-    // stall server.getConfig, so it degrades to no targets.
+    ...editorConfig,
     remoteOpenTargets: yield* resolveAvailableEditorsForConfig(remoteOpenTargets.resolveTargets()),
+    directEndpoints: yield* resolveAvailableEditorsForConfig(directEndpoints.resolve()),
     observability: {
       logsDirectoryPath: config.logsDir,
       localTracingEnabled: true,
@@ -127,14 +146,10 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
     },
     settings,
     shellResumeCompletionMarker: true,
-    ...(fileManagerRevealKind === undefined
-      ? {}
-      : {
-          shellRevealInFileManager: true,
-          shellRevealInFileManagerKind: fileManagerRevealKind,
-        }),
     threadResumeCompletionMarker: true,
     threadSnapshotPagination: true,
+    threadFind: true,
+    threadFindProgressive: true,
     ...Option.match(scratchWorkspaceRoot, {
       onNone: () => ({}),
       onSome: (root) => ({ scratchWorkspaceRoot: root }),

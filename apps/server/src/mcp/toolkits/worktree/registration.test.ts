@@ -30,6 +30,21 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as PreviewManager from "../../../preview/Manager.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+// exowatt: services the P3 toolkits declare.
+import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
+import * as DirectEndpoints from "../../../environment/DirectEndpoints.ts";
+import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
+import * as EnvironmentTheme from "../../../environmentTheme.ts";
+import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
+import * as ExowattThreadHubStore from "../../../exowattThreadHub/ExowattThreadHubStore.ts";
+import * as ExternalLauncher from "../../../process/externalLauncher.ts";
+import * as FeadsBridge from "../../../feads/FeadsBridge.ts";
+import * as FeadsService from "../../../feads/FeadsService.ts";
+import * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchEnvironment.ts";
+import * as Keybindings from "../../../keybindings.ts";
+import * as ProviderMaintenanceRunner from "../../../provider/providerMaintenanceRunner.ts";
+import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
+import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpSessionRegistry from "../../McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
@@ -57,6 +72,23 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
+  // exowatt: the P3 toolkits register on the same server.
+  Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
+  Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+  Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+  Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
+  Layer.mock(ExowattConnectorAutoConnect.ExowattConnectorAutoConnect)({}),
+  Layer.mock(ExowattThreadHubStore.ExowattThreadHubStore)({}),
+  Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+  Layer.mock(FeadsBridge.FeadsBridge)({}),
+  Layer.mock(FeadsService.FeadsService)({}),
+  Layer.mock(HarnessLaunchEnvironment.HarnessLaunchEnvironment)({
+    forChild: (overlay) => ({ ...process.env, ...overlay }),
+  }),
+  Layer.mock(Keybindings.Keybindings)({}),
+  Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
+  Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+  Layer.mock(UsageLimitSources.UsageLimitSources)({}),
 );
 
 const ToolsListPayload = Schema.fromJsonString(

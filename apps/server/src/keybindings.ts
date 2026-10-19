@@ -577,6 +577,9 @@ const make = Effect.gen(function* () {
       }
       if (defaultsToAppend.length > 0) {
         yield* writeConfigAtomically([...defaultsToAppend, ...customConfig]);
+      } else if (migration.changed) {
+        // exowatt: persist a migrated default (e.g. the Open Settings shortcut) on its own.
+        yield* writeConfigAtomically(customConfig);
       }
       const settledLateDefaults = pendingLateDefaults.filter(
         (late) => !skippedDefaults.includes(late.rule),

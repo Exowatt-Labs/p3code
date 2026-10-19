@@ -77,6 +77,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       pairCommand,
       authCommand,
       browserCommand,
+      agentCommand, // exowatt: `t3 agent token` for outside agents on /mcp
       projectCommand,
       serviceCommand,
       updateCommand,

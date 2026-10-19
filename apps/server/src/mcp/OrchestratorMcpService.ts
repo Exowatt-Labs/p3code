@@ -52,7 +52,6 @@ import {
   type OrchestratorMcpThreadWaitResult,
   type ProviderInstanceId,
   type ProviderInteractionMode,
-  type ProviderInstanceId,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   type RuntimeMode,
@@ -280,19 +279,6 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
       ? {}
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),
   };
-}
-
-/**
- * The target provider's advertised runtime modes, used to resolve a
- * requested "auto" runtime mode without special-casing a provider name:
- * any provider whose `supportedRuntimeModes` omits "auto" (Pi today) is
- * treated the same way.
- */
-function supportedRuntimeModesFor(
-  providers: ReadonlyArray<ServerProvider>,
-  instanceId: ProviderInstanceId,
-): ReadonlyArray<RuntimeMode> | undefined {
-  return providers.find((provider) => provider.instanceId === instanceId)?.supportedRuntimeModes;
 }
 
 function providerConstraints(
@@ -626,7 +612,19 @@ export function resolveRuntimeMode(
   target?: Pick<ResolvedTarget, "modelSelection" | "supportedRuntimeModes">,
 ): Effect.Effect<RuntimeMode, OrchestratorMcpFailure> {
   const inherited = requested === undefined || requested === "inherit";
-  const resolved = inherited ? parentMode : requested;
+  let resolved = inherited ? parentMode : requested;
+  // exowatt (#250): "auto" has no universal meaning: Codex-style providers
+  // treat it as a real automated mode, but Pi has no "auto" mode at all. When
+  // the target provider cannot run "auto", never refuse it or let it collapse
+  // to "approval-required" (that is what makes every tool call prompt for
+  // approval). Fall back to the parent's own effective mode instead — which
+  // can never escalate past the parent — and only drop further to
+  // "auto-accept-edits" when the parent's mode is itself "auto" (e.g. the
+  // parent is running "auto" on a different provider that does support it).
+  const autoFallback = resolved === "auto" && !targetSupportsAuto(target?.supportedRuntimeModes);
+  if (autoFallback) {
+    resolved = parentMode === "auto" ? "auto-accept-edits" : parentMode;
+  }
   if (runtimeModeRank(resolved) > runtimeModeRank(parentMode)) {
     return Effect.fail(
       failure(
@@ -639,7 +637,7 @@ export function resolveRuntimeMode(
   if (supported === undefined || supported.length === 0 || supported.includes(resolved)) {
     return Effect.succeed(resolved);
   }
-  if (!inherited) {
+  if (!inherited && !autoFallback) {
     return Effect.fail(
       failure(
         "invalid_request",
@@ -1400,10 +1398,16 @@ const make = Effect.gen(function* () {
         model === inheritedSelection.model &&
         requestedOptions === undefined
       ) {
-        return { modelSelection: inheritedSelection };
+        return {
+          modelSelection: inheritedSelection,
+          supportedRuntimeModes: provider.supportedRuntimeModes,
+        };
       }
       if (requestedOptions !== undefined) {
-        return { modelSelection: { instanceId, model, options: requestedOptions } };
+        return {
+          modelSelection: { instanceId, model, options: requestedOptions },
+          supportedRuntimeModes: provider.supportedRuntimeModes,
+        };
       }
       // A target that only overrides the model (same or different provider
       // instance) still inherits the parent's effort/reasoning level unless
@@ -1418,13 +1422,9 @@ const make = Effect.gen(function* () {
       );
       return {
         modelSelection:
-          instanceId === inheritedSelection.instanceId &&
-          model === inheritedSelection.model &&
-          requestedOptions === undefined
-            ? inheritedSelection
-            : requestedOptions === undefined
-              ? { instanceId, model }
-              : { instanceId, model, options: requestedOptions },
+          inheritedOptions.length > 0
+            ? { instanceId, model, options: inheritedOptions }
+            : { instanceId, model },
         supportedRuntimeModes: provider.supportedRuntimeModes,
       };
     });

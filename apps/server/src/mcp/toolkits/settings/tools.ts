@@ -25,10 +25,11 @@ import {
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { Tool, Toolkit } from "effect/unstable/ai";
+import { Tool, Toolkit } from "effect/ai";
 
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerRuntimeConfig from "../../../config.ts";
+import * as DirectEndpoints from "../../../environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
@@ -37,7 +38,7 @@ import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
 import * as ExternalLauncher from "../../../process/externalLauncher.ts";
 import * as ProviderMaintenanceRunner from "../../../provider/providerMaintenanceRunner.ts";
-import * as ProviderRegistry from "../../../provider/Services/ProviderRegistry.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettingsService from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -53,6 +54,7 @@ const dependencies = [
   EnvironmentAuth.EnvironmentAuth,
   ExternalLauncher.ExternalLauncher,
   RemoteOpenTargets.RemoteOpenTargets,
+  DirectEndpoints.DirectEndpoints,
   ManagedProjectFolders.ManagedProjectFolders,
   UsageLimitSources.UsageLimitSources,
   // `theme_set` writes the environment's settings.json atomically.

@@ -6,7 +6,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import { HttpServerResponse } from "effect/unstable/http";
+import { HttpServerResponse } from "effect/http";
 
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as McpToolVisibility from "./McpToolVisibility.ts";
@@ -17,9 +17,13 @@ const providerScope = (
   capabilities: McpInvocationScope["capabilities"] = new Set(["preview", "orchestration"]),
 ): McpInvocationScope => ({
   environmentId,
-  threadId: ThreadId.make("thread-1"),
-  providerSessionId: "provider-session-1",
-  providerInstanceId: ProviderInstanceId.make("codex"),
+  requestNamespace: "provider-session-1",
+  thread: {
+    threadId: ThreadId.make("thread-1"),
+    providerSessionId: "provider-session-1",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  },
+  client: undefined,
   capabilities,
   issuedAt: 0,
 });

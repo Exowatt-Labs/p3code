@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { afterAll } from "vite-plus/test";
-import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   EXOWATT_P3_SERVER_COMPAT,
@@ -82,11 +82,10 @@ const decide = (
   });
 
 describe("exowatt remote server decision", () => {
-  it("passes through when the remote has no node so upstream reports it", () => {
-    assert.deepStrictEqual(decide({ node: false }), {
-      kind: "passthrough",
-      reason: "node-missing",
-    });
+  it("fails when the remote has no node instead of handing upstream's archive runner back", () => {
+    const decision = decide({ node: false });
+    assert.strictEqual(decision.kind, "fail");
+    assert.include(decision.kind === "fail" ? decision.message : "", "missing node on PATH");
   });
 
   it("installs the bundled build when nothing compatible is installed", () => {
@@ -592,14 +591,18 @@ describe("exowatt prepareRemoteRunner", () => {
     }).pipe(Effect.provide(spawner.layer));
   });
 
-  it.effect("keeps upstream's runner when the remote has no node", () => {
-    const spawner = makeSpawner(['{"node":false}\n']);
-    return Effect.gen(function* () {
-      const prepared = yield* prepare()(target, runner, {});
-      assert.deepStrictEqual(prepared, runner);
-      assert.equal(spawner.spawned.length, 1);
-    }).pipe(Effect.provide(spawner.layer));
-  });
+  it.effect(
+    "fails rather than hand back upstream's archive runner when the remote has no node",
+    () => {
+      const spawner = makeSpawner(['{"node":false}\n']);
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(prepare()(target, runner, {}));
+        assert.instanceOf(error, SshLaunchError);
+        assert.include(error.message, "missing node on PATH");
+        assert.equal(spawner.spawned.length, 1);
+      }).pipe(Effect.provide(spawner.layer));
+    },
+  );
 
   it.effect("fails before uploading when phi is missing", () => {
     const spawner = makeSpawner([`${JSON.stringify({ ...baseProbe, phiPath: "" })}\n`]);

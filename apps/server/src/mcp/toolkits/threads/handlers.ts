@@ -8,6 +8,7 @@
 // thread as `senderThreadId`. `thread_listen` is the push half of "push, not
 // poll": it parks on the v2 domain-event stream and returns only when the
 // watched thread reaches a milestone.
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- synchronous ids for P3 commands and messages.
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -83,6 +84,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ThreadsToolkit } from "./tools.ts";
 
 /** Longest a single `thread_listen` call blocks before returning `timeout`. */
@@ -125,9 +127,7 @@ const iso = (value: DateTime.DateTime) => DateTime.formatIso(value);
 const isoOrNull = (value: DateTime.DateTime | null | undefined) =>
   value === null || value === undefined ? null : DateTime.formatIso(value);
 
-// ---------------------------------------------------------------------------
 // Pure projections, shared by the tools and their tests.
-// ---------------------------------------------------------------------------
 
 /** Mirrors the client shell model: any pending request except a user question or auth refresh. */
 const hasPendingApprovals = (shell: Shell) =>
@@ -522,9 +522,7 @@ export function threadsDiffRange(
   return { fromTurnCount: input.fromTurnCount, toTurnCount: input.toTurnCount, full: false };
 }
 
-// ---------------------------------------------------------------------------
 // Effectful helpers.
-// ---------------------------------------------------------------------------
 
 const toolError = (tool: ThreadsToolName, threadId: ThreadId | null, detail: string) =>
   new ThreadsToolError({ tool, threadId, detail });
@@ -658,9 +656,7 @@ const threadCommand = (
     return { threadId, sequence } satisfies ThreadsMutationResult;
   });
 
-// ---------------------------------------------------------------------------
 // Projects.
-// ---------------------------------------------------------------------------
 
 const projectList = Effect.fn("ThreadsToolkit.project_list")(function* (
   _input: Record<string, never>,
@@ -750,9 +746,7 @@ const projectDelete = Effect.fn("ThreadsToolkit.project_delete")(function* (
   return { projectId: project.id, title: project.title, workspaceRoot: project.workspaceRoot };
 });
 
-// ---------------------------------------------------------------------------
 // Thread reads.
-// ---------------------------------------------------------------------------
 
 const threadList = Effect.fn("ThreadsToolkit.thread_list")(function* (
   input: ThreadsThreadListInput,
@@ -954,9 +948,7 @@ const threadDiff = Effect.fn("ThreadsToolkit.thread_diff")(function* (
   };
 });
 
-// ---------------------------------------------------------------------------
 // Thread mutations.
-// ---------------------------------------------------------------------------
 
 const threadForward = Effect.fn("ThreadsToolkit.thread_forward")(function* (
   input: ThreadsForwardInput,
@@ -1392,9 +1384,7 @@ const threadRevert = Effect.fn("ThreadsToolkit.thread_revert")(function* (
   return { threadId: input.threadId, sequence };
 });
 
-// ---------------------------------------------------------------------------
 // Listening.
-// ---------------------------------------------------------------------------
 
 const threadListen = Effect.fn("ThreadsToolkit.thread_listen")(function* (
   input: ThreadsListenInput,
@@ -1483,4 +1473,41 @@ export const threadsHandlers = {
   thread_listen: threadListen,
 } satisfies Parameters<typeof ThreadsToolkit.toLayer>[0];
 
-export const ThreadsToolkitHandlersLive = ThreadsToolkit.toLayer(threadsHandlers);
+// exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
+const refuse = (tool: ThreadsToolName) => () =>
+  toolError(
+    tool,
+    null,
+    `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability.`,
+  );
+
+export const ThreadsToolkitHandlersLive = McpToolAccess.toLayer(ThreadsToolkit, {
+  project_list: McpToolAccess.usesCommandCenter(refuse("project_list"), projectList),
+  project_create: McpToolAccess.usesCommandCenter(refuse("project_create"), projectCreate),
+  project_update: McpToolAccess.usesCommandCenter(refuse("project_update"), projectUpdate),
+  project_delete: McpToolAccess.usesCommandCenter(refuse("project_delete"), projectDelete),
+  thread_list: McpToolAccess.usesCommandCenter(refuse("thread_list"), threadList),
+  thread_search: McpToolAccess.usesCommandCenter(refuse("thread_search"), threadSearch),
+  thread_status: McpToolAccess.usesCommandCenter(refuse("thread_status"), threadStatus),
+  thread_detail: McpToolAccess.usesCommandCenter(refuse("thread_detail"), threadDetail),
+  thread_transcript: McpToolAccess.usesCommandCenter(refuse("thread_transcript"), threadTranscript),
+  thread_summaries: McpToolAccess.usesCommandCenter(refuse("thread_summaries"), threadSummaries),
+  thread_diff: McpToolAccess.usesCommandCenter(refuse("thread_diff"), threadDiff),
+  thread_forward: McpToolAccess.usesCommandCenter(refuse("thread_forward"), threadForward),
+  thread_create: McpToolAccess.usesCommandCenter(refuse("thread_create"), threadCreate),
+  thread_update: McpToolAccess.usesCommandCenter(refuse("thread_update"), threadUpdate),
+  thread_respond: McpToolAccess.usesCommandCenter(refuse("thread_respond"), threadRespond),
+  thread_interrupt: McpToolAccess.usesCommandCenter(refuse("thread_interrupt"), threadInterrupt),
+  thread_stop: McpToolAccess.usesCommandCenter(refuse("thread_stop"), threadStop),
+  thread_delete: McpToolAccess.usesCommandCenter(refuse("thread_delete"), threadDelete),
+  thread_pin: McpToolAccess.usesCommandCenter(refuse("thread_pin"), threadPin),
+  thread_unpin: McpToolAccess.usesCommandCenter(refuse("thread_unpin"), threadUnpin),
+  thread_pin_reorder: McpToolAccess.usesCommandCenter(
+    refuse("thread_pin_reorder"),
+    threadPinReorder,
+  ),
+  thread_snooze: McpToolAccess.usesCommandCenter(refuse("thread_snooze"), threadSnooze),
+  thread_unsnooze: McpToolAccess.usesCommandCenter(refuse("thread_unsnooze"), threadUnsnooze),
+  thread_revert: McpToolAccess.usesCommandCenter(refuse("thread_revert"), threadRevert),
+  thread_listen: McpToolAccess.usesCommandCenter(refuse("thread_listen"), threadListen),
+} satisfies McpToolAccess.Handlers<typeof ThreadsToolkit.tools>);

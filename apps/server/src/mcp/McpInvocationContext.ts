@@ -1,5 +1,6 @@
 import {
   type AuthMcpClientAccess,
+  type AuthSessionId,
   type EnvironmentId,
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
@@ -53,23 +54,10 @@ export interface McpInvocationScope {
   readonly requestNamespace: string;
   readonly thread: McpThreadCaller | undefined;
   readonly client: McpClientCaller | undefined;
-}
-
-/** A credential the server issued to one provider session, bound to the thread it runs. */
-export interface McpProviderSessionScope extends McpInvocationScopeBase {
-  // Optional so upstream's provider-shaped scopes (no principal) keep working:
-  // anything that is not an environment session is a provider session.
-  readonly principal?: "provider-session";
-  readonly threadId: ThreadId;
-  readonly providerSessionId: string;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly capabilities: ReadonlySet<McpCapability>;
-  readonly issuedAt: number;
   /**
    * exowatt: set when the bearer is an environment auth session (`t3 agent
-   * token`) rather than a provider-session credential. Such a caller has no
-   * thread: `threadId`, `providerSessionId` and `providerInstanceId` are
-   * placeholders that match no real record, and it only holds the
+   * token`) rather than a provider-session or OAuth MCP-client credential.
+   * Such a caller has no thread and no OAuth client grant; it only holds the
    * "command-center" capability, so every upstream tool refuses it.
    */
   readonly environmentSession?: {
@@ -78,9 +66,9 @@ export interface McpProviderSessionScope extends McpInvocationScopeBase {
   };
 }
 
-/** exowatt: the calling thread, or null for an environment-session (`t3 agent token`) caller. */
+/** exowatt: the calling thread, or null for an outside (`t3 agent token` or OAuth) caller. */
 export const callerThreadId = (scope: McpInvocationScope): ThreadId | null =>
-  scope.environmentSession === undefined ? scope.threadId : null;
+  scope.thread?.threadId ?? null;
 
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,

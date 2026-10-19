@@ -411,7 +411,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepEqual(rulesFor("thread.pin"), ["mod+shift+p"]);
       assert.deepEqual(rulesFor("settings.open"), ["mod+,"]);
       assert.deepEqual(rulesFor("commandPalette.toggle"), ["mod+k"]);
-    }).pipe(Effect.provide(makeKeybindingsLayer())),
+    }).pipe(Effect.provide(layerKeybindings())),
   );
 
   it.effect("leaves an untouched upstream keybindings file's thread.pin alone", () =>
@@ -433,7 +433,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.isTrue(
         persisted.some((entry) => entry.command === "settings.open" && entry.key === "mod+,"),
       );
-    }).pipe(Effect.provide(makeKeybindingsLayer())),
+    }).pipe(Effect.provide(layerKeybindings())),
   );
 
   it.effect("skips conflicting default keybindings on startup and logs a detailed warning", () => {

@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ClientSettingsToolkit } from "./tools.ts";
 
 type Deps = McpInvocationContext.McpInvocationContext | ServerSettings.ServerSettingsService;
@@ -71,5 +72,17 @@ export const clientSettingsHandlers = {
   client_settings_push_get: clientSettingsPushGet,
 } satisfies Parameters<typeof ClientSettingsToolkit.toLayer>[0];
 
-export const ClientSettingsToolkitHandlersLive =
-  ClientSettingsToolkit.toLayer(clientSettingsHandlers);
+// exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
+const refuse = (tool: ClientSettingsToolName) => () =>
+  toolError(tool, `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`);
+
+export const ClientSettingsToolkitHandlersLive = McpToolAccess.toLayer(ClientSettingsToolkit, {
+  client_settings_apply: McpToolAccess.usesCommandCenter(
+    refuse("client_settings_apply"),
+    clientSettingsApply,
+  ),
+  client_settings_push_get: McpToolAccess.usesCommandCenter(
+    refuse("client_settings_push_get"),
+    clientSettingsPushGet,
+  ),
+} satisfies McpToolAccess.Handlers<typeof ClientSettingsToolkit.tools>);

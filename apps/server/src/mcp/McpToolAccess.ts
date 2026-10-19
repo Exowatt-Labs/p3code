@@ -1,4 +1,5 @@
 import {
+  EXOWATT_THREADS_MCP_CAPABILITY,
   OrchestratorMcpFailure,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -191,6 +192,28 @@ export const startsThreads = <P, A, E, R>(
       };
       return yield* handle(params, started);
     }),
+  );
+
+/**
+ * exowatt: the P3 toolkits (Threads, Hub, focus, settings, harness, client
+ * settings). Their access rule is the "command-center" capability, which only
+ * P3 grants: to `t3 agent token` environment sessions, and to provider
+ * sessions while the user's agent-tool settings allow it. OAuth clients never
+ * hold it. `refuse` builds the toolkit's own error, so the refusal keeps the
+ * shape its tools advertise; handlers may still apply narrower rules.
+ */
+export const usesCommandCenter = <P, A, E, R, F>(
+  refuse: () => F,
+  handle: (params: P) => Effect.Effect<A, E, R>,
+) =>
+  declare((params: P) =>
+    McpInvocationContext.McpInvocationContext.pipe(
+      Effect.flatMap((scope): Effect.Effect<A, E | F, R> =>
+        scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)
+          ? handle(params)
+          : Effect.fail(refuse()),
+      ),
+    ),
   );
 
 const fullAccessRequired =

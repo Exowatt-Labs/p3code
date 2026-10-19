@@ -66,9 +66,13 @@ function environmentSession(): McpInvocationScope {
 function providerSession(): McpInvocationScope {
   return {
     environmentId: EnvironmentId.make("environment-1"),
-    threadId: ThreadId.make("thread-1"),
-    providerSessionId: "session-1",
-    providerInstanceId: ProviderInstanceId.make("phi"),
+    requestNamespace: "session-1",
+    thread: {
+      threadId: ThreadId.make("thread-1"),
+      providerSessionId: "session-1",
+      providerInstanceId: ProviderInstanceId.make("phi"),
+    },
+    client: undefined,
     capabilities: new Set(["command-center"]),
     issuedAt: 0,
   };

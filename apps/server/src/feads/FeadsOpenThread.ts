@@ -21,6 +21,7 @@ import {
   MessageId,
   ThreadId,
 } from "@t3tools/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- synchronous ids for P3 commands and messages.
 import * as NodeCrypto from "node:crypto";
 
 import * as Effect from "effect/Effect";
