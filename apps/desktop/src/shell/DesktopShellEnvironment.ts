@@ -66,6 +66,7 @@ export class DesktopShellEnvironment extends Context.Service<
   {
     // Reuses the installation result; false leaves server hydration enabled.
     readonly installIntoProcess: Effect.Effect<boolean>;
+    readonly harnessEnvironment: Effect.Effect<EnvironmentPatch | undefined>;
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
 
@@ -451,10 +452,9 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     const fullEnvironment: EnvironmentPatch = {};
 
     for (const shell of listLoginShellCandidates(config.platform, config.env.SHELL)) {
-      Object.assign(
-        shellEnvironment,
-        yield* readLoginShellEnvironment(shell, LOGIN_SHELL_ENV_NAMES),
-      );
+      const capture = yield* readLoginShellEnvironment(shell, LOGIN_SHELL_ENV_NAMES);
+      Object.assign(shellEnvironment, capture.allowlisted);
+      Object.assign(fullEnvironment, capture.full);
       if (shellEnvironment.PATH) break;
     }
 
@@ -576,20 +576,34 @@ export const reconcileHarnessEnvironment = (
   return result;
 };
 
+interface ShellEnvironmentInstallation {
+  /** Whether the login/profile environment was installed; false leaves server hydration enabled. */
+  readonly installed: boolean;
+  /** exowatt: the full login-shell capture handed to harness children (Feads/MCP credentials). */
+  readonly harnessEnvironment: EnvironmentPatch | undefined;
+}
+
 const installShellEnvironment = (
   config: ShellEnvironmentConfig,
 ): Effect.Effect<
-  boolean,
+  ShellEnvironmentInstallation,
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
 > => {
   if (config.platform === "win32") {
-    return installWindowsEnvironment(config).pipe(Effect.as(undefined));
+    return installWindowsEnvironment(config).pipe(
+      Effect.map((installed) => ({ installed, harnessEnvironment: undefined })),
+    );
   }
   if (config.platform === "darwin" || config.platform === "linux") {
-    return installPosixEnvironment(config).pipe(Effect.as(true));
+    return installPosixEnvironment(config).pipe(
+      Effect.map((environment) => ({
+        installed: true,
+        harnessEnvironment: Object.keys(environment).length > 0 ? environment : undefined,
+      })),
+    );
   }
-  return Effect.succeed(false);
+  return Effect.succeed({ installed: false, harnessEnvironment: undefined });
 };
 
 /** @public Service construction is part of the canonical Effect module API. */
@@ -604,6 +618,12 @@ export const make = Effect.gen(function* () {
         env: process.env,
         platform: environment.platform,
       }).pipe(
+        Effect.tap(({ harnessEnvironment: captured }) =>
+          Effect.sync(() => {
+            capturedHarnessEnvironment = captured;
+          }),
+        ),
+        Effect.map(({ installed }) => installed),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.withSpan("desktop.shellEnvironment.installIntoProcess"),

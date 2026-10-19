@@ -19,7 +19,6 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
-import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
 
@@ -39,13 +38,16 @@ const isDesktopBackendObservabilitySettingsReadError = Schema.is(
   DesktopBackendConfiguration.DesktopBackendObservabilitySettingsReadError,
 );
 
-const layerShellEnvironment = (prepared = true) =>
+const layerShellEnvironment = (prepared = true, harnessEnvironment?: Record<string, string>) =>
   Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
     installIntoProcess: Effect.succeed(prepared),
+    harnessEnvironment: Effect.succeed(harnessEnvironment),
   });
 
-const layerBackendConfiguration = (prepared = true) =>
-  DesktopBackendConfiguration.layer.pipe(Layer.provide(layerShellEnvironment(prepared)));
+const layerBackendConfiguration = (prepared = true, harnessEnvironment?: Record<string, string>) =>
+  DesktopBackendConfiguration.layer.pipe(
+    Layer.provide(layerShellEnvironment(prepared, harnessEnvironment)),
+  );
 
 const layerServerExposure = Layer.succeed(DesktopServerExposure.DesktopServerExposure, {
   getState: Effect.die("unexpected getState"),
@@ -125,6 +127,7 @@ const withHarness = <A, E, R>(
     | DesktopBackendConfiguration.DesktopBackendConfiguration
   >,
   prepared = true,
+  harnessEnvironment?: Record<string, string>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -134,15 +137,9 @@ const withHarness = <A, E, R>(
 
     return yield* effect.pipe(
       Effect.provide(
-        layerBackendConfiguration(prepared).pipe(
+        layerBackendConfiguration(prepared, harnessEnvironment).pipe(
           Layer.provideMerge(layerServerExposure),
           Layer.provideMerge(DesktopAppSettings.layerTest()),
-          Layer.provideMerge(
-            Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
-              installIntoProcess: Effect.void,
-              harnessEnvironment: Effect.succeed(harnessEnvironment),
-            }),
-          ),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
           Layer.provideMerge(layerEnvironment(baseDir)),
@@ -306,6 +303,7 @@ describe("DesktopBackendConfiguration", () => {
         });
         assert.notProperty(config.env, "SLACK_USER_TOKEN");
       }),
+      true,
       {
         SLACK_USER_TOKEN: "secret-marker",
         OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example",

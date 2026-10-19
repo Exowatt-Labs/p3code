@@ -114,7 +114,7 @@ describe("DesktopEnvironment", () => {
 
       assert.equal(environment.isDevelopment, false);
       assert.equal(environment.branding.baseName, "P3 Code");
-      assert.equal(environment.displayName, "P3 Code (Alpha)");
+      assert.equal(environment.displayName, "P3 Code (Beta)");
       assert.equal(environment.appUserModelId, "com.exowatt.p3code");
       assert.equal(environment.stateDir, "/tmp/t3/userdata");
       assert.equal(environment.logDir, "/tmp/t3/userdata/logs");
