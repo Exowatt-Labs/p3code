@@ -96,8 +96,12 @@ describe("composer list continuation before trailing paragraph", () => {
       await pressShiftEnter();
       expect(editor!.readSnapshot().value).toBe(`${before}\n- ${separator}following paragraph`);
       expect(editor!.readSnapshot().expandedCursor).toBe(`${before}\n- `.length);
-      const anchor = window.getSelection()?.anchorNode;
-      expect(anchor?.parentElement?.closest("p")?.textContent).toBe("- ");
+      // Plain mode keeps the marker as paragraph text; rich mode renders upstream's
+      // real list item, so only the serialized value and cursor are comparable there.
+      if (!richText) {
+        const anchor = window.getSelection()?.anchorNode;
+        expect(anchor?.parentElement?.closest("p")?.textContent).toBe("- ");
+      }
       await pressShiftEnter();
       expect(editor!.readSnapshot().value).toBe(`${before}\n${separator}following paragraph`);
       expect(editor!.readSnapshot().expandedCursor).toBe(`${before}\n`.length);

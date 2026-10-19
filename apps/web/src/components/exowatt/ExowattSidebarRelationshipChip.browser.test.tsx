@@ -29,7 +29,9 @@ afterEach(async () => {
 });
 
 // The parent stands in for the sidebar row, which must never see the chip's events.
-async function render(originOverride: ExowattSidebarOrigin | undefined = origin) {
+// Rest args rather than a default: an explicit `undefined` must mean "no lineage".
+async function render(...args: [originOverride?: ExowattSidebarOrigin | undefined]) {
+  const originOverride = args.length === 0 ? origin : args[0];
   const onNavigate = vi.fn();
   const onRowClick = vi.fn();
   const onRowKeyDown = vi.fn();
