@@ -368,6 +368,12 @@ export default defineConfig({
           "shadcn/no-restyle": "off",
           "shadcn/no-unknown-classes": "off",
           "shadcn/require-static-classes": "off",
+          // The vendored hooks keep their own memoization and animation refs; the
+          // React Compiler skips what it cannot compile, as it did before.
+          "react/exhaustive-effect-dependencies": "off",
+          "react/refs": "off",
+          "react/set-state-in-effect": "off",
+          "t3code/no-manual-memo": "off",
         },
       },
       {

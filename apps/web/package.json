@@ -71,9 +71,11 @@
     "react-dom": "19.2.6",
     "react-markdown": "^10.1.0",
     "remark-gfm": "catalog:",
+    "simple-icons": "16.31.0",
     "tailwind-merge": "^3.4.0",
     "unbash": "^5.0.0",
     "use-sync-external-store": "^1.6.0",
+    "zod": "4.1.12",
     "zustand": "^5.0.11"
   },
   "devDependencies": {
@@ -91,6 +93,7 @@
     "@vitejs/plugin-react": "^6.1.2",
     "@vitest/browser-playwright": "5.0.1",
     "compression": "^1.8.2",
+    "fake-indexeddb": "6.2.5",
     "oxc-transform-react": "~0.152.0",
     "playwright": "1.60.0",
     "tailwindcss": "^4.0.0",
