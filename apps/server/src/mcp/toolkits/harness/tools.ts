@@ -37,8 +37,8 @@ import {
   HarnessToolError,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
-import { Tool, Toolkit } from "effect/unstable/ai";
-import { ChildProcessSpawner } from "effect/unstable/process";
+import { Tool, Toolkit } from "effect/ai";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../../../config.ts";

@@ -1,7 +1,7 @@
 // Exowatt distro: the thread Hub toolkit. Tool names are a wire contract;
 // keep them stable.
 import { ThreadHubPinInput, ThreadHubPinResult, ThreadHubToolError } from "@t3tools/contracts";
-import { Tool, Toolkit } from "effect/unstable/ai";
+import { Tool, Toolkit } from "effect/ai";
 
 import * as ExowattThreadHubStore from "../../../exowattThreadHub/ExowattThreadHubStore.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";

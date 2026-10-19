@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { HttpBody, HttpClientRequest, HttpClientResponse } from "effect/unstable/http";
+import { HttpBody, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
 import type { PreparedConnection } from "../connection/model.ts";
