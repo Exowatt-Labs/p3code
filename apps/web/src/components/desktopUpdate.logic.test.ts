@@ -74,7 +74,7 @@ describe("desktop update button state", () => {
         availableVersion: "1.2.0",
         downloadedVersion: "1.2.0",
       }),
-    ).toContain("1.2.0 downloaded");
+    ).toBe("Update 1.2.0 is ready. Restart to update.");
   });
 
   it("keeps install action available after an install error", () => {
@@ -221,12 +221,12 @@ describe("desktop update UI helpers", () => {
     "owner/repo#notes",
     "owner?tab=notes/repo",
     "owner/repo?tab=notes",
-  ])("falls back to upstream for an invalid configured repository: %s", (repository) => {
+  ])("falls back to P3 releases for an invalid configured repository: %s", (repository) => {
     expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-      "https://github.com/pingdotgg/t3code/releases",
+      "https://github.com/Exowatt-Labs/p3code/releases",
     );
     expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-      "https://github.com/pingdotgg/t3code/releases/tag/v1.2.3",
+      "https://github.com/Exowatt-Labs/p3code/releases/tag/v1.2.3",
     );
   });
 

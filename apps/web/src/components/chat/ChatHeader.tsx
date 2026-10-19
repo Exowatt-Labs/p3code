@@ -36,7 +36,6 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-import { useClientSettings } from "../../hooks/useSettings";
 
 interface ChatHeaderProps {
   latestWorkspaceState: import("../../session-logic").WorkspaceState | null;
@@ -80,6 +79,9 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
 }: ChatHeaderProps) {
+  const showWorkspaceStateCallouts = useClientSettings(
+    (settings) => settings["exowatt.workspaceStateCallouts"],
+  );
   const activeProjectName = activeProject?.isScratch ? "No project" : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);

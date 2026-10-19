@@ -118,17 +118,15 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+  // exowatt: P3 wordmark.
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
-      <span
-        className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
-        )}
-      >
-        Code
-      </span>
+    <span
+      className={cn(
+        "-translate-y-px truncate text-sm font-semibold tracking-tight",
+        onBackdrop ? "text-white" : "text-foreground",
+      )}
+    >
+      {APP_BASE_NAME}
     </span>
   );
 }

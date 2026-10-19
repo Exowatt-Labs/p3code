@@ -106,7 +106,11 @@ import { createIncrementalMarkdownPlugin } from "../markdown-incremental";
 import { defaultUrlTransform } from "react-markdown";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import {
+  isThreadLinkHref,
+  parseP3ThreadLinkHref,
+  parseThreadLinkHref,
+} from "@t3tools/shared/threadLinks";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import {
@@ -2471,7 +2475,7 @@ function useChatMarkdownState({
   const markdownUrlTransform = (href: string) => {
     if (parseAssistantCitationHref(href)) return href;
     if (parseComposerContextHref(href)) return href;
-    if (parseThreadLinkHref(href)) return href;
+    if (isThreadLinkHref(href)) return href;
     if (isWindowsDrivePathHref(href)) return href;
     return rewriteMarkdownFileUriHref(href) ?? defaultUrlTransform(href);
   };
@@ -2860,11 +2864,23 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
     if (citation) return <AssistantCitationChip citation={citation} />;
-    const linkedThreadId = href ? parseThreadLinkHref(href) : null;
+    // exowatt: P3 agents write `p3://thread/<id>`; it renders like upstream's thread links.
+    const p3LinkedThreadId = href ? parseP3ThreadLinkHref(href) : null;
+    const linkedThreadId = href ? (parseThreadLinkHref(href) ?? p3LinkedThreadId) : null;
     if (linkedThreadId) {
       const label = hastPlainTextDeep(node) || linkedThreadId;
+      // A p3:// link that names no thread here keeps its href, so the app-wide
+      // thread-link handler can still resolve it in another environment.
+      const fallbackHref = p3LinkedThreadId !== null ? href : undefined;
       return environmentId ? (
-        <MarkdownThreadLink environmentId={environmentId} threadId={linkedThreadId} label={label} />
+        <MarkdownThreadLink
+          environmentId={environmentId}
+          threadId={linkedThreadId}
+          label={label}
+          fallbackHref={fallbackHref}
+        />
+      ) : fallbackHref ? (
+        <a href={fallbackHref}>{label}</a>
       ) : (
         <span>{label}</span>
       );

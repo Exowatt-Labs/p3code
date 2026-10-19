@@ -26,7 +26,11 @@ import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { serverEnvironment, updateOutdatedServer } from "~/state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { manualServerUpdateCommand } from "~/versionSkew";
+import {
+  EXOWATT_P3_SERVER_UPDATE_GUIDANCE,
+  manualServerUpdateCommand,
+  requiresExowattDesktopServerUpdate,
+} from "~/versionSkew";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
@@ -54,6 +58,8 @@ export interface ServerUpdateTarget {
   readonly desktopAppUpdate?: boolean;
   readonly threadContinuation?: boolean;
   readonly targetVersion: string;
+  /** exowatt: the server's current version, so a P3 server is never offered stock `t3`. */
+  readonly serverVersion?: string | undefined;
   readonly continueThreadsAfterServerUpdate?: boolean;
 }
 
@@ -131,7 +137,8 @@ export function ServerUpdatesAction({
   const eligible = targets.filter(
     (target) =>
       target.selfUpdate !== null &&
-      (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate),
+      (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
+      !requiresExowattDesktopServerUpdate(target),
   );
   const handleUpdate = async () => {
     if (pending.current) return;
@@ -145,7 +152,7 @@ export function ServerUpdatesAction({
       if (desktopTargets.length > 0) {
         const confirmed =
           (await requestConfirmDialog(
-            `Update the T3 Code desktop apps on ${desktopTargets.map((target) => target.serverLabel).join(", ")}? They will close and relaunch on those machines.`,
+            `Update the P3 Code desktop apps on ${desktopTargets.map((target) => target.serverLabel).join(", ")}? They will close and relaunch on those machines.`,
           )) ?? true;
         if (!confirmed) return;
       }
@@ -210,6 +217,7 @@ export function ServerUpdateAction({
   desktopAppUpdate = false,
   threadContinuation = false,
   targetVersion,
+  serverVersion,
   label = "Update",
   variant = "outline",
   size = "xs",
@@ -256,7 +264,7 @@ export function ServerUpdateAction({
     if (isDesktopAppUpdate) {
       const confirmed =
         (await requestConfirmDialog(
-          `Update the T3 Code desktop app that runs the ${serverLabel}? It will close and relaunch on that machine.`,
+          `Update the P3 Code desktop app that runs the ${serverLabel}? It will close and relaunch on that machine.`,
         )) ?? true;
       if (!confirmed) {
         return;
@@ -279,6 +287,12 @@ export function ServerUpdateAction({
       <span className="text-muted-foreground text-xs">
         Update the desktop app on that machine to update this server.
       </span>
+    );
+  }
+
+  if (requiresExowattDesktopServerUpdate({ selfUpdate, serverVersion, targetVersion })) {
+    return (
+      <span className="text-muted-foreground text-xs">{EXOWATT_P3_SERVER_UPDATE_GUIDANCE}.</span>
     );
   }
 

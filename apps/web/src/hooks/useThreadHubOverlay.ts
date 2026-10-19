@@ -3,7 +3,6 @@ import type {
   ExowattThreadHubUpsertInput,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { useCallback, useMemo } from "react";
 
 import type { HubArtifactRef } from "../lib/hubArtifacts";
 import { exowattThreadHubEnvironment } from "../state/exowattThreadHub";
@@ -43,35 +42,22 @@ export function useThreadHubOverlay(threadRef: ScopedThreadRef): ThreadHubOverla
     reportFailure: false,
   });
 
-  const write = useCallback(
-    async (input: ExowattThreadHubUpsertInput) =>
-      (await upsert({ environmentId, input }))._tag === "Success",
-    [environmentId, upsert],
-  );
-  const setPinned = useCallback(
-    (ref: ItemRef, pinned: boolean) => write({ threadId, kind: ref.kind, key: ref.key, pinned }),
-    [threadId, write],
-  );
-  const setHidden = useCallback(
-    (ref: ItemRef, hidden: boolean) => write({ threadId, kind: ref.kind, key: ref.key, hidden }),
-    [threadId, write],
-  );
-  const remove = useCallback(
-    async (ref: ItemRef) =>
-      (
-        await deleteEntry({
-          environmentId,
-          input: { threadId, kind: ref.kind, key: ref.key },
-        })
-      )._tag === "Success",
-    [deleteEntry, environmentId, threadId],
-  );
+  const write = async (input: ExowattThreadHubUpsertInput) =>
+    (await upsert({ environmentId, input }))._tag === "Success";
+  const setPinned = (ref: ItemRef, pinned: boolean) =>
+    write({ threadId, kind: ref.kind, key: ref.key, pinned });
+  const setHidden = (ref: ItemRef, hidden: boolean) =>
+    write({ threadId, kind: ref.kind, key: ref.key, hidden });
+  const remove = async (ref: ItemRef) =>
+    (
+      await deleteEntry({
+        environmentId,
+        input: { threadId, kind: ref.kind, key: ref.key },
+      })
+    )._tag === "Success";
 
   const snapshot = query.data;
   const entries = snapshot?.threadId === threadId ? snapshot.entries : NO_ENTRIES;
   const available = snapshot !== null && query.error === null;
-  return useMemo(
-    () => ({ entries, available, setPinned, setHidden, add: write, remove }),
-    [available, entries, remove, setHidden, setPinned, write],
-  );
+  return { entries, available, setPinned, setHidden, add: write, remove };
 }

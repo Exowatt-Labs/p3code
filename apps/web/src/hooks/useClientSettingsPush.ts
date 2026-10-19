@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { primaryServerSettingsAtom } from "../state/server";
-import { useClientSettingsHydrated, useUpdateClientSettings } from "./useSettings";
+import { updateClientSettings, useClientSettingsHydrated } from "./useSettings";
 
 /**
  * Scoped per environment like the default theme: each environment's push is
@@ -61,7 +61,6 @@ export function useClientSettingsPushAdoption(): void {
   const environmentId = useAtomValue(primaryEnvironmentIdAtom);
   const { exowattClientSettingsPush } = useAtomValue(primaryServerSettingsAtom);
   const hydrated = useClientSettingsHydrated();
-  const updateClientSettings = useUpdateClientSettings();
 
   useEffect(() => {
     if (typeof window === "undefined" || environmentId === null) return;
@@ -76,5 +75,5 @@ export function useClientSettingsPushAdoption(): void {
     if (generation === null) return;
     updateClientSettings(exowattClientSettingsPush.patch);
     writeAppliedGeneration(storageKey, generation);
-  }, [environmentId, exowattClientSettingsPush, hydrated, updateClientSettings]);
+  }, [environmentId, exowattClientSettingsPush, hydrated]);
 }

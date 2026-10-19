@@ -1125,9 +1125,17 @@ export function deriveEffectiveComposerModelState(input: {
     ) ??
     normalizeModelSlug(baseModelCandidate, input.selectedProvider) ??
     getDefaultServerModel(input.providers, input.selectedProvider);
-  const instanceSelection = input.selectedInstanceId
-    ? input.draft?.modelSelectionByProvider?.[input.selectedInstanceId]
-    : undefined;
+  // A remembered per-provider model only overrides the thread's own
+  // selection when it was explicitly chosen in this draft. Without this
+  // guard, any non-explicit write to `modelSelectionByProvider` (a sticky
+  // seed, a rolled-back optimistic update, a future bug) would silently
+  // become the model the next send dispatches with, instead of the thread's
+  // real, server-persisted selection.
+  const draftSelectionIsExplicit = input.draft?.modelSelectionExplicit === true;
+  const instanceSelection =
+    draftSelectionIsExplicit && input.selectedInstanceId
+      ? input.draft?.modelSelectionByProvider?.[input.selectedInstanceId]
+      : undefined;
   const legacySelection =
     !draftSelectionIsExplicit ||
     (input.selectedProvider === "antigravity" &&
@@ -4361,6 +4369,29 @@ export function useThreadHasUnsentDraft(threadRef: ScopedThreadRef): boolean {
   return useComposerDraftStore((state) =>
     composerDraftHasUserContent(getComposerDraftState(state, threadRef)),
   );
+}
+
+// exowatt: send reads the model from the draft store at send time, so a model
+// picked moments before sending is the one dispatched (see ChatComposer
+// getSendContext).
+export function readEffectiveComposerModelState(input: {
+  threadRef: ComposerThreadTarget;
+  providers: ReadonlyArray<ServerProvider>;
+  selectedProvider: ProviderDriverKind;
+  selectedInstanceId?: ProviderInstanceId | null | undefined;
+  threadModelSelection: ModelSelection | null | undefined;
+  projectModelSelection: ModelSelection | null | undefined;
+  settings: UnifiedSettings;
+}): EffectiveComposerModelState {
+  return deriveEffectiveComposerModelState({
+    draft: getComposerDraftState(useComposerDraftStore.getState(), input.threadRef),
+    providers: input.providers,
+    selectedProvider: input.selectedProvider,
+    selectedInstanceId: input.selectedInstanceId,
+    threadModelSelection: input.threadModelSelection,
+    projectModelSelection: input.projectModelSelection,
+    settings: input.settings,
+  });
 }
 
 export function useComposerDraftModelState(

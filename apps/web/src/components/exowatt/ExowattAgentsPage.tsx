@@ -25,7 +25,7 @@ export function ExowattAgentsPage() {
           </WorkspaceBreadcrumb>
         </WorkspacePageHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
           <div className="mx-auto flex w-full max-w-5xl flex-col gap-1 px-3 pt-3 pb-10 sm:px-4">
             <ExowattAgentwatchPanel
               collapsed={sections.isCollapsed("agentwatch")}

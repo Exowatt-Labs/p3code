@@ -6,6 +6,7 @@ import { ProviderDriverKind } from "@t3tools/contracts";
 import { AntigravityIcon, ClaudeAI, Icon, OpenAI } from "../Icons";
 
 import { cn } from "~/lib/utils";
+import { piClient } from "@t3tools/provider-pi/client";
 import { providerClients } from "../settings/providerDriverMeta";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
 import {
@@ -26,11 +27,21 @@ const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string
   [ProviderDriverKind.make("antigravity")]: "text-[#5b87bf]",
 };
 
+// exowatt: Phi is built on the Pi adapter and shares Pi's icon and colors.
+const PHI_DRIVER_KIND = ProviderDriverKind.make("phi");
+
+function providerPackageIcon(driverKind: ProviderDriverKind) {
+  return (
+    providerClients.get(driverKind)?.icon ??
+    (driverKind === PHI_DRIVER_KIND ? piClient.icon : undefined)
+  );
+}
+
 export function providerTextColor(driverKind: ProviderDriverKind): {
   readonly className?: string;
   readonly style?: CSSProperties;
 } {
-  const icon = providerClients.get(driverKind)?.icon;
+  const icon = providerPackageIcon(driverKind);
   if (icon) {
     return {
       className: "text-(--icon-light) dark:text-(--icon-dark)",
@@ -68,7 +79,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   indicatorBackground?: string;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
-  const packageIcon = providerClients.get(props.driverKind)?.icon;
+  const packageIcon = providerPackageIcon(props.driverKind);
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
   const accentStyle = props.accentColor
     ? ({ "--provider-accent": props.accentColor } as CSSProperties)

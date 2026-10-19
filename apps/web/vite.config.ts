@@ -48,6 +48,23 @@ const configuredDesktopUpdateRepository =
   process.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
   process.env.GITHUB_REPOSITORY?.trim() ||
   "";
+// exowatt: short sha of the checkout serving this build, shown next to the
+// version in dev so the running code is identifiable at a glance. The dev
+// launcher passes P3_DEV_GIT_SHA; otherwise ask git, and stay empty when
+// neither is available (packaged builds, no git).
+const configuredAppGitSha = (() => {
+  const explicit = process.env.P3_DEV_GIT_SHA?.trim();
+  if (explicit) return explicit;
+  try {
+    return NodeChildProcess.execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+})();
 const configuredHostedAppUrl = (() => {
   const explicitHostedAppUrl = process.env.VITE_HOSTED_APP_URL?.trim();
   if (explicitHostedAppUrl) {

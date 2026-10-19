@@ -1339,6 +1339,9 @@ export function deriveMessagesTimelineRows(input: {
   activeTurnStartedAt?: string | null;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   supportsConversationRollback: boolean;
+  /** Client-local display preference; turn items remain available when turned back on. */
+  showWorkspaceStateCallouts?: boolean;
+  /** Task ids of subagents still working, used by the active tool indicator. */
   liveAgentTaskIds?: ReadonlySet<string> | undefined;
   worktreeSetup?: WorktreeSetupSnapshot | null;
 }): MessagesTimelineRow[] {
@@ -2209,6 +2212,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         mcpAppReferencesEqual(a.mcpApp, bm.mcpApp)
       );
     }
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "event":
       return (

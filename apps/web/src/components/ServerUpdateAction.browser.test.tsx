@@ -1,5 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
-import { AuthSessionState, type EnvironmentId, type ServerInstallation } from "@t3tools/contracts";
+import {
+  AuthSessionState,
+  type EnvironmentId,
+  type ServerInstallation,
+  type ServerSelfUpdateCapability,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -245,6 +250,26 @@ describe("ServerUpdateAction", () => {
           description: expect.stringContaining(guidance),
         }),
       );
+      expect(testState.updateServer).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [null, "0.1.1-exowatt.2", "0.1.1-exowatt.3"],
+    [null, "0.0.0-dev.61e39a3", "0.1.1"],
+    ["boot-service", "0.1.1-exowatt.2", "0.1.1-exowatt.3"],
+  ] satisfies ReadonlyArray<readonly [ServerSelfUpdateCapability | null, string, string]>)(
+    "points a %s P3 server at the P3 desktop app instead of npm",
+    async (selfUpdate, serverVersion, targetVersion) => {
+      await renderAction({
+        selfUpdate,
+        serverVersion,
+        targetVersion,
+        installation: { kind: "npx" },
+      });
+      expect(container.querySelector("button")).toBeNull();
+      expect(container.textContent).toBe("P3 servers update from the P3 Code desktop app.");
+      expect(testState.clipboard).not.toHaveBeenCalled();
       expect(testState.updateServer).not.toHaveBeenCalled();
     },
   );

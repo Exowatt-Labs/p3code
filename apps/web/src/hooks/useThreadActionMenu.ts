@@ -46,7 +46,10 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { useThreadActions } from "./useThreadActions";
-import { canRestartThreadSession, useRestartThreadSession } from "./useRestartThreadSession";
+import {
+  resolveRestartThreadSessionAvailability,
+  useRestartThreadSession,
+} from "./useRestartThreadSession";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -85,6 +88,7 @@ export function useThreadActionMenu(input: {
     deleteThread,
     markThreadUnread,
   } = useThreadActions();
+  const restartThreadSession = useRestartThreadSession();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -129,7 +133,11 @@ export function useThreadActionMenu(input: {
       };
       const isRegeneratingTitle = thread.titleRegeneration != null;
       const snoozePresets = resolveSnoozePresets(now, timestampFormat);
+      const restartAvailability = resolveRestartThreadSessionAvailability(threadRef);
+      const canRestartSession =
+        typeof restartAvailability === "boolean" ? restartAvailability : await restartAvailability;
       const items = buildThreadActionMenuItems({
+        canRestartSession,
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
         branch: thread.branch ?? null,
         projectFilter: null,
@@ -240,6 +248,9 @@ export function useThreadActionMenu(input: {
               input: { threadId: threadRef.threadId, regenerateTitle: true },
             }),
           );
+          return;
+        case "restart-session":
+          await restartThreadSession(threadRef);
           return;
         case "mark-unread":
           markThreadUnread(threadRef);

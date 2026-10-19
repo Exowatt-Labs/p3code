@@ -240,7 +240,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
               threadRef={threadRef}
               className="text-foreground/85"
             />
-            {activeQuestion.multiSelect ? (
+            {/* exowatt: free-text questions are answered in the composer. */}
+            {activeQuestion.options.length === 0 ? (
+              <p className="mt-1 text-secondary-label text-xs">
+                Type your answer in the composer below.
+              </p>
+            ) : activeQuestion.multiSelect ? (
               <p className="mt-1 text-secondary-label text-xs">Select one or more options.</p>
             ) : null}
             <div className="mt-2 space-y-0.5">

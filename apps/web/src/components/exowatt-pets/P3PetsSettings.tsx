@@ -7,12 +7,16 @@ import { Button } from "../ui/button";
 import "./vendor/react/pets.css";
 
 export function P3PetsSettings() {
+  const [attempt, setAttempt] = useState(0);
+  // A retry remounts the loader, which starts it again from a clean state.
+  return <P3PetsSettingsLoader key={attempt} onRetry={() => setAttempt((value) => value + 1)} />;
+}
+
+function P3PetsSettingsLoader({ onRetry }: { onRetry: () => void }) {
   const [store, setStore] = useState<PetStore | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    setError(null);
     void loadP3Pets().then(
       (loaded) => {
         if (!cancelled) setStore(loaded);
@@ -24,7 +28,7 @@ export function P3PetsSettings() {
     return () => {
       cancelled = true;
     };
-  }, [attempt]);
+  }, []);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
       <div id="pets">
@@ -33,7 +37,7 @@ export function P3PetsSettings() {
         ) : error ? (
           <div role="alert">
             <p>{error}</p>
-            <Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>
+            <Button onClick={onRetry}>Retry</Button>
           </div>
         ) : (
           <p role="status">Loading pets…</p>

@@ -142,6 +142,7 @@ describe("searchSettings", () => {
     expect(searchSettings("hold to quit")).toEqual([]);
     expect(searchSettings("wsl")).toEqual([]);
     expect(searchSettings("update track")).toEqual([]);
+    expect(searchSettings("remote health-check timeout")).toEqual([]);
   });
 
   it("finds the About update rows", () => {

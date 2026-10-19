@@ -61,15 +61,13 @@ describe("KeybindingsSettings.logic", () => {
     for (const row of filtered) expect(rows).toContain(row);
     expect(filterKeybindingRows(rows, "  ")).toBe(rows);
   });
-  it.each(["pu", "pull request", "copy link", "thread id"])(
-    "finds the copy link shortcut with %s",
-    (query) => {
-      const rows = filterKeybindingRows(buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS), query);
-      expect(rows).toContainEqual(
-        expect.objectContaining({ command: "thread.copyReference", key: "mod+shift+c" }),
-      );
-    },
-  );
+  // exowatt: thread.copyReference copies a P3 thread link.
+  it.each(["th", "thread link", "copy"])("finds the copy link shortcut with %s", (query) => {
+    const rows = filterKeybindingRows(buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS), query);
+    expect(rows).toContainEqual(
+      expect.objectContaining({ command: "thread.copyReference", key: "mod+shift+c" }),
+    );
+  });
   it("groups rows by command area in page order and drops empty groups", () => {
     const groups = groupKeybindingRows(buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS));
     expect(groups.map((group) => group.title)).toEqual([

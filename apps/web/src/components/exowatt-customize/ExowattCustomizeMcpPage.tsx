@@ -17,7 +17,7 @@ import {
   RefreshCwIcon,
   ServerIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useOpenInPreferredEditor } from "../../editorPreferences";
 import { cn } from "../../lib/utils";
@@ -474,16 +474,19 @@ function AddMcpServerDialog({
   const [url, setUrl] = useState("");
   const [args, setArgs] = useState("");
   const [env, setEnv] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    setName("");
-    setTransport("stdio");
-    setCommand("");
-    setUrl("");
-    setArgs("");
-    setEnv("");
-  }, [harness, open]);
+  // Opening the dialog, or switching its harness while open, starts an empty form.
+  const [formFor, setFormFor] = useState({ harness, open });
+  if (formFor.harness !== harness || formFor.open !== open) {
+    setFormFor({ harness, open });
+    if (open) {
+      setName("");
+      setTransport("stdio");
+      setCommand("");
+      setUrl("");
+      setArgs("");
+      setEnv("");
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -584,6 +587,36 @@ function AddMcpServerDialog({
   );
 }
 
+/**
+ * The latest settled query value for the current environment. A local write (a mutation's
+ * fresh result) shows until the query reports new data; a value from another environment
+ * never shows.
+ */
+function useEnvironmentQueryState<T>(
+  environmentId: string | null,
+  query: { readonly data: NonNullable<T> | null; readonly isPending: boolean },
+  empty: T,
+) {
+  const [state, setState] = useState<{
+    readonly environmentId: string | null;
+    readonly value: T;
+  }>({ environmentId: null, value: empty });
+  const [synced, setSynced] = useState<{
+    readonly environmentId: string | null;
+    readonly data: NonNullable<T> | null;
+  }>({ environmentId: null, data: null });
+  if (
+    environmentId !== null &&
+    query.data &&
+    !query.isPending &&
+    (synced.environmentId !== environmentId || synced.data !== query.data)
+  ) {
+    setSynced({ environmentId, data: query.data });
+    setState({ environmentId, value: query.data });
+  }
+  return [environmentScopedValue(environmentId, state, empty), setState] as const;
+}
+
 export function ExowattCustomizeMcpPage() {
   const primaryEnvironment = usePrimaryEnvironment();
   const environmentId = primaryEnvironment?.environmentId ?? null;
@@ -633,29 +666,29 @@ export function ExowattCustomizeMcpPage() {
   });
   const revealPath = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors);
-  const [inventoryState, setInventoryState] = useState<{
-    readonly environmentId: string | null;
-    readonly value: ExowattHarnessMcpInventoryResult;
-  }>({ environmentId: null, value: EMPTY_INVENTORY });
   // Never render rows from a previous environment under the newly selected ID.
   // This makes stale rows non-actionable on the very first switched render, before
-  // effects run or the new query resolves.
-  const inventory = environmentScopedValue(environmentId, inventoryState, EMPTY_INVENTORY);
-  const [runtimeState, setRuntimeState] = useState<{
-    readonly environmentId: string | null;
-    readonly value: typeof runtimeQuery.data | undefined;
-  }>({ environmentId: null, value: undefined });
-  const runtimeData = environmentScopedValue(environmentId, runtimeState, undefined);
-  const [claudeRuntimeState, setClaudeRuntimeState] = useState<{
-    readonly environmentId: string | null;
-    readonly value: ExowattHarnessMcpStatusResult | undefined;
-  }>({ environmentId: null, value: undefined });
-  const claudeRuntimeData = environmentScopedValue(environmentId, claudeRuntimeState, undefined);
-  const [codexRuntimeState, setCodexRuntimeState] = useState<{
-    readonly environmentId: string | null;
-    readonly value: ExowattHarnessMcpStatusResult | undefined;
-  }>({ environmentId: null, value: undefined });
-  const codexRuntimeData = environmentScopedValue(environmentId, codexRuntimeState, undefined);
+  // the new query resolves.
+  const [inventory, setInventoryState] = useEnvironmentQueryState(
+    environmentId,
+    query,
+    EMPTY_INVENTORY,
+  );
+  const [runtimeData] = useEnvironmentQueryState<ExowattHarnessMcpStatusResult | undefined>(
+    environmentId,
+    runtimeQuery,
+    undefined,
+  );
+  const [claudeRuntimeData] = useEnvironmentQueryState<ExowattHarnessMcpStatusResult | undefined>(
+    environmentId,
+    claudeRuntimeQuery,
+    undefined,
+  );
+  const [codexRuntimeData] = useEnvironmentQueryState<ExowattHarnessMcpStatusResult | undefined>(
+    environmentId,
+    codexRuntimeQuery,
+    undefined,
+  );
   const [addingHarness, setAddingHarness] = useState<ExowattHarnessId | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyName, setBusyName] = useState<string | null>(null);
@@ -668,6 +701,11 @@ export function ExowattCustomizeMcpPage() {
   const environmentIdRef = useRef(environmentId);
   useEffect(() => {
     environmentIdRef.current = environmentId;
+  }, [environmentId]);
+  // Switching environments drops every in-flight row state from the previous one.
+  const [rowStateEnvironmentId, setRowStateEnvironmentId] = useState(environmentId);
+  if (rowStateEnvironmentId !== environmentId) {
+    setRowStateEnvironmentId(environmentId);
     setAddingHarness(null);
     setSaving(false);
     setBusyName(null);
@@ -675,57 +713,19 @@ export function ExowattCustomizeMcpPage() {
     setConnectError(null);
     setConnectNotice(null);
     setFormError(null);
-  }, [environmentId]);
+  }
 
-  useEffect(() => {
-    if (environmentId !== null && query.data && !query.isPending) {
-      setInventoryState({ environmentId, value: query.data });
-    }
-  }, [environmentId, query.data, query.isPending]);
-
-  useEffect(() => {
-    if (environmentId !== null && runtimeQuery.data && !runtimeQuery.isPending) {
-      setRuntimeState({ environmentId, value: runtimeQuery.data });
-    }
-  }, [environmentId, runtimeQuery.data, runtimeQuery.isPending]);
-
-  useEffect(() => {
-    if (environmentId !== null && claudeRuntimeQuery.data && !claudeRuntimeQuery.isPending) {
-      setClaudeRuntimeState({ environmentId, value: claudeRuntimeQuery.data });
-    }
-  }, [environmentId, claudeRuntimeQuery.data, claudeRuntimeQuery.isPending]);
-
-  useEffect(() => {
-    if (environmentId !== null && codexRuntimeQuery.data && !codexRuntimeQuery.isPending) {
-      setCodexRuntimeState({ environmentId, value: codexRuntimeQuery.data });
-    }
-  }, [environmentId, codexRuntimeQuery.data, codexRuntimeQuery.isPending]);
-
-  const selectedHarness = useMemo(
-    () => inventory.harnesses.find((item) => item.harness === addingHarness) ?? null,
-    [addingHarness, inventory.harnesses],
-  );
-  const runtimeStatuses = useMemo(
-    () =>
-      runtimeData?.available
-        ? new Map(runtimeData.servers.map((status) => [status.name, status]))
-        : EMPTY_RUNTIME_STATUSES,
-    [runtimeData],
-  );
-  const claudeStatuses = useMemo(
-    () =>
-      claudeRuntimeData?.available
-        ? new Map(claudeRuntimeData.servers.map((status) => [status.name, status]))
-        : EMPTY_RUNTIME_STATUSES,
-    [claudeRuntimeData],
-  );
-  const codexStatuses = useMemo(
-    () =>
-      codexRuntimeData?.available
-        ? new Map(codexRuntimeData.servers.map((status) => [status.name, status]))
-        : EMPTY_RUNTIME_STATUSES,
-    [codexRuntimeData],
-  );
+  const selectedHarness =
+    inventory.harnesses.find((item) => item.harness === addingHarness) ?? null;
+  const runtimeStatuses = runtimeData?.available
+    ? new Map(runtimeData.servers.map((status) => [status.name, status]))
+    : EMPTY_RUNTIME_STATUSES;
+  const claudeStatuses = claudeRuntimeData?.available
+    ? new Map(claudeRuntimeData.servers.map((status) => [status.name, status]))
+    : EMPTY_RUNTIME_STATUSES;
+  const codexStatuses = codexRuntimeData?.available
+    ? new Map(codexRuntimeData.servers.map((status) => [status.name, status]))
+    : EMPTY_RUNTIME_STATUSES;
   const codexStatusLine =
     codexRuntimeData === undefined
       ? codexRuntimeQuery.isPending
@@ -734,20 +734,14 @@ export function ExowattCustomizeMcpPage() {
       : codexRuntimeData.available
         ? summarizeMcpStatuses(codexRuntimeData.servers)
         : "Codex did not answer: the codex command was not found or is too old for `codex mcp list --json`. Only the config file is shown.";
-  const claudeInventory = useMemo(
-    () => inventory.harnesses.find((item) => item.harness === "claude") ?? null,
-    [inventory.harnesses],
-  );
-  const claudeReportedServers = useMemo(
-    () =>
-      claudeRuntimeData?.available && claudeInventory
-        ? claudeServersOutsideInventory({
-            inventoryServers: claudeInventory.servers,
-            statuses: claudeRuntimeData.servers,
-          })
-        : EMPTY_EXTRA_SERVERS,
-    [claudeInventory, claudeRuntimeData],
-  );
+  const claudeInventory = inventory.harnesses.find((item) => item.harness === "claude") ?? null;
+  const claudeReportedServers =
+    claudeRuntimeData?.available && claudeInventory
+      ? claudeServersOutsideInventory({
+          inventoryServers: claudeInventory.servers,
+          statuses: claudeRuntimeData.servers,
+        })
+      : EMPTY_EXTRA_SERVERS;
   const nowMs = useNowMs(15_000);
   const claudeStatusLine = claudeRuntimeStatusLine({
     status: claudeRuntimeData,

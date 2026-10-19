@@ -75,9 +75,7 @@ function AgentRow({
   onOpen: (threadId: ThreadId) => void;
 }) {
   const child = agent.childThreadId ? context.threadsById.get(agent.childThreadId) : undefined;
-  const provider = context.providers.find(
-    (entry) => entry.instanceId === (agent.providerInstanceId ?? child?.providerInstanceId),
-  );
+  const provider = context.providers.find((entry) => entry.instanceId === agent.providerInstanceId);
   const driver = agent.driver ?? provider?.driver;
   const modelLabel = hubAgentModelLabel(agent.model, provider);
   const statusLabel = threadRelationshipStatusLabel(agent.status);
@@ -170,7 +168,10 @@ function AgentRow({
         <SubagentTooltipContent
           title={agent.title}
           model={agent.model}
+          providerInstanceId={agent.providerInstanceId}
+          origin={agent.kind === "delegated" ? "app_owned" : "provider_native"}
           provider={provider}
+          providers={context.providers}
           driver={driver}
           elapsed={agent.startedAt ? <AgentElapsed agent={agent} /> : undefined}
           status={agent.status}

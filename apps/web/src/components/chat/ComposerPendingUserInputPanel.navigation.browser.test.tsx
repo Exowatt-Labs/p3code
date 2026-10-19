@@ -131,3 +131,42 @@ it("still auto-advances once after the answer draft rerenders the same question"
   await act(async () => vi.advanceTimersByTime(200));
   expect(activeIndex()).toBe("1");
 });
+
+// exowatt: free-text questions are answered in the composer.
+it("points a free-text question at the composer instead of showing no way to answer", async () => {
+  await act(async () =>
+    root.render(
+      <ComposerPendingUserInputPanel
+        pendingUserInputs={[
+          {
+            ...prompt,
+            requestId: RuntimeRequestId.make("request-free-text"),
+            questions: [
+              {
+                id: "value",
+                header: "Decision",
+                question: "Should I file the request, or will you take it directly?",
+                options: [],
+                multiSelect: false,
+              },
+            ],
+          },
+        ]}
+        cwd="/repo"
+        threadRef={threadRef}
+        disabled={false}
+        respondingRequestIds={[]}
+        answers={{}}
+        questionIndex={0}
+        onAdvance={() => {}}
+        onToggleOption={() => {}}
+        onDismiss={() => {}}
+      />,
+    ),
+  );
+
+  expect(container.textContent).toContain(
+    "Should I file the request, or will you take it directly?",
+  );
+  expect(container.textContent).toContain("Type your answer in the composer below.");
+});

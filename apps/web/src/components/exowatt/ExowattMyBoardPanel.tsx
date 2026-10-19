@@ -10,14 +10,13 @@
  */
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useState } from "react";
 
 import {
   useExowattFeadsInbox,
   useExowattFeadsMyIssues,
   useExowattFeadsStatus,
 } from "../../hooks/useExowattFeads";
-import { useNowMinute } from "../../hooks/useNowMinute";
 import { exowattFeadsEnvironment } from "../../state/exowattFeads";
 import {
   buildMyBoardView,
@@ -36,6 +35,7 @@ import {
   SectionSentence,
 } from "./exowattAgentsSectionParts";
 import type { ExowattAgentsSectionId } from "./useExowattAgentsSections";
+import { useExowattNowMs } from "./useExowattNowMs";
 
 const EMPTY_HIDDEN: ReadonlySet<string> = new Set();
 
@@ -186,54 +186,50 @@ export function ExowattMyBoardPanel({
   // Rows acknowledged here and not yet confirmed gone by a poll.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(EMPTY_HIDDEN);
   const [acking, setAcking] = useState<ReadonlySet<string>>(EMPTY_HIDDEN);
-  useEffect(() => {
-    // Once feads no longer reports a row, forget we hid it, so the set stays small.
-    if (inbox === null) return;
-    setHidden((previous) => {
-      if (previous.size === 0) return previous;
-      const next = new Set(
-        [...previous].filter((id) => inbox.notifications.some((row) => row.id === id)),
-      );
-      return next.size === previous.size ? previous : next;
-    });
-  }, [inbox]);
+  // Once feads no longer reports a row, forget we hid it, so the set stays small.
+  const [prunedForInbox, setPrunedForInbox] = useState(inbox);
+  if (inbox !== prunedForInbox) {
+    setPrunedForInbox(inbox);
+    if (inbox !== null) {
+      setHidden((previous) => {
+        if (previous.size === 0) return previous;
+        const next = new Set(
+          [...previous].filter((id) => inbox.notifications.some((row) => row.id === id)),
+        );
+        return next.size === previous.size ? previous : next;
+      });
+    }
+  }
 
-  const nowMinute = useNowMinute();
-  // Minute-granular clock, re-read when a snapshot lands so ages are right on arrival.
-  const now = useMemo(() => Date.now(), [nowMinute, issues, inbox]);
-  const view = useMemo(
-    () => buildMyBoardView({ status, issues, inbox, now, hiddenNotificationIds: hidden }),
-    [status, issues, inbox, now, hidden],
-  );
+  // Ticks each minute and is re-read on every render, so ages are right on arrival.
+  const now = useExowattNowMs();
+  const view = buildMyBoardView({ status, issues, inbox, now, hiddenNotificationIds: hidden });
 
-  const acknowledge = useCallback(
-    (id: string) => {
-      if (environmentId === null) return;
-      setHidden((previous) => new Set(previous).add(id));
-      setAcking((previous) => new Set(previous).add(id));
-      void (async () => {
-        const result = await ack({ environmentId, input: { ids: [id] } });
-        setAcking((previous) => {
+  const acknowledge = (id: string) => {
+    if (environmentId === null) return;
+    setHidden((previous) => new Set(previous).add(id));
+    setAcking((previous) => new Set(previous).add(id));
+    void (async () => {
+      const result = await ack({ environmentId, input: { ids: [id] } });
+      setAcking((previous) => {
+        const next = new Set(previous);
+        next.delete(id);
+        return next;
+      });
+      if (result._tag === "Failure") {
+        setHidden((previous) => {
           const next = new Set(previous);
           next.delete(id);
           return next;
         });
-        if (result._tag === "Failure") {
-          setHidden((previous) => {
-            const next = new Set(previous);
-            next.delete(id);
-            return next;
-          });
-          toastManager.add({
-            type: "error",
-            title: "feads did not acknowledge that",
-            description: describeFailure(result.cause),
-          });
-        }
-      })();
-    },
-    [ack, environmentId],
-  );
+        toastManager.add({
+          type: "error",
+          title: "feads did not acknowledge that",
+          description: describeFailure(result.cause),
+        });
+      }
+    })();
+  };
 
   const aside = view.configured
     ? [

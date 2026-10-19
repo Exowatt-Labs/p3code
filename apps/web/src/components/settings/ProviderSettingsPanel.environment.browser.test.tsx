@@ -253,6 +253,18 @@ afterEach(async () => {
 });
 
 describe("EnvironmentProviderSettings routing", () => {
+  // exowatt: Phi is P3's default harness, enabled by default and listed first.
+  it("lists Phi first and opens it by default", async () => {
+    await render();
+    await expect.element(select("Phi")).toBeVisible();
+    const selectLabels = Array.from(
+      container.querySelectorAll('[aria-label^="Select "]'),
+      (element) => element.getAttribute("aria-label"),
+    );
+    expect(selectLabels[0]).toBe("Select Phi");
+    expect(selectLabels).toContain("Select Codex");
+  });
+
   it("shows Codex and Claude while hiding untouched disabled provider slots", async () => {
     await render();
     await expect.element(select("Codex")).toBeVisible();
@@ -309,6 +321,8 @@ describe("EnvironmentProviderSettings routing", () => {
       input: { refreshModels: true },
     });
 
+    // P3 lists Phi first, so the Codex editor only opens once its row is selected.
+    await userEvent.click(select("Codex"));
     await userEvent.click(page.getByRole("button", { name: /view details/ }).last());
     await userEvent.click(button("Update now"));
     expect(state.updateProvider).toHaveBeenCalledWith({
@@ -336,6 +350,8 @@ describe("EnvironmentProviderSettings routing", () => {
   it("saves model favorites and visibility on the selected environment", async () => {
     await setProviders([provider()]);
     await render();
+    // P3 lists Phi first, so the Codex editor only opens once its row is selected.
+    await userEvent.click(select("Codex"));
 
     await userEvent.click(button("Add Chosen to favorites"));
     expect(state.toggleFavorite).toHaveBeenCalledExactlyOnceWith(codexId, "chosen");
@@ -382,6 +398,7 @@ describe("EnvironmentProviderSettings routing", () => {
   it("keeps the editable layout interactive when not read only", async () => {
     await setProviders([provider()]);
     await render();
+    await userEvent.click(select("Codex"));
     await expect.element(page.getByText("Limited permissions")).not.toBeInTheDocument();
     await expect.element(refreshButton()).toBeVisible();
     await expect.element(addProvider()).toBeVisible();

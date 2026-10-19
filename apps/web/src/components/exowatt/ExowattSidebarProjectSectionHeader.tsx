@@ -1,6 +1,7 @@
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 /**
  * Collapsible header for one project section of the grouped default sidebar.
@@ -50,19 +51,25 @@ export function ExowattSidebarProjectSectionHeader({
     >
       <div className="flex items-center">
         {onMove ? (
-          <button
-            type="button"
-            draggable
-            onDragStart={(event) => {
-              event.dataTransfer.setData("application/x-p3-project-section", projectKey);
-              event.dataTransfer.effectAllowed = "move";
-            }}
-            aria-label={`Drag ${title} to reorder projects`}
-            title="Drag to reorder projects"
-            className="mt-2 flex h-7 cursor-grab items-center pl-1 text-sidebar-muted-foreground"
-          >
-            <GripVerticalIcon aria-hidden className="size-3.5" />
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("application/x-p3-project-section", projectKey);
+                    event.dataTransfer.effectAllowed = "move";
+                  }}
+                  aria-label={`Drag ${title} to reorder projects`}
+                  className="mt-2 flex h-7 cursor-grab items-center pl-1 text-sidebar-muted-foreground"
+                />
+              }
+            >
+              <GripVerticalIcon aria-hidden className="size-3.5" />
+            </TooltipTrigger>
+            <TooltipPopup side="top">Drag to reorder projects</TooltipPopup>
+          </Tooltip>
         ) : null}
         <button
           type="button"

@@ -12,8 +12,6 @@ import {
   isExowattThreadIconName,
   type ThreadId,
 } from "@t3tools/contracts";
-import { useMemo } from "react";
-
 import { cn } from "~/lib/utils";
 import { exowattThreadIconsEnvironment } from "../../state/exowattThreadIcons";
 import { useEnvironmentQuery } from "../../state/query";
@@ -29,13 +27,9 @@ export function useExowattThreadIconName(
     exowattThreadIconsEnvironment.icons({ environmentId, input: {} }),
   );
   const stored = query.data?.get(threadId)?.icon;
-  return useMemo(
-    () =>
-      stored !== undefined && isExowattThreadIconName(stored)
-        ? stored
-        : fallbackExowattThreadIcon(title),
-    [stored, title],
-  );
+  return stored !== undefined && isExowattThreadIconName(stored)
+    ? stored
+    : fallbackExowattThreadIcon(title);
 }
 
 export function ExowattFontAwesomeGlyph(props: {

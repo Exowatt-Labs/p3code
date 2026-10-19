@@ -1275,6 +1275,30 @@ function ComposerPromptEditorTiptapInner(props: ComposerPromptEditorProps) {
             if ((isTaskItem || isListItem) && instance && splitOrLiftListItem(instance)) {
               return true;
             }
+            // exowatt: plain Markdown list markers continue inside the editor so the caret
+            // stays in the new item ahead of any trailing text (#213).
+            if (!isTaskItem && !isListItem && view.state.selection.empty) {
+              const map = serializeEditorDoc(view.state.doc);
+              const cursor = flatToMarkdown(map, pmToFlat(map, view.state.selection.from));
+              const edit = listContinuationForEnter(map.value, cursor);
+              if (edit) {
+                if (edit.replacement === "") {
+                  // Removing an empty marker leaves the current paragraph in place.
+                  const start = flatToPm(map, collapsedToFlat(map, edit.start));
+                  const end = flatToPm(map, collapsedToFlat(map, edit.end));
+                  view.dispatch(view.state.tr.delete(start, end).scrollIntoView());
+                  return true;
+                }
+                // Split in the live document rather than rebuilding the entire
+                // composer from the store. Keep the caret ahead of later paragraphs
+                // and insert the next marker without inheriting the item's marks.
+                return splitBlockKeepMarks(view.state, (tr) => {
+                  view.dispatch(
+                    tr.setStoredMarks([]).insertText(edit.replacement.slice(1)).scrollIntoView(),
+                  );
+                });
+              }
+            }
             if (
               richText &&
               instance &&

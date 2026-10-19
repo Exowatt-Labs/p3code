@@ -7,7 +7,7 @@ import {
   type ExowattHarnessMcpInventoryResult,
 } from "@t3tools/contracts";
 import { CheckIcon, LoaderIcon, PlugIcon, PlusIcon, RefreshCwIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "~/hooks/useSettings";
 
@@ -221,7 +221,7 @@ export function ExowattConnectorsSection({
   const issueAgentToken = useAtomCommand(exowattConnectorsEnvironment.issueAgentToken, {
     reportFailure: false,
   });
-  const clientOrigin = useMemo(readClientOrigin, []);
+  const clientOrigin = readClientOrigin();
   const [issuedOrigin, setIssuedOrigin] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});

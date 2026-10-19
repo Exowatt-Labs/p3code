@@ -67,7 +67,7 @@ export function ExowattSidebarChildChip(props: { readonly nesting: ExowattSideba
         onToggle();
       }}
       className={cn(
-        "inline-flex h-5 shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 text-2xs font-medium tabular-nums outline-none transition-colors hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        "inline-flex h-5 shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 text-2xs font-medium tabular-nums outline-none transition-colors hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         summary.needsUser > 0
           ? "text-warning-foreground"
           : summary.running > 0

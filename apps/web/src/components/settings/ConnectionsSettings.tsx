@@ -1,6 +1,12 @@
 import { SessionPermissions } from "./SessionPermissions";
 import { AUTH_SCOPE_OPTIONS as PAIRING_SCOPE_OPTIONS } from "@t3tools/shared/authScopeOptions";
 import {
+  DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS,
+  RemoteHealthCheckTimeoutSeconds,
+} from "@t3tools/contracts/settings";
+import * as Schema from "effect/Schema";
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
+import {
   ChevronRightIcon,
   ChevronsLeftRightEllipsisIcon,
   EllipsisIcon,
@@ -154,6 +160,7 @@ import {
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { useUiStateStore } from "~/uiStateStore";
 import {
+  requiresExowattDesktopServerUpdate,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
@@ -1695,6 +1702,7 @@ function SavedBackendListRow({
           desktopAppUpdate={supportsDesktopAppUpdate(environment.serverConfig)}
           threadContinuation={supportsServerUpdateThreadContinuation(environment.serverConfig)}
           targetVersion={versionMismatch.clientVersion}
+          serverVersion={versionMismatch.serverVersion}
           label={serverUpdateState.status === "failed" ? "Retry update" : "Update"}
           appearance="icon"
         />
@@ -2006,7 +2014,6 @@ const isRemoteHealthCheckTimeoutSeconds = Schema.is(RemoteHealthCheckTimeoutSeco
 
 function RemoteHealthCheckTimeoutSetting() {
   const timeout = useClientSettings((settings) => settings.remoteHealthCheckTimeoutSeconds);
-  const updateSettings = useUpdateClientSettings();
   return (
     <SettingsRow
       {...searchableSetting("remote-health-check-timeout")}
@@ -2016,7 +2023,7 @@ function RemoteHealthCheckTimeoutSetting() {
           <SettingResetButton
             label="remote health-check timeout"
             onClick={() =>
-              updateSettings({
+              updateClientSettings({
                 remoteHealthCheckTimeoutSeconds: DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS,
               })
             }
@@ -2029,7 +2036,7 @@ function RemoteHealthCheckTimeoutSetting() {
           onValueChange={(value) => {
             const seconds = Number(value);
             if (isRemoteHealthCheckTimeoutSeconds(seconds)) {
-              updateSettings({ remoteHealthCheckTimeoutSeconds: seconds });
+              updateClientSettings({ remoteHealthCheckTimeoutSeconds: seconds });
             }
           }}
         >
@@ -2099,7 +2106,12 @@ export function ConnectionsSettings() {
         environment.connection.phase !== "connected" ||
         isDesktopLocalConnectionTarget(environment.entry.target) ||
         selfUpdate === null ||
-        (selfUpdate === "desktop-managed" && !desktopAppUpdate)
+        (selfUpdate === "desktop-managed" && !desktopAppUpdate) ||
+        requiresExowattDesktopServerUpdate({
+          selfUpdate,
+          serverVersion: mismatch.serverVersion,
+          targetVersion: mismatch.clientVersion,
+        })
       ) {
         return [];
       }
@@ -2114,6 +2126,7 @@ export function ConnectionsSettings() {
           continueThreadsAfterServerUpdate:
             environment.serverConfig?.settings.continueThreadsAfterServerUpdate ?? false,
           targetVersion: mismatch.clientVersion,
+          serverVersion: mismatch.serverVersion,
         },
       ];
     },
@@ -3509,6 +3522,7 @@ export function ConnectionsSettings() {
                         primaryServerConfig,
                       )}
                       targetVersion={primaryVersionMismatch.clientVersion}
+                      serverVersion={primaryVersionMismatch.serverVersion}
                       label={
                         primaryServerUpdateState.status === "failed"
                           ? "Retry update"

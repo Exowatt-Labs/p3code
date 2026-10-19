@@ -179,6 +179,7 @@ import {
 } from "../composer-logic";
 import {
   derivePhase,
+  deriveLatestWorkspaceState,
   selectHandoffImageResources,
   deriveActivePlanState,
   deriveActiveWorkStartedAt,
@@ -466,6 +467,7 @@ import {
 import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
+  withProviderTurnCost,
 } from "../lib/contextWindow";
 import {
   DRAFT_HERO_TRANSITION_ANIMATION_ID,
@@ -1167,13 +1169,9 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection?.providerTurns ?? [],
   );
   const serverVisibleTurnItems = useThreadVisibleTurnItems(routeThreadDetailRef);
-  const latestWorkspaceState = useMemo(
-    () =>
-      deriveLatestWorkspaceState(
-        serverVisibleTurnItems,
-        serverProjection?.providerTurns.at(-1)?.id ?? null,
-      ),
-    [serverVisibleTurnItems, serverProjection?.providerTurns],
+  const latestWorkspaceState = deriveLatestWorkspaceState(
+    serverVisibleTurnItems,
+    serverProjection?.providerTurns.at(-1)?.id ?? null,
   );
   const serverThreadHistory = useThreadHistory(routeThreadDetailRef);
   const threadHistoryControls = (() => {
@@ -2068,6 +2066,92 @@ export default function ChatView(props: ChatViewProps) {
   const handleDisconnectActiveEnvironmentStable = useStableCallback(
     handleDisconnectActiveEnvironment,
   );
+  // exowatt: the remote refused because a stock T3 server owns ~/.t3 there.
+  const exowattStockRemoteServerAction = resolveExowattStockRemoteServerAction({
+    environment: activeEnvironment,
+    error: activeEnvironment?.connection.error ?? null,
+    bridge: window.desktopBridge,
+  });
+  const [exowattStoppingStockRemoteServer, setExowattStoppingStockRemoteServer] = useState(false);
+  const handleExowattStopStockRemoteServer = async (environmentId: EnvironmentId) => {
+    if (exowattStockRemoteServerAction === null) return;
+    setExowattStoppingStockRemoteServer(true);
+    // Promise chaining, not try/finally: the React Compiler skips a component with a finalizer.
+    const stopped = await exowattStockRemoteServerAction
+      .stop()
+      .then(
+        (result) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: "Stopped the stock T3 Code server",
+              description: describeExowattStockRemoteServerStop(result),
+            }),
+          );
+          return true;
+        },
+        (error: unknown) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not stop the stock T3 Code server",
+              description:
+                error instanceof Error ? error.message : "The remote host rejected the request.",
+            }),
+          );
+          return false;
+        },
+      )
+      .finally(() => setExowattStoppingStockRemoteServer(false));
+    if (!stopped) return;
+    await handleReconnectActiveEnvironment(environmentId);
+  };
+  // exowatt (dev builds): nothing compatible on the remote and no bundled
+  // server; offer to install the worktree's packed server instead of stock t3.
+  const exowattPushDevServerCandidate = resolveExowattPushDevServerAction({
+    environment: activeEnvironment,
+    bridge: window.desktopBridge,
+    isDevelopment: import.meta.env.DEV,
+  });
+  const exowattPushDevServerAction = shouldOfferExowattPushDevServer({
+    action: exowattPushDevServerCandidate,
+    error: activeEnvironment?.connection.error ?? null,
+  })
+    ? exowattPushDevServerCandidate
+    : null;
+  const [exowattPushingDevServer, setExowattPushingDevServer] = useState(false);
+  const handleExowattPushDevServer = async (environmentId: EnvironmentId) => {
+    if (exowattPushDevServerAction === null) return;
+    setExowattPushingDevServer(true);
+    const pushed = await exowattPushDevServerAction
+      .push()
+      .then(
+        (result) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: `Dev server ${result.version} installed on ${exowattPushDevServerAction.host}`,
+              description: "Reconnecting with the pushed server.",
+            }),
+          );
+          return true;
+        },
+        (error: unknown) => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not push the dev server",
+              description:
+                error instanceof Error ? error.message : "The remote host rejected the install.",
+            }),
+          );
+          return false;
+        },
+      )
+      .finally(() => setExowattPushingDevServer(false));
+    if (!pushed) return;
+    await handleReconnectActiveEnvironment(environmentId);
+  };
   const { openScratchProject } = useScratchProject();
   const activeProjectIsScratch =
     activeProject !== null &&
@@ -2410,6 +2494,7 @@ export default function ChatView(props: ChatViewProps) {
             desktopAppUpdate={versionMismatchDesktopAppUpdate}
             threadContinuation={versionMismatchThreadContinuation}
             targetVersion={versionMismatch.clientVersion}
+            serverVersion={versionMismatch.serverVersion}
             label={updateFailed ? "Retry" : "Update"}
             variant="ghost"
           />
@@ -2595,12 +2680,25 @@ export default function ChatView(props: ChatViewProps) {
     isConnecting ||
     isCompacting ||
     runlessWorkStartedAt !== null;
-  const activeContextWindow = deriveLatestContextWindowSnapshot(
-    serverVisibleTurnItems ?? [],
-    activeThreadLiveTokenUsage,
-    serverProjection?.providerThreads.find(
-      (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
+  // exowatt: drive the P3 pet from the v2 run/runtime state.
+  useP3PetActivity({
+    threadKey: routeThreadKey,
+    isWorking,
+    hasPendingApproval: pendingApprovals.length > 0,
+    hasPendingUserInput: pendingUserInputs.length > 0,
+    latestTurnOutcome: activeLatestRun?.status ?? null,
+    completedAt: activeLatestRun?.completedAt ?? null,
+    hasThreadError: Boolean(threadError),
+  });
+  const activeContextWindow = withProviderTurnCost(
+    deriveLatestContextWindowSnapshot(
+      serverVisibleTurnItems ?? [],
+      activeThreadLiveTokenUsage,
+      serverProjection?.providerThreads.find(
+        (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
+      ),
     ),
+    serverProjection?.providerTurns ?? [],
   );
   const pendingBackgroundTasks = (() => {
     if (serverProjection === null || serverProjection === undefined) {
@@ -3711,6 +3809,17 @@ export default function ChatView(props: ChatViewProps) {
     useRightPanelStore.getState().open(activeThreadRef, "pull-requests");
   };
   const addPullRequestsSurfaceStable = useStableCallback(addPullRequestsSurface);
+  // exowatt: the Hub reads v2 thread state, so it needs a server thread.
+  const hubSurfaceAvailable = activeThreadRef !== null && isServerThread;
+  const addHubSurface = () => {
+    if (!activeThreadRef || !isServerThread) return;
+    useRightPanelStore.getState().open(activeThreadRef, "hub");
+  };
+  const addHubSurfaceStable = useStableCallback(addHubSurface);
+  const toggleHubSurface = () => {
+    if (!activeThreadRef || !isServerThread) return;
+    useRightPanelStore.getState().toggle(activeThreadRef, "hub");
+  };
   const { state: deviceState, loaded: deviceStateLoaded } = useDeviceState(
     activeThreadRef?.environmentId ?? null,
   );
@@ -4797,15 +4906,13 @@ export default function ChatView(props: ChatViewProps) {
     composerTimelineInsetRef.current = 0;
     publishComposerOverlayHeightStable(composerOverlayElement.getBoundingClientRect().height);
   }, [composerMounted, composerOverlayElement, publishComposerOverlayHeightStable]);
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
+  // exowatt: "copy thread reference" copies a P3 thread link (`p3://thread/<id>`).
   const activeThreadReferenceCopyTarget =
     activeThreadId === null || !isServerThread
       ? null
       : resolveThreadReferenceCopyTarget({
           threadId: activeThreadId,
-          openPanelPullRequestUrl,
-          pullRequests: activeThread?.pullRequests,
-          linkedPullRequestUrl: linkedThreadPullRequest?.url ?? null,
+          threadTitle: activeThread?.title,
         });
   const copyActiveThreadReference = () => {
     const target = activeThreadReferenceCopyTarget;
@@ -5622,6 +5729,10 @@ export default function ChatView(props: ChatViewProps) {
         openThreadFindStable();
       },
       "rightPanel.toggle": () => toggleRightPanelStable(),
+      // exowatt: toggles the thread's Hub surface.
+      "rightPanel.hub": ({ event }) => {
+        if (!event.repeat) toggleHubSurface();
+      },
       "rightPanel.toggleMaximized": ({ event }) => {
         if (!event.repeat) toggleRightPanelMaximizedStable();
       },
@@ -7570,6 +7681,36 @@ export default function ChatView(props: ChatViewProps) {
       if (options?.focusComposer !== false) scheduleComposerFocus();
       return;
     }
+    // exowatt: a model change on a live Phi thread applies to the running session
+    // immediately (session-only `set_model`); a failed update rolls the picker back.
+    if (
+      resolvedDriverKind === "phi" &&
+      activeRuntime?.providerInstanceId === instanceId &&
+      activeThread.modelSelection.instanceId === instanceId
+    ) {
+      const optimistic = beginOptimisticComposerModelSelection(
+        scopeThreadRef(activeThread.environmentId, activeThread.id),
+        nextModelSelection,
+      );
+      void updateThreadMetadata({
+        environmentId: activeThread.environmentId,
+        input: { threadId: activeThread.id, modelSelection: nextModelSelection },
+      }).then((result) => {
+        if (result._tag !== "Failure") {
+          optimistic.commit();
+          return;
+        }
+        optimistic.rollback();
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: "Could not change model",
+          description: error instanceof Error ? error.message : "The model selection failed.",
+        });
+      });
+      if (options?.focusComposer !== false) scheduleComposerFocus();
+      return;
+    }
     setComposerDraftModelSelection(
       scopeThreadRef(activeThread.environmentId, activeThread.id),
       nextModelSelection,
@@ -7817,6 +7958,15 @@ export default function ChatView(props: ChatViewProps) {
         onOpenFile: openFileSurfaceStable,
         onPendingChange: handleFilePendingChangeStable,
       }}
+      hub={{
+        available: isServerThread,
+        onOpenFile: openFileSurfaceStable,
+        onOpenDiff: isGitRepo ? addDiffSurfaceStable : undefined,
+        pathRoots: {
+          worktreePath: activeThreadShell?.worktreePath ?? null,
+          projectRoot: activeProject?.workspaceRoot ?? null,
+        },
+      }}
     />
   ) : null;
   const panelToggleControlProps = {
@@ -7981,6 +8131,8 @@ export default function ChatView(props: ChatViewProps) {
                 </div>
               </div>
             ) : null}
+            {/* exowatt: sunrise artwork behind the empty new-thread hero. */}
+            <DraftHeroBackdrop visible={isDraftHeroState} />
             <div className="chat-banner-lane pointer-events-none absolute top-0 z-20 flex flex-col">
               <ProviderStatusBanner
                 status={visibleProviderStatus}
@@ -8607,6 +8759,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
+          onAddHub={addHubSurfaceStable}
+          hubAvailable={hubSurfaceAvailable}
           onAddDevice={addDeviceSurfaceStable}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
@@ -8662,6 +8816,8 @@ export default function ChatView(props: ChatViewProps) {
             onAddFiles={addFilesSurfaceStable}
             onAddPullRequest={addPullRequestSurfaceStable}
             onAddPullRequests={addPullRequestsSurfaceStable}
+            onAddHub={addHubSurfaceStable}
+            hubAvailable={hubSurfaceAvailable}
             onAddDevice={addDeviceSurfaceStable}
             browserAvailable={canOperatePreview && browserAvailable}
             terminalAvailable={activeProject !== null && canOperateTerminal}

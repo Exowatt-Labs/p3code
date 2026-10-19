@@ -127,6 +127,7 @@ import {
   useComposerDraftStore,
   useComposerThreadDraft,
   deriveEffectiveComposerModelState,
+  readEffectiveComposerModelState,
   useComposerDraftModelState,
 } from "../../composerDraftStore";
 import {
@@ -352,6 +353,11 @@ import {
 import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { pendingDraftWork } from "./pendingDraftWork";
+import {
+  ComposerSpeechButton,
+  ComposerSpeechRecordingPill,
+} from "../exowatt/ExowattComposerSpeechButton";
+import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import {
   importComposerThreadAttachment,
   remainingComposerAttachmentSlots,
@@ -2360,7 +2366,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // exowatt: read the model state from the draft store at send time so a model
   // picked moments before sending is the one dispatched (the render-time
   // values above can lag one commit behind the picker).
-  const readCurrentModelDispatchState = useCallback(() => {
+  const readCurrentModelDispatchState = () => {
     const latestDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const latestInstanceId = latestDraft?.activeProvider ?? selectedInstanceId;
     const latestProviderEntry =
@@ -2398,19 +2404,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedModel: latestModelState.selectedModel,
       selectedProviderModels: latestProviderModels,
     };
-  }, [
-    activeProjectDefaultModelSelection,
-    activeThreadModelSelection,
-    composerDraftTarget,
-    promptRef,
-    providerInstanceEntries,
-    providerStatuses,
-    selectedInstanceId,
-    selectedProvider,
-    selectedProviderEntry,
-    selectedProviderModels,
-    settings,
-  ]);
+  };
   const selectedModelForPicker = selectedModel;
   const modelOptionsByInstance = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
   for (const entry of providerInstanceEntries) {
@@ -2969,15 +2963,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : null;
   const showResumeAction =
     canResume && !composerDraftHasUserContent(composerDraft) && !isEditingQueuedMessage;
-  const collapsedComposerPrimaryActionDisabled =
-    phase === "running" ||
-    isSendBusy ||
-    isSendDisabled ||
-    isConnecting ||
-    noProviderAvailable ||
-    projectSelectionRequired ||
-    environmentUnavailable !== null ||
-    (!composerSendState.hasSendableContent && !showResumeAction);
   const collapsedComposerPrimaryActionLabel = showResumeAction
     ? "Resume thread"
     : props.resumeCompactionTokens !== null && !props.keepFullHistory
@@ -3803,6 +3788,46 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
 
+  const speechOwnerKey = activePendingProgress
+    ? `${composerTargetKey(composerDraftTarget)}:pending:${activePendingUserInput?.requestId ?? "unknown"}:${activePendingProgress.activeQuestion?.id ?? "no-question"}`
+    : `${composerTargetKey(composerDraftTarget)}:prompt`;
+  const speechInput = useEnvironmentSpeechInput({
+    environmentId,
+    ownerKey: speechOwnerKey,
+    draftText: prompt,
+    readDraft: () => {
+      const snapshot = readComposerSnapshot();
+      return {
+        text: snapshot.value,
+        selection: composerEditorRef.current?.readSelectionRange() ?? {
+          start: snapshot.expandedCursor,
+          end: snapshot.expandedCursor,
+        },
+      };
+    },
+    commitDraft: (text, selection) => {
+      promptRef.current = text;
+      setPrompt(text);
+      const cursor = collapseExpandedComposerCursor(text, selection.start);
+      setComposerCursor(cursor);
+      setComposerTrigger(detectComposerTrigger(text, selection.start));
+      window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(cursor));
+    },
+  });
+  const voiceSendDisabledReason = speechInput.blocksSubmission
+    ? "Finish or discard voice input before sending"
+    : sendDisabledReason;
+  const collapsedComposerPrimaryActionDisabled =
+    phase === "running" ||
+    isSendBusy ||
+    isSendDisabled ||
+    speechInput.blocksSubmission ||
+    isConnecting ||
+    noProviderAvailable ||
+    projectSelectionRequired ||
+    environmentUnavailable !== null ||
+    (!composerSendState.hasSendableContent && !showResumeAction);
+
   const resolveActiveComposerTrigger = (): {
     snapshot: { value: string; cursor: number; expandedCursor: number };
     trigger: ComposerTrigger | null;
@@ -4013,6 +4038,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       noProviderAvailable ||
       isSendDisabled ||
+      speechInput.blocksSubmission ||
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
     ) {
       event?.preventDefault();
@@ -4201,7 +4227,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return true;
   };
 
-  const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem = false) => {
+  const onComposerCommandKey = (key: string, event: KeyboardEvent) => {
     const submissionIntent = composerSubmissionIntentForKey({
       event,
       keybindings,
@@ -4257,12 +4283,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
       return true;
     }
-    if (key === "Enter" && isTaskItem) return false;
-    if (
-      !isLiteralPendingAnswer &&
-      !event.isComposing &&
-      (key === "Enter" || (key === "Tab" && !event.shiftKey))
-    ) {
+    // exowatt: Enter edits (list continuation) are made in the live editor after
+    // submission and suggestion shortcuts have had a chance to claim them.
+    if (!isLiteralPendingAnswer && !event.isComposing && key === "Tab" && !event.shiftKey) {
       const selection = composerEditorRef.current?.readSelectionRange();
       const snapshot = readComposerSnapshot();
       if (selection && selection.start === selection.end && snapshot.value === promptRef.current) {
@@ -5753,6 +5776,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     () => resolveActiveComposerTrigger().trigger?.kind === "path",
   );
 
+  // exowatt: a passive Phi hand-back (awaiting-human workspace state) never blocks cite/paste.
+  const hasBlockingUserInput = !canInsertWithPendingUserInputs(pendingUserInputs);
   const insertComposerText = (
     text: string,
     position: "cursor" | "end",
@@ -5766,7 +5791,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       text.length === 0 ||
       isConnecting ||
       isComposerApprovalState ||
-      pendingUserInputs.length > 0 ||
+      hasBlockingUserInput ||
       projectSelectionRequired ||
       (options?.citationCommentAnchor && !composerEditorRef.current)
     ) {
@@ -6272,36 +6297,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           composerEditorRef.current?.focusAt(nextCollapsedCursor);
         });
       },
-      getSendContext: () => ({
-        answeringPendingUserInput: activePendingProgress !== null,
-        prompt: promptRef.current,
-        images: composerImagesRef.current,
-        files: composerFilesRef.current,
-        terminalContexts: composerTerminalContextsRef.current,
-        previewAnnotations: composerPreviewAnnotations,
-        reviewComments: composerReviewComments,
-        threadContexts: composerThreadContexts,
-        selectedPromptEffort,
-        selectedModelOptionsForDispatch,
-        selectedModelSelection,
-        multipleModelSelections:
-          routeKind === "draft" && multipleModelSelections !== null
-            ? multipleModelSelections.map((selection) =>
-                selection.instanceId === selectedModelSelection.instanceId &&
-                selection.model === selectedModelSelection.model
-                  ? selectedModelSelection
-                  : selection,
-              )
-            : null,
-        providerAvailable:
-          multipleModelSelections !== null ||
-          (!noProviderAvailable && providerSendBlockReason === null),
-        selectedProvider,
-        selectedModel,
-        selectedProviderModels,
-        interactionMode,
-        interactionModeEnabled: planModeUiEnabled,
-      }),
+      getSendContext: () => {
+        // exowatt: model state comes from the draft store at send time.
+        const dispatchState = readCurrentModelDispatchState();
+        return {
+          answeringPendingUserInput: activePendingProgress !== null,
+          prompt: promptRef.current,
+          images: composerImagesRef.current,
+          files: composerFilesRef.current,
+          terminalContexts: composerTerminalContextsRef.current,
+          previewAnnotations: composerPreviewAnnotations,
+          reviewComments: composerReviewComments,
+          threadContexts: composerThreadContexts,
+          ...dispatchState,
+          multipleModelSelections:
+            routeKind === "draft" && multipleModelSelections !== null
+              ? multipleModelSelections.map((selection) =>
+                  selection.instanceId === dispatchState.selectedModelSelection.instanceId &&
+                  selection.model === dispatchState.selectedModelSelection.model
+                    ? dispatchState.selectedModelSelection
+                    : selection,
+                )
+              : null,
+          providerAvailable:
+            multipleModelSelections !== null ||
+            (!noProviderAvailable && providerSendBlockReason === null),
+          interactionMode,
+          interactionModeEnabled: planModeUiEnabled,
+        };
+      },
       setMultipleModelSelections,
       validateProviderInput: (providerInput: string) => {
         const validationMessage = getComposerSubmissionValidationMessage({

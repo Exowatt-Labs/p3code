@@ -14,6 +14,7 @@ import {
   isServerUpdateFailureDismissed,
   isVersionMismatchDismissed,
   manualServerUpdateCommand,
+  requiresExowattDesktopServerUpdate,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   resolveVersionMismatch,
@@ -39,6 +40,34 @@ describe("versionSkew", () => {
     expect(manualServerUpdateCommand("0.0.45", { kind: "npx" })).toBe("npx t3@0.0.45");
     expect(manualServerUpdateCommand("0.0.45", { kind: "pnpm-dlx" })).toBe("pnpm dlx t3@0.0.45");
     expect(manualServerUpdateCommand("0.0.45", { kind: "bunx" })).toBe("bunx t3@0.0.45");
+  });
+
+  it("never offers stock t3 to a P3 server or for a P3 build", () => {
+    const stock = { selfUpdate: null, serverVersion: "0.0.45", targetVersion: "0.0.46" };
+    expect(requiresExowattDesktopServerUpdate(stock)).toBe(false);
+    expect(
+      requiresExowattDesktopServerUpdate({ ...stock, serverVersion: "0.0.45-exowatt.12" }),
+    ).toBe(true);
+    expect(
+      requiresExowattDesktopServerUpdate({ ...stock, serverVersion: "0.0.0-dev.61e39a3" }),
+    ).toBe(true);
+    expect(requiresExowattDesktopServerUpdate({ ...stock, targetVersion: "0.1.1-exowatt.3" })).toBe(
+      true,
+    );
+    expect(
+      requiresExowattDesktopServerUpdate({
+        ...stock,
+        selfUpdate: "respawn",
+        serverVersion: "0.1.1-exowatt.2",
+      }),
+    ).toBe(true);
+    expect(
+      requiresExowattDesktopServerUpdate({
+        selfUpdate: "desktop-managed",
+        serverVersion: "0.1.1-exowatt.2",
+        targetVersion: "0.1.1-exowatt.3",
+      }),
+    ).toBe(false);
   });
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
