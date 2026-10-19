@@ -1,6 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
 import { SparklesIcon } from "lucide-react";
-import { useCallback } from "react";
 
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -14,10 +13,10 @@ export const EXOWATT_CHANGELOG_LABEL = "What's new";
 export function ExowattChangelogButton() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
-  const handleClick = useCallback(() => {
+  const handleClick = () => {
     if (isMobile) setOpenMobile(false);
     void navigate({ to: EXOWATT_CHANGELOG_ROUTE });
-  }, [isMobile, navigate, setOpenMobile]);
+  };
 
   return (
     <SidebarMenuItem className="shrink-0">

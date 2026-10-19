@@ -147,7 +147,7 @@ export function HubSection({
       aria-expanded={open}
       className={cn(
         headingClass,
-        "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
       )}
       onClick={onToggle}
       type="button"

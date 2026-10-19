@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   VoiceInputController,
@@ -134,11 +134,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     controllerRef.current?.ownerChanged();
   }, [input.ownerKey]);
 
-  const start = useCallback(() => {
+  const start = () => {
     if (available) void controllerRef.current?.start();
-  }, [available]);
-  const stop = useCallback(() => controllerRef.current?.stop() ?? Promise.resolve(), []);
-  const cancel = useCallback(() => controllerRef.current?.cancel(), []);
+  };
+  const stop = () => controllerRef.current?.stop() ?? Promise.resolve();
+  const cancel = () => controllerRef.current?.cancel();
 
   return {
     available,

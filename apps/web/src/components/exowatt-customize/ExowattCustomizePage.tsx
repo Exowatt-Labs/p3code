@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { IS_DEV_BUILD } from "../../branding";
-import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import type { ThemePreferenceMode } from "../../themePalette";
@@ -73,7 +73,7 @@ function AccentPicker({
             aria-checked={!disabled && preset.id === value}
             aria-label={preset.label}
             className={cn(
-              "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+              "flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed",
               !disabled && preset.id === value
                 ? "border-ring bg-accent text-accent-foreground"
                 : "border-border bg-background text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground",
@@ -107,7 +107,6 @@ function AccentPicker({
 
 export function ExowattCustomizeAppearancePage() {
   const settings = useClientSettings(selectExowattCustomization);
-  const updateSettings = useUpdateClientSettings();
   const { appearanceMode, setAppearanceMode } = useTheme();
   const blink = settings["exowatt.statusLightBlink"];
   const blinkEnabled = blink !== "off";
@@ -120,17 +119,17 @@ export function ExowattCustomizeAppearancePage() {
   };
   const updateBlinkIntensity = (value: string | null) => {
     if (value === "subtle" || value === "standard" || value === "strong") {
-      updateSettings({ "exowatt.statusLightBlink": value });
+      updateClientSettings({ "exowatt.statusLightBlink": value });
     }
   };
   const updateDensity = (value: string | null) => {
     if (value === "comfortable" || value === "compact") {
-      updateSettings({ "exowatt.sidebarDensity": value as ExowattSidebarDensity });
+      updateClientSettings({ "exowatt.sidebarDensity": value as ExowattSidebarDensity });
     }
   };
   const updateSort = (value: string | null) => {
     if (value === "activity" || value === "created_at" || value === "name" || value === "status") {
-      updateSettings({ "exowatt.sidebarSort": value });
+      updateClientSettings({ "exowatt.sidebarSort": value });
     }
   };
 
@@ -190,7 +189,7 @@ export function ExowattCustomizeAppearancePage() {
               <AccentPicker
                 disabled={IS_DEV_BUILD}
                 value={settings["exowatt.accent"]}
-                onChange={(value) => updateSettings({ "exowatt.accent": value })}
+                onChange={(value) => updateClientSettings({ "exowatt.accent": value })}
               />
             }
           />
@@ -202,7 +201,7 @@ export function ExowattCustomizeAppearancePage() {
                 aria-label="Show new-thread sunrise"
                 checked={settings["exowatt.newThreadSunrise"]}
                 onCheckedChange={(checked) =>
-                  updateSettings({ "exowatt.newThreadSunrise": checked })
+                  updateClientSettings({ "exowatt.newThreadSunrise": checked })
                 }
               />
             }
@@ -224,7 +223,7 @@ export function ExowattCustomizeAppearancePage() {
                   aria-label="Blink status lights"
                   checked={blinkEnabled}
                   onCheckedChange={(checked) =>
-                    updateSettings({
+                    updateClientSettings({
                       "exowatt.statusLightBlink": checked ? blinkIntensity : "off",
                     })
                   }
@@ -277,7 +276,7 @@ export function ExowattCustomizeAppearancePage() {
                 aria-label="Group threads by project"
                 checked={settings["exowatt.sidebarGroupByProject"]}
                 onCheckedChange={(checked) =>
-                  updateSettings({ "exowatt.sidebarGroupByProject": checked })
+                  updateClientSettings({ "exowatt.sidebarGroupByProject": checked })
                 }
               />
             }
@@ -293,7 +292,7 @@ export function ExowattCustomizeAppearancePage() {
                     if (
                       EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS.some((option) => option.value === value)
                     ) {
-                      updateSettings({
+                      updateClientSettings({
                         "exowatt.sidebarProjectSort": value as ExowattSidebarProjectSort,
                       });
                     }
@@ -327,7 +326,7 @@ export function ExowattCustomizeAppearancePage() {
                 aria-label="Nest dispatched threads under their origin"
                 checked={settings["exowatt.sidebarNestDispatched"]}
                 onCheckedChange={(checked) =>
-                  updateSettings({ "exowatt.sidebarNestDispatched": checked })
+                  updateClientSettings({ "exowatt.sidebarNestDispatched": checked })
                 }
               />
             }
@@ -361,7 +360,7 @@ export function ExowattCustomizeAppearancePage() {
                 aria-label="Session-state callouts"
                 checked={settings["exowatt.workspaceStateCallouts"]}
                 onCheckedChange={(checked) =>
-                  updateSettings({ "exowatt.workspaceStateCallouts": checked })
+                  updateClientSettings({ "exowatt.workspaceStateCallouts": checked })
                 }
               />
             }

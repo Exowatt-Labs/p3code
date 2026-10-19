@@ -1,9 +1,9 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ExowattSidebarThreadSortMode } from "@t3tools/contracts/settings";
-import { createElement, useCallback, useMemo, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 
-import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import type { ExowattSidebarRowNesting } from "./ExowattSidebarChildThreads";
 import {
   EXOWATT_SIDEBAR_FILTER_RESET_PATCH,
@@ -35,7 +35,10 @@ export interface ExowattSidebarView {
   /** True while the Active list follows a computed order (anything but Manual). */
   readonly activeTimeOrdered: boolean;
   /** Applies the filters to the top-level threads before shelf classification. */
-  readonly filterThreads: (threads: readonly EnvironmentThreadShell[]) => EnvironmentThreadShell[];
+  readonly filterThreads: (
+    threads: readonly EnvironmentThreadShell[],
+    nowMs: number,
+  ) => EnvironmentThreadShell[];
   /** Orders the Active section in the chosen mode. */
   readonly sortActive: (threads: readonly EnvironmentThreadShell[]) => EnvironmentThreadShell[];
   /** Nested-subagent props for a parent row, undefined for rows without children. */
@@ -59,40 +62,32 @@ export function useExowattSidebarView(input: {
   readonly primaryEnvironmentId: string | null;
 }): ExowattSidebarView {
   const { threads, routeThreadKey, primaryEnvironmentId } = input;
-  const updateClientSettings = useUpdateClientSettings();
   const sortMode = useClientSettings((s) => s["exowatt.sidebarSort"]);
   const nestExpandedByDefault = useClientSettings((s) => s["exowatt.sidebarNestDispatched"]);
   const filterWindow = useClientSettings((s) => s["exowatt.sidebarFilterWindow"]);
   const thisDeviceOnly = useClientSettings((s) => s["exowatt.sidebarFilterThisDevice"]);
   const needsMeOnly = useClientSettings((s) => s["exowatt.sidebarFilterNeedsMe"]);
   const hideSettled = useClientSettings((s) => s["exowatt.sidebarFilterHideSettled"]);
-  const filter = useMemo<ExowattSidebarFilterState>(
-    () => ({ window: filterWindow, thisDeviceOnly, needsMeOnly, hideSettled }),
-    [filterWindow, hideSettled, needsMeOnly, thisDeviceOnly],
-  );
+  const filter: ExowattSidebarFilterState = {
+    window: filterWindow,
+    thisDeviceOnly,
+    needsMeOnly,
+    hideSettled,
+  };
   const filterActive = isExowattSidebarFilterActive(filter);
 
-  const nesting = useMemo(() => buildExowattSidebarNesting(threads, keyOf), [threads]);
-  const originByKey = useMemo(
-    () => buildExowattSidebarProvenance(threads, nesting, keyOf),
-    [threads, nesting],
-  );
-  const summaryByParentKey = useMemo(() => {
-    const map = new Map<string, ExowattSidebarChildSummary>();
-    for (const [parentKey, children] of nesting.childrenByParentKey) {
-      map.set(parentKey, summarizeExowattSidebarChildren(children));
-    }
-    return map;
-  }, [nesting]);
+  const nesting = buildExowattSidebarNesting(threads, keyOf);
+  const originByKey = buildExowattSidebarProvenance(threads, nesting, keyOf);
+  const summaryByParentKey = new Map<string, ExowattSidebarChildSummary>();
+  for (const [parentKey, children] of nesting.childrenByParentKey) {
+    summaryByParentKey.set(parentKey, summarizeExowattSidebarChildren(children));
+  }
   // A parent sorts and filters by its latest activity including its children.
-  const activityMsOf = useCallback(
-    (thread: EnvironmentThreadShell) => {
-      const own = resolveExowattSidebarActivityMs(thread);
-      const children = summaryByParentKey.get(keyOf(thread))?.latestActivityMs;
-      return children === undefined ? own : Math.max(own, children);
-    },
-    [summaryByParentKey],
-  );
+  const activityMsOf = (thread: EnvironmentThreadShell) => {
+    const own = resolveExowattSidebarActivityMs(thread);
+    const children = summaryByParentKey.get(keyOf(thread))?.latestActivityMs;
+    return children === undefined ? own : Math.max(own, children);
+  };
   // The open thread is never hidden; an open subagent keeps its parent.
   const routeTopLevelKey =
     routeThreadKey === null
@@ -102,50 +97,40 @@ export function useExowattSidebarView(input: {
   // invalidate the sidebar partition.
   const filterRouteKey = filterActive ? routeTopLevelKey : null;
 
-  const filterThreads = useCallback(
-    (list: readonly EnvironmentThreadShell[]) => [
-      ...filterExowattSidebarThreads(list, {
-        filter,
-        nowMs: Date.now(),
-        primaryEnvironmentId,
-        isCurrentThread: (thread) => keyOf(thread) === filterRouteKey,
-        activityMsOf,
-        descendantNeedsUser: (thread) =>
-          (summaryByParentKey.get(keyOf(thread))?.needsUser ?? 0) > 0,
-      }),
-    ],
-    [activityMsOf, filter, filterRouteKey, primaryEnvironmentId, summaryByParentKey],
-  );
-  const sortActive = useCallback(
-    (list: readonly EnvironmentThreadShell[]) =>
-      sortExowattSidebarThreads(list, { mode: sortMode, activityMsOf }),
-    [activityMsOf, sortMode],
-  );
+  const filterThreads = (list: readonly EnvironmentThreadShell[], nowMs: number) => [
+    ...filterExowattSidebarThreads(list, {
+      filter,
+      nowMs,
+      primaryEnvironmentId,
+      isCurrentThread: (thread) => keyOf(thread) === filterRouteKey,
+      activityMsOf,
+      descendantNeedsUser: (thread) => (summaryByParentKey.get(keyOf(thread))?.needsUser ?? 0) > 0,
+    }),
+  ];
+  const sortActive = (list: readonly EnvironmentThreadShell[]) =>
+    sortExowattSidebarThreads(list, { mode: sortMode, activityMsOf });
 
   const disclosure = useExowattSidebarSubagentDisclosure();
-  const rowNestingByKey = useMemo(() => {
-    const map = new Map<string, ExowattSidebarRowNesting>();
-    for (const [parentKey, children] of nesting.childrenByParentKey) {
-      const activeChildKey =
-        routeThreadKey !== null && nesting.parentKeyByChildKey.get(routeThreadKey) === parentKey
-          ? routeThreadKey
-          : null;
-      // Until the user toggles this parent, an open child shows its siblings.
-      const expanded = disclosure.isExpanded(
-        parentKey,
-        activeChildKey !== null || nestExpandedByDefault,
-      );
-      map.set(parentKey, {
-        children,
-        originByKey,
-        summary: summaryByParentKey.get(parentKey)!,
-        expanded,
-        activeChildKey,
-        onToggle: () => disclosure.setExpanded(parentKey, !expanded),
-      });
-    }
-    return map;
-  }, [disclosure, nestExpandedByDefault, nesting, originByKey, routeThreadKey, summaryByParentKey]);
+  const rowNestingByKey = new Map<string, ExowattSidebarRowNesting>();
+  for (const [parentKey, children] of nesting.childrenByParentKey) {
+    const activeChildKey =
+      routeThreadKey !== null && nesting.parentKeyByChildKey.get(routeThreadKey) === parentKey
+        ? routeThreadKey
+        : null;
+    // Until the user toggles this parent, an open child shows its siblings.
+    const expanded = disclosure.isExpanded(
+      parentKey,
+      activeChildKey !== null || nestExpandedByDefault,
+    );
+    rowNestingByKey.set(parentKey, {
+      children,
+      originByKey,
+      summary: summaryByParentKey.get(parentKey)!,
+      expanded,
+      activeChildKey,
+      onToggle: () => disclosure.setExpanded(parentKey, !expanded),
+    });
+  }
 
   const control = createElement(ExowattSidebarThreadViewControl, {
     mode: sortMode,

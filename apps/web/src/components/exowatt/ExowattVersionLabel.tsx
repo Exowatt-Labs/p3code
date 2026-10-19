@@ -67,7 +67,7 @@ export function ExowattVersionLabel() {
             <button
               type="button"
               aria-label={`Copy ${presentation.t3VersionLabel} and ${presentation.p3VersionLabel}`}
-              className="flex h-8 w-full min-w-0 cursor-copy items-center gap-1.5 rounded-md px-1 text-left text-3xs leading-8 tracking-tight text-sidebar-muted-foreground/65 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2"
+              className="flex h-8 w-full min-w-0 cursor-copy items-center gap-1.5 rounded-md px-1 text-left text-3xs leading-8 tracking-tight text-sidebar-muted-foreground/65 outline-hidden ring-ring transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset"
               onClick={() => copyToClipboard(presentation.copyText)}
             >
               <span className="min-w-0 truncate">{presentation.compactLabel}</span>

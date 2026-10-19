@@ -1,5 +1,4 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { useMemo } from "react";
 
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import type { Project } from "../../types";
@@ -21,32 +20,17 @@ export function useExowattSidebarProjects(input: {
   const grouped = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
   const projectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
   const { collapsedProjectKeys, toggleProjectCollapsed } = useExowattSidebarCollapsedProjects();
-  const sections = useMemo(() => {
-    const manualRanks = new Map(
-      input.orderedProjects.map(
-        (project, index) => [`${project.environmentId}:${project.id}`, index] as const,
-      ),
-    );
-    return partitionExowattSidebarSections(input.shelves, {
-      groupByProject: grouped,
-      projects: grouped
-        ? orderExowattSidebarSectionProjects(
-            input.projects,
-            input.threads,
-            projectSort,
-            manualRanks,
-          )
-        : input.projects,
-      collapsedProjectKeys,
-    });
-  }, [
+  const manualRanks = new Map(
+    input.orderedProjects.map(
+      (project, index) => [`${project.environmentId}:${project.id}`, index] as const,
+    ),
+  );
+  const sections = partitionExowattSidebarSections(input.shelves, {
+    groupByProject: grouped,
+    projects: grouped
+      ? orderExowattSidebarSectionProjects(input.projects, input.threads, projectSort, manualRanks)
+      : input.projects,
     collapsedProjectKeys,
-    grouped,
-    input.orderedProjects,
-    input.projects,
-    input.shelves,
-    input.threads,
-    projectSort,
-  ]);
+  });
   return { grouped, sections, toggleProjectCollapsed };
 }

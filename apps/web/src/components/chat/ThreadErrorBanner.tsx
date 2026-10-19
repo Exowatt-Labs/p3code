@@ -80,9 +80,6 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   errorCode?: string | null;
   onDismiss?: () => void;
 }) {
-  // exowatt: gateway/model errors arrive as full upstream bodies (hundreds of
-  // chars). The clamp keeps the banner compact; expanding shows every word.
-  const [expanded, setExpanded] = useState(false);
   if (!error) return null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
@@ -105,23 +102,9 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
                   : "Review your usage settings in ChatGPT."}
               </p>
             </div>
-          ) : expanded ? (
-            <div className="max-h-80 overflow-auto whitespace-pre-wrap break-words select-text">
-              {error}
-            </div>
           ) : (
             <ExpandableText text={error} collapsedText={getThreadErrorBannerMessage(error)} />
           )}
-          {canExpand && !chatGptUsageLimit ? (
-            <button
-              type="button"
-              className="mt-1 text-xs font-medium underline underline-offset-2 opacity-80 hover:opacity-100"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? "Show less" : "Show full error"}
-            </button>
-          ) : null}
         </AlertDescription>
         {(chatGptLimit || onDismiss) && (
           <AlertAction>

@@ -14,7 +14,7 @@ import {
   WandSparklesIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useOpenInPreferredEditor } from "../../editorPreferences";
 import { cn } from "../../lib/utils";
@@ -195,10 +195,12 @@ export function ExowattCustomizeCategoryPlaceholder({
   const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors);
   const [inventory, setInventory] = useState(EMPTY_INVENTORY);
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (query.data) setInventory(query.data);
-  }, [query.data]);
+  // A toggle's fresh result shows until the query reports new data.
+  const [syncedData, setSyncedData] = useState<typeof query.data>(null);
+  if (query.data && query.data !== syncedData) {
+    setSyncedData(query.data);
+    setInventory(query.data);
+  }
 
   const os = primaryEnvironment?.serverConfig?.environment.platform.os ?? "unknown";
   const revealLabel = revealInFileExplorerLabelForOs(os);

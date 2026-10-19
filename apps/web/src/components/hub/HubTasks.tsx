@@ -6,7 +6,7 @@
  */
 import type { OrchestrationV2PlanArtifact, RunId } from "@t3tools/contracts";
 import { CircleCheckIcon, CircleDashedIcon, ListChecksIcon, LoaderCircleIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -117,7 +117,7 @@ export function HubTasks({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
-  const tasks = useMemo(() => hubTaskStack(plans, latestRunId), [plans, latestRunId]);
+  const tasks = hubTaskStack(plans, latestRunId);
   if (tasks.length === 0) return null;
   const active = tasks.filter((task) => task.status === "inProgress").length;
   // What is left keeps the stack's order (in progress, then pending in plan

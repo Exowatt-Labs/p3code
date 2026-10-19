@@ -24,7 +24,7 @@ import {
   PlusIcon,
   WrenchIcon,
 } from "lucide-react";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { useThreadHubOverlay } from "~/hooks/useThreadHubOverlay";
@@ -45,9 +45,9 @@ import {
 } from "~/lib/hubOverlay";
 import { randomUUID } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useEnvironmentProviders } from "~/state/environments";
 import {
   useProjects,
-  useServerConfigs,
   useThreadProjection,
   useThreadShell,
   useThreadShells,
@@ -153,58 +153,40 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
   const projection = useThreadProjection(threadRef)?.projection ?? null;
   const visibleItems = useThreadVisibleTurnItems(threadRef);
   const allShells = useThreadShells();
-  const providers = useServerConfigs().get(threadRef.environmentId)?.providers ?? EMPTY_ITEMS;
+  const providers = useEnvironmentProviders().get(threadRef.environmentId) ?? EMPTY_ITEMS;
   const allProjects = useProjects();
-  const projects = useMemo(
-    () => allProjects.filter((project) => project.environmentId === threadRef.environmentId),
-    [allProjects, threadRef.environmentId],
+  const projects = allProjects.filter(
+    (project) => project.environmentId === threadRef.environmentId,
   );
 
   // The thread's own items: a fork's inherited history belongs to its parent.
-  const items = useMemo(
-    () =>
-      visibleItems.length === 0
-        ? EMPTY_ITEMS
-        : visibleItems.filter((row) => row.visibility !== "inherited").map((row) => row.item),
-    [visibleItems],
-  );
+  const items =
+    visibleItems.length === 0
+      ? EMPTY_ITEMS
+      : visibleItems.filter((row) => row.visibility !== "inherited").map((row) => row.item);
   const latestRunId = shell?.latestRun?.runId ?? null;
   const pullRequests = shell?.pullRequests;
 
-  const derived = useMemo(
-    () => deriveHubArtifacts({ items, pullRequests: pullRequests ?? [] }),
-    [items, pullRequests],
-  );
-  const overlaid = useMemo(
-    () => applyHubOverlay(derived, overlay.entries),
-    [derived, overlay.entries],
-  );
-  const model = useMemo(
-    () => buildHubModel(overlaid.visible, { turnFilter, latestRunId, hidden: overlaid.hidden }),
-    [latestRunId, overlaid, turnFilter],
-  );
+  const derived = deriveHubArtifacts({ items, pullRequests: pullRequests ?? [] });
+  const overlaid = applyHubOverlay(derived, overlay.entries);
+  const model = buildHubModel(overlaid.visible, {
+    turnFilter,
+    latestRunId,
+    hidden: overlaid.hidden,
+  });
 
-  const environmentShells = useMemo(
-    () =>
-      allShells
-        .filter((candidate) => candidate.environmentId === threadRef.environmentId)
-        .map(childThreadOf),
-    [allShells, threadRef.environmentId],
+  const environmentShells = allShells
+    .filter((candidate) => candidate.environmentId === threadRef.environmentId)
+    .map(childThreadOf);
+  const threadsById = new Map(
+    environmentShells.map((thread) => [thread.id, thread.source] as const),
   );
-  const threadsById = useMemo(
-    () => new Map(environmentShells.map((thread) => [thread.id, thread.source] as const)),
-    [environmentShells],
-  );
-  const agents = useMemo(
-    () =>
-      deriveHubAgents({
-        threadId: threadRef.threadId,
-        subagents: projection?.subagents ?? [],
-        childThreads: environmentShells,
-      }),
-    [environmentShells, projection?.subagents, threadRef.threadId],
-  );
-  const parent = useMemo(() => {
+  const agents = deriveHubAgents({
+    threadId: threadRef.threadId,
+    subagents: projection?.subagents ?? [],
+    childThreads: environmentShells,
+  });
+  const parent = (() => {
     const lineage = shell?.lineage;
     if (!lineage?.parentThreadId || lineage.relationshipToParent !== "subagent") return null;
     const parentThreadId: ThreadId = lineage.parentThreadId;
@@ -212,79 +194,64 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
       id: parentThreadId,
       title: threadsById.get(parentThreadId)?.title ?? "parent thread",
     };
-  }, [shell?.lineage, threadsById]);
+  })();
 
-  const runUserMessageIds = useMemo(
-    () => new Map((projection?.runs ?? []).map((run) => [run.id, run.userMessageId] as const)),
-    [projection?.runs],
+  const runUserMessageIds = new Map(
+    (projection?.runs ?? []).map((run) => [run.id, run.userMessageId] as const),
   );
-  const harness = useMemo(() => {
-    const instanceId = shell?.providerInstanceId ?? projection?.thread.providerInstanceId;
-    const provider = providers.find((entry) => entry.instanceId === instanceId);
-    return hubHarnessForDriver(provider?.driver ?? instanceId);
-  }, [projection?.thread.providerInstanceId, providers, shell?.providerInstanceId]);
+  const instanceId = shell?.providerInstanceId ?? projection?.thread.providerInstanceId;
+  const provider = providers.find((entry) => entry.instanceId === instanceId);
+  const harness = hubHarnessForDriver(provider?.driver ?? instanceId);
 
-  const openUrl = useCallback(
-    (url: string | undefined) => {
-      if (!url) return;
-      void openLink(url).catch(() => notify("Failed to open link", "error"));
-    },
-    [openLink],
-  );
-  const copy = useCallback((value: string, what: string) => void copyText(value, what), []);
+  const openUrl = (url: string | undefined) => {
+    if (!url) return;
+    void openLink(url).catch(() => notify("Failed to open link", "error"));
+  };
+  const copy = (value: string, what: string) => void copyText(value, what);
 
-  const jumpAction = useCallback(
-    (artifact: HubArtifact) => () => {
-      const fallback = artifact.lastRunId ? runUserMessageIds.get(artifact.lastRunId) : undefined;
-      if (!jumpToTranscriptRow(artifact.lastItemId, [fallback])) {
-        notify(
-          artifact.lastItemId
-            ? "That step is not on screen. Scroll the chat to it and try again."
-            : "This came from the thread's links, not a chat step.",
-          "error",
-        );
-      }
-    },
-    [runUserMessageIds],
-  );
+  const jumpAction = (artifact: HubArtifact) => () => {
+    const fallback = artifact.lastRunId ? runUserMessageIds.get(artifact.lastRunId) : undefined;
+    if (!jumpToTranscriptRow(artifact.lastItemId, [fallback])) {
+      notify(
+        artifact.lastItemId
+          ? "That step is not on screen. Scroll the chat to it and try again."
+          : "This came from the thread's links, not a chat step.",
+        "error",
+      );
+    }
+  };
 
   // Overlay writes: the new state comes back through the subscription, so a
   // failure is the only thing to report here.
-  const overlayAction = useCallback(
-    (write: () => Promise<boolean>, failure: string) => () => {
-      void write().then((ok) => {
-        if (!ok) notify(failure, "error");
-      });
-    },
-    [],
-  );
-  const rowOverlay = useCallback(
-    (artifact: HubArtifact, hidden: boolean): HubRowOverlayActions | undefined => {
-      if (!overlay.available) return undefined;
-      const remove = artifact.manual
-        ? overlayAction(() => overlay.remove(artifact), "Failed to remove it")
-        : undefined;
-      if (hidden) {
-        return {
-          onUnhide: overlayAction(() => overlay.setHidden(artifact, false), "Failed to unhide it"),
-          onRemove: remove,
-        };
-      }
+  const overlayAction = (write: () => Promise<boolean>, failure: string) => () => {
+    void write().then((ok) => {
+      if (!ok) notify(failure, "error");
+    });
+  };
+  const rowOverlay = (artifact: HubArtifact, hidden: boolean): HubRowOverlayActions | undefined => {
+    if (!overlay.available) return undefined;
+    const remove = artifact.manual
+      ? overlayAction(() => overlay.remove(artifact), "Failed to remove it")
+      : undefined;
+    if (hidden) {
       return {
-        onTogglePin: overlayAction(
-          () => overlay.setPinned(artifact, !artifact.pinned),
-          artifact.pinned ? "Failed to unpin it" : "Failed to pin it",
-        ),
-        // A hand-added row is removed rather than hidden: hiding is for the
-        // rows the thread derives, which would otherwise come straight back.
-        onHide: artifact.manual
-          ? undefined
-          : overlayAction(() => overlay.setHidden(artifact, true), "Failed to hide it"),
+        onUnhide: overlayAction(() => overlay.setHidden(artifact, false), "Failed to unhide it"),
         onRemove: remove,
       };
-    },
-    [overlay, overlayAction],
-  );
+    }
+    return {
+      onTogglePin: overlayAction(
+        () => overlay.setPinned(artifact, !artifact.pinned),
+        artifact.pinned ? "Failed to unpin it" : "Failed to pin it",
+      ),
+      // A hand-added row is removed rather than hidden: hiding is for the
+      // rows the thread derives, which would otherwise come straight back.
+      onHide: artifact.manual
+        ? undefined
+        : overlayAction(() => overlay.setHidden(artifact, true), "Failed to hide it"),
+      onRemove: remove,
+    };
+  };
 
   const renderRow = (artifact: HubArtifact, hidden = false) => (
     <HubArtifactRow
@@ -300,27 +267,24 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
     />
   );
 
-  const addManual = useCallback(
-    async (section: HubSectionId, type: HubManualType, value: string) => {
-      const input = hubManualUpsert({
-        threadId: threadRef.threadId,
-        section,
-        type,
-        value,
-        newId: randomUUID,
-      });
-      if (input === null) return HUB_ADD_INVALID_MESSAGE[type];
-      // Adding what was hidden brings it back.
-      return (await overlay.add({ ...input, hidden: false })) ? null : "Could not save it.";
-    },
-    [overlay, threadRef.threadId],
-  );
+  const addManual = async (section: HubSectionId, type: HubManualType, value: string) => {
+    const input = hubManualUpsert({
+      threadId: threadRef.threadId,
+      section,
+      type,
+      value,
+      newId: randomUUID,
+    });
+    if (input === null) return HUB_ADD_INVALID_MESSAGE[type];
+    // Adding what was hidden brings it back.
+    return (await overlay.add({ ...input, hidden: false })) ? null : "Could not save it.";
+  };
   const startAdding = (section: HubSectionId) => {
     setAdding(section);
     if (turnFilter === "current") setTurnFilter("all");
   };
 
-  const copyMarkdown = useCallback(() => {
+  const copyMarkdown = () => {
     void copyText(
       hubArtifactsMarkdown(model, {
         threadTitle: shell?.title,
@@ -329,7 +293,7 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
       }),
       "Hub as markdown",
     );
-  }, [agents, model, shell?.title, turnFilter]);
+  };
 
   const { outputs, sources } = model;
   const showOutputs = outputs.total > 0 || outputs.hidden.length > 0 || adding === "outputs";
@@ -364,13 +328,9 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
     sourceGroups > 1 ? <HubGroupLabel>{label}</HubGroupLabel> : null;
   const collapseCode = outputs.codeFiles.length > CODE_ROWS_BEFORE_COLLAPSE;
 
-  const group = (
-    label: ReactNode,
-    artifacts: readonly HubArtifact[],
-    key: string = typeof label === "string" ? label : "",
-  ) =>
+  const group = (label: ReactNode, artifacts: readonly HubArtifact[], key?: string) =>
     artifacts.length === 0 ? null : (
-      <div key={key} className="flex flex-col gap-0.5">
+      <div key={key ?? (typeof label === "string" ? label : "")} className="flex flex-col gap-0.5">
         {label}
         {artifacts.map((artifact) => renderRow(artifact))}
       </div>

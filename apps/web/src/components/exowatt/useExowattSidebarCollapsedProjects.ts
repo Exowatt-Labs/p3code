@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { useCallback, useMemo } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 
@@ -19,15 +18,12 @@ export function useExowattSidebarCollapsedProjects(): {
     EMPTY,
     Schema.Array(Schema.String),
   );
-  const collapsedProjectKeys = useMemo(() => new Set(collapsed), [collapsed]);
-  const toggleProjectCollapsed = useCallback(
-    (projectKey: string) =>
-      setCollapsed((current) =>
-        current.includes(projectKey)
-          ? current.filter((key) => key !== projectKey)
-          : [...current, projectKey],
-      ),
-    [setCollapsed],
-  );
+  const collapsedProjectKeys = new Set(collapsed);
+  const toggleProjectCollapsed = (projectKey: string) =>
+    setCollapsed((current) =>
+      current.includes(projectKey)
+        ? current.filter((key) => key !== projectKey)
+        : [...current, projectKey],
+    );
   return { collapsedProjectKeys, toggleProjectCollapsed };
 }

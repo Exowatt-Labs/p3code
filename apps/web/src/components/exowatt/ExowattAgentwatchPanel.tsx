@@ -7,10 +7,9 @@
  * @module ExowattAgentwatchPanel
  */
 import { BotIcon, CircleDashedIcon, UserIcon } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo } from "react";
 
 import { useExowattFeadsAgentwatch, useExowattFeadsStatus } from "../../hooks/useExowattFeads";
-import { useNowMinute } from "../../hooks/useNowMinute";
 import {
   buildAgentwatchView,
   formatIdleFooter,
@@ -25,6 +24,7 @@ import {
   SectionSentence,
 } from "./exowattAgentsSectionParts";
 import type { ExowattAgentsSectionId } from "./useExowattAgentsSections";
+import { useExowattNowMs } from "./useExowattNowMs";
 
 function KindGlyph({ kind }: { readonly kind: ExowattAgentwatchLane["kind"] }) {
   const className = "size-4 text-muted-foreground";
@@ -151,14 +151,10 @@ export function ExowattAgentwatchPanel({
   const { snapshot } = useExowattFeadsAgentwatch({
     enabled: !collapsed && status?.configured === true,
   });
-  const nowMinute = useNowMinute();
-  // Minute-granular clock, also re-read whenever a new snapshot lands so
-  // "updated just now" is true the moment it renders.
-  const now = useMemo(() => Date.now(), [nowMinute, snapshot]);
-  const view = useMemo(
-    () => buildAgentwatchView({ status, snapshot, now }),
-    [status, snapshot, now],
-  );
+  // Ticks each minute and is re-read on every render, so "updated just now"
+  // is true the moment a new snapshot renders.
+  const now = useExowattNowMs();
+  const view = buildAgentwatchView({ status, snapshot, now });
 
   return (
     <section aria-label="Agentwatch" data-agentwatch-state={view.state}>

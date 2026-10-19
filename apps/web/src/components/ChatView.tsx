@@ -313,6 +313,7 @@ import {
 import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
+  withProviderTurnCost,
 } from "../lib/contextWindow";
 import {
   MOBILE_COMPOSER_VIEW_TRANSITION_NAME,
@@ -2291,15 +2292,13 @@ export default function ChatView(props: ChatViewProps) {
     composerExpandedHeightRef.current = 0;
     publishComposerOverlayHeightStable(composerOverlayElement.getBoundingClientRect().height);
   }, [composerMounted, composerOverlayElement, publishComposerOverlayHeightStable]);
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
+  // exowatt: "copy thread reference" copies a P3 thread link (`p3://thread/<id>`).
   const activeThreadReferenceCopyTarget =
     activeThreadId === null || !isServerThread
       ? null
       : resolveThreadReferenceCopyTarget({
           threadId: activeThreadId,
-          openPanelPullRequestUrl,
-          pullRequests: activeThread?.pullRequests,
-          linkedPullRequestUrl: linkedThreadPullRequest?.url ?? null,
+          threadTitle: activeThread?.title,
         });
   const copyActiveThreadReference = () => {
     const target = activeThreadReferenceCopyTarget;
@@ -3069,6 +3068,15 @@ export default function ChatView(props: ChatViewProps) {
         pendingSurfaceIds: pendingFileSurfaceIds,
         onOpenFile: openFileSurfaceStable,
         onPendingChange: handleFilePendingChangeStable,
+      }}
+      hub={{
+        available: isServerThread,
+        onOpenFile: openFileSurfaceStable,
+        onOpenDiff: isGitRepo ? addDiffSurfaceStable : undefined,
+        pathRoots: {
+          worktreePath: activeThreadShell?.worktreePath ?? null,
+          projectRoot: activeProject?.workspaceRoot ?? null,
+        },
       }}
     />
   ) : null;
@@ -3859,6 +3867,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
+          onAddHub={addHubSurfaceStable}
+          hubAvailable={hubSurfaceAvailable}
           onAddDevice={addDeviceSurfaceStable}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}

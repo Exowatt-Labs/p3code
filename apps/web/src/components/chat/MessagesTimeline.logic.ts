@@ -2404,6 +2404,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         mcpAppReferencesEqual(a.mcpApp, bm.mcpApp)
       );
     }
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "event":
       return (

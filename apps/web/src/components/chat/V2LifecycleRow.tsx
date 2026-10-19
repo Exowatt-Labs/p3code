@@ -382,6 +382,7 @@ export function SubagentNotificationLink(props: {
       progress={agent.progress}
       startedAt={agent.startedAt}
       completedAt={agent.completedAt}
+      updatedAt={agent.updatedAt}
       threadId={props.childThreadId}
       onOpenThread={props.onOpenThread}
       {...(resumed
@@ -422,7 +423,7 @@ function SubagentTimelineLink(props: {
     environmentThreadDetails.threadAtom(props.parentRef),
     (thread) => thread?.projection.subagents.find((agent) => agent.id === props.subagentId) ?? null,
   );
-  const threadId = props.threadId;
+  const threadId = agent?.childThreadId ?? props.threadId;
   const liveStatus = agent?.status ?? props.status;
   const status = props.event ? props.event.status : liveStatus;
   const statusLabel = props.event?.label ?? subagentStatusVisual(liveStatus).label;

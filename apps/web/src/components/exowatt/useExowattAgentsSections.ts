@@ -1,10 +1,10 @@
 import { Schema } from "effect";
-import { useCallback, useMemo } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 
 const COLLAPSED_SECTIONS_KEY = "t3code:exowatt-agents:collapsed-sections";
 const EMPTY: readonly string[] = [];
+const COLLAPSED_SECTIONS_SCHEMA = Schema.Array(Schema.String);
 
 export type ExowattAgentsSectionId = "agentwatch" | "my-board";
 
@@ -19,19 +19,13 @@ export function useExowattAgentsSections(): {
   const [collapsed, setCollapsed] = useLocalStorage(
     COLLAPSED_SECTIONS_KEY,
     EMPTY,
-    Schema.Array(Schema.String),
+    COLLAPSED_SECTIONS_SCHEMA,
   );
-  const collapsedSet = useMemo(() => new Set(collapsed), [collapsed]);
-  const isCollapsed = useCallback(
-    (id: ExowattAgentsSectionId) => collapsedSet.has(id),
-    [collapsedSet],
-  );
-  const toggle = useCallback(
-    (id: ExowattAgentsSectionId) =>
-      setCollapsed((current) =>
-        current.includes(id) ? current.filter((key) => key !== id) : [...current, id],
-      ),
-    [setCollapsed],
-  );
+  const collapsedSet = new Set(collapsed);
+  const isCollapsed = (id: ExowattAgentsSectionId) => collapsedSet.has(id);
+  const toggle = (id: ExowattAgentsSectionId) =>
+    setCollapsed((current) =>
+      current.includes(id) ? current.filter((key) => key !== id) : [...current, id],
+    );
   return { isCollapsed, toggle };
 }

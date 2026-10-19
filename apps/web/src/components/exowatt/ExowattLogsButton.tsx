@@ -1,5 +1,4 @@
 import { ScrollTextIcon } from "lucide-react";
-import { useCallback } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
@@ -13,14 +12,11 @@ import {
 export function useExowattOpenLogs() {
   const navigate = useNavigate();
   const label = resolveExowattLogsLabel(window.desktopBridge);
-  const openLogs = useCallback(
-    () =>
-      openExowattLogs({
-        bridge: window.desktopBridge,
-        openDiagnostics: () => navigate({ to: EXOWATT_LOGS_DIAGNOSTICS_ROUTE }),
-      }),
-    [navigate],
-  );
+  const openLogs = () =>
+    openExowattLogs({
+      bridge: window.desktopBridge,
+      openDiagnostics: () => navigate({ to: EXOWATT_LOGS_DIAGNOSTICS_ROUTE }),
+    });
   return { label, openLogs };
 }
 
@@ -30,10 +26,10 @@ export function useExowattOpenLogs() {
 export function ExowattLogsButton() {
   const { isMobile, setOpenMobile } = useSidebar();
   const { label, openLogs } = useExowattOpenLogs();
-  const handleClick = useCallback(() => {
+  const handleClick = () => {
     if (isMobile) setOpenMobile(false);
     void openLogs();
-  }, [isMobile, openLogs, setOpenMobile]);
+  };
 
   return (
     <SidebarMenuItem className="shrink-0">

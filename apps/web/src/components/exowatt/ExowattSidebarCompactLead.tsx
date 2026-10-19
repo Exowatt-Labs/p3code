@@ -3,6 +3,7 @@ import {
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
+  CircleDotDashedIcon,
   ClockIcon,
   MessageCircleQuestionIcon,
   MessageSquareIcon,
@@ -16,7 +17,7 @@ import { cn } from "~/lib/utils";
 export function ExowattSidebarCompactLead(props: {
   readonly status: {
     readonly label: string;
-    readonly icon: "working" | "approval" | "input" | "failed" | "woke" | "done" | null;
+    readonly icon: "working" | "waiting" | "approval" | "input" | "failed" | "woke" | "done" | null;
     readonly className: string;
   } | null;
   readonly harness: ReactNode;
@@ -44,17 +45,19 @@ export function ExowattSidebarCompactLead(props: {
   const Icon =
     status.icon === "working"
       ? CircleDashedIcon
-      : status.icon === "approval"
-        ? ShieldQuestionIcon
-        : status.icon === "input"
-          ? MessageCircleQuestionIcon
-          : status.icon === "failed"
-            ? CircleAlertIcon
-            : status.icon === "woke"
-              ? AlarmClockIcon
-              : status.icon === "done"
-                ? CircleCheckIcon
-                : ClockIcon;
+      : status.icon === "waiting"
+        ? CircleDotDashedIcon
+        : status.icon === "approval"
+          ? ShieldQuestionIcon
+          : status.icon === "input"
+            ? MessageCircleQuestionIcon
+            : status.icon === "failed"
+              ? CircleAlertIcon
+              : status.icon === "woke"
+                ? AlarmClockIcon
+                : status.icon === "done"
+                  ? CircleCheckIcon
+                  : ClockIcon;
   return (
     <span
       role="img"

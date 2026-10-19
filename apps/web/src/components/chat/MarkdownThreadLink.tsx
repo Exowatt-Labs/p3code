@@ -13,6 +13,8 @@ export function MarkdownThreadLink(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly label: string;
+  /** exowatt: rendered as a plain link when the thread is not in this environment. */
+  readonly fallbackHref?: string | undefined;
 }) {
   const decodedId = percentDecodedThreadLinkId(props.threadId);
   const written = useThreadShell(scopeThreadRef(props.environmentId, props.threadId));
@@ -30,6 +32,9 @@ export function MarkdownThreadLink(props: {
   const environmentId = thread?.environmentId ?? props.environmentId;
   const threadId = thread?.id ?? props.threadId;
   const title = thread?.title.trim() || props.label;
+  if (thread === null && props.fallbackHref !== undefined) {
+    return <a href={props.fallbackHref}>{props.label}</a>;
+  }
   return (
     <ThreadContextChip
       record={{ environmentId, threadId, title: props.label }}

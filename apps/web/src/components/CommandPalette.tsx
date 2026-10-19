@@ -107,8 +107,8 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesys
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
-import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { useRestartThreadSession } from "../hooks/useRestartThreadSession";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { environmentCatalog } from "../connection/catalog";
@@ -166,6 +166,7 @@ import {
   buildRootGroups,
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
+  dispatchGlobalNavigationShortcut,
   enumerateCommandPaletteItems,
   findHighlightedCommandPaletteItem,
   type CommandPaletteActionItem,
@@ -517,6 +518,9 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const exowattRetryEnvironment = useAtomCommand(environmentCatalog.retryNow, {
+    reportFailure: false,
+  });
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
@@ -545,6 +549,7 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const restartAllPhiSessions = useRestartPhiSessions();
   const projects = useProjects();
   const referenceThreadRef = activeThread
     ? scopeThreadRef(activeThread.environmentId, activeThread.id)
@@ -1410,18 +1415,7 @@ function OpenCommandPaletteDialog(props: {
       icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         const { environmentId } = thread;
-        if (thread.runtime !== null) {
-          const stopped = await stopThreadSession({
-            environmentId,
-            input: { threadId: thread.id },
-          });
-          if (stopped._tag === "Failure") throw squashAtomCommandFailure(stopped);
-        }
-        toastManager.add({
-          type: "success",
-          title: "Agent session will restart",
-          description: "Your next message starts a fresh session.",
-        });
+        if (!(await restartThreadSession(scopeThreadRef(environmentId, thread.id)))) return;
         const project = projectByKey.get(`${environmentId}:${thread.projectId}`);
         if (!project) return;
         const refreshed = await refreshProviders({
@@ -1662,6 +1656,28 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "settings.open",
     run: async () => {
       await navigate({ to: "/settings" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:exowatt-changelog",
+    searchTerms: ["what's new", "whats new", "changelog", "release notes", "version", "update"],
+    title: EXOWATT_CHANGELOG_LABEL,
+    icon: <SparklesIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: EXOWATT_CHANGELOG_ROUTE });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:exowatt-logs",
+    searchTerms: ["logs", "log folder", "diagnostics", "trace", "debug", "finder", "reveal"],
+    title: exowattLogs.label,
+    icon: <ScrollTextIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await exowattLogs.openLogs();
     },
   });
 

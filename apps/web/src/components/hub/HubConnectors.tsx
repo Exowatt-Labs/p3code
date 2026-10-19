@@ -27,7 +27,7 @@ import type {
 import { EXOWATT_CONNECTOR_CATALOG } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRightIcon, LoaderIcon, PlugIcon, PlusIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { ExowattConnectorIcon } from "~/components/exowatt-customize/ExowattConnectorIcon";
 import { connectorDisplayName } from "~/components/exowatt-customize/exowattConnectorIcon.logic";
@@ -236,43 +236,33 @@ export function HubConnectors({
     reportFailure: true,
   });
 
-  const threadServers = useMemo(() => deriveThreadMcpServers(items), [items]);
-  const runtimeStatusesByHarness = useMemo(() => {
-    const byHarness = new Map<ExowattMcpServersHarness, ReadonlyMap<string, HubMcpRuntimeStatus>>();
-    if (harness === null) return byHarness;
+  const threadServers = deriveThreadMcpServers(items);
+  const runtimeStatusesByHarness = new Map<
+    ExowattMcpServersHarness,
+    ReadonlyMap<string, HubMcpRuntimeStatus>
+  >();
+  if (harness !== null) {
     const statuses = new Map<string, HubMcpRuntimeStatus>();
     if (statusQuery.data?.available) {
       for (const status of statusQuery.data.servers) statuses.set(status.name, status);
     }
-    byHarness.set(harness, statuses);
-    return byHarness;
-  }, [harness, statusQuery.data]);
+    runtimeStatusesByHarness.set(harness, statuses);
+  }
 
-  const serverOrigin = useMemo(
-    () => preferredServerOrigin({ issuedOrigin: null, clientOrigin: readClientOrigin() }),
-    [],
-  );
+  const serverOrigin = preferredServerOrigin({
+    issuedOrigin: null,
+    clientOrigin: readClientOrigin(),
+  });
 
-  const model = useMemo(
-    () =>
-      buildHubConnectors({
-        threadHarness: harness,
-        threadServers,
-        inventories: (inventoryQuery.data ?? EMPTY_INVENTORY).harnesses,
-        runtimeStatusesByHarness,
-        runtimeSupportsEnablement: harness === "phi" && statusQuery.data?.available === true,
-        catalog: EXOWATT_CONNECTOR_CATALOG,
-        serverOrigin,
-      }),
-    [
-      harness,
-      inventoryQuery.data,
-      runtimeStatusesByHarness,
-      serverOrigin,
-      statusQuery.data,
-      threadServers,
-    ],
-  );
+  const model = buildHubConnectors({
+    threadHarness: harness,
+    threadServers,
+    inventories: (inventoryQuery.data ?? EMPTY_INVENTORY).harnesses,
+    runtimeStatusesByHarness,
+    runtimeSupportsEnablement: harness === "phi" && statusQuery.data?.available === true,
+    catalog: EXOWATT_CONNECTOR_CATALOG,
+    serverOrigin,
+  });
 
   const openMcpSettings = () => void navigate({ to: "/customize/mcp" });
 

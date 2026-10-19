@@ -47,6 +47,8 @@ vi.mock("../state/session", () => ({
     scope === AuthOrchestrationOperateScope && state.granted.has(environmentId),
 }));
 vi.mock("../state/entities", () => ({
+  loadThreadProjection: async () => ({ providerSessions: [] }),
+  readLoadedThreadProjection: () => ({ providerSessions: [] }),
   readEnvironmentSupportsAutoSettleOptOut: () => true,
   readEnvironmentSupportsPinning: () => true,
   readEnvironmentSupportsSettlement: () => true,

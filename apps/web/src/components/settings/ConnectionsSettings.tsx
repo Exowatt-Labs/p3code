@@ -77,6 +77,7 @@ import {
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { useUiStateStore } from "~/uiStateStore";
 import {
+  requiresExowattDesktopServerUpdate,
   resolveServerConfigVersionMismatch,
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
@@ -192,7 +193,12 @@ export function ConnectionsSettings() {
         environment.connection.phase !== "connected" ||
         isDesktopLocalConnectionTarget(environment.entry.target) ||
         selfUpdate === null ||
-        (selfUpdate === "desktop-managed" && !desktopAppUpdate)
+        (selfUpdate === "desktop-managed" && !desktopAppUpdate) ||
+        requiresExowattDesktopServerUpdate({
+          selfUpdate,
+          serverVersion: mismatch.serverVersion,
+          targetVersion: mismatch.clientVersion,
+        })
       ) {
         return [];
       }
@@ -207,6 +213,7 @@ export function ConnectionsSettings() {
           continueThreadsAfterServerUpdate:
             environment.serverConfig?.settings.continueThreadsAfterServerUpdate ?? false,
           targetVersion: mismatch.clientVersion,
+          serverVersion: mismatch.serverVersion,
         },
       ];
     },
@@ -1104,6 +1111,7 @@ export function ConnectionsSettings() {
                         primaryServerConfig,
                       )}
                       targetVersion={primaryVersionMismatch.clientVersion}
+                      serverVersion={primaryVersionMismatch.serverVersion}
                       label={
                         primaryServerUpdateState.status === "failed"
                           ? "Retry update"

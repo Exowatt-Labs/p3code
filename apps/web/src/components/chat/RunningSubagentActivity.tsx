@@ -1,9 +1,10 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { useEnvironmentThread } from "~/state/threads";
 import { cn } from "~/lib/utils";
+import { useExowattNowMs } from "../exowatt/useExowattNowMs";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 import { deriveRunningSubagentActivity } from "./subagentActivity.logic";
 
@@ -26,7 +27,7 @@ export function RunningSubagentActivity({
   progress: string | null;
   showAction?: boolean;
 }) {
-  useNowMinute();
+  const nowMs = useExowattNowMs();
   const child = useEnvironmentThread(
     status === "running" ? environmentId : null,
     status === "running" ? childThreadId : null,
@@ -34,7 +35,7 @@ export function RunningSubagentActivity({
   const childItems = Option.getOrNull(child.data)?.turnItems ?? [];
   const activity = deriveRunningSubagentActivity(
     { status, startedAt, updatedAt, progress, childTurnItems: childItems },
-    Date.now(),
+    nowMs,
   );
   if (!activity) return null;
   return (
@@ -47,9 +48,12 @@ export function RunningSubagentActivity({
       <span aria-hidden="true">·</span>
       <span className="truncate whitespace-nowrap tabular-nums">{activity.age}</span>
       {showAction && activity.action ? (
-        <span className="min-w-0 max-w-32 shrink-[2] truncate" title={activity.action}>
-          · {activity.action}
-        </span>
+        <Tooltip>
+          <TooltipTrigger render={<span className="min-w-0 max-w-32 shrink-[2] truncate" />}>
+            · {activity.action}
+          </TooltipTrigger>
+          <TooltipPopup side="top">{activity.action}</TooltipPopup>
+        </Tooltip>
       ) : null}
     </span>
   );

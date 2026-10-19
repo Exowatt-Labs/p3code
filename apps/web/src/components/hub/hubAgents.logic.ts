@@ -34,7 +34,7 @@ export interface HubAgent {
   readonly status: HubAgentStatus;
   readonly live: boolean;
   readonly model: string | null;
-  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly providerInstanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind | null;
   readonly childThreadId: ThreadId | null;
   readonly startedAt: string | null;

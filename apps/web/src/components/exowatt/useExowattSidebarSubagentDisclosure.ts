@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { useCallback, useMemo } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 
@@ -22,16 +21,11 @@ export function useExowattSidebarSubagentDisclosure(): {
     EMPTY,
     DisclosureSchema,
   );
-  const isExpanded = useCallback(
-    (parentKey: string, fallback: boolean) => overrides[parentKey] ?? fallback,
-    [overrides],
-  );
-  const setExpanded = useCallback(
-    (parentKey: string, expanded: boolean) =>
+  return {
+    isExpanded: (parentKey: string, fallback: boolean) => overrides[parentKey] ?? fallback,
+    setExpanded: (parentKey: string, expanded: boolean) =>
       setOverrides((current) =>
         current[parentKey] === expanded ? current : { ...current, [parentKey]: expanded },
       ),
-    [setOverrides],
-  );
-  return useMemo(() => ({ isExpanded, setExpanded }), [isExpanded, setExpanded]);
+  };
 }

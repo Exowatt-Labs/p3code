@@ -95,19 +95,23 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
-import { selectProjectGroupingSettings } from "../logicalProject";
+import { getProjectOrderKey, selectProjectGroupingSettings } from "../logicalProject";
 import {
   projectGroupsSpanEnvironments,
   resolveSidebarProjectScopeKey,
   getSidebarProjectSettingsKey,
   type SidebarProjectSnapshot,
 } from "../sidebarProjectGrouping";
-import { useUiStateStore } from "../uiStateStore";
+import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import {
   getThreadKeysToDeselectAfterDelete,
   useThreadSelectionStore,
 } from "../threadSelectionStore";
 import { useAcknowledgeThreadWoke, useThreadActions } from "../hooks/useThreadActions";
+import {
+  readRestartThreadSessionAvailability,
+  useRestartThreadSession,
+} from "../hooks/useRestartThreadSession";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { useTerminalFocus } from "../hooks/useTerminalFocus";
@@ -181,7 +185,6 @@ import {
   sidebarThreadKeyAtY,
   sortInboxThreadsByReturn,
   sortPinnedThreadsForSidebar,
-  sortThreadsForSidebar,
   sortWorkingThreadsBySend,
   useSnoozeWakeClock,
   useThreadJumpHintsVisible,
@@ -329,6 +332,10 @@ interface SidebarThreadPartitionInput {
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
   // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
+  // exowatt: P3 filters run before classification so every shelf honours them;
+  // the chosen sort mode orders Active (upstream's key order is the Manual mode).
+  readonly filterThreads: ExowattSidebarView["filterThreads"];
+  readonly sortActive: ExowattSidebarView["sortActive"];
 }
 
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
@@ -347,6 +354,9 @@ function resolveDraggedOrders(input: {
   readonly settledThreads: readonly EnvironmentThreadShell[];
   readonly activeThreads: readonly EnvironmentThreadShell[];
   readonly workingShelfEnabled: boolean;
+  // exowatt: a computed sort mode is time-ordered too.
+  readonly exowattActiveTimeOrdered: boolean;
+  readonly exowattSortActive: ExowattSidebarView["sortActive"];
 }): typeof NO_DRAGGED_ORDERS {
   const { drag, threadByKey, settledThreads, activeThreads, workingShelfEnabled } = input;
   const thread = threadByKey.get(drag.activeKey);
@@ -363,7 +373,14 @@ function resolveDraggedOrders(input: {
           [...others(activeThreads), applySidebarThreadDrop(thread, "active", drag.occurredAt)],
           inboxReturns.returnedAt,
         ).map(threadShellKey)
-      : undefined,
+      : input.exowattActiveTimeOrdered
+        ? input
+            .exowattSortActive([
+              ...others(activeThreads),
+              applySidebarThreadDrop(thread, "active", drag.occurredAt),
+            ])
+            .map(threadShellKey)
+        : undefined,
   };
 }
 
@@ -490,6 +507,10 @@ function useSidebarThreads(input: {
     ...partition,
     threads,
     workingShelfEnabled,
+    groupByProject,
+    exowattSidebarView,
+    exowattProjects,
+    orderedProjects,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
@@ -809,6 +830,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const reorderProjects = useUiStateStore((store) => store.reorderProjects);
+  const exowattProjectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
+  const exowattDensity = useClientSettings((s) => s["exowatt.sidebarDensity"]);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
     settleThread,
@@ -825,6 +849,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     archiveThread,
     deleteThread,
   } = useThreadActions();
+  const restartThreadSession = useRestartThreadSession();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -1111,6 +1136,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     workingShelfEnabled,
+    groupByProject,
+    exowattSidebarView,
+    exowattProjects,
+    orderedProjects,
     pinnedThreads,
     draggableThreadKeys,
     activeReorderableThreadKeys,
@@ -1151,6 +1180,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threads,
     routeRowThreadKey,
   });
+  const { sortActive: exowattSortActive, activeTimeOrdered: exowattActiveTimeOrdered } =
+    exowattSidebarView;
+  const moveExowattProjectSection = (sourceKey: string, targetKey: string) => {
+    if (
+      exowattProjectSort !== "manual" ||
+      !groupByProject ||
+      sourceKey === EXOWATT_SIDEBAR_OTHER_SECTION_KEY ||
+      targetKey === EXOWATT_SIDEBAR_OTHER_SECTION_KEY
+    )
+      return;
+    const source = projectGroups.find((project) => project.projectKey === sourceKey);
+    const target = projectGroups.find((project) => project.projectKey === targetKey);
+    if (!source || !target) return;
+    const physicalKeys = new Map(
+      projects.map(
+        (project) =>
+          [`${project.environmentId}:${project.id}`, getProjectOrderKey(project)] as const,
+      ),
+    );
+    const keys = (project: typeof source) =>
+      project.memberProjectRefs.flatMap((ref) => {
+        const key = physicalKeys.get(`${ref.environmentId}:${ref.projectId}`);
+        return key ? [key] : [];
+      });
+    reorderProjects(orderedProjects.map(getProjectOrderKey), keys(source), keys(target));
+  };
 
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
@@ -1703,7 +1758,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
-  const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
+  // The original v2 layout remains the canonical DnD order. The grouped
+  // display is a projection of these rows, not a change to their order keys.
+  const flatSidebarListItems = ((): readonly SidebarListItem[] => {
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
       section: SidebarSection,
@@ -1756,6 +1813,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     // Update the local list too; threadByKey already omits rows moved into collapsed shelves.
     sidebarListItems = sidebarListItemsFresh;
   }
+  const dragPlanItems = exowattProjects.grouped ? flatSidebarListItems : sidebarListItems;
   useEffect(() => {
     if (
       dragState !== null &&
@@ -1779,7 +1837,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }, [listMotionPass]);
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
-      ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
+      ? resolveSidebarDropTarget(dragPlanItems, String(event.active.id), String(event.over.id))
       : null;
     setDragState((current) =>
       current === null || current.activeKey !== String(event.active.id)
@@ -1798,10 +1856,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           settledThreads,
           activeThreads,
           workingShelfEnabled,
+          exowattActiveTimeOrdered,
+          exowattSortActive,
         });
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
-    enabled: !isContextDrag,
+    enabled: !isContextDrag && !exowattProjects.grouped,
     boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: draggedSettledOrder,
     ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
@@ -1863,9 +1923,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target =
       event.over === null
         ? null
-        : resolveSidebarDropTarget(sidebarListItems, activeKey, String(event.over.id));
+        : resolveSidebarDropTarget(dragPlanItems, activeKey, String(event.over.id));
     const activeThread = threadByKey.get(activeKey);
     if (activeSection === undefined || target === null || activeThread === undefined) return;
+    if (
+      exowattProjects.grouped &&
+      (event.over === null ||
+        sectionByThreadKey.get(String(event.over.id)) !== activeSection ||
+        groupedProjectByThreadKey.get(String(event.over.id)) !==
+          groupedProjectByThreadKey.get(activeKey))
+    )
+      return;
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const plan = planSidebarThreadDrop({
       activeKey,
@@ -1882,7 +1950,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeOrder: activeKeys,
       activeKeysById,
       activeReorderableKeys: activeReorderableThreadKeys,
-      activeTimeOrdered: workingShelfEnabled,
+      activeTimeOrdered: workingShelfEnabled || exowattActiveTimeOrdered, // exowatt
     });
     if (plan.kind === "none") return;
     if (plan.kind === "settle" && settlingThreadKeysRef.current.has(activeKey)) return;
@@ -2725,7 +2793,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            {/* exowatt: P3 product pages (Agents, Customize). */}
+            <ExowattSidebarTopNav />
             <SidebarThreadHeader
+              searchFieldRef={headerSearchRef}
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <Combobox
@@ -2988,42 +3059,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     )}
                   >
                     {(() => {
-                      const renderThreadRowInner = (
+                      const renderThreadRow = (
                         thread: EnvironmentThreadShell,
                         section: SidebarSection,
                       ) => {
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
-                        const isCard =
-                          section === "active" || section === "pinned" || section === "working";
-                        const rowVariant = isCard ? "card" : "slim";
-                        const relationshipOrigin = threadRelationships.originOf(
-                          thread.environmentId,
-                          thread.id,
-                        );
-                        const relationshipOriginThread = relationshipOrigin
-                          ? threadRelationships.threadById(
-                              thread.environmentId,
-                              relationshipOrigin.threadId,
-                            )
-                          : null;
-                        const relationshipCreatedBy = threadRelationships.createdBy(
-                          thread.environmentId,
-                          thread.id,
-                        );
-                        const nestingRow = nestedRow ?? {
-                          thread,
-                          depth: 0 as const,
-                          parentKey: null,
-                          hasChildren: false,
-                        };
-                        const threadProjectKey = `${thread.environmentId}:${thread.projectId}`;
-                        const nestedOutsideHomeProject =
-                          nestingRow.depth === 1 &&
-                          renderedProjectKey !== null &&
-                          exowattSidebarProjectKeyByPhysicalProject.get(threadProjectKey) !==
-                            renderedProjectKey;
+                        const rowVariant = resolveExowattSidebarRowVariant(section, exowattDensity);
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -3031,11 +3074,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             contextDrag={isContextDrag}
                             sortableDisabled={
                               renamingThreadKey === threadKey ||
+                              (exowattProjects.grouped &&
+                                section !== "pinned" &&
+                                !(section === "active" && !exowattActiveTimeOrdered)) ||
                               !draggableThreadKeys.has(threadKey) ||
                               optimisticDrop !== null
                             }
                             thread={thread}
                             variant={rowVariant}
+                            exowattCompact={exowattDensity === "compact"}
+                            exowattProjectPrefix={resolveExowattSidebarRowProjectPrefix({
+                              density: exowattDensity,
+                              grouped: exowattProjects.grouped,
+                              scopedToOneProject: scopedProjectKeys !== null,
+                              projectTitle:
+                                projectDisplayNameByKey.get(
+                                  `${thread.environmentId}:${thread.projectId}`,
+                                ) ?? null,
+                            })}
                             variantAction={
                               section === "snoozed"
                                 ? "unsnooze"
@@ -3124,6 +3180,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onUnpin={attemptUnpin}
                             onAcknowledgeWoke={acknowledgeWoke}
                             onFileDropThreads={handleThreadFileDrop}
+                            exowattNesting={exowattSidebarView.rowNestingByKey.get(threadKey)}
+                            exowattOrigin={exowattSidebarView.originByKey.get(threadKey)}
                           />
                         );
                       };

@@ -1,12 +1,8 @@
-// @vitest-environment jsdom
 import { act, useLayoutEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  ComposerPromptEditorTiptap,
-  type ComposerPromptEditorHandle,
-} from "./ComposerPromptEditorTiptap";
+import { ComposerPromptEditor, type ComposerPromptEditorHandle } from "./ComposerPromptEditor";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -20,7 +16,7 @@ function ComposerProbe({ initial, richText }: { initial: string; richText: boole
     editor = ref.current;
   });
   return (
-    <ComposerPromptEditorTiptap
+    <ComposerPromptEditor
       value={value}
       cursor={cursor}
       richTextEnabled={richText}
@@ -41,9 +37,6 @@ function ComposerProbe({ initial, richText }: { initial: string; richText: boole
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  Range.prototype.getClientRects = () =>
-    ({ length: 0, item: () => null }) as unknown as DOMRectList;
-  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

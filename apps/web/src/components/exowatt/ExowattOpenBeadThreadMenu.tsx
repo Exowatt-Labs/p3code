@@ -11,7 +11,7 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { useCallback, useMemo, useState } from "react";
+import { useState } from "react";
 
 import { useProjects } from "../../state/entities";
 import { exowattFeadsEnvironment } from "../../state/exowattFeads";
@@ -58,44 +58,38 @@ export function ExowattOpenBeadThreadMenu({
   const openThread = useAtomCommand(exowattFeadsEnvironment.openThread, { reportFailure: false });
   const [opening, setOpening] = useState(false);
   // Only this server's projects: the bead is opened where the feads token is.
-  const candidates = useMemo(
-    () => projects.filter((project) => project.environmentId === environmentId),
-    [environmentId, projects],
-  );
+  const candidates = projects.filter((project) => project.environmentId === environmentId);
 
-  const open = useCallback(
-    (projectId: ProjectId) => {
-      if (opening) return;
-      setOpening(true);
-      void (async () => {
-        const result = await openThread({ environmentId, input: { issueId, projectId } });
-        setOpening(false);
-        if (result._tag === "Failure") {
-          toastManager.add({
-            type: "error",
-            title: `Could not open ${issueId} as a thread`,
-            description: failureDescription(describeFailure(result.cause)),
-          });
-          return;
-        }
-        // The comment on the bead is best effort; the thread is not.
-        if (!result.value.commentPosted) {
-          toastManager.add({
-            type: "info",
-            title: `Opened ${issueId}`,
-            description: `The thread is open, but the bead was not annotated: ${
-              result.value.commentError ?? "feads refused."
-            }`,
-          });
-        }
-        await navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: result.value.threadId },
+  const open = (projectId: ProjectId) => {
+    if (opening) return;
+    setOpening(true);
+    void (async () => {
+      const result = await openThread({ environmentId, input: { issueId, projectId } });
+      setOpening(false);
+      if (result._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: `Could not open ${issueId} as a thread`,
+          description: failureDescription(describeFailure(result.cause)),
         });
-      })();
-    },
-    [environmentId, issueId, navigate, openThread, opening],
-  );
+        return;
+      }
+      // The comment on the bead is best effort; the thread is not.
+      if (!result.value.commentPosted) {
+        toastManager.add({
+          type: "info",
+          title: `Opened ${issueId}`,
+          description: `The thread is open, but the bead was not annotated: ${
+            result.value.commentError ?? "feads refused."
+          }`,
+        });
+      }
+      await navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId: result.value.threadId },
+      });
+    })();
+  };
 
   if (candidates.length === 0) return null;
 

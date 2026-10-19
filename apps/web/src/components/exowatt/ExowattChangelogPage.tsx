@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo } from "react";
 
 import { APP_VERSION, IS_DEV_BUILD } from "../../branding";
 import { isElectron } from "../../env";
@@ -20,10 +20,7 @@ import {
  * glance; everything below it is history.
  */
 export function ExowattChangelogPage() {
-  const entries = useMemo(
-    () => resolveExowattChangelogView(EXOWATT_CHANGELOG, APP_VERSION, IS_DEV_BUILD),
-    [],
-  );
+  const entries = resolveExowattChangelogView(EXOWATT_CHANGELOG, APP_VERSION, IS_DEV_BUILD);
   const releasedCount = entries.filter((entry) => !entry.unreleased).length;
 
   const topbarContent = (
@@ -45,7 +42,7 @@ export function ExowattChangelogPage() {
         <WorkspacePageHeader electron={isElectron}>{topbarContent}</WorkspacePageHeader>
 
         <div
-          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain"
+          className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain"
           data-exowatt-changelog-scroll
         >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-5 pb-16 pt-4 sm:px-6">

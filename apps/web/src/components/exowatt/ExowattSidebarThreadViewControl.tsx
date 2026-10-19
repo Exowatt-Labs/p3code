@@ -12,7 +12,7 @@ import {
   SlidersHorizontalIcon,
 } from "lucide-react";
 
-import { useClientSettings, useUpdateClientSettings } from "../../hooks/useSettings";
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import {
   Menu,
@@ -60,7 +60,6 @@ export function ExowattSidebarThreadViewControl({
 }) {
   const grouped = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
   const projectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
-  const updateSettings = useUpdateClientSettings();
   const activeCount = countActiveExowattSidebarFilters(filter);
   const isActive = activeCount > 0;
   const label = isActive
@@ -122,7 +121,7 @@ export function ExowattSidebarThreadViewControl({
               <MenuRadioGroup
                 value={projectSort}
                 onValueChange={(value) =>
-                  updateSettings({
+                  updateClientSettings({
                     "exowatt.sidebarProjectSort": value as ExowattSidebarProjectSort,
                   })
                 }
