@@ -22,7 +22,6 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
-import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
 
@@ -727,9 +726,6 @@ export const make = Effect.gen(function* () {
   const wslEnvironment = yield* DesktopWslEnvironment.DesktopWslEnvironment;
   const wslServerTree = yield* DesktopWslServerTree.DesktopWslServerTree;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
-  const shellEnvironment = yield* Effect.serviceOption(
-    DesktopShellEnvironment.DesktopShellEnvironment,
-  );
   const crypto = yield* Crypto.Crypto;
   // Random generation yields; serialize it so concurrent backends cannot capture distinct bootstrap secrets.
   const secretRef = yield* SynchronizedRef.make(Option.none<string>());
@@ -756,10 +752,14 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
+    // exowatt: the full login-shell capture, so harness children (Phi) keep
+    // login-shell-only MCP/Feads credentials on GUI launches.
+    const harnessEnvironment = yield* shellEnvironment.harnessEnvironment;
     return {
       bootstrapToken,
       bootstrapSecret,
       observabilitySettings,
+      harnessEnvironment,
     } satisfies SharedBootstrapInput;
   });
 

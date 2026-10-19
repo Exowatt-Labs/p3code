@@ -659,9 +659,10 @@ export function makeP3HomebrewUpdateTransport(input: {
           emit("update-available", updateInfo);
           emit("download-progress", { percent: 0 });
           yield* stageAvailableUpdate.pipe(
-            Effect.catchTag("DesktopUpdateTransportDownloadError", (error) =>
-              Effect.sync(() => emit("update-staging-error", error)),
-            ),
+            Effect.catchTags({
+              DesktopUpdateTransportDownloadError: (error) =>
+                Effect.sync(() => emit("update-staging-error", error)),
+            }),
           );
         } else {
           availableVersion = null;
@@ -669,9 +670,10 @@ export function makeP3HomebrewUpdateTransport(input: {
           emit("update-not-available");
         }
       }).pipe(
-        Effect.catchTag("DesktopUpdateTransportCheckError", (error) =>
-          Effect.sync(() => emit("error", error)).pipe(Effect.andThen(Effect.fail(error))),
-        ),
+        Effect.catchTags({
+          DesktopUpdateTransportCheckError: (error) =>
+            Effect.sync(() => emit("error", error)).pipe(Effect.andThen(Effect.fail(error))),
+        }),
       ),
     downloadUpdate: Effect.suspend(() => stageAvailableUpdate),
     quitAndInstall: Effect.gen(function* () {

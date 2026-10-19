@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -18,10 +19,13 @@ import * as DesktopUpdateTransport from "./DesktopUpdateTransport.ts";
 
 export const flushCallbacks = Effect.yieldNow;
 
+const isTransportCheckError = Schema.is(DesktopUpdateTransport.DesktopUpdateTransportCheckError);
+
 export interface UpdatesHarnessOptions {
   readonly checkForUpdates?: Effect.Effect<
     void,
-    ElectronUpdater.ElectronUpdaterCheckForUpdatesError
+    | DesktopUpdateTransport.DesktopUpdateTransportCheckError
+    | ElectronUpdater.ElectronUpdaterCheckForUpdatesError
   >;
   readonly beforeSetUpdateChannel?: Effect.Effect<void>;
   readonly setUpdateChannelError?: DesktopAppSettings.DesktopSettingsWriteError;
@@ -66,8 +70,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     }
   };
 
-  const layerUpdater = Layer.succeed(ElectronUpdater.ElectronUpdater, {
-    setFeedURL: (options) =>
+  const layerUpdater = Layer.succeed(DesktopUpdateTransport.DesktopUpdateTransport, {
+    disabledReason: Effect.succeed(null),
+    previousInstallFailure: Effect.succeed(options.previousInstallFailure ?? null),
+    setChannel: (channel) =>
       Effect.sync(() => {
         fullChangelog = channel === "nightly";
       }),
@@ -76,8 +82,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         checkCount += 1;
       }).pipe(
         Effect.andThen(options.checkForUpdates ?? Effect.void),
-        Effect.mapError(
-          (cause) => new DesktopUpdateTransport.DesktopUpdateTransportCheckError({ cause }),
+        Effect.mapError((cause) =>
+          isTransportCheckError(cause)
+            ? cause
+            : new DesktopUpdateTransport.DesktopUpdateTransportCheckError({ cause }),
         ),
       ),
     downloadUpdate: Effect.sync(() => {
