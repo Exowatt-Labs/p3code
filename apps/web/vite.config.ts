@@ -113,7 +113,18 @@ const browserTestApiPort = 61_000 + ((Hash.string(import.meta.dirname) >>> 0) % 
 const browserTestProject = {
   extends: true,
   // Pre-bundled so the first test importing userEvent does not trigger a mid-run reload.
-  optimizeDeps: { include: ["vite-plus/test/browser"] },
+  // exowatt: the same goes for dependencies only P3 code imports (connector and
+  // thread icons, pets, manifests); discovered mid-run they reload the tester
+  // iframe and the shard's first browser file never becomes ready.
+  optimizeDeps: {
+    include: [
+      "vite-plus/test/browser",
+      "simple-icons",
+      "@fortawesome/free-solid-svg-icons",
+      "@zip.js/zip.js",
+      "zod",
+    ],
+  },
   test: {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
@@ -126,6 +137,9 @@ const browserTestProject = {
       provider: playwright(),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
+      // exowatt: PR Check shards this suite over 4-vCPU GitHub runners (upstream runs it on
+      // one 32-vCPU runner), where the cold transform can outlast the 60 s default.
+      connectTimeout: 180_000,
     },
   },
 } satisfies TestProjectInlineConfiguration;
