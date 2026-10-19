@@ -46,8 +46,9 @@ const UPSTREAM_V0_0_37_DEFAULTS: ReadonlyArray<KeybindingRule> = [
   ...Array.from({ length: 9 }, (_, index) => ({
     key: `mod+${index + 1}`,
     command: `thread.jump.${index + 1}` as KeybindingRule["command"],
-    // Upstream scoped numbered jumps to the desktop app in v0.0.43 (#12315).
-    when: "isDesktop",
+    // Upstream scoped numbered jumps to the desktop app in v0.0.43 (#12315),
+    // and to "model picker closed" by v0.1.1 so they no longer overlap its jumps.
+    when: "!modelPickerOpen && isDesktop",
   })),
   ...Array.from({ length: 9 }, (_, index) => ({
     key: `mod+${index + 1}`,

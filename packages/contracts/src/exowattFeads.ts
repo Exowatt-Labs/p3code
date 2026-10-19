@@ -64,11 +64,9 @@ export function exowattFeadsIssueUrl(baseUrl: string, issueId: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/#/issues?issue=${encodeURIComponent(issueId)}`;
 }
 
-// ---------------------------------------------------------------------------
 // Feeds the server poller republishes (P2). These are P3's own shapes: the
 // server decodes feads' snake_case wire format tolerantly and maps it here, so
 // the web app never depends on fields feads may rename.
-// ---------------------------------------------------------------------------
 
 /**
  * Common envelope. `available: false` means feads answered 404 for the route
@@ -224,11 +222,9 @@ export const ExowattFeadsAckResult = Schema.Struct({
 });
 export type ExowattFeadsAckResult = typeof ExowattFeadsAckResult.Type;
 
-// ---------------------------------------------------------------------------
 // Open as P3 thread: a bead becomes a thread whose first message is the brief
 // the server built for it. The client picks the bead and the project; the brief
 // itself is never assembled client-side, so an MCP tool can reuse the builder.
-// ---------------------------------------------------------------------------
 
 export const ExowattFeadsOpenThreadInput = Schema.Struct({
   issueId: Schema.String,

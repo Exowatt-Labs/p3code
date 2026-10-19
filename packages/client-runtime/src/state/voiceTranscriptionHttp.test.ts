@@ -9,7 +9,7 @@ import {
   type PreparedConnection,
 } from "../connection/model.ts";
 import { ManagedRelayDpopSigner } from "../relay/managedRelay.ts";
-import { remoteHttpClientLayer } from "../rpc/http.ts";
+import { layerRemoteHttpClient } from "../rpc/http.ts";
 import { transcribeEnvironmentWav } from "./voiceTranscriptionHttp.ts";
 
 const environmentId = EnvironmentId.make("voice-environment");
@@ -43,7 +43,7 @@ describe("environment voice HTTP", () => {
       return new Response("transcript");
     };
     return transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
-      Effect.provide(remoteHttpClientLayer(fetch)),
+      Effect.provide(layerRemoteHttpClient(fetch)),
       Effect.map((result) => {
         expect(result).toBe("transcript");
         expect(calls[0]!.init.credentials).toBe("include");
@@ -64,7 +64,7 @@ describe("environment voice HTTP", () => {
       wav,
       signal: new AbortController().signal,
     }).pipe(
-      Effect.provide(remoteHttpClientLayer(fetch)),
+      Effect.provide(layerRemoteHttpClient(fetch)),
       Effect.map((result) => {
         expect(result).toBe("bearer transcript");
         expect(new Headers(calls[0]!.headers).get("authorization")).toBe("Bearer bearer-token");
@@ -114,7 +114,7 @@ describe("environment voice HTTP", () => {
       },
     });
     return transcribeEnvironmentWav({ prepared, wav, signal: new AbortController().signal }).pipe(
-      Effect.provide(remoteHttpClientLayer(fetch)),
+      Effect.provide(layerRemoteHttpClient(fetch)),
       Effect.provideService(ManagedRelayDpopSigner, signer),
       Effect.provideService(RemoteEnvironmentAuthorization, authorization),
       Effect.map((result) => {
@@ -160,7 +160,7 @@ describe("environment voice HTTP", () => {
         }),
     });
     return transcribeEnvironmentWav({ prepared, wav, signal: new AbortController().signal }).pipe(
-      Effect.provide(remoteHttpClientLayer(fetch)),
+      Effect.provide(layerRemoteHttpClient(fetch)),
       Effect.provideService(ManagedRelayDpopSigner, signer),
       Effect.provideService(RemoteEnvironmentAuthorization, authorization),
       Effect.map((result) => {

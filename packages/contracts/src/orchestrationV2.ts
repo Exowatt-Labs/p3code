@@ -958,6 +958,10 @@ export const OrchestrationV2ProviderTurnTokenUsage = Schema.Struct({
   outputTokens: Schema.optional(NonNegativeInt),
   reasoningOutputTokens: Schema.optional(NonNegativeInt),
   promptCacheTtlMs: Schema.optional(PositiveInt),
+  /** exowatt: provider-reported USD cost of the whole native session so far (Pi `get_session_stats.cost`). */
+  costUsd: Schema.optional(
+    Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  ),
   updatedAt: Schema.String,
 });
 export type OrchestrationV2ProviderTurnTokenUsage =
@@ -1328,6 +1332,13 @@ const OrchestrationV2SecretRequestFields = {
   placeholder: Schema.optional(Schema.String),
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
+const OrchestrationV2WorkspaceStatePayload = Schema.Struct({
+  endState: Schema.Literals(["complete", "awaiting-human", "mid-work", "blocked-approval"]),
+  question: Schema.optional(Schema.String),
+  openItems: Schema.Array(Schema.String),
+  feadsEpic: Schema.optional(Schema.String),
+  recordedAt: Schema.String,
+});
 
 export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({

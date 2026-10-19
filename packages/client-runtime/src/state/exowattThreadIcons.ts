@@ -1,6 +1,6 @@
 import { type ExowattThreadIcon, type ThreadId, WS_METHODS } from "@t3tools/contracts";
 import * as Stream from "effect/Stream";
-import { Atom } from "effect/unstable/reactivity";
+import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcSubscriptionAtomFamily } from "./runtime.ts";
@@ -24,18 +24,21 @@ export function createExowattThreadIconsEnvironmentAtoms<R, E>(
       idleTtlMs: 60_000,
       transform: (stream) =>
         stream.pipe(
-          Stream.scan(new Map() as ExowattThreadIconMap, (current, event) => {
-            if (event.type === "snapshot") {
-              return new Map(event.icons.map((icon) => [icon.threadId, icon]));
-            }
-            const next = new Map(current);
-            if (event.type === "upsert") {
-              for (const icon of event.icons) next.set(icon.threadId, icon);
-            } else {
-              for (const threadId of event.threadIds) next.delete(threadId);
-            }
-            return next;
-          }),
+          Stream.scan(
+            (): ExowattThreadIconMap => new Map(),
+            (current, event) => {
+              if (event.type === "snapshot") {
+                return new Map(event.icons.map((icon) => [icon.threadId, icon]));
+              }
+              const next = new Map(current);
+              if (event.type === "upsert") {
+                for (const icon of event.icons) next.set(icon.threadId, icon);
+              } else {
+                for (const threadId of event.threadIds) next.delete(threadId);
+              }
+              return next;
+            },
+          ),
           // `scan` emits its seed first; wait for the snapshot instead.
           Stream.drop(1),
         ),

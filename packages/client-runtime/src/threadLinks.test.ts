@@ -38,6 +38,34 @@ describe("resolveThreadLink", () => {
     ).toMatchObject({ environmentId: "env-new", threadId: "thread-new" });
   });
 
+  it("resolves upstream t3-thread links like canonical P3 links", () => {
+    expect(
+      resolveThreadLink({
+        href: "t3-thread://v1/thread-1",
+        currentEnvironmentId: "env-b" as never,
+        knownThreads,
+      }),
+    ).toMatchObject({ environmentId: "env-b", threadId: "thread-1" });
+    expect(
+      resolveThreadLink({
+        href: "t3-thread://v1/thread-new",
+        currentEnvironmentId: "env-new" as never,
+        knownThreads,
+      }),
+    ).toMatchObject({ environmentId: "env-new", threadId: "thread-new" });
+  });
+
+  it("decodes a percent-encoded t3-thread id only when the written id is unknown", () => {
+    const threads = [{ environmentId: "env-a" as never, threadId: "thread:project:1" as never }];
+    expect(
+      resolveThreadLink({
+        href: "t3-thread://v1/thread%3Aproject%3A1",
+        currentEnvironmentId: "env-b" as never,
+        knownThreads: threads,
+      }),
+    ).toMatchObject({ environmentId: "env-a", threadId: "thread:project:1" });
+  });
+
   it("prioritizes hash routes even when the inherited pathname is not root", () => {
     expect(
       resolveThreadLink({
