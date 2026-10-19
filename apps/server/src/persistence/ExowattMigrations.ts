@@ -13,7 +13,7 @@
  * edit a released one.
  */
 import * as Effect from "effect/Effect";
-import * as Migrator from "effect/unstable/sql/Migrator";
+import * as Migrator from "effect/sql/Migrator";
 
 import Exowatt001 from "./ExowattMigrations/001_ThreadHubEntries.ts";
 import Exowatt002 from "./ExowattMigrations/002_ThreadIcons.ts";

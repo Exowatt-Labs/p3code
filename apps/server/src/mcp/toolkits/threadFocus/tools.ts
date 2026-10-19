@@ -1,7 +1,7 @@
 // Exowatt distro: the thread-focus toolkit. Tool names are a wire contract;
 // keep them stable.
 import { ThreadFocusInput, ThreadFocusResult, ThreadFocusToolError } from "@t3tools/contracts";
-import { Tool, Toolkit } from "effect/unstable/ai";
+import { Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";

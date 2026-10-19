@@ -405,96 +405,6 @@ export const layerAssetRoute = HttpRouter.add(
   "GET",
   `${ASSET_ROUTE_PREFIX}/*`,
   Effect.gen(function* () {
-    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const contentLength = request.headers["content-length"];
-    if (contentLength !== undefined) {
-      const parsedLength = Number(contentLength);
-      if (!Number.isSafeInteger(parsedLength) || parsedLength < 0) {
-        return HttpServerResponse.text("Invalid Content-Length.", { status: 400 });
-      }
-      if (parsedLength > MAX_VOICE_WAV_BYTES) {
-        return HttpServerResponse.text("Audio body is too large.", { status: 413 });
-      }
-    }
-    const contentType = request.headers["content-type"];
-    const wav = yield* request.arrayBuffer.pipe(
-      Effect.map((body) => new Uint8Array(body)),
-      Effect.provideService(HttpServerRequest.MaxBodySize, ByteSize.bytes(MAX_VOICE_WAV_BYTES)),
-      Effect.mapError(() => new VoiceInvalidAudioError({ reason: "oversized" })),
-    );
-    if (!asset) {
-      return HttpServerResponse.text("Not Found", { status: 404 });
-    }
-    if (asset.kind === "bytes") {
-      return HttpServerResponse.uint8Array(asset.bytes, {
-        contentType: asset.mimeType,
-        headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
-      });
-    }
-    if (asset.kind === "github-media") {
-      return yield* githubMediaResponse(asset, request.headers).pipe(
-        Effect.tapError((cause) =>
-          Effect.logWarning("Failed to fetch GitHub media.", { url: asset.url, cause }),
-        ),
-        Effect.orElseSucceed(() =>
-          HttpServerResponse.empty({
-            status: 502,
-            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
-          }),
-        ),
-      );
-    }
-    return yield* assetFileResponse(
-      asset,
-      request.method === "GET" ? request.headers.range : undefined,
-      request.headers["if-range"],
-      request.method === "HEAD" ? "HEAD" : "GET",
-    ).pipe(
-      Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
-    );
-  }).pipe(
-    Effect.catchTags({
-      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
-      EnvironmentInternalError: HttpServerRespondable.toResponse,
-      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
-      VoiceInvalidAudioError: (error) =>
-        Effect.succeed(
-          HttpServerResponse.text(`Invalid audio (${error.reason}).`, {
-            status: error.reason === "oversized" ? 413 : 400,
-          }),
-        ),
-      VoiceCredentialError: () =>
-        Effect.succeed(
-          HttpServerResponse.text("Voice transcription is not configured.", { status: 503 }),
-        ),
-      VoiceGatewayError: () =>
-        Effect.succeed(
-          HttpServerResponse.text("Voice transcription gateway request failed.", { status: 502 }),
-        ),
-    }),
-  ),
-);
-
-const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([OTLP_TRACES_PROXY_PATH]);
-
-// Skips the HTTP server span for UNTRACED_REQUEST_PATHS. That span starts
-// before routing, so a route handler cannot skip it. TracerDisabledWhen is one
-// predicate for the whole server and the last layer to provide it wins, so
-// makeRoutesLayer provides this one last. Add paths here instead of providing
-// TracerDisabledWhen again; server.test.ts fails if a later layer replaces it.
-// The query string is ignored, as in routing.
-export const untracedRequestsLayer = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) => {
-  const queryIndex = request.url.indexOf("?");
-  return UNTRACED_REQUEST_PATHS.has(
-    queryIndex === -1 ? request.url : request.url.slice(0, queryIndex),
-  );
-});
-
-export const assetRouteLayer = HttpRouter.add(
-  "GET",
-  `${ASSET_ROUTE_PREFIX}/*`,
-  Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = HttpServerRequest.toURL(request);
     if (Option.isNone(url)) {
@@ -513,6 +423,12 @@ export const assetRouteLayer = HttpRouter.add(
     );
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
+    }
+    if (asset.kind === "bytes") {
+      return HttpServerResponse.uint8Array(asset.bytes, {
+        contentType: asset.mimeType,
+        headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
+      });
     }
     if (asset.kind === "github-media") {
       return yield* githubMediaResponse(asset, request.headers).pipe(

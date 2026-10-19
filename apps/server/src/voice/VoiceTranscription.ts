@@ -4,7 +4,7 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { HttpBody, HttpClient, HttpClientResponse } from "effect/unstable/http";
+import { HttpBody, HttpClient, HttpClientResponse } from "effect/http";
 
 export const VOICE_TRANSCRIPTION_GATEWAY_URL = "https://llm.dev.exowatt.com/v1/chat/completions";
 export const VOICE_TRANSCRIPTION_MODEL = "voxtral";

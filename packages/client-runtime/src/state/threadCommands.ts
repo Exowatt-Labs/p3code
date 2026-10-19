@@ -258,36 +258,6 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    pinArtifact: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:pin-artifact",
-      execute: (input: PinThreadArtifactInput) => pinThreadArtifact(input),
-      scheduler,
-      concurrency,
-    }),
-    unpinArtifact: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:unpin-artifact",
-      execute: (input: UnpinThreadArtifactInput) => unpinThreadArtifact(input),
-      scheduler,
-      concurrency,
-    }),
-    addArtifact: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:add-artifact",
-      execute: (input: AddThreadArtifactInput) => addThreadArtifact(input),
-      scheduler,
-      concurrency,
-    }),
-    removeArtifact: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:remove-artifact",
-      execute: (input: RemoveThreadArtifactInput) => removeThreadArtifact(input),
-      scheduler,
-      concurrency,
-    }),
-    setModelSelection: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:set-model-selection",
-      execute: (input: SetThreadModelSelectionInput) => setThreadModelSelection(input),
-      scheduler,
-      concurrency,
-    }),
     watchPullRequest: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:watch-pull-request",
       execute: (input: WatchThreadPullRequestInput) => watchThreadPullRequest(input),
