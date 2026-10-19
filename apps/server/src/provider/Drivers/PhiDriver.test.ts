@@ -3,9 +3,9 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { checkPiProviderStatus } from "../Layers/PiProvider.ts";
+import { checkPiProviderStatus } from "@t3tools/provider-pi/server";
 import { PHI_PROVIDER_FLAVOR, withPhiRecommendation } from "./PhiDriver.ts";
 
 const encoder = new TextEncoder();

@@ -53,6 +53,7 @@ import * as OpenCodeServerLedger from "@t3tools/provider-opencode/server/OpenCod
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as ServerConfig from "../config.ts";
+import * as HarnessLaunchEnvironment from "./HarnessLaunchEnvironment.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import {
   readProviderStatusCache,
@@ -397,6 +398,7 @@ const awaitPersistedProvider = (
 
 const layerTestNodeServices = Layer.mergeAll(
   NodeServices.layer,
+  HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(CodexInstallation.CodexInstallation)({
     managedDirectory: "unused-managed-installation",
   }),
@@ -3178,7 +3180,8 @@ it.layer(
           decodeServerSettings(
             deepMerge(encodedDefaultServerSettings, {
               providerInstances: {
-                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+                // exowatt: phi is a built-in driver and would otherwise be probed too.
+                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode", "phi"),
                 [ProviderInstanceId.make("codex")]: {
                   driver: ProviderDriverKind.make("codex"),
                   enabled: true,
@@ -3271,7 +3274,8 @@ it.layer(
           );
           yield* serverSettings.updateSettings({
             providerInstances: {
-              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+              // exowatt: phi is a built-in driver and would otherwise be probed too.
+              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode", "phi"),
               [ProviderInstanceId.make("codex")]: {
                 driver: ProviderDriverKind.make("codex"),
                 enabled: true,
@@ -3367,7 +3371,8 @@ it.layer(
           const serverSettings = yield* makeMutableServerSettingsService(
             decodeServerSettings(
               deepMerge(encodedDefaultServerSettings, {
-                providerInstances: disabledDefaultSlots("codex", "grok"),
+                // exowatt: phi is a built-in driver and would otherwise be probed too.
+                providerInstances: disabledDefaultSlots("codex", "grok", "phi"),
               }),
             ),
           );
@@ -3447,11 +3452,12 @@ it.layer(
               "grok",
               "muse",
               "opencode",
+              "phi", // exowatt
               "pi",
             ]);
             assert.strictEqual(cursorProvider?.enabled, false);
             assert.strictEqual(cursorProvider?.status, "disabled");
-            assert.strictEqual(cursorProvider?.message, "Cursor is disabled in T3 Code settings.");
+            assert.strictEqual(cursorProvider?.message, "Cursor is disabled in P3 Code settings.");
             const museProvider = providers.find((provider) => provider.driver === "muse");
             assert.strictEqual(museProvider?.enabled, false);
             assert.strictEqual(museProvider?.status, "disabled");
@@ -3468,7 +3474,7 @@ it.layer(
         assert.strictEqual(status.enabled, false);
         assert.strictEqual(status.status, "disabled");
         assert.strictEqual(status.installed, false);
-        assert.strictEqual(status.message, "Codex is disabled in T3 Code settings.");
+        assert.strictEqual(status.message, "Codex is disabled in P3 Code settings.");
       }),
     );
   });

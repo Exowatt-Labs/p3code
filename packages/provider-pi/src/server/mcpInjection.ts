@@ -1,7 +1,7 @@
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { devNull } from "node:os";
+import * as NodeOS from "node:os";
 
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import {
@@ -25,7 +25,7 @@ export const PHI_MCP_BROWSER_AUTH_ENV = "PHI_MCP_BROWSER_AUTH";
  * directory, so this child path can never be read and Phi treats the MCP config
  * as absent.
  */
-export const PHI_HELPER_MCP_CONFIG_PATH = `${devNull}/p3-helper-no-mcp.json`;
+export const PHI_HELPER_MCP_CONFIG_PATH = `${NodeOS.devNull}/p3-helper-no-mcp.json`;
 
 const RESERVED_PI_LAUNCH_ARGUMENTS = new Set([
   "--continue",
@@ -309,6 +309,12 @@ export function buildPiRpcLaunch(input: {
       ...environment,
       ...(hasT3Extension && input.extensionPath !== undefined
         ? { [T3_PI_MCP_EXTENSION_PATH_ENV]: input.extensionPath }
+        : {}),
+      ...(input.disableMcp === true
+        ? {
+            [PHI_MCP_CONFIG_ENV]: PHI_HELPER_MCP_CONFIG_PATH,
+            [PHI_MCP_BROWSER_AUTH_ENV]: "0",
+          }
         : {}),
       ...(hasT3Extension && input.runtimeMode !== undefined
         ? {

@@ -37,6 +37,9 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
         mcpSession: undefined,
         extensionPath: undefined,
         ephemeral: true,
+        // exowatt: Phi's built-in MCP extension ignores --no-extensions; a helper
+        // must not connect every configured MCP server (#235).
+        disableMcp: true,
         disableExtensions: true,
         // Background naming/content helpers must never mutate the workspace.
         disableTools: true,

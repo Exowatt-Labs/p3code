@@ -14,6 +14,7 @@ import * as Fiber from "effect/Fiber";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderLatestVersions from "./ProviderLatestVersions.ts";
 import {
@@ -124,6 +125,42 @@ function stdoutSpawner(onSpawn: (command: string, args: ReadonlyArray<string>) =
 }
 
 it.layer(NodeServices.layer)("providerMaintenance", (it) => {
+  it.effect("exowatt: reads latest from a versions manifest when the package name is a URL", () =>
+    resolveLatestProviderVersion(
+      makeProviderMaintenanceCapabilities({
+        provider: driver("phi"),
+        packageName: "https://forca.example/downloads/versions.json",
+        updateExecutable: "phi",
+        updateArgs: ["update", "--self"],
+        updateLockKey: "phi",
+      }),
+    ).pipe(
+      Effect.provide(ProviderLatestVersions.layer),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          expect(request.url).toBe("https://forca.example/downloads/versions.json");
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({ latest: { version: "0.83.0-exo.29", releaseId: "x" } }),
+            ),
+          );
+        }),
+      ),
+      Effect.map((version) => {
+        expect(version).toBe("0.83.0-exo.29");
+        expect(
+          createProviderVersionAdvisory({
+            driver: driver("phi"),
+            currentVersion: "0.83.0-exo.26",
+            latestVersion: version,
+          }).status,
+        ).toBe("behind_latest");
+      }),
+    ),
+  );
+
   it.effect("reads cached versions through ProviderLatestVersions", () =>
     resolveLatestProviderVersion(manualPackageTool).pipe(
       Effect.provideServiceEffect(

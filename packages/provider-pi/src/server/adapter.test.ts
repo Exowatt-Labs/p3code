@@ -42,12 +42,20 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { toolOutputImages, compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import {
   makePiAdapterV2,
+  phiSubagentRunEntries,
+  piExampleSubagentEntries,
+  piSubagentChildEntrySignature,
   PiAdapterV2Driver,
   PI_PROVIDER,
   type PiAdapterV2Options,
 } from "./adapter.ts";
 import { makePiRpcConnection, type PiRpcRecord } from "./rpc.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
+import {
+  PHI_HELPER_MCP_CONFIG_PATH,
+  PHI_MCP_BROWSER_AUTH_ENV,
+  PHI_MCP_CONFIG_ENV,
+} from "./mcpInjection.ts";
 import { turnItemOutputText } from "../../../client-runtime/src/work-log/itemDetail.ts";
 
 const layerTest = Layer.mergeAll(
@@ -92,6 +100,8 @@ interface FakePi {
   readonly failNextState: () => void;
   readonly deferNextLifecycle: (type: "switch_session" | "new_session" | "fork") => void;
   readonly deferNextModelSelection: () => void;
+  readonly deferNextSelection: (type: "set_model" | "set_thinking_level") => void;
+  readonly useNextProcess: (next: FakePi) => void;
   readonly queueModels: (models: ReadonlyArray<unknown>) => void;
   readonly vetoNextNewSession: () => void;
   readonly allRequests: () => ReadonlyArray<PiRpcRecord>;
@@ -311,6 +321,12 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
     deferNextModelSelection: () => {
       deferredLifecycle = "set_model";
     },
+    deferNextSelection: (type) => {
+      deferredSelection = type;
+    },
+    useNextProcess: (next) => {
+      nextProcess = next;
+    },
     queueModels: (value) => {
       models = value;
     },
@@ -336,6 +352,7 @@ const makeAdapter = Effect.fnUntraced(function* (
   launchArgs = "",
   forkFake?: FakePi,
   continuationRequests?: PiAdapterV2Options["continuationRequests"],
+  sessionScopedModelSwitch = false,
 ) {
   const spawner =
     forkFake === undefined
@@ -365,6 +382,7 @@ const makeAdapter = Effect.fnUntraced(function* (
     instanceId: PI_INSTANCE_ID,
     settings: { enabled: true, binaryPath: "pi", launchArgs, customModels: [] },
     environment: {},
+    flavor: { sessionScopedModelSwitch },
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 });
 
@@ -375,8 +393,15 @@ const openRuntime = Effect.fnUntraced(function* (
   providerSessionId = SESSION_ID,
   forkFake?: FakePi,
   continuationRequests?: PiAdapterV2Options["continuationRequests"],
+  sessionScopedModelSwitch = false,
 ) {
-  const adapter = yield* makeAdapter(fake, "", forkFake, continuationRequests);
+  const adapter = yield* makeAdapter(
+    fake,
+    "",
+    forkFake,
+    continuationRequests,
+    sessionScopedModelSwitch,
+  );
   const runtime = yield* adapter.openSession({
     threadId,
     providerSessionId,
@@ -384,6 +409,7 @@ const openRuntime = Effect.fnUntraced(function* (
     runtimePolicy,
   });
   const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+  const observed: ProviderAdapter.ProviderAdapterV2Event[] = [];
   yield* runtime.events.pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => observed.push(event)).pipe(Effect.andThen(Queue.offer(emitted, event))),
@@ -1443,7 +1469,7 @@ describe("PiAdapterV2", () => {
       });
       assert.equal((yield* Fiber.join(resumed)).nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
       assert.isFalse(fake.allRequests().some((record) => record.type === "new_session"));
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("creates a distinct native session after a failed resume", () =>
@@ -1541,14 +1567,20 @@ describe("PiAdapterV2", () => {
           modelSelection: modelSelection("default"),
           runtimePolicy,
           existingProviderThread: { ...providerThread, nativeThreadRef: null },
-        })
-        .pipe(Effect.flip);
-      assert.isFalse(
-        fake
-          .allRequests()
-          .some((request) => request.type === "new_session" || request.type === "prompt"),
-      );
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+        });
+        assert.equal(replacement.id, providerThread.id);
+        assert.notEqual(
+          replacement.nativeThreadRef?.nativeId,
+          providerThread.nativeThreadRef?.nativeId,
+        );
+        yield* startTurn(runtime, replacement);
+        yield* replacementProcess.takeRequest("prompt");
+        assert.isFalse(
+          fake
+            .allRequests()
+            .some((request) => request.type === "new_session" || request.type === "prompt"),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect(
@@ -1759,7 +1791,7 @@ describe("PiAdapterV2", () => {
       const providerThread = yield* Fiber.join(registering);
       yield* startTurn(runtime, providerThread);
       yield* fake.takeRequest("prompt");
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect.each(["set_model", "set_thinking_level"] as const)(
@@ -1784,7 +1816,7 @@ describe("PiAdapterV2", () => {
         yield* fake.emit({ type: "response", id: request.id, command: operation, success: true });
         yield* Fiber.join(starting);
         yield* fake.takeRequest("prompt");
-      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("restarts after a setup timeout so fresh-session fallback can start a turn", () =>
@@ -1829,7 +1861,7 @@ describe("PiAdapterV2", () => {
           .allRequests()
           .some((request) => request.type === "new_session" || request.type === "prompt"),
       );
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("recovers a timed-out selection even when the manager cached the loaded thread", () =>
@@ -1856,7 +1888,7 @@ describe("PiAdapterV2", () => {
       yield* replacementProcess.takeRequest("switch_session");
       yield* replacementProcess.takeRequest("set_model");
       yield* replacementProcess.takeRequest("prompt");
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect(
@@ -1871,6 +1903,7 @@ describe("PiAdapterV2", () => {
           THREAD_ID,
           SESSION_ID,
           undefined,
+          undefined,
           true,
         );
         const providerThread = yield* runtime.ensureThread({
@@ -1881,7 +1914,7 @@ describe("PiAdapterV2", () => {
         yield* startTurn(runtime, providerThread, "exowatt/sol");
         yield* fake.takeRequest("prompt");
         assert.isFalse(fake.allRequests().some((request) => request.type === "set_model"));
-      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("resets applied thinking when returning to Pi default", () =>
@@ -2914,7 +2947,7 @@ describe("PiAdapterV2", () => {
           : [],
       );
       assert.deepEqual(childTexts, ["Subagent interrupted: cancelled by the user"]);
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect(
@@ -3000,7 +3033,7 @@ describe("PiAdapterV2", () => {
             correctedRoot.node.status === "completed" &&
             correctedRoot.node.completedAt?.epochMilliseconds === endedAt,
         );
-      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("tracks Phi background subagents by run id across turns and management calls", () =>
@@ -3176,7 +3209,7 @@ describe("PiAdapterV2", () => {
           .map((event) => event.subagent.id),
         [launched.subagent.id, launched.subagent.id],
       );
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("reads durable Phi board updates without creating unlaunched rows", () =>
@@ -3237,7 +3270,7 @@ describe("PiAdapterV2", () => {
       assert.equal(completed.subagent.id, launched.subagent.id);
       assert.equal(completed.subagent.result, "files read");
       assert.equal(observed.filter((event) => event.type === "subagent.updated").length, 2);
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("interrupts lost Phi runs using their launch owner between turns", () =>
@@ -3311,7 +3344,7 @@ describe("PiAdapterV2", () => {
         (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
       );
       assert.isFalse(yield* runtime.hasPendingBackgroundWork!);
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
@@ -4506,7 +4539,7 @@ describe("PiAdapterV2", () => {
     model: { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 1_000_000 },
   };
   const providerTurnUpdates = (
-    observed: ReadonlyArray<ProviderAdapterV2Event>,
+    observed: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
     status: OrchestrationV2ProviderTurn["status"],
   ) =>
     observed.flatMap((event) =>
@@ -4594,7 +4627,7 @@ describe("PiAdapterV2", () => {
         reasoningTokens: 0,
         hasSubagents: false,
       });
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("sums a multi-message turn but meters the context of its last message", () =>
@@ -4651,7 +4684,7 @@ describe("PiAdapterV2", () => {
         outputTokens: 150,
         hasSubagents: false,
       });
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("falls back to session stats when Pi reports no message usage", () =>
@@ -4687,7 +4720,7 @@ describe("PiAdapterV2", () => {
         usageStatus: "unavailable",
         hasSubagents: false,
       });
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("keeps extension-started compaction and recovery in the settled turn", () =>

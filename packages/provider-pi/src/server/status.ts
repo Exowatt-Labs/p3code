@@ -33,6 +33,7 @@ import {
   providerModelsFromSettings,
   spawnAndCollect,
   type ServerProviderDraft,
+  type ServerProviderPresentation,
 } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
@@ -64,7 +65,36 @@ const PI_RPC_DISCOVERY_TIMEOUT_MS = 15_000;
  */
 export const MINIMUM_PI_VERSION = "0.80.5";
 
-const PI_DEFAULT_MODEL: ServerProviderModel = {
+/**
+ * Branding and version policy of a runtime that speaks Pi's RPC protocol.
+ * Pi-compatible runtimes (a Pi fork) reuse this probe with their own flavor.
+ */
+export interface PiProviderFlavor {
+  readonly label: string;
+  readonly presentation: ServerProviderPresentation;
+  readonly defaultBinary: string;
+  readonly missingBinaryMessage: string;
+  readonly minimumVersion: string;
+  readonly parseVersion: (output: string) => string | null;
+  readonly isSupportedVersion: (version: string) => boolean;
+  readonly noModelsMessage: string;
+}
+
+export const PI_PROVIDER_FLAVOR: PiProviderFlavor = {
+  label: "Pi",
+  presentation: PI_PRESENTATION,
+  defaultBinary: "pi",
+  missingBinaryMessage:
+    "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g @earendil-works/pi-coding-agent`.",
+  minimumVersion: MINIMUM_PI_VERSION,
+  parseVersion: parseGenericCliVersion,
+  isSupportedVersion: (version) => compareSemverVersions(version, MINIMUM_PI_VERSION) >= 0,
+  noModelsMessage:
+    "Pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key in ~/.pi/agent.",
+};
+
+/** Deferring to the user's own settings.json default model. */
+const piDefaultModel = (flavor: PiProviderFlavor): ServerProviderModel => ({
   slug: "default",
   name: `${flavor.label} default`,
   isCustom: false,
@@ -134,7 +164,8 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
   launchArgs: ReadonlyArray<string>,
-  cwd?: string,
+  cwd: string | undefined,
+  flavor: PiProviderFlavor,
 ) {
   const launch = buildPiRpcLaunch({
     launchArgs,
@@ -142,9 +173,11 @@ const makePiDiscoveryConnection = Effect.fnUntraced(function* (
     mcpSession: undefined,
     extensionPath: undefined,
     ephemeral: true,
+    // exowatt: discovery is a helper process; Phi must not connect MCP servers for it.
+    disableMcp: true,
   });
   const connection = yield* makePiRpcConnection({
-    command: piSettings.binaryPath || "pi",
+    command: piSettings.binaryPath || flavor.defaultBinary,
     args: launch.args,
     cwd,
     env: launch.env,
@@ -165,7 +198,13 @@ const discoverPiViaRpc = (
   flavor: PiProviderFlavor,
 ) =>
   Effect.gen(function* () {
-    const connection = yield* makePiDiscoveryConnection(piSettings, environment, launchArgs, cwd);
+    const connection = yield* makePiDiscoveryConnection(
+      piSettings,
+      environment,
+      launchArgs,
+      cwd,
+      flavor,
+    );
     const stateData = yield* connection.request({ type: "get_state" });
     const modelsData = yield* connection.request({ type: "get_available_models" });
     const commandsData = yield* connection
@@ -182,7 +221,12 @@ const discoverPiViaRpc = (
   }).pipe(Effect.scoped);
 
 export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
-  function* (piSettings: PiSettings, environment: NodeJS.ProcessEnv, cwd: string) {
+  function* (
+    piSettings: PiSettings,
+    environment: NodeJS.ProcessEnv,
+    cwd: string,
+    flavor: PiProviderFlavor = PI_PROVIDER_FLAVOR,
+  ) {
     const launchArgs = resolvePiLaunchArgs(piSettings.launchArgs);
     if (!launchArgs.ok) {
       return yield* new PiRpcError({ operation: "launch", detail: launchArgs.message });
@@ -192,6 +236,7 @@ export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
       environment,
       launchArgs.args,
       cwd,
+      flavor,
     );
     // A failed read must not replace a previously usable workspace catalog with an empty one.
     const commandsData = yield* connection.request({ type: "get_commands" });
@@ -208,7 +253,11 @@ export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
   }),
 );
 
-const runPiVersionCommand = (piSettings: PiSettings, environment: NodeJS.ProcessEnv) =>
+const runPiVersionCommand = (
+  piSettings: PiSettings,
+  environment: NodeJS.ProcessEnv,
+  flavor: PiProviderFlavor,
+) =>
   Effect.gen(function* () {
     const command = piSettings.binaryPath || flavor.defaultBinary;
     const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
@@ -241,7 +290,7 @@ export function buildInitialPiProviderSnapshot(
           version: null,
           status: "warning",
           auth: { status: "unknown" },
-          message: `${flavor.label} is disabled in T3 Code settings.`,
+          message: `${flavor.label} is disabled in P3 Code settings.`,
         },
       });
     }
@@ -281,7 +330,7 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: `${flavor.label} is disabled in T3 Code settings.`,
+        message: `${flavor.label} is disabled in P3 Code settings.`,
       },
     });
   }
@@ -305,8 +354,8 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
         status: "error",
         auth: { status: "unknown" },
         message: isCommandMissingCause(error)
-          ? "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`."
-          : "Failed to execute Pi CLI health check.",
+          ? flavor.missingBinaryMessage
+          : `Failed to execute ${flavor.label} CLI health check.`,
       },
     });
   }

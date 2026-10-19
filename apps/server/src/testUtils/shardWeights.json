@@ -1,5 +1,6 @@
 {
   "integration/transferBudgetV2.integration.test.ts": 3.1,
+  "scripts/migrate-dev-db.test.ts": 0.5,
   "src/assets/AssetAccess.test.ts": 1.7,
   "src/assets/AttachmentUpload.test.ts": 0.4,
   "src/assets/NativeAppIconResolver.test.ts": 1.0,
@@ -82,6 +83,9 @@
   "src/environment/ServerEnvironmentLabel.test.ts": 0.3,
   "src/environment/ServerEnvironmentMachine.test.ts": 0.3,
   "src/environmentTheme.test.ts": 0.6,
+  "src/exowattHarnessConfig.test.ts": 12.2,
+  "src/exowattServerBundle.smoke.test.ts": 7.2,
+  "src/exowattThreadIcons/ExowattThreadIconReactor.test.ts": 1.0,
   "src/git/GitManager.test.ts": 46.5,
   "src/git/GitWorkflowService.test.ts": 2.7,
   "src/git/detachStackFrame.memory.test.ts": 0.8,
@@ -133,6 +137,7 @@
   "src/orchestration-v2/Adapters/CodexAdapterV2.test.ts": 7.2,
   "src/orchestration-v2/Adapters/GrokAdapterV2.test.ts": 0.5,
   "src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts": 4.8,
+  "src/orchestration-v2/Adapters/PhiAdapterV2.test.ts": 1.0,
   "src/orchestration-v2/Adapters/claudeWorkflowProgress.test.ts": 0.2,
   "src/orchestration-v2/AttachmentClaims.test.ts": 0.4,
   "src/orchestration-v2/BackgroundWorkStop.integration.test.ts": 5.7,
@@ -316,6 +321,7 @@
   "src/provider/Drivers/ClaudeSkills.test.ts": 0.2,
   "src/provider/Drivers/CodexDriver.test.ts": 0.8,
   "src/provider/Drivers/CodexHomeLayout.test.ts": 0.4,
+  "src/provider/Drivers/PhiDriver.test.ts": 1.0,
   "src/provider/Drivers/antigravityUsageReader.test.ts": 0.3,
   "src/provider/Drivers/claudeUsage.test.ts": 0.1,
   "src/provider/Drivers/codexUsage.test.ts": 0.3,
@@ -342,6 +348,7 @@
   "src/provider/codexLaunchArgs.test.ts": 0.1,
   "src/provider/codexModelCatalog.test.ts": 0.3,
   "src/provider/codexUsageLimits.test.ts": 0.2,
+  "src/provider/phi/PhiRpc.test.ts": 1.0,
   "src/provider/providerCompatibility.test.ts": 1.6,
   "src/provider/providerInstallation.test.ts": 1.1,
   "src/provider/providerMaintenanceRunner.test.ts": 0.5,
@@ -424,6 +431,7 @@
   "src/workspace/WorkspaceFileSystem.test.ts": 0.4,
   "src/workspace/WorkspacePaths.test.ts": 0.2,
   "src/workspace/WorkspaceSearchIndex.test.ts": 0.2,
+  "src/workspace/exowattRemoteServerLoad.test.ts": 31.2,
   "src/workspace/fileHeaderMimeType.test.ts": 0.1,
   "src/ws.test.ts": 1.9
 }

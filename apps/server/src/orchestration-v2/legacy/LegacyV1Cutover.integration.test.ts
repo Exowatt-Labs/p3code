@@ -824,7 +824,9 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 ["message:cutover:interrupted:2", 2, "interrupted"],
               ]);
 
-              yield* orchestrator.dispatch({
+              // First continuation of a migrated thread: a fresh provider session
+              // receives the newest transcript suffix inside the 32k handoff.
+              const continued = yield* dispatchAndAwaitIdle(longThreadId, {
                 type: "message.dispatch",
                 createdBy: "user",
                 creationSource: "web",
@@ -851,7 +853,10 @@ describe("orchestration v2 legacy v1 cutover", () => {
               assert.include(turns[0]!.text, "Context handoff (manual_context):");
               assert.include(turns[0]!.text, `User message:\n${CONTINUATION_PROMPT}`);
 
-              yield* orchestrator.dispatch({
+              // The next continuation reuses the provider thread without a new
+              // handoff: the imported context is only reissued until a v2 run
+              // completes.
+              const continuedAgain = yield* dispatchAndAwaitIdle(longThreadId, {
                 type: "message.dispatch",
                 createdBy: "user",
                 creationSource: "web",

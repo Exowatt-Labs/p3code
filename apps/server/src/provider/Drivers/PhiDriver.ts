@@ -1,11 +1,12 @@
 /**
  * Exowatt: PhiDriver — `ProviderDriver` for Phi, Exowatt's Pi fork.
  *
- * Phi speaks Pi's RPC protocol, so this composes upstream's Pi stack: the
- * orchestration adapter (`PhiAdapterV2`, a flavored `makePiAdapterV2`), the
- * Pi probe with Phi's branding and version policy, and Pi-backed text
- * generation. What stays Phi's own is distribution: Phi ships from the Forca
- * feed and updates by re-running the Forca installer.
+ * Phi speaks Pi's RPC protocol, so this composes upstream's Pi stack
+ * (packages/provider-pi): the orchestration adapter (`PhiAdapterV2`, a
+ * flavored `makePiAdapterV2`), the Pi probe with Phi's branding and version
+ * policy and Pi-backed text generation. What stays Phi's own
+ * is distribution: Phi ships from the Forca feed and updates by re-running the
+ * Forca installer.
  *
  * Phi state (sessions, settings, extensions, auth) lives in the user's own
  * `~/.pi/agent`, so continuation identity uses the default instance grouping.
@@ -15,26 +16,47 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { HttpClient } from "effect/unstable/http";
-import { ChildProcessSpawner } from "effect/unstable/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
-import * as ServerConfig from "../../config.ts";
-import * as ServerSettings from "../../serverSettings.ts";
-import { makePiTextGeneration } from "../../textGeneration/PiTextGeneration.ts";
+import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
+import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import {
+  defaultProviderContinuationIdentity,
+  type ProviderDriver,
+  type ProviderInstance,
+} from "@t3tools/provider-core/server/driver";
+import type { ServerProviderDraft } from "@t3tools/provider-core/server/snapshotProbe";
+import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  makeCachedProviderMaintenanceResolution,
+  makeManualOnlyProviderMaintenanceCapabilities,
+  makeProviderMaintenanceCapabilities,
+  normalizeCommandPath,
+  type ProviderMaintenanceCapabilitiesResolver,
+  resolveProviderMaintenanceCapabilitiesEffect,
+} from "@t3tools/provider-core/server/maintenanceResolver";
+import {
+  haveProviderSnapshotSettingsChanged,
+  makeProviderSnapshotSettingsSource,
+  type ProviderSnapshotSettings,
+} from "@t3tools/provider-core/server/snapshotSettings";
+import {
+  buildInitialPiProviderSnapshot,
+  checkPiProviderStatus,
+  discoverPiCommandsForCwd,
+  enrichPiSnapshot,
+  makePiTextGeneration,
+  PI_PROVIDER_FLAVOR,
+  type PiProviderFlavor,
+} from "@t3tools/provider-pi/server";
+
 import {
   PhiAdapterV2Driver,
   type PhiAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/PhiAdapterV2.ts";
-import { ProviderDriverError } from "../Errors.ts";
-import {
-  buildInitialPiProviderSnapshot,
-  checkPiProviderStatus,
-  enrichPiSnapshot,
-  PI_PROVIDER_FLAVOR,
-  type PiProviderFlavor,
-} from "../Layers/PiProvider.ts";
-import { makeManagedServerProvider } from "../makeManagedServerProvider.ts";
 import {
   DEFAULT_PHI_BINARY,
   isRecommendedPhiVersion,
@@ -45,26 +67,6 @@ import {
   PHI_VERSIONS_MANIFEST_URL,
   RECOMMENDED_PHI_VERSION,
 } from "../phi/PhiRpc.ts";
-import {
-  defaultProviderContinuationIdentity,
-  type ProviderDriver,
-  type ProviderInstance,
-} from "../ProviderDriver.ts";
-import type { ServerProviderDraft } from "../providerSnapshot.ts";
-import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
-import {
-  makeCachedProviderMaintenanceResolution,
-  makeManualOnlyProviderMaintenanceCapabilities,
-  makeProviderMaintenanceCapabilities,
-  normalizeCommandPath,
-  type ProviderMaintenanceCapabilitiesResolver,
-  resolveProviderMaintenanceCapabilitiesEffect,
-} from "../providerMaintenance.ts";
-import {
-  haveProviderSnapshotSettingsChanged,
-  makeProviderSnapshotSettingsSource,
-  type ProviderSnapshotSettings,
-} from "../providerUpdateSettings.ts";
 
 const decodePhiSettings = Schema.decodeSync(PhiSettings);
 const DRIVER_KIND = ProviderDriverKind.make("phi");
@@ -82,7 +84,7 @@ export const PHI_PROVIDER_FLAVOR: PiProviderFlavor = {
 };
 
 // Latest version comes from the Forca versions feed (URL package name →
-// manifest lookup in providerMaintenance). The update re-runs the Forca
+// manifest lookup in maintenanceResolver). The update re-runs the Forca
 // installer: the standalone binary refuses `phi update --self` and names this
 // exact command as the way to update. Download first, then run, so a failed
 // download is an error rather than `sh` reading an empty pipe and exiting 0.
@@ -153,13 +155,12 @@ export function withPhiRecommendation(snapshot: ServerProviderDraft): ServerProv
 
 export type PhiDriverEnv =
   | PhiAdapterV2DriverEnv
-  | BackgroundPolicy.BackgroundPolicy
+  | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
   | HttpClient.HttpClient
-  | Path.Path
-  | ServerConfig.ServerConfig
-  | ServerSettings.ServerSettingsService;
+  | ProviderLatestVersions.ProviderLatestVersions
+  | Path.Path;
 
 const withInstanceIdentity =
   (input: {
@@ -191,9 +192,10 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       const fileSystem = yield* FileSystem.FileSystem;
       const pathService = yield* Path.Path;
       const httpClient = yield* HttpClient.HttpClient;
-      const { cwd } = yield* ServerConfig.ServerConfig;
-      const serverSettings = yield* ServerSettings.ServerSettingsService;
-      const processEnv = mergeProviderInstanceEnvironment(environment);
+      const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
+      const host = yield* ProviderHost.ProviderHost;
+      const { cwd } = host.paths;
+      const processEnv = yield* mergeProviderInstanceEnvironment(environment);
       const continuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
@@ -246,7 +248,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
 
-      const snapshotSettings = makeProviderSnapshotSettingsSource(effectiveConfig, serverSettings);
+      const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
       const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<PhiSettings>>({
         resolveMaintenance,
         getSettings: snapshotSettings.getSettings,
@@ -265,9 +267,10 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
                 maintenanceCapabilities,
                 enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
                 publishSnapshot,
-                httpClient,
               }),
             ),
+            Effect.provideService(HttpClient.HttpClient, httpClient),
+            Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
           ),
       }).pipe(
         Effect.mapError(
@@ -289,6 +292,35 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         accentColor,
         enabled,
         snapshot,
+        snapshotForCwd: (workspaceCwd) =>
+          !effectiveConfig.enabled
+            ? snapshot.getSnapshot
+            : Effect.all([
+                snapshot.getSnapshot,
+                discoverPiCommandsForCwd(
+                  effectiveConfig,
+                  processEnv,
+                  workspaceCwd,
+                  PHI_PROVIDER_FLAVOR,
+                ).pipe(
+                  Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderDriverError({
+                        driver: DRIVER_KIND,
+                        instanceId,
+                        detail: "Failed to discover Phi workspace commands.",
+                        cause,
+                      }),
+                  ),
+                ),
+              ]).pipe(
+                Effect.map(([machineSnapshot, commands]) => ({
+                  ...machineSnapshot,
+                  ...commands,
+                  slashCommandsPending: false,
+                })),
+              ),
         orchestrationAdapter,
         textGeneration,
       } satisfies ProviderInstance;

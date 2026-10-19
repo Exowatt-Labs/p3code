@@ -1873,11 +1873,13 @@ export const layerWithOptions = (
           ...(runtime.setModelSelection === undefined
             ? {}
             : {
+                // exowatt: a live picker change is turn activity like a steer; the
+                // running turn already keeps the session busy.
                 setModelSelection: (selection: ModelSelection) =>
-                  observeActivity(providerSessionId, markBusy(providerSessionId)).pipe(
+                  observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
                     Effect.andThen(runtime.setModelSelection!(selection)),
                     Effect.ensuring(
-                      observeActivity(providerSessionId, markIdle(providerSessionId)),
+                      observeActivity(providerSessionId, touchActivity(providerSessionId)),
                     ),
                   ),
               }),

@@ -2,8 +2,6 @@
  * Do not import t3code modules from the string body. The Pi process resolves
  * `@earendil-works/pi-coding-agent` and `typebox` from the user's pi install.
  */
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
-
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
@@ -51,10 +49,10 @@ export const PI_T3_ORCHESTRATION_INSTRUCTIONS = `## T3 Code orchestration
 
 The \`t3-code\` MCP server provides app-owned orchestration; its tools are prefixed \`mcp__t3-code__\`. Only core tools are loaded. Before calling any other T3 tool, named here or elsewhere, load it with \`mcp__t3-code__find_tools\` (exact names); its description has the details.
 
-- Delegated tasks/subagents are child work of this thread. Pick provider and model from \`orchestrator_capabilities\` (the composer's live catalog, not a native tool's model list). Use native subagent tools only for same-provider work they support; otherwise use \`delegate_task\`, also for cross-provider or explicitly T3-owned child tasks. Keep each \`taskId\` for \`task_status\`/\`task_cancel\`. The returned \`childThreadId\` is backing storage; never replace delegation with thread creation.
+- Delegated tasks/subagents are child work of this thread. Pick provider and model from \`orchestrator_capabilities\` (the composer's live catalog, not a native tool's model list). Use native subagent tools only for same-provider work they support; otherwise use \`delegate_task\`, also for cross-provider or explicitly T3-owned child tasks. Keep each \`taskId\` for \`task_status\`/\`task_cancel\`. The returned \`childThreadId\` is backing storage; never replace delegation with thread creation. Every delegated review round is a new \`delegate_task\` carrying the brief, prior findings and open objections, with its own \`taskId\` and \`clientRequestId\`; never continue one with \`t3_thread_send\`.
 - \`t3_thread_launch\` (one thread) and \`create_threads\` (a batch sharing this checkout) create ordinary top-level conversations. Use them only when the user explicitly asks for separate/new/top-level threads or conversations, never merely for "subagent" or parallel delegated work.
 - Choose a new thread's workspace in the \`t3_thread_launch\` call with \`workspaceStrategy\`: a new \`worktree\`, an \`existing_worktree\`, or \`root\`. Omitting it selects root, not your worktree; \`git worktree add\` or \`cd\` in the prompt does not rebind the thread. \`t3_worktree_list\` finds checkouts; \`t3_worktree_handoff\` moves only the calling thread. Launch has no retry key, so check \`t3_thread_list\` before retrying.
-- Recurring work is \`schedule_task\`; the shared app browser is the \`preview_*\` tools (start with \`preview_status\`, \`preview_open\`, \`preview_navigate\`, \`preview_snapshot\`).
+- Recurring work is \`schedule_task\`; the shared app browser is the \`preview_*\` tools (start with \`preview_status\`, \`preview_open\`, \`preview_navigate\`, \`preview_snapshot\`). A secret the user must supply (token, API key, webhook signing secret) comes from \`request_secret\`: pass its one-time \`secretRef\` on, never ask for, invent or repeat a secret in chat. When a chart, table, diagram or mockup says more than prose, build a self-contained HTML page, check it with \`html_preview\`, then publish it with \`html_render\` before the final reply.
 - Link other P3 threads as \`[title](p3://thread/<threadId>)\`, never a bare ID: percent-encode the exact ID (including \`thread:project:…\` and \`delegated-task\` IDs) as one path segment, \`)\` included, and escape backslashes and square brackets in the title. Register every pull request you open with \`link_pull_request\` and link PRs by full GitHub URL, never a bare number.
 - Keep waits and polling bounded, do not duplicate active work, and reuse stable \`clientRequestId\` values on retries.`;
 
@@ -68,7 +66,7 @@ const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
-const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
+const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(PI_T3_ORCHESTRATION_INSTRUCTIONS)};
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
@@ -440,13 +438,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Tool exposure arrived with registerMcpServer in Pi 0.99. Keep the HTTP
   // bridge as the credential owner: mcp.json overrides native registrations.
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
-  const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
-  let deferOptionalTools = supportsExposure;
   let catalog: ReadonlyArray<McpTool> = [];
 
   const client = createMcpClient(endpoint, token);
   let started: Promise<void> | undefined;
   const registered = new Set<string>();
+  const hiddenRegistered = new Set<string>();
   const deferred: McpTool[] = [];
   const loaded = new Set<string>();
 
@@ -545,18 +542,30 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const registerTools = () => {
     // Preserve public names for saved loadouts and tool selectors. Hidden
     // canonical names reserve ownership against Pi's configured MCP servers.
-    const prefixes = supportsExposure ? ["mcp__t3-code__", "mcp__t3_code__"] : ["mcp__t3-code__"];
-    readOnlyMcpTools.clear();
+    const prefixes = supportsExposure ? [TOOL_PREFIX, "mcp__t3_code__"] : [TOOL_PREFIX];
     for (const tool of catalog) {
       const name = tool.name;
+      const description = tool.description ?? name;
       for (const prefix of prefixes) {
-        if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(\`\${prefix}\${name}\`);
-        const exposure = prefix === "mcp__t3_code__" ? "hidden" :
-          deferOptionalTools && !directTools.has(name) ? "deferred" : "direct";
+        const registeredName = prefix + name;
+        if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(registeredName);
+        if (registered.has(registeredName) || hiddenRegistered.has(registeredName)) continue;
+        // exowatt: only the public name joins the active loadout. Core tools
+        // start active and the rest wait for find_tools (applyToolModes), so
+        // Pi's own tool_search exposure never decides what Phi loads.
+        const hidden = prefix !== TOOL_PREFIX;
+        const exposure = hidden ? "hidden" : "direct";
+        if (hidden) {
+          hiddenRegistered.add(registeredName);
+        } else {
+          if (!EAGER_TOOLS.has(name)) deferred.push(tool);
+          registered.add(registeredName);
+        }
         pi.registerTool({
           name: \`\${prefix}\${name}\`,
           label: name,
-          description: tool.description ?? name,
+          description,
+          ...(hidden ? {} : { promptSnippet: promptSnippetFor(description) }),
           parameters: jsonSchemaToTypebox(tool.inputSchema),
           ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
           ...(supportsExposure ? { exposure } : {}),
@@ -589,6 +598,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       await client.connect(signal);
       catalog = await client.listTools(signal);
       registerTools();
+      registerFinder();
     })();
     started = attempt;
     void attempt.catch(() => {
@@ -602,35 +612,19 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // mcp.json configures it; retry a failed connection at session_start.
   await ensureStarted().catch(() => undefined);
 
-  const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
-    if (!supportsExposure) return;
-    // A disabled or replaced search builtin cannot discover deferred tools.
-    const hasToolSearch = hasBuiltinToolSearch();
-    const exposureChanged = deferOptionalTools !== hasToolSearch;
-    deferOptionalTools = hasToolSearch;
-    if (exposureChanged) registerTools();
-    const active = pi.getActiveTools();
-    // Completion gateways can silently drop calls to undeclared tools named
-    // in history or guidance. Eagerly load T3 schemas, including after tree
-    // restores, while retaining deferred exposure for Pi's allowlist rules.
-    // Pi still applies --tools/--exclude-tools to this active loadout.
-    const required = [
-      ...(hasToolSearch ? ["tool_search"] : []),
-      ...(ctx.model?.api === "openai-completions" ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
-    ];
-    const missing = required.filter((name) => !active.includes(name));
-    if (missing.length > 0) pi.setActiveTools([...active, ...missing]);
+  // The branch's loaded-tool entries decide what stays active, so a resumed,
+  // forked or tree-navigated session keeps the tools it already loaded.
+  const reconcileLoadout = (ctx: Pick<ExtensionContext, "sessionManager">) => {
+    restoreLoadedTools(ctx);
+    applyToolModes();
   };
 
   // Tree navigation restores its saved loadout after session_start.
-  pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx));
-  pi.on("model_select", (_event, ctx) => reconcileDiscovery(ctx));
+  pi.on("session_tree", (_event, ctx) => reconcileLoadout(ctx));
   pi.on("session_start", async (_event, ctx) => {
-    reconcileDiscovery(ctx);
     try {
       await ensureStarted();
-      restoreLoadedTools(ctx);
-      applyToolModes();
+      reconcileLoadout(ctx);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`t3-code MCP unavailable: \${message}\`, "warning");
@@ -640,8 +634,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Deliver orchestration guidance through pi's real system-prompt channel.
   // Wrapping the first user message instead would stop it from starting
   // with "/" and silently break slash-command expansion.
-  pi.on("before_agent_start", (event, ctx) => {
-    reconcileDiscovery(ctx);
+  pi.on("before_agent_start", (event) => {
     return { systemPrompt: event.systemPrompt + "\\n\\n" + ORCHESTRATION_INSTRUCTIONS };
   });
 }

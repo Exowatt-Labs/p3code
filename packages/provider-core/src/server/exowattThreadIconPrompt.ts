@@ -6,7 +6,7 @@
 import { EXOWATT_THREAD_ICON_NAMES, ExowattThreadIconName } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { limitSection } from "./TextGenerationUtils.ts";
+import { limitSection } from "./textGenerationUtils.ts";
 
 export interface ThreadIconPromptInput {
   readonly title: string;

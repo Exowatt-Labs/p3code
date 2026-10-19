@@ -20,6 +20,8 @@ import {
 } from "@t3tools/provider-opencode/server";
 import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "@t3tools/provider-pi/server";
 import type { AnyProviderAdapterDriver } from "@t3tools/provider-core/server/adapterDriver";
+// exowatt: Phi runs on the Pi adapter under its own driver.
+import { PhiAdapterV2Driver, type PhiAdapterV2DriverEnv } from "./Adapters/PhiAdapterV2.ts";
 
 export type BuiltInProviderAdapterDriversV2Env =
   | AcpRegistryAdapterV2DriverEnv

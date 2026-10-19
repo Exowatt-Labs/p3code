@@ -91,6 +91,12 @@ export function assertPiSettledTokenUsage(
   }
 }
 
+/**
+ * Pi-specific additions to the shared simple contract: the streamed thinking
+ * block becomes a reasoning item, the settled turn carries its last message's
+ * real context usage, and the turn's native ref is the session-tree id
+ * of its user message (the point rollback and fork re-root at).
+ */
 export function assertPiSimpleOutput(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,

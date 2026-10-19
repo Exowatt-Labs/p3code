@@ -24,6 +24,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as HarnessLaunchEnvironment from "../provider/HarnessLaunchEnvironment.ts";
 import * as AntigravityInstallation from "../provider/AntigravityInstallation.ts";
 import * as CodexInstallation from "../provider/CodexInstallation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -42,7 +43,13 @@ import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartService.tes
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 
-const layerPlatformTest = Layer.merge(
+// The Antigravity switch is a durable, named conformance fixture for Google's
+// official Registry distribution. It uses credentials already owned by the
+// Antigravity agent and never stores them in the test database.
+//
+// T3_ACP_ANTIGRAVITY_LIVE=1 ../../node_modules/.bin/vp test run \
+//   src/orchestration-v2/AcpRegistryOrchestratorV2.live.test.ts
+const layerPlatformTest = Layer.mergeAll(
   NodeServices.layer,
   HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({

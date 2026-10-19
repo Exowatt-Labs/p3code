@@ -30,6 +30,50 @@ export const MAX_PROVIDER_FAILURE_CODE_LENGTH = 128;
 
 const DEFAULT_PROVIDER_FAILURE_MESSAGE = "Provider turn failed.";
 
+/** Only extract a known diagnosis, never an arbitrary error message: spawn errors can include argv/env. */
+function providerStartDiagnosis(value: unknown): string | undefined {
+  if (!(value instanceof Error)) return undefined;
+  const text = stringField(value, "message") ?? "";
+  const code = stringField(value, "code");
+  const knownCodes = [
+    "ENOENT",
+    "EACCES",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "ECONNRESET",
+  ] as const;
+  // A structured code takes priority. Only diagnose message text with an error
+  // signature at its start, not incidental tokens in an argv or file path.
+  const diagnosed =
+    code === undefined
+      ? /^(?:(?:spawn\s+(?:\S+\s+)?|connect\s+|getaddrinfo\s+|read\s+|open\s+)?)(ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET)\b/u.exec(
+          text,
+        )?.[1]
+      : knownCodes.find((candidate) => code === candidate);
+  const spawn = stringField(value, "syscall")?.startsWith("spawn") || /^spawn\b/u.test(text);
+  switch (diagnosed) {
+    case "ENOENT":
+      return spawn
+        ? "Provider turn startup failed (spawn): executable or file not found (ENOENT)."
+        : "Provider turn startup failed: file not found (ENOENT).";
+    case "EACCES":
+      return spawn
+        ? "Provider turn startup failed (spawn): permission denied (EACCES)."
+        : "Provider turn startup failed: permission denied (EACCES).";
+    case "ECONNREFUSED":
+      return "Provider turn startup failed (connection): connection refused (ECONNREFUSED).";
+    case "ETIMEDOUT":
+      return "Provider turn startup failed (connection): connection timed out (ETIMEDOUT).";
+    case "ENOTFOUND":
+      return "Provider turn startup failed (connection): host not found (ENOTFOUND).";
+    case "ECONNRESET":
+      return "Provider turn startup failed (connection): connection reset (ECONNRESET).";
+  }
+  return undefined;
+}
+
+/** Translate known categories without exposing arbitrary provider defect text. */
 function causeMessage(cause: unknown): string | undefined {
   const seen = new Set<unknown>();
   let message: string | undefined;
@@ -131,35 +175,41 @@ function replaceUnsafeControlCharacters(value: string): string {
 }
 
 function redactProviderFailureText(value: string): string {
-  return replaceUnsafeControlCharacters(value)
-    .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
-    // File URLs and quoted paths may contain spaces or the other quote type.
-    .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
-    .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
-    .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
-    .replace(/"(?:\/\/|\.\.?\/|~\/)[^"<>]*"|'(?:\/\/|\.\.?\/|~\/)[^'<>]*'/gu, "[REDACTED_PATH]")
-    .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
-    .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
-    // Colon is a path-list separator, but not the start of a URL: the first
-    // slash of :// is excluded, and the second is preceded by a slash.
-    // Consume whole unquoted tokens, including path-list separators and
-    // punctuation inside filenames. The quoted cases above handle spaces.
-    .replace(/(^|[\s("'=:])\/(?!\/)\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=])\/\/\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])(?:\.\.?\/|~\/)\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
-    .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
-    .replace(
-      /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
-      "$1[REDACTED]$2",
-    )
-    .replace(
-      /(\b(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/giu,
-      "$1[REDACTED]",
-    )
-    .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/gu, "[REDACTED]")
-    .trim();
+  return (
+    replaceUnsafeControlCharacters(value)
+      .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
+      // File URLs and quoted paths may contain spaces or the other quote type.
+      .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
+      .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
+      .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+      .replace(/"(?:\/\/|\.\.?\/|~\/)[^"<>]*"|'(?:\/\/|\.\.?\/|~\/)[^'<>]*'/gu, "[REDACTED_PATH]")
+      .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
+      .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
+      // Colon is a path-list separator, but not the start of a URL: the first
+      // slash of :// is excluded, and the second is preceded by a slash.
+      // Consume whole unquoted tokens, including path-list separators and
+      // punctuation inside filenames. The quoted cases above handle spaces.
+      // A bare slash command ("/compact", "/login") is guidance, not a path.
+      .replace(
+        /(^|[\s("'=:])\/(?!\/)(?![a-z][a-z0-9_-]*(?=$|[\s,.;:!?)"']))\S+/gu,
+        "$1[REDACTED_PATH]",
+      )
+      .replace(/(^|[\s("'=])\/\/\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/(^|[\s("'=:])(?:\.\.?\/|~\/)\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
+      .replace(
+        /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
+        "$1[REDACTED]$2",
+      )
+      .replace(
+        /(\b(?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/giu,
+        "$1[REDACTED]",
+      )
+      .replace(/\bsk-[A-Za-z0-9_-]{16,}\b/gu, "[REDACTED]")
+      .trim()
+  );
 }
 
 function boundedText(value: string, maxLength: number): string {

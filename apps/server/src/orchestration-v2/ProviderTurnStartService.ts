@@ -473,6 +473,13 @@ export const layer: Layer.Layer<
           .exists(worktreePath)
           .pipe(Effect.orElseSucceed(() => true));
         if (!exists && (yield* isManagedWorktreePath(worktreePath))) {
+          // exowatt: never recreate a worktree without a recorded branch (#230).
+          if (branch === null) {
+            yield* settleWorktreeFailure(
+              "The thread worktree is missing and has no recorded branch; resume stopped without changing the workspace.",
+            );
+            return;
+          }
           const project = yield* projects.getById(projection.thread.projectId).pipe(
             Effect.map(Option.getOrUndefined),
             Effect.orElseSucceed(() => undefined),
@@ -502,7 +509,7 @@ export const layer: Layer.Layer<
               ),
             );
           }
-        } else {
+        } else if (exists) {
           const inspectWorktree = () =>
             Effect.gen(function* () {
               yield* gitWorkflow.invalidateLocalStatus(worktreePath);

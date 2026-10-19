@@ -522,7 +522,7 @@ it.effect("projects the latest Phi hand-back into both memory and persisted shel
     assert.isNull(superseded.memory);
     assert.isNull(superseded.sql);
     assert.isNull(superseded.perThread);
-  }).pipe(Effect.provide(TestLayer)),
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it("includes imported runless history when selecting fork context through a run", () => {
@@ -4126,9 +4126,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         );
         assert.isAbove(sessionLookup, bindingLookup, marker);
         assert.include(plan[sessionLookup], "(provider_session_id=?)");
+        // exowatt: the shell also reads the latest provider turn's workspace-state
+        // item, by provider_turn_id; it is not an error lookup.
+        const workspaceStateLookups = plan.filter((detail) =>
+          detail.includes("turn_items_provider_turn_idx"),
+        );
+        assert.lengthOf(workspaceStateLookups, marker.includes("blocking") ? 1 : 0, marker);
         const errorLookups = plan.filter(
           (detail) =>
-            /^SEARCH (?:item|error) /.test(detail) && !detail.includes("(turn_item_id=?)"),
+            /^SEARCH (?:item|error) /.test(detail) &&
+            !detail.includes("(turn_item_id=?)") &&
+            !detail.includes("turn_items_provider_turn_idx"),
         );
         assert.lengthOf(errorLookups, marker.includes("blocking") ? 2 : 1, marker);
         for (const errorLookup of errorLookups) {

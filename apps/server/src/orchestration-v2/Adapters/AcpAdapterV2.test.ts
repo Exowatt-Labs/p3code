@@ -5963,6 +5963,10 @@ describe("AcpAdapterV2", () => {
             testHooks: {
               afterPromptSettledWithBackgroundWork: () =>
                 Deferred.succeed(promptSettled, undefined).pipe(Effect.asVoid),
+              // Keep the pending-work pin without blocking the deferred-finalize
+              // timer, so the test can stop inside finalizeTurn deterministically.
+              onDeferredFinalizeScheduled: () =>
+                Deferred.succeed(finalizeScheduled, undefined).pipe(Effect.asVoid),
             },
             instanceId,
             flavor: {
@@ -6049,7 +6053,6 @@ describe("AcpAdapterV2", () => {
             makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now }),
           );
           yield* Deferred.await(promptSettled);
-          yield* TestClock.adjust("1 second");
           assert.isDefined(sessionUpdateHandler, "session update handler must be wired");
 
           firstSubagentStatus = "completed";
@@ -6743,7 +6746,6 @@ describe("AcpAdapterV2", () => {
         const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
           [];
         const bufferedAssistantText = "BUFFERED_WAKE_AFTER_USER_ATTACH";
-        const promptSettled = yield* Deferred.make<void>();
         const instanceId = ProviderInstanceId.make("acp-test");
         let subagentPhase: "spawn" | "complete" = "spawn";
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
@@ -7478,7 +7480,6 @@ describe("AcpAdapterV2", () => {
         const instanceId = ProviderInstanceId.make("acp-test");
         const childSessionId = "mock-child-session-pending-continuation";
         const bufferedAssistantText = "POST_SETTLE_BUFFERED_ASSISTANT_TEXT";
-        const promptSettled = yield* Deferred.make<void>();
         let subagentPhase: "spawn" | "complete" = "spawn";
         type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
         let sessionUpdateHandler: Parameters<RuntimeService["handleSessionUpdate"]>[0] | undefined;
