@@ -221,7 +221,11 @@ function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary 
   const parkAtIdle =
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     thread.status !== "failed";
-  if (thread.latestRunId === null && thread.activeProviderThreadId === null && !parkAtIdle) {
+  // exowatt: threads imported from v1 keep their provider thread but have no
+  // runs. Without a run or a background roster there is no runtime to show;
+  // reporting `idle` here would paint every imported thread as "Waiting".
+  // (Subsumes upstream's "no run and no provider thread" check.)
+  if (thread.latestRunId === null && !parkAtIdle) {
     return null;
   }
   const status = parkAtIdle ? "idle" : (thread.activityRunStatus ?? thread.status);

@@ -37,8 +37,12 @@ export function isExowattNoCompatibleRemoteServerError(
  * back by the remote probe (packages/ssh/src/exowattRemoteServer.ts).
  * `p3.3`: rebase onto upstream orchestration v2, whose WebSocket protocol v1
  * desktops and servers do not speak.
+ * `p3.4`: rebase onto upstream 0.1.1 nightly, whose wire contract changed
+ * (orchestration v2 secret requests and prompt-cache TTL, settings without the
+ * per-driver `providers` map plus synced model favorites, new environment
+ * capabilities), so a 0.0.46-based P3 server must not be reused.
  */
-export const EXOWATT_P3_SERVER_COMPAT = "p3.3";
+export const EXOWATT_P3_SERVER_COMPAT = "p3.4";
 export const EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY = "exowattP3Compat";
 
 /**

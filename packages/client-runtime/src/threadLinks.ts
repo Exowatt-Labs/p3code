@@ -1,5 +1,6 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { parseThreadLinkHref, percentDecodedThreadLinkId } from "@t3tools/shared/threadLinks";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 
 export interface ThreadLinkCandidate {
@@ -100,7 +101,34 @@ export function resolveThreadLink(input: {
   let candidate: ThreadLinkCandidate | null = null;
   let allowWhenShellsEmpty = false;
   let allowUnknownShell = false;
-  if (parsed.protocol === "p3:" && parsed.hostname === "thread") {
+  // Environment-less links name only a thread: prefer it in the current
+  // environment, then wherever the shell knows it, then assume the current one.
+  const environmentlessCandidate = (threadId: ThreadId): ThreadLinkCandidate | null => {
+    const matches = input.knownThreads.filter((thread) => thread.threadId === threadId);
+    const currentMatch = matches.find(
+      (thread) => thread.environmentId === input.currentEnvironmentId,
+    );
+    return (
+      currentMatch ??
+      matches[0] ??
+      (input.currentEnvironmentId ? { environmentId: input.currentEnvironmentId, threadId } : null)
+    );
+  };
+  // Upstream's `t3-thread://v1/<id>` keeps the id as written; a percent-encoded
+  // id is only decoded when the written form names no known thread.
+  const upstreamThreadId = parseThreadLinkHref(input.href);
+  if (upstreamThreadId !== null) {
+    const decoded = percentDecodedThreadLinkId(upstreamThreadId);
+    const threadId =
+      decoded !== null &&
+      !input.knownThreads.some((thread) => thread.threadId === upstreamThreadId) &&
+      input.knownThreads.some((thread) => thread.threadId === decoded)
+        ? decoded
+        : upstreamThreadId;
+    candidate = environmentlessCandidate(threadId);
+    allowWhenShellsEmpty = true;
+    allowUnknownShell = true;
+  } else if (parsed.protocol === "p3:" && parsed.hostname === "thread") {
     const threadSegments = parsed.pathname.split("/").filter(Boolean);
     if (threadSegments.length !== 1) return null;
     let threadId: ThreadId;
@@ -109,14 +137,7 @@ export function resolveThreadLink(input: {
     } catch {
       return null;
     }
-    const matches = input.knownThreads.filter((thread) => thread.threadId === threadId);
-    const currentMatch = matches.find(
-      (thread) => thread.environmentId === input.currentEnvironmentId,
-    );
-    candidate =
-      currentMatch ??
-      matches[0] ??
-      (input.currentEnvironmentId ? { environmentId: input.currentEnvironmentId, threadId } : null);
+    candidate = environmentlessCandidate(threadId);
     allowWhenShellsEmpty = true;
     allowUnknownShell = true;
   } else if (parsed.protocol === "http:" || parsed.protocol === "https:" || isRouteRelativeHref) {
