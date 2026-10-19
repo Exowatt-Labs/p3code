@@ -208,6 +208,8 @@ describe("right panel new-tab shortcut", () => {
     };
     await renderPanel(panel);
     await press("t", { metaKey: true });
+    // exowatt: P3 lists Hub first in the new-tab menu, one stop ahead of upstream's items.
+    await press("ArrowDown");
     await press("ArrowDown");
     await press("ArrowDown");
     await press("ArrowDown");
