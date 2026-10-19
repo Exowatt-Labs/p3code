@@ -33,7 +33,11 @@ describe("exowatt remote server package", () => {
   it("writes a publishable manifest pinned to the release version", () => {
     const manifest = buildExowattRemoteServerPackageJson({
       version: "0.0.37",
-      dependencies: { effect: "4.0.0-beta.103" },
+      dependencies: {
+        effect: "4.0.5",
+        "node-pty": "^1.2.0-beta.15",
+        "@t3tools/provider-pi": "workspace:*",
+      },
       overrides: {
         "@ai-sdk/provider": "2.0.0",
         // pnpm-only selector: npm pack rejects it as an invalid package name.
@@ -44,7 +48,9 @@ describe("exowatt remote server package", () => {
     assert.equal(manifest.version, "0.0.37");
     assert.deepStrictEqual(manifest.bin, { t3: "./dist/bin.mjs" });
     assert.include(manifest.files, "dist");
-    assert.deepStrictEqual(manifest.dependencies, { effect: "4.0.0-beta.103" });
+    // The bundle inlines everything but the CLI runtime externals; a bundled
+    // `workspace:*` provider package would make the remote npm install fail.
+    assert.deepStrictEqual(manifest.dependencies, { "node-pty": "^1.2.0-beta.15" });
     assert.deepStrictEqual(manifest.overrides, { "@ai-sdk/provider": "2.0.0" });
     assert.notInclude(Object.keys(manifest), "devDependencies");
     // apps/server/src/cloud/exowattP3Server.ts keys off this exact field.

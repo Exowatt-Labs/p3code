@@ -15,6 +15,8 @@ import {
 } from "@t3tools/shared/exowatt";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 
+import { selectCliRuntimeExternalDependencies } from "./cli-external-packages.ts";
+
 import serverPackageJson from "../../apps/server/package.json" with { type: "json" };
 
 /** Resource directory (below `Contents/Resources`) that holds the tarball. */
@@ -56,9 +58,11 @@ export interface ExowattRemoteServerPackageJson {
 }
 
 /**
- * Mirrors the manifest `apps/server/scripts/cli.ts publish` writes before
- * `pnpm publish`: workspace `catalog:` specs are already resolved by the
- * caller, and the version is the P3 release version so a remote install is
+ * The server bundle inlines everything except the CLI runtime externals (the
+ * same split upstream's self-contained CLI archive ships), so the manifest
+ * lists only those: the rest, including `workspace:*` provider packages, would
+ * make the remote `npm install` fail. `catalog:` specs are already resolved by
+ * the caller, and the version is the P3 release version so a remote install is
  * pinned to exactly the desktop build that shipped it.
  */
 export function buildExowattRemoteServerPackageJson(input: {
@@ -74,7 +78,7 @@ export function buildExowattRemoteServerPackageJson(input: {
     bin: serverPackageJson.bin,
     files: serverPackageJson.files,
     engines: serverPackageJson.engines,
-    dependencies: input.dependencies,
+    dependencies: selectCliRuntimeExternalDependencies(input.dependencies),
     overrides: selectNpmCompatibleOverrides(input.overrides),
     // The server reads this at runtime to refuse stock `t3` npm self-updates.
     exowattP3Server: true,
