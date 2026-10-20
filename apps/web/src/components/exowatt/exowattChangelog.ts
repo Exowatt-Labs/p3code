@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.162",
+    date: "2026-10-20",
+    upstream: "0.1.1",
     items: [
       "When an agent's thread change fails through the P3 threads tools, it now gets the reason (for example, a queued message blocking a settle) instead of a generic dispatch error.",
     ],
