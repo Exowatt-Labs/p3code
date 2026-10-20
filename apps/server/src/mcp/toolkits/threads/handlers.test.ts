@@ -26,6 +26,10 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
+import {
+  OrchestratorCommandRejectedError,
+  OrchestratorDispatchError,
+} from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -159,6 +163,8 @@ interface HarnessOptions {
   readonly messages?: ReadonlyArray<OrchestrationV2ConversationMessage>;
   readonly subagents?: ReadonlyArray<OrchestrationV2Subagent>;
   readonly projectDefaultModel?: typeof MODEL | null;
+  /** When set, every orchestrator write (dispatch, send, interrupt, launch) fails with it. */
+  readonly writeFailure?: unknown;
 }
 
 const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessOptions = {}) {
@@ -181,6 +187,11 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
     ...(options.projection ?? { runtimeRequests: [], turnItems: [] }),
   };
 
+  const failWrite = <A>(effect: Effect.Effect<A>): Effect.Effect<A, never> =>
+    options.writeFailure === undefined
+      ? effect
+      : (Effect.fail(options.writeFailure) as unknown as Effect.Effect<A, never>);
+
   const layer = Layer.mergeAll(
     Layer.mock(ThreadManagement.ThreadManagementService)({
       getThreadShell: (threadId) =>
@@ -198,31 +209,37 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
           ),
         )) as never,
       dispatch: (command) =>
-        Ref.update(commands, (recorded) => [...recorded, command]).pipe(
-          Effect.as({ sequence: 7, storedEvents: [] } as never),
+        failWrite(
+          Ref.update(commands, (recorded) => [...recorded, command]).pipe(
+            Effect.as({ sequence: 7, storedEvents: [] } as never),
+          ),
         ),
       sendToThread: (input) =>
-        Ref.update(sends, (recorded) => [...recorded, input as never]).pipe(
-          Effect.as({
-            message: { id: input.messageId },
-            run: { id: RUN },
-            delivery: "queued",
-            dispatch: { sequence: 9 },
-          } as never),
+        failWrite(
+          Ref.update(sends, (recorded) => [...recorded, input as never]).pipe(
+            Effect.as({
+              message: { id: input.messageId },
+              run: { id: RUN },
+              delivery: "queued",
+              dispatch: { sequence: 9 },
+            } as never),
+          ),
         ),
-      interruptThread: () => Effect.succeed({ type: "no_active_run" } as never),
+      interruptThread: () => failWrite(Effect.succeed({ type: "no_active_run" } as never)),
       streamDomainEvents: Stream.fromPubSub(events),
     }),
     Layer.mock(ThreadLaunch.ThreadLaunchService)({
       launch: (input) =>
-        Ref.update(launches, (recorded) => [...recorded, input]).pipe(
-          Effect.as({
-            threadId: input.threadId ?? WORKER,
-            projection: {
-              thread: { title: input.title },
-              runs: [{ id: RUN, userMessageId: input.initialMessage?.messageId }],
-            },
-          } as never),
+        failWrite(
+          Ref.update(launches, (recorded) => [...recorded, input]).pipe(
+            Effect.as({
+              threadId: input.threadId ?? WORKER,
+              projection: {
+                thread: { title: input.title },
+                runs: [{ id: RUN, userMessageId: input.initialMessage?.messageId }],
+              },
+            } as never),
+          ),
         ),
     }),
     Layer.mock(ProjectService.ProjectService)({
@@ -785,6 +802,60 @@ describe("Threads toolkit handlers", () => {
         threadsHandlers.thread_update({ threadId: WORKER }),
       ).pipe(Effect.flip);
       assert.include(error.detail, "pass at least one");
+    }),
+  );
+
+  it.effect("every write tool returns the orchestrator's reason, not the generic wrapper", () =>
+    Effect.gen(function* () {
+      const reason =
+        "Thread thread-worker has a queued message. Send it or remove it from the queue before settling.";
+      const harness = yield* makeHarness({
+        writeFailure: new OrchestratorCommandRejectedError({
+          commandId: CommandId.make("command-settle"),
+          commandType: "thread.settle",
+          cause: reason,
+        }),
+      });
+      const failures = [
+        threadsHandlers.thread_update({ threadId: WORKER, settled: true }),
+        threadsHandlers.thread_update({ threadId: WORKER, title: "Renamed" }),
+        threadsHandlers.thread_unpin({ threadId: WORKER }),
+        threadsHandlers.thread_unsnooze({ threadId: WORKER }),
+        threadsHandlers.thread_interrupt({ threadId: WORKER }),
+        threadsHandlers.thread_delete({ threadId: WORKER, confirm: true }),
+      ].map((call) => run(harness, providerScope(), call).pipe(Effect.flip));
+      const sendFailures = [
+        run(
+          harness,
+          providerScope(),
+          threadsHandlers.thread_forward({ threadId: WORKER, text: "hello" }),
+        ).pipe(Effect.flip),
+        run(
+          harness,
+          providerScope(),
+          threadsHandlers.thread_create({ projectId: PROJECT_ID, text: "brief" }),
+        ).pipe(Effect.flip),
+      ];
+      for (const failure of [...failures, ...sendFailures]) {
+        const error = yield* failure;
+        assert.strictEqual(error.detail, reason);
+        assert.notInclude(error.detail, "Failed to dispatch");
+        assert.notInclude(error.detail, "rejected before commit");
+      }
+
+      const dispatchFailed = yield* makeHarness({
+        writeFailure: new OrchestratorDispatchError({
+          commandId: CommandId.make("command-settle"),
+          commandType: "thread.settle",
+          cause: new Error("Thread thread-worker has an active run."),
+        }),
+      });
+      const error = yield* run(
+        dispatchFailed,
+        providerScope(),
+        threadsHandlers.thread_update({ threadId: WORKER, settled: true }),
+      ).pipe(Effect.flip);
+      assert.strictEqual(error.detail, "Thread thread-worker has an active run.");
     }),
   );
 

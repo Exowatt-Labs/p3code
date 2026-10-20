@@ -82,6 +82,7 @@ import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
+import { userFacingDispatchErrorMessage } from "../../../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -527,8 +528,14 @@ export function threadsDiffRange(
 const toolError = (tool: ThreadsToolName, threadId: ThreadId | null, detail: string) =>
   new ThreadsToolError({ tool, threadId, detail });
 
+/**
+ * The reason a caller can act on. Orchestrator errors wrap the real cause
+ * ("has a queued message…") behind a generic "Failed to dispatch…" message, so
+ * prefer the user-facing cause the web client and the t3-code MCP show.
+ */
 const describe = (cause: unknown): string =>
-  cause instanceof Error && cause.message.length > 0 ? cause.message : String(cause);
+  userFacingDispatchErrorMessage(cause) ??
+  (cause instanceof Error && cause.message.length > 0 ? cause.message : String(cause));
 
 const failWith =
   (tool: ThreadsToolName, threadId: ThreadId | null) =>
