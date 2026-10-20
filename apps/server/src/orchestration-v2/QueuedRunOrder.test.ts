@@ -98,6 +98,7 @@ describe("held runs overtaken by a newer run", () => {
   it.each([
     ["a notification", { notification: { kind: "wake" } }],
     ["a delegated completion", { delegatedCompletion: { generation: 1 } }],
+    ["a scheduled task", { scheduledTaskId: "scheduled-task:nightly" }],
   ])("keeps the hold when the newer run delivered %s", (_label, message) => {
     expect(
       heldRunsOvertakenBy(projectionWith({ status: "completed", message }), "run:newer" as never),

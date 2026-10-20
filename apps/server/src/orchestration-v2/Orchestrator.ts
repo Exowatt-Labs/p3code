@@ -1297,6 +1297,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    */
   const releaseOvertakenHeldQueue = (threadId: ThreadId, endedRunId: RunId) =>
     Effect.gen(function* () {
+      // Most completions find no held run; skip the full projection read.
+      if (!(yield* projectionStore.hasHeldQueuedRun(threadId))) return false;
       const projection = yield* readCommandProjection(threadId);
       if (
         projection.thread.archivedAt !== null ||

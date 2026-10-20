@@ -513,6 +513,8 @@ export interface ProjectionStoreV2Shape {
   readonly canStartQueuedRun: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  /** Whether a queued run on the thread is held. One indexed row read. */
+  readonly hasHeldQueuedRun: (threadId: ThreadId) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getRecoveryThreadIds: (
     kind: ProjectionRecoveryKind,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
@@ -4844,6 +4846,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    const hasHeldQueuedRun: ProjectionStoreV2Shape["hasHeldQueuedRun"] = (threadId) =>
+      sql<{ readonly held: number }>`
+        SELECT 1 AS held FROM orchestration_v2_projection_runs
+        WHERE thread_id = ${threadId} AND status = 'queued'
+          AND json_extract(payload_json, '$.queueHeld') = 1
+        LIMIT 1`.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.mapError(controlReadError(threadId)),
+      );
+
     const getMessageCount: ProjectionStoreV2Shape["getMessageCount"] = (threadId) =>
       sql<{
         count: number;
@@ -6140,6 +6152,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getCheckpointCaptureContext,
       getRunMessage,
       canStartQueuedRun,
+      hasHeldQueuedRun,
       getPendingNativeUserInputs,
       hasUnpairedRunInterruptRequest,
       isNodeStored,
@@ -6679,6 +6692,12 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
             )
           );
         }),
+      hasHeldQueuedRun: (threadId) =>
+        Effect.map(Ref.get(replayState), ({ projections }) =>
+          (projections.get(threadId)?.runs ?? []).some(
+            (run) => run.status === "queued" && run.queueHeld === true,
+          ),
+        ),
       getThreadProjection: (threadId) =>
         Effect.gen(function* () {
           const { projections: existing, providerThreadInstanceIds } = yield* Ref.get(replayState);
