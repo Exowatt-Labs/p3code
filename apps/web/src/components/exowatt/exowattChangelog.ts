@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.164",
+    date: "2026-10-20",
+    upstream: "0.1.1",
     items: [
       "Messages held after a restart or Stop no longer get stranded once a newer message on the thread completes; they run in order, so the thread can settle.",
     ],
