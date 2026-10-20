@@ -122,8 +122,12 @@ it.effect.each(["sqlite", "memory"] as const)(
       }
       assert.deepEqual(yield* store.getRunMessage(threadId, runId), message);
       assert.isTrue(yield* store.canStartQueuedRun(threadId));
+      assert.isFalse(yield* store.hasHeldQueuedRun(threadId));
       yield* putRun({ ...run, queueHeld: true });
       assert.isFalse(yield* store.canStartQueuedRun(threadId));
+      assert.isTrue(yield* store.hasHeldQueuedRun(threadId));
+      yield* putRun({ ...run, status: "cancelled", queueHeld: true });
+      assert.isFalse(yield* store.hasHeldQueuedRun(threadId));
       yield* putRun(run);
       const blocker = { ...run, id: RunId.make("blocker"), ordinal: 2 };
       for (const status of ["preparing", "starting", "running", "waiting"] as const) {

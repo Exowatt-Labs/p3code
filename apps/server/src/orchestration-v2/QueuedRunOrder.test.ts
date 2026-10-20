@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import { heldRunsOvertakenBy, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 
 describe("queued run delivery order", () => {
   it("keeps automatic completion delivery ahead of visible queued messages", () => {
@@ -47,5 +47,67 @@ describe("queued run delivery order", () => {
       "run:visible-first",
       "run:visible-second",
     ]);
+  });
+});
+
+describe("held runs overtaken by a newer run", () => {
+  const projectionWith = (
+    ended: { readonly status: string; readonly message?: Record<string, unknown> },
+    heldOrdinal = 2,
+  ) =>
+    ({
+      messages: [
+        { id: "message:held" },
+        { id: "message:newer", ...ended.message },
+        { id: "message:held-behind" },
+      ],
+      runs: [
+        {
+          id: "run:held",
+          ordinal: heldOrdinal,
+          status: "queued",
+          queueHeld: true,
+          userMessageId: "message:held",
+        },
+        { id: "run:newer", ordinal: 3, status: ended.status, userMessageId: "message:newer" },
+        {
+          id: "run:held-behind",
+          ordinal: 4,
+          status: "queued",
+          queueHeld: true,
+          userMessageId: "message:held-behind",
+        },
+      ],
+    }) as never;
+
+  it("releases every held run once a newer message completes", () => {
+    expect(
+      heldRunsOvertakenBy(projectionWith({ status: "completed" }), "run:newer" as never).map(
+        (run) => run.id,
+      ),
+    ).toEqual(["run:held", "run:held-behind"]);
+  });
+
+  it.each(["interrupted", "failed", "cancelled", "running"])(
+    "keeps the hold when the newer run ended %s",
+    (status) => {
+      expect(heldRunsOvertakenBy(projectionWith({ status }), "run:newer" as never)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["a notification", { notification: { kind: "wake" } }],
+    ["a delegated completion", { delegatedCompletion: { generation: 1 } }],
+    ["a scheduled task", { scheduledTaskId: "scheduled-task:nightly" }],
+  ])("keeps the hold when the newer run delivered %s", (_label, message) => {
+    expect(
+      heldRunsOvertakenBy(projectionWith({ status: "completed", message }), "run:newer" as never),
+    ).toEqual([]);
+  });
+
+  it("keeps the hold when only newer messages are held", () => {
+    expect(
+      heldRunsOvertakenBy(projectionWith({ status: "completed" }, 5), "run:newer" as never),
+    ).toEqual([]);
   });
 });
