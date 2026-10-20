@@ -127,7 +127,11 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
-import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import {
+  heldRunsOvertakenBy,
+  isAutomaticCompletionRun,
+  queuedRunsInDeliveryOrder,
+} from "./QueuedRunOrder.ts";
 import { RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
@@ -1284,12 +1288,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
     });
 
+  /**
+   * A held queue waits for the user only until the thread moves on without it.
+   * When a newer message that started on the idle thread completes, leaving
+   * the older messages held strands them silently and blocks settling (#224).
+   * Release them so they drain in order; see `heldRunsOvertakenBy` for what
+   * keeps the hold. Returns whether the queue can now start.
+   */
+  const releaseOvertakenHeldQueue = (threadId: ThreadId, endedRunId: RunId) =>
+    Effect.gen(function* () {
+      const projection = yield* readCommandProjection(threadId);
+      if (
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null ||
+        projection.runs.some(isBlockingRun)
+      ) {
+        return false;
+      }
+      const held = heldRunsOvertakenBy(projection, endedRunId);
+      if (held.length === 0) return false;
+      const now = yield* DateTime.now;
+      yield* writeSystemEvents(
+        held.map((run) => ({
+          type: "run.updated" as const,
+          threadId,
+          runId: run.id,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: { ...run, queueHeld: false },
+        })),
+      );
+      return yield* projectionStore.canStartQueuedRun(threadId);
+    });
+
   const startNextQueuedRun = (
     threadId: ThreadId,
     options?: { readonly failedRunId?: RunId; readonly endedRunId?: RunId },
   ) =>
     Effect.gen(function* () {
-      if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
+      if (
+        !(yield* projectionStore.canStartQueuedRun(threadId)) &&
+        (options?.endedRunId === undefined ||
+          !(yield* releaseOvertakenHeldQueue(threadId, options.endedRunId)))
+      ) {
+        return;
+      }
       const projection = yield* readCommandProjection(threadId);
       if (
         projection.thread.archivedAt !== null ||
