@@ -57,7 +57,7 @@ describe("decodeAgentwatch", () => {
       kind: "human",
       registered: true,
       itemCount: 2,
-      flare: "shipping P1",
+      flare: "forca-8v0",
     });
     expect(collin.issues.map((issue) => issue.id)).toEqual(["forca-8v0", "forca-qmk"]);
     expect(collin.runtimeSessions).toEqual([

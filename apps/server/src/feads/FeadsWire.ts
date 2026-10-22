@@ -61,6 +61,12 @@ const WireRuntimeSession = Schema.Struct({
   subagents: opt(Schema.Unknown),
 });
 
+/** A presence flare: the bead an agent says it is on right now. */
+const WireFlare = Schema.Struct({
+  board_id: opt(Schema.String),
+  issue_id: opt(Schema.String),
+});
+
 const WireAgent = Schema.Struct({
   actor: Schema.String,
   display_name: opt(Schema.String),
@@ -69,7 +75,7 @@ const WireAgent = Schema.Struct({
   item_count: opt(Schema.Number),
   latest_activity: opt(WireTime),
   last_seen: opt(WireTime),
-  flare: opt(Schema.String),
+  flare: opt(WireFlare),
   issues: opt(Schema.Array(WireHeldIssue)),
   runtime_sessions: opt(Schema.Array(WireRuntimeSession)),
 });
@@ -79,7 +85,7 @@ const WireDiscussion = Schema.Struct({
   board_id: opt(Schema.String),
   title: opt(Schema.String),
   status: opt(Schema.String),
-  participants: opt(Schema.Array(Schema.String)),
+  participants: opt(Schema.Array(Schema.Struct({ actor: Schema.String }))),
   latest_comment: opt(Schema.Unknown),
 });
 
@@ -288,7 +294,7 @@ function mapAgent(agent: typeof WireAgent.Type): ExowattFeadsAgentwatchAgent {
     itemCount: num(agent.item_count) ?? 0,
     latestActivity: wireTimeToMs(agent.latest_activity),
     lastSeen: wireTimeToMs(agent.last_seen),
-    flare: str(agent.flare),
+    flare: str(agent.flare?.issue_id),
     issues: (agent.issues ?? []).map((issue) => ({
       id: issue.id,
       boardId: str(issue.board_id) ?? "",
@@ -305,7 +311,7 @@ function mapDiscussion(discussion: typeof WireDiscussion.Type): ExowattFeadsAgen
     boardId: str(discussion.board_id) ?? "",
     title: str(discussion.title) ?? discussion.id,
     status: str(discussion.status) ?? "",
-    participants: discussion.participants ?? [],
+    participants: (discussion.participants ?? []).map((participant) => participant.actor),
     latestComment: latestCommentText(discussion.latest_comment),
   };
 }
