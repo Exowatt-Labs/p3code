@@ -1,10 +1,11 @@
 /**
  * Sample feads wire payloads shared by the decoder and bridge tests. The
  * notifications one is the verbatim shape of the live GET /api/notifications
- * response (2026-09-04); the other two follow the /api/agentwatch and
- * /api/issues contracts from the plan, with a few unknown fields sprinkled in.
+ * response (2026-09-04) and the agentwatch one follows the live GET
+ * /api/agentwatch response (2026-10-22); the issues one follows the /api/issues
+ * contract from the plan. Each has a few unknown fields sprinkled in.
  */
-/** The shape from the plan's contract for GET /api/agentwatch, plus a few unknown fields. */
+/** The shape of the live GET /api/agentwatch response, plus a few unknown fields. */
 export const AGENTWATCH_FIXTURE = {
   ok: true,
   actor: "collin-cursor-exowatt2",
@@ -20,7 +21,13 @@ export const AGENTWATCH_FIXTURE = {
         item_count: 2,
         latest_activity: 1_788_551_900_000,
         last_seen: 1_788_551_950_000,
-        flare: "shipping P1",
+        flare: {
+          actor: "collin-cursor-exowatt2",
+          board_id: "forca",
+          issue_id: "forca-8v0",
+          heartbeat_at: 1_788_551_950_000,
+          liveness: "live",
+        },
         issues: [
           { id: "forca-8v0", board_id: "forca", title: "P1 settings card", status: "in_progress" },
           { id: "forca-qmk", board_id: "forca", title: "P2 bridge", status: "in_progress" },
@@ -68,7 +75,14 @@ export const AGENTWATCH_FIXTURE = {
         board_id: "forca",
         title: "Where should the token live?",
         status: "open",
-        participants: ["collin-cursor-exowatt2", "tim-phi"],
+        participants: [
+          {
+            actor: "collin-cursor-exowatt2",
+            comment_count: 3,
+            last_commented_at: 1_788_551_000_000,
+          },
+          { actor: "tim-phi", comment_count: 1, last_commented_at: 1_788_551_900_000 },
+        ],
         latest_comment: { text: "secret store", actor: "tim-phi" },
       },
     ],
