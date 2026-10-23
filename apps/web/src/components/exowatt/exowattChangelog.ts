@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.170",
+    date: "2026-10-23",
+    upstream: "0.1.1",
     items: [
       "Experimental Orchestrator tab (Customize › Experimental, off by default): chat with your orchestrator thread while a live board shows every other thread working (…), what it needs from you (yellow chips) and how it ended (green Done with one-click Settle, or red Error). Turn on Thread signals for agents so threads can report with t3_signal_emit and the orchestrator can read them all with t3_thread_signals.",
       "With the Orchestrator tab on, agents can answer with small generated interfaces instead of text: schedules, tables, a pick-one card with a yes button, to-do lists with Open and Settle, timelines, link and map cards, and image tiles, in chat (a p3-ui block) or pinned to the tab (t3_ui_render).",
