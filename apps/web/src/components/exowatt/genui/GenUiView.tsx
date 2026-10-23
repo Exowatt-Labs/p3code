@@ -169,6 +169,20 @@ const minutes = (hhmm: string) => {
 
 const HOUR_PX = 44;
 
+/** The visible hour range: the spec's, else 8-20 widened to fit every block. */
+function scheduleHours(props: Extract<GenUiElement, { type: "Schedule" }>["props"]) {
+  let first = 8;
+  let last = 20;
+  for (const day of props.days) {
+    for (const block of day.blocks) {
+      first = Math.min(first, Math.floor(minutes(block.start) / 60));
+      last = Math.max(last, Math.ceil(minutes(block.end) / 60));
+    }
+  }
+  const startHour = props.startHour ?? first;
+  return { startHour, endHour: Math.max(startHour + 1, props.endHour ?? last) };
+}
+
 function ScheduleView({
   props,
   run,
@@ -176,13 +190,7 @@ function ScheduleView({
   readonly props: Extract<GenUiElement, { type: "Schedule" }>["props"];
   readonly run: Runner;
 }) {
-  const blocks = props.days.flatMap((day) => day.blocks);
-  const startHour =
-    props.startHour ?? Math.min(8, ...blocks.map((block) => Math.floor(minutes(block.start) / 60)));
-  const endHour = Math.max(
-    startHour + 1,
-    props.endHour ?? Math.max(20, ...blocks.map((block) => Math.ceil(minutes(block.end) / 60))),
-  );
+  const { startHour, endHour } = scheduleHours(props);
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
   const height = hours.length * HOUR_PX;
   return (
