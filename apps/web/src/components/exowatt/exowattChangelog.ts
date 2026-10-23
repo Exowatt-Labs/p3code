@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
-    items: [],
+    items: [
+      "Agentwatch on feads now counts your Codex, Claude, Cursor, Grok, OpenCode and other non-Phi threads as live agent sessions while P3 is connected to feads, not just Phi threads. Set P3_FEADS_PRESENCE=0 on the server to turn this off.",
+    ],
   },
   {
     version: "0.1.1-exowatt.164",

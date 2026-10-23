@@ -481,3 +481,5 @@ export const FEADS_AGENTWATCH_PATH = "/api/agentwatch";
 export const FEADS_MY_ISSUES_PATH = "/api/issues?status=in_progress&assignee=me&board=*";
 export const FEADS_INBOX_PATH = "/api/notifications?unread_only=1&limit=50";
 export const FEADS_ACK_PATH = "/api/notifications/ack";
+/** `PUT` a batch of rows, `DELETE` one runtime; see FeadsPresencePublisher. */
+export const FEADS_PRESENCE_PATH = "/api/runtime-presence";

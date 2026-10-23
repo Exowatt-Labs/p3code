@@ -191,7 +191,7 @@ export const ConnectorReconcileTool = Tool.make("connector_reconcile", {
 
 export const FeadsStatusTool = Tool.make("feads_status", {
   description:
-    "Whether this P3 server is wired to feads: the base url, the actor its token resolves to, the default board, when it last reached feads, the last error, and where the token came from (`environment` means P3_FEADS_TOKEN is set on the server and cannot be changed from here). Never returns the token. Read-only.",
+    "Whether this P3 server is wired to feads: the base url, the actor its token resolves to, the default board, when it last reached feads, the last error, where the token came from (`environment` means P3_FEADS_TOKEN is set on the server and cannot be changed from here), and `presence`: whether this server publishes Agentwatch presence for its non-Phi threads (Phi publishes its own), how many rows feads holds, when it last accepted one, and the last failure. Never returns the token. Read-only.",
   parameters: Tool.EmptyParams,
   success: ExowattFeadsStatus,
   failure: HarnessToolError,

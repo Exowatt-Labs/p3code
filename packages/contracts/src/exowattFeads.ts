@@ -4,7 +4,7 @@
 // what the web client is allowed to see.
 import * as Schema from "effect/Schema";
 
-import { ProjectId, ThreadId } from "./baseSchemas.ts";
+import { NonNegativeInt, ProjectId, ThreadId } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const EXOWATT_FEADS_DEFAULT_BASE_URL = "https://feads.apps.exowatt.com";
@@ -17,6 +17,23 @@ export const EXOWATT_FEADS_DEFAULT_BASE_URL = "https://feads.apps.exowatt.com";
 export const ExowattFeadsTokenSource = Schema.Literals(["none", "settings", "environment"]);
 export type ExowattFeadsTokenSource = typeof ExowattFeadsTokenSource.Type;
 
+/**
+ * The server's own Agentwatch presence for threads on engines other than Phi
+ * (Phi publishes its own rows). `kill_switch` means `P3_FEADS_PRESENCE=0` is
+ * set on the server.
+ */
+export const ExowattFeadsPresenceStatus = Schema.Struct({
+  enabled: Schema.Boolean,
+  disabledReason: Schema.NullOr(Schema.Literals(["kill_switch", "not_configured"])),
+  /** Provider sessions feads currently holds a row for. */
+  liveRows: NonNegativeInt,
+  /** ISO timestamp of the last request feads accepted. */
+  lastPublishedAt: Schema.NullOr(Schema.String),
+  /** Failure category of the last cycle (`http_401`, `network`, ...); null when healthy. */
+  lastError: Schema.NullOr(Schema.String),
+});
+export type ExowattFeadsPresenceStatus = typeof ExowattFeadsPresenceStatus.Type;
+
 export const ExowattFeadsStatus = Schema.Struct({
   configured: Schema.Boolean,
   baseUrl: Schema.String,
@@ -27,6 +44,8 @@ export const ExowattFeadsStatus = Schema.Struct({
   lastPollAt: Schema.NullOr(Schema.String),
   lastError: Schema.NullOr(Schema.String),
   tokenSource: ExowattFeadsTokenSource,
+  /** Absent until the presence publisher has started (and from older servers). */
+  presence: Schema.optionalKey(ExowattFeadsPresenceStatus),
 });
 export type ExowattFeadsStatus = typeof ExowattFeadsStatus.Type;
 
