@@ -22,6 +22,7 @@ const signal = (
     links: [],
     createdAt: "2026-10-23T10:00:00.000Z",
     ackedAt: null,
+    ui: null,
   }) as unknown as ExowattThreadSignal;
 
 describe("resolveOrchestratorThread", () => {
@@ -63,10 +64,12 @@ describe("buildOrchestratorBoard", () => {
         signal("done", "green", "shipped"),
         signal("child", "yellow", "sign in to Ramp"),
         signal("old", "red", "ignored"),
+        signal("asks", "ui", "a panel"),
       ],
     });
     expect(cards.map((card) => card.thread.id)).toEqual(["asks", "done", "busy"]);
     expect(cards[0]!.yellows.map((s) => s.title)).toEqual(["sign in to Ramp"]);
+    expect(cards[0]!.signalIds).toHaveLength(1);
     expect(cards[1]!.final?.title).toBe("shipped");
     expect(cards[1]!.signalIds).toHaveLength(2);
     expect(cards[1]!.yellows).toEqual([]);

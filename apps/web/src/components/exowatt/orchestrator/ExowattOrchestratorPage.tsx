@@ -34,10 +34,12 @@ import { SidebarInset } from "../../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
+import { GenUiView } from "../genui/GenUiView";
 import {
   buildOrchestratorBoard,
   type OrchestratorBoardCard,
   orchestratorCandidates,
+  orchestratorPanels,
   resolveOrchestratorThread,
 } from "./exowattOrchestrator.logic";
 
@@ -143,11 +145,9 @@ function OrchestratorBoard({
     exowattThreadSignalsEnvironment.signals({ environmentId, input: {} }),
   );
   const ack = useAtomCommand(exowattThreadSignalsEnvironment.ack, { reportFailure: false });
-  const cards = buildOrchestratorBoard({
-    shells,
-    signals: query.data?.signals ?? NO_SIGNALS,
-    orchestrator,
-  });
+  const signals = query.data?.signals ?? NO_SIGNALS;
+  const cards = buildOrchestratorBoard({ shells, signals, orchestrator });
+  const panels = orchestratorPanels(signals);
   const ackIds = (ids: ReadonlyArray<string>) => {
     if (ids.length > 0) void ack({ environmentId, input: { ids: [...ids] } });
   };
@@ -155,7 +155,7 @@ function OrchestratorBoard({
   return (
     <section
       aria-label="Threads"
-      className="max-h-[45%] shrink-0 overflow-y-auto overscroll-y-contain px-3 py-3 sm:px-4"
+      className="max-h-[55%] shrink-0 overflow-y-auto overscroll-y-contain px-3 py-3 sm:px-4"
     >
       {signalsEnabled ? null : (
         <div className="mb-2 flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
@@ -169,6 +169,30 @@ function OrchestratorBoard({
           </Button>
         </div>
       )}
+      {panels.length > 0 ? (
+        <ul className="mb-2 grid grid-cols-1 gap-2 lg:grid-cols-2">
+          {panels.map((panel) => (
+            <li
+              key={panel.id}
+              data-orchestrator-panel={panel.id}
+              className="flex max-h-96 min-w-0 flex-col gap-2 overflow-y-auto rounded-lg border border-border bg-card px-3 py-2"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{panel.title}</span>
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label="Dismiss panel"
+                  onClick={() => ackIds([panel.id])}
+                >
+                  <XIcon />
+                </Button>
+              </div>
+              {panel.ui ? <GenUiView spec={panel.ui} environmentId={environmentId} /> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {cards.length === 0 ? (
         <p className="px-1 text-sm text-muted-foreground">No other open threads.</p>
       ) : (

@@ -78,3 +78,4 @@ export * from "./exowattMcpSettingsTools.ts";
 export * from "./exowattThreadHub.ts";
 export * from "./exowattThreadIcons.ts";
 export * from "./exowattThreadSignals.ts";
+export * from "./exowattGenUi.ts";

@@ -2,10 +2,13 @@
 // call; the store pushes the change to every subscribed client.
 import {
   EXOWATT_THREADS_MCP_CAPABILITY,
+  type GenUiSpec,
+  parseGenUiSpec,
   type ThreadSignalAckInput,
   type ThreadSignalEmitInput,
   type ThreadSignalsListInput,
   ThreadSignalsToolError,
+  type ThreadUiRenderInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
@@ -36,32 +39,56 @@ const requireSignals = (tool: ToolName) =>
     return invocation;
   });
 
+/** Put one signal on the caller's thread (or `threadId` for an outside caller). */
+const emitOnThread = (
+  tool: "t3_signal_emit" | "t3_ui_render",
+  input: Omit<ExowattThreadSignalStore.EmitSignalInput, "threadId"> & {
+    readonly threadId?: ThreadSignalEmitInput["threadId"];
+  },
+) =>
+  Effect.gen(function* () {
+    const invocation = yield* requireSignals(tool);
+    const threadId = input.threadId ?? McpInvocationContext.callerThreadId(invocation);
+    if (threadId === null) return yield* toolError(tool, "threadId is required outside a thread");
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const shell = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError((cause) => toolError(tool, cause.message)));
+    if (shell === null || shell.deletedAt !== null) {
+      return yield* toolError(tool, `thread ${threadId} not found`);
+    }
+    const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
+    const signal = yield* store
+      .emit({ ...input, threadId })
+      .pipe(Effect.mapError((cause) => toolError(tool, cause.message)));
+    return { signal };
+  });
+
 const signalEmit = Effect.fn("ThreadSignalsToolkit.t3_signal_emit")(function* (
   input: ThreadSignalEmitInput,
 ) {
-  const invocation = yield* requireSignals("t3_signal_emit");
-  const threadId = input.threadId ?? McpInvocationContext.callerThreadId(invocation);
-  if (threadId === null) {
-    return yield* toolError("t3_signal_emit", "threadId is required outside a thread");
-  }
-  const threads = yield* ThreadManagement.ThreadManagementService;
-  const shell = yield* threads
-    .getThreadShell(threadId)
-    .pipe(Effect.mapError((cause) => toolError("t3_signal_emit", cause.message)));
-  if (shell === null || shell.deletedAt !== null) {
-    return yield* toolError("t3_signal_emit", `thread ${threadId} not found`);
-  }
-  const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
-  const signal = yield* store
-    .emit({
-      threadId,
-      lane: input.lane,
-      title: input.title,
-      detail: input.detail,
-      links: input.links,
-    })
-    .pipe(Effect.mapError((cause) => toolError("t3_signal_emit", cause.message)));
-  return { signal };
+  return yield* emitOnThread("t3_signal_emit", {
+    threadId: input.threadId,
+    lane: input.lane,
+    title: input.title,
+    detail: input.detail,
+    links: input.links,
+  });
+});
+
+const uiRender = Effect.fn("ThreadSignalsToolkit.t3_ui_render")(function* (
+  input: ThreadUiRenderInput,
+) {
+  const parsed: { readonly spec: GenUiSpec } | { readonly error: string } = parseGenUiSpec(
+    input.spec,
+  );
+  if ("error" in parsed) return yield* toolError("t3_ui_render", `invalid spec: ${parsed.error}`);
+  return yield* emitOnThread("t3_ui_render", {
+    threadId: input.threadId,
+    lane: "ui",
+    title: input.title,
+    ui: parsed.spec,
+  });
 });
 
 const threadSignalsList = Effect.fn("ThreadSignalsToolkit.t3_thread_signals")(function* (
@@ -92,6 +119,7 @@ export const threadSignalsHandlers = {
   t3_signal_emit: signalEmit,
   t3_thread_signals: threadSignalsList,
   t3_signal_ack: signalAck,
+  t3_ui_render: uiRender,
 } satisfies Parameters<typeof ThreadSignalsToolkit.toLayer>[0];
 
 // exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
@@ -105,4 +133,5 @@ export const ThreadSignalsToolkitHandlersLive = McpToolAccess.toLayer(ThreadSign
     threadSignalsList,
   ),
   t3_signal_ack: McpToolAccess.usesCommandCenter(refuse("t3_signal_ack"), signalAck),
+  t3_ui_render: McpToolAccess.usesCommandCenter(refuse("t3_ui_render"), uiRender),
 } satisfies McpToolAccess.Handlers<typeof ThreadSignalsToolkit.tools>);

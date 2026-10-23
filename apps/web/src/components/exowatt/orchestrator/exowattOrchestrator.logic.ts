@@ -98,6 +98,7 @@ export function buildOrchestratorBoard(input: {
 
   const signalsByOwner = new Map<string, ExowattThreadSignal[]>();
   for (const signal of input.signals) {
+    if (signal.lane === "ui") continue;
     const owner = ownerOf(signal.threadId);
     const list = signalsByOwner.get(owner);
     if (list) list.push(signal);
@@ -108,7 +109,7 @@ export function buildOrchestratorBoard(input: {
     .filter((thread) => isOpenTopLevel(thread) && thread.id !== input.orchestrator.id)
     .map((thread): OrchestratorBoardCard => {
       const signals = signalsByOwner.get(thread.id) ?? [];
-      const outcomes = signals.filter((signal) => signal.lane !== "yellow");
+      const outcomes = signals.filter((signal) => signal.lane === "green" || signal.lane === "red");
       return {
         thread,
         status: resolveSidebarThreadStatus(thread),
@@ -118,4 +119,11 @@ export function buildOrchestratorBoard(input: {
       };
     })
     .toSorted((a, b) => rank(a) - rank(b) || b.thread.updatedAt.localeCompare(a.thread.updatedAt));
+}
+
+/** Generated panels (`t3_ui_render`), newest first. */
+export function orchestratorPanels(
+  signals: ReadonlyArray<ExowattThreadSignal>,
+): ExowattThreadSignal[] {
+  return signals.filter((signal) => signal.lane === "ui" && signal.ui !== null).toReversed();
 }

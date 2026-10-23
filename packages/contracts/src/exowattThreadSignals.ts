@@ -8,9 +8,12 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { GenUiSpec } from "./exowattGenUi.ts";
 
-export const ExowattThreadSignalLane = Schema.Literals(["green", "yellow", "red"]);
+/** What a signal reports. `ui` is a generated panel (`t3_ui_render`), not a status. */
+export const ExowattThreadSignalLane = Schema.Literals(["green", "yellow", "red", "ui"]);
 export type ExowattThreadSignalLane = typeof ExowattThreadSignalLane.Type;
+export const ExowattThreadStatusLane = Schema.Literals(["green", "yellow", "red"]);
 
 const MAX_TITLE_CHARS = 200;
 const MAX_DETAIL_CHARS = 4000;
@@ -30,6 +33,8 @@ export const ExowattThreadSignal = Schema.Struct({
   title: SignalTitle,
   detail: Schema.NullOr(SignalDetail),
   links: SignalLinks,
+  /** The panel a `ui` signal renders. */
+  ui: Schema.NullOr(GenUiSpec),
   createdAt: IsoDateTime,
   ackedAt: Schema.NullOr(IsoDateTime),
 });
@@ -69,7 +74,7 @@ export class ExowattThreadSignalsError extends Schema.TaggedError<ExowattThreadS
 // ── MCP: `t3_signal_emit`, `t3_thread_signals`, `t3_signal_ack` ──────────
 
 export const ThreadSignalEmitInput = Schema.Struct({
-  lane: ExowattThreadSignalLane.annotate({
+  lane: ExowattThreadStatusLane.annotate({
     description:
       "green: something got done (a deliverable, a finished step). yellow: the user must act (a sign-in or unlock, a hands-on task on one of their machines, an important question you could not answer yourself). red: an error you could not recover from.",
   }),
@@ -123,10 +128,22 @@ export type ThreadSignalAckInput = typeof ThreadSignalAckInput.Type;
 export const ThreadSignalAckResult = ExowattThreadSignalsAckResult;
 export type ThreadSignalAckResult = ExowattThreadSignalsAckResult;
 
+export const ThreadUiRenderInput = Schema.Struct({
+  title: SignalTitle.annotate({ description: "One line naming the panel, e.g. 'Weekend plan'." }),
+  spec: Schema.Unknown.annotate({
+    description:
+      'A json-render flat spec: {"root":"id","elements":{"id":{"type":"Card","props":{...},"children":["id2"]}}}. Types: Stack{direction?:row|column}, Card{title?,description?} (only these two take children), Heading{text}, Text{content,muted?}, Badge{label,lane?}, Metric{label,value,hint?}, Table{columns:[{key,label}],rows:[{key:value}]}, Schedule{title?,startHour?,endHour?,days:[{label,blocks:[{start:"HH:MM",end:"HH:MM",title,detail?,lane?,threadId?,url?}]}]}, ActionList{items:[{title,detail?,lane?,threadId?,actions?:[Action]}]}, Choice{question,pick:{title,why,price?,url?,imageUrl?},runnerUp?:{title,why?,url?},confirm:Action}, Timeline{steps:[{title,status:done|active|todo|failed,at?,detail?}]}, LinkCard{title,url,subtitle?,kind?:map|link|pr|doc}, ImageTiles{images:[{url,caption?,href?}]}, Signals{lane?,threadIds?} (live open signals). lane: green|yellow|red|neutral. Action: {label,action:open_thread|settle_thread|ack_signal|send_message|open_url,threadId?,signalId?,text?,url?,primary?}. URLs must be http(s).',
+  }),
+  threadId: Schema.optional(
+    ThreadId.annotate({ description: "Only for callers outside a thread; agents omit it." }),
+  ),
+});
+export type ThreadUiRenderInput = typeof ThreadUiRenderInput.Type;
+
 export class ThreadSignalsToolError extends Schema.TaggedError<ThreadSignalsToolError>()(
   "ThreadSignalsToolError",
   {
-    tool: Schema.Literals(["t3_signal_emit", "t3_thread_signals", "t3_signal_ack"]),
+    tool: Schema.Literals(["t3_signal_emit", "t3_thread_signals", "t3_signal_ack", "t3_ui_render"]),
     detail: Schema.String,
   },
 ) {

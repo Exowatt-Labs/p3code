@@ -8,6 +8,7 @@ import {
   ThreadSignalsListInput,
   ThreadSignalsListResult,
   ThreadSignalsToolError,
+  ThreadUiRenderInput,
 } from "@t3tools/contracts";
 import { Tool, Toolkit } from "effect/ai";
 
@@ -57,8 +58,21 @@ const SignalAckTool = Tool.make("t3_signal_ack", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+const UiRenderTool = Tool.make("t3_ui_render", {
+  description:
+    "Show the user a small generated interface instead of a wall of text: a schedule, table, choice card with one recommended pick and a yes button, action list (open/settle/ack), timeline, link/map cards, image tiles, or live signals. It appears as a panel on the Orchestrator tab. In a chat reply, put the same spec in a ```p3-ui fenced block instead. Pull cross-thread facts with t3_thread_signals first and link items to their threads with threadId. Dismissing the panel acks it.",
+  parameters: ThreadUiRenderInput,
+  success: ThreadSignalEmitResult,
+  failure: ThreadSignalsToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Render UI panel")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false);
+
 export const ThreadSignalsToolkit = Toolkit.make(
   SignalEmitTool,
   ThreadSignalsListTool,
   SignalAckTool,
+  UiRenderTool,
 );

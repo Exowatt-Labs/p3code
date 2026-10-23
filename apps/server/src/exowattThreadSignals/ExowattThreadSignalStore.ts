@@ -16,6 +16,8 @@ import {
   type ExowattThreadSignalsAckResult,
   ExowattThreadSignalsError,
   type ExowattThreadSignalsSnapshot,
+  type GenUiSpec,
+  parseGenUiSpec,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -42,6 +44,7 @@ const SignalRow = Schema.Struct({
   title: Schema.String,
   detail: Schema.NullOr(Schema.String),
   links: Schema.String,
+  ui: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   ackedAt: Schema.NullOr(Schema.String),
 });
@@ -54,6 +57,17 @@ const encodeLinks = Schema.encodeSync(LinksJson);
 const parseLinks = (raw: string): ReadonlyArray<string> =>
   Option.getOrElse(decodeLinks(raw), () => []);
 
+const UiJson = Schema.fromJsonString(Schema.Unknown);
+const decodeUiJson = Schema.decodeUnknownOption(UiJson);
+const encodeUiJson = Schema.encodeSync(UiJson);
+
+// A stored panel that no longer parses (an older catalog) shows as no panel.
+const parseUi = (raw: string | null): GenUiSpec | null => {
+  if (raw === null) return null;
+  const parsed = Option.map(decodeUiJson(raw), parseGenUiSpec);
+  return Option.isSome(parsed) && "spec" in parsed.value ? parsed.value.spec : null;
+};
+
 const toSignal = (row: SignalRow): ExowattThreadSignal => ({
   id: row.id,
   threadId: row.threadId,
@@ -61,6 +75,7 @@ const toSignal = (row: SignalRow): ExowattThreadSignal => ({
   title: row.title,
   detail: row.detail,
   links: parseLinks(row.links),
+  ui: parseUi(row.ui),
   createdAt: row.createdAt,
   ackedAt: row.ackedAt,
 });
@@ -80,6 +95,7 @@ export interface EmitSignalInput {
   readonly title: string;
   readonly detail?: string | undefined;
   readonly links?: ReadonlyArray<string> | undefined;
+  readonly ui?: GenUiSpec | undefined;
 }
 
 export interface ListSignalsInput {
@@ -120,7 +136,8 @@ const make = Effect.gen(function* () {
       SELECT * FROM (
         SELECT
           signal_id AS "id", thread_id AS "threadId", lane AS "lane", title AS "title",
-          detail AS "detail", links AS "links", created_at AS "createdAt", acked_at AS "ackedAt",
+          detail AS "detail", links AS "links", ui AS "ui", created_at AS "createdAt",
+          acked_at AS "ackedAt",
           rowid AS "seq"
         FROM exowatt_thread_signals
         WHERE acked_at IS NULL
@@ -137,7 +154,8 @@ const make = Effect.gen(function* () {
       SELECT * FROM (
         SELECT
           signal_id AS "id", thread_id AS "threadId", lane AS "lane", title AS "title",
-          detail AS "detail", links AS "links", created_at AS "createdAt", acked_at AS "ackedAt",
+          detail AS "detail", links AS "links", ui AS "ui", created_at AS "createdAt",
+          acked_at AS "ackedAt",
           rowid AS "seq"
         FROM exowatt_thread_signals
         ORDER BY created_at DESC, rowid DESC
@@ -160,15 +178,17 @@ const make = Effect.gen(function* () {
         title: input.title,
         detail: input.detail ?? null,
         links: input.links ?? [],
+        ui: input.ui ?? null,
         createdAt: DateTime.formatIso(yield* DateTime.now),
         ackedAt: null,
       };
       yield* sql`
         INSERT INTO exowatt_thread_signals (
-          signal_id, thread_id, lane, title, detail, links, created_at, acked_at
+          signal_id, thread_id, lane, title, detail, links, ui, created_at, acked_at
         ) VALUES (
           ${signal.id}, ${signal.threadId}, ${signal.lane}, ${signal.title},
-          ${signal.detail}, ${encodeLinks(signal.links)}, ${signal.createdAt}, NULL
+          ${signal.detail}, ${encodeLinks(signal.links)},
+          ${signal.ui === null ? null : encodeUiJson(signal.ui)}, ${signal.createdAt}, NULL
         )
       `;
       yield* PubSub.publish(changes, undefined);

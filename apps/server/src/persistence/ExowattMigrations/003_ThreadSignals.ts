@@ -5,7 +5,8 @@ export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   // Green/yellow/red thread signals (`ExowattThreadSignalStore`). `links` is
-  // a JSON array of strings. Open signals are the ones with no `acked_at`.
+  // a JSON array of strings; `ui` is a generated panel's JSON spec, set only
+  // for lane `ui`. Open signals are the ones with no `acked_at`.
   yield* sql`
     CREATE TABLE IF NOT EXISTS exowatt_thread_signals (
       signal_id TEXT PRIMARY KEY,
@@ -14,6 +15,7 @@ export default Effect.gen(function* () {
       title TEXT NOT NULL,
       detail TEXT,
       links TEXT NOT NULL,
+      ui TEXT,
       created_at TEXT NOT NULL,
       acked_at TEXT
     )
