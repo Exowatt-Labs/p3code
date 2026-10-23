@@ -8,6 +8,7 @@ import type {
 import { Link } from "@tanstack/react-router";
 import {
   ArrowUpRightIcon,
+  FlaskConicalIcon,
   ListFilterIcon,
   PaletteIcon,
   SparklesIcon,
@@ -15,7 +16,12 @@ import {
 } from "lucide-react";
 
 import { IS_DEV_BUILD } from "../../branding";
-import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
+import {
+  useClientSettings,
+  updateClientSettings,
+  usePrimarySettings,
+  useUpdatePrimarySettings,
+} from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import type { ThemePreferenceMode } from "../../themePalette";
@@ -47,6 +53,43 @@ const SORT_LABELS: Record<ExowattSidebarThreadSortMode, string> = {
   status: "Status",
   manual: "Manual",
 };
+
+/** Experimental P3 features, each off by default. */
+function ExowattExperimentalSection() {
+  const orchestratorTab = useClientSettings((settings) => settings["exowatt.orchestratorTab"]);
+  const threadSignals = usePrimarySettings((settings) => settings.exowattThreadSignals);
+  const updateSettings = useUpdatePrimarySettings();
+  return (
+    <SettingsSection icon={<FlaskConicalIcon className="size-4.5" />} title="Experimental">
+      <SettingsRow
+        title="Orchestrator tab"
+        description="A sidebar tab above Agents: chat with your orchestrator thread while every other thread reports live green, yellow and red signals. This device only."
+        control={
+          <Switch
+            aria-label="Orchestrator tab"
+            checked={orchestratorTab}
+            onCheckedChange={(checked) =>
+              updateClientSettings({ "exowatt.orchestratorTab": Boolean(checked) })
+            }
+          />
+        }
+      />
+      <SettingsRow
+        title="Thread signals for agents"
+        description="Give agents on this server the t3_signal_emit, t3_thread_signals and t3_signal_ack tools that feed the Orchestrator tab."
+        control={
+          <Switch
+            aria-label="Thread signals for agents"
+            checked={threadSignals}
+            onCheckedChange={(checked) =>
+              updateSettings({ exowattThreadSignals: Boolean(checked) })
+            }
+          />
+        }
+      />
+    </SettingsSection>
+  );
+}
 
 export const DEV_ACCENT_LOCK_NOTE = "Dev build uses the blueprint theme";
 
@@ -366,6 +409,8 @@ export function ExowattCustomizeAppearancePage() {
             }
           />
         </SettingsSection>
+
+        <ExowattExperimentalSection />
 
         <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
           <div>

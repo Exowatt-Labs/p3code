@@ -19,7 +19,12 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
-import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
+import {
+  EnvironmentMachineKind,
+  ScopedThreadRef,
+  ThreadEnvMode,
+  WorktreeSubmodules,
+} from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
@@ -541,6 +546,12 @@ export const ClientSettingsFields = Schema.Struct({
   "exowatt.sidebarProjectSort": ExowattSidebarProjectSort.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT)),
   ),
+  // Experimental Orchestrator tab (P3). Off renders exactly the sidebar without it.
+  "exowatt.orchestratorTab": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // The thread the Orchestrator tab chats with; null means the first pinned thread.
+  "exowatt.orchestratorThread": Schema.NullOr(ScopedThreadRef).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   exowattSidebarThreadFilter: ExowattSidebarThreadFilter.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER)),
   ),
@@ -692,6 +703,8 @@ export const ClientSettingsPatch = Schema.Struct({
   "exowatt.sidebarFilterNeedsMe": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarFilterHideSettled": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarProjectSort": Schema.optionalKey(ExowattSidebarProjectSort),
+  "exowatt.orchestratorTab": Schema.optionalKey(Schema.Boolean),
+  "exowatt.orchestratorThread": Schema.optionalKey(Schema.NullOr(ScopedThreadRef)),
   exowattSidebarThreadFilter: Schema.optionalKey(ExowattSidebarThreadFilter),
   sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
   timestampFormat: Schema.optionalKey(TimestampFormat),
@@ -1581,6 +1594,12 @@ export const ServerSettings = Schema.Struct({
   exowattAutoConnectHarnesses: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
+  /**
+   * Experimental: agents on this environment get the thread-signal MCP tools
+   * (`t3_signal_emit`, `t3_thread_signals`, `t3_signal_ack`) that feed the
+   * Orchestrator tab. Off hides and refuses them.
+   */
+  exowattThreadSignals: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -1851,6 +1870,7 @@ export const ServerSettingsPatch = Schema.Struct({
   exowattClientSettingsPush: Schema.optionalKey(ExowattClientSettingsPush),
   exowattThreadFocusRequest: Schema.optionalKey(ExowattThreadFocusRequest),
   exowattAutoConnectHarnesses: Schema.optionalKey(Schema.Boolean),
+  exowattThreadSignals: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

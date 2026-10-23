@@ -39,6 +39,7 @@ import * as ServerHttp from "./http.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 // exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
+import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
 // exowatt: a Font Awesome icon per thread, picked when its title lands.
 import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIconReactor.ts";
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
@@ -753,6 +754,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PreviewBrowser.layer),
   // exowatt: one store instance, so an MCP pin reaches WebSocket subscribers.
   Layer.provide(ExowattThreadHubStore.layer),
+  // exowatt: one signal store, so an MCP emit reaches WebSocket subscribers.
+  Layer.provide(ExowattThreadSignalStore.layer),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(layerCommandReadiness),
