@@ -780,6 +780,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(PreviewBrowser.layer),
   // exowatt: one store instance, so an MCP pin reaches WebSocket subscribers.
   Layer.provide(ExowattThreadHubStore.layer),
+  // exowatt: one signal store, so an MCP emit reaches WebSocket subscribers.
+  Layer.provide(ExowattThreadSignalStore.layer),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(layerCommandReadiness),

@@ -32,6 +32,7 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("Exowatt migrations",
       const tables = yield* tableNames;
       assert.ok(tables.includes("exowatt_thread_hub_entries"));
       assert.ok(tables.includes("exowatt_thread_icons"));
+      assert.ok(tables.includes("exowatt_thread_signals"));
       assert.ok(tables.includes(EXOWATT_MIGRATIONS_TABLE));
 
       assert.deepStrictEqual(
@@ -39,6 +40,7 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("Exowatt migrations",
         [
           [1, "ThreadHubEntries"],
           [2, "ThreadIcons"],
+          [3, "ThreadSignals"],
         ],
       );
       // Upstream's next migration id stays free.

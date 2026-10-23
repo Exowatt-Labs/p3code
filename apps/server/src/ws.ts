@@ -120,6 +120,8 @@ import * as FeadsService from "./feads/FeadsService.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
+import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
+import { makeThreadSignalsRpcHandlers } from "./exowattThreadSignals/rpcHandlers.ts";
 // exowatt: P3's WebSocket RPCs, served from their own handler layer.
 import {
   WsExowattHarnessMcpListRpc,
@@ -145,6 +147,8 @@ import {
   WsExowattThreadHubUpsertRpc,
   WsExowattThreadHubDeleteRpc,
   WsExowattThreadIconsSubscribeRpc,
+  WsExowattThreadSignalsSubscribeRpc,
+  WsExowattThreadSignalsAckRpc,
 } from "@t3tools/contracts";
 // exowatt: per-thread Font Awesome icons.
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
@@ -3345,6 +3349,7 @@ export const layer = Layer.unwrap(
     // exowatt: one Hub store for every connection, so its change feed spans clients.
     const threadHubStore = yield* ExowattThreadHubStore.ExowattThreadHubStore;
     const threadIconStore = yield* ExowattThreadIconStore.ExowattThreadIconStore; // exowatt
+    const threadSignalStore = yield* ExowattThreadSignalStore.ExowattThreadSignalStore; // exowatt
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3440,6 +3445,9 @@ export const layer = Layer.unwrap(
               ), // exowatt
               Layer.provide(
                 Layer.succeed(ExowattThreadIconStore.ExowattThreadIconStore, threadIconStore),
+              ), // exowatt
+              Layer.provide(
+                Layer.succeed(ExowattThreadSignalStore.ExowattThreadSignalStore, threadSignalStore),
               ), // exowatt
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(

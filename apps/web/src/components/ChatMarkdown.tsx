@@ -44,6 +44,7 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
+  GEN_UI_FENCE_LANGUAGE,
   type ServerConfig,
   type ScopedThreadRef,
   type ServerProviderSkill,
@@ -1573,6 +1574,26 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
+    // exowatt: generated UI (```p3-ui), drawn only while the Orchestrator tab is on.
+    if (language === GEN_UI_FENCE_LANGUAGE) {
+      return (
+        <ExowattGenUiFence
+          code={codeBlock.code}
+          isStreaming={isStreaming}
+          environmentId={threadRef?.environmentId ?? null}
+        >
+          <MarkdownCodeBlock
+            code={codeBlock.code}
+            language={language}
+            fenceTitle={fenceTitle}
+            theme={resolvedTheme}
+            isStreaming={isStreaming}
+          >
+            {highlightedCode}
+          </MarkdownCodeBlock>
+        </ExowattGenUiFence>
+      );
+    }
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock

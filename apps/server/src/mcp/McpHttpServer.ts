@@ -165,9 +165,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       ? Effect.succeed(scope)
       : serverSettings.value.getSettings.pipe(
           Effect.map((settings) =>
-            ExowattMcpPrincipal.providerSessionsGetCommandCenter(settings)
-              ? ExowattMcpPrincipal.withCommandCenter(scope)
-              : scope,
+            ExowattMcpPrincipal.withThreadSignals(
+              ExowattMcpPrincipal.providerSessionsGetCommandCenter(settings)
+                ? ExowattMcpPrincipal.withCommandCenter(scope)
+                : scope,
+              settings,
+            ),
           ),
           Effect.orElseSucceed(() => scope),
         );
@@ -194,8 +197,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           sessionId: session.value.sessionId,
           subject: session.value.subject,
         });
+        return scope;
       }
-      return scope;
+      if (Option.isNone(serverSettings)) return scope;
+      return yield* serverSettings.value.getSettings.pipe(
+        Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
+        Effect.orElseSucceed(() => scope),
+      );
     });
 
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
@@ -1094,6 +1102,7 @@ export const layerExowattToolkits = Layer.mergeAll(
   toolkitRegistration(ThreadsToolkit, ThreadsToolkitHandlersLive),
   toolkitRegistration(ThreadFocusToolkit, ThreadFocusToolkitHandlersLive),
   toolkitRegistration(ThreadHubToolkit, ThreadHubToolkitHandlersLive),
+  toolkitRegistration(ThreadSignalsToolkit, ThreadSignalsToolkitHandlersLive),
   toolkitRegistration(HarnessToolkit, HarnessToolkitHandlersLive),
   toolkitRegistration(SettingsToolkit, SettingsToolkitHandlersLive),
   toolkitRegistration(ClientSettingsToolkit, ClientSettingsToolkitHandlersLive),

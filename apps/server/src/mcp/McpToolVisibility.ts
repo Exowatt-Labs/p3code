@@ -25,6 +25,7 @@ import { HarnessToolkit } from "./toolkits/harness/tools.ts";
 import { SettingsToolkit } from "./toolkits/settings/tools.ts";
 import { ThreadFocusToolkit } from "./toolkits/threadFocus/tools.ts";
 import { ThreadHubToolkit } from "./toolkits/threadHub/tools.ts";
+import { ThreadSignalsToolkit } from "./toolkits/threadSignals/tools.ts";
 import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 
 /** Tool names of the P3 toolkits, the ones gated by "command-center". */
@@ -36,7 +37,13 @@ export const EXOWATT_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(
     HarnessToolkit,
     SettingsToolkit,
     ClientSettingsToolkit,
+    ThreadSignalsToolkit,
   ].flatMap((toolkit) => Object.keys(toolkit.tools)),
+);
+
+/** The experimental thread-signal tools, also gated by the "thread-signals" capability. */
+export const EXOWATT_THREAD_SIGNAL_TOOL_NAMES: ReadonlySet<string> = new Set(
+  Object.keys(ThreadSignalsToolkit.tools),
 );
 
 export const makeEnvironmentSessionScope = (input: {
@@ -90,6 +97,15 @@ export const withCommandCenter = (
         capabilities: new Set([...scope.capabilities, EXOWATT_THREADS_MCP_CAPABILITY]),
       };
 
+/** Add "thread-signals" to a provider or environment-session scope when the setting is on. */
+export const withThreadSignals = (
+  scope: McpInvocationContext.McpInvocationScope,
+  settings: Pick<ServerSettings, "exowattThreadSignals">,
+): McpInvocationContext.McpInvocationScope =>
+  !settings.exowattThreadSignals || scope.capabilities.has("thread-signals")
+    ? scope
+    : { ...scope, capabilities: new Set([...scope.capabilities, "thread-signals"]) };
+
 /**
  * Which tools a scope sees in `tools/list`. An environment session sees only
  * the P3 toolkits, since every upstream tool needs a calling thread. A
@@ -101,9 +117,12 @@ export const isMcpToolVisibleToScope = (
   scope: McpInvocationContext.McpInvocationScope,
   toolName: string,
 ): boolean =>
-  EXOWATT_MCP_TOOL_NAMES.has(toolName)
-    ? scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)
-    : scope.environmentSession === undefined;
+  EXOWATT_THREAD_SIGNAL_TOOL_NAMES.has(toolName)
+    ? scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY) &&
+      scope.capabilities.has("thread-signals")
+    : EXOWATT_MCP_TOOL_NAMES.has(toolName)
+      ? scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)
+      : scope.environmentSession === undefined;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
