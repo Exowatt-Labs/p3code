@@ -20,6 +20,8 @@ const ALL_MCP_CAPABILITIES = [
   "pull-requests",
   // exowatt: the P3 Threads / settings / harness toolkits (EXOWATT_THREADS_MCP_CAPABILITY).
   "command-center",
+  // exowatt: the experimental thread-signal tools (server setting `exowattThreadSignals`).
+  "thread-signals",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 

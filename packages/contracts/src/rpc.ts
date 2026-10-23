@@ -402,6 +402,14 @@ import {
   ExowattThreadHubUpsertInput,
   ExowattThreadHubUpsertResult,
 } from "./exowattThreadHub.ts";
+// exowatt: green/yellow/red thread signals for the Orchestrator tab.
+import {
+  ExowattThreadSignalsAckInput,
+  ExowattThreadSignalsAckResult,
+  ExowattThreadSignalsError,
+  ExowattThreadSignalsSnapshot,
+  ExowattThreadSignalsSubscribeInput,
+} from "./exowattThreadSignals.ts";
 // exowatt: a Font Awesome icon per thread.
 import {
   ExowattThreadIconsError,
@@ -574,6 +582,8 @@ export const WS_METHODS = {
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
   exowattThreadHubDelete: "exowatt.threadHub.delete",
   exowattThreadIconsSubscribe: "exowatt.threadIcons.subscribe",
+  exowattThreadSignalsSubscribe: "exowatt.threadSignals.subscribe",
+  exowattThreadSignalsAck: "exowatt.threadSignals.ack",
 
   scheduledTasksList: "scheduledTasks.list",
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
@@ -993,6 +1003,23 @@ export const WsExowattThreadIconsSubscribeRpc = Rpc.make(WS_METHODS.exowattThrea
   success: ExowattThreadIconsStreamEvent,
   error: Schema.Union([ExowattThreadIconsError, EnvironmentAuthorizationError]),
   stream: true,
+});
+
+// exowatt: every open thread signal, on subscribe and again after each change.
+export const WsExowattThreadSignalsSubscribeRpc = Rpc.make(
+  WS_METHODS.exowattThreadSignalsSubscribe,
+  {
+    payload: ExowattThreadSignalsSubscribeInput,
+    success: ExowattThreadSignalsSnapshot,
+    error: Schema.Union([ExowattThreadSignalsError, EnvironmentAuthorizationError]),
+    stream: true,
+  },
+);
+
+export const WsExowattThreadSignalsAckRpc = Rpc.make(WS_METHODS.exowattThreadSignalsAck, {
+  payload: ExowattThreadSignalsAckInput,
+  success: ExowattThreadSignalsAckResult,
+  error: Schema.Union([ExowattThreadSignalsError, EnvironmentAuthorizationError]),
 });
 
 export const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2139,6 +2166,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattThreadHubUpsertRpc, // exowatt
   WsExowattThreadHubDeleteRpc, // exowatt
   WsExowattThreadIconsSubscribeRpc, // exowatt
+  WsExowattThreadSignalsSubscribeRpc, // exowatt
+  WsExowattThreadSignalsAckRpc, // exowatt
   WsServerDiscoverSourceControlRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,

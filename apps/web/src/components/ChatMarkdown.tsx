@@ -51,12 +51,14 @@ import {
   type AssetResource,
   type EditorId,
   type EnvironmentId,
+  GEN_UI_FENCE_LANGUAGE,
   type ServerConfig,
   type ScopedThreadRef,
   type ServerProviderSkill,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
+import { ExowattGenUiFence } from "./exowatt/genui/ExowattGenUiFence";
 import { githubMediaFetchUrl } from "@t3tools/shared/githubMedia";
 import {
   isAtomCommandInterrupted,
@@ -3276,9 +3278,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
     return <MarkdownDetails open={detailsOpen}>{children}</MarkdownDetails>;
   },
   pre: function MarkdownPre({ node, children, ...props }) {
-    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand } = use(
-      ChatMarkdownRendererContext,
-    );
+    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand, threadRef } =
+      use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
@@ -3308,6 +3309,26 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
+    // exowatt: generated UI (```p3-ui), drawn only while the Orchestrator tab is on.
+    if (language === GEN_UI_FENCE_LANGUAGE) {
+      return (
+        <ExowattGenUiFence
+          code={codeBlock.code}
+          isStreaming={isStreaming}
+          environmentId={threadRef?.environmentId ?? null}
+        >
+          <MarkdownCodeBlock
+            code={codeBlock.code}
+            language={language}
+            fenceTitle={fenceTitle}
+            theme={resolvedTheme}
+            isStreaming={isStreaming}
+          >
+            {highlightedCode}
+          </MarkdownCodeBlock>
+        </ExowattGenUiFence>
+      );
+    }
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock

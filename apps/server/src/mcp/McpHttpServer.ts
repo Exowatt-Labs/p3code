@@ -36,6 +36,8 @@ import { ThreadFocusToolkitHandlersLive } from "./toolkits/threadFocus/handlers.
 import { ThreadFocusToolkit } from "./toolkits/threadFocus/tools.ts";
 import { ThreadHubToolkitHandlersLive } from "./toolkits/threadHub/handlers.ts"; // exowatt
 import { ThreadHubToolkit } from "./toolkits/threadHub/tools.ts"; // exowatt
+import { ThreadSignalsToolkitHandlersLive } from "./toolkits/threadSignals/handlers.ts"; // exowatt
+import { ThreadSignalsToolkit } from "./toolkits/threadSignals/tools.ts"; // exowatt
 import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
 import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -172,9 +174,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       ? Effect.succeed(scope)
       : serverSettings.value.getSettings.pipe(
           Effect.map((settings) =>
-            ExowattMcpPrincipal.providerSessionsGetCommandCenter(settings)
-              ? ExowattMcpPrincipal.withCommandCenter(scope)
-              : scope,
+            ExowattMcpPrincipal.withThreadSignals(
+              ExowattMcpPrincipal.providerSessionsGetCommandCenter(settings)
+                ? ExowattMcpPrincipal.withCommandCenter(scope)
+                : scope,
+              settings,
+            ),
           ),
           Effect.orElseSucceed(() => scope),
         );
@@ -201,8 +206,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           sessionId: session.value.sessionId,
           subject: session.value.subject,
         });
+        return scope;
       }
-      return scope;
+      if (Option.isNone(serverSettings)) return scope;
+      return yield* serverSettings.value.getSettings.pipe(
+        Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
+        Effect.orElseSucceed(() => scope),
+      );
     });
 
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
@@ -918,6 +928,7 @@ export const layerExowattToolkits = Layer.mergeAll(
   toolkitRegistration(ThreadsToolkit, ThreadsToolkitHandlersLive),
   toolkitRegistration(ThreadFocusToolkit, ThreadFocusToolkitHandlersLive),
   toolkitRegistration(ThreadHubToolkit, ThreadHubToolkitHandlersLive),
+  toolkitRegistration(ThreadSignalsToolkit, ThreadSignalsToolkitHandlersLive),
   toolkitRegistration(HarnessToolkit, HarnessToolkitHandlersLive),
   toolkitRegistration(SettingsToolkit, SettingsToolkitHandlersLive),
   toolkitRegistration(ClientSettingsToolkit, ClientSettingsToolkitHandlersLive),

@@ -74,6 +74,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.exowattFeadsInbox
   | typeof WS_METHODS.exowattThreadHubSubscribe // exowatt
   | typeof WS_METHODS.exowattThreadIconsSubscribe // exowatt
+  | typeof WS_METHODS.exowattThreadSignalsSubscribe // exowatt
   | typeof WS_METHODS.subscribeVcsStatus
   | typeof WS_METHODS.subscribeWorktreeSetup
   | typeof WS_METHODS.subscribeProjectClones

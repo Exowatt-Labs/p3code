@@ -183,6 +183,10 @@
       "types": "./src/state/exowattThreadIcons.ts",
       "default": "./src/state/exowattThreadIcons.ts"
     },
+    "./state/exowatt-thread-signals": {
+      "types": "./src/state/exowattThreadSignals.ts",
+      "default": "./src/state/exowattThreadSignals.ts"
+    },
     "./state/filesystem": {
       "types": "./src/state/filesystem.ts",
       "default": "./src/state/filesystem.ts"
