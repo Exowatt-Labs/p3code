@@ -261,6 +261,8 @@ overrides:
   "@effect/vitest": "catalog:"
   "@effect/vitest>vitest": "-"
   "@expo/dom-webview": 58.0.2
+  # Patched (see patchedDependencies) and only reached through expo's ^0.21.5 range.
+  "@expo/fingerprint": 0.21.5
   "@expo/metro-config": 58.0.14
   expo-constants: 58.0.12
   expo-router: 58.0.20
@@ -309,6 +311,9 @@ packageExtensions:
     dependencies:
       vite-plus: "catalog:"
 
+# Release smoke re-resolves without a lockfile, so pin each patched package to its exact
+# patched version (a direct dependency, catalog entry or override). A range drifts past
+# the patch as soon as a newer release is published and fails ERR_PNPM_UNUSED_PATCH.
 patchedDependencies:
   alchemy@2.0.0-beta.80: patches/alchemy@2.0.0-beta.80.patch
   expo-audio@58.0.9: patches/expo-audio@58.0.9.patch
