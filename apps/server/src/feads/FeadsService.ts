@@ -13,6 +13,7 @@ import {
   EXOWATT_FEADS_DEFAULT_BASE_URL,
   type ExowattFeadsConfigureInput,
   ExowattFeadsError,
+  type ExowattFeadsPresenceStatus,
   type ExowattFeadsStatus,
   type ExowattFeadsTestResult,
 } from "@t3tools/contracts";
@@ -76,6 +77,11 @@ export class FeadsService extends Context.Service<
     readonly clear: () => Effect.Effect<ExowattFeadsStatus, ExowattFeadsError>;
     readonly test: () => Effect.Effect<ExowattFeadsTestResult, ExowattFeadsError>;
     readonly recordPoll: (report: FeadsPollReport) => Effect.Effect<void>;
+    /**
+     * The presence publisher's latest state. Subscribers hear about it only when
+     * something besides `lastPublishedAt` changed, so heartbeats stay off the wire.
+     */
+    readonly recordPresence: (presence: ExowattFeadsPresenceStatus) => Effect.Effect<void>;
   }
 >()("t3/feads/FeadsService") {}
 
@@ -84,7 +90,18 @@ interface FeadsState {
   readonly actor: string | null;
   readonly lastPollAt: string | null;
   readonly lastError: string | null;
+  readonly presence: ExowattFeadsPresenceStatus | null;
 }
+
+const samePresenceExceptTime = (
+  left: ExowattFeadsPresenceStatus | null,
+  right: ExowattFeadsPresenceStatus,
+): boolean =>
+  left !== null &&
+  left.enabled === right.enabled &&
+  left.disabledReason === right.disabledReason &&
+  left.liveRows === right.liveRows &&
+  left.lastError === right.lastError;
 
 export interface FeadsServiceOptions {
   /** Defaults to `process.env`; tests pass their own. */
@@ -122,6 +139,7 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
     actor: null,
     lastPollAt: null,
     lastError: null,
+    presence: null,
   });
   const statusChanges = yield* PubSub.sliding<ExowattFeadsStatus>(1);
   const configChanges = yield* PubSub.sliding<FeadsResolvedConfig>(1);
@@ -139,6 +157,7 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
       lastPollAt: state.lastPollAt,
       lastError: state.lastError,
       tokenSource: resolved.tokenSource,
+      ...(state.presence === null ? {} : { presence: state.presence }),
     };
   };
 
@@ -231,11 +250,13 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
             }),
         ),
       );
-      const next = yield* transition(() => ({
+      // The publisher reports its own state once it notices the token is gone.
+      const next = yield* transition((state) => ({
         stored: EMPTY_FEADS_STORED_CONFIG,
         actor: null,
         lastPollAt: null,
         lastError: null,
+        presence: state.presence,
       }));
       yield* PubSub.publish(configChanges, resolve(next));
       return toStatus(next);
@@ -283,6 +304,15 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
       }));
     });
 
+  const recordPresence: FeadsService["Service"]["recordPresence"] = (presence) =>
+    mutex.withPermits(1)(
+      Effect.gen(function* () {
+        const previous = yield* Ref.getAndUpdate(stateRef, (state) => ({ ...state, presence }));
+        if (samePresenceExceptTime(previous.presence, presence)) return;
+        yield* PubSub.publish(statusChanges, toStatus({ ...previous, presence }));
+      }),
+    );
+
   return FeadsService.of({
     status,
     subscribeStatus: subscribeBeforeSnapshot(statusChanges, status, mutex),
@@ -292,6 +322,7 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
     clear,
     test,
     recordPoll,
+    recordPresence,
   });
 });
 

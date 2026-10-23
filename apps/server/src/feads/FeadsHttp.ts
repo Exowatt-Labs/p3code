@@ -18,7 +18,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 export const FEADS_HTTP_TIMEOUT = Duration.seconds(15);
 
 export interface FeadsHttpRequest {
-  readonly method: "GET" | "POST";
+  /** `PUT` and `DELETE` are the runtime-presence door's; both carry a JSON body. */
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
   readonly url: string;
   readonly token: string;
   readonly body?: unknown;
@@ -70,9 +71,7 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
 
   const request: FeadsHttpClient["Service"]["request"] = (input) => {
-    const base =
-      input.method === "GET" ? HttpClientRequest.get(input.url) : HttpClientRequest.post(input.url);
-    const prepared = base.pipe(
+    const prepared = HttpClientRequest.make(input.method)(input.url).pipe(
       HttpClientRequest.bearerToken(input.token),
       HttpClientRequest.acceptJson,
       input.body === undefined

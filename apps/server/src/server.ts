@@ -29,6 +29,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 // exowatt: feads integration.
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsHttp from "./feads/FeadsHttp.ts";
+import * as FeadsPresencePublisher from "./feads/FeadsPresencePublisher.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as ServerConfig from "./config.ts";
@@ -623,6 +624,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(ExowattThreadIconStore.layer),
     Layer.provide(ProjectionStoreV2.layer),
   ),
+  // exowatt: feads Agentwatch presence for non-Phi threads (Phi publishes its
+  // own). FeadsService comes from `layerFeads` below, so it is the same instance.
+  FeadsPresencePublisher.layer().pipe(Layer.provide(FeadsHttp.layerFetch)),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
