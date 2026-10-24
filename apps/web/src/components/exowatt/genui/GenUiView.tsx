@@ -41,6 +41,8 @@ import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/table";
 import { toastManager } from "../../ui/toast";
+import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../ExowattThreadIcon";
+import { type SectionTone, sectionTone, splitLeadingEmoji, tidyEmoji } from "./genUiText";
 
 const LANE_BADGE = {
   green: "success",
@@ -50,13 +52,196 @@ const LANE_BADGE = {
 } as const satisfies Record<GenUiLane, string>;
 
 const LANE_BLOCK: Record<GenUiLane, string> = {
-  green: "border-l-success bg-success/12",
-  yellow: "border-l-warning bg-warning/14",
-  red: "border-l-error bg-error/12",
-  neutral: "border-l-border bg-muted/60",
+  green: "border-l-success bg-muted/70",
+  yellow: "border-l-warning bg-muted/70",
+  red: "border-l-error bg-muted/70",
+  neutral: "border-l-border bg-muted/40",
 };
 
-const LANE_EMOJI: Record<GenUiLane, string> = { green: "🟢", yellow: "🟡", red: "🔴", neutral: "" };
+const LANE_DOT: Record<GenUiLane, string> = {
+  green: "bg-success",
+  yellow: "bg-warning",
+  red: "bg-error",
+  neutral: "bg-muted-foreground/40",
+};
+
+/** A lane as a small dot, instead of an emoji. */
+function LaneDot({ lane }: { readonly lane: GenUiLane | undefined }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("size-1.5 shrink-0 rounded-full", LANE_DOT[lane ?? "neutral"])}
+    />
+  );
+}
+
+/** Small uppercase section label, used instead of a big card header. */
+function SectionLabel({ children }: { readonly children: ReactNode }) {
+  return (
+    <div className="truncate text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+      {children}
+    </div>
+  );
+}
+
+const TONE_BAR: Record<SectionTone, string> = {
+  green: "bg-success",
+  yellow: "bg-warning",
+  red: "bg-error",
+  info: "bg-info",
+  neutral: "bg-border",
+};
+const TONE_HEADER: Record<SectionTone, string> = {
+  green: "bg-success/8 text-success-foreground",
+  yellow: "bg-warning/10 text-warning-foreground",
+  red: "bg-error/8 text-error-foreground",
+  info: "bg-info/8 text-info-foreground",
+  neutral: "bg-muted/40 text-muted-foreground",
+};
+const TONE_COUNT: Record<SectionTone, string> = {
+  green: "bg-success/20 text-foreground",
+  yellow: "bg-warning/25 text-foreground",
+  red: "bg-error/20 text-foreground",
+  info: "bg-info/20 text-foreground",
+  neutral: "bg-muted text-foreground",
+};
+
+// Icon chip tints, picked per thread so a thread keeps its color everywhere.
+const CHIP_TINTS = [
+  "bg-info/15 text-info-foreground",
+  "bg-primary/15 text-primary",
+  "bg-success/15 text-success-foreground",
+  "bg-error/12 text-error-foreground",
+  "bg-muted text-foreground",
+] as const;
+
+function chipTint(key: string): string {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  return CHIP_TINTS[Math.abs(hash) % CHIP_TINTS.length]!;
+}
+
+/** Items in a section's lists, for its header count. */
+function countItems(spec: GenUiSpec, ids: ReadonlyArray<string>): number {
+  let total = 0;
+  for (const id of ids) {
+    const element = spec.elements[id];
+    if (element?.type === "ActionList") total += element.props.items.length;
+    else if (element?.type === "Stack" || element?.type === "Card")
+      total += countItems(spec, element.children ?? []);
+  }
+  return total;
+}
+
+/**
+ * Summary tiles for a report: one per titled section with a list, when the
+ * spec has no Metric of its own. At most four, in the spec's order.
+ */
+function specSummary(spec: GenUiSpec): Array<{ label: string; count: number; tone: SectionTone }> {
+  const elements = Object.values(spec.elements);
+  if (elements.some((element) => element.type === "Metric")) return [];
+  const tiles: Array<{ label: string; count: number; tone: SectionTone }> = [];
+  const visit = (id: string, depth: number) => {
+    const element = spec.elements[id];
+    if (!element || depth > 6) return;
+    if (element.type === "Card" && element.props.title && id !== spec.root) {
+      const count = countItems(spec, element.children ?? []);
+      if (count > 0) {
+        tiles.push({ ...sectionTone(element.props.title), count });
+        return;
+      }
+    }
+    for (const child of element.children ?? []) visit(child, depth + 1);
+  };
+  visit(spec.root, 0);
+  return tiles.slice(0, 4);
+}
+
+function MetricTile({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly hint?: string | undefined;
+  readonly tone: SectionTone;
+}) {
+  return (
+    <div className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card py-1.5 pr-3 pl-4">
+      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", TONE_BAR[tone])} />
+      <span className="text-lg leading-6 font-semibold tabular-nums">{value}</span>
+      <span className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {tidyEmoji(label, false)}
+      </span>
+      {hint ? <span className="truncate text-xs text-muted-foreground">{hint}</span> : null}
+    </div>
+  );
+}
+
+type ActionItem = Extract<GenUiElement, { type: "ActionList" }>["props"]["items"][number];
+
+/** P3's own icon for a thread, for rows whose title has no emoji. */
+function ThreadGlyph({ thread }: { readonly thread: EnvironmentThreadShell }) {
+  const icon = useExowattThreadIconName(thread.environmentId, thread.id, thread.title);
+  return <ExowattFontAwesomeGlyph icon={icon} className="size-3.5" />;
+}
+
+/** One row: icon chip, title, muted detail, compact actions on the right. */
+function ActionRow({
+  item,
+  run,
+  environmentId,
+  thread,
+}: {
+  readonly item: ActionItem;
+  readonly run: Runner;
+  readonly environmentId: EnvironmentId | null;
+  readonly thread: EnvironmentThreadShell | null;
+}) {
+  const { emoji, rest } = splitLeadingEmoji(item.title);
+  const open = item.threadId
+    ? () => run({ label: "Open", action: "open_thread", threadId: item.threadId })
+    : null;
+  return (
+    <li className="group flex h-8 min-w-0 items-center gap-2.5 rounded-md px-1.5 hover:bg-accent/60">
+      <span
+        aria-hidden
+        className={cn(
+          "grid size-6 shrink-0 place-items-center rounded-md text-sm leading-none",
+          chipTint(item.threadId ?? rest),
+        )}
+      >
+        {emoji ??
+          (thread && environmentId ? (
+            <ThreadGlyph thread={thread} />
+          ) : (
+            <span className="text-xs font-semibold">{rest.slice(0, 1).toUpperCase()}</span>
+          ))}
+      </span>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        {open ? (
+          <button
+            type="button"
+            onClick={open}
+            className="max-w-full shrink-0 truncate text-left text-sm font-medium hover:underline"
+          >
+            {rest}
+          </button>
+        ) : (
+          <span className="max-w-full shrink-0 truncate text-sm font-medium">{rest}</span>
+        )}
+        {item.detail ? (
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {tidyEmoji(item.detail, false)}
+          </span>
+        ) : null}
+      </span>
+      {item.actions ? <ActionButtons actions={item.actions} run={run} /> : null}
+    </li>
+  );
+}
 
 type Runner = (action: GenUiAction) => void;
 
@@ -167,18 +352,20 @@ const minutes = (hhmm: string) => {
   return h * 60 + m;
 };
 
-const HOUR_PX = 32;
+// About 18px per half hour: a full day of blocks fits beside the board.
+const HOUR_PX = 36;
 
-/** The visible hour range: the spec's, else 8-20 widened to fit every block. */
+/** The visible hour range: the spec's, else cropped to the blocks themselves. */
 function scheduleHours(props: Extract<GenUiElement, { type: "Schedule" }>["props"]) {
-  let first = 8;
-  let last = 20;
+  let first = 24;
+  let last = 0;
   for (const day of props.days) {
     for (const block of day.blocks) {
       first = Math.min(first, Math.floor(minutes(block.start) / 60));
       last = Math.max(last, Math.ceil(minutes(block.end) / 60));
     }
   }
+  if (first > last) [first, last] = [9, 17];
   const startHour = props.startHour ?? first;
   return { startHour, endHour: Math.max(startHour + 1, props.endHour ?? last) };
 }
@@ -194,26 +381,26 @@ function ScheduleView({
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
   const height = hours.length * HOUR_PX;
   return (
-    <div className="flex flex-col gap-2">
-      {props.title ? <div className="text-sm font-medium">{props.title}</div> : null}
+    <div className="flex flex-col gap-1.5">
+      {props.title ? <SectionLabel>{props.title}</SectionLabel> : null}
       <div className="flex min-w-0 overflow-x-auto rounded-md border border-border">
         <div
-          className="relative w-10 shrink-0 border-r border-border pt-6"
-          style={{ height: height + 24 }}
+          className="relative w-8 shrink-0 border-r border-border pt-5"
+          style={{ height: height + 20 }}
         >
           {hours.map((hour, i) => (
             <span
               key={hour}
-              className="absolute right-1 text-2xs text-muted-foreground"
-              style={{ top: 24 + i * HOUR_PX - 6 }}
+              className="absolute right-1 text-2xs text-muted-foreground tabular-nums"
+              style={{ top: 20 + i * HOUR_PX - 6 }}
             >
-              {hour}:00
+              {hour}
             </span>
           ))}
         </div>
         {props.days.map((day) => (
-          <div key={day.label} className="min-w-36 flex-1 border-r border-border last:border-r-0">
-            <div className="h-6 border-b border-border px-2 text-xs leading-6 font-medium">
+          <div key={day.label} className="min-w-28 flex-1 border-r border-border last:border-r-0">
+            <div className="h-5 truncate border-b border-border px-1.5 text-2xs leading-5 font-semibold tracking-wide text-muted-foreground uppercase">
               {day.label}
             </div>
             <div className="relative" style={{ height }}>
@@ -227,7 +414,7 @@ function ScheduleView({
               {day.blocks.map((block) => {
                 const top = ((minutes(block.start) - startHour * 60) / 60) * HOUR_PX;
                 const blockHeight = Math.max(
-                  18,
+                  16,
                   ((minutes(block.end) - minutes(block.start)) / 60) * HOUR_PX - 2,
                 );
                 const action: GenUiAction | null = block.threadId
@@ -242,19 +429,16 @@ function ScheduleView({
                     disabled={action === null}
                     onClick={() => action && run(action)}
                     className={cn(
-                      "absolute inset-x-1 overflow-hidden rounded-sm border-l-2 px-1.5 py-0.5 text-left text-xs",
+                      "absolute inset-x-0.5 overflow-hidden rounded-sm border-l-2 px-1 py-px text-left text-xs leading-tight",
                       LANE_BLOCK[block.lane ?? "neutral"],
                     )}
                     style={{ top, height: blockHeight }}
                   >
-                    <div className="truncate font-medium">
-                      {block.lane && block.lane !== "neutral" ? `${LANE_EMOJI[block.lane]} ` : ""}
-                      {block.title}
-                    </div>
-                    {blockHeight >= 30 ? (
+                    <div className="truncate font-medium">{tidyEmoji(block.title)}</div>
+                    {blockHeight >= 28 ? (
                       <div className="truncate text-2xs text-muted-foreground">
                         {block.start}–{block.end}
-                        {block.detail ? ` · ${block.detail}` : ""}
+                        {block.detail ? ` · ${tidyEmoji(block.detail, false)}` : ""}
                       </div>
                     ) : null}
                   </button>
@@ -307,11 +491,12 @@ function SignalsView({
     return <p className="text-xs text-muted-foreground">Nothing open.</p>;
   }
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="flex flex-col">
       {signals.map((signal) => (
-        <li key={signal.id} className="flex min-w-0 items-center gap-2 text-sm">
+        <li key={signal.id} className="flex h-7 min-w-0 items-center gap-2 text-sm">
+          <LaneDot lane={signal.lane as GenUiLane} />
           <span className="min-w-0 flex-1 truncate">
-            {LANE_EMOJI[signal.lane as GenUiLane]} {signal.title}
+            {tidyEmoji(signal.title, false)}
             <span className="text-xs text-muted-foreground">
               {" "}
               · {findThread(signal.threadId)?.title ?? "thread"}
@@ -339,38 +524,79 @@ export function GenUiView({
 }) {
   const { run, findThread } = useGenUiActions(environmentId);
 
-  const render = (id: string): ReactNode => {
+  const render = (id: string, depth = 0): ReactNode => {
     const element = spec.elements[id];
     if (!element) return null;
     const children = (element.children ?? []).map((child) => (
-      <Fragment key={child}>{render(child)}</Fragment>
+      <Fragment key={child}>{render(child, depth + 1)}</Fragment>
     ));
     switch (element.type) {
       case "Stack":
         return (
           <div
             className={cn(
-              "flex min-w-0 gap-3",
-              element.props.direction === "row" ? "flex-row flex-wrap items-start" : "flex-col",
+              "min-w-0 gap-2",
+              // Rows are an even grid: equal columns, equal-height cards per row.
+              element.props.direction === "row"
+                ? cn(
+                    "grid grid-cols-1 items-stretch @xl:grid-cols-2",
+                    (element.children ?? []).length >= 3 && "@5xl:grid-cols-3",
+                  )
+                : "flex flex-col",
             )}
           >
             {children}
           </div>
         );
-      case "Card":
+      case "Card": {
+        const section = element.props.title ? sectionTone(element.props.title) : null;
+        const description = element.props.description ? (
+          <p className="text-xs text-muted-foreground">{element.props.description}</p>
+        ) : null;
+        // The panel already frames the root, so it gets no frame of its own.
+        if (depth === 0 || section === null) {
+          return (
+            <div className="flex min-w-0 flex-col gap-2">
+              {section ? <SectionLabel>{section.label}</SectionLabel> : null}
+              {description}
+              {children}
+            </div>
+          );
+        }
+        const count = countItems(spec, element.children ?? []);
         return (
-          <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
-            {element.props.title ? (
-              <div className="text-sm font-semibold">{element.props.title}</div>
-            ) : null}
-            {element.props.description ? (
-              <p className="text-xs text-muted-foreground">{element.props.description}</p>
-            ) : null}
-            {children}
-          </div>
+          <section className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+            {/* The section's lane shows once, as a solid bar and a tinted header. */}
+            <div aria-hidden className={cn("h-1 shrink-0", TONE_BAR[section.tone])} />
+            <header
+              className={cn(
+                "flex h-8 shrink-0 items-center gap-2 border-b border-border px-3",
+                TONE_HEADER[section.tone],
+              )}
+            >
+              <h4 className="min-w-0 flex-1 truncate text-xs font-semibold tracking-wide uppercase">
+                {section.label}
+              </h4>
+              {count > 0 ? (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 text-2xs leading-4 font-semibold tabular-nums",
+                    TONE_COUNT[section.tone],
+                  )}
+                >
+                  {count}
+                </span>
+              ) : null}
+            </header>
+            <div className="flex min-w-0 flex-1 flex-col gap-2 p-1.5">
+              {description}
+              {children}
+            </div>
+          </section>
         );
+      }
       case "Heading":
-        return <h3 className="text-base font-semibold">{element.props.text}</h3>;
+        return <SectionLabel>{tidyEmoji(element.props.text)}</SectionLabel>;
       case "Text":
         return (
           <p
@@ -379,7 +605,10 @@ export function GenUiView({
               element.props.muted && "text-muted-foreground",
             )}
           >
-            {element.props.content}
+            {element.props.content
+              .split("\n")
+              .map((line) => tidyEmoji(line))
+              .join("\n")}
           </p>
         );
       case "Badge":
@@ -388,13 +617,12 @@ export function GenUiView({
         );
       case "Metric":
         return (
-          <div className="flex min-w-24 flex-col rounded-md border border-border px-3 py-2">
-            <span className="text-2xs text-muted-foreground">{element.props.label}</span>
-            <span className="text-lg font-semibold">{element.props.value}</span>
-            {element.props.hint ? (
-              <span className="text-2xs text-muted-foreground">{element.props.hint}</span>
-            ) : null}
-          </div>
+          <MetricTile
+            label={element.props.label}
+            value={element.props.value}
+            hint={element.props.hint}
+            tone={sectionTone(element.props.label).tone}
+          />
         );
       case "Table":
         return (
@@ -412,7 +640,9 @@ export function GenUiView({
                 // oxlint-disable-next-line react/no-array-index-key
                 <TableRow key={index}>
                   {element.props.columns.map((column) => (
-                    <TableCell key={column.key}>{String(row[column.key] ?? "")}</TableCell>
+                    <TableCell key={column.key}>
+                      {tidyEmoji(String(row[column.key] ?? ""))}
+                    </TableCell>
                   ))}
                 </TableRow>
               ))}
@@ -423,41 +653,24 @@ export function GenUiView({
         return <ScheduleView props={element.props} run={run} />;
       case "ActionList":
         return (
-          <ul className="flex flex-col divide-y divide-border">
+          <ul className="flex min-w-0 flex-col">
             {element.props.items.map((item) => (
-              <li key={item.title} className="flex min-w-0 items-start gap-2 py-1.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm">
-                    {item.lane && item.lane !== "neutral" ? `${LANE_EMOJI[item.lane]} ` : ""}
-                    {item.threadId ? (
-                      <button
-                        type="button"
-                        className="hover:underline"
-                        onClick={() =>
-                          run({ label: "Open", action: "open_thread", threadId: item.threadId })
-                        }
-                      >
-                        {item.title}
-                      </button>
-                    ) : (
-                      item.title
-                    )}
-                  </div>
-                  {item.detail ? (
-                    <div className="text-xs text-muted-foreground">{item.detail}</div>
-                  ) : null}
-                </div>
-                {item.actions ? <ActionButtons actions={item.actions} run={run} /> : null}
-              </li>
+              <ActionRow
+                key={item.title}
+                item={item}
+                run={run}
+                environmentId={environmentId}
+                thread={findThread(item.threadId)}
+              />
             ))}
           </ul>
         );
       case "Choice": {
         const { pick, runnerUp } = element.props;
         return (
-          <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
-            <div className="text-xs text-muted-foreground">{element.props.question}</div>
-            <div className="flex min-w-0 gap-3">
+          <div className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border bg-card p-2.5">
+            <SectionLabel>{tidyEmoji(element.props.question, false)}</SectionLabel>
+            <div className="flex min-w-0 gap-2.5">
               {pick.imageUrl ? (
                 <img
                   src={pick.imageUrl}
@@ -470,15 +683,15 @@ export function GenUiView({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <Badge variant="success">Pick</Badge>
-                  <span className="truncate">{pick.title}</span>
+                  <span className="truncate">{tidyEmoji(pick.title, false)}</span>
                   {pick.price ? (
                     <span className="text-xs font-normal text-muted-foreground">{pick.price}</span>
                   ) : null}
                 </div>
-                <p className="mt-1 text-sm">{pick.why}</p>
+                <p className="mt-0.5 text-sm">{tidyEmoji(pick.why)}</p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button size="xs" onClick={() => run(element.props.confirm)}>
                 {element.props.confirm.label}
               </Button>
@@ -504,12 +717,12 @@ export function GenUiView({
       }
       case "Timeline":
         return (
-          <ol className="flex flex-col gap-1.5">
+          <ol className="flex flex-col gap-0.5">
             {element.props.steps.map((step) => (
-              <li key={step.title} className="flex items-start gap-2 text-sm">
-                <span className="mt-0.5">{STEP_ICON[step.status]}</span>
+              <li key={step.title} className="flex min-h-6 items-center gap-2 text-sm">
+                <span>{STEP_ICON[step.status]}</span>
                 <span className="min-w-0 flex-1">
-                  {step.title}
+                  {tidyEmoji(step.title)}
                   {step.detail ? (
                     <span className="text-xs text-muted-foreground"> · {step.detail}</span>
                   ) : null}
@@ -525,7 +738,7 @@ export function GenUiView({
           <button
             type="button"
             onClick={() => run({ label: "Open", action: "open_url", url: element.props.url })}
-            className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left hover:bg-accent"
+            className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left hover:bg-accent"
           >
             <Icon className="size-5 shrink-0 text-muted-foreground" />
             <span className="min-w-0">
@@ -576,5 +789,22 @@ export function GenUiView({
     }
   };
 
-  return <div className="flex min-w-0 flex-col gap-3">{render(spec.root)}</div>;
+  const summary = specSummary(spec);
+  return (
+    <div className="@container flex min-w-0 flex-col gap-2">
+      {summary.length >= 2 ? (
+        <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4">
+          {summary.map((tile) => (
+            <MetricTile
+              key={tile.label}
+              label={tile.label}
+              value={String(tile.count)}
+              tone={tile.tone}
+            />
+          ))}
+        </div>
+      ) : null}
+      {render(spec.root)}
+    </div>
+  );
 }

@@ -39,6 +39,7 @@ import {
   useUpdateEnvironmentSettings,
 } from "../../../hooks/useSettings";
 import { useThreadActions } from "../../../hooks/useThreadActions";
+import { observeResize } from "../../../lib/observeResize";
 import { cn } from "../../../lib/utils";
 import { useThreadShells } from "../../../state/entities";
 import { exowattThreadSignalsEnvironment } from "../../../state/exowattThreadSignals";
@@ -53,6 +54,8 @@ import { SidebarInset, useSidebar } from "../../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
+import { splitLeadingEmoji, tidyEmoji } from "../genui/genUiText";
+import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../ExowattThreadIcon";
 import { GenUiView } from "../genui/GenUiView";
 import {
   buildOrchestratorBoard,
@@ -332,10 +335,10 @@ function ThreadDrawer({
 }
 
 const GROUP_LABEL: Record<OrchestratorBoardGroupId, string> = {
-  needs: "🟡 Needs you",
-  errors: "🔴 Errors",
-  working: "🏃 Working",
-  done: "🟢 Done",
+  needs: "Needs you",
+  errors: "Errors",
+  working: "Working",
+  done: "Done",
   quiet: "quiet",
 };
 
@@ -366,73 +369,130 @@ function OrchestratorBoard({
   const ackIds = (ids: ReadonlyArray<string>) => {
     if (ids.length > 0) void ack({ environmentId, input: { ids: [...ids] } });
   };
-  const toggle = (id: OrchestratorBoardGroupId) =>
+  // Groups the user opened or closed by hand; the overflow fold leaves them alone.
+  const [touched, setTouched] = useState<ReadonlySet<OrchestratorBoardGroupId>>(() => new Set());
+  const sectionRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // A group that overflowed right after reopening stays folded, so the fold never flickers.
+  const reopened = useRef<OrchestratorBoardGroupId | null>(null);
+  const bounced = useRef(new Set<OrchestratorBoardGroupId>());
+  const foldOverflow = useEffectEvent(() => {
+    const section = sectionRef.current;
+    const content = contentRef.current;
+    if (!section || !content) return;
+    const present = (id: OrchestratorBoardGroupId) => groups.some((group) => group.id === id);
+    if (section.scrollHeight > section.clientHeight + 1) {
+      if (reopened.current) bounced.current.add(reopened.current);
+      reopened.current = null;
+      const victim = FOLD_ORDER.find((id) => present(id) && !collapsed.has(id) && !touched.has(id));
+      if (victim) setCollapsed((current) => new Set([...current, victim]));
+      return;
+    }
+    // Room to spare: reopen the last group folded, if its rows (~56px each) fit.
+    const free = section.clientHeight - content.offsetHeight;
+    const candidate = FOLD_ORDER.toReversed().find(
+      (id) =>
+        present(id) &&
+        collapsed.has(id) &&
+        id !== "quiet" &&
+        !touched.has(id) &&
+        !bounced.current.has(id),
+    );
+    const rows = groups.find((group) => group.id === candidate)?.cards.length ?? 0;
+    if (candidate && rows * 56 < free) {
+      reopened.current = candidate;
+      setCollapsed((current) => {
+        const next = new Set(current);
+        next.delete(candidate);
+        return next;
+      });
+    }
+  });
+  // Rather than scroll, fold the lowest open group into its one-line summary.
+  useEffect(() => {
+    const section = sectionRef.current;
+    const content = contentRef.current;
+    if (!section || !content) return;
+    return observeResize([section, content], () => foldOverflow());
+  }, []);
+  const toggle = (id: OrchestratorBoardGroupId) => {
+    setTouched((current) => new Set([...current, id]));
     setCollapsed((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Threads"
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain px-3 py-3"
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain p-2"
     >
-      {signalsEnabled ? null : (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
-          <span>Thread signals are off on this server, so agents cannot report here yet.</span>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => updateEnvironmentSettings({ exowattThreadSignals: true })}
-          >
-            Turn on
-          </Button>
-        </div>
-      )}
-      <GeneratedViews
-        panels={orchestratorPanels(signals)}
-        environmentId={environmentId}
-        onDismiss={(id) => ackIds([id])}
-      />
-      {groups.length === 0 ? (
-        <p className="px-1 text-sm text-muted-foreground">No other open threads.</p>
-      ) : (
-        groups.map((group) => {
-          const isCollapsed = collapsed.has(group.id);
-          return (
-            <div key={group.id} data-orchestrator-group={group.id} className="flex flex-col gap-1">
-              <button
-                type="button"
-                aria-expanded={!isCollapsed}
-                onClick={() => toggle(group.id)}
-                className="flex items-center gap-1.5 px-1 text-left text-xs font-semibold text-muted-foreground hover:text-foreground"
+      <div ref={contentRef} className="flex min-w-0 flex-col gap-2">
+        {signalsEnabled ? null : (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
+            <span>Thread signals are off on this server, so agents cannot report here yet.</span>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => updateEnvironmentSettings({ exowattThreadSignals: true })}
+            >
+              Turn on
+            </Button>
+          </div>
+        )}
+        <GeneratedViews
+          panels={orchestratorPanels(signals)}
+          environmentId={environmentId}
+          onDismiss={(id) => ackIds([id])}
+        />
+        {groups.length === 0 ? (
+          <p className="px-1 text-sm text-muted-foreground">No other open threads.</p>
+        ) : (
+          groups.map((group) => {
+            const isCollapsed = collapsed.has(group.id);
+            return (
+              <div
+                key={group.id}
+                data-orchestrator-group={group.id}
+                className="flex flex-col gap-0.5"
               >
-                <ChevronRightIcon
-                  className={cn("size-3.5 transition-transform", !isCollapsed && "rotate-90")}
-                />
-                {group.id === "quiet"
-                  ? `${group.cards.length} quiet`
-                  : `${GROUP_LABEL[group.id]} · ${group.cards.length}`}
-              </button>
-              {isCollapsed ? null : (
-                <ul className="flex flex-col gap-1">
-                  {group.cards.map((card) => (
-                    <BoardRow
-                      key={card.thread.id}
-                      card={card}
-                      group={group.id}
-                      onAck={ackIds}
-                      onOpen={onOpen}
-                    />
-                  ))}
-                </ul>
-              )}
-            </div>
-          );
-        })
-      )}
+                <button
+                  type="button"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => toggle(group.id)}
+                  className="flex h-7 items-center gap-1.5 rounded-md px-1 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-accent/60 hover:text-foreground"
+                >
+                  <ChevronRightIcon
+                    className={cn("size-3.5 transition-transform", !isCollapsed && "rotate-90")}
+                  />
+                  <span aria-hidden className={cn("h-3 w-1 rounded-full", GROUP_DOT[group.id])} />
+                  {group.id === "quiet" ? "Quiet" : GROUP_LABEL[group.id]}
+                  <span className="rounded-full bg-muted px-1.5 text-2xs leading-4 text-foreground tabular-nums">
+                    {group.cards.length}
+                  </span>
+                </button>
+                {isCollapsed ? null : (
+                  <ul className="flex flex-col gap-0.5">
+                    {group.cards.map((card) => (
+                      <BoardRow
+                        key={card.thread.id}
+                        card={card}
+                        group={group.id}
+                        onAck={ackIds}
+                        onOpen={onOpen}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
     </section>
   );
 }
@@ -455,12 +515,9 @@ function GeneratedViews({
   const pinned = panels.find((panel) => panel.id === pinnedId) ?? null;
   const shown = pinned ?? panels[0]!;
   return (
-    <div
-      data-orchestrator-panel={shown.id}
-      className="flex min-w-0 shrink-0 flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2"
-    >
+    <div data-orchestrator-panel={shown.id} className="flex min-w-0 shrink-0 flex-col gap-2 pb-1">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{shown.title}</span>
+        <h2 className="min-w-0 flex-1 truncate text-lg leading-7 font-semibold">{shown.title}</h2>
         {pinned ? <PinIcon aria-label="Pinned" className="size-3.5 text-muted-foreground" /> : null}
         <Button
           size="icon-xs"
@@ -496,24 +553,10 @@ function GeneratedViews({
           ))}
         </div>
       ) : null}
-      {shown.ui ? (
-        // Scrolls inside itself past 60% of the screen so the board stays in view.
-        <div className="max-h-[60vh] min-w-0 overflow-y-auto overscroll-y-contain">
-          <GenUiView spec={shown.ui} environmentId={environmentId} />
-        </div>
-      ) : null}
+      {shown.ui ? <GenUiView spec={shown.ui} environmentId={environmentId} /> : null}
     </div>
   );
 }
-
-const STATUS_DOT: Record<string, string> = {
-  approval: "bg-warning",
-  input: "bg-warning",
-  failed: "bg-error",
-  limited: "bg-error",
-  waiting: "bg-muted-foreground/50",
-  ready: "bg-muted-foreground/30",
-};
 
 /** A signal's one line; its detail, when it has one, shows on hover. */
 function SignalLine({
@@ -525,7 +568,7 @@ function SignalLine({
 }) {
   const line = (
     <span className={cn("min-w-0 flex-1 truncate", className)}>
-      {LANE_EMOJI[signal.lane]} {signal.title}
+      {tidyEmoji(signal.title, false)}
     </span>
   );
   if (signal.detail === null) return line;
@@ -539,12 +582,41 @@ function SignalLine({
   );
 }
 
-const LANE_EMOJI: Record<ExowattThreadSignal["lane"], string> = {
-  green: "🟢",
-  yellow: "🟡",
-  red: "🔴",
-  ui: "",
+const GROUP_DOT: Record<OrchestratorBoardGroupId, string> = {
+  needs: "bg-warning",
+  errors: "bg-error",
+  working: "bg-info",
+  done: "bg-success",
+  quiet: "bg-muted-foreground/40",
 };
+
+/** Which groups fold first when the column overflows; Needs you goes last. */
+const FOLD_ORDER: ReadonlyArray<OrchestratorBoardGroupId> = [
+  "quiet",
+  "done",
+  "working",
+  "errors",
+  "needs",
+];
+
+/** A thread's one icon: its title's leading emoji, else its P3 icon. */
+function ThreadChip({
+  thread,
+  emoji,
+}: {
+  readonly thread: EnvironmentThreadShell;
+  readonly emoji: string | null;
+}) {
+  const icon = useExowattThreadIconName(thread.environmentId, thread.id, thread.title);
+  return (
+    <span
+      aria-hidden
+      className="grid size-5 shrink-0 place-items-center rounded-md bg-muted text-xs leading-none text-muted-foreground"
+    >
+      {emoji ?? <ExowattFontAwesomeGlyph icon={icon} className="size-3" />}
+    </span>
+  );
+}
 
 const BoardRow = memo(function BoardRow({
   card,
@@ -566,6 +638,7 @@ const BoardRow = memo(function BoardRow({
     });
   };
   const final = card.final;
+  const titleParts = splitLeadingEmoji(card.thread.title);
   const waitingOnReply =
     group === "needs" &&
     card.yellows.length === 0 &&
@@ -580,16 +653,7 @@ const BoardRow = memo(function BoardRow({
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
-        {card.status === "working" ? (
-          <span aria-label="Working" className="w-2 shrink-0 text-xs text-muted-foreground">
-            …
-          </span>
-        ) : (
-          <span
-            aria-label={card.status}
-            className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[card.status])}
-          />
-        )}
+        <ThreadChip thread={card.thread} emoji={titleParts.emoji} />
         <button
           type="button"
           onClick={open}
@@ -598,7 +662,13 @@ const BoardRow = memo(function BoardRow({
             group === "quiet" ? "text-muted-foreground" : "font-medium",
           )}
         >
-          {card.thread.title}
+          {titleParts.rest}
+          {card.status === "working" ? (
+            <span aria-label="Working" className="text-muted-foreground">
+              {" "}
+              …
+            </span>
+          ) : null}
         </button>
         {group === "quiet" || (group === "done" && final === null) ? (
           <Button size="xs" variant="ghost-muted" onClick={settle}>
@@ -608,7 +678,7 @@ const BoardRow = memo(function BoardRow({
       </div>
       {card.yellows.map((signal) => (
         <div key={signal.id} className="flex min-w-0 items-center gap-1.5 pl-4">
-          <SignalLine signal={signal} className="text-xs text-warning-foreground" />
+          <SignalLine signal={signal} className="text-xs text-foreground" />
           <Button size="xs" variant="outline" onClick={open}>
             Reply
           </Button>
@@ -624,8 +694,8 @@ const BoardRow = memo(function BoardRow({
       ))}
       {waitingOnReply ? (
         <div className="flex min-w-0 items-center gap-1.5 pl-4">
-          <span className="min-w-0 flex-1 truncate text-xs text-warning-foreground">
-            🟡 Waiting on your reply
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            Waiting on your reply
           </span>
           <Button size="xs" variant="outline" onClick={open}>
             Reply
@@ -638,7 +708,7 @@ const BoardRow = memo(function BoardRow({
             signal={final}
             className={cn(
               "text-xs",
-              final.lane === "green" ? "text-muted-foreground" : "text-error-foreground",
+              final.lane === "green" ? "text-muted-foreground" : "text-foreground",
             )}
           />
           {final.lane === "green" ? (

@@ -26,7 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
-    items: [],
+    items: [
+      "Orchestrator tab, generated views redesigned: summary tiles on top, an even 2–3 column grid of sections with a colored bar and count shown once per section, compact one-line rows with an icon chip and small buttons, and at most one emoji per row. The board below folds its lowest groups into one-line summaries instead of scrolling.",
+    ],
   },
   {
     version: "0.1.1-exowatt.172",
