@@ -3,7 +3,12 @@ import type { ExowattThreadSignal } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { exowattTestRuntime, makeExowattSidebarThread } from "../exowattSidebarTestFixtures";
-import { buildOrchestratorBoard, resolveOrchestratorThread } from "./exowattOrchestrator.logic";
+import {
+  buildOrchestratorBoard,
+  clampSplit,
+  groupOrchestratorBoard,
+  resolveOrchestratorThread,
+} from "./exowattOrchestrator.logic";
 
 const thread = (overrides: Record<string, unknown>) =>
   makeExowattSidebarThread(overrides) as unknown as EnvironmentThreadShell;
@@ -74,5 +79,36 @@ describe("buildOrchestratorBoard", () => {
     expect(cards[1]!.signalIds).toHaveLength(2);
     expect(cards[1]!.yellows).toEqual([]);
     expect(cards[2]!.status).toBe("working");
+  });
+});
+
+describe("groupOrchestratorBoard", () => {
+  it("orders needs, errors, working, done, quiet and drops empty groups", () => {
+    const shells = [
+      thread({ id: "orch" }),
+      thread({ id: "idle" }),
+      thread({ id: "busy", runtime: exowattTestRuntime("running") }),
+      thread({ id: "won" }),
+      thread({ id: "asks" }),
+    ];
+    const cards = buildOrchestratorBoard({
+      shells,
+      orchestrator: { environmentId: "local", id: "orch" } as never,
+      signals: [signal("won", "green", "shipped"), signal("asks", "yellow", "sign in")],
+    });
+    expect(
+      groupOrchestratorBoard(cards).map((group) => [group.id, group.cards.map((c) => c.thread.id)]),
+    ).toEqual([
+      ["needs", ["asks"]],
+      ["working", ["busy"]],
+      ["done", ["won"]],
+      ["quiet", ["idle"]],
+    ]);
+  });
+
+  it("clamps the split", () => {
+    expect(clampSplit(0.1)).toBe(0.3);
+    expect(clampSplit(0.9)).toBe(0.7);
+    expect(clampSplit(Number.NaN)).toBe(0.42);
   });
 });

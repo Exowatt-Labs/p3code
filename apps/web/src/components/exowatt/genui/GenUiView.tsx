@@ -167,7 +167,7 @@ const minutes = (hhmm: string) => {
   return h * 60 + m;
 };
 
-const HOUR_PX = 44;
+const HOUR_PX = 32;
 
 /** The visible hour range: the spec's, else 8-20 widened to fit every block. */
 function scheduleHours(props: Extract<GenUiElement, { type: "Schedule" }>["props"]) {
@@ -251,10 +251,12 @@ function ScheduleView({
                       {block.lane && block.lane !== "neutral" ? `${LANE_EMOJI[block.lane]} ` : ""}
                       {block.title}
                     </div>
-                    <div className="truncate text-2xs text-muted-foreground">
-                      {block.start}–{block.end}
-                      {block.detail ? ` · ${block.detail}` : ""}
-                    </div>
+                    {blockHeight >= 30 ? (
+                      <div className="truncate text-2xs text-muted-foreground">
+                        {block.start}–{block.end}
+                        {block.detail ? ` · ${block.detail}` : ""}
+                      </div>
+                    ) : null}
                   </button>
                 );
               })}
