@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.172",
+    date: "2026-10-24",
+    upstream: "0.1.1",
     items: [
       "Orchestrator tab, new layout: your orchestrator chat at full height on the left in larger type, and on the right the latest generated view (with earlier ones one click away) above a board grouped into Needs you, Errors, Working and Done, with quiet threads folded into one row. Drag the divider to resize. The P3 sidebar folds to an icon rail while you're there, and clicking a thread opens it in a drawer so you can reply without leaving the tab (Esc closes).",
     ],
