@@ -127,3 +127,50 @@ export function orchestratorPanels(
 ): ExowattThreadSignal[] {
   return signals.filter((signal) => signal.lane === "ui" && signal.ui !== null).toReversed();
 }
+
+export type OrchestratorBoardGroupId = "needs" | "errors" | "working" | "done" | "quiet";
+
+export interface OrchestratorBoardGroup {
+  readonly id: OrchestratorBoardGroupId;
+  readonly cards: ReadonlyArray<OrchestratorBoardCard>;
+}
+
+const GROUP_BY_RANK: ReadonlyArray<OrchestratorBoardGroupId> = [
+  "needs",
+  "errors",
+  "done",
+  "working",
+  "quiet",
+];
+const GROUP_ORDER: ReadonlyArray<OrchestratorBoardGroupId> = [
+  "needs",
+  "errors",
+  "working",
+  "done",
+  "quiet",
+];
+
+/**
+ * The board's sections in reading order (needs you, errors, working, done,
+ * quiet), each keeping the board's own order. Empty sections are dropped.
+ */
+export function groupOrchestratorBoard(
+  cards: ReadonlyArray<OrchestratorBoardCard>,
+): OrchestratorBoardGroup[] {
+  const byGroup = new Map<OrchestratorBoardGroupId, OrchestratorBoardCard[]>();
+  for (const card of cards) {
+    const id = GROUP_BY_RANK[rank(card)] ?? "quiet";
+    const list = byGroup.get(id);
+    if (list) list.push(card);
+    else byGroup.set(id, [card]);
+  }
+  return GROUP_ORDER.flatMap((id) => {
+    const groupCards = byGroup.get(id);
+    return groupCards ? [{ id, cards: groupCards }] : [];
+  });
+}
+
+/** Keeps the split between 30% and 70% so neither column disappears. */
+export function clampSplit(fraction: number): number {
+  return Number.isFinite(fraction) ? Math.min(0.7, Math.max(0.3, fraction)) : 0.42;
+}
