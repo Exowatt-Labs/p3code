@@ -56,7 +56,7 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../WorkspaceBre
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
 import { splitLeadingEmoji, tidyEmoji } from "../genui/genUiText";
 import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../ExowattThreadIcon";
-import { GenUiView } from "../genui/GenUiView";
+import { GenUiPanel } from "../genui/GenUiView";
 import {
   buildOrchestratorBoard,
   clampSplit,
@@ -429,9 +429,10 @@ function OrchestratorBoard({
     <section
       ref={sectionRef}
       aria-label="Threads"
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain p-2"
+      data-genui=""
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain bg-gu-canvas p-3"
     >
-      <div ref={contentRef} className="flex min-w-0 flex-col gap-2">
+      <div ref={contentRef} className="flex min-w-0 flex-col gap-3">
         {signalsEnabled ? null : (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
             <span>Thread signals are off on this server, so agents cannot report here yet.</span>
@@ -517,7 +518,9 @@ function GeneratedViews({
   return (
     <div data-orchestrator-panel={shown.id} className="flex min-w-0 shrink-0 flex-col gap-2 pb-1">
       <div className="flex min-w-0 items-center gap-2">
-        <h2 className="min-w-0 flex-1 truncate text-lg leading-7 font-semibold">{shown.title}</h2>
+        <h2 className="min-w-0 flex-1 truncate text-lg leading-7 font-semibold tracking-tight">
+          {shown.title}
+        </h2>
         {pinned ? <PinIcon aria-label="Pinned" className="size-3.5 text-muted-foreground" /> : null}
         <Button
           size="icon-xs"
@@ -535,7 +538,7 @@ function GeneratedViews({
         <div className="flex min-w-0 flex-wrap gap-1" aria-label="Earlier views">
           <Button
             size="xs"
-            variant={pinned ? "ghost-muted" : "secondary"}
+            variant={pinned ? "ghost-muted" : "ghost"}
             onClick={() => setPinnedId(null)}
           >
             Latest
@@ -544,16 +547,25 @@ function GeneratedViews({
             <Button
               key={panel.id}
               size="xs"
-              variant={pinned?.id === panel.id ? "secondary" : "ghost-muted"}
+              variant={pinned?.id === panel.id ? "ghost" : "ghost-muted"}
               onClick={() => setPinnedId(panel.id)}
               className="max-w-48"
             >
               <span className="truncate">{panel.title}</span>
+              {/* Same-titled views (a sweep re-run) are told apart by their time. */}
+              {panels.filter((other) => other.title === panel.title).length > 1 ? (
+                <span className="text-muted-foreground tabular-nums">
+                  {new Date(panel.createdAt).toLocaleTimeString([], {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </span>
+              ) : null}
             </Button>
           ))}
         </div>
       ) : null}
-      {shown.ui ? <GenUiView spec={shown.ui} environmentId={environmentId} /> : null}
+      {shown.ui ? <GenUiPanel ui={shown.ui} environmentId={environmentId} /> : null}
     </div>
   );
 }
@@ -648,8 +660,8 @@ const BoardRow = memo(function BoardRow({
     <li
       data-orchestrator-thread={card.thread.id}
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-md border border-border bg-card px-2.5 py-1.5",
-        group === "quiet" && "border-transparent bg-transparent py-1",
+        "flex min-w-0 flex-col gap-1 rounded-lg px-2.5 py-1.5",
+        group === "quiet" ? "py-1" : "gu-card",
       )}
     >
       <div className="flex min-w-0 items-center gap-2">

@@ -185,6 +185,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
   --text-5xs--line-height: 1;
+  /* Exowatt generated-UI surfaces (set per view on [data-genui], see the end of this file). */
+  --color-gu-canvas: var(--gu-canvas);
+  --color-gu-card: var(--gu-card);
+  --color-gu-raised: var(--gu-raised);
   /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
      (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
@@ -2381,5 +2385,106 @@ code {
         3rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px)
       );
     }
+  }
+}
+
+/* Exowatt generated UI (Orchestrator tab, p3-ui fences): its own surfaces,
+   mixed from the theme's text and canvas, so cards stay distinct on themes
+   whose surface color equals the canvas (Ember, Grove, imported themes). */
+[data-genui] {
+  --gu-canvas: var(--background);
+  --gu-card: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  --gu-raised: color-mix(in oklab, var(--foreground) 10%, var(--background));
+  --gu-hover: color-mix(in oklab, var(--foreground) 9%, var(--background));
+  --gu-line: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --gu-band-mix: 30%;
+  --gu-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 6%, transparent);
+
+  @variant light {
+    --gu-canvas: color-mix(in oklab, var(--foreground) 6%, var(--background));
+    --gu-card: color-mix(in oklab, white 85%, var(--background));
+    --gu-raised: color-mix(in oklab, var(--foreground) 4%, var(--background));
+    --gu-hover: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
+    --gu-line: color-mix(in oklab, var(--foreground) 9%, transparent);
+    --gu-band-mix: 22%;
+    --gu-shadow:
+      0 0 0 1px color-mix(in oklab, var(--foreground) 4%, transparent),
+      0 1px 2px color-mix(in oklab, var(--foreground) 6%, transparent);
+  }
+}
+
+[data-genui] [data-tone],
+[data-genui][data-tone] {
+  --tone: var(--muted-foreground);
+}
+[data-genui] [data-tone="green"] {
+  --tone: var(--success);
+}
+[data-genui] [data-tone="yellow"] {
+  --tone: var(--warning);
+}
+[data-genui] [data-tone="red"] {
+  --tone: var(--error);
+}
+[data-genui] [data-tone="info"] {
+  --tone: var(--info);
+}
+[data-genui] .gu-card {
+  background: var(--gu-card);
+  box-shadow: var(--gu-shadow);
+}
+[data-genui] .gu-raised {
+  background: var(--gu-raised);
+}
+[data-genui] .gu-hover:hover {
+  background: var(--gu-hover);
+}
+[data-genui] .gu-band {
+  background: color-mix(in oklab, var(--tone) var(--gu-band-mix), var(--gu-card));
+}
+[data-genui] .gu-tone-text {
+  color: color-mix(in oklab, var(--tone) 72%, var(--foreground));
+}
+/* Band labels: the status color, nudged toward the text so it stays readable. */
+[data-genui] .gu-band .gu-tone-text {
+  color: color-mix(in oklab, var(--tone) 55%, var(--foreground));
+}
+[data-genui] .gu-tone-soft {
+  background: color-mix(in oklab, var(--tone) 20%, transparent);
+}
+[data-genui] .gu-tone-faint {
+  background: color-mix(in oklab, var(--tone) 13%, transparent);
+}
+/* An odd card left alone on the last row of a 2-column grid takes the full row. */
+@container (min-width: 32rem) {
+  [data-genui]
+    .gu-grid:is(:not([data-cols]), [data-cols="2"])
+    > :last-child:nth-child(odd):not(:only-child) {
+    grid-column: 1 / -1;
+  }
+}
+@container (min-width: 32rem) and (max-width: 55.99rem) {
+  [data-genui] .gu-grid[data-cols="3"] > :last-child:nth-child(odd):not(:only-child) {
+    grid-column: 1 / -1;
+  }
+}
+[data-genui] .gu-tone-bg {
+  background: var(--tone);
+}
+[data-genui] .gu-tone-stroke {
+  stroke: var(--tone);
+}
+[data-genui] .gu-tone-fill {
+  fill: var(--tone);
+}
+[data-genui] .gu-line {
+  border-color: var(--gu-line);
+}
+[data-genui] .gu-line-faint {
+  border-color: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+[data-genui] .gu-map-tile {
+  @variant dark {
+    filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.6);
   }
 }
