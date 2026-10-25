@@ -26,7 +26,7 @@ import {
   MapPinIcon,
   XCircleIcon,
 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 
 import { useThreadActions } from "../../../hooks/useThreadActions";
 import { cn, newMessageId } from "../../../lib/utils";
@@ -41,8 +41,8 @@ import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/table";
 import { toastManager } from "../../ui/toast";
-import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../ExowattThreadIcon";
-import { type SectionTone, sectionTone, splitLeadingEmoji, tidyEmoji } from "./genUiText";
+import { type SectionTone, sectionTone, tidyEmoji } from "./genUiText";
+import { type GenUiRunner, PUSH_TEXT, ThreadPeek, ThreadRow } from "./GenUiThreadRow";
 
 const LANE_BADGE = {
   green: "success",
@@ -106,20 +106,10 @@ const TONE_COUNT: Record<SectionTone, string> = {
   neutral: "bg-muted text-foreground",
 };
 
-// Icon chip tints, picked per thread so a thread keeps its color everywhere.
-const CHIP_TINTS = [
-  "bg-info/15 text-info-foreground",
-  "bg-primary/15 text-primary",
-  "bg-success/15 text-success-foreground",
-  "bg-error/12 text-error-foreground",
-  "bg-muted text-foreground",
-] as const;
-
-function chipTint(key: string): string {
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
-  return CHIP_TINTS[Math.abs(hash) % CHIP_TINTS.length]!;
-}
+const rowThreadId = (item: {
+  readonly threadId?: string | undefined;
+  readonly actions?: ReadonlyArray<GenUiAction> | undefined;
+}) => item.threadId ?? item.actions?.find((action) => action.threadId)?.threadId;
 
 /** Items in a section's lists, for its header count. */
 function countItems(spec: GenUiSpec, ids: ReadonlyArray<string>): number {
@@ -169,7 +159,7 @@ function MetricTile({
   readonly tone: SectionTone;
 }) {
   return (
-    <div className="relative flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card py-1.5 pr-3 pl-4">
+    <div className="relative flex min-w-0 flex-col overflow-hidden rounded-xl bg-card py-1.5 pr-3 pl-4 shadow-xs ring-1 ring-foreground/5">
       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", TONE_BAR[tone])} />
       <span className="text-lg leading-6 font-semibold tabular-nums">{value}</span>
       <span className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -180,79 +170,23 @@ function MetricTile({
   );
 }
 
-type ActionItem = Extract<GenUiElement, { type: "ActionList" }>["props"]["items"][number];
-
-/** P3's own icon for a thread, for rows whose title has no emoji. */
-function ThreadGlyph({ thread }: { readonly thread: EnvironmentThreadShell }) {
-  const icon = useExowattThreadIconName(thread.environmentId, thread.id, thread.title);
-  return <ExowattFontAwesomeGlyph icon={icon} className="size-3.5" />;
-}
-
-/** One row: icon chip, title, muted detail, compact actions on the right. */
-function ActionRow({
-  item,
-  run,
-  environmentId,
-  thread,
-}: {
-  readonly item: ActionItem;
-  readonly run: Runner;
-  readonly environmentId: EnvironmentId | null;
-  readonly thread: EnvironmentThreadShell | null;
-}) {
-  const { emoji, rest } = splitLeadingEmoji(item.title);
-  const open = item.threadId
-    ? () => run({ label: "Open", action: "open_thread", threadId: item.threadId })
-    : null;
-  return (
-    <li className="group flex h-8 min-w-0 items-center gap-2.5 rounded-md px-1.5 hover:bg-accent/60">
-      <span
-        aria-hidden
-        className={cn(
-          "grid size-6 shrink-0 place-items-center rounded-md text-sm leading-none",
-          chipTint(item.threadId ?? rest),
-        )}
-      >
-        {emoji ??
-          (thread && environmentId ? (
-            <ThreadGlyph thread={thread} />
-          ) : (
-            <span className="text-xs font-semibold">{rest.slice(0, 1).toUpperCase()}</span>
-          ))}
-      </span>
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        {open ? (
-          <button
-            type="button"
-            onClick={open}
-            className="max-w-full shrink-0 truncate text-left text-sm font-medium hover:underline"
-          >
-            {rest}
-          </button>
-        ) : (
-          <span className="max-w-full shrink-0 truncate text-sm font-medium">{rest}</span>
-        )}
-        {item.detail ? (
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {tidyEmoji(item.detail, false)}
-          </span>
-        ) : null}
-      </span>
-      {item.actions ? <ActionButtons actions={item.actions} run={run} /> : null}
-    </li>
-  );
-}
-
-type Runner = (action: GenUiAction) => void;
+type Runner = GenUiRunner;
 
 /** Runs a spec's named actions against the given environment. */
-function useGenUiActions(environmentId: EnvironmentId | null): {
+function useGenUiActions(
+  environmentId: EnvironmentId | null,
+  onPeek: (threadId: string, reply: boolean) => void,
+): {
   run: Runner;
   findThread: (threadId: string | undefined) => EnvironmentThreadShell | null;
+  send: (thread: EnvironmentThreadShell, text: string) => Promise<boolean>;
 } {
   const router = useRouter();
   const shells = useThreadShells();
-  const { settleThread } = useThreadActions();
+  const { settleThread, snoozeThread } = useThreadActions();
+  const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
+    reportFailure: false,
+  });
   const ack = useAtomCommand(exowattThreadSignalsEnvironment.ack, { reportFailure: false });
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
 
@@ -265,6 +199,27 @@ function useGenUiActions(environmentId: EnvironmentId | null): {
             shell.deletedAt === null &&
             (environmentId === null || shell.environmentId === environmentId),
         ) ?? null);
+
+  /** Queues a user message on the thread, like t3_thread_send. */
+  const send = async (thread: EnvironmentThreadShell, text: string) => {
+    const result = await startTurn({
+      environmentId: thread.environmentId,
+      input: {
+        threadId: thread.id,
+        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        dispatchMode: "queue",
+      },
+    });
+    const sent = result._tag === "Success";
+    toastManager.add(
+      sent
+        ? { type: "success", title: `Sent to ${thread.title}` }
+        : { type: "error", title: "Message not sent" },
+    );
+    return sent;
+  };
 
   const run: Runner = (action) => {
     const thread = findThread(action.threadId);
@@ -296,32 +251,43 @@ function useGenUiActions(environmentId: EnvironmentId | null): {
         }
         return;
       case "send_message":
-        if (!ref || !thread || !action.text) return missing();
-        void startTurn({
+        if (!thread || !action.text) return missing();
+        void send(thread, action.text);
+        return;
+      case "push_thread":
+        if (!thread) return missing();
+        void send(thread, action.text ?? PUSH_TEXT);
+        return;
+      case "quick_prompt":
+        if (!thread) return missing();
+        onPeek(thread.id, true);
+        return;
+      case "snooze_thread":
+        if (!ref) return missing();
+        void snoozeThread(ref, new Date(Date.now() + 3 * 3_600_000).toISOString()).then((result) =>
+          toastManager.add(
+            result._tag === "Success"
+              ? { type: "success", title: "Snoozed for 3 hours" }
+              : { type: "error", title: "Could not snooze that thread" },
+          ),
+        );
+        return;
+      case "interrupt_thread":
+        if (!ref) return missing();
+        void interruptTurn({
           environmentId: ref.environmentId,
-          input: {
-            threadId: ref.threadId,
-            message: {
-              messageId: newMessageId(),
-              role: "user",
-              text: action.text,
-              attachments: [],
-            },
-            runtimeMode: thread.runtimeMode,
-            interactionMode: thread.interactionMode,
-            dispatchMode: "queue",
-          },
+          input: { threadId: ref.threadId },
         }).then((result) =>
           toastManager.add(
             result._tag === "Success"
-              ? { type: "success", title: `Sent to ${thread.title}` }
-              : { type: "error", title: "Message not sent" },
+              ? { type: "success", title: "Interrupted" }
+              : { type: "error", title: "Could not interrupt that thread" },
           ),
         );
         return;
     }
   };
-  return { run, findThread };
+  return { run, findThread, send };
 }
 
 function ActionButtons({
@@ -522,7 +488,18 @@ export function GenUiView({
   readonly spec: GenUiSpec;
   readonly environmentId: EnvironmentId | null;
 }) {
-  const { run, findThread } = useGenUiActions(environmentId);
+  const [peek, setPeek] = useState<{ threadId: string; reply: boolean } | null>(null);
+  const { run, findThread, send } = useGenUiActions(environmentId, (threadId, reply) =>
+    setPeek({ threadId, reply }),
+  );
+  const signalsQuery = useEnvironmentQuery(
+    environmentId ? exowattThreadSignalsEnvironment.signals({ environmentId, input: {} }) : null,
+  );
+  const openSignals = (signalsQuery.data?.signals ?? []).filter((signal) => signal.lane !== "ui");
+  const latestSignal = (threadId: string | undefined) =>
+    threadId === undefined
+      ? null
+      : (openSignals.findLast((signal) => signal.threadId === threadId) ?? null);
 
   const render = (id: string, depth = 0): ReactNode => {
     const element = spec.elements[id];
@@ -565,14 +542,11 @@ export function GenUiView({
         }
         const count = countItems(spec, element.children ?? []);
         return (
-          <section className="flex h-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+          <section className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-foreground/5">
             {/* The section's lane shows once, as a solid bar and a tinted header. */}
             <div aria-hidden className={cn("h-1 shrink-0", TONE_BAR[section.tone])} />
             <header
-              className={cn(
-                "flex h-8 shrink-0 items-center gap-2 border-b border-border px-3",
-                TONE_HEADER[section.tone],
-              )}
+              className={cn("flex h-8 shrink-0 items-center gap-2 px-3", TONE_HEADER[section.tone])}
             >
               <h4 className="min-w-0 flex-1 truncate text-xs font-semibold tracking-wide uppercase">
                 {section.label}
@@ -655,12 +629,14 @@ export function GenUiView({
         return (
           <ul className="flex min-w-0 flex-col">
             {element.props.items.map((item) => (
-              <ActionRow
+              <ThreadRow
                 key={item.title}
-                item={item}
+                // A row without its own threadId takes the one its actions point at.
+                item={{ ...item, threadId: rowThreadId(item) }}
                 run={run}
-                environmentId={environmentId}
-                thread={findThread(item.threadId)}
+                thread={findThread(rowThreadId(item))}
+                signal={latestSignal(rowThreadId(item))}
+                onPeek={(threadId, reply) => setPeek({ threadId, reply })}
               />
             ))}
           </ul>
@@ -805,6 +781,14 @@ export function GenUiView({
         </div>
       ) : null}
       {render(spec.root)}
+      <ThreadPeek
+        thread={peek ? findThread(peek.threadId) : null}
+        focusReply={peek?.reply ?? false}
+        signals={openSignals}
+        run={run}
+        onSend={send}
+        onClose={() => setPeek(null)}
+      />
     </div>
   );
 }
