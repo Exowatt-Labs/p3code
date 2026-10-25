@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { sectionTone, splitLeadingEmoji, tidyEmoji } from "./genUiText";
+import { clip, sectionTone, splitLeadingEmoji, tidyEmoji } from "./genUiText";
 
 describe("tidyEmoji", () => {
   it("keeps one emoji per row and never two side by side", () => {
@@ -24,5 +24,14 @@ describe("sectionTone / splitLeadingEmoji", () => {
   it("splits a title's icon emoji", () => {
     expect(splitLeadingEmoji("🍽️ Drop Palma 🎉")).toEqual({ emoji: "🍽️", rest: "Drop Palma" });
     expect(splitLeadingEmoji("Verizon")).toEqual({ emoji: null, rest: "Verizon" });
+  });
+});
+
+describe("clip", () => {
+  it("keeps short text and cuts long text at a word", () => {
+    expect(clip("short  text", 140)).toBe("short text");
+    expect(clip("one two three four five six", 15)).toBe("one two three…");
+    expect(clip("**Go**, see [the PR](https://x.y/1) `now`", 140)).toBe("Go, see the PR now");
+    expect(clip("- What you do: open it\n- then this", 140)).toBe("What you do: open it then this");
   });
 });

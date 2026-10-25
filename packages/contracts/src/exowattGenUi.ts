@@ -30,6 +30,12 @@ export const GenUiAction = Schema.Struct({
     "ack_signal",
     "send_message",
     "open_url",
+    // Thread controls, all on `threadId`: open the quick-reply box, send the
+    // "finish it" nudge, snooze it, or interrupt a stuck turn.
+    "quick_prompt",
+    "push_thread",
+    "snooze_thread",
+    "interrupt_thread",
   ]),
   threadId: Schema.optional(Short),
   signalId: Schema.optional(Short),
@@ -89,6 +95,8 @@ export const GenUiElement = Schema.Union([
       Schema.Struct({
         title: Short,
         detail: Schema.optional(Long),
+        /** What the thread decided or did last; filled from `threadId` when omitted. */
+        snippet: Schema.optional(Long),
         lane: Schema.optional(GenUiLane),
         threadId: Schema.optional(Short),
         actions: Schema.optional(ids(GenUiAction, 3)),

@@ -35,6 +35,35 @@ describe("parseGenUiSpec", () => {
     expect("spec" in parseGenUiSpec(weekend)).toBe(true);
   });
 
+  it("accepts row snippets and the thread controls", () => {
+    const list = {
+      root: "l",
+      elements: {
+        l: {
+          type: "ActionList",
+          props: {
+            items: [
+              {
+                title: "📱 Verizon",
+                snippet: "Retries at 3:20pm",
+                threadId: "t1",
+                actions: ["quick_prompt", "push_thread", "snooze_thread"].map((action) => ({
+                  label: action,
+                  action,
+                  threadId: "t1",
+                })),
+              },
+            ],
+          },
+        },
+      },
+    };
+    expect("spec" in parseGenUiSpec(list)).toBe(true);
+    const unknown = structuredClone(list);
+    unknown.elements.l.props.items[0]!.actions[0]!.action = "delete_thread";
+    expect("spec" in parseGenUiSpec(unknown)).toBe(false);
+  });
+
   it("rejects unknown types, script URLs, bad times and broken trees", () => {
     const bad = (patch: Record<string, unknown>) =>
       parseGenUiSpec({ ...weekend, elements: { ...weekend.elements, ...patch } });
