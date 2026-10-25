@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.176",
+    date: "2026-10-25",
+    upstream: "0.1.1",
     items: [
       "Orchestrator tab, generated views: cards are solid with no borders, and every thread row shows a one-line snippet of what that thread did last. Click a row to peek at its latest signals and last messages and reply from there; the ⋯ menu has Open, Quick reply, Push (finish it), Settle, Snooze, Interrupt and Copy link.",
     ],
