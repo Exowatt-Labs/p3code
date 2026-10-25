@@ -8,7 +8,6 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { GenUiSpec } from "./exowattGenUi.ts";
 
 /** What a signal reports. `ui` is a generated panel (`t3_ui_render`), not a status. */
 export const ExowattThreadSignalLane = Schema.Literals(["green", "yellow", "red", "ui"]);
@@ -34,7 +33,9 @@ export const ExowattThreadSignal = Schema.Struct({
   detail: Schema.NullOr(SignalDetail),
   links: SignalLinks,
   /** The panel a `ui` signal renders. */
-  ui: Schema.NullOr(GenUiSpec),
+  // Unknown on the wire so a client with an older catalog still gets the
+  // signal; GenUiView parses it with parseGenUiSpec before rendering.
+  ui: Schema.NullOr(Schema.Unknown),
   createdAt: IsoDateTime,
   ackedAt: Schema.NullOr(IsoDateTime),
 });
@@ -132,7 +133,14 @@ export const ThreadUiRenderInput = Schema.Struct({
   title: SignalTitle.annotate({ description: "One line naming the panel, e.g. 'Weekend plan'." }),
   spec: Schema.Unknown.annotate({
     description:
-      'A json-render flat spec: {"root":"id","elements":{"id":{"type":"Card","props":{...},"children":["id2"]}}}. Types: Stack{direction?:row|column}, Card{title?,description?} (only these two take children), Heading{text}, Text{content,muted?}, Badge{label,lane?}, Metric{label,value,hint?}, Table{columns:[{key,label}],rows:[{key:value}]}, Schedule{title?,startHour?,endHour?,days:[{label,blocks:[{start:"HH:MM",end:"HH:MM",title,detail?,lane?,threadId?,url?}]}]}, ActionList{items:[{title,detail?,lane?,threadId?,actions?:[Action]}]}, Choice{question,pick:{title,why,price?,url?,imageUrl?},runnerUp?:{title,why?,url?},confirm:Action}, Timeline{steps:[{title,status:done|active|todo|failed,at?,detail?}]}, LinkCard{title,url,subtitle?,kind?:map|link|pr|doc}, ImageTiles{images:[{url,caption?,href?}]}, Signals{lane?,threadIds?} (live open signals). lane: green|yellow|red|neutral. Action: {label,action:open_thread|settle_thread|ack_signal|send_message|open_url,threadId?,signalId?,text?,url?,primary?}. URLs must be http(s).',
+      'A json-render flat spec: {"root":"id","elements":{"id":{"type":"Grid","props":{...},"children":["id2"]}}}. ' +
+      "Containers (only these take children): Stack{direction?:row|column}, Card{title?,description?} (a titled Card is a section with a colored header band; a lane emoji or word in the title picks its color), Grid{cols?:1-6} (equal columns, equal heights), Tabs{tabs:[label]} and Accordion{items:[{title,hint?,open?}]} (children[i] is tab/item i). " +
+      "Leaves: Heading{text}, Text{content,muted?}, Badge{label,lane?}, Metric{label,value,hint?,delta?,trend?:up|down|flat,lane?,spark?:[n]}, Kpis{items:[Metric]}, Progress{label,value,max?,hint?,lane?}, Gauge{label,value,max?,unit?,hint?,lane?}, Chart{kind:bar|line|area|donut,title?,labels:[s],series:[{name,values:[n],lane?}],unit?}, Table{columns:[{key,label}],rows:[{key:value}]}, " +
+      'Schedule or Calendar{title?,startHour?,endHour?,days:[{label,blocks:[{start:"HH:MM",end:"HH:MM",title,detail?,lane?,threadId?,url?}]}]}, ActionList{items:Rows}, Kanban{lanes:[{title,lane?,items:Rows}]}, Choice{question,pick:{title,why,price?,url?,imageUrl?},runnerUp?:{title,why?,url?},confirm:Action}, Timeline{steps:[{title,status:done|active|todo|failed,at?,detail?}]}, ' +
+      "LinkCard{title,url,subtitle?,kind?:map|link|pr|doc}, Map{title,lat,lng,zoom?,subtitle?,url?}, ImageTiles or Gallery{images:[{url,caption?,href?}],layout?:grid|strip}, Form{threadId,title?,intro?,submitLabel?,fields:[{name,label,kind:text|textarea|number|date|select|toggle,options?,placeholder?,default?,required?}],template?} (submit sends the answers to threadId; {name} in template is replaced), " +
+      "Callout{title,body?,lane?,actions?}, Person{name,role?,avatarUrl?,detail?,status?,lane?,actions?}, Code{code,language?,title?,diff?}, Signals{lane?,threadIds?} (live open signals), Html{html,height?,title?} (one-off visual in a sandboxed iframe: no network, no app access, theme colors as CSS vars --bg --fg --muted --card --border --accent --green --yellow --red). " +
+      'Rows: an array of {title,detail?,snippet?,lane?,threadId?,actions?} or {"$thread":id,title?,detail?,actions?} (live title, lane, snippet and default actions), or {"$signals":{lane?,threadIds?,limit?}} (a live row per open signal). Metric value may be {"$signals":{lane?}} for a live count. ' +
+      "lane: green|yellow|red|info|neutral. Action: {label,action:open_thread|settle_thread|ack_signal|send_message|open_url|quick_prompt|push_thread|say_yes|snooze_thread|restart_thread|interrupt_thread,threadId?,signalId?,text?,url?,primary?}. URLs must be http(s).",
   }),
   threadId: Schema.optional(
     ThreadId.annotate({ description: "Only for callers outside a thread; agents omit it." }),

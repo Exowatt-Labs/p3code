@@ -19,7 +19,7 @@ export const GenUiUrl = Str(2048).check(
   Schema.makeFilter((url) => /^https?:\/\//i.test(url) || "must be an http(s) URL"),
 );
 
-export const GenUiLane = Schema.Literals(["green", "yellow", "red", "neutral"]);
+export const GenUiLane = Schema.Literals(["green", "yellow", "red", "info", "neutral"]);
 export type GenUiLane = typeof GenUiLane.Type;
 
 export const GenUiAction = Schema.Struct({
@@ -36,6 +36,10 @@ export const GenUiAction = Schema.Struct({
     "push_thread",
     "snooze_thread",
     "interrupt_thread",
+    // "Yes" sends `text` (default "Yes"); restart interrupts a stuck turn and
+    // asks the thread to pick up where it left off.
+    "say_yes",
+    "restart_thread",
   ]),
   threadId: Schema.optional(Short),
   signalId: Schema.optional(Short),
@@ -54,6 +58,84 @@ const HHMM = Str(5).check(
   Schema.makeFilter((value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value) || "must be HH:MM"),
 );
 
+const Int = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const Num = Schema.Finite;
+const opt = Schema.optional;
+
+/**
+ * Data binding: instead of copying a thread's state into the spec, a row can
+ * be `{ "$thread": id }` (title, lane, snippet and actions filled live), and a
+ * list can be `{ "$signals": { lane?, threadIds?, limit? } }` (one live row
+ * per open signal). A Metric value can be `{ "$signals": … }` for the count.
+ */
+export const GenUiSignalsQuery = Schema.Struct({
+  lane: opt(Schema.Literals(["green", "yellow", "red"])),
+  threadIds: opt(ids(Short, 30)),
+  limit: opt(Int(1, 30)),
+});
+export type GenUiSignalsQuery = typeof GenUiSignalsQuery.Type;
+const SignalsBind = Schema.Struct({ $signals: GenUiSignalsQuery });
+const ThreadBind = Schema.Struct({
+  $thread: Short,
+  title: opt(Short),
+  detail: opt(Long),
+  actions: opt(ids(GenUiAction, 3)),
+});
+
+export const GenUiRowItem = Schema.Struct({
+  title: Short,
+  detail: opt(Long),
+  /** What the thread decided or did last; filled from `threadId` when omitted. */
+  snippet: opt(Long),
+  lane: opt(GenUiLane),
+  threadId: opt(Short),
+  actions: opt(ids(GenUiAction, 3)),
+});
+export type GenUiRowItem = typeof GenUiRowItem.Type;
+export const GenUiRows = Schema.Union([
+  ids(Schema.Union([GenUiRowItem, ThreadBind]), 20),
+  SignalsBind,
+]);
+export type GenUiRows = typeof GenUiRows.Type;
+
+const MetricProps = {
+  label: Short,
+  value: Schema.Union([Short, Num, SignalsBind]),
+  hint: opt(Short),
+  /** e.g. "+12%" or "-3"; `trend` picks its arrow, `lane` its color. */
+  delta: opt(Short),
+  trend: opt(Schema.Literals(["up", "down", "flat"])),
+  lane: opt(GenUiLane),
+  spark: opt(ids(Num, 40)),
+};
+
+const ScheduleProps = {
+  title: opt(Short),
+  startHour: opt(Int(0, 23)),
+  endHour: opt(Int(1, 24)),
+  days: ids(
+    Schema.Struct({
+      label: Short,
+      blocks: ids(
+        Schema.Struct({
+          start: HHMM,
+          end: HHMM,
+          title: Short,
+          detail: opt(Short),
+          lane: opt(GenUiLane),
+          threadId: opt(Short),
+          url: opt(GenUiUrl),
+        }),
+        20,
+      ),
+    }),
+    7,
+  ),
+};
+
+const Image = Schema.Struct({ url: GenUiUrl, caption: opt(Short), href: opt(GenUiUrl) });
+
 export const GenUiElement = Schema.Union([
   el("Stack", {
     direction: Schema.optional(Schema.Literals(["row", "column"])),
@@ -62,48 +144,16 @@ export const GenUiElement = Schema.Union([
   el("Heading", { text: Short }),
   el("Text", { content: Long, muted: Schema.optional(Schema.Boolean) }),
   el("Badge", { label: Short, lane: Schema.optional(GenUiLane) }),
-  el("Metric", { label: Short, value: Short, hint: Schema.optional(Short) }),
+  el("Metric", MetricProps),
+  el("Kpis", { items: ids(Schema.Struct(MetricProps), 6) }),
   el("Table", {
     columns: ids(Schema.Struct({ key: Short, label: Short }), 8),
     rows: ids(Schema.Record(Schema.String, Schema.Union([Short, Schema.Number])), 50),
   }),
-  el("Schedule", {
-    title: Schema.optional(Short),
-    startHour: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 }))),
-    endHour: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 }))),
-    days: ids(
-      Schema.Struct({
-        label: Short,
-        blocks: ids(
-          Schema.Struct({
-            start: HHMM,
-            end: HHMM,
-            title: Short,
-            detail: Schema.optional(Short),
-            lane: Schema.optional(GenUiLane),
-            threadId: Schema.optional(Short),
-            url: Schema.optional(GenUiUrl),
-          }),
-          20,
-        ),
-      }),
-      7,
-    ),
-  }),
-  el("ActionList", {
-    items: ids(
-      Schema.Struct({
-        title: Short,
-        detail: Schema.optional(Long),
-        /** What the thread decided or did last; filled from `threadId` when omitted. */
-        snippet: Schema.optional(Long),
-        lane: Schema.optional(GenUiLane),
-        threadId: Schema.optional(Short),
-        actions: Schema.optional(ids(GenUiAction, 3)),
-      }),
-      20,
-    ),
-  }),
+  el("Schedule", ScheduleProps),
+  // Same as Schedule: a week of days with timed blocks.
+  el("Calendar", ScheduleProps),
+  el("ActionList", { items: GenUiRows }),
   el("Choice", {
     question: Short,
     pick: Schema.Struct({
@@ -135,16 +185,94 @@ export const GenUiElement = Schema.Union([
     subtitle: Schema.optional(Short),
     kind: Schema.optional(Schema.Literals(["map", "link", "pr", "doc"])),
   }),
-  el("ImageTiles", {
-    images: ids(
-      Schema.Struct({
-        url: GenUiUrl,
-        caption: Schema.optional(Short),
-        href: Schema.optional(GenUiUrl),
-      }),
-      12,
-    ),
+  el("ImageTiles", { images: ids(Image, 12) }),
+  el("Gallery", { images: ids(Image, 24), layout: opt(Schema.Literals(["grid", "strip"])) }),
+  // Containers: Grid lays children out in `cols` equal columns; Tabs and
+  // Accordion pair children[i] with tabs[i] / items[i].
+  el("Grid", { cols: opt(Int(1, 6)) }),
+  el("Tabs", { tabs: ids(Short, 8) }),
+  el("Accordion", {
+    items: ids(Schema.Struct({ title: Short, hint: opt(Short), open: opt(Schema.Boolean) }), 12),
   }),
+  el("Progress", {
+    label: Short,
+    value: Num,
+    max: opt(Num),
+    hint: opt(Short),
+    lane: opt(GenUiLane),
+  }),
+  el("Gauge", {
+    label: Short,
+    value: Num,
+    max: opt(Num),
+    unit: opt(Str(12)),
+    hint: opt(Short),
+    lane: opt(GenUiLane),
+  }),
+  el("Chart", {
+    kind: Schema.Literals(["bar", "line", "area", "donut"]),
+    title: opt(Short),
+    labels: ids(Short, 40),
+    series: ids(Schema.Struct({ name: Short, values: ids(Num, 40), lane: opt(GenUiLane) }), 4),
+    unit: opt(Str(12)),
+  }),
+  el("Kanban", {
+    lanes: ids(Schema.Struct({ title: Short, lane: opt(GenUiLane), items: GenUiRows }), 6),
+  }),
+  el("Map", {
+    title: Short,
+    lat: Num.check(Schema.isBetween({ minimum: -85, maximum: 85 })),
+    lng: Num.check(Schema.isBetween({ minimum: -180, maximum: 180 })),
+    zoom: opt(Int(3, 18)),
+    subtitle: opt(Short),
+    url: opt(GenUiUrl),
+  }),
+  el("Form", {
+    /** The thread the filled form is sent to, as one user message. */
+    threadId: Short,
+    title: opt(Short),
+    intro: opt(Long),
+    submitLabel: opt(Short),
+    fields: ids(
+      Schema.Struct({
+        name: Short,
+        label: Short,
+        kind: Schema.Literals(["text", "textarea", "number", "date", "select", "toggle"]),
+        options: opt(ids(Short, 12)),
+        placeholder: opt(Short),
+        default: opt(Schema.Union([Short, Num, Schema.Boolean])),
+        required: opt(Schema.Boolean),
+      }),
+      10,
+    ),
+    /** The message, with {name} replaced by each answer; default is "label: answer" lines. */
+    template: opt(Long),
+  }),
+  el("Callout", {
+    title: Short,
+    body: opt(Long),
+    lane: opt(GenUiLane),
+    actions: opt(ids(GenUiAction, 3)),
+  }),
+  el("Person", {
+    name: Short,
+    role: opt(Short),
+    avatarUrl: opt(GenUiUrl),
+    detail: opt(Long),
+    status: opt(Short),
+    lane: opt(GenUiLane),
+    actions: opt(ids(GenUiAction, 3)),
+  }),
+  el("Code", {
+    code: Str(8000),
+    language: opt(Str(24)),
+    title: opt(Short),
+    /** Color +/- lines as a diff. */
+    diff: opt(Schema.Boolean),
+  }),
+  // A one-off visual beyond the catalog: HTML+CSS(+JS) in a sandboxed iframe
+  // with no app access and no network. Theme colors arrive as CSS variables.
+  el("Html", { html: Str(30000), height: opt(Int(60, 1200)), title: opt(Short) }),
   // Live data: the open signals of these threads (or every thread), read from
   // the environment's signal feed at render time rather than copied into the spec.
   el("Signals", {
@@ -155,7 +283,7 @@ export const GenUiElement = Schema.Union([
 export type GenUiElement = typeof GenUiElement.Type;
 export type GenUiElementType = GenUiElement["type"];
 
-export const MAX_GEN_UI_ELEMENTS = 60;
+export const MAX_GEN_UI_ELEMENTS = 80;
 
 export const GenUiSpec = Schema.Struct({
   root: Short,
@@ -166,7 +294,7 @@ export type GenUiSpec = typeof GenUiSpec.Type;
 const decodeSpec = Schema.decodeUnknownResult(GenUiSpec);
 
 /** Element types that may hold children; the rest are leaves. */
-const CONTAINERS = new Set<GenUiElementType>(["Stack", "Card"]);
+const CONTAINERS = new Set<GenUiElementType>(["Stack", "Card", "Grid", "Tabs", "Accordion"]);
 
 /**
  * Decode and check a spec: every child id exists, only containers have

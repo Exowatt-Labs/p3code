@@ -157,7 +157,7 @@ describe("t3_ui_render", () => {
       assert.strictEqual(signal.lane, "ui");
       assert.strictEqual(signal.threadId, CALLER);
       const listed = yield* threadSignalsHandlers.t3_thread_signals({ lane: "ui" });
-      assert.strictEqual(listed.signals[0]?.ui?.root, "r");
+      assert.strictEqual((listed.signals[0]?.ui as { root?: string } | null)?.root, "r");
       const error = yield* threadSignalsHandlers
         .t3_ui_render({
           title: "x",

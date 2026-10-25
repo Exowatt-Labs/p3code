@@ -6,7 +6,7 @@
  * without leaving the tab.
  */
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ExowattThreadSignal, GenUiAction, GenUiElement } from "@t3tools/contracts";
+import type { ExowattThreadSignal, GenUiAction, GenUiRowItem } from "@t3tools/contracts";
 import { Option } from "effect";
 import {
   BellOffIcon,
@@ -16,7 +16,9 @@ import {
   MessageSquareReplyIcon,
   MoreHorizontalIcon,
   RocketIcon,
+  RotateCcwIcon,
   SquareIcon,
+  ThumbsUpIcon,
 } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
@@ -33,25 +35,13 @@ import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../ExowattThr
 import { clip, splitLeadingEmoji, tidyEmoji } from "./genUiText";
 
 export type GenUiRunner = (action: GenUiAction) => void;
-type ActionItem = Extract<GenUiElement, { type: "ActionList" }>["props"]["items"][number];
+type ActionItem = GenUiRowItem;
 
 /** The words the Push control sends. */
 export const PUSH_TEXT = "Push: finish this end to end, verify it, and report back.";
-
-// Icon chip tints, picked per thread so a thread keeps its color everywhere.
-const CHIP_TINTS = [
-  "bg-info/15 text-info-foreground",
-  "bg-primary/15 text-primary",
-  "bg-success/15 text-success-foreground",
-  "bg-error/12 text-error-foreground",
-  "bg-muted text-foreground",
-] as const;
-
-function chipTint(key: string): string {
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
-  return CHIP_TINTS[Math.abs(hash) % CHIP_TINTS.length]!;
-}
+/** The words Restart sends after interrupting a stuck turn. */
+export const RESTART_TEXT =
+  "Restart: your last turn stalled or failed. Pick up where you left off, finish it, and report back.";
 
 /** P3's own icon for a thread, for rows whose title has no emoji. */
 function ThreadGlyph({ thread }: { readonly thread: EnvironmentThreadShell }) {
@@ -65,7 +55,7 @@ const isWorking = (thread: EnvironmentThreadShell | null) =>
   ["preparing", "queued", "starting", "running"].includes(thread.latestRun.status);
 
 /** The thread's newest assistant message, for rows with no snippet or signal. */
-function LatestReplySnippet({ thread }: { readonly thread: EnvironmentThreadShell }) {
+export function LatestReplySnippet({ thread }: { readonly thread: EnvironmentThreadShell }) {
   const state = useEnvironmentThread(thread.environmentId, thread.id);
   const messages = Option.match(state.data, {
     onNone: () => [],
@@ -78,8 +68,8 @@ function LatestReplySnippet({ thread }: { readonly thread: EnvironmentThreadShel
 
 function SnippetLine({ text }: { readonly text: string }) {
   return (
-    <span className="block truncate text-xs text-muted-foreground">
-      {clip(tidyEmoji(text, false), 140)}
+    <span className="line-clamp-2 text-xs leading-4 text-muted-foreground">
+      {clip(tidyEmoji(text, false), 150)}
     </span>
   );
 }
@@ -125,7 +115,7 @@ export function ThreadRow({
   return (
     <li
       className={cn(
-        "group flex min-w-0 items-start gap-2.5 rounded-md px-1.5 py-1.5 hover:bg-accent/60",
+        "gu-hover group flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5",
         thread && "cursor-pointer",
       )}
       data-thread-row={thread ? thread.id : undefined}
@@ -133,9 +123,13 @@ export function ThreadRow({
     >
       <span
         aria-hidden
+        // The chip carries the row's lane; quiet rows get a plain chip.
+        data-tone={item.lane ?? "neutral"}
         className={cn(
-          "mt-0.5 grid size-6 shrink-0 place-items-center rounded-md text-sm leading-none",
-          chipTint(threadId ?? rest),
+          "grid size-7 shrink-0 place-items-center rounded-lg text-sm leading-none",
+          item.lane && item.lane !== "neutral"
+            ? "gu-tone-soft gu-tone-text"
+            : "gu-raised text-muted-foreground",
         )}
       >
         {emoji ??
@@ -147,7 +141,7 @@ export function ThreadRow({
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className="max-w-full shrink-0 truncate text-sm font-medium">{rest}</span>
+          <span className="max-w-full shrink-0 truncate text-sm leading-5 font-medium">{rest}</span>
           {item.detail ? (
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {tidyEmoji(item.detail, false)}
@@ -171,6 +165,7 @@ export function ThreadRow({
           <Button
             size="xs"
             variant={main.primary ? "default" : "outline"}
+            className="min-w-14"
             onClick={() => run(main)}
           >
             {main.label}
@@ -203,6 +198,10 @@ export function ThreadRow({
                     <MessageSquareReplyIcon />
                     Quick reply
                   </MenuItem>
+                  <MenuItem onClick={() => run(control("say_yes", "Yes"))}>
+                    <ThumbsUpIcon />
+                    Yes
+                  </MenuItem>
                   <MenuItem onClick={() => run(control("push_thread", "Push"))}>
                     <RocketIcon />
                     Push (finish it)
@@ -214,6 +213,10 @@ export function ThreadRow({
                   <MenuItem onClick={() => run(control("snooze_thread", "Snooze"))}>
                     <BellOffIcon />
                     Snooze 3 hours
+                  </MenuItem>
+                  <MenuItem onClick={() => run(control("restart_thread", "Restart"))}>
+                    <RotateCcwIcon />
+                    Restart
                   </MenuItem>
                   {isWorking(thread) ? (
                     <MenuItem onClick={() => run(control("interrupt_thread", "Interrupt"))}>
@@ -323,7 +326,7 @@ function PeekBody({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-orchestrator-peek={thread.id}>
+    <div className="flex min-h-0 flex-1 flex-col" data-genui="" data-orchestrator-peek={thread.id}>
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{thread.title}</h2>
         <Button size="xs" variant="outline" onClick={open}>
@@ -335,7 +338,7 @@ function PeekBody({
         {signals.map((signal) => (
           <div
             key={signal.id}
-            className="relative shrink-0 overflow-hidden rounded-lg bg-muted/50 py-2 pr-3 pl-4"
+            className="gu-card relative shrink-0 overflow-hidden rounded-lg py-2 pr-3 pl-4"
           >
             <span
               aria-hidden
