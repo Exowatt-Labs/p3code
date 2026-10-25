@@ -12,8 +12,11 @@ import type {
   GenUiAction,
   GenUiElement,
   GenUiLane,
+  GenUiRowItem,
+  GenUiRows,
   GenUiSpec,
 } from "@t3tools/contracts";
+import { parseGenUiSpec } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import {
   CheckCircle2Icon,
@@ -42,69 +45,35 @@ import { Button } from "../../ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../ui/table";
 import { toastManager } from "../../ui/toast";
 import { type SectionTone, sectionTone, tidyEmoji } from "./genUiText";
-import { type GenUiRunner, PUSH_TEXT, ThreadPeek, ThreadRow } from "./GenUiThreadRow";
+import { type GenUiBindContext, metricValue, resolveRows } from "./genUiBind";
+import { type GenUiRunner, PUSH_TEXT, RESTART_TEXT, ThreadPeek, ThreadRow } from "./GenUiThreadRow";
+import {
+  AccordionView,
+  CalloutView,
+  ChartView,
+  CodeView,
+  FormView,
+  GalleryView,
+  GaugeView,
+  HtmlView,
+  KanbanView,
+  MapView,
+  MetricTile,
+  PersonView,
+  ProgressView,
+  TabsView,
+  WidgetLabel,
+} from "./GenUiWidgets";
 
 const LANE_BADGE = {
   green: "success",
   yellow: "warning",
   red: "error",
+  info: "info",
   neutral: "secondary",
 } as const satisfies Record<GenUiLane, string>;
 
-const LANE_BLOCK: Record<GenUiLane, string> = {
-  green: "border-l-success bg-muted/70",
-  yellow: "border-l-warning bg-muted/70",
-  red: "border-l-error bg-muted/70",
-  neutral: "border-l-border bg-muted/40",
-};
-
-const LANE_DOT: Record<GenUiLane, string> = {
-  green: "bg-success",
-  yellow: "bg-warning",
-  red: "bg-error",
-  neutral: "bg-muted-foreground/40",
-};
-
-/** A lane as a small dot, instead of an emoji. */
-function LaneDot({ lane }: { readonly lane: GenUiLane | undefined }) {
-  return (
-    <span
-      aria-hidden
-      className={cn("size-1.5 shrink-0 rounded-full", LANE_DOT[lane ?? "neutral"])}
-    />
-  );
-}
-
-/** Small uppercase section label, used instead of a big card header. */
-function SectionLabel({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="truncate text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
-      {children}
-    </div>
-  );
-}
-
-const TONE_BAR: Record<SectionTone, string> = {
-  green: "bg-success",
-  yellow: "bg-warning",
-  red: "bg-error",
-  info: "bg-info",
-  neutral: "bg-border",
-};
-const TONE_HEADER: Record<SectionTone, string> = {
-  green: "bg-success/8 text-success-foreground",
-  yellow: "bg-warning/10 text-warning-foreground",
-  red: "bg-error/8 text-error-foreground",
-  info: "bg-info/8 text-info-foreground",
-  neutral: "bg-muted/40 text-muted-foreground",
-};
-const TONE_COUNT: Record<SectionTone, string> = {
-  green: "bg-success/20 text-foreground",
-  yellow: "bg-warning/25 text-foreground",
-  red: "bg-error/20 text-foreground",
-  info: "bg-info/20 text-foreground",
-  neutral: "bg-muted text-foreground",
-};
+const SectionLabel = WidgetLabel;
 
 const rowThreadId = (item: {
   readonly threadId?: string | undefined;
@@ -112,63 +81,41 @@ const rowThreadId = (item: {
 }) => item.threadId ?? item.actions?.find((action) => action.threadId)?.threadId;
 
 /** Items in a section's lists, for its header count. */
-function countItems(spec: GenUiSpec, ids: ReadonlyArray<string>): number {
+function countItems(spec: GenUiSpec, ids: ReadonlyArray<string>, bind: GenUiBindContext): number {
   let total = 0;
   for (const id of ids) {
     const element = spec.elements[id];
-    if (element?.type === "ActionList") total += element.props.items.length;
-    else if (element?.type === "Stack" || element?.type === "Card")
-      total += countItems(spec, element.children ?? []);
+    if (element?.type === "ActionList") total += resolveRows(element.props.items, bind).length;
+    else if (element?.type === "Kanban")
+      for (const lane of element.props.lanes) total += resolveRows(lane.items, bind).length;
+    else if (element?.children) total += countItems(spec, element.children, bind);
   }
   return total;
 }
 
-/**
- * Summary tiles for a report: one per titled section with a list, when the
- * spec has no Metric of its own. At most four, in the spec's order.
- */
-function specSummary(spec: GenUiSpec): Array<{ label: string; count: number; tone: SectionTone }> {
-  const elements = Object.values(spec.elements);
-  if (elements.some((element) => element.type === "Metric")) return [];
-  const tiles: Array<{ label: string; count: number; tone: SectionTone }> = [];
-  const visit = (id: string, depth: number) => {
-    const element = spec.elements[id];
-    if (!element || depth > 6) return;
-    if (element.type === "Card" && element.props.title && id !== spec.root) {
-      const count = countItems(spec, element.children ?? []);
-      if (count > 0) {
-        tiles.push({ ...sectionTone(element.props.title), count });
-        return;
-      }
-    }
-    for (const child of element.children ?? []) visit(child, depth + 1);
-  };
-  visit(spec.root, 0);
-  return tiles.slice(0, 4);
-}
+const toneLane = (tone: SectionTone): GenUiLane => tone;
 
-function MetricTile({
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly hint?: string | undefined;
-  readonly tone: SectionTone;
-}) {
-  return (
-    <div className="relative flex min-w-0 flex-col overflow-hidden rounded-xl bg-card py-1.5 pr-3 pl-4 shadow-xs ring-1 ring-foreground/5">
-      <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", TONE_BAR[tone])} />
-      <span className="text-lg leading-6 font-semibold tabular-nums">{value}</span>
-      <span className="truncate text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        {tidyEmoji(label, false)}
-      </span>
-      {hint ? <span className="truncate text-xs text-muted-foreground">{hint}</span> : null}
-    </div>
-  );
-}
+// KPI tiles stay in one row from a modest width up.
+const KPI_COLS: Record<number, string> = {
+  2: "grid-cols-2",
+  3: "grid-cols-2 @md:grid-cols-3",
+  4: "grid-cols-2 @lg:grid-cols-4",
+  5: "grid-cols-2 @2xl:grid-cols-5",
+  6: "grid-cols-3 @2xl:grid-cols-6",
+};
+
+// Grid columns by container width, so a 4-column grid still reads in a narrow panel.
+const GRID_COLS: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-1 @lg:grid-cols-2",
+  3: "grid-cols-1 @lg:grid-cols-2 @4xl:grid-cols-3",
+  4: "grid-cols-2 @2xl:grid-cols-4",
+  5: "grid-cols-2 @3xl:grid-cols-3 @6xl:grid-cols-5",
+  6: "grid-cols-2 @3xl:grid-cols-3 @6xl:grid-cols-6",
+};
+
+/** Rows a section shows before folding the rest behind "Show N more". */
+const ROW_LIMIT = 5;
 
 type Runner = GenUiRunner;
 
@@ -258,6 +205,25 @@ function useGenUiActions(
         if (!thread) return missing();
         void send(thread, action.text ?? PUSH_TEXT);
         return;
+      case "say_yes":
+        if (!thread) return missing();
+        void send(thread, action.text ?? "Yes");
+        return;
+      case "restart_thread":
+        if (!ref || !thread) return missing();
+        void (async () => {
+          if (
+            thread.latestRun &&
+            ["preparing", "queued", "starting", "running"].includes(thread.latestRun.status)
+          ) {
+            await interruptTurn({
+              environmentId: ref.environmentId,
+              input: { threadId: ref.threadId },
+            });
+          }
+          await send(thread, action.text ?? RESTART_TEXT);
+        })();
+        return;
       case "quick_prompt":
         if (!thread) return missing();
         onPeek(thread.id, true);
@@ -290,29 +256,6 @@ function useGenUiActions(
   return { run, findThread, send };
 }
 
-function ActionButtons({
-  actions,
-  run,
-}: {
-  readonly actions: ReadonlyArray<GenUiAction>;
-  readonly run: Runner;
-}) {
-  return (
-    <div className="flex shrink-0 flex-wrap gap-1">
-      {actions.map((action) => (
-        <Button
-          key={`${action.action}:${action.label}`}
-          size="xs"
-          variant={action.primary ? "default" : "outline"}
-          onClick={() => run(action)}
-        >
-          {action.label}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
 const minutes = (hhmm: string) => {
   const [h = 0, m = 0] = hhmm.split(":").map(Number);
   return h * 60 + m;
@@ -322,7 +265,7 @@ const minutes = (hhmm: string) => {
 const HOUR_PX = 36;
 
 /** The visible hour range: the spec's, else cropped to the blocks themselves. */
-function scheduleHours(props: Extract<GenUiElement, { type: "Schedule" }>["props"]) {
+function scheduleHours(props: ScheduleProps) {
   let first = 24;
   let last = 0;
   for (const day of props.days) {
@@ -336,51 +279,44 @@ function scheduleHours(props: Extract<GenUiElement, { type: "Schedule" }>["props
   return { startHour, endHour: Math.max(startHour + 1, props.endHour ?? last) };
 }
 
-function ScheduleView({
-  props,
-  run,
-}: {
-  readonly props: Extract<GenUiElement, { type: "Schedule" }>["props"];
-  readonly run: Runner;
-}) {
+type ScheduleProps = Extract<GenUiElement, { type: "Schedule" }>["props"];
+
+function ScheduleView({ props, run }: { readonly props: ScheduleProps; readonly run: Runner }) {
   const { startHour, endHour } = scheduleHours(props);
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
   const height = hours.length * HOUR_PX;
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5">
       {props.title ? <SectionLabel>{props.title}</SectionLabel> : null}
-      <div className="flex min-w-0 overflow-x-auto rounded-md border border-border">
-        <div
-          className="relative w-8 shrink-0 border-r border-border pt-5"
-          style={{ height: height + 20 }}
-        >
+      <div className="gu-card flex min-w-0 overflow-x-auto rounded-xl">
+        <div className="relative w-9 shrink-0 pt-7" style={{ height: height + 28 }}>
           {hours.map((hour, i) => (
             <span
               key={hour}
-              className="absolute right-1 text-2xs text-muted-foreground tabular-nums"
-              style={{ top: 20 + i * HOUR_PX - 6 }}
+              className="absolute right-1.5 text-2xs text-muted-foreground tabular-nums"
+              style={{ top: 28 + i * HOUR_PX - 6 }}
             >
               {hour}
             </span>
           ))}
         </div>
         {props.days.map((day) => (
-          <div key={day.label} className="min-w-28 flex-1 border-r border-border last:border-r-0">
-            <div className="h-5 truncate border-b border-border px-1.5 text-2xs leading-5 font-semibold tracking-wide text-muted-foreground uppercase">
+          <div key={day.label} className="gu-line min-w-28 flex-1 border-l">
+            <div className="gu-line h-7 truncate border-b px-2 text-2xs leading-7 font-semibold tracking-wider text-muted-foreground uppercase">
               {day.label}
             </div>
             <div className="relative" style={{ height }}>
               {hours.map((hour, i) => (
                 <div
                   key={hour}
-                  className="absolute inset-x-0 border-t border-border/50"
+                  className="gu-line-faint absolute inset-x-0 border-t"
                   style={{ top: i * HOUR_PX }}
                 />
               ))}
               {day.blocks.map((block) => {
                 const top = ((minutes(block.start) - startHour * 60) / 60) * HOUR_PX;
                 const blockHeight = Math.max(
-                  16,
+                  18,
                   ((minutes(block.end) - minutes(block.start)) / 60) * HOUR_PX - 2,
                 );
                 const action: GenUiAction | null = block.threadId
@@ -394,14 +330,13 @@ function ScheduleView({
                     type="button"
                     disabled={action === null}
                     onClick={() => action && run(action)}
-                    className={cn(
-                      "absolute inset-x-0.5 overflow-hidden rounded-sm border-l-2 px-1 py-px text-left text-xs leading-tight",
-                      LANE_BLOCK[block.lane ?? "neutral"],
-                    )}
-                    style={{ top, height: blockHeight }}
+                    data-tone={block.lane ?? "info"}
+                    className="gu-band absolute inset-x-1 overflow-hidden rounded-md py-0.5 pr-1 pl-2 text-left text-xs leading-tight"
+                    style={{ top: top + 1, height: blockHeight }}
                   >
+                    <span aria-hidden className="gu-tone-bg absolute inset-y-0 left-0 w-[3px]" />
                     <div className="truncate font-medium">{tidyEmoji(block.title)}</div>
-                    {blockHeight >= 28 ? (
+                    {blockHeight >= 30 ? (
                       <div className="truncate text-2xs text-muted-foreground">
                         {block.start}–{block.end}
                         {block.detail ? ` · ${tidyEmoji(block.detail, false)}` : ""}
@@ -432,53 +367,74 @@ const LINK_ICON = {
   doc: FileTextIcon,
 };
 
-function SignalsView({
-  environmentId,
-  props,
-  run,
-  findThread,
+/** A list of thread rows; past ROW_LIMIT the rest fold behind one button. */
+function RowList({
+  rows,
+  row,
 }: {
-  readonly environmentId: EnvironmentId | null;
-  readonly props: Extract<GenUiElement, { type: "Signals" }>["props"];
-  readonly run: Runner;
-  readonly findThread: (threadId: string | undefined) => EnvironmentThreadShell | null;
+  readonly rows: ReadonlyArray<GenUiRowItem>;
+  /** Everything a ThreadRow needs besides its item. */
+  readonly row: Omit<Parameters<typeof ThreadRow>[0], "item" | "thread" | "signal"> & {
+    readonly findThread: (threadId: string | undefined) => EnvironmentThreadShell | null;
+    readonly latestSignal: (threadId: string | undefined) => ExowattThreadSignal | null;
+  };
 }) {
-  const query = useEnvironmentQuery(
-    environmentId ? exowattThreadSignalsEnvironment.signals({ environmentId, input: {} }) : null,
-  );
-  const threadIds = props.threadIds ? new Set(props.threadIds) : null;
-  const signals = (query.data?.signals ?? []).filter(
-    (signal: ExowattThreadSignal) =>
-      signal.lane !== "ui" &&
-      (props.lane === undefined || signal.lane === props.lane) &&
-      (threadIds === null || threadIds.has(signal.threadId)),
-  );
-  if (signals.length === 0) {
-    return <p className="text-xs text-muted-foreground">Nothing open.</p>;
+  const [all, setAll] = useState(false);
+  if (rows.length === 0) {
+    return <p className="px-2 py-1.5 text-xs text-muted-foreground">Nothing open.</p>;
   }
+  const shown = all ? rows : rows.slice(0, ROW_LIMIT);
   return (
-    <ul className="flex flex-col">
-      {signals.map((signal) => (
-        <li key={signal.id} className="flex h-7 min-w-0 items-center gap-2 text-sm">
-          <LaneDot lane={signal.lane as GenUiLane} />
-          <span className="min-w-0 flex-1 truncate">
-            {tidyEmoji(signal.title, false)}
-            <span className="text-xs text-muted-foreground">
-              {" "}
-              · {findThread(signal.threadId)?.title ?? "thread"}
-            </span>
-          </span>
-          <ActionButtons
-            run={run}
-            actions={[
-              { label: "Open", action: "open_thread", threadId: signal.threadId },
-              { label: "Done", action: "ack_signal", signalId: signal.id },
-            ]}
-          />
-        </li>
+    <ul className="flex min-w-0 flex-1 flex-col">
+      {shown.map((item) => (
+        <ThreadRow
+          key={`${item.threadId ?? ""}:${item.title}`}
+          item={item}
+          run={row.run}
+          thread={row.findThread(item.threadId)}
+          signal={row.latestSignal(item.threadId)}
+          onPeek={row.onPeek}
+        />
       ))}
+      {rows.length > ROW_LIMIT ? (
+        <li>
+          <button
+            type="button"
+            onClick={() => setAll(!all)}
+            className="gu-hover h-7 w-full rounded-md px-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            {all ? "Show less" : `Show ${rows.length - ROW_LIMIT} more`}
+          </button>
+        </li>
+      ) : null}
+      {/* Takes only the height an equal-height neighbour leaves over, else none. */}
+      <li
+        aria-hidden
+        className="flex min-h-0 flex-1 basis-0 overflow-hidden px-2 pt-2 text-xs text-muted-foreground/70"
+      >
+        {rows.length <= 3 ? "Nothing else waiting" : null}
+      </li>
     </ul>
   );
+}
+
+/** Parses a stored panel (unknown on the wire) and renders it, or nothing. */
+export function GenUiPanel({
+  ui,
+  environmentId,
+}: {
+  readonly ui: unknown;
+  readonly environmentId: EnvironmentId | null;
+}) {
+  const parsed = parseGenUiSpec(ui);
+  if ("error" in parsed) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        This view uses components this P3 version does not know. Update P3 to see it.
+      </p>
+    );
+  }
+  return <GenUiView spec={parsed.spec} environmentId={environmentId} />;
 }
 
 export function GenUiView({
@@ -496,15 +452,21 @@ export function GenUiView({
     environmentId ? exowattThreadSignalsEnvironment.signals({ environmentId, input: {} }) : null,
   );
   const openSignals = (signalsQuery.data?.signals ?? []).filter((signal) => signal.lane !== "ui");
+  const bind: GenUiBindContext = { findThread, signals: openSignals };
   const latestSignal = (threadId: string | undefined) =>
     threadId === undefined
       ? null
       : (openSignals.findLast((signal) => signal.threadId === threadId) ?? null);
+  const openPeek = (threadId: string, reply = false) => setPeek({ threadId, reply });
+
+  const rowsOf = (rows: GenUiRows) =>
+    resolveRows(rows, bind).map((item) => ({ ...item, threadId: rowThreadId(item) }));
+  const row = { run, findThread, latestSignal, onPeek: openPeek };
 
   const render = (id: string, depth = 0): ReactNode => {
     const element = spec.elements[id];
     if (!element) return null;
-    const children = (element.children ?? []).map((child) => (
+    const kids = (element.children ?? []).map((child) => (
       <Fragment key={child}>{render(child, depth + 1)}</Fragment>
     ));
     switch (element.type) {
@@ -512,70 +474,93 @@ export function GenUiView({
         return (
           <div
             className={cn(
-              "min-w-0 gap-2",
+              "min-w-0 gap-2.5",
               // Rows are an even grid: equal columns, equal-height cards per row.
               element.props.direction === "row"
                 ? cn(
-                    "grid grid-cols-1 items-stretch @xl:grid-cols-2",
-                    (element.children ?? []).length >= 3 && "@5xl:grid-cols-3",
+                    "gu-grid grid grid-cols-1 items-stretch @xl:grid-cols-2",
+                    kids.length >= 3 && "@5xl:grid-cols-3",
                   )
                 : "flex flex-col",
             )}
           >
-            {children}
+            {kids}
           </div>
         );
+      case "Grid":
+        return (
+          <div
+            data-cols={element.props.cols ?? Math.min(3, Math.max(1, kids.length))}
+            className={cn(
+              "gu-grid grid min-w-0 items-stretch gap-2.5",
+              GRID_COLS[element.props.cols ?? Math.min(3, Math.max(1, kids.length))],
+            )}
+          >
+            {kids}
+          </div>
+        );
+      case "Tabs":
+        return <TabsView tabs={element.props.tabs} panels={kids} />;
+      case "Accordion":
+        return <AccordionView items={element.props.items} panels={kids} />;
       case "Card": {
         const section = element.props.title ? sectionTone(element.props.title) : null;
         const description = element.props.description ? (
-          <p className="text-xs text-muted-foreground">{element.props.description}</p>
+          <p className="px-1.5 text-xs text-muted-foreground">{element.props.description}</p>
         ) : null;
         // The panel already frames the root, so it gets no frame of its own.
-        if (depth === 0 || section === null) {
+        if (depth === 0) {
           return (
-            <div className="flex min-w-0 flex-col gap-2">
-              {section ? <SectionLabel>{section.label}</SectionLabel> : null}
+            <div className="flex min-w-0 flex-col gap-2.5">
+              {section ? (
+                <h3 className="text-base leading-6 font-semibold">{section.label}</h3>
+              ) : null}
               {description}
-              {children}
+              {kids}
             </div>
           );
         }
-        const count = countItems(spec, element.children ?? []);
+        if (section === null) {
+          return (
+            <div className="gu-card flex h-full min-w-0 flex-col gap-2 rounded-xl p-3">
+              {description}
+              {kids}
+            </div>
+          );
+        }
+        const count = countItems(spec, element.children ?? [], bind);
         return (
-          <section className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-foreground/5">
-            {/* The section's lane shows once, as a solid bar and a tinted header. */}
-            <div aria-hidden className={cn("h-1 shrink-0", TONE_BAR[section.tone])} />
-            <header
-              className={cn("flex h-8 shrink-0 items-center gap-2 px-3", TONE_HEADER[section.tone])}
-            >
-              <h4 className="min-w-0 flex-1 truncate text-xs font-semibold tracking-wide uppercase">
+          <section
+            data-tone={section.tone}
+            className="gu-card flex h-full min-w-0 flex-col overflow-hidden rounded-xl"
+          >
+            {/* The section's lane shows once, as a solid header band. */}
+            <header className="gu-band flex h-9 shrink-0 items-center gap-2 px-3">
+              <h4 className="gu-tone-text min-w-0 flex-1 truncate text-xs font-semibold tracking-wide uppercase">
                 {section.label}
               </h4>
               {count > 0 ? (
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 text-2xs leading-4 font-semibold tabular-nums",
-                    TONE_COUNT[section.tone],
-                  )}
-                >
-                  {count}
-                </span>
+                <span className="gu-tone-text text-xs font-semibold tabular-nums">{count}</span>
               ) : null}
             </header>
             <div className="flex min-w-0 flex-1 flex-col gap-2 p-1.5">
               {description}
-              {children}
+              {kids}
             </div>
           </section>
         );
       }
       case "Heading":
-        return <SectionLabel>{tidyEmoji(element.props.text)}</SectionLabel>;
+        return (
+          <h3 className="truncate text-base leading-6 font-semibold">
+            {tidyEmoji(element.props.text)}
+          </h3>
+        );
       case "Text":
         return (
           <p
             className={cn(
-              "text-sm whitespace-pre-wrap",
+              "text-sm leading-5 whitespace-pre-wrap",
               element.props.muted && "text-muted-foreground",
             )}
           >
@@ -587,73 +572,96 @@ export function GenUiView({
         );
       case "Badge":
         return (
-          <Badge variant={LANE_BADGE[element.props.lane ?? "neutral"]}>{element.props.label}</Badge>
+          <Badge variant={LANE_BADGE[element.props.lane ?? "neutral"]} className="w-fit">
+            {element.props.label}
+          </Badge>
         );
       case "Metric":
         return (
           <MetricTile
-            label={element.props.label}
-            value={element.props.value}
-            hint={element.props.hint}
-            tone={sectionTone(element.props.label).tone}
+            {...element.props}
+            value={metricValue(element.props.value, openSignals)}
+            lane={element.props.lane ?? toneLane(sectionTone(element.props.label).tone)}
           />
         );
-      case "Table":
+      case "Kpis":
         return (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {element.props.columns.map((column) => (
-                  <TableHead key={column.key}>{column.label}</TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {element.props.rows.map((row, index) => (
-                // Rows have no identity of their own; their order is the spec's.
-                // oxlint-disable-next-line react/no-array-index-key
-                <TableRow key={index}>
-                  {element.props.columns.map((column) => (
-                    <TableCell key={column.key}>
-                      {tidyEmoji(String(row[column.key] ?? ""))}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        );
-      case "Schedule":
-        return <ScheduleView props={element.props} run={run} />;
-      case "ActionList":
-        return (
-          <ul className="flex min-w-0 flex-col">
+          <div
+            className={cn(
+              "grid min-w-0 items-stretch gap-2.5",
+              KPI_COLS[Math.max(2, element.props.items.length)],
+            )}
+          >
             {element.props.items.map((item) => (
-              <ThreadRow
-                key={item.title}
-                // A row without its own threadId takes the one its actions point at.
-                item={{ ...item, threadId: rowThreadId(item) }}
-                run={run}
-                thread={findThread(rowThreadId(item))}
-                signal={latestSignal(rowThreadId(item))}
-                onPeek={(threadId, reply) => setPeek({ threadId, reply })}
+              <MetricTile
+                key={item.label}
+                {...item}
+                value={metricValue(item.value, openSignals)}
+                lane={item.lane ?? toneLane(sectionTone(item.label).tone)}
               />
             ))}
-          </ul>
+          </div>
+        );
+      case "Progress":
+        return <ProgressView props={element.props} />;
+      case "Gauge":
+        return <GaugeView props={element.props} />;
+      case "Chart":
+        return <ChartView props={element.props} />;
+      case "Table":
+        return (
+          <div className="gu-card min-w-0 overflow-hidden rounded-xl">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {element.props.columns.map((column) => (
+                    <TableHead key={column.key}>{column.label}</TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {element.props.rows.map((row, index) => (
+                  // Rows have no identity of their own; their order is the spec's.
+                  // oxlint-disable-next-line react/no-array-index-key
+                  <TableRow key={index}>
+                    {element.props.columns.map((column) => (
+                      <TableCell key={column.key}>
+                        {tidyEmoji(String(row[column.key] ?? ""))}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        );
+      case "Schedule":
+      case "Calendar":
+        return <ScheduleView props={element.props} run={run} />;
+      case "ActionList":
+        return <RowList rows={rowsOf(element.props.items)} row={row} />;
+      case "Kanban":
+        return (
+          <KanbanView
+            lanes={element.props.lanes.map((lane) => ({ ...lane, items: rowsOf(lane.items) }))}
+            onOpen={openPeek}
+            run={run}
+            findThread={findThread}
+          />
         );
       case "Choice": {
         const { pick, runnerUp } = element.props;
         return (
-          <div className="flex min-w-0 flex-col gap-1.5 rounded-md border border-border bg-card p-2.5">
+          <div className="gu-card flex min-w-0 flex-col gap-2 rounded-xl p-3">
             <SectionLabel>{tidyEmoji(element.props.question, false)}</SectionLabel>
-            <div className="flex min-w-0 gap-2.5">
+            <div className="flex min-w-0 gap-3">
               {pick.imageUrl ? (
                 <img
                   src={pick.imageUrl}
                   alt=""
                   loading="lazy"
                   referrerPolicy="no-referrer"
-                  className="size-16 shrink-0 rounded-md object-cover"
+                  className="size-16 shrink-0 rounded-lg object-cover"
                 />
               ) : null}
               <div className="min-w-0 flex-1">
@@ -664,7 +672,7 @@ export function GenUiView({
                     <span className="text-xs font-normal text-muted-foreground">{pick.price}</span>
                   ) : null}
                 </div>
-                <p className="mt-0.5 text-sm">{tidyEmoji(pick.why)}</p>
+                <p className="mt-0.5 text-sm leading-5">{tidyEmoji(pick.why)}</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -693,9 +701,9 @@ export function GenUiView({
       }
       case "Timeline":
         return (
-          <ol className="flex flex-col gap-0.5">
+          <ol className="flex flex-col gap-0.5 px-1">
             {element.props.steps.map((step) => (
-              <li key={step.title} className="flex min-h-6 items-center gap-2 text-sm">
+              <li key={step.title} className="flex min-h-7 items-center gap-2.5 text-sm">
                 <span>{STEP_ICON[step.status]}</span>
                 <span className="min-w-0 flex-1">
                   {tidyEmoji(step.title)}
@@ -703,7 +711,9 @@ export function GenUiView({
                     <span className="text-xs text-muted-foreground"> · {step.detail}</span>
                   ) : null}
                 </span>
-                {step.at ? <span className="text-xs text-muted-foreground">{step.at}</span> : null}
+                {step.at ? (
+                  <span className="text-xs text-muted-foreground tabular-nums">{step.at}</span>
+                ) : null}
               </li>
             ))}
           </ol>
@@ -714,9 +724,11 @@ export function GenUiView({
           <button
             type="button"
             onClick={() => run({ label: "Open", action: "open_url", url: element.props.url })}
-            className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-left hover:bg-accent"
+            className="gu-card gu-hover flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left"
           >
-            <Icon className="size-5 shrink-0 text-muted-foreground" />
+            <span className="gu-raised grid size-8 shrink-0 place-items-center rounded-lg">
+              <Icon className="size-4 text-muted-foreground" />
+            </span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium">{element.props.title}</span>
               <span className="block truncate text-xs text-muted-foreground">
@@ -726,60 +738,55 @@ export function GenUiView({
           </button>
         );
       }
+      case "Map":
+        return <MapView props={element.props} run={run} />;
       case "ImageTiles":
+        return <GalleryView images={element.props.images} run={run} />;
+      case "Gallery":
         return (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {element.props.images.map((image) => (
-              <button
-                key={image.url}
-                type="button"
-                disabled={!image.href}
-                onClick={() =>
-                  image.href && run({ label: "Open", action: "open_url", url: image.href })
-                }
-                className="flex flex-col gap-1 text-left"
-              >
-                <img
-                  src={image.url}
-                  alt={image.caption ?? ""}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="aspect-video w-full rounded-md bg-muted object-cover"
-                />
-                {image.caption ? (
-                  <span className="truncate text-xs text-muted-foreground">{image.caption}</span>
-                ) : null}
-              </button>
-            ))}
-          </div>
+          <GalleryView images={element.props.images} layout={element.props.layout} run={run} />
         );
+      case "Form": {
+        const { threadId } = element.props;
+        return (
+          <FormView
+            props={element.props}
+            onSubmit={async (text) => {
+              const thread = findThread(threadId);
+              if (!thread) {
+                toastManager.add({ type: "error", title: "That thread is not on this server" });
+                return false;
+              }
+              return send(thread, text);
+            }}
+          />
+        );
+      }
+      case "Callout":
+        return <CalloutView props={element.props} run={run} />;
+      case "Person":
+        return <PersonView props={element.props} run={run} />;
+      case "Code":
+        return <CodeView props={element.props} />;
+      case "Html":
+        return <HtmlView props={element.props} />;
       case "Signals":
         return (
-          <SignalsView
-            environmentId={environmentId}
-            props={element.props}
-            run={run}
-            findThread={findThread}
+          <RowList
+            rows={rowsOf({
+              $signals: {
+                ...(element.props.lane ? { lane: element.props.lane } : {}),
+                ...(element.props.threadIds ? { threadIds: element.props.threadIds } : {}),
+              },
+            })}
+            row={row}
           />
         );
     }
   };
 
-  const summary = specSummary(spec);
   return (
-    <div className="@container flex min-w-0 flex-col gap-2">
-      {summary.length >= 2 ? (
-        <div className="grid grid-cols-2 gap-2 @xl:grid-cols-4">
-          {summary.map((tile) => (
-            <MetricTile
-              key={tile.label}
-              label={tile.label}
-              value={String(tile.count)}
-              tone={tile.tone}
-            />
-          ))}
-        </div>
-      ) : null}
+    <div data-genui="" className="@container flex min-w-0 flex-col gap-2.5">
       {render(spec.root)}
       <ThreadPeek
         thread={peek ? findThread(peek.threadId) : null}

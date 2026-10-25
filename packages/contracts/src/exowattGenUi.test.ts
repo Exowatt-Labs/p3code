@@ -89,4 +89,71 @@ describe("parseGenUiSpec", () => {
       "error" in bad({ cal: { type: "Text", props: { content: "x" }, children: ["pick"] } }),
     ).toBe(true);
   });
+
+  it("accepts the v2 catalog: containers, widgets and live bindings", () => {
+    const dash = {
+      root: "g",
+      elements: {
+        g: { type: "Grid", props: { cols: 3 }, children: ["kpis", "tabs", "acc"] },
+        kpis: {
+          type: "Kpis",
+          props: {
+            items: [
+              { label: "Needs you", value: { $signals: { lane: "yellow" } } },
+              { label: "Spend", value: 41.5, delta: "+3%", trend: "up", spark: [1, 2, 3] },
+            ],
+          },
+        },
+        tabs: { type: "Tabs", props: { tabs: ["Board", "Chart"] }, children: ["kan", "chart"] },
+        kan: {
+          type: "Kanban",
+          props: {
+            lanes: [
+              { title: "Needs you", lane: "yellow", items: { $signals: { lane: "yellow" } } },
+              { title: "Mine", items: [{ $thread: "t1" }, { title: "Plain" }] },
+            ],
+          },
+        },
+        chart: {
+          type: "Chart",
+          props: { kind: "bar", labels: ["Mon", "Tue"], series: [{ name: "PRs", values: [2, 5] }] },
+        },
+        acc: { type: "Accordion", props: { items: [{ title: "More" }] }, children: ["form"] },
+        form: {
+          type: "Form",
+          props: {
+            threadId: "t1",
+            fields: [
+              { name: "when", label: "When", kind: "select", options: ["Sat", "Sun"] },
+              { name: "ok", label: "Book it", kind: "toggle" },
+            ],
+          },
+        },
+      },
+    };
+    expect(parseGenUiSpec(dash)).toEqual({ spec: dash });
+    const leaves = [
+      { type: "Progress", props: { label: "Build", value: 40 } },
+      { type: "Gauge", props: { label: "CPU", value: 71, unit: "%" } },
+      { type: "Map", props: { title: "Palma", lat: 25.77, lng: -80.19 } },
+      { type: "Gallery", props: { images: [{ url: "https://x.test/a.png" }], layout: "strip" } },
+      { type: "Callout", props: { title: "Heads up", lane: "info" } },
+      { type: "Person", props: { name: "Jill Rose", role: "Mom" } },
+      { type: "Code", props: { code: "+a\n-b", diff: true } },
+      { type: "Html", props: { html: "<b>hi</b>", height: 120 } },
+      { type: "Calendar", props: { days: [{ label: "Mon", blocks: [] }] } },
+    ];
+    for (const leaf of leaves) {
+      expect(parseGenUiSpec({ root: "x", elements: { x: leaf } })).toEqual({
+        spec: { root: "x", elements: { x: leaf } },
+      });
+    }
+    const bad = (x: unknown) => "error" in parseGenUiSpec({ root: "x", elements: { x } });
+    expect(bad({ type: "Map", props: { title: "x", lat: 95, lng: 0 } })).toBe(true);
+    expect(bad({ type: "Gallery", props: { images: [{ url: "data:image/png;base64,x" }] } })).toBe(
+      true,
+    );
+    expect(bad({ type: "Grid", props: { cols: 9 } })).toBe(true);
+    expect(bad({ type: "Html", props: { html: "x".repeat(30001) } })).toBe(true);
+  });
 });
