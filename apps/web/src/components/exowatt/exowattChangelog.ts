@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.178",
+    date: "2026-10-25",
+    upstream: "0.1.1",
     items: [
       "Orchestrator tab, generated views v2: cards now stand out on every theme (they used to blend into the background on Ember and other themes whose surface matches the canvas), with solid colored section headers and a clearer type scale. Agents can now build much richer views: grids, tabs, accordions, KPI tiles with trends and sparklines, progress bars and gauges, bar/line/area/donut charts, kanban boards of threads, a week calendar, map pins, galleries with a lightbox, forms that send your answers to a thread, callouts, person cards, code and diff snippets, and one-off sandboxed HTML visuals. Views can bind to live data, so thread rows and counts fill themselves in. The ⋯ menu on thread rows adds Yes and Restart.",
     ],
