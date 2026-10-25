@@ -59,3 +59,17 @@ export function sectionTone(title: string): { tone: SectionTone; label: string }
           : "neutral";
   return { tone, label: emoji && !fromEmoji ? `${emoji} ${rest}` : rest };
 }
+
+/** At most `max` characters, cut at a word with an ellipsis. */
+export function clip(text: string, max: number): string {
+  const flat = text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1") // markdown links keep their words
+    .replace(/[*_`#>]+/g, "")
+    .replace(/(^|\n)\s*(?:[-•]|\d+\.)\s+/g, "$1") // list markers
+    .replace(/\s+/g, " ")
+    .trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${space > max * 0.6 ? cut.slice(0, space) : cut}…`;
+}
