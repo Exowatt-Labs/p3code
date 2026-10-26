@@ -63,6 +63,7 @@ export function useExowattSidebarView(input: {
 }): ExowattSidebarView {
   const { threads, routeThreadKey, primaryEnvironmentId } = input;
   const sortMode = useClientSettings((s) => s["exowatt.sidebarSort"]);
+  const sortReversed = useClientSettings((s) => s["exowatt.sidebarSortReversed"]);
   const nestExpandedByDefault = useClientSettings((s) => s["exowatt.sidebarNestDispatched"]);
   const filterWindow = useClientSettings((s) => s["exowatt.sidebarFilterWindow"]);
   const thisDeviceOnly = useClientSettings((s) => s["exowatt.sidebarFilterThisDevice"]);
@@ -108,7 +109,7 @@ export function useExowattSidebarView(input: {
     }),
   ];
   const sortActive = (list: readonly EnvironmentThreadShell[]) =>
-    sortExowattSidebarThreads(list, { mode: sortMode, activityMsOf });
+    sortExowattSidebarThreads(list, { mode: sortMode, reversed: sortReversed, activityMsOf });
 
   const disclosure = useExowattSidebarSubagentDisclosure();
   const rowNestingByKey = new Map<string, ExowattSidebarRowNesting>();
@@ -135,6 +136,9 @@ export function useExowattSidebarView(input: {
   const control = createElement(ExowattSidebarThreadViewControl, {
     mode: sortMode,
     onModeChange: (mode) => void updateClientSettings({ "exowatt.sidebarSort": mode }),
+    reversed: sortReversed,
+    onReversedChange: (reversed) =>
+      void updateClientSettings({ "exowatt.sidebarSortReversed": reversed }),
     filter,
     onFilterChange: (patch) =>
       void updateClientSettings({

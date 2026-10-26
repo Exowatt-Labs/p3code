@@ -138,6 +138,27 @@ describe("sortExowattSidebarThreads", () => {
     ]);
   });
 
+  it("reverses each computed mode, still sinking malformed timestamps and keeping pins first", () => {
+    const threads = [
+      makeThread({ id: "pinned", pinnedAt: at(1), title: "m", latestUserMessageAt: at(1) }),
+      makeThread({ id: "old", title: "a", createdAt: at(1), latestUserMessageAt: at(10) }),
+      makeThread({ id: "broken", title: "z", createdAt: "bad", updatedAt: "bad" }),
+      makeThread({
+        id: "new",
+        title: "b",
+        createdAt: at(5),
+        runtime: exowattTestRuntime("running"),
+        latestUserMessageAt: at(30),
+      }),
+    ];
+    const sorted = (mode: "activity" | "created_at" | "name" | "status") =>
+      ids(sortExowattSidebarThreads(threads, { mode, reversed: true }));
+    expect(sorted("activity")).toEqual(["pinned", "old", "new", "broken"]);
+    expect(sorted("created_at")).toEqual(["pinned", "old", "new", "broken"]);
+    expect(sorted("name")).toEqual(["pinned", "broken", "new", "old"]);
+    expect(sorted("status")).toEqual(["pinned", "old", "broken", "new"]);
+  });
+
   it("keeps upstream's drag order in Manual mode", () => {
     const threads = [
       makeThread({ id: "second", activeOrderKey: "a2", latestUserMessageAt: at(50) }),
