@@ -33,6 +33,17 @@ export const EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS: readonly {
   { value: "manual", label: "Manual (drag to arrange)", icon: GripVerticalIcon },
 ];
 
+/** How each computed mode reads in its normal and reversed direction. */
+export const EXOWATT_SIDEBAR_THREAD_SORT_DIRECTION_LABELS: Record<
+  Exclude<ExowattSidebarThreadSortMode, "manual">,
+  { readonly normal: string; readonly reversed: string }
+> = {
+  activity: { normal: "Newest first", reversed: "Oldest first" },
+  created_at: { normal: "Newest first", reversed: "Oldest first" },
+  name: { normal: "A to Z", reversed: "Z to A" },
+  status: { normal: "Running first", reversed: "Idle first" },
+};
+
 export type ExowattSidebarActivityThread = Pick<
   SidebarThreadSummary,
   "createdAt" | "updatedAt" | "latestUserMessageAt" | "latestRun" | "unsettledAt"
@@ -119,6 +130,8 @@ export type ExowattSidebarSortableThread = ExowattSidebarActivityThread &
 
 export interface ExowattSidebarThreadSortOptions<T> {
   readonly mode: ExowattSidebarThreadSortMode;
+  /** Flips the mode's direction; malformed timestamps still sink. Manual ignores it. */
+  readonly reversed?: boolean | undefined;
   /** Overrides the activity anchor, e.g. a parent rolled up with its subagents. */
   readonly activityMsOf?: ((thread: T) => number) | undefined;
 }
@@ -148,8 +161,13 @@ export function sortExowattSidebarThreads<T extends ExowattSidebarSortableThread
     status:
       options.mode === "status" ? STATUS_RANK[resolveExowattSidebarThreadStatusGroup(thread)] : 0,
   }));
-  const byDescending = (left: number, right: number) =>
-    left === right ? 0 : right > left ? 1 : -1;
+  const direction = options.reversed ? -1 : 1;
+  const byDescending = (left: number, right: number) => {
+    if (left === right) return 0;
+    if (left === Number.NEGATIVE_INFINITY) return 1;
+    if (right === Number.NEGATIVE_INFINITY) return -1;
+    return (right > left ? 1 : -1) * direction;
+  };
   keyed.sort((left, right) => {
     let comparison = 0;
     switch (options.mode) {
@@ -160,10 +178,11 @@ export function sortExowattSidebarThreads<T extends ExowattSidebarSortableThread
         comparison = byDescending(left.created, right.created);
         break;
       case "name":
-        comparison = NAME_COLLATOR.compare(left.thread.title, right.thread.title);
+        comparison = NAME_COLLATOR.compare(left.thread.title, right.thread.title) * direction;
         break;
       case "status":
-        comparison = left.status - right.status || byDescending(left.activity, right.activity);
+        comparison =
+          (left.status - right.status) * direction || byDescending(left.activity, right.activity);
         break;
     }
     return (

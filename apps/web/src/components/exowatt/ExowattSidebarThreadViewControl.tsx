@@ -5,6 +5,8 @@ import type {
 } from "@t3tools/contracts/settings";
 import {
   ArchiveXIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   BellRingIcon,
   Clock3Icon,
   MonitorSmartphoneIcon,
@@ -35,7 +37,10 @@ import {
   countActiveExowattSidebarFilters,
   type ExowattSidebarFilterState,
 } from "./exowattSidebarFilter";
-import { EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS } from "./exowattSidebarThreadSort";
+import {
+  EXOWATT_SIDEBAR_THREAD_SORT_DIRECTION_LABELS,
+  EXOWATT_SIDEBAR_THREAD_SORT_OPTIONS,
+} from "./exowattSidebarThreadSort";
 import { EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS } from "./exowattSidebarProjectSort";
 
 /**
@@ -47,12 +52,16 @@ import { EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS } from "./exowattSidebarProjectSor
 export function ExowattSidebarThreadViewControl({
   mode,
   onModeChange,
+  reversed,
+  onReversedChange,
   filter,
   onFilterChange,
   onReset,
 }: {
   readonly mode: ExowattSidebarThreadSortMode;
   readonly onModeChange: (mode: ExowattSidebarThreadSortMode) => void;
+  readonly reversed: boolean;
+  readonly onReversedChange: (reversed: boolean) => void;
   readonly filter: ExowattSidebarFilterState;
   readonly onFilterChange: (patch: Partial<ExowattSidebarFilterState>) => void;
   /** Puts every filter back to its default (sort is a preference, not a filter). */
@@ -65,6 +74,8 @@ export function ExowattSidebarThreadViewControl({
   const label = isActive
     ? `Sort and filter threads (${activeCount} filter${activeCount === 1 ? "" : "s"} on)`
     : "Sort and filter threads";
+  const directionLabels =
+    mode === "manual" ? null : EXOWATT_SIDEBAR_THREAD_SORT_DIRECTION_LABELS[mode];
   const windowLabel =
     EXOWATT_SIDEBAR_FILTER_WINDOW_OPTIONS.find((option) => option.value === filter.window)
       ?.shortLabel ?? "All";
@@ -113,6 +124,34 @@ export function ExowattSidebarThreadViewControl({
             })}
           </MenuRadioGroup>
         </MenuGroup>
+        {directionLabels ? (
+          <>
+            <MenuSeparator />
+            <MenuGroup>
+              <MenuGroupLabel>Direction</MenuGroupLabel>
+              <MenuRadioGroup
+                value={reversed ? "reversed" : "normal"}
+                onValueChange={(value) => onReversedChange(value === "reversed")}
+              >
+                <MenuRadioItem value="normal" data-testid="exowatt-sidebar-sort-direction-normal">
+                  <span className="flex items-center gap-2">
+                    <ArrowDownIcon className="size-4 text-muted-foreground" />
+                    <span>{directionLabels.normal}</span>
+                  </span>
+                </MenuRadioItem>
+                <MenuRadioItem
+                  value="reversed"
+                  data-testid="exowatt-sidebar-sort-direction-reversed"
+                >
+                  <span className="flex items-center gap-2">
+                    <ArrowUpIcon className="size-4 text-muted-foreground" />
+                    <span>{directionLabels.reversed}</span>
+                  </span>
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuGroup>
+          </>
+        ) : null}
         {grouped ? (
           <>
             <MenuSeparator />

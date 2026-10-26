@@ -27,6 +27,14 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     ],
   },
   {
+    version: "0.1.1-exowatt.185",
+    date: "2026-10-26",
+    upstream: "0.1.1",
+    items: [
+      "Thread sorting has a direction now. In the sidebar's sort menu, or in Settings › Customize, pick Oldest first (or Z to A, or Idle first) to flip the list; pinned threads stay on top.",
+    ],
+  },
+  {
     version: "0.1.1-exowatt.183",
     date: "2026-10-26",
     upstream: "0.1.1",

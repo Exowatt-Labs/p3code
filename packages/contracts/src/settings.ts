@@ -457,6 +457,10 @@ export const ClientSettingsFields = Schema.Struct({
   "exowatt.sidebarSort": ExowattSidebarThreadSortMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE)),
   ),
+  // exowatt: flips the chosen sort (oldest first, Z to A, idle first). Manual ignores it.
+  "exowatt.sidebarSortReversed": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   "exowatt.statusLightBlink": ExowattStatusLightBlink.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_STATUS_LIGHT_BLINK)),
   ),
@@ -694,6 +698,7 @@ export const ClientSettingsPatch = Schema.Struct({
   "exowatt.newThreadSunrise": Schema.optionalKey(Schema.Boolean),
   "exowatt.sidebarDensity": Schema.optionalKey(ExowattSidebarDensity),
   "exowatt.sidebarSort": Schema.optionalKey(ExowattSidebarThreadSortMode),
+  "exowatt.sidebarSortReversed": Schema.optionalKey(Schema.Boolean),
   "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
