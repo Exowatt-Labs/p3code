@@ -34,6 +34,22 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     ],
   },
   {
+    version: "0.1.1-exowatt.189",
+    date: "2026-10-26",
+    upstream: "0.1.1",
+    items: [
+      "Generated views on the Orchestrator tab look calmer: sections are a plain title with a status dot and a thin line instead of bordered cards with coloured bands, the stats at the top are a single row of numbers, rows use one small icon, and only the main action is outlined.",
+    ],
+  },
+  {
+    version: "0.1.1-exowatt.187",
+    date: "2026-10-26",
+    upstream: "0.1.1",
+    items: [
+      "The sidebar's sort now applies with the Working shelf on too. Before, the shelf kept its own order, so picking Oldest first or another sort did nothing.",
+    ],
+  },
+  {
     version: "0.1.1-exowatt.185",
     date: "2026-10-26",
     upstream: "0.1.1",
