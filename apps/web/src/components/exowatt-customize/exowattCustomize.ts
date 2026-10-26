@@ -68,6 +68,7 @@ export type ExowattCustomizationSettings = Pick<
   | "exowatt.workspaceStateCallouts"
   | "exowatt.sidebarNestDispatched"
   | "exowatt.sidebarSort"
+  | "exowatt.sidebarSortReversed"
   | "exowatt.statusLightBlink"
 >;
 
@@ -84,6 +85,7 @@ export function selectExowattCustomization(settings: ClientSettings): ExowattCus
     "exowatt.workspaceStateCallouts": settings["exowatt.workspaceStateCallouts"],
     "exowatt.sidebarNestDispatched": settings["exowatt.sidebarNestDispatched"],
     "exowatt.sidebarSort": settings["exowatt.sidebarSort"],
+    "exowatt.sidebarSortReversed": settings["exowatt.sidebarSortReversed"],
     "exowatt.statusLightBlink": settings["exowatt.statusLightBlink"],
   };
 }

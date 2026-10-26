@@ -795,6 +795,7 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.statusLightBlink"]).toBe("standard");
     expect(settings["exowatt.sidebarDensity"]).toBe("compact");
     expect(settings["exowatt.sidebarSort"]).toBe("activity");
+    expect(settings["exowatt.sidebarSortReversed"]).toBe(false);
     expect(settings["exowatt.sidebarGroupByProject"]).toBe(false);
     expect(settings["exowatt.workspaceStateCallouts"]).toBe(true);
     expect(settings["exowatt.sidebarNestDispatched"]).toBe(false);
