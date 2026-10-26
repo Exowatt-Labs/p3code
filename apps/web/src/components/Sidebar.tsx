@@ -417,6 +417,8 @@ interface SidebarThreadPartitionInput {
   // the chosen sort mode orders Active (upstream's key order is the Manual mode).
   readonly filterThreads: ExowattSidebarView["filterThreads"];
   readonly sortActive: ExowattSidebarView["sortActive"];
+  // exowatt: a chosen sort mode outranks the Working shelf's return order.
+  readonly activeTimeOrdered: boolean;
 }
 
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
@@ -451,18 +453,18 @@ function resolveDraggedOrders(input: {
       ...others(settledThreads),
       applySidebarThreadDrop(thread, "settled", drag.occurredAt),
     ]).map(threadShellKey),
-    activeOrder: workingShelfEnabled
-      ? sortInboxThreadsByReturn(
-          [...others(activeThreads), applySidebarThreadDrop(thread, "active", drag.occurredAt)],
-          inboxReturns.returnedAt,
-        ).map(threadShellKey)
-      : input.exowattActiveTimeOrdered
-        ? input
-            .exowattSortActive([
-              ...others(activeThreads),
-              applySidebarThreadDrop(thread, "active", drag.occurredAt),
-            ])
-            .map(threadShellKey)
+    activeOrder: input.exowattActiveTimeOrdered
+      ? input
+          .exowattSortActive([
+            ...others(activeThreads),
+            applySidebarThreadDrop(thread, "active", drag.occurredAt),
+          ])
+          .map(threadShellKey)
+      : workingShelfEnabled
+        ? sortInboxThreadsByReturn(
+            [...others(activeThreads), applySidebarThreadDrop(thread, "active", drag.occurredAt)],
+            inboxReturns.returnedAt,
+          ).map(threadShellKey)
         : undefined,
   };
 }
@@ -547,6 +549,7 @@ function useSidebarThreads(input: {
     clockKey: `${nowMinute}:${snoozeWakeTick}`,
     filterThreads: exowattSidebarView.filterThreads,
     sortActive: exowattSidebarView.sortActive,
+    activeTimeOrdered: exowattSidebarView.activeTimeOrdered,
   });
   const partitionNextWakeAt = partition.snoozedThreads[0]?.snoozedUntil ?? null;
   if (partitionNextWakeAt !== nextSnoozeWakeAt) setNextSnoozeWakeAt(partitionNextWakeAt);
@@ -738,9 +741,12 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   // sort, or mixed-version fleets would render different pinned orders on
   // web and mobile from the same data.
   const sortedPinned = sortPinnedThreadsForSidebar(pinned);
-  const sortedActive = workingShelfEnabled
-    ? sortInboxThreadsByReturn(active, inboxReturns.returnedAt)
-    : input.sortActive(active); // exowatt: upstream's key order is the Manual mode.
+  // exowatt: upstream's order (key order, or return order with the Working
+  // shelf) is the Manual mode.
+  const sortedActive =
+    input.activeTimeOrdered || !workingShelfEnabled
+      ? input.sortActive(active)
+      : sortInboxThreadsByReturn(active, inboxReturns.returnedAt);
   return {
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
