@@ -376,6 +376,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["sidebar order recent activity created name status"],
   },
   {
+    id: "exowatt-sidebar-sort-direction",
+    title: "Thread sort direction",
+    to: "/settings/customize",
+    searchTerms: ["sidebar order reverse oldest first newest ascending descending"],
+  },
+  {
     id: "exowatt-session-state-callouts",
     title: "Session-state callouts",
     to: "/settings/customize",

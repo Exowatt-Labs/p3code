@@ -19,6 +19,7 @@ import { searchableSetting } from "../settings/settingsSearch";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { EXOWATT_SIDEBAR_PROJECT_SORT_OPTIONS } from "../exowatt/exowattSidebarProjectSort";
+import { EXOWATT_SIDEBAR_THREAD_SORT_DIRECTION_LABELS } from "../exowatt/exowattSidebarThreadSort";
 import { EXOWATT_ACCENT_PRESETS, selectExowattCustomization } from "./exowattCustomize";
 
 /*
@@ -203,6 +204,10 @@ function SidebarSection() {
     }
   };
 
+  const sortMode = settings["exowatt.sidebarSort"];
+  const directionLabels =
+    sortMode === "manual" ? null : EXOWATT_SIDEBAR_THREAD_SORT_DIRECTION_LABELS[sortMode];
+
   return (
     <SettingsSection id="exowatt-sidebar" title="Sidebar">
       <SettingsRow
@@ -301,6 +306,32 @@ function SidebarSection() {
           </Select>
         }
       />
+      {directionLabels ? (
+        <SettingsRow
+          {...searchableSetting("exowatt-sidebar-sort-direction")}
+          description="Flip the thread order, for example to keep the oldest threads at the top."
+          control={
+            <Select
+              value={settings["exowatt.sidebarSortReversed"] ? "reversed" : "normal"}
+              onValueChange={(value) =>
+                updateClientSettings({ "exowatt.sidebarSortReversed": value === "reversed" })
+              }
+            >
+              <SelectTrigger aria-label="Thread sort direction" className="w-40">
+                <SelectValue>
+                  {settings["exowatt.sidebarSortReversed"]
+                    ? directionLabels.reversed
+                    : directionLabels.normal}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="normal">{directionLabels.normal}</SelectItem>
+                <SelectItem value="reversed">{directionLabels.reversed}</SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+      ) : null}
     </SettingsSection>
   );
 }
