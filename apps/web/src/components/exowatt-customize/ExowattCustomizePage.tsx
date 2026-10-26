@@ -63,7 +63,7 @@ function ExowattExperimentalSection() {
     <SettingsSection icon={<FlaskConicalIcon className="size-4.5" />} title="Experimental">
       <SettingsRow
         title="Orchestrator tab"
-        description="A sidebar tab above Agents: chat with your orchestrator thread while every other thread reports live green, yellow and red signals. This device only."
+        description="A sidebar tab above Customize: chat with your orchestrator thread while every other thread reports live green, yellow and red signals. This device only."
         control={
           <Switch
             aria-label="Orchestrator tab"
