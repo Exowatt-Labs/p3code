@@ -268,7 +268,6 @@ function makeLocalCommandHarness(input: {
   readonly interruptRunBeforeOpenFailure?: boolean;
   readonly writeFailure?: unknown;
   readonly failReadsAfterRunning?: boolean;
-<<<<<<< HEAD
   readonly previousTurn?: {
     readonly runStatus: "failed" | "completed";
     readonly turnStatus: "running" | "completed" | "interrupted";
@@ -276,8 +275,7 @@ function makeLocalCommandHarness(input: {
     readonly liveSession?: boolean;
     readonly interruptFailure?: boolean;
     readonly interruptCurrentRun?: boolean;
-||||||| b72740852f
-=======
+  };
   readonly switchFailure?: unknown;
   readonly worktree?: {
     readonly path: string;
@@ -288,7 +286,6 @@ function makeLocalCommandHarness(input: {
     readonly branches?: ReadonlyArray<string>;
     readonly headCommitSha?: string;
     readonly branchCommitSha?: string;
->>>>>>> origin/exowatt/main
   };
 }) {
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
@@ -810,16 +807,12 @@ function makeLocalCommandHarness(input: {
     open,
     writeIfRunCurrent,
     startRootRun,
-<<<<<<< HEAD
     interruptTurn,
-||||||| b72740852f
-=======
     localStatus,
     invalidateLocalStatus,
     listLocalBranchNames,
     resolveCommit,
     reattachDetachedHead,
->>>>>>> origin/exowatt/main
     tryHandlePromptCommand,
     events,
     oldInstanceId,

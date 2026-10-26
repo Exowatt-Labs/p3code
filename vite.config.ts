@@ -582,13 +582,6 @@ export default defineConfig({
         rules: { "shadcn/no-arbitrary-values": "off" },
       },
       {
-<<<<<<< HEAD
-        // ESNext types allow APIs absent from Hermes; restrict shared client code, exempting Node tests.
-||||||| b72740852f
-        // Shared client code must not call APIs missing from Hermes. Our ESNext
-        // TypeScript target accepts them even when they would crash mobile at launch.
-        // Tests run on Node and are exempt.
-=======
         // exowatt: the pets panel and sprite are vendored from upstream pets and
         // keep their own pixel-art styling; restyling them would fork the vendor copy.
         files: ["apps/web/src/components/exowatt-pets/vendor/**"],
@@ -607,10 +600,7 @@ export default defineConfig({
         },
       },
       {
-        // Shared client code must not call APIs missing from Hermes. Our ESNext
-        // TypeScript target accepts them even when they would crash mobile at launch.
-        // Tests run on Node and are exempt.
->>>>>>> origin/exowatt/main
+        // ESNext types allow APIs absent from Hermes; restrict shared client code, exempting Node tests.
         files: [
           "apps/mobile/src/**",
           "packages/client-runtime/src/**",
@@ -628,6 +618,14 @@ export default defineConfig({
       {
         files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
         rules: { "t3code/react-effect-budget": "error" },
+      },
+      {
+        // exowatt: vendored pets stay an unforked copy; this sits after the budget so it wins.
+        files: ["apps/web/src/components/exowatt-pets/vendor/**"],
+        rules: {
+          "t3code/react-effect-budget": "off",
+          "t3code/no-test-timeout-or-unreasoned-skip": "off",
+        },
       },
       {
         // React Compiler caches use* functions only if they call a hook.

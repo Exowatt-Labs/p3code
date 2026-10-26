@@ -28,21 +28,12 @@ export function isExowattNoCompatibleRemoteServerError(
 }
 
 /**
- * Server compatibility token. The desktop accepts any installed remote P3
- * server whose token equals its own, regardless of release suffix or dev build,
- * so the remote is never refused for a mere version mismatch. Bump the revision
- * only when the desktop/server wire contract changes incompatibly (including an
- * upstream rebase that changes it). Written into the P3 server tarball manifest
- * as `exowattP3Compat` (scripts/lib/exowatt-remote-server-package.ts) and read
- * back by the remote probe (packages/ssh/src/exowattRemoteServer.ts).
- * `p3.3`: rebase onto upstream orchestration v2, whose WebSocket protocol v1
- * desktops and servers do not speak.
- * `p3.4`: rebase onto upstream 0.1.1 nightly, whose wire contract changed
- * (orchestration v2 secret requests and prompt-cache TTL, settings without the
- * per-driver `providers` map plus synced model favorites, new environment
- * capabilities), so a 0.0.46-based P3 server must not be reused.
+ * Server compatibility token, written into the P3 server tarball manifest as `exowattP3Compat` and
+ * read back by the remote probe. Any remote P3 server with an equal token is accepted, whatever its
+ * version. Bump it whenever the desktop/server wire contract changes (p3.3 orchestration v2,
+ * p3.4 upstream 0.1.1, p3.5 upstream 0.1.3: ungated new RPCs and commands, thread-tool `link`).
  */
-export const EXOWATT_P3_SERVER_COMPAT = "p3.4";
+export const EXOWATT_P3_SERVER_COMPAT = "p3.5";
 export const EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY = "exowattP3Compat";
 
 /**

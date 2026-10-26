@@ -1,10 +1,13 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { ClientSettingsPatch } from "@t3tools/contracts";
-import { useEffect } from "react";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { primaryServerSettingsAtom } from "../state/server";
-import { updateClientSettings, useClientSettingsHydrated } from "./useSettings";
+import {
+  isClientSettingsHydrated,
+  subscribeClientSettingsHydration,
+  updateClientSettings,
+} from "./useSettings";
 
 /**
  * Scoped per environment like the default theme: each environment's push is
@@ -51,29 +54,37 @@ function writeAppliedGeneration(storageKey: string, generation: string): void {
   }
 }
 
+function adoptClientSettingsPush(): void {
+  if (typeof window === "undefined") return;
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return;
+  const { exowattClientSettingsPush } = appAtomRegistry.get(primaryServerSettingsAtom);
+  const storageKey = `${APPLIED_CLIENT_SETTINGS_PUSH_STORAGE_PREFIX}${environmentId}`;
+  const generation = clientSettingsPushToApply({
+    environmentId,
+    setAt: exowattClientSettingsPush.setAt,
+    patch: exowattClientSettingsPush.patch,
+    appliedGeneration: readAppliedGeneration(storageKey),
+    hydrated: isClientSettingsHydrated(),
+  });
+  if (generation === null) return;
+  updateClientSettings(exowattClientSettingsPush.patch);
+  writeAppliedGeneration(storageKey, generation);
+}
+
 /**
  * Applies the environment's client-settings push (`client_settings_apply`
- * over MCP). Each push changes this client once -- live when connected, on the
- * next connect otherwise -- and then steps aside: a preference the user picks
- * afterwards wins until the environment pushes again.
+ * over MCP) for the life of the app. Each push changes this client once, live
+ * or on the next connect, then a preference the user picks wins until the next push.
  */
-export function useClientSettingsPushAdoption(): void {
-  const environmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const { exowattClientSettingsPush } = useAtomValue(primaryServerSettingsAtom);
-  const hydrated = useClientSettingsHydrated();
-
-  useEffect(() => {
-    if (typeof window === "undefined" || environmentId === null) return;
-    const storageKey = `${APPLIED_CLIENT_SETTINGS_PUSH_STORAGE_PREFIX}${environmentId}`;
-    const generation = clientSettingsPushToApply({
-      environmentId,
-      setAt: exowattClientSettingsPush.setAt,
-      patch: exowattClientSettingsPush.patch,
-      appliedGeneration: readAppliedGeneration(storageKey),
-      hydrated,
-    });
-    if (generation === null) return;
-    updateClientSettings(exowattClientSettingsPush.patch);
-    writeAppliedGeneration(storageKey, generation);
-  }, [environmentId, exowattClientSettingsPush, hydrated]);
+export function startClientSettingsPushAdoption(): () => void {
+  const unsubscribes = [
+    appAtomRegistry.subscribe(primaryEnvironmentIdAtom, adoptClientSettingsPush),
+    appAtomRegistry.subscribe(primaryServerSettingsAtom, adoptClientSettingsPush),
+    subscribeClientSettingsHydration(adoptClientSettingsPush),
+  ];
+  adoptClientSettingsPush();
+  return () => {
+    for (const unsubscribe of unsubscribes) unsubscribe();
+  };
 }

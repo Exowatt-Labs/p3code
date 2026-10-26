@@ -17,6 +17,7 @@ vi.mock(import("../ChatMarkdown"), async (importOriginal) => ({
 
 import { act, fakeTimers, render } from "../../../test/render";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
+import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { usePendingThreadRequests } from "./usePendingThreadRequests";
 
 const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
@@ -191,39 +192,37 @@ it("isolates drafts by environment, thread and request and discards only resolve
 
 // exowatt: free-text questions are answered in the composer.
 it("points a free-text question at the composer instead of showing no way to answer", async () => {
-  await act(async () =>
-    root.render(
-      <ComposerPendingUserInputPanel
-        pendingUserInputs={[
-          {
-            ...prompt,
-            requestId: RuntimeRequestId.make("request-free-text"),
-            questions: [
-              {
-                id: "value",
-                header: "Decision",
-                question: "Should I file the request, or will you take it directly?",
-                options: [],
-                multiSelect: false,
-              },
-            ],
-          },
-        ]}
-        cwd="/repo"
-        threadRef={threadRef}
-        disabled={false}
-        respondingRequestIds={[]}
-        answers={{}}
-        questionIndex={0}
-        onAdvance={() => {}}
-        onToggleOption={() => {}}
-        onDismiss={() => {}}
-      />,
-    ),
+  await using screen = await render(
+    <ComposerPendingUserInputPanel
+      pendingUserInputs={[
+        {
+          ...prompt,
+          requestId: RuntimeRequestId.make("request-free-text"),
+          questions: [
+            {
+              id: "value",
+              header: "Decision",
+              question: "Should I file the request, or will you take it directly?",
+              options: [],
+              multiSelect: false,
+            },
+          ],
+        },
+      ]}
+      cwd="/repo"
+      threadRef={threadRef}
+      disabled={false}
+      respondingRequestIds={[]}
+      answers={{}}
+      questionIndex={0}
+      onAdvance={() => {}}
+      onToggleOption={() => {}}
+      onDismiss={() => {}}
+    />,
   );
 
-  expect(container.textContent).toContain(
-    "Should I file the request, or will you take it directly?",
-  );
-  expect(container.textContent).toContain("Type your answer in the composer below.");
+  await expect
+    .element(screen.getByText("Should I file the request, or will you take it directly?"))
+    .toBeVisible();
+  await expect.element(screen.getByText("Type your answer in the composer below.")).toBeVisible();
 });

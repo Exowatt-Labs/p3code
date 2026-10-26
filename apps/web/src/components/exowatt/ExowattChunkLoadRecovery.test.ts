@@ -12,7 +12,7 @@ describe("ExowattChunkLoadRecovery", () => {
   it("renders one restart action instead of a broken route", () => {
     const html = renderToStaticMarkup(createElement(ExowattChunkLoadRecovery));
 
-    assert.include(html, "P3 was updated — restart to continue.");
+    assert.include(html, "P3 was updated. Restart to continue.");
     assert.include(html, "Restart P3");
     assert.include(html, 'role="alert"');
   });

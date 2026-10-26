@@ -33,14 +33,10 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as ServerConfig from "./config.ts";
 import { withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
-<<<<<<< HEAD
 import {
   guardHttpResponseWriteErrors,
   rejectRequestsUntilServing,
 } from "./httpResponseErrorGuard.ts";
-||||||| b72740852f
-import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
-=======
 // exowatt: harness MCP connector auto-connect.
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 // exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
@@ -51,8 +47,6 @@ import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIco
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
 import { voiceTranscriptionRouteLayer } from "./voice/ExowattVoiceTranscriptionRoute.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
-import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
->>>>>>> origin/exowatt/main
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";

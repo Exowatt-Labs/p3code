@@ -34,19 +34,6 @@ import {
   type ProviderOptionSelection,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-<<<<<<< HEAD
-||||||| b72740852f
-import {
-  collectAssistantCitations,
-  serializeAssistantCitation,
-} from "@t3tools/shared/assistantCitations";
-=======
-import {
-  collectAssistantCitations,
-  serializeAssistantCitation,
-} from "@t3tools/shared/assistantCitations";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
->>>>>>> origin/exowatt/main
 
 const CODEX_INSTANCE = ProviderInstanceId.make("codex");
 const CODEX_SECONDARY_INSTANCE = ProviderInstanceId.make("codex_secondary");
@@ -1330,25 +1317,6 @@ describe("composerDraftStore modelSelection", () => {
     resetComposerDraftStore();
   });
 
-<<<<<<< HEAD
-  it("retains a pick matching cached state until the live shell confirms it", () => {
-    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId, "cached");
-    const pick = h.model();
-    useComposerDraftStore.getState().setModelSelection(threadRef, pick, { explicit: true });
-    h.flush();
-    const before = draftFor(threadId, TEST_ENVIRONMENT_ID);
-    expect(before?.modelSelectionByProvider[pick.instanceId]).toEqual(pick);
-||||||| b72740852f
-  it("stores a model selection in the draft", () => {
-    const store = useComposerDraftStore.getState();
-    store.setModelSelection(
-      threadRef,
-      modelSelection(CODEX_DRIVER, "gpt-5.3-codex", {
-        reasoningEffort: "xhigh",
-        fastMode: true,
-      }),
-    );
-=======
   // exowatt: send-time reads see a selection made moments before sending.
   it("reads a just-picked model from the store without waiting for a render", () => {
     const store = useComposerDraftStore.getState();
@@ -1395,16 +1363,13 @@ describe("composerDraftStore modelSelection", () => {
     expect(sendState.selectedModel).toBe("anthropic/claude-sol-5-1");
   });
 
-  it("stores a model selection in the draft", () => {
-    const store = useComposerDraftStore.getState();
-    store.setModelSelection(
-      threadRef,
-      modelSelection(CODEX_DRIVER, "gpt-5.3-codex", {
-        reasoningEffort: "xhigh",
-        fastMode: true,
-      }),
-    );
->>>>>>> origin/exowatt/main
+  it("retains a pick matching cached state until the live shell confirms it", () => {
+    const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId, "cached");
+    const pick = h.model();
+    useComposerDraftStore.getState().setModelSelection(threadRef, pick, { explicit: true });
+    h.flush();
+    const before = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(before?.modelSelectionByProvider[pick.instanceId]).toEqual(pick);
 
     for (const status of ["empty", "synchronizing", "cached"] as const) {
       h.setStatus(status);
@@ -1488,7 +1453,22 @@ describe("composerDraftStore modelSelection", () => {
     h.update({ modelSelection: primary });
     const fallback = deriveEffectiveComposerModelState({
       draft: before,
-      providers: [],
+      // exowatt: P3's default driver is Phi, so the primary needs a Codex snapshot to resolve.
+      providers: [
+        {
+          instanceId: CODEX_INSTANCE,
+          driver: CODEX_DRIVER,
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          models: [{ slug: DEFAULT_MODEL, name: DEFAULT_MODEL, isCustom: false, capabilities: {} }],
+          slashCommands: [],
+          skills: [],
+        },
+      ],
       selectedProvider: CODEX_DRIVER,
       selectedInstanceId: CODEX_INSTANCE,
       threadModelSelection: h.model(),
@@ -1721,47 +1701,6 @@ describe("composerDraftStore per-model sticky options", () => {
   });
 });
 
-<<<<<<< HEAD
-||||||| b72740852f
-describe("composerDraftStore setModelSelection", () => {
-  const threadId = ThreadId.make("thread-model");
-  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
-
-  beforeEach(() => {
-    resetComposerDraftStore();
-  });
-
-  it("keeps explicit model overrides instead of coercing to null", () => {
-    const store = useComposerDraftStore.getState();
-
-    store.setModelSelection(threadRef, modelSelection(CODEX_DRIVER, "gpt-5.3-codex"));
-
-    expect(
-      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
-    ).toEqual(modelSelection(CODEX_DRIVER, "gpt-5.3-codex"));
-  });
-});
-
-=======
-describe("composerDraftStore setModelSelection", () => {
-  const threadId = ThreadId.make("thread-model");
-  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
-
-  beforeEach(() => {
-    resetComposerDraftStore();
-  });
-
-  it("keeps explicit model overrides instead of coercing to null", () => {
-    const store = useComposerDraftStore.getState();
-
-    store.setModelSelection(threadRef, modelSelection(CODEX_DRIVER, "gpt-5.3-codex"));
-
-    expect(
-      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
-    ).toEqual(modelSelection(CODEX_DRIVER, "gpt-5.3-codex"));
-  });
-});
-
 describe("composerDraftStore live model selection", () => {
   const threadId = ThreadId.make("thread-live-model");
   const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
@@ -1866,7 +1805,6 @@ describe("composerDraftStore live model selection", () => {
   });
 });
 
->>>>>>> origin/exowatt/main
 describe("composerDraftStore sticky composer settings", () => {
   beforeEach(() => {
     resetComposerDraftStore();

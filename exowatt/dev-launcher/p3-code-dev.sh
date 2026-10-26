@@ -54,9 +54,11 @@ T3_HOME="${P3_DEV_T3_HOME:-$HOME/.t3-p3-dev}"
 PROD_PROCESS_NAME="P3 Code"
 # Rows that make a server act on its own (scheduled tasks, pending effects and
 # launches, provider runtime, sessions). They are cleared in the copy so the
-# dev server never repeats work production already owns; the same set
-# upstream's migrate-dev-db clears (apps/server/scripts/migrate-dev-db.ts).
-SIDE_EFFECT_TABLES="scheduled_tasks orchestration_v2_effect_outbox orchestration_v2_thread_launch_workflows orchestration_command_receipts provider_session_runtime auth_sessions auth_pairing_links"
+# dev server never repeats work production already owns: upstream's
+# migrate-dev-db set (apps/server/scripts/migrate-dev-db.ts) plus the webhook
+# tables that reference scheduled_tasks, which survive here because foreign
+# keys are off in this sqlite3 session (pending rows carry a task to run).
+SIDE_EFFECT_TABLES="scheduled_tasks scheduled_task_webhook_pending scheduled_task_webhook_replay_keys orchestration_v2_effect_outbox orchestration_v2_thread_launch_workflows orchestration_command_receipts provider_session_runtime auth_sessions auth_pairing_links"
 
 LOG_DIR="${P3_DEV_LOG_DIR:-$HOME/Library/Logs/$APP_NAME}"
 STATE_DIR="${P3_DEV_STATE_DIR:-$HOME/Library/Application Support/$APP_NAME}"
@@ -172,8 +174,9 @@ snapshot_production_state() {
   fi
   # Runs that were live in production when the copy was taken must not be
   # resumed by dev: upstream's restart continuation would start a second agent
-  # on the same thread and repo. Turn it off in the copy, including any
-  # per-project override.
+  # on the same thread and repo. Idle compaction would likewise send `/compact`
+  # turns to threads production owns. Turn both off in the copy, including any
+  # per-project or per-provider-instance override.
   if [ -f "$dst/settings.json" ]; then
     node -e '
       const fs = require("fs"), file = process.argv[1];
@@ -181,10 +184,14 @@ snapshot_production_state() {
       const strip = (value) => {
         if (!value || typeof value !== "object") return;
         delete value.continueThreadsAfterServerUpdate;
+        delete value.idleCompaction;
+        delete value.compactIdleThreads;
         Object.values(value).forEach(strip);
       };
       strip(settings);
       settings.continueThreadsAfterServerUpdate = false;
+      settings.idleCompaction = "off";
+      settings.compactIdleThreads = false;
       fs.writeFileSync(file, JSON.stringify(settings, null, 2) + "\n");
     ' "$dst/settings.json" || fail "Could not prepare the dev copy of settings.json."
   fi
@@ -257,7 +264,7 @@ notify "P3 Dev live · $(short HEAD)${SUFFIX}${OFFLINE}"
 # 4. Install dependencies only when the lockfile changed (or never installed).
 #    Non-interactive on purpose: without a TTY pnpm must never wait on a prompt
 #    (e.g. "purge node_modules?") — the app would look hung. Deliberately NOT
-#    CI=true: pnpm 11 records the install's settings in node_modules, and a
+#    CI=true: pnpm 11+ records the install's settings in node_modules, and a
 #    CI-mode install differs from what `pnpm exec` later expects, so every run
 #    (both watchers at once) re-installed "+3 packages" and raced each other.
 LOCK_SHA="$(shasum -a 256 pnpm-lock.yaml | cut -d' ' -f1)"
@@ -322,10 +329,11 @@ case "$LAUNCHER_APP" in *.app) export T3CODE_DEV_RELAUNCH_APP="$LAUNCHER_APP" ;;
 P3_DEV_GIT_SHA="$(git rev-parse --short=7 HEAD)"
 export P3_DEV_GIT_SHA
 unset ELECTRON_RUN_AS_NODE T3_SERVICE_LAUNCHER_CONTEXT T3_BOOT_SERVICE_UNIT
-# pnpm 11 re-verifies (and reinstalls) dependencies before every `pnpm exec`;
+# pnpm 11+ re-verifies (and reinstalls) dependencies before every `pnpm exec`;
 # two of them starting at once race in node_modules and one dies. The launcher
 # already installed above, so both skip it. (The `--config.` flag is the only
-# form pnpm honours here; npm_config_verify_deps_before_run is ignored.)
+# form pnpm honours here; npm_config_verify_deps_before_run is ignored. Re-checked
+# on pnpm 12.14: still on by default, and this flag still skips it.)
 perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or die "exec: $!"' -- \
   bash -c '
     (cd apps/server && exec pnpm --config.verifyDepsBeforeRun=false exec vp pack --watch) >"$1" 2>&1 &

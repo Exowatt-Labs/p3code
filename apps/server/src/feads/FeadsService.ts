@@ -184,8 +184,8 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
         ),
       );
 
-  const configure: FeadsService["Service"]["configure"] = (input) =>
-    Effect.gen(function* () {
+  const configure: FeadsService["Service"]["configure"] = Effect.fn("FeadsService.configure")(
+    function* (input) {
       const current = yield* Ref.get(stateRef);
       const resolvedBefore = resolve(current);
       let stored: FeadsStoredConfig = { ...current.stored };
@@ -237,64 +237,63 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
       }));
       yield* PubSub.publish(configChanges, resolve(next));
       return toStatus(next);
-    });
+    },
+  );
 
-  const clear: FeadsService["Service"]["clear"] = () =>
-    Effect.gen(function* () {
-      yield* secrets.remove(FEADS_CONFIG_SECRET).pipe(
-        Effect.mapError(
-          (error) =>
-            new ExowattFeadsError({
-              operation: "clear",
-              reason: redactFeadsSecrets(error.message),
-            }),
+  const clear: FeadsService["Service"]["clear"] = Effect.fn("FeadsService.clear")(function* () {
+    yield* secrets.remove(FEADS_CONFIG_SECRET).pipe(
+      Effect.mapError(
+        (error) =>
+          new ExowattFeadsError({
+            operation: "clear",
+            reason: redactFeadsSecrets(error.message),
+          }),
+      ),
+    );
+    // The publisher reports its own state once it notices the token is gone.
+    const next = yield* transition((state) => ({
+      stored: EMPTY_FEADS_STORED_CONFIG,
+      actor: null,
+      lastPollAt: null,
+      lastError: null,
+      presence: state.presence,
+    }));
+    yield* PubSub.publish(configChanges, resolve(next));
+    return toStatus(next);
+  });
+
+  const test: FeadsService["Service"]["test"] = Effect.fn("FeadsService.test")(function* () {
+    const resolved = yield* resolvedConfig;
+    if (resolved.token === null) {
+      return { ok: false, actor: null, error: "not_configured" } satisfies ExowattFeadsTestResult;
+    }
+    const outcome = yield* http
+      .request({
+        method: "GET",
+        url: feadsIdentityProbeUrl(resolved.baseUrl),
+        token: resolved.token,
+      })
+      .pipe(
+        Effect.map((response) => decodeFeadsIdentity(response.status, response.json)),
+        Effect.catch((error) =>
+          Effect.succeed({
+            ok: false as const,
+            error: redactFeadsSecrets(`${error.reason}: ${error.detail}`),
+          }),
         ),
       );
-      // The publisher reports its own state once it notices the token is gone.
-      const next = yield* transition((state) => ({
-        stored: EMPTY_FEADS_STORED_CONFIG,
-        actor: null,
-        lastPollAt: null,
-        lastError: null,
-        presence: state.presence,
-      }));
-      yield* PubSub.publish(configChanges, resolve(next));
-      return toStatus(next);
-    });
+    yield* transition((state) =>
+      outcome.ok
+        ? { ...state, actor: outcome.actor, lastError: null }
+        : { ...state, lastError: outcome.error },
+    );
+    return outcome.ok
+      ? { ok: true, actor: outcome.actor, error: null }
+      : { ok: false, actor: null, error: outcome.error };
+  });
 
-  const test: FeadsService["Service"]["test"] = () =>
-    Effect.gen(function* () {
-      const resolved = yield* resolvedConfig;
-      if (resolved.token === null) {
-        return { ok: false, actor: null, error: "not_configured" } satisfies ExowattFeadsTestResult;
-      }
-      const outcome = yield* http
-        .request({
-          method: "GET",
-          url: feadsIdentityProbeUrl(resolved.baseUrl),
-          token: resolved.token,
-        })
-        .pipe(
-          Effect.map((response) => decodeFeadsIdentity(response.status, response.json)),
-          Effect.catch((error) =>
-            Effect.succeed({
-              ok: false as const,
-              error: redactFeadsSecrets(`${error.reason}: ${error.detail}`),
-            }),
-          ),
-        );
-      yield* transition((state) =>
-        outcome.ok
-          ? { ...state, actor: outcome.actor, lastError: null }
-          : { ...state, lastError: outcome.error },
-      );
-      return outcome.ok
-        ? { ok: true, actor: outcome.actor, error: null }
-        : { ok: false, actor: null, error: outcome.error };
-    });
-
-  const recordPoll: FeadsService["Service"]["recordPoll"] = (report) =>
-    Effect.gen(function* () {
+  const recordPoll: FeadsService["Service"]["recordPoll"] = Effect.fn("FeadsService.recordPoll")(
+    function* (report) {
       const now = yield* DateTime.now;
       yield* transition((state) => ({
         ...state,
@@ -302,7 +301,8 @@ export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServ
         lastError: report.error === null ? null : redactFeadsSecrets(report.error),
         ...(report.actor === undefined ? {} : { actor: report.actor }),
       }));
-    });
+    },
+  );
 
   const recordPresence: FeadsService["Service"]["recordPresence"] = (presence) =>
     mutex.withPermits(1)(

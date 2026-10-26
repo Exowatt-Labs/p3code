@@ -1,15 +1,7 @@
 /**
- * Exowatt: Phi workspace-state contract v1, the P3 sink.
- *
- * Source of truth: https://dev-tools.docs.exowatt.com/proposals/workspace-state-contract/
- *
- * At `agent_settled` Phi appends one custom session entry of type
- * `workspace-state` describing how the turn ended. RPC mode forwards the
- * append as `{ type: "entry_appended", entry: { type: "custom", customType,
- * data } }`, and the hook that writes it is awaited before `agent_settled`, so
- * the record reaches P3 while the turn is still open. Settled records are
- * stored as turn items; `awaiting-human` is a passive hand-back.
- *
+ * Exowatt: P3 sink for Phi's workspace-state contract v1 (dev-tools.docs.exowatt.com proposal).
+ * Phi appends one `workspace-state` custom entry at `agent_settled` (RPC `entry_appended`, before
+ * the turn closes); it is stored as a turn item and `awaiting-human` is a passive hand-back.
  * Older Phi builds emit nothing, so a missing or malformed record is `undefined`.
  */
 import { piRecordField, piRecordString } from "@t3tools/provider-pi/server";

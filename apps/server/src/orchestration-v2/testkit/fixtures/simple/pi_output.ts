@@ -24,28 +24,16 @@ function lastPiResponseData(transcript: ProviderReplayTranscript, command: strin
   return field(frame, "data");
 }
 
-<<<<<<< HEAD
-/** Settled Pi usage uses each recorded get_session_stats response in order, not the last streaming total. */
-||||||| b72740852f
-/**
- * Pi reports usage only through `get_session_stats`, read once per settled
- * turn: each completed provider turn carries the stats response recorded for
- * it, in order, not the last live streaming total.
- */
-=======
 function count(value: unknown, key: string): number {
   const raw = field(value, key);
   return typeof raw === "number" ? raw : 0;
 }
 
 /**
- * A settled turn's context usage is its last assistant message's real usage,
- * read from the recorded `message_end` (input includes cache reads and
- * writes). The `get_session_stats` read once per settled turn only supplies
- * the window; its estimate and session-wide totals are a fallback for turns
- * without message usage. The turn's own tokens sum every assistant message.
+ * exowatt: a settled turn's usage is its last assistant `message_end` usage (input includes cache
+ * reads and writes); `get_session_stats` only supplies the window, falling back for turns without
+ * message usage. The turn's own tokens sum every assistant message.
  */
->>>>>>> origin/exowatt/main
 export function assertPiSettledTokenUsage(
   result: OrchestratorV2ScenarioResult,
   transcript: ProviderReplayTranscript,

@@ -31,15 +31,9 @@ export function queuedRunsInDeliveryOrder(
     });
 }
 
-/**
- * The held queued runs that a completed newer run has overtaken. A held queue
- * waits for the user, but a message sent or forwarded to the idle thread
- * starts past it; once that newer run completes, the thread has moved on and
- * the older messages would otherwise wait forever, unseen, and block settling.
- * They drain instead. A newer run that was stopped, failed or cancelled keeps
- * the hold, and so does an automatic run (a notification, a delegated
- * completion or a scheduled/webhook task), which nobody sent to the thread.
- */
+// Held runs a completed newer user run overtook; left held they would block
+// settling forever. A stopped, failed or cancelled newer run keeps the hold, as
+// does an automatic run (notification, delegated completion, scheduled task).
 export function heldRunsOvertakenBy(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
   endedRunId: OrchestrationV2Run["id"],

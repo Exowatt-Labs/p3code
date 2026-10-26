@@ -4363,16 +4363,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const reattachDetachedHead: GitVcsDriver.GitVcsDriver["Service"]["reattachDetachedHead"] =
     Effect.fn("reattachDetachedHead")(function* (input) {
       if (!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(input.expectedSha)) {
-        return yield* Effect.fail(
-          new GitCommandError({
-            ...gitCommandContext({
-              operation: "GitVcsDriver.reattachDetachedHead",
-              cwd: input.cwd,
-              args: [],
-            }),
-            detail: "Expected commit is not a Git object ID.",
+        return yield* new GitCommandError({
+          ...gitCommandContext({
+            operation: "GitVcsDriver.reattachDetachedHead",
+            cwd: input.cwd,
+            args: [],
           }),
-        );
+          detail: "Expected commit is not a Git object ID.",
+        });
       }
       yield* executeGit(
         "GitVcsDriver.reattachDetachedHead.validateBranch",
@@ -4407,9 +4405,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         branchSha.trim() !== input.expectedSha ||
         detachedSha.trim() !== input.expectedSha
       ) {
-        return yield* Effect.fail(
-          failure("Detached HEAD or recorded branch changed before reattachment."),
-        );
+        return yield* failure("Detached HEAD or recorded branch changed before reattachment.");
       }
       // Git's HEAD reflog records the actual detached OID at checkout, even
       // when another process commits after our preflight. Without that journal
@@ -4421,8 +4417,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         { allowNonZeroExit: true, timeoutMs: 5_000 },
       );
       if (headReflog.exitCode !== 0) {
-        return yield* Effect.fail(
-          failure("HEAD reflog is unavailable; cannot safely reattach the detached commit."),
+        return yield* failure(
+          "HEAD reflog is unavailable; cannot safely reattach the detached commit.",
         );
       }
       const reflogAction = `t3-reattach-${NodeCrypto.randomUUID()}`;
@@ -4474,17 +4470,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         detachedCommit === undefined ||
         !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(detachedCommit)
       ) {
-        return yield* Effect.fail(
-          failure(
-            "Could not recover the pre-switch detached commit from the HEAD reflog; inspect Git state.",
-          ),
+        return yield* failure(
+          "Could not recover the pre-switch detached commit from the HEAD reflog; inspect Git state.",
         );
       }
       if (entry !== 0) {
-        return yield* Effect.fail(
-          failure(
-            `HEAD moved again during reattachment; original detached commit ${detachedCommit} is in the Git reflog.`,
-          ),
+        return yield* failure(
+          `HEAD moved again during reattachment; original detached commit ${detachedCommit} is in the Git reflog.`,
         );
       }
       if (
@@ -4505,12 +4497,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             { timeoutMs: 10_000 },
           ),
         );
-        return yield* Effect.fail(
-          failure(
-            restored._tag === "Success"
-              ? "Detached HEAD or recorded branch moved during reattachment; original detached commit restored."
-              : `Detached HEAD or recorded branch moved during reattachment; inspect Git reflog and recover commit ${detachedCommit}.`,
-          ),
+        return yield* failure(
+          restored._tag === "Success"
+            ? "Detached HEAD or recorded branch moved during reattachment; original detached commit restored."
+            : `Detached HEAD or recorded branch moved during reattachment; inspect Git reflog and recover commit ${detachedCommit}.`,
         );
       }
       const postCheckoutStatus = yield* runGitStdout(
@@ -4530,12 +4520,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             { timeoutMs: 10_000 },
           ),
         );
-        return yield* Effect.fail(
-          failure(
-            restored._tag === "Success"
-              ? "Worktree changed during reattachment; detached commit restored with edits intact."
-              : `Worktree changed during reattachment; inspect Git state and recover commit ${detachedCommit} without discarding edits.`,
-          ),
+        return yield* failure(
+          restored._tag === "Success"
+            ? "Worktree changed during reattachment; detached commit restored with edits intact."
+            : `Worktree changed during reattachment; inspect Git state and recover commit ${detachedCommit} without discarding edits.`,
         );
       }
       return { refName: input.refName };
@@ -4677,7 +4665,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     remoteExists,
     remoteBranchExists,
     resolveRemoteTrackingCommit,
-<<<<<<< HEAD
     resolveWorktreeBaseRemote,
     fetchWorktreeBaseCommit: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, fetchWorktreeBaseCommit(input));
@@ -4709,31 +4696,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     switchRef: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, switchRef(input));
     }),
-||||||| b72740852f
-    fetchRemoteBranch: (input) => withListRefsInvalidation(input.cwd, fetchRemoteBranch(input)),
-    fetchRemoteTrackingBranch: (input) =>
-      withListRefsInvalidation(input.cwd, fetchRemoteTrackingBranch(input)),
-    setBranchUpstream: (input) => withListRefsInvalidation(input.cwd, setBranchUpstream(input)),
-    removeWorktree: (input) => withListRefsInvalidation(input.cwd, removeWorktree(input)),
-    pruneWorktrees: (input) => withListRefsInvalidation(input.cwd, pruneWorktrees(input)),
-    deleteLocalBranch: (input) => withListRefsInvalidation(input.cwd, deleteLocalBranch(input)),
-    renameBranch: (input) => withListRefsInvalidation(input.cwd, renameBranch(input)),
-    createRef: (input) => withListRefsInvalidation(input.cwd, createRef(input)),
-    switchRef: (input) => withListRefsInvalidation(input.cwd, switchRef(input)),
-=======
-    fetchRemoteBranch: (input) => withListRefsInvalidation(input.cwd, fetchRemoteBranch(input)),
-    fetchRemoteTrackingBranch: (input) =>
-      withListRefsInvalidation(input.cwd, fetchRemoteTrackingBranch(input)),
-    setBranchUpstream: (input) => withListRefsInvalidation(input.cwd, setBranchUpstream(input)),
-    removeWorktree: (input) => withListRefsInvalidation(input.cwd, removeWorktree(input)),
-    pruneWorktrees: (input) => withListRefsInvalidation(input.cwd, pruneWorktrees(input)),
-    deleteLocalBranch: (input) => withListRefsInvalidation(input.cwd, deleteLocalBranch(input)),
-    renameBranch: (input) => withListRefsInvalidation(input.cwd, renameBranch(input)),
-    createRef: (input) => withListRefsInvalidation(input.cwd, createRef(input)),
-    switchRef: (input) => withListRefsInvalidation(input.cwd, switchRef(input)),
-    reattachDetachedHead: (input) =>
-      withListRefsInvalidation(input.cwd, reattachDetachedHead(input)),
->>>>>>> origin/exowatt/main
+    reattachDetachedHead: Effect.fnUntraced(function* (input) {
+      return yield* withListRefsInvalidation(input.cwd, reattachDetachedHead(input));
+    }),
     initRepo: initRepoWithListRefsInvalidation,
     listLocalBranchNames,
     listWorktreePaths,

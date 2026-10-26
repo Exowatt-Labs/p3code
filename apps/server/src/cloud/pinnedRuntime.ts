@@ -23,15 +23,11 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ProcessRunner from "../processRunner.ts";
-<<<<<<< HEAD
 import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceProtocol.ts";
-||||||| b72740852f
-=======
 import {
   currentExowattP3ServerDetection,
   exowattP3ServerRefusalReason,
 } from "./exowattP3Server.ts";
->>>>>>> origin/exowatt/main
 
 const PINNED_RUNTIME_DIR = "runtime";
 const PINNED_RUNTIME_INSTALL_TIMEOUT = Duration.minutes(10);

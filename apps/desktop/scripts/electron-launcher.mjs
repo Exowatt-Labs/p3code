@@ -414,19 +414,7 @@ function buildMacLauncher(electronBinaryPath) {
   );
   patchHelperBundleInfoPlists(targetAppBundlePath);
   if (isDevelopment) {
-<<<<<<< HEAD
     // Electron.app's executable name keeps default-app mode active without making app.isPackaged true.
-||||||| b72740852f
-    // Launching the node_modules copy makes macOS associate the process (and Dock label) with
-    // Electron.app even though this bundle's Info.plist has the T3 Code name. Its conventional
-    // executable name also keeps Electron's default-app runtime in development mode instead of
-    // making app.isPackaged report true.
-=======
-    // Launching the node_modules copy makes macOS associate the process (and Dock label) with
-    // Electron.app even though this bundle's Info.plist has the P3 Code name. Its conventional
-    // executable name also keeps Electron's default-app runtime in development mode instead of
-    // making app.isPackaged report true.
->>>>>>> origin/exowatt/main
     writeDevelopmentEnvironmentScript();
     writeDevelopmentLauncherScript(launcherBinaryPath, runtimeElectronBinaryPath);
   }

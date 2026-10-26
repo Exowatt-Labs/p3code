@@ -44,7 +44,7 @@ describe("installThreadLinkNavigation", () => {
     const cleanup = installThreadLinkNavigation({
       eventTarget: harness.eventTarget,
       getApplicationHref: () => "http://app.local/env-a/current",
-      currentEnvironmentId: "env-a" as never,
+      getCurrentEnvironmentId: () => "env-a" as never,
       getKnownThreads: () => [{ environmentId: "env-a", id: "thread-1" }] as never,
       navigate,
     });
@@ -69,7 +69,7 @@ describe("installThreadLinkNavigation", () => {
     const cleanup = installThreadLinkNavigation({
       eventTarget: harness.eventTarget,
       getApplicationHref: () => "http://app.local/",
-      currentEnvironmentId: "env-a" as never,
+      getCurrentEnvironmentId: () => "env-a" as never,
       getKnownThreads: () => [{ environmentId: "env-a", id: "thread-1" }] as never,
       navigate,
     });

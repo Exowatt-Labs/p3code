@@ -97,15 +97,10 @@ export const make = Effect.gen(function* () {
             return yield* textGeneration.generateThreadTitle({ ...input, linkedContext });
           }),
         ),
-<<<<<<< HEAD
       );
     }),
-||||||| b72740852f
-      ),
-=======
-      ),
-    generateThreadIcon: (input) =>
-      resolveInstance(registry, "generateThreadIcon", input.modelSelection.instanceId).pipe(
+    generateThreadIcon: Effect.fn("TextGeneration.generateThreadIcon")(function (input) {
+      return resolveInstance(registry, "generateThreadIcon", input.modelSelection.instanceId).pipe(
         Effect.flatMap((textGeneration) =>
           textGeneration.generateThreadIcon
             ? textGeneration.generateThreadIcon(input)
@@ -116,8 +111,8 @@ export const make = Effect.gen(function* () {
                 }),
               ),
         ),
-      ),
->>>>>>> origin/exowatt/main
+      );
+    }),
   });
 });
 

@@ -14,13 +14,7 @@ import {
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDownloadedVersion,
-<<<<<<< HEAD
   getDesktopUpdateIdleTooltip,
-  getDesktopUpdateInstallConfirmationMessage,
-||||||| b72740852f
-  getDesktopUpdateInstallConfirmationMessage,
-=======
->>>>>>> origin/exowatt/main
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
@@ -139,6 +133,10 @@ export function resolveSidebarUpdateControlState(input: {
     isDownloading,
     showCheckIcon: input.showCheckIcon,
   });
+  const idleTooltip =
+    !presentation.showUpdateDetails && !input.showCheckIcon
+      ? getDesktopUpdateIdleTooltip(input.state)
+      : null;
   const tooltip =
     runsEverything && input.everything
       ? input.everything.summary
@@ -148,9 +146,9 @@ export function resolveSidebarUpdateControlState(input: {
           : "Update available"
         : input.showCheckIcon
           ? "Checking for updates…"
-          : input.state?.status === "up-to-date"
+          : !idleTooltip?.detail && input.state?.status === "up-to-date"
             ? "P3 Code is up to date. Check again"
-            : "Check for updates";
+            : (idleTooltip?.title ?? "Check for updates");
   const disabled = input.showCheckIcon
     ? true
     : runsEverything
@@ -171,6 +169,7 @@ export function resolveSidebarUpdateControlState(input: {
     action,
     cursorClass,
     disabled,
+    idleTooltip,
     isDownloading,
     isInteractionDisabled,
     isRunningEverything,
@@ -301,6 +300,7 @@ function SidebarUpdateControl() {
     cursorClass,
     disabled,
     iconStatus,
+    idleTooltip,
     isInteractionDisabled,
     isRunningEverything,
     runsEverything,
@@ -314,46 +314,6 @@ function SidebarUpdateControl() {
     everything,
     run,
   });
-<<<<<<< HEAD
-  const idleTooltip =
-    !showUpdateDetails && !showCheckIcon ? getDesktopUpdateIdleTooltip(state) : null;
-  const tooltip = runsEverything
-    ? everything.summary
-    : showUpdateDetails
-      ? state
-        ? getDesktopUpdateButtonTooltip(state)
-        : "Update available"
-      : showCheckIcon
-        ? "Checking for updates…"
-        : (idleTooltip?.title ?? "Check for updates");
-  const disabled = showCheckIcon
-    ? true
-    : runsEverything
-      ? false
-      : showUpdateDetails
-        ? isDesktopUpdateButtonDisabled(state)
-        : !canCheckForUpdate(state);
-  const isInteractionDisabled = disabled || isActionPending || isRunningEverything;
-||||||| b72740852f
-  const tooltip = runsEverything
-    ? everything.summary
-    : showUpdateDetails
-      ? state
-        ? getDesktopUpdateButtonTooltip(state)
-        : "Update available"
-      : showCheckIcon
-        ? "Checking for updates…"
-        : "Check for updates";
-  const disabled = showCheckIcon
-    ? true
-    : runsEverything
-      ? false
-      : showUpdateDetails
-        ? isDesktopUpdateButtonDisabled(state)
-        : !canCheckForUpdate(state);
-  const isInteractionDisabled = disabled || isActionPending || isRunningEverything;
-=======
->>>>>>> origin/exowatt/main
   const showReleaseNotesPopover =
     !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
 

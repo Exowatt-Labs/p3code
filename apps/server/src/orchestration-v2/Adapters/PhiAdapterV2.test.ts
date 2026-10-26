@@ -662,13 +662,12 @@ describe("PhiAdapterV2", () => {
         });
         const notice = yield* takeEvent(
           (event): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
-            event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool",
+            event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
         );
         assert.isTrue(
-          notice.turnItem.type === "dynamic_tool" &&
-            String(Object(notice.turnItem.input)["message"]).includes(
-              "Phi rerouted to openai/gpt-b",
-            ),
+          notice.turnItem.type === "system_notice" &&
+            notice.turnItem.message.includes("Phi rerouted to openai/gpt-b") &&
+            notice.turnItem.id.length > 0,
         );
         yield* fake.emit({ type: "agent_settled" });
         yield* takeEvent(isTerminal);

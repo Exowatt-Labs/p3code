@@ -563,9 +563,9 @@ export function makeP3HomebrewUpdateTransport(input: {
   return DesktopUpdateTransport.of({
     disabledReason,
     previousInstallFailure: readPreviousInstallFailure(installResultPath, dependencies),
-    setChannel: () => Effect.void,
-    checkForUpdates: ({ force }) =>
-      Effect.gen(function* () {
+    setChannel: Effect.fn("DesktopUpdateTransport.setChannel")(() => Effect.void),
+    checkForUpdates: Effect.fn("DesktopUpdateTransport.checkForUpdates")(
+      function* ({ force }) {
         emit("checking-for-update");
         const authentication = yield* Effect.promise(() =>
           resolveGitHubAuthentication({ env, dependencies }),
@@ -669,12 +669,12 @@ export function makeP3HomebrewUpdateTransport(input: {
           stagedVersion = null;
           emit("update-not-available");
         }
-      }).pipe(
-        Effect.catchTags({
-          DesktopUpdateTransportCheckError: (error) =>
-            Effect.sync(() => emit("error", error)).pipe(Effect.andThen(Effect.fail(error))),
-        }),
-      ),
+      },
+      Effect.catchTags({
+        DesktopUpdateTransportCheckError: (error) =>
+          Effect.sync(() => emit("error", error)).pipe(Effect.andThen(Effect.fail(error))),
+      }),
+    ),
     downloadUpdate: Effect.suspend(() => stageAvailableUpdate),
     quitAndInstall: Effect.gen(function* () {
       const targetVersion = availableVersion;
@@ -733,7 +733,7 @@ export function makeP3HomebrewUpdateTransport(input: {
       });
       yield* input.electronApp.quit;
     }),
-    on: (eventName, listener) =>
+    on: Effect.fn("DesktopUpdateTransport.on")((eventName, listener) =>
       Effect.acquireRelease(
         Effect.sync(() => {
           emitter.on(eventName, listener);
@@ -743,6 +743,7 @@ export function makeP3HomebrewUpdateTransport(input: {
             emitter.removeListener(eventName, listener);
           }),
       ).pipe(Effect.asVoid),
+    ),
   });
 }
 

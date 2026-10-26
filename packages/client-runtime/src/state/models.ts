@@ -156,14 +156,10 @@ export interface EnvironmentThreadShell {
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
-<<<<<<< HEAD
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
-||||||| b72740852f
-=======
   /** Latest settled Phi turn requested a passive response, not a runtime input. */
   readonly hasAwaitingHumanHandback?: boolean;
->>>>>>> origin/exowatt/main
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -324,14 +320,10 @@ export function presentThreadShell(
       thread.pendingRuntimeRequest?.kind === "user_input" &&
       (thread.pendingRuntimeRequest.blocking !== false || !runtimeIsWorking),
     pendingSubagentRequest,
-<<<<<<< HEAD
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
-||||||| b72740852f
-=======
     hasAwaitingHumanHandback:
       thread.latestWorkspaceState?.endState === "awaiting-human" &&
       !threadRunStatusIsActive(thread.activityRunStatus ?? thread.status),
->>>>>>> origin/exowatt/main
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     providerInstanceHistory: thread.providerInstanceHistory ?? [],

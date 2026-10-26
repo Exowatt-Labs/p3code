@@ -1,9 +1,7 @@
 /**
- * One Hub output or source row, whatever its kind: the icon, the primary
- * action (open the file, the link, copy the note) and the kind's own trailing
- * action, plus the overlay's pin / hide / remove controls when the server
- * offers them. Every list in the panel (the kind groups, Pinned, the hidden
- * list) renders through here so a row looks and acts the same wherever it is.
+ * One Hub output or source row: the icon, the primary action, the kind's trailing action and
+ * the overlay's pin / hide / remove controls when the server offers them. Every list in the
+ * panel renders through here so a row looks and acts the same wherever it is.
  */
 import {
   CodeIcon,

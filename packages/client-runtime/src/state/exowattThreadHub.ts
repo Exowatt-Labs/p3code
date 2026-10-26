@@ -9,11 +9,9 @@ import {
 } from "./runtime.ts";
 
 /**
- * Exowatt thread Hub overlay: one live subscription per open thread plus the
- * upsert/delete commands. The server pushes the thread's entries again after
- * every change, from this client or any other, so the commands need no
- * optimistic state. Writes run serially per thread so a quick pin-then-hide
- * lands in order.
+ * Exowatt thread Hub overlay: one live subscription per open thread plus upsert/delete commands.
+ * The server re-pushes the thread's entries after every change from any client, so commands need
+ * no optimistic state. Writes run serially per thread so a quick pin-then-hide lands in order.
  */
 export function createExowattThreadHubEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,

@@ -74,59 +74,11 @@ const GROK_BUILT_IN_MODELS: ReadonlyArray<ServerProviderModel> = [
   },
 ];
 
-<<<<<<< HEAD
 export const buildInitialGrokProviderSnapshot = Effect.fn(
   "GrokProviderStatus.buildInitialGrokProviderSnapshot",
 )(function* (grokSettings: GrokSettings): Effect.fn.Return<ServerProviderDraft> {
   const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
   const models = grokModelsFromSettings(grokSettings.customModels);
-||||||| b72740852f
-export function buildInitialGrokProviderSnapshot(
-  grokSettings: GrokSettings,
-): Effect.Effect<ServerProviderDraft> {
-  return Effect.gen(function* () {
-    const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
-    const models = grokModelsFromSettings(grokSettings.customModels);
-
-    if (!grokSettings.enabled) {
-      return buildServerProvider({
-        presentation: GROK_PRESENTATION,
-        enabled: false,
-        checkedAt,
-        models,
-        probe: {
-          installed: false,
-          version: null,
-          status: "warning",
-          auth: { status: "unknown" },
-          message: "Grok is disabled in T3 Code settings.",
-        },
-      });
-    }
-=======
-export function buildInitialGrokProviderSnapshot(
-  grokSettings: GrokSettings,
-): Effect.Effect<ServerProviderDraft> {
-  return Effect.gen(function* () {
-    const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
-    const models = grokModelsFromSettings(grokSettings.customModels);
-
-    if (!grokSettings.enabled) {
-      return buildServerProvider({
-        presentation: GROK_PRESENTATION,
-        enabled: false,
-        checkedAt,
-        models,
-        probe: {
-          installed: false,
-          version: null,
-          status: "warning",
-          auth: { status: "unknown" },
-          message: "Grok is disabled in P3 Code settings.",
-        },
-      });
-    }
->>>>>>> origin/exowatt/main
 
   if (!grokSettings.enabled) {
     return buildServerProvider({
@@ -139,7 +91,7 @@ export function buildInitialGrokProviderSnapshot(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Grok is disabled in T3 Code settings.",
+        message: "Grok is disabled in P3 Code settings.",
       },
     });
   }

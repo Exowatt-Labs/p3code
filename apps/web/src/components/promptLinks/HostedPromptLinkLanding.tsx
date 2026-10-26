@@ -21,13 +21,6 @@ import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 
 const OPENER_STORAGE_KEY = "t3code:prompt-link-opener";
 const Opener = Schema.NullOr(Schema.Literals(["app", "browser"]));
-<<<<<<< HEAD
-||||||| b72740852f
-const DOWNLOAD_URL = "https://t3.codes/download";
-=======
-// exowatt: P3 Code ships from its own releases (installed through the Exowatt Homebrew tap).
-const DOWNLOAD_URL = "https://github.com/Exowatt-Labs/p3code/releases";
->>>>>>> origin/exowatt/main
 
 interface LinkSummary {
   readonly prompt: LinkedPrompt | null;
@@ -161,16 +154,8 @@ function HostedPromptLinkLanding({
             Continue here
           </Button>
         ) : null}
-<<<<<<< HEAD
         <Button variant="ghost" render={<a href={DESKTOP_DOWNLOAD_URL} />}>
-          Get T3 Code
-||||||| b72740852f
-        <Button variant="ghost" render={<a href={DOWNLOAD_URL} />}>
-          Get T3 Code
-=======
-        <Button variant="ghost" render={<a href={DOWNLOAD_URL} />}>
           Get P3 Code
->>>>>>> origin/exowatt/main
         </Button>
       </div>
       <label className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">

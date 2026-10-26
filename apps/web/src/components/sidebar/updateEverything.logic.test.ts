@@ -4,23 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   collectRestartingMachines,
   collectServerUpdateTargets,
-<<<<<<< HEAD
-||||||| b72740852f
-  closeFinishedUpdateRun,
-  collectUpdateEverythingResult,
-  describeUpdateCapsule,
-  describeUpdateEverything,
-  getUpdateEverythingToastView,
-  resolveUpdateRunMachineStatus,
-=======
-  closeFinishedUpdateRun,
-  collectUpdateEverythingResult,
-  describeUpdateCapsule,
-  describeUpdateEverything,
-  getUpdateEverythingToastView,
   partitionExowattServerUpdateTargets,
-  resolveUpdateRunMachineStatus,
->>>>>>> origin/exowatt/main
   runUpdateEverything,
   type UpdateEverythingMachine,
 } from "./updateEverything.logic";

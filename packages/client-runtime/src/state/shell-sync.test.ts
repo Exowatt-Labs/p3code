@@ -685,14 +685,13 @@ describe("environment shell synchronization", () => {
       const stateWhere = (predicate: (state: EnvironmentShellState) => boolean) =>
         SubscriptionRef.changes(shellState).pipe(Stream.filter(predicate), Stream.runHead);
 
-      // Both transports must omit, or omitted children would come back through the socket.
-      expect(yield* Deferred.await(subscribeInput)).toMatchObject({
-        afterSequence: 1,
-        omitIdleSubagents: true,
-        omitOlderSettled: true,
-      });
+      // Both transports must agree, or omitted rows would come back through the socket.
+      // exowatt: P3 keeps idle subagent children (sidebar nesting, Hub) and omits only older settled.
+      const input = yield* Deferred.await(subscribeInput);
+      expect(input).toMatchObject({ afterSequence: 1, omitOlderSettled: true });
+      expect(input).not.toHaveProperty("omitIdleSubagents");
       expect(yield* Ref.get(loadOptions)).toEqual([
-        { omitIdleSubagents: true, omitOlderSettled: true },
+        { omitIdleSubagents: false, omitOlderSettled: true },
       ]);
       const loaded = Option.getOrThrow(yield* stateWhere((state) => state.generation > 0));
       expect(loaded.removedAt.size).toBe(0);

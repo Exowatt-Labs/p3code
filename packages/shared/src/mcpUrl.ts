@@ -1,9 +1,6 @@
 /**
- * Exowatt distro: one way to compare the MCP urls that appear in harness
- * configs. The Customize page, the connector MCP tools and the auto-connect
- * reconciler all have to decide "is this the same server?" about a string a
- * person may have typed, so they share this join rather than three copies of
- * it.
+ * Exowatt distro: one way to compare MCP urls in harness configs. The Customize page, connector
+ * tools and auto-connect reconciler all ask "is this the same server?" about typed strings.
  */
 
 /**

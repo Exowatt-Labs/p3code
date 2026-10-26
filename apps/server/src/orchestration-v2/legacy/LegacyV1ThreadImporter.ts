@@ -152,13 +152,8 @@ function modelSelectionFor(row: LegacyThreadRow) {
   }));
 }
 
-// exowatt: v1 Phi stored its reasoning level as `thinkingLevel`, which is
-// also the current Pi-adapter option id (the Pi adapter briefly read a
-// `thinking` id instead; that was a bug, fixed by reverting the descriptor
-// to `thinkingLevel`). This is now the identity mapping on the happy path,
-// but it also upgrades any already-imported selection that still carries
-// the short-lived legacy `thinking` id, so a stored effort survives either
-// way.
+// exowatt: v1 Phi stored effort as `thinkingLevel`, the current Pi option id. Identity on the
+// happy path; also upgrades a selection imported with the short-lived `thinking` id.
 const PHI_DRIVER = ProviderDriverKind.make("phi");
 const PHI_DEFAULT_INSTANCE = ProviderInstanceId.make("phi");
 function withPhiThinkingOption(selection: ModelSelection): ModelSelection {

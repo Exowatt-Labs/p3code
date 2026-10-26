@@ -185,11 +185,6 @@ function buildConnectingSplashDataUrl(shouldUseDarkColors: boolean): string {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-<<<<<<< HEAD
-function isSameOriginRendererNavigation(input: {
-||||||| b72740852f
-export function isSameOriginRendererNavigation(input: {
-=======
 function hasSameApplicationAuthority(application: URL, navigation: URL): boolean {
   if (application.origin !== "null" && navigation.origin !== "null") {
     return application.origin === navigation.origin;
@@ -230,7 +225,6 @@ export function isApplicationThreadNavigationUrl(input: {
 }
 
 export function isSameOriginRendererNavigation(input: {
->>>>>>> origin/exowatt/main
   readonly applicationUrl: string;
   readonly navigationUrl: string;
 }): boolean {

@@ -5,13 +5,11 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type Project as ProjectRecord,
-<<<<<<< HEAD
+  ThreadId,
   type ModelSelection,
+  type OrchestrationV2ThreadShell,
   type RuntimeMode,
-||||||| b72740852f
-=======
   type ServerProvider,
->>>>>>> origin/exowatt/main
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -37,352 +35,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
-<<<<<<< HEAD
-||||||| b72740852f
-it.effect("attributes a launched thread's first message to the calling thread", () =>
-  Effect.gen(function* () {
-    const sourceThreadId = ThreadId.make("source-thread");
-    const projectId = ProjectId.make("project");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const modelSelection = { instanceId: providerInstanceId, model: "gpt-5" };
-    const caller = {
-      id: sourceThreadId,
-      projectId,
-      providerInstanceId,
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      activeRunId: "active-run",
-      archivedAt: null,
-      deletedAt: null,
-    } as OrchestrationV2ThreadShell;
-    let launchedSender: ThreadId | undefined;
-    const layerDependencies = Layer.mergeAll(
-      ServerSettings.layerTest(),
-      NodeCrypto.layer,
-      Layer.succeed(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment"),
-        requestNamespace: "session",
-        thread: {
-          threadId: sourceThreadId,
-          providerSessionId: "session",
-          providerInstanceId,
-        },
-        client: undefined,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration" as const]),
-      }),
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed(caller),
-      }),
-      Layer.mock(ThreadLaunch.ThreadLaunchService)({
-        launch: (input) => {
-          launchedSender = input.initialMessage?.senderThreadId;
-          return Effect.succeed({
-            threadId: input.threadId,
-            projection: {
-              thread: { id: input.threadId, projectId, modelSelection },
-              runs: [],
-            },
-            resumed: false,
-          } as unknown as ThreadLaunch.ThreadLaunchResult);
-        },
-      }),
-      Layer.mock(Project.ProjectService)({}),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
-      Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-      NodeServices.layer,
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-source-link-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-          Layer.provide(layerDependencies),
-        ),
-      ),
-    );
-    const result = yield* toolkit
-      .handle("t3_thread_launch", { title: "Audit", message: "Review the change" })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
-    expect(result.at(-1)?.result).toMatchObject({ projectId, modelSelection });
-    expect(launchedSender).toBe(sourceThreadId);
-  }),
-);
-
-it.effect("launches a scratch thread into the Scratch project", () =>
-  Effect.gen(function* () {
-    const sourceThreadId = ThreadId.make("source-thread");
-    const scratchProjectId = ProjectId.make("project:scratch");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const modelSelection = { instanceId: providerInstanceId, model: "gpt-5" };
-    const caller = {
-      id: sourceThreadId,
-      projectId: ProjectId.make("project:caller"),
-      providerInstanceId,
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      activeRunId: "active-run",
-      archivedAt: null,
-      deletedAt: null,
-    } as OrchestrationV2ThreadShell;
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const layerDependencies = Layer.mergeAll(
-      ServerSettings.layerTest(),
-      NodeCrypto.layer,
-      Layer.succeed(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment"),
-        requestNamespace: "session",
-        thread: {
-          threadId: sourceThreadId,
-          providerSessionId: "session",
-          providerInstanceId,
-        },
-        client: undefined,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration" as const]),
-      }),
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed(caller),
-      }),
-      Layer.mock(ThreadLaunch.ThreadLaunchService)({
-        launch: (input) => {
-          launched.push(input);
-          return Effect.succeed({
-            threadId: input.threadId,
-            projection: {
-              thread: { id: input.threadId, projectId: input.projectId, modelSelection },
-              runs: [],
-            },
-            resumed: false,
-          } as unknown as ThreadLaunch.ThreadLaunchResult);
-        },
-      }),
-      Layer.mock(Project.ProjectService)({}),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-        namedProjectsRoot: "/projects",
-        ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
-      }),
-      Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-      NodeServices.layer,
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-scratch-launch-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-          Layer.provide(layerDependencies),
-        ),
-      ),
-    );
-    const handle = (params: Parameters<typeof toolkit.handle<"t3_thread_launch">>[1]) =>
-      toolkit
-        .handle("t3_thread_launch", params)
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
-
-    const result = yield* handle({ title: "Notes", scratch: true, message: "Draft a list" });
-    expect(result.at(-1)?.result).toMatchObject({ projectId: scratchProjectId });
-    expect(launched.map((input) => [input.projectId, input.workspaceStrategy])).toEqual([
-      [scratchProjectId, { type: "root" }],
-    ]);
-
-    const rejected = yield* handle({
-      title: "Notes",
-      scratch: true,
-      projectId: caller.projectId,
-    });
-    expect(rejected.at(-1)?.result).toMatchObject({ code: "invalid_request" });
-    expect(launched).toHaveLength(1);
-  }),
-);
-
-it.effect("starts a project from just a title when workspaceRoot is omitted", () =>
-  Effect.gen(function* () {
-    const sourceThreadId = ThreadId.make("source-thread");
-    const createdProjectId = ProjectId.make("project:named");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const caller = {
-      id: sourceThreadId,
-      projectId: ProjectId.make("project:caller"),
-      providerInstanceId,
-      modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      activeRunId: "active-run",
-      archivedAt: null,
-      deletedAt: null,
-    } as OrchestrationV2ThreadShell;
-    const named: Array<string> = [];
-    const registered: Array<string> = [];
-    const createdProject = {
-      id: createdProjectId,
-      title: "Pinball Stats",
-      workspaceRoot: "/projects/pinball-stats",
-      defaultModelSelection: null,
-      scripts: [],
-      createdAt: "2026-10-01T00:00:00.000Z",
-      updatedAt: "2026-10-01T00:00:00.000Z",
-      deletedAt: null,
-    };
-    const layerDependencies = Layer.mergeAll(
-      ServerSettings.layerTest(),
-      NodeCrypto.layer,
-      Layer.succeed(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment"),
-        requestNamespace: "session",
-        thread: {
-          threadId: sourceThreadId,
-          providerSessionId: "session",
-          providerInstanceId,
-        },
-        client: undefined,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration" as const]),
-      }),
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed(caller),
-      }),
-      Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
-      Layer.mock(Project.ProjectService)({
-        create: (input) =>
-          Effect.sync(() => {
-            registered.push(input.workspaceRoot);
-            return { ...createdProject, id: input.projectId, workspaceRoot: input.workspaceRoot };
-          }),
-        getById: (projectId) =>
-          Effect.succeed(
-            projectId === createdProjectId ? Option.some(createdProject) : Option.none(),
-          ),
-      }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-        namedProjectsRoot: "/projects",
-        createNamedProject: (input) =>
-          Effect.sync(() => {
-            named.push(input.name);
-            return {
-              projectId: createdProjectId,
-              workspaceRoot: createdProject.workspaceRoot,
-              commitError: "Git has no name or email on this machine.",
-            };
-          }),
-      }),
-      Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-      NodeServices.layer,
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-named-project-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-          Layer.provide(layerDependencies),
-        ),
-      ),
-    );
-    const handle = (params: Parameters<typeof toolkit.handle<"t3_project_create">>[1]) =>
-      toolkit
-        .handle("t3_project_create", params)
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
-
-    const result = yield* handle({ title: "Pinball Stats" });
-    expect(result.at(-1)?.result).toMatchObject({
-      id: createdProjectId,
-      workspaceRoot: "/projects/pinball-stats",
-      commitError: "Git has no name or email on this machine.",
-    });
-    expect(named).toEqual(["Pinball Stats"]);
-
-    yield* handle({ title: "Existing", workspaceRoot: "/work/existing" });
-    expect(registered).toEqual(["/work/existing"]);
-
-    for (const extra of [
-      { scripts: [] },
-      { defaultModelSelection: { instanceId: providerInstanceId, model: "gpt-5" } },
-    ]) {
-      const rejected = yield* handle({ title: "Configured", ...extra });
-      expect(rejected.at(-1)?.result).toMatchObject({ code: "invalid_request" });
-    }
-    expect(named).toEqual(["Pinball Stats"]);
-  }),
-);
-
-=======
-it.effect("attributes a launched thread's first message to the calling thread", () =>
-  Effect.gen(function* () {
-    const sourceThreadId = ThreadId.make("source-thread");
-    const projectId = ProjectId.make("project");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const modelSelection = { instanceId: providerInstanceId, model: "gpt-5" };
-    const caller = {
-      id: sourceThreadId,
-      projectId,
-      providerInstanceId,
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      activeRunId: "active-run",
-      archivedAt: null,
-      deletedAt: null,
-    } as OrchestrationV2ThreadShell;
-    let launchedSender: ThreadId | undefined;
-    const layerDependencies = Layer.mergeAll(
-      ServerSettings.layerTest(),
-      NodeCrypto.layer,
-      Layer.succeed(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment"),
-        requestNamespace: "session",
-        thread: {
-          threadId: sourceThreadId,
-          providerSessionId: "session",
-          providerInstanceId,
-        },
-        client: undefined,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration" as const]),
-      }),
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed(caller),
-      }),
-      Layer.mock(ThreadLaunch.ThreadLaunchService)({
-        launch: (input) => {
-          launchedSender = input.initialMessage?.senderThreadId;
-          return Effect.succeed({
-            threadId: input.threadId,
-            projection: {
-              thread: { id: input.threadId, projectId, modelSelection },
-              runs: [],
-            },
-            resumed: false,
-          } as unknown as ThreadLaunch.ThreadLaunchResult);
-        },
-      }),
-      Layer.mock(Project.ProjectService)({}),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
-      Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-      Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-      NodeServices.layer,
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-source-link-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-          Layer.provide(layerDependencies),
-        ),
-      ),
-    );
-    const result = yield* toolkit
-      .handle("t3_thread_launch", { title: "Audit", message: "Review the change" })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
-    expect(result.at(-1)?.result).toMatchObject({ projectId, modelSelection });
-    expect(launchedSender).toBe(sourceThreadId);
-  }),
-);
-
+// exowatt: phi has no "auto" mode; t3_thread_launch resolves against the target provider.
 it.effect(
   "t3_thread_launch resolves a requested auto for a target with no auto mode to the caller's full-access mode, never approval-required",
   () =>
@@ -442,7 +95,7 @@ it.effect(
             return Effect.succeed({
               threadId: input.threadId,
               projection: {
-                thread: { id: input.threadId, projectId, modelSelection },
+                thread: { id: input.threadId, projectId, title: input.title, modelSelection },
                 runs: [],
               },
               resumed: false,
@@ -455,7 +108,7 @@ it.effect(
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([piProvider]),
         }),
-        NodeServices.layer,
+        DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-launch-auto-" }).pipe(
           Layer.provide(NodeServices.layer),
         ),
@@ -479,206 +132,6 @@ it.effect(
     }),
 );
 
-it.effect("launches a scratch thread into the Scratch project", () =>
-  Effect.gen(function* () {
-    const sourceThreadId = ThreadId.make("source-thread");
-    const scratchProjectId = ProjectId.make("project:scratch");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const modelSelection = { instanceId: providerInstanceId, model: "gpt-5" };
-    const caller = {
-      id: sourceThreadId,
-      projectId: ProjectId.make("project:caller"),
-      providerInstanceId,
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      activeRunId: "active-run",
-      archivedAt: null,
-      deletedAt: null,
-    } as OrchestrationV2ThreadShell;
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-    const layerDependencies = Layer.mergeAll(
-      ServerSettings.layerTest(),
-      NodeCrypto.layer,
-      Layer.succeed(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment"),
-        requestNamespace: "session",
-        thread: {
-          threadId: sourceThreadId,
-          providerSessionId: "session",
-          providerInstanceId,
-        },
-        client: undefined,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration" as const]),
-      }),
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed(caller),
-      }),
-      Layer.mock(ThreadLaunch.ThreadLaunchService)({
-        launch: (input) => {
-          launched.push(input);
-          return Effect.succeed({
-            threadId: input.threadId,
-            projection: {
-              thread: { id: input.threadId, projectId: input.projectId, modelSelection },
-              runs: [],
-            },
-            resumed: false,
-          } as unknown as ThreadLaunch.ThreadLaunchResult);
-        },
-      }),
-      Layer.mock(Project.ProjectService)({}),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-        namedProjectsRoot: "/projects",
-        ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
-      }),
-      Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-      Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-      NodeServices.layer,
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-scratch-launch-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-          Layer.provide(layerDependencies),
-        ),
-      ),
-    );
-    const handle = (params: Parameters<typeof toolkit.handle<"t3_thread_launch">>[1]) =>
-      toolkit
-        .handle("t3_thread_launch", params)
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
-
-    const result = yield* handle({ title: "Notes", scratch: true, message: "Draft a list" });
-    expect(result.at(-1)?.result).toMatchObject({ projectId: scratchProjectId });
-    expect(launched.map((input) => [input.projectId, input.workspaceStrategy])).toEqual([
-      [scratchProjectId, { type: "root" }],
-    ]);
-
-    const rejected = yield* handle({
-      title: "Notes",
-      scratch: true,
-      projectId: caller.projectId,
-    });
-    expect(rejected.at(-1)?.result).toMatchObject({ code: "invalid_request" });
-    expect(launched).toHaveLength(1);
-  }),
-);
-
-it.effect("starts a project from just a title when workspaceRoot is omitted", () =>
-  Effect.gen(function* () {
-    const sourceThreadId = ThreadId.make("source-thread");
-    const createdProjectId = ProjectId.make("project:named");
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const caller = {
-      id: sourceThreadId,
-      projectId: ProjectId.make("project:caller"),
-      providerInstanceId,
-      modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      activeRunId: "active-run",
-      archivedAt: null,
-      deletedAt: null,
-    } as OrchestrationV2ThreadShell;
-    const named: Array<string> = [];
-    const registered: Array<string> = [];
-    const createdProject = {
-      id: createdProjectId,
-      title: "Pinball Stats",
-      workspaceRoot: "/projects/pinball-stats",
-      defaultModelSelection: null,
-      scripts: [],
-      createdAt: "2026-10-01T00:00:00.000Z",
-      updatedAt: "2026-10-01T00:00:00.000Z",
-      deletedAt: null,
-    };
-    const layerDependencies = Layer.mergeAll(
-      ServerSettings.layerTest(),
-      NodeCrypto.layer,
-      Layer.succeed(McpInvocationContext.McpInvocationContext, {
-        environmentId: EnvironmentId.make("environment"),
-        requestNamespace: "session",
-        thread: {
-          threadId: sourceThreadId,
-          providerSessionId: "session",
-          providerInstanceId,
-        },
-        client: undefined,
-        issuedAt: 0,
-        capabilities: new Set(["orchestration" as const]),
-      }),
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed(caller),
-      }),
-      Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
-      Layer.mock(Project.ProjectService)({
-        create: (input) =>
-          Effect.sync(() => {
-            registered.push(input.workspaceRoot);
-            return { ...createdProject, id: input.projectId, workspaceRoot: input.workspaceRoot };
-          }),
-        getById: (projectId) =>
-          Effect.succeed(
-            projectId === createdProjectId ? Option.some(createdProject) : Option.none(),
-          ),
-      }),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-        namedProjectsRoot: "/projects",
-        createNamedProject: (input) =>
-          Effect.sync(() => {
-            named.push(input.name);
-            return {
-              projectId: createdProjectId,
-              workspaceRoot: createdProject.workspaceRoot,
-              commitError: "Git has no name or email on this machine.",
-            };
-          }),
-      }),
-      Layer.mock(GitVcsDriver.GitVcsDriver)({}),
-      NodeServices.layer,
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3-named-project-" }).pipe(
-        Layer.provide(NodeServices.layer),
-      ),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
-          Layer.provide(layerDependencies),
-        ),
-      ),
-    );
-    const handle = (params: Parameters<typeof toolkit.handle<"t3_project_create">>[1]) =>
-      toolkit
-        .handle("t3_project_create", params)
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(layerDependencies));
-
-    const result = yield* handle({ title: "Pinball Stats" });
-    expect(result.at(-1)?.result).toMatchObject({
-      id: createdProjectId,
-      workspaceRoot: "/projects/pinball-stats",
-      commitError: "Git has no name or email on this machine.",
-    });
-    expect(named).toEqual(["Pinball Stats"]);
-
-    yield* handle({ title: "Existing", workspaceRoot: "/work/existing" });
-    expect(registered).toEqual(["/work/existing"]);
-
-    for (const extra of [
-      { scripts: [] },
-      { defaultModelSelection: { instanceId: providerInstanceId, model: "gpt-5" } },
-    ]) {
-      const rejected = yield* handle({ title: "Configured", ...extra });
-      expect(rejected.at(-1)?.result).toMatchObject({ code: "invalid_request" });
-    }
-    expect(named).toEqual(["Pinball Stats"]);
-  }),
-);
-
->>>>>>> origin/exowatt/main
 const clientLaunchHarness = (input: {
   readonly runtimeModeCeiling: RuntimeMode;
   readonly defaultRuntimeMode?: RuntimeMode;
@@ -687,6 +140,7 @@ const clientLaunchHarness = (input: {
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -753,14 +207,10 @@ const clientLaunchHarness = (input: {
         ),
     }),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
-<<<<<<< HEAD
+    Layer.mock(ProviderRegistry.ProviderRegistry)({
+      getProviders: Effect.succeed(input.providers ?? []),
+    }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
-||||||| b72740852f
-    NodeServices.layer,
-=======
-    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-    NodeServices.layer,
->>>>>>> origin/exowatt/main
   ).pipe(
     Layer.provideMerge(GitVcsDriver.layer),
     Layer.provideMerge(VcsProcess.layer),
@@ -817,7 +267,8 @@ it.effect(
       expect(belowCeiling.result).toMatchObject({
         projectId: belowCeiling.projectId,
         modelSelection: belowCeiling.modelSelection,
-        link: `[Fix](t3-thread://v1/${belowCeiling.launched[0]?.threadId})`,
+        // exowatt: tool links use P3's p3://thread form.
+        link: `[Fix](p3://thread/${encodeURIComponent(String(belowCeiling.launched[0]?.threadId))})`,
       });
       expect(belowCeiling.launched[0]?.runtimeMode).toBe("approval-required");
       expect(belowCeiling.launched[0]?.initialMessage?.senderThreadId).toBeUndefined();
@@ -854,6 +305,46 @@ it.effect(
       });
       expect(fromSettings.launched[0]?.modelSelection).toEqual(overrideModel);
     }),
+);
+
+// exowatt: a project's "auto" default on a provider without an auto mode stays unattended.
+it.effect("a client launch onto a provider without auto clamps the project's auto default", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      defaultRuntimeMode: "auto",
+      launched,
+      providers: [
+        {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          driver: ProviderDriverKind.make("phi"),
+          enabled: true,
+          installed: true,
+          version: "test",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-09-13T00:00:00.000Z",
+          models: [
+            { slug: "claude-opus", name: "claude-opus", isCustom: false, capabilities: null },
+          ],
+          slashCommands: [],
+          skills: [],
+          supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+        },
+      ],
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const result = yield* toolkit
+      .handle("t3_thread_launch", { title: "Fix", projectId })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(result.at(-1)?.result).toMatchObject({ projectId });
+    expect(launched[0]?.runtimeMode).toBe("auto-accept-edits");
+  }),
 );
 
 it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>

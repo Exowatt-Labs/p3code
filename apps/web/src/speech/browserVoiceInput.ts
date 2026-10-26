@@ -1,4 +1,4 @@
-/* eslint-disable unicorn/prefer-add-event-listener, unicorn/require-post-message-target-origin -- AudioWorklet MessagePort APIs are not Window messaging APIs. */
+/* eslint-disable unicorn/require-post-message-target-origin -- AudioWorklet MessagePort APIs are not Window messaging APIs. */
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import type { VoiceRecorder, VoiceTranscriber } from "@t3tools/client-runtime/voice-input";
 

@@ -89,11 +89,9 @@ export function orderExowattSidebarSectionProjects<
 }
 
 /**
- * Splits the shelves into one section per project (in the given project
- * order). Projects without a visible thread produce no section; threads whose
- * project is not in the list fall into a trailing "Other" section so nothing
- * silently disappears. With grouping off the shelves come back as one
- * untitled section, so the renderer has a single code path.
+ * One section per project, in project order; projects without a visible thread get none and
+ * threads of unlisted projects fall into a trailing "Other" section so nothing disappears.
+ * Grouping off returns one untitled section, so the renderer has a single code path.
  */
 export function partitionExowattSidebarSections<T extends SectionableThread>(
   shelves: ExowattSidebarShelves<T>,

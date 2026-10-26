@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema";
 import { formatContextWindowCompactionMessage } from "../components/chat/ContextWindowMeter.logic";
 import * as DateTime from "effect/DateTime";
 import {
-<<<<<<< HEAD
   ContextTransferId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -13,21 +12,13 @@ import {
 } from "@t3tools/contracts";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import { shouldOfferResumeCompaction } from "../components/chat/ContextWindowMeter.logic";
-import { deriveLatestContextWindowSnapshot, latestProviderTurnTokenUsage } from "./contextWindow";
-
-const decodeTokenUsage = Schema.decodeSync(OrchestrationV2ProviderTurnTokenUsage);
-||||||| b72740852f
+import {
   deriveLatestContextWindowSnapshot,
-  formatContextWindowTokens,
-  latestProviderTurnTokenUsage,
-} from "./contextWindow";
-=======
-  deriveLatestContextWindowSnapshot,
-  formatContextWindowTokens,
   latestProviderTurnTokenUsage,
   withProviderTurnCost,
 } from "./contextWindow";
->>>>>>> origin/exowatt/main
+
+const decodeTokenUsage = Schema.decodeSync(OrchestrationV2ProviderTurnTokenUsage);
 
 describe("V2 context window presentation", () => {
   it("uses retained compaction token data when available", () => {

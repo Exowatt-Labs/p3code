@@ -1,11 +1,7 @@
 /**
- * The in-app "What's new" feed. One entry per P3 Code release
- * (`v<upstream>-exowatt.<n>`), newest first, written for the person using the
- * app rather than for git: what changed for them, not which files moved.
- *
- * Convention (see exowatt/README.md → "Changelog"): a user-visible `exowatt:`
- * PR adds its bullet to the top entry. The release workflow renames that entry
- * when the release ships and starts a fresh, empty `next` entry above it.
+ * The in-app "What's new" feed: one entry per P3 Code release, newest first, written for the
+ * person using the app. A user-visible `exowatt:` PR adds its bullet to the top `next` entry;
+ * the release workflow renames it and starts a fresh `next` (exowatt/README.md "Changelog").
  */
 
 export const EXOWATT_CHANGELOG_NEXT_VERSION = "next";
@@ -26,7 +22,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
-    items: [],
+    items: [
+      "Settings now opens as a large window over your thread (⌘, from anywhere), and Customize keeps its place in it. The Orchestrator tab and thread-signal switches moved to Settings › Beta, next to the Working section, which says when grouping by project keeps it off.",
+    ],
   },
   {
     version: "0.1.1-exowatt.183",
@@ -293,7 +291,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.0.42",
     items: [
       "P3 tools in Phi threads keep working after a P3 restart or a long idle stretch; if the credential is ever rejected, the agent now tells you to use Restart session.",
-      "A project's default model can be changed in two more places: the Default model on the new-thread screen's Project settings card is now a picker (the open draft follows the new default unless you already chose a model in it), and Settings › Project gained the same New threads rows General shows at project scope — model, permissions and workspace — so the card's Edit link lands on a page that can edit them.",
+      "A project's default model can be changed in two more places: the Default model on the new-thread screen's Project settings card is now a picker (the open draft follows the new default unless you already chose a model in it), and Settings › Project gained the same New threads rows General shows at project scope (model, permissions and workspace), so the card's Edit link lands on a page that can edit them.",
     ],
   },
   {
@@ -344,7 +342,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     date: "2026-09-23",
     upstream: "0.0.42",
     items: [
-      '"Restart session" no longer disappears from the thread menus and the command palette when a thread has no live session — the menu item is shown disabled with a hint, and the palette entry explains that the next message already starts fresh — so it is findable right after a P3 restart or a phi upgrade.',
+      '"Restart session" no longer disappears from the thread menus and the command palette when a thread has no live session: the menu item is shown disabled with a hint, and the palette entry explains that the next message already starts fresh, so it is findable right after a P3 restart or a phi upgrade.',
     ],
   },
   {
@@ -410,7 +408,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     date: "2026-09-21",
     upstream: "0.0.42",
     items: [
-      '"Restart session" now works on a thread whose turn is still running: it asks for confirmation, then interrupts the turn and stops the provider process so the next message starts fresh — the escape hatch for a session that is wedged but still shows as running. "Restart all phi sessions" still skips running turns.',
+      '"Restart session" now works on a thread whose turn is still running: it asks for confirmation, then interrupts the turn and stops the provider process so the next message starts fresh. It is the escape hatch for a session that is wedged but still shows as running. "Restart all phi sessions" still skips running turns.',
     ],
   },
   {
@@ -418,7 +416,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     date: "2026-09-21",
     upstream: "0.0.42",
     items: [
-      'When a thread\'s harness reports an MCP server without a working credential — Claude Code at session start or when a tool answers "needs you to sign in again", Codex from its app-server, Phi from `phi mcp status` — the composer shows a "needs sign-in" notice with a Connect button per server that runs the harness\'s own login (`claude mcp login`, `codex mcp login`, `phi mcp login`), a link to Customize › MCP, and a Restart session button once a login went through so the thread can use it.',
+      'When a thread\'s harness reports an MCP server without a working credential (Claude Code at session start or when a tool answers "needs you to sign in again", Codex from its app-server, Phi from `phi mcp status`), the composer shows a "needs sign-in" notice with a Connect button per server that runs the harness\'s own login (`claude mcp login`, `codex mcp login`, `phi mcp login`), a link to Customize › MCP, and a Restart session button once a login went through so the thread can use it.',
       "Customize › MCP now shows Codex's servers with their credential state from `codex mcp list --json` and a Connect button for the ones that need an OAuth login; the `harness_mcp_status` and `harness_mcp_connect` agent tools cover Codex too.",
     ],
   },
@@ -435,7 +433,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     date: "2026-09-20",
     upstream: "0.0.42",
     items: [
-      'Threads gained a "Restart session" action (thread menu, command palette, `thread.restartSession` keybinding) that stops the provider process so the next message starts on the currently installed harness — useful right after upgrading phi. A global "Restart all phi sessions" action in the command palette and Settings → Providers → Advanced does the same for every idle Phi session at once, skipping running turns.',
+      'Threads gained a "Restart session" action (thread menu, command palette, `thread.restartSession` keybinding) that stops the provider process so the next message starts on the currently installed harness, useful right after upgrading phi. A global "Restart all phi sessions" action in the command palette and Settings → Providers → Advanced does the same for every idle Phi session at once, skipping running turns.',
     ],
   },
   {
@@ -494,7 +492,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "P3's general thread and project MCP tools now use the Threads toolkit name; the public thread_* and project_* tools stay unchanged.",
       "Sidebar rows now show where a thread came from (via <steward thread>) and how many threads it dispatched (↳ N); hover for the list with jump links.",
       "Customize → MCP can now add FluxBots to a harness with a personal FluxBots token.",
-      "Any bead in /agents → My board now has an “Open as thread” button: pick a project and P3 starts a thread whose first message is a brief built from the bead itself — its description, acceptance criteria, design, recent comments, labels and dashboard link — and tells the agent to keep the bead honest. The bead gets a comment back naming the new thread; if feads refuses that, you get a toast and the thread still opens anyway.",
+      "Any bead in /agents → My board now has an “Open as thread” button: pick a project and P3 starts a thread whose first message is a brief built from the bead itself (its description, acceptance criteria, design, recent comments, labels and dashboard link) and tells the agent to keep the bead honest. The bead gets a comment back naming the new thread; if feads refuses that, you get a toast and the thread still opens anyway.",
     ],
   },
   {
@@ -559,7 +557,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     title: "Session state and model routing",
     items: [
       "Phi threads now show a Session state card after each reply, including decisions needed from you, open items, and the related Feads epic. The latest state stays in the header, and answering a question starts the next turn.",
-      "Phi threads no longer hide which model actually answered. When Phi reroutes itself \u2014 a refusal, or a gateway error \u2014 the work log names the model that took over and why, and your next message puts your choice back, so one reroute never quietly redefines the session. The thinking level now travels with the model, so switching models no longer sends a level the new model rejects, and a failed request names both the model you asked for and the one that served it.",
+      "Phi threads no longer hide which model actually answered. When Phi reroutes itself (a refusal, or a gateway error), the work log names the model that took over and why, and your next message puts your choice back, so one reroute never quietly redefines the session. The thinking level now travels with the model, so switching models no longer sends a level the new model rejects, and a failed request names both the model you asked for and the one that served it.",
     ],
   },
   {

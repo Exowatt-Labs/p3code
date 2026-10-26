@@ -1119,12 +1119,9 @@ export function deriveEffectiveComposerModelState(input: {
     ) ??
     normalizeModelSlug(baseModelCandidate, input.selectedProvider) ??
     getDefaultServerModel(input.providers, input.selectedProvider);
-  // A remembered per-provider model only overrides the thread's own
-  // selection when it was explicitly chosen in this draft. Without this
-  // guard, any non-explicit write to `modelSelectionByProvider` (a sticky
-  // seed, a rolled-back optimistic update, a future bug) would silently
-  // become the model the next send dispatches with, instead of the thread's
-  // real, server-persisted selection.
+  // exowatt: a remembered per-provider model overrides the thread's own selection only when it
+  // was explicitly chosen in this draft; otherwise a sticky seed or a rolled-back optimistic
+  // update would silently become the model the next send dispatches with.
   const draftSelectionIsExplicit = input.draft?.modelSelectionExplicit === true;
   const instanceSelection =
     draftSelectionIsExplicit && input.selectedInstanceId
@@ -4133,7 +4130,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
 
 export const useComposerDraftStore = composerDraftStore;
 
-<<<<<<< HEAD
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;
@@ -4200,8 +4196,9 @@ export function subscribeComposerDraftModelReconciliation(input: {
   return () => {
     unsubscribeMatches();
     unsubscribeDrafts();
-||||||| b72740852f
-=======
+  };
+}
+
 type ComposerModelSnapshot = Pick<
   ComposerThreadDraftState,
   "modelSelectionByProvider" | "activeProvider"
@@ -4311,7 +4308,6 @@ export function beginOptimisticComposerModelSelection(
       transactions.pending.delete(revision);
       if (transactions.pending.size === 0) liveModelTransactions.delete(threadKey);
     },
->>>>>>> origin/exowatt/main
   };
 }
 

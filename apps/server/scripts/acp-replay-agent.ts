@@ -59,22 +59,9 @@ const pendingAgentRequestMethods = new Map<string, string>();
 // The test reads status while this agent may still be running; rename makes each
 // write atomic so a reader never sees a truncated file.
 function writeStatus(failure?: unknown): void {
-<<<<<<< HEAD
   const temporaryStatusPath = `${replayStatusPath}.${process.pid}.tmp`;
-||||||| b72740852f
-=======
-  // Assertions can read status while the replay subprocess advances. Publish
-  // each snapshot atomically so they never decode a truncated in-place write.
-  const pendingPath = `${replayStatusPath}.tmp`;
->>>>>>> origin/exowatt/main
   NodeFS.writeFileSync(
-<<<<<<< HEAD
     temporaryStatusPath,
-||||||| b72740852f
-    replayStatusPath,
-=======
-    pendingPath,
->>>>>>> origin/exowatt/main
     JSON.stringify({
       scenario: transcript.scenario,
       cursor,
@@ -83,12 +70,7 @@ function writeStatus(failure?: unknown): void {
     }),
     "utf8",
   );
-<<<<<<< HEAD
   NodeFS.renameSync(temporaryStatusPath, replayStatusPath);
-||||||| b72740852f
-=======
-  NodeFS.renameSync(pendingPath, replayStatusPath);
->>>>>>> origin/exowatt/main
 }
 
 function stableStringify(value: unknown): string {

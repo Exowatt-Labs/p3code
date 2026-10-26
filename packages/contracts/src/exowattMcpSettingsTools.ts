@@ -1,16 +1,7 @@
-// Exowatt distro: MCP tool contracts for the Settings pages.
-//
-// Everything the Settings UI can change over the WebSocket is server state: a
-// coding agent outside P3 (Claude Code, Cursor, a script) holding a
-// `t3 agent token` session should be able to change the same things without a
-// browser. These schemas describe the `settings_*`, `keybinding_*`,
-// `provider_*` and `theme_*` tools that do it, and they deliberately reuse the
-// WebSocket payloads (`ServerSettingsPatch`, `ServerUpsertKeybindingInput`,
-// `ServerConfig`) so the two transports cannot drift.
-//
-// Only a human-minted environment session may call them. An in-app agent runs
-// on a provider-session credential and must not be able to rewrite the
-// server's settings or reinstall a provider CLI, so the handlers refuse it.
+// Exowatt distro: MCP tool contracts (`settings_*`, `keybinding_*`, `provider_*`, `theme_*`) that
+// let an outside agent change what the Settings UI changes. They reuse the WebSocket payloads so
+// the two transports cannot drift. Only a human-minted environment session may call them; the
+// handlers refuse an in-app provider-session credential.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";

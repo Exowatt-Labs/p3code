@@ -1,11 +1,7 @@
 /**
- * "Jump to source" for Hub rows.
- *
- * The transcript is virtualized and groups consecutive tool calls under the
- * first call's id, so the exact item may have no row of its own in the DOM.
- * This tries the item's own row, then the work-group rows keyed by it, then
- * the user message that started the turn it ran in, and reports false when
- * none is mounted so the caller can say so instead of silently doing nothing.
+ * "Jump to source" for Hub rows. The transcript is virtualized and groups tool calls under the
+ * first call's id, so try the item's row, then its work group, then the turn's user message, and
+ * report false when none is mounted so the caller can say so.
  */
 export function transcriptRowElement(rowId: string): HTMLElement | null {
   if (typeof document === "undefined") return null;

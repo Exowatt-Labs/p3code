@@ -654,12 +654,8 @@ type ThreadStatusInput = Pick<
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
-<<<<<<< HEAD
   | "pendingGuestMessageCount"
-||||||| b72740852f
-=======
   | "hasAwaitingHumanHandback"
->>>>>>> origin/exowatt/main
   | "interactionMode"
   | "latestRun"
   | "runtime"
@@ -865,16 +861,10 @@ type SidebarThreadStatusInput = Pick<
   | "hasPendingApprovals"
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
-<<<<<<< HEAD
   | "pendingGuestMessageCount"
-  | "runtime"
-  | "blockedOnThreadWait"
-||||||| b72740852f
-  "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest" | "runtime"
-=======
   | "hasAwaitingHumanHandback"
   | "runtime"
->>>>>>> origin/exowatt/main
+  | "blockedOnThreadWait"
 >;
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {

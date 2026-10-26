@@ -1,13 +1,7 @@
-// Exowatt distro: make SSH remotes run the P3 server build (with Phi) instead
-// of upstream `t3@<version>` from npm.
-//
-// Upstream's remote runner (see REMOTE_RUNNER_SCRIPT in tunnel.ts) prefers a
-// `t3` binary on PATH and otherwise `npx t3@<desktop version>`. Both resolve to
-// stock T3 Code, which has no Phi adapter. The P3 repository is private, so the
-// remote cannot fetch a release asset either. Instead the desktop ships its own
-// server tarball (scripts/lib/exowatt-remote-server-package.ts), streams it over
-// the SSH session, installs it under ~/.t3/p3-server/versions/<version>, and
-// points the upstream runner at that entry via `nodeScriptPath`.
+// Exowatt distro: SSH remotes run the P3 server build (with Phi), not stock `t3` from PATH or
+// `npx t3@<version>`. The repo is private, so the desktop streams its server tarball over SSH,
+// installs it under ~/.t3/p3-server/versions/<version>, and points the upstream runner at it
+// via `nodeScriptPath`.
 import {
   EXOWATT_NO_COMPATIBLE_REMOTE_SERVER_CODE,
   EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY,
@@ -376,11 +370,9 @@ export type ExowattRemotePreparationDecision =
   | { readonly kind: "fail"; readonly message: string };
 
 /**
- * Picks the server the remote should run. Compatibility, not equality: any
- * complete install whose compat token matches the desktop's is acceptable, so a
- * dev desktop or an older/newer release keeps using the VM. Preference order:
- * the desktop's own bundled version when installed, else the newest compatible
- * release (pushed dev builds only when nothing else is compatible).
+ * Picks the server the remote runs. Compatibility, not equality: any complete install with the
+ * desktop's compat token works. Prefer the desktop's bundled version when installed, else the
+ * newest compatible release; pushed dev builds only when nothing else is compatible.
  */
 export function decideExowattRemotePreparation(input: {
   readonly target: DesktopSshEnvironmentTarget;
@@ -594,13 +586,9 @@ export interface ExowattPrepareRemoteRunnerOptions {
 }
 
 /**
- * Builds the `prepareRemoteRunner` hook for `SshEnvironmentManager.layer`.
- * Returns the upstream runner with `nodeScriptPath` pointing at a compatible
- * installed P3 server (installing the bundled one first when none is), or fails
- * with a clear `SshLaunchError`. It never lets a remote fall through to
- * upstream's `npx t3@<spec>` stock install. When a newer compatible build is
- * bundled, it is staged in the background after the connection is up and
- * becomes the runner on the next connect.
+ * The `prepareRemoteRunner` hook: points the upstream runner's `nodeScriptPath` at a compatible
+ * installed P3 server (installing the bundled one first if needed) or fails with `SshLaunchError`,
+ * never upstream's `npx t3@<spec>`. A newer bundled build is staged after connect for next time.
  */
 export function makeExowattPrepareRemoteRunner(
   options: ExowattPrepareRemoteRunnerOptions,
@@ -748,12 +736,9 @@ const stageUpgradeInBackground = Effect.fn("ssh/exowattRemoteServer.backgroundUp
 const STOP_STOCK_SERVER_TIMEOUT_MS = 30_000;
 
 /**
- * Stops upstream's stock T3 Code server on the remote so P3 can start its own
- * on the shared ~/.t3 directory: disables the user-level background service
- * (systemd `t3code.service`, or launchd on macOS) when one is installed, then
- * signals any stray stock `t3 ... serve` process owned by this user that still
- * runs from ~/.t3/runtime (P3 servers live under ~/.t3/p3-server and are never
- * matched). The stock runtime on disk is left untouched. POSIX sh only.
+ * Stops upstream's stock T3 server so P3 can start on the shared ~/.t3: disables its user service
+ * (systemd `t3code.service` or launchd) and signals stray stock `t3 ... serve` processes running
+ * from ~/.t3/runtime (never ~/.t3/p3-server). The stock runtime stays on disk. POSIX sh only.
  */
 export const EXOWATT_REMOTE_STOP_STOCK_SERVER_SCRIPT = `set -u
 SERVICE="absent"
@@ -778,8 +763,8 @@ fi
 # Any stock \`t3 ... serve\` owned by this user: the pinned runtime under
 # ~/.t3/runtime, an npx-launched one (~/.npm/_npx/.../.bin/t3, as upstream's
 # remote bootstrap starts), or a global install. P3 servers live under
-# ~/.t3/p3-server and are never matched. (A function, because bash 3.2 —
-# macOS /bin/sh — cannot parse a case statement inside "$(...)".)
+# ~/.t3/p3-server and are never matched. (A function, because bash 3.2,
+# macOS /bin/sh, cannot parse a case statement inside "$(...)".)
 stop_stock_servers() {
   ps -u "$(id -u)" -o pid= -o args= 2>/dev/null | while read -r pid args; do
     [ "$pid" = "$$" ] && continue

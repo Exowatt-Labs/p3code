@@ -148,34 +148,6 @@ describe("Pi t3-code tool deferral", () => {
     "mcp__t3-code__task_status",
   ];
 
-<<<<<<< HEAD
-  it("keeps orchestration direct and optional bridge tools discoverable on modern Pi", async () => {
-||||||| b72740852f
-  it.each(["session_start", "session_tree", "model_select", "before_agent_start"])(
-    "declares optional T3 tools for OpenAI-compatible gateways at %s",
-    async (hookName) => {
-      const bridge = await loadMcpBridge({ modern: true, toolSearchAvailable: true });
-      const hook = bridge.handlers.get(hookName);
-      assert.isDefined(hook);
-      await hook!(
-        { systemPrompt: "Pi system prompt" },
-        { model: { api: "openai-completions" }, ui: { notify: assert.fail } },
-      );
-      assert.isTrue(
-        bridge.tools
-          .filter((tool) => tool.name.startsWith("mcp__t3-code__"))
-          .every((tool) => bridge.getActiveTools().includes(tool.name)),
-      );
-      const result = await bridge.tools
-        .find((tool) => tool.name === "mcp__t3-code__preview_snapshot")!
-        .execute("gateway-call", {});
-      assert.equal(result.content[0]?.text, "browser snapshot");
-      assert.equal(bridge.tools.filter((tool) => tool.exposure === "hidden").length, 4);
-    },
-  );
-
-  it("keeps orchestration direct and optional bridge tools discoverable on modern Pi", async () => {
-=======
   it.each([false, true])(
     "activates only core tools and the finder at session start (modern Pi: %s)",
     async (modern) => {
@@ -205,27 +177,7 @@ describe("Pi t3-code tool deferral", () => {
   );
 
   it("loads deferred tools by exact name or keyword and persists them as session entries", async () => {
->>>>>>> origin/exowatt/main
     const bridge = await loadMcpBridge({ modern: true, toolSearchAvailable: true });
-<<<<<<< HEAD
-    await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
-    const start = bridge.handlers.get("before_agent_start");
-    assert.isDefined(start);
-    const prompt = await start!({ systemPrompt: "Pi system prompt" }, discoveryContext);
-    assert.include(prompt?.systemPrompt ?? "", "orchestrator_capabilities");
-    assert.equal(bridge.servers.length, 0);
-    assert.equal(bridge.tools.length, 8);
-    assert.deepEqual(bridge.getActiveTools(), ["read", "tool_search"]);
-||||||| b72740852f
-    await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
-    const start = bridge.handlers.get("before_agent_start");
-    assert.isDefined(start);
-    const prompt = await start!({ systemPrompt: "Pi system prompt" }, discoveryContext);
-    assert.include(prompt.systemPrompt, "orchestrator_capabilities");
-    assert.equal(bridge.servers.length, 0);
-    assert.equal(bridge.tools.length, 8);
-    assert.deepEqual(bridge.getActiveTools(), ["read", "tool_search"]);
-=======
     await bridge.handlers.get("session_start")!({ systemPrompt: "" }, sessionContext());
     const finder = bridge.tools.find((tool) => tool.name === PI_T3_FIND_TOOLS_NAME);
     assert.isDefined(finder);
@@ -234,7 +186,6 @@ describe("Pi t3-code tool deferral", () => {
     const exact = await finder!.execute("1", { query: "mcp__t3-code__preview_snapshot" });
     assert.include(exact.content[0]?.text ?? "", "mcp__t3-code__preview_snapshot");
     assert.include(bridge.getActiveTools(), "mcp__t3-code__preview_snapshot");
->>>>>>> origin/exowatt/main
     assert.deepEqual(
       bridge.appended.map((entry) => [entry.type, entry.data]),
       [[PI_T3_LOADED_TOOL_ENTRY, { tool: "preview_snapshot" }]],
@@ -301,80 +252,6 @@ describe("Pi t3-code tool deferral", () => {
       });
     },
   );
-});
-
-<<<<<<< HEAD
-describe("Pi MCP tool schemas", () => {
-  it.each([{ type: "object" }, {}])(
-    "declares empty properties on object schemas that omit them: %j",
-    async (inputSchema) => {
-      const bridge = await loadMcpBridge({ inputSchema });
-      assert.isAbove(bridge.tools.length, 0);
-      for (const tool of bridge.tools) {
-        assert.deepEqual(tool.parameters, { type: "object", properties: {} });
-      }
-    },
-  );
-
-  it("keeps declared properties and other schema keywords", async () => {
-    const inputSchema = {
-      type: "object",
-      properties: { depth: { type: "number" } },
-      required: ["depth"],
-      additionalProperties: false,
-    };
-    const bridge = await loadMcpBridge({ inputSchema });
-    for (const tool of bridge.tools) {
-      assert.deepEqual(tool.parameters, inputSchema);
-    }
-||||||| b72740852f
-  it("preserves legacy wildcard tool selection", async () => {
-    const bridge = await loadMcpBridge({
-      modern: true,
-      toolSearchAvailable: true,
-      allowsTool: (name) =>
-        name === "read" || name === "tool_search" || name.startsWith("mcp__t3-code__"),
-    });
-    await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
-    assert.equal(bridge.tools.length, 4);
-    assert.equal(bridge.tools.filter((tool) => tool.exposure === "direct").length, 3);
-    const tool = bridge.tools.find((tool) => tool.name === "mcp__t3-code__preview_snapshot");
-    assert.isDefined(tool);
-    assert.equal((await tool!.execute("selected", {})).content[0]?.text, "browser snapshot");
-  });
-
-  it.each([false, true])(
-    "reconciles tree loadouts while honoring search exclusion: %s",
-    async (excludeSearch) => {
-      const bridge = await loadMcpBridge({
-        modern: true,
-        toolSearchAvailable: true,
-        allowsTool: (name) =>
-          name !== "mcp__t3-code__delegate_task" && (!excludeSearch || name !== "tool_search"),
-      });
-      await bridge.handlers.get("session_start")!({ systemPrompt: "" }, discoveryContext);
-      bridge.restoreActiveTools([
-        "read",
-        "mcp__t3-code__task_status",
-        "mcp__t3-code__preview_snapshot",
-      ]);
-      const tree = bridge.handlers.get("session_tree");
-      assert.isDefined(tree);
-      await tree!({ systemPrompt: "" }, discoveryContext);
-      assert.deepEqual(bridge.getActiveTools(), [
-        "read",
-        "mcp__t3-code__task_status",
-        "mcp__t3-code__preview_snapshot",
-        ...(!excludeSearch ? ["tool_search"] : []),
-      ]);
-      assert.isFalse(
-        bridge.tools.some(
-          (tool) => tool.exposure !== "hidden" && tool.name.endsWith("__delegate_task"),
-        ),
-      );
-    },
-  );
-=======
   it("preserves legacy wildcard tool selection", async () => {
     const bridge = await loadMcpBridge({
       modern: true,
@@ -418,9 +295,89 @@ describe("Pi orchestration instructions", () => {
       { systemPrompt: "Base." },
       { model: { api: "anthropic-messages" }, ui: { notify: () => undefined } },
     );
-    assert.equal(result.systemPrompt, `Base.\n\n${PI_T3_ORCHESTRATION_INSTRUCTIONS}`);
-    assert.notInclude(result.systemPrompt, "ACP fallback");
->>>>>>> origin/exowatt/main
+    assert.equal(result?.systemPrompt, `Base.\n\n${PI_T3_ORCHESTRATION_INSTRUCTIONS}`);
+    assert.notInclude(result?.systemPrompt ?? "", "ACP fallback");
+  });
+
+  it("feeds the compact rules through Pi's prompt sections when it has them", async () => {
+    const bridge = await loadMcpBridge({ modern: true, toolSearchAvailable: true });
+    const sections: Record<string, string> = {};
+    const result = await bridge.handlers.get("before_agent_start")!(
+      { systemPrompt: "Base.", systemPromptOptions: { sections } },
+      { model: { api: "anthropic-messages" }, ui: { notify: () => undefined } },
+    );
+    assert.isUndefined(result);
+    assert.equal(sections["t3_code_orchestration"], PI_T3_ORCHESTRATION_INSTRUCTIONS);
+  });
+});
+
+// exowatt: the extension is a source string, so a stale helper compiles and fails only at runtime.
+describe("Pi extension source", () => {
+  it("keeps upstream's tool_search discovery helpers out of the bridge", () => {
+    assert.notMatch(PI_T3_MCP_EXTENSION_SOURCE, /\breconcileDiscovery\b/);
+  });
+
+  it.each([false, true])(
+    "runs every hook without an unresolved identifier (modern Pi: %s)",
+    async (modern) => {
+      const bridge = await loadMcpBridge({
+        modern,
+        toolSearchAvailable: modern,
+        runtimeMode: "approval-required",
+      });
+      const ctx = {
+        model: { api: "openai-completions", provider: "openai" },
+        ui: { notify: () => undefined, confirm: async () => true },
+        sessionManager: { getBranch: () => [] },
+      };
+      const shared = { text: "hi", payload: {}, toolName: "bash", input: {} };
+      const events = [
+        { ...shared, systemPrompt: "Base." },
+        { ...shared, systemPrompt: "Base.", systemPromptOptions: { sections: {} } },
+      ];
+      assert.isAbove(bridge.handlers.size, 4);
+      for (const [name, handler] of bridge.handlers) {
+        for (const event of events) {
+          const failure = await Promise.resolve()
+            .then(() => handler(event, ctx))
+            .then(
+              () => undefined,
+              (error: unknown) => error,
+            );
+          assert.notEqual((failure as Error | undefined)?.name, "ReferenceError", name);
+        }
+      }
+    },
+  );
+});
+
+describe("Pi MCP tool schemas", () => {
+  // exowatt: find_tools is the bridge's own tool, not an MCP schema.
+  const mcpTools = <T extends { readonly name: string }>(tools: ReadonlyArray<T>) =>
+    tools.filter((tool) => tool.name !== PI_T3_FIND_TOOLS_NAME);
+
+  it.each([{ type: "object" }, {}])(
+    "declares empty properties on object schemas that omit them: %j",
+    async (inputSchema) => {
+      const bridge = await loadMcpBridge({ inputSchema });
+      assert.isAbove(bridge.tools.length, 0);
+      for (const tool of mcpTools(bridge.tools)) {
+        assert.deepEqual(tool.parameters, { type: "object", properties: {} });
+      }
+    },
+  );
+
+  it("keeps declared properties and other schema keywords", async () => {
+    const inputSchema = {
+      type: "object",
+      properties: { depth: { type: "number" } },
+      required: ["depth"],
+      additionalProperties: false,
+    };
+    const bridge = await loadMcpBridge({ inputSchema });
+    for (const tool of mcpTools(bridge.tools)) {
+      assert.deepEqual(tool.parameters, inputSchema);
+    }
   });
 });
 

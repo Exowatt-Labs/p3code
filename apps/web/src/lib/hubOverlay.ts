@@ -1,12 +1,7 @@
 /**
- * The thread Hub's overlay: what the user pinned, hid or added by hand, laid
- * over the rows `deriveHubArtifacts` computes from the thread's items.
- *
- * The overlay lives on the server (`ExowattThreadHubStore`) keyed by the same
- * `kind` + `key` identity the derivation uses, so this file is a pure merge:
- * derived rows pick up `pinned`, hidden rows move to their own list, manual
- * entries become rows of their own, and a pinned item whose turn items are not
- * loaded is rebuilt from its key so the pin does not vanish with old history.
+ * The Hub overlay (pins, hides, manual entries) from the server's `ExowattThreadHubStore`, laid
+ * over `deriveHubArtifacts` rows by the same `kind` + `key`. A pinned item whose turn items are
+ * not loaded is rebuilt from its key so the pin survives unloaded history.
  */
 import type {
   ExowattThreadHubEntry,

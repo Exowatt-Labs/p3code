@@ -66,6 +66,7 @@ const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
   const barsRef = useRef<Array<HTMLSpanElement | null>>([]);
   const levelsRef = useRef(Array<number>(WAVEFORM_BAR_COUNT).fill(0));
 
+  // oxlint-disable-next-line t3code/react-effect-budget -- paints mic levels on the bars without re-rendering them
   useEffect(() => {
     const levels = levelsRef.current;
     levels.copyWithin(0, 1);
@@ -100,6 +101,7 @@ const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
 function RecordingStatus(props: { level: number }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
+  // oxlint-disable-next-line t3code/react-effect-budget -- ticks the recording clock while mounted
   useEffect(() => {
     const startedAt = Date.now();
     const timer = window.setInterval(

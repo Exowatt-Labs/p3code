@@ -1,7 +1,6 @@
-import { useAtomValue } from "@effect/atom-react";
-import { useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import type { AnyRouter } from "@tanstack/react-router";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { primaryServerSettingsAtom } from "../state/server";
 
@@ -53,16 +52,15 @@ function writeAppliedGeneration(storageKey: string, generation: string): void {
 }
 
 /**
- * Acts on the environment's thread-focus request (`thread_focus` over MCP):
- * navigates this client to the thread once per request generation.
+ * Acts on the environment's thread-focus request (`thread_focus` over MCP) for
+ * the life of the app: navigates this client to the thread once per request generation.
  */
-export function useThreadFocusRequestAdoption(): void {
-  const environmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const { exowattThreadFocusRequest } = useAtomValue(primaryServerSettingsAtom);
-  const router = useRouter();
-
-  useEffect(() => {
-    if (typeof window === "undefined" || environmentId === null) return;
+export function startThreadFocusRequestAdoption(router: AnyRouter): () => void {
+  const adopt = () => {
+    if (typeof window === "undefined") return;
+    const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+    if (environmentId === null) return;
+    const { exowattThreadFocusRequest } = appAtomRegistry.get(primaryServerSettingsAtom);
     const storageKey = `${APPLIED_THREAD_FOCUS_STORAGE_PREFIX}${environmentId}`;
     const generation = threadFocusRequestToApply({
       environmentId,
@@ -80,5 +78,13 @@ export function useThreadFocusRequestAdoption(): void {
     // Best effort: a browser client comes to its tab; the desktop window is
     // brought forward by whoever asked (`open -a "P3 Code"` on macOS).
     window.focus();
-  }, [environmentId, exowattThreadFocusRequest, router]);
+  };
+  const unsubscribes = [
+    appAtomRegistry.subscribe(primaryEnvironmentIdAtom, adopt),
+    appAtomRegistry.subscribe(primaryServerSettingsAtom, adopt),
+  ];
+  adopt();
+  return () => {
+    for (const unsubscribe of unsubscribes) unsubscribe();
+  };
 }

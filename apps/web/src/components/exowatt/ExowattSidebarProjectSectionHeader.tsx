@@ -1,12 +1,12 @@
-import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
+import { GripVerticalIcon } from "lucide-react";
 
-import { cn } from "~/lib/utils";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 /**
- * Collapsible header for one project section of the grouped default sidebar.
- * Styled after upstream's Snoozed / Settled shelf headers so the stream reads
- * as one hierarchy: project → (pinned, active, snoozed, settled).
+ * Collapsible header for one project section of the grouped default sidebar, built on
+ * upstream's shelf header (emphasized above the muted Snoozed / Settled shelves) so the
+ * stream reads as one hierarchy: project, then pinned, active, snoozed, settled.
  */
 export function ExowattSidebarProjectSectionHeader({
   projectKey,
@@ -49,7 +49,7 @@ export function ExowattSidebarProjectSectionHeader({
           : undefined
       }
     >
-      <div className="flex items-center">
+      <div className="mt-2 mb-0.5 flex items-center">
         {onMove ? (
           <Tooltip>
             <TooltipTrigger
@@ -62,7 +62,7 @@ export function ExowattSidebarProjectSectionHeader({
                     event.dataTransfer.effectAllowed = "move";
                   }}
                   aria-label={`Drag ${title} to reorder projects`}
-                  className="mt-2 flex h-7 cursor-grab items-center pl-1 text-sidebar-muted-foreground"
+                  className="flex h-8 cursor-grab items-center pl-1 text-sidebar-muted-foreground"
                 />
               }
             >
@@ -71,28 +71,18 @@ export function ExowattSidebarProjectSectionHeader({
             <TooltipPopup side="top">Drag to reorder projects</TooltipPopup>
           </Tooltip>
         ) : null}
-        <button
-          type="button"
-          onClick={() => onToggle(projectKey)}
-          aria-expanded={!collapsed}
-          data-testid="exowatt-sidebar-project-section-toggle"
-          className="mb-0.5 mt-2 flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-left hover:bg-sidebar-row-hover"
-        >
-          <span className="min-w-0 truncate text-xs font-semibold text-sidebar-foreground/85">
-            {title}
-          </span>
-          <span className="shrink-0 text-2xs tabular-nums text-sidebar-muted-foreground/60">
-            {threadCount}
-          </span>
-          <span className="h-px flex-1 bg-sidebar-border/60" />
-          <ChevronDownIcon
-            aria-hidden
-            className={cn(
-              "size-3 shrink-0 text-sidebar-muted-foreground/70 transition-transform",
-              collapsed && "-rotate-90",
-            )}
-          />
-        </button>
+        <div className="min-w-0 flex-1">
+          <CollapsibleSectionHeader
+            onClick={() => onToggle(projectKey)}
+            expanded={!collapsed}
+            tone="emphasized"
+            data-testid="exowatt-sidebar-project-section-toggle"
+            accessory={<span className="font-normal tabular-nums">{threadCount}</span>}
+          >
+            {/* The header keeps its label from shrinking, so a long project name truncates here. */}
+            <span className="block max-w-40 truncate">{title}</span>
+          </CollapsibleSectionHeader>
+        </div>
       </div>
     </li>
   );

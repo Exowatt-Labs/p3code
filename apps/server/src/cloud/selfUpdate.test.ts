@@ -327,18 +327,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
-<<<<<<< HEAD
-||||||| b72740852f
-  it.effect("preserves the preflight refusal reason", () =>
-    Effect.gen(function* () {
-      const { selfUpdate } = yield* makeHarness({ preflight: "blocked" });
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
-        "local update required",
-      );
-    }),
-  );
-
-=======
   // Exowatt: the P3 server the desktop installed must never be replaced by stock t3.
   it.effect("refuses to self-update a P3 server before staging anything", () =>
     Effect.gen(function* () {
@@ -362,16 +350,6 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
-  it.effect("preserves the preflight refusal reason", () =>
-    Effect.gen(function* () {
-      const { selfUpdate } = yield* makeHarness({ preflight: "blocked" });
-      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
-        "local update required",
-      );
-    }),
-  );
-
->>>>>>> origin/exowatt/main
   it.effect("allows only one update at a time", () =>
     Effect.gen(function* () {
       const requested = yield* Deferred.make<void>();

@@ -10,6 +10,7 @@ import {
   ExowattSidebarThreadViewControl,
 } from "./ExowattSidebarThreadViewControl";
 import {
+  filterExowattOlderSettledScopes,
   filterExowattSidebarThreads,
   isExowattSidebarFilterActive,
   type ExowattSidebarFilterState,
@@ -47,6 +48,10 @@ export interface ExowattSidebarView {
   readonly originByKey: ReadonlyMap<string, ExowattSidebarOrigin>;
   /** Any filter is away from its default (the empty state says so). */
   readonly filterActive: boolean;
+  /** Narrows upstream's older-settled paging to the environments the filters can show. */
+  readonly filterOlderSettledScopes: <T extends { readonly environmentId: string }>(
+    scopes: readonly T[],
+  ) => readonly T[];
   /** The header control. */
   readonly control: ReactNode;
 }
@@ -109,6 +114,9 @@ export function useExowattSidebarView(input: {
   ];
   const sortActive = (list: readonly EnvironmentThreadShell[]) =>
     sortExowattSidebarThreads(list, { mode: sortMode, activityMsOf });
+  const filterOlderSettledScopes = <T extends { readonly environmentId: string }>(
+    scopes: readonly T[],
+  ) => filterExowattOlderSettledScopes(scopes, { filter, primaryEnvironmentId });
 
   const disclosure = useExowattSidebarSubagentDisclosure();
   const rowNestingByKey = new Map<string, ExowattSidebarRowNesting>();
@@ -160,6 +168,7 @@ export function useExowattSidebarView(input: {
     rowNestingByKey,
     originByKey,
     filterActive,
+    filterOlderSettledScopes,
     control,
   };
 }

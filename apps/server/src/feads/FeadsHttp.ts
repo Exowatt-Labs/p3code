@@ -145,19 +145,17 @@ export function layerFromFixtures(
   return Layer.succeed(
     FeadsHttpClient,
     FeadsHttpClient.of({
-      request: (input) =>
-        Effect.suspend(() => {
-          onRequest?.(input);
-          const result = respond(input);
-          return isFeadsHttpError(result)
-            ? Effect.fail(result)
-            : Effect.succeed({
-                status: result.status,
-                json: result.json,
-                text: result.text ?? "",
-                headers: result.headers ?? {},
-              } satisfies FeadsHttpResponse);
-        }),
+      request: Effect.fn("FeadsHttp.fixtureRequest")(function* (input) {
+        onRequest?.(input);
+        const result = respond(input);
+        if (isFeadsHttpError(result)) return yield* result;
+        return {
+          status: result.status,
+          json: result.json,
+          text: result.text ?? "",
+          headers: result.headers ?? {},
+        } satisfies FeadsHttpResponse;
+      }),
     }),
   );
 }

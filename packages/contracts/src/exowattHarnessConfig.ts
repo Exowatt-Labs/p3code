@@ -39,12 +39,9 @@ export const ExowattHarnessMcpInventory = Schema.Struct({
   supportsToggle: Schema.Boolean,
   supportsAdd: Schema.Boolean,
   /**
-   * Whether an HTTP server written here can carry a credential. True for every
-   * harness P3 currently writes to: the JSON ones take a `headers` object next
-   * to `url`, Codex spells it `http_headers` in `config.toml` and Grok
-   * `headers`. A client that sees `false` (an older server, or a format added
-   * later with nowhere to put one) must not offer to add a connector that
-   * needs a token.
+   * Whether an HTTP server written here can carry a credential (JSON `headers`, Codex
+   * `http_headers`, Grok `headers`). A client that sees `false` (an older server, or a format with
+   * nowhere to put one) must not offer to add a connector that needs a token.
    */
   supportsHttpHeaders: Schema.Boolean,
   servers: Schema.Array(ExowattMcpServer),
@@ -173,11 +170,9 @@ export const ExowattHarnessMcpConnectResult = Schema.Struct({
   connected: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
   /**
-   * The authorization page the harness wanted opened, when it printed one. A
-   * claude.ai connector is authorized on claude.ai, and Claude Code exits as
-   * soon as it has handed the page to the browser, so the client shows the
-   * link in case the browser did not come to the front (or is on another
-   * machine, for an SSH environment).
+   * The authorization page the harness printed, if any. Claude Code exits once it has handed a
+   * claude.ai connector page to the browser, so the client shows the link in case the browser did
+   * not come to the front (or is on another machine, for an SSH environment).
    */
   authorizationUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** One sentence from the harness about what happens next, e.g. that the connector is picked up by the next Claude Code session. */

@@ -28,50 +28,20 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
     readonly forceAutoBootstrapProjectFromCwd?: boolean;
     readonly rejectRunningServer?: boolean;
   },
-<<<<<<< HEAD
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveServerConfig(flags, logLevel, options);
-  const run = runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config));
+  // exowatt: HarnessLaunchEnvironment sits beside ServerConfig at the outermost level so every
+  // harness spawn site (provider drivers, MCP commands) can require it; wiring it
+  // deeper in server.ts once left the provider layer without it.
+  const run = runServer.pipe(
+    Effect.provide(HarnessLaunchEnvironment.layer),
+    Effect.provideService(ServerConfig.ServerConfig, config),
+  );
   if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
   yield* Effect.sync(() => {
     process.stdout.on("error", ignoreClosedLauncherPipe);
     process.stderr.on("error", ignoreClosedLauncherPipe);
-||||||| b72740852f
-) =>
-  Effect.gen(function* () {
-    const logLevel = yield* GlobalFlag.LogLevel;
-    const config = yield* resolveServerConfig(flags, logLevel, options);
-    const run = runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config));
-    if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-    return yield* Effect.raceFirst(
-      run,
-      awaitLauncherLoss().pipe(
-        // End like SIGTERM does (interrupt-only exit, so the runtime forces process exit).
-        Effect.andThen(Effect.interrupt),
-      ),
-    );
-=======
-) =>
-  Effect.gen(function* () {
-    const logLevel = yield* GlobalFlag.LogLevel;
-    const config = yield* resolveServerConfig(flags, logLevel, options);
-    // exowatt: HarnessLaunchEnvironment sits beside ServerConfig at the outermost level so every
-    // harness spawn site (provider drivers, MCP commands) can require it; wiring it
-    // deeper in server.ts once left the provider layer without it (see #109 follow-up).
-    const run = runServer.pipe(
-      Effect.provide(HarnessLaunchEnvironment.layer),
-      Effect.provideService(ServerConfig.ServerConfig, config),
-    );
-    if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-    return yield* Effect.raceFirst(
-      run,
-      awaitLauncherLoss().pipe(
-        // End like SIGTERM does (interrupt-only exit, so the runtime forces process exit).
-        Effect.andThen(Effect.interrupt),
-      ),
-    );
->>>>>>> origin/exowatt/main
   });
   return yield* Effect.raceFirst(
     run,

@@ -26,17 +26,18 @@ const toolError = (tool: ClientSettingsToolName, detail: string) =>
   new ClientSettingsToolError({ tool, detail });
 
 /** Any P3-issued credential carrying the command-center capability may push preferences. */
-const requireP3Access = (tool: ClientSettingsToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`,
-      );
-    }
-    return invocation;
-  });
+const requireP3Access = Effect.fn("ClientSettingsToolkit.requireP3Access")(function* (
+  tool: ClientSettingsToolName,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`,
+    );
+  }
+  return invocation;
+});
 
 const clientSettingsApply = Effect.fn("ClientSettingsToolkit.client_settings_apply")(function* (
   input: ClientSettingsApplyInput,

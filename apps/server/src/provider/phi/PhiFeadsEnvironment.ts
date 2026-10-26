@@ -1,17 +1,7 @@
 /**
- * Exowatt: the feads Agentwatch credential P3 hands to the Phi engine.
- *
- * Phi's presence publisher only PUTs runtime-presence rows when it finds a
- * feads token in its OWN process environment (`FEADS_AGENT_TOKEN`, or the
- * legacy `FEADS_TOKEN`), and it is silent when `PI_NO_FEADS=1`. P3 sessions
- * therefore never showed up on Lightspeed's Agent Floor unless the user had
- * exported the token in the login shell that the server captured: a token
- * configured in P3's own feads Settings pane reached the poller only.
- *
- * This module is the pure env assembly for that hand-off. It never logs and
- * never returns the token anywhere but the child environment.
- *
- * @module PhiFeadsEnvironment
+ * Exowatt: the feads Agentwatch credential P3 hands to Phi. Phi publishes runtime presence only with
+ * a token in its own environment (`FEADS_AGENT_TOKEN`/legacy `FEADS_TOKEN`, silent on `PI_NO_FEADS=1`),
+ * so P3's Settings token must be overlaid per spawn. Pure env assembly: never logs the token.
  */
 
 /** Canonical name Phi reads the presence credential from. */
@@ -47,16 +37,9 @@ export function phiFeadsDisabled(environment: Readonly<NodeJS.ProcessEnv>): bool
 }
 
 /**
- * Builds the feads overlay for a Phi spawn.
- *
- * Token preference: P3's configured feads token (Settings or `P3_FEADS_TOKEN`)
- * -> `FEADS_AGENT_TOKEN` from the captured environment -> legacy `FEADS_TOKEN`.
- * Whichever wins is published under the canonical name so Phi stops reporting a
- * `legacy` credential source. `FEADS_URL` follows the same precedence and is
- * only set when it is actually known, so Phi keeps its own default otherwise.
- *
- * `PHI_CLIENT` is always announced (unless the user set their own), even when
- * feads is off — it carries no secret and lets downstream attribute sessions.
+ * Feads overlay for a Phi spawn. Token: P3's configured token -> `FEADS_AGENT_TOKEN` -> legacy
+ * `FEADS_TOKEN`, published under the canonical name; `FEADS_URL` only when known. `PHI_CLIENT` is
+ * always announced unless the user set one (it carries no secret).
  */
 export function phiFeadsEnvironment(input: {
   readonly environment: Readonly<NodeJS.ProcessEnv>;

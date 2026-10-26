@@ -1,10 +1,6 @@
-// Exowatt distro: pure helpers behind the Claude Code rows on Customize › MCP.
-//
-// Claude Code's status (`claude mcp list`, see the server's
-// `exowattClaudeMcp.ts`) covers more servers than its config file: the
-// claude.ai connectors live in the person's account. The page shows the file
-// inventory as before and adds a row for every server the status knows and the
-// file does not, so Gmail, Slack and Drive appear where the person expects.
+// Exowatt distro: helpers behind the Claude Code rows on Customize › MCP. `claude mcp list`
+// also reports the account's claude.ai connectors, which the config file lacks, so the page
+// adds a row for every server the status knows and the file does not.
 import type {
   ExowattHarnessMcpStatusResult,
   ExowattMcpRuntimeStatus,

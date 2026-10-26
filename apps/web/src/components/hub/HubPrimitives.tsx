@@ -1,12 +1,7 @@
 /**
- * Row and section chrome shared by every Hub section.
- *
- * Each section is a card: a theme-tinted icon tile, a sentence-case title, a
- * count badge, and one quiet trailing action. What a section holds is said in
- * the title's tooltip rather than a paragraph under it, so a glance at the
- * panel reads as a handful of named cards instead of a wall of grey text.
- * Colour comes from the active theme's `primary` (its action colour) at low
- * opacity; status colours are reserved for state that needs attention.
+ * Row and section chrome shared by every Hub section: a card with an icon tile, title, count
+ * badge and one quiet trailing action; descriptions live in the title's tooltip. Colour is the
+ * theme's `primary` at low opacity; status colours are reserved for state that needs attention.
  */
 import { ChevronDownIcon, ChevronRightIcon, CornerUpLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";

@@ -1,11 +1,8 @@
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
+
+/** exowatt: the canonical `[title](p3://thread/<id>)` link; the same form as the tool `link` field. */
 export function threadReferenceMarkdown(title: string, threadId: string): string {
-  const safeTitle = title.replaceAll("\\", "\\\\").replaceAll("[", "\\[").replaceAll("]", "\\]");
-  // encodeURIComponent leaves ')' literal, which ends a Markdown link destination.
-  const safeId = encodeURIComponent(threadId).replace(
-    /[!'()*]/gu,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `[${safeTitle}](p3://thread/${safeId})`;
+  return formatThreadLink(threadId, title);
 }
 
 export interface ThreadReferenceCopyTarget {

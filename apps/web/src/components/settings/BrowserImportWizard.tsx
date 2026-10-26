@@ -262,16 +262,8 @@ function FullDiskAccessStep({
       <DialogHeader>
         <DialogTitle>Let P3 Code read {source.name}&rsquo;s cookies</DialogTitle>
         <DialogDescription>
-<<<<<<< HEAD
-          To import cookies from {source.name}, T3 Code needs Full Disk Access. Turn it on in System
-          Settings, then come back to finish the import. You can revoke it again once the import is
-||||||| b72740852f
-          To import cookies from {source.name}, T3 Code needs Full Disk Access. Turn it on in System
-          Settings, then come back to finish the import — you can revoke it again once the import is
-=======
           To import cookies from {source.name}, P3 Code needs Full Disk Access. Turn it on in System
-          Settings, then come back to finish the import — you can revoke it again once the import is
->>>>>>> origin/exowatt/main
+          Settings, then come back to finish the import. You can revoke it again once the import is
           done.
         </DialogDescription>
       </DialogHeader>

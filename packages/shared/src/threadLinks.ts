@@ -25,7 +25,6 @@ export function percentDecodedThreadLinkId(threadId: ThreadId): ThreadId | null 
   }
 }
 
-<<<<<<< HEAD
 export function resolveThreadLinkRef(
   source: ScopedThreadRef,
   refs: ReadonlyArray<ScopedThreadRef>,
@@ -48,8 +47,8 @@ export function resolveThreadLinkRef(
     if (match !== null) return match;
   }
   return null;
-||||||| b72740852f
-=======
+}
+
 /**
  * exowatt: P3 agents write thread links as `p3://thread/<percent-encoded id>`
  * (see `threadReferenceMarkdown`); that stays the canonical form agents emit.
@@ -73,10 +72,29 @@ export function parseP3ThreadLinkHref(href: string): ThreadId | null {
 /** exowatt: either thread-link form, so markdown keeps the href instead of stripping it. */
 export function isThreadLinkHref(href: string): boolean {
   return parseThreadLinkHref(href) !== null || parseP3ThreadLinkHref(href) !== null;
->>>>>>> origin/exowatt/main
 }
 
+/** exowatt: the id as one path segment; `encodeURIComponent` leaves `)` literal, which ends a link. */
+export function formatP3ThreadLinkHref(threadId: string): string {
+  const segment = encodeURIComponent(threadId).replace(
+    /[!'()*]/gu,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${P3_THREAD_LINK_HREF_PREFIX}${segment}`;
+}
+
+/**
+ * exowatt: links agents and the tool `link` field carry use P3's `p3://thread/<id>`
+ * form, with brackets and backslashes in the label escaped rather than dropped.
+ */
 export function formatThreadLink(threadId: string, label: string): string {
+  const cleaned = label.replace(/\s+/g, " ").trim() || threadId;
+  const escaped = cleaned.replaceAll("\\", "\\\\").replaceAll("[", "\\[").replaceAll("]", "\\]");
+  return `[${escaped}](${formatP3ThreadLinkHref(threadId)})`;
+}
+
+/** Upstream's `t3-thread://v1/<id>` form, kept so relabeling never rewrites an href. */
+function formatUpstreamThreadLink(threadId: string, label: string): string {
   const cleaned = label
     .replace(/[[\]\\\r\n]/g, " ")
     .replace(/\s+/g, " ")
@@ -104,6 +122,6 @@ export function relabelThreadLinks(
         ? decoded
         : written;
     const label = title(threadId)?.trim();
-    return label ? formatThreadLink(threadId, label) : source;
+    return label ? formatUpstreamThreadLink(threadId, label) : source;
   });
 }

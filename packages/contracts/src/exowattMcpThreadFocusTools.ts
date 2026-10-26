@@ -1,11 +1,6 @@
-// Exowatt distro: MCP tool contract for bringing a thread on screen.
-//
-// P3 has no per-thread deep link, so an agent or an external control surface
-// (a Stream Deck, a notification action) that wants the user looking at a
-// thread records a focus request on the environment
-// (ServerSettings.exowattThreadFocusRequest). Every connected client
-// navigates to the thread once; a client that first sees the request long
-// after it was made ignores it. See `useThreadFocusRequestAdoption` in apps/web.
+// Exowatt distro: MCP tool contract for bringing a thread on screen. An agent or control surface
+// records a focus request (ServerSettings.exowattThreadFocusRequest); every connected client
+// navigates to it once and ignores a stale one. See `useThreadFocusRequestAdoption` in apps/web.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime } from "./baseSchemas.ts";

@@ -22,7 +22,6 @@ import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
-import { useClientSettings } from "~/hooks/useSettings";
 import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
@@ -38,14 +37,9 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-<<<<<<< HEAD
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
-||||||| b72740852f
-import { useClientSettings } from "../../hooks/useSettings";
-=======
->>>>>>> origin/exowatt/main
 
 interface ChatHeaderProps {
   latestWorkspaceState: import("../../session-logic").WorkspaceState | null;
@@ -419,10 +413,7 @@ export const ChatHeader = memo(function ChatHeader({
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-<<<<<<< HEAD
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
-||||||| b72740852f
-=======
       {showWorkspaceStateCallouts && latestWorkspaceState ? (
         <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground @2xl/header-actions:inline-flex">
           <span className="rounded-full bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
@@ -439,7 +430,6 @@ export const ChatHeader = memo(function ChatHeader({
           </span>
         </span>
       ) : null}
->>>>>>> origin/exowatt/main
     </div>
   );
 });

@@ -1,8 +1,8 @@
-import { useNavigate, useParams } from "@tanstack/react-router";
+import type { AnyRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useEffect } from "react";
 
-import { readThreadShells, useActiveEnvironmentId } from "../state/entities";
+import { readThreadShells } from "../state/entities";
+import { readPrimaryEnvironmentId } from "../state/environments";
 import { resolveThreadLink } from "../threadLinks";
 
 export interface ThreadLinkNavigationEventTarget {
@@ -29,7 +29,7 @@ function anchorFromEventTarget(
 export function installThreadLinkNavigation(input: {
   readonly eventTarget: ThreadLinkNavigationEventTarget;
   readonly getApplicationHref: () => string;
-  readonly currentEnvironmentId: EnvironmentId | null;
+  readonly getCurrentEnvironmentId: () => EnvironmentId | null;
   readonly navigate: (target: { environmentId: EnvironmentId; threadId: ThreadId }) => void;
   readonly getKnownThreads: typeof readThreadShells;
 }): () => void {
@@ -39,7 +39,7 @@ export function installThreadLinkNavigation(input: {
     if (!href) return;
     const target = resolveThreadLink({
       href,
-      currentEnvironmentId: input.currentEnvironmentId,
+      currentEnvironmentId: input.getCurrentEnvironmentId(),
       knownThreads: input.getKnownThreads().map((thread) => ({
         environmentId: thread.environmentId,
         threadId: thread.id,
@@ -65,31 +65,29 @@ export function resolveCurrentThreadEnvironmentId(
     : activeEnvironmentId;
 }
 
-export function useThreadLinkNavigation(): void {
-  const navigate = useNavigate();
-  const activeEnvironmentId = useActiveEnvironmentId();
-  const routeParams = useParams({
-    strict: false,
-    select: (params) => ({
-      environmentId: typeof params.environmentId === "string" ? params.environmentId : undefined,
-      threadId: typeof params.threadId === "string" ? params.threadId : undefined,
-    }),
+/** Thread links anywhere in the app open the thread in place, for the life of the app. */
+export function startThreadLinkNavigation(router: AnyRouter): () => void {
+  if (typeof document === "undefined") return () => undefined;
+  return installThreadLinkNavigation({
+    eventTarget: document,
+    getApplicationHref: () => window.location.href,
+    getCurrentEnvironmentId: () => {
+      const params: Partial<Record<string, unknown>> = router.state.matches.at(-1)?.params ?? {};
+      return resolveCurrentThreadEnvironmentId(
+        {
+          environmentId:
+            typeof params.environmentId === "string" ? params.environmentId : undefined,
+          threadId: typeof params.threadId === "string" ? params.threadId : undefined,
+        },
+        readPrimaryEnvironmentId(),
+      );
+    },
+    getKnownThreads: readThreadShells,
+    navigate: ({ environmentId, threadId }) => {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId },
+      });
+    },
   });
-  const currentEnvironmentId = resolveCurrentThreadEnvironmentId(routeParams, activeEnvironmentId);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    return installThreadLinkNavigation({
-      eventTarget: document,
-      getApplicationHref: () => window.location.href,
-      currentEnvironmentId,
-      getKnownThreads: readThreadShells,
-      navigate: ({ environmentId, threadId }) => {
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId },
-        });
-      },
-    });
-  }, [currentEnvironmentId, navigate]);
 }

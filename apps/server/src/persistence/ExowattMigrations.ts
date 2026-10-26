@@ -1,17 +1,7 @@
-/**
- * P3's own numbered migrations, recorded in their own ledger table.
- *
- * Upstream's migrator runs only ids above the highest one recorded in
- * `effect_sql_migrations`, so a P3 migration in that chain either takes the
- * number upstream ships next (P3's old 53 did exactly that, see
- * `ExowattSchemaPatches.ts`) or, numbered high, silently suppresses every
- * later upstream migration. P3 tables therefore migrate through a second
- * Migrator over `exowatt_sql_migrations`: its ids are P3's alone, it runs after
- * the upstream chain, and a rebase never has to renumber anything.
- *
- * Add a migration as `ExowattMigrations/NNN_Name.ts` and an entry below. Never
- * edit a released one.
- */
+// P3's numbered migrations, in their own `exowatt_sql_migrations` ledger after upstream's chain:
+// a P3 id in `effect_sql_migrations` would take upstream's next number or, numbered high,
+// suppress every later upstream migration (the migrator skips ids <= the highest recorded).
+// Add `ExowattMigrations/NNN_Name.ts` plus an entry below; never edit a released one.
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
 

@@ -1,11 +1,7 @@
-// Exowatt distro: MCP tool contracts for pushing client-local settings.
-//
-// Appearance, fonts, sidebar layout and confirmation preferences live in each
-// P3 client's own storage, not on the server, so an agent driving P3 over MCP
-// cannot read or write them directly. `client_settings_apply` records a patch
-// on the environment (ServerSettings.exowattClientSettingsPush) and every
-// connected client applies it once; a client that connects later applies it
-// on connect. See `useClientSettingsPushAdoption` in apps/web.
+// Exowatt distro: MCP tool contracts for pushing client-local settings. Those live in each client's
+// own storage, so `client_settings_apply` records a patch on the environment
+// (ServerSettings.exowattClientSettingsPush) that every client applies once, on connect if later.
+// See `useClientSettingsPushAdoption` in apps/web.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";

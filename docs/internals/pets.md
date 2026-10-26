@@ -40,7 +40,7 @@ not a silently skipped installation. Pet imports are data, never executable plug
 4. Rebuild the bundled archive if Romeo changed; update exact dependency versions
    in the web package and regenerate the lockfile if required.
 5. From `apps/web`, run `../../node_modules/.bin/vp test run --project unit
-src/components/exowatt-pets src/components/settings/settingsSearch.test.ts`,
+   src/components/exowatt-pets src/components/settings/settingsSearch.test.ts`,
    `../../node_modules/.bin/tsgo --noEmit`, and the production web build.
 
 The existing web CI automatically includes these tests and sources. The bundle

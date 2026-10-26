@@ -352,24 +352,15 @@ export const make = Effect.gen(function* () {
               }),
             ),
             Effect.map((result) => result.stdout.trim().length > 0),
-<<<<<<< HEAD
           );
+    }),
+    resolveCommit: Effect.fn("GitWorkflowService.resolveCommit")(function (input) {
+      return ensureGitCommand("GitWorkflowService.resolveCommit", input.cwd).pipe(
+        Effect.andThen(git.resolveCommit(input)),
+      );
     }),
     status: Effect.fn("GitWorkflowService.status")(function (input) {
       return detectGitRepositoryForStatus("GitWorkflowService.status", input.cwd).pipe(
-||||||| b72740852f
-          ),
-    status: (input) =>
-      detectGitRepositoryForStatus("GitWorkflowService.status", input.cwd).pipe(
-=======
-          ),
-    resolveCommit: (input) =>
-      ensureGitCommand("GitWorkflowService.resolveCommit", input.cwd).pipe(
-        Effect.andThen(git.resolveCommit(input)),
-      ),
-    status: (input) =>
-      detectGitRepositoryForStatus("GitWorkflowService.status", input.cwd).pipe(
->>>>>>> origin/exowatt/main
         Effect.flatMap((isGitRepository) =>
           isGitRepository ? gitManager.status(input) : Effect.succeed(nonRepositoryStatus()),
         ),
@@ -495,7 +486,6 @@ export const make = Effect.gen(function* () {
     deleteLocalBranch: Effect.fn("GitWorkflowService.deleteLocalBranch")(function (input) {
       return ensureGitCommand("GitWorkflowService.deleteLocalBranch", input.cwd).pipe(
         Effect.andThen(git.deleteLocalBranch(input)),
-<<<<<<< HEAD
       );
     }),
     createRef: Effect.fn("GitWorkflowService.createRef")(function (input) {
@@ -514,37 +504,14 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
+    // exowatt: no checkout lease here; thread-turn start already holds this worktree's lease.
+    reattachDetachedHead: Effect.fn("GitWorkflowService.reattachDetachedHead")(function (input) {
+      return ensureGitCommand("GitWorkflowService.reattachDetachedHead", input.cwd).pipe(
+        Effect.andThen(git.reattachDetachedHead(input)),
+      );
+    }),
     renameBranch: Effect.fn("GitWorkflowService.renameBranch")(function (input) {
       return ensureGit("GitWorkflowService.renameBranch", input.cwd).pipe(
-||||||| b72740852f
-      ),
-    createRef: (input) =>
-      ensureGitCommand("GitWorkflowService.createRef", input.cwd).pipe(
-        Effect.andThen(git.createRef(input)),
-      ),
-    switchRef: (input) =>
-      ensureGitCommand("GitWorkflowService.switchRef", input.cwd).pipe(
-        Effect.andThen(Effect.scoped(git.switchRef(input))),
-      ),
-    renameBranch: (input) =>
-      ensureGit("GitWorkflowService.renameBranch", input.cwd).pipe(
-=======
-      ),
-    createRef: (input) =>
-      ensureGitCommand("GitWorkflowService.createRef", input.cwd).pipe(
-        Effect.andThen(git.createRef(input)),
-      ),
-    switchRef: (input) =>
-      ensureGitCommand("GitWorkflowService.switchRef", input.cwd).pipe(
-        Effect.andThen(Effect.scoped(git.switchRef(input))),
-      ),
-    reattachDetachedHead: (input) =>
-      ensureGitCommand("GitWorkflowService.reattachDetachedHead", input.cwd).pipe(
-        Effect.andThen(git.reattachDetachedHead(input)),
-      ),
-    renameBranch: (input) =>
-      ensureGit("GitWorkflowService.renameBranch", input.cwd).pipe(
->>>>>>> origin/exowatt/main
         Effect.andThen(git.renameBranch(input)),
       );
     }),

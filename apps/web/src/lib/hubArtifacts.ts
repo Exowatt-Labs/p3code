@@ -1,17 +1,7 @@
 /**
- * Outputs and sources for the thread Hub, derived on the client from v2 turn
- * items.
- *
- * P3's v1 Hub read a server-side artifact index (`thread.artifacts`). Orchestration
- * v2 has no such index, so this file does the same job from what the client
- * already holds: every loaded turn item is mapped to typed refs (a file the
- * agent wrote, a URL it fetched, an MCP tool it called…), the refs are folded
- * into rows with a use count and the item that last touched them, and the rows
- * are bucketed for the panel. Pure on purpose: the panel memoizes it on the
- * item array identity, and the derivation is testable without mounting.
- *
- * The extraction rules are the old shared `threadArtifacts.ts` heuristics,
- * pointed at v2 item shapes instead of v1 activity payloads.
+ * Outputs and sources for the thread Hub, derived on the client from v2 turn items (v2 has no
+ * server-side artifact index). Each turn item maps to typed refs, folded into rows with a use
+ * count and the item that last touched them. Pure, so the panel memoizes it on item identity.
  */
 import {
   type ExowattThreadHubItemKind,
@@ -20,7 +10,7 @@ import {
   type ThreadPullRequestLink,
   type TurnItemId,
 } from "@t3tools/contracts";
-import { parseChangeRequestUrl } from "@t3tools/shared/changeRequestUrl";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import * as DateTime from "effect/DateTime";
 
 export type HubTurnFilter = "all" | "current";
@@ -172,7 +162,7 @@ export function pullRequestRef(link: {
 }
 
 function pullRequestRefFromUrl(rawUrl: string): HubArtifactRef | undefined {
-  const parsed = parseChangeRequestUrl(rawUrl);
+  const parsed = sourceControlClients.parseChangeRequestUrl(rawUrl)?.link;
   return parsed ? pullRequestRef({ ...parsed, url: rawUrl }) : undefined;
 }
 
@@ -1054,7 +1044,7 @@ export function hubArtifactsMarkdown(
 ): string {
   const lines: string[] = [];
   const title = options.threadTitle?.trim();
-  lines.push(`# ${title && title.length > 0 ? title : "Thread"} — outputs & sources`);
+  lines.push(`# ${title && title.length > 0 ? title : "Thread"}: outputs & sources`);
   if (options.turnFilter === "current") lines.push("", "_Latest turn only._");
 
   const agents = options.agents ?? [];
@@ -1070,7 +1060,7 @@ export function hubArtifactsMarkdown(
     for (const artifact of artifacts) {
       const target = artifact.url ?? artifact.path;
       lines.push(
-        `- ${artifact.url ? markdownLink(artifact.label, artifact.url) : target ? `\`${target}\`` : artifact.label}${artifact.note ? ` — ${artifact.note}` : ""}`,
+        `- ${artifact.url ? markdownLink(artifact.label, artifact.url) : target ? `\`${target}\`` : artifact.label}${artifact.note ? `: ${artifact.note}` : ""}`,
       );
     }
   };
@@ -1094,7 +1084,7 @@ export function hubArtifactsMarkdown(
     if (outputs.pullRequests.length > 0) {
       lines.push("", "### Pull requests");
       for (const artifact of outputs.pullRequests) {
-        const suffix = artifact.detail ? ` — ${artifact.detail}` : "";
+        const suffix = artifact.detail ? `: ${artifact.detail}` : "";
         lines.push(`- ${markdownLink(artifact.label, artifact.url)}${suffix}`);
       }
     }

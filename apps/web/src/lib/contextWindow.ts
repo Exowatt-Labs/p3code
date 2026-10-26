@@ -59,11 +59,9 @@ export function latestProviderTurnTokenUsage(
 type ContextWindowCost = NonNullable<ContextWindowSnapshot["cost"]>;
 
 /**
- * exowatt: overlays the provider-reported session cost (Pi/Phi `costUsd`) on
- * the meter's snapshot. The cost rides on persisted provider turns, so it
- * survives reload; mid-turn live reports carry no cost and keep the last one.
- * ponytail: shows the latest provider session's total, so a thread that
- * started a fresh native session only counts that session's spend.
+ * exowatt: overlays the provider-reported session cost (Pi/Phi `costUsd`) on the meter's
+ * snapshot. It rides on persisted provider turns, so it survives reload; mid-turn live reports
+ * carry no cost and keep the last one. Only the latest provider session's total is shown.
  */
 export function withProviderTurnCost(
   snapshot: ContextWindowSnapshot | null,

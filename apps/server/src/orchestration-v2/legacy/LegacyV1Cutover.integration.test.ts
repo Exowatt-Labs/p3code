@@ -557,28 +557,6 @@ const dispatchAndAwaitIdle = Effect.fn("LegacyV1Cutover.dispatchAndAwaitIdle")(f
   command: Parameters<Orchestrator.OrchestratorV2Shape["dispatch"]>[0],
 ) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-<<<<<<< HEAD
-  const eventSink = yield* EventSink.EventSinkV2;
-  const isIdle = (projection: OrchestrationV2ThreadProjection) =>
-    projection.runs.every(
-      (run) => !["queued", "starting", "running", "waiting"].includes(run.status),
-    );
-  const afterSequence = yield* eventSink.latestSequence();
-  const current = yield* orchestrator.getThreadProjection(threadId);
-  if (isIdle(current)) {
-    return current;
-||||||| b72740852f
-  for (let attempt = 0; attempt < 1_000; attempt += 1) {
-    const projection = yield* orchestrator.getThreadProjection(threadId);
-    if (
-      projection.runs.every(
-        (run) => !["queued", "starting", "running", "waiting"].includes(run.status),
-      )
-    ) {
-      return projection;
-    }
-    yield* Effect.sleep("5 millis");
-=======
   const terminal = yield* orchestrator.streamDomainEvents.pipe(
     Stream.filter(
       (event) =>
@@ -596,28 +574,9 @@ const dispatchAndAwaitIdle = Effect.fn("LegacyV1Cutover.dispatchAndAwaitIdle")(f
   assert.equal(event._tag, "Some", "the dispatched continuation must emit a terminal receipt");
   if (event._tag === "Some" && event.value.type === "run.updated") {
     assert.equal(event.value.payload.status, "completed");
->>>>>>> origin/exowatt/main
   }
-<<<<<<< HEAD
-  // Projections commit with their events, so each later event is the only time to re-read.
-  const [idle] = yield* eventSink.stream({ afterSequence }).pipe(
-    Stream.mapEffect(() => orchestrator.getThreadProjection(threadId)),
-    Stream.filter(isIdle),
-    Stream.take(1),
-    Stream.runCollect,
-  );
-  if (idle === undefined) {
-    return yield* Effect.die(
-      new Error("Cutover test event stream ended before the thread went idle"),
-    );
-  }
-  return idle;
-||||||| b72740852f
-  return yield* Effect.die(new Error("Cutover test timed out waiting for idle"));
-=======
   yield* worker.drain();
   return yield* orchestrator.getThreadProjection(threadId);
->>>>>>> origin/exowatt/main
 });
 
 const layerBoot = (input: {

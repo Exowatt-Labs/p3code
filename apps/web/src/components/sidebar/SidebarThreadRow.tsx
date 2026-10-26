@@ -80,6 +80,7 @@ import {
   type SidebarDropVerb,
   resolveSidebarThreadStatus,
   resolveThreadLastVisitedAt,
+  resolveThreadStatusPill,
   shouldRecedeSidebarThread,
   resolveWorkingStartedAt,
   useRetainedValue,
@@ -112,6 +113,16 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } f
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+// exowatt: P3 row additions (compact density, nested subagents, lineage provenance).
+import { ExowattSidebarCompactLead } from "../exowatt/ExowattSidebarCompactLead";
+import { exowattCompactPullRequestCount } from "../exowatt/exowattSidebarDensity";
+import {
+  ExowattSidebarChildChip,
+  ExowattSidebarChildList,
+  type ExowattSidebarRowNesting,
+} from "../exowatt/ExowattSidebarChildThreads";
+import { ExowattSidebarRelationshipChip } from "../exowatt/ExowattSidebarRelationshipChip";
+import type { ExowattSidebarOrigin } from "../exowatt/exowattSidebarProvenance";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -239,8 +250,10 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  compactPullRequestCount,
 }: {
   thread: SidebarThreadSummary;
+  compactPullRequestCount?: number | undefined;
   project: ProjectFaviconProject | null;
   projectDisplayName: string | null;
   environmentLabel: string | null;
@@ -293,6 +306,14 @@ function SidebarThreadTooltip({
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={thread.branch} className="flex" />
+          </div>
+        ) : null}
+        {compactPullRequestCount !== undefined && thread.worktreePath ? (
+          <div className="min-w-0 truncate text-foreground/75">Worktree: {thread.worktreePath}</div>
+        ) : null}
+        {compactPullRequestCount !== undefined && compactPullRequestCount > 0 ? (
+          <div className="text-foreground/75">
+            {compactPullRequestCount} pull request{compactPullRequestCount === 1 ? "" : "s"}
           </div>
         ) : null}
         {branchMismatch ? (
@@ -513,6 +534,8 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   variant: "card" | "slim";
+  exowattCompact: boolean;
+  exowattProjectPrefix: string | null;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -538,6 +561,8 @@ type SidebarThreadRowProps = {
   scratchMachineLabel: string | null;
   project: EnvironmentProject | null;
   projectDisplayName: string | null;
+  /** Project section already supplies this label; retain it in the tooltip. */
+  exowattHideProjectLabel?: boolean;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
@@ -561,6 +586,9 @@ type SidebarThreadRowProps = {
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
+  // exowatt: nested subagents ("+N" chip and the expanded child list).
+  exowattNesting?: ExowattSidebarRowNesting | undefined;
+  exowattOrigin?: ExowattSidebarOrigin | undefined;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -682,7 +710,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     : null;
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveSidebarThreadStatus(thread);
+  // exowatt: a nested subagent's request already shows on its own row and on
+  // the parent's "+N" chip, so the parent's status stays its own.
+  const status = resolveSidebarThreadStatus(
+    props.exowattNesting ? { ...thread, pendingSubagentRequest: null } : thread,
+  );
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -792,6 +824,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      compactPullRequestCount={
+        props.exowattCompact
+          ? exowattCompactPullRequestCount(thread, pr || currentLinkedPr ? 1 : 0)
+          : undefined
+      }
     />
   );
 
@@ -1112,6 +1149,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
                 data-testid="sidebar-row-slim"
+                data-exowatt-compact-row={props.exowattCompact || undefined}
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(rowSurfaceClassName, "flex h-9 items-center gap-2.5 px-2.5")}
                 onClick={handleClick}
@@ -1122,17 +1160,48 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             }
           >
             {accessibleTitle}
-            <span
-              className={cn(
-                "flex shrink-0 items-center transition-opacity",
-                (!props.isActive || variantAction === "unsettle") &&
-                  "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-              )}
-            >
-              {props.project ? <ProjectFavicon project={props.project} className="size-4" /> : null}
-            </span>
+            {props.exowattCompact ? (
+              <ExowattSidebarCompactLead
+                status={topStatus}
+                planReady={resolveThreadStatusPill({ thread })?.label === "Plan Ready"}
+                harness={
+                  providerEntry ? (
+                    <SidebarProviderStack
+                      thread={thread}
+                      providerEntryByInstanceId={props.providerEntryByInstanceId}
+                    />
+                  ) : props.project ? (
+                    <ProjectFavicon project={props.project} className="size-3.5" />
+                  ) : null
+                }
+              />
+            ) : (
+              <span
+                className={cn(
+                  "flex shrink-0 items-center transition-opacity",
+                  (!props.isActive || variantAction === "unsettle") &&
+                    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                )}
+              >
+                {props.project ? (
+                  <ProjectFavicon project={props.project} className="size-4" />
+                ) : null}
+              </span>
+            )}
             {draftIndicator}
+            {props.exowattCompact && props.exowattProjectPrefix ? (
+              <span
+                data-exowatt-project-prefix=""
+                className="max-w-18 shrink-0 truncate text-3xs font-medium text-sidebar-muted-foreground/65"
+              >
+                {props.exowattProjectPrefix}
+              </span>
+            ) : null}
             {title}
+            <ExowattSidebarRelationshipChip
+              origin={props.exowattOrigin}
+              onNavigate={onThreadActivate}
+            />
             {pinIndicator}
             {terminalStatusIcon}
             {isRegeneratingTitle ? (
@@ -1140,8 +1209,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 Regenerating title
               </span>
             ) : null}
+            {/* exowatt: nested subagents. */}
+            {props.exowattNesting ? (
+              <ExowattSidebarChildChip nesting={props.exowattNesting} />
+            ) : null}
             {/* Shelf rows are one line; the New design gives the title the room a PR number takes. */}
-            {prBadge ? <span className="contents redesign:hidden">{prBadge}</span> : null}
+            {prBadge && !props.exowattCompact ? (
+              <span className="contents redesign:hidden">{prBadge}</span>
+            ) : null}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -1248,6 +1323,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           </TooltipTrigger>
           {detailsTooltip}
         </Tooltip>
+        {/* exowatt: expanded subagents ride inside the parent's row. */}
+        {props.exowattNesting && !sortable?.isDragging ? (
+          <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+        ) : null}
       </li>
     );
   }
@@ -1260,7 +1339,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     prBadge === null &&
     diff === null &&
     !isRemote &&
-    runningTerminalIds.length === 0;
+    runningTerminalIds.length === 0 &&
+    // exowatt: the "+N" chip and the "via" chip sit on the meta line.
+    props.exowattNesting === undefined &&
+    props.exowattOrigin === undefined;
 
   return (
     <li
@@ -1307,7 +1389,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
               {pinIndicator}
-              {props.projectDisplayName ? (
+              {props.projectDisplayName && !props.exowattHideProjectLabel ? (
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate text-secondary-label text-xs",
@@ -1501,6 +1583,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span className="flex-1" />
               )}
+              {/* exowatt: nested subagents and lineage provenance. */}
+              {props.exowattNesting ? (
+                <ExowattSidebarChildChip nesting={props.exowattNesting} />
+              ) : null}
+              <ExowattSidebarRelationshipChip
+                origin={props.exowattOrigin}
+                onNavigate={onThreadActivate}
+              />
               {terminalStatusIcon}
               {prBadge}
               {diff ? (
@@ -1537,6 +1627,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         </TooltipTrigger>
         {detailsTooltip}
       </Tooltip>
+      {/* exowatt: expanded subagents ride inside the parent's row. */}
+      {props.exowattNesting && !sortable?.isDragging ? (
+        <ExowattSidebarChildList nesting={props.exowattNesting} onOpenChild={onThreadActivate} />
+      ) : null}
     </li>
   );
 });

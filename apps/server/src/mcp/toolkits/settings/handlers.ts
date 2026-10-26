@@ -50,6 +50,7 @@ import * as Keybindings from "../../../keybindings.ts";
 import * as ExternalLauncher from "../../../process/externalLauncher.ts";
 import * as ProviderMaintenanceRunner from "../../../provider/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as EventLoopMonitor from "../../../observability/EventLoopMonitor.ts";
 import { loadServerConfigSnapshot } from "../../../serverConfigSnapshot.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -81,17 +82,18 @@ const toolError = (tool: McpSettingsToolName, detail: string) =>
  * belongs to an agent P3 itself started, which must not be able to change the
  * environment it runs in.
  */
-export const requireP3Access = (tool: McpSettingsToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; settings tools need it.`,
-      );
-    }
-    return invocation;
-  });
+export const requireP3Access = Effect.fn("SettingsToolkit.requireP3Access")(function* (
+  tool: McpSettingsToolName,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; settings tools need it.`,
+    );
+  }
+  return invocation;
+});
 
 /**
  * The provider snapshot an agent needs to route work: identity, whether the
@@ -161,6 +163,7 @@ const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function*
     config: yield* ServerRuntimeConfig.ServerConfig,
     managedFolders: yield* ManagedProjectFolders.ManagedProjectFolders,
     usageLimitSources: yield* UsageLimitSources.UsageLimitSources,
+    eventLoopMonitor: yield* EventLoopMonitor.EventLoopMonitor,
   }).pipe(Effect.mapError((cause) => toolError("server_config_get", cause.message)));
 });
 

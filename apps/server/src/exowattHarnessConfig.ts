@@ -803,8 +803,9 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(functi
   const env = yield* HarnessLaunchEnvironment.forChild();
   const location = resolveHarnessLocations(env.HOME || NodeOS.homedir(), env)[input.harness];
   if (!location.supportsToggle) {
-    return yield* Effect.fail(
-      error("toggle", `${location.label} does not expose a stable MCP enable/disable setting.`),
+    return yield* error(
+      "toggle",
+      `${location.label} does not expose a stable MCP enable/disable setting.`,
     );
   }
 
@@ -818,7 +819,7 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(functi
       const reason =
         (result && (phiMcpError(result.stdout) ?? phiMcpError(result.stderr))) ??
         "Phi MCP enablement did not complete.";
-      return yield* Effect.fail(error("toggle", reason));
+      return yield* error("toggle", reason);
     }
     return { harness: input.harness, name: input.name, enabled: input.enabled, inventory: null };
   }
@@ -883,7 +884,7 @@ const runPhiMcpCommand = Effect.fn("runPhiMcpCommand")(function* (
 
   return yield* attempt.pipe(
     Effect.timeoutOption(timeoutMs),
-    Effect.catchCause(() => Effect.succeed(Option.none())),
+    Effect.catchCause(() => Effect.succeedNone),
     Effect.map(Option.getOrUndefined),
   );
 });

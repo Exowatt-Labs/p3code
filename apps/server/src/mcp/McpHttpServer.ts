@@ -26,7 +26,6 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-<<<<<<< HEAD
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import {
@@ -36,8 +35,6 @@ import {
   MAX_REPORTED_DEPTH,
   toolOutcome,
 } from "../telemetry/ProviderDimensions.ts";
-||||||| b72740852f
-=======
 // exowatt: environment-session principal and the P3 toolkits.
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -57,7 +54,6 @@ import { ThreadSignalsToolkitHandlersLive } from "./toolkits/threadSignals/handl
 import { ThreadSignalsToolkit } from "./toolkits/threadSignals/tools.ts"; // exowatt
 import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
 import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
->>>>>>> origin/exowatt/main
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -201,33 +197,34 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   // exowatt: a bearer that is neither a provider-session credential nor an
   // OAuth MCP-client session may be an environment auth session minted by
   // `t3 agent token`.
-  const resolveEnvironmentSession = (request: HttpServerRequest.HttpServerRequest) =>
-    Effect.gen(function* () {
-      if (Option.isNone(environmentAuth) || Option.isNone(serverEnvironment)) {
-        return undefined;
-      }
-      const session = yield* environmentAuth.value
-        .authenticateHttpRequest(request)
-        .pipe(Effect.option);
-      if (Option.isNone(session)) return undefined;
-      const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
-        environmentId: yield* serverEnvironment.value.getEnvironmentId,
-        session: session.value,
-        issuedAt: yield* Clock.currentTimeMillis,
-      });
-      if (scope === "insufficient_scope") {
-        yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
-          sessionId: session.value.sessionId,
-          subject: session.value.subject,
-        });
-        return scope;
-      }
-      if (Option.isNone(serverSettings)) return scope;
-      return yield* serverSettings.value.getSettings.pipe(
-        Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
-        Effect.orElseSucceed(() => scope),
-      );
+  const resolveEnvironmentSession = Effect.fn("McpHttpServer.resolveEnvironmentSession")(function* (
+    request: HttpServerRequest.HttpServerRequest,
+  ) {
+    if (Option.isNone(environmentAuth) || Option.isNone(serverEnvironment)) {
+      return undefined;
+    }
+    const session = yield* environmentAuth.value
+      .authenticateHttpRequest(request)
+      .pipe(Effect.option);
+    if (Option.isNone(session)) return undefined;
+    const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
+      environmentId: yield* serverEnvironment.value.getEnvironmentId,
+      session: session.value,
+      issuedAt: yield* Clock.currentTimeMillis,
     });
+    if (scope === "insufficient_scope") {
+      yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
+        sessionId: session.value.sessionId,
+        subject: session.value.subject,
+      });
+      return scope;
+    }
+    if (Option.isNone(serverSettings)) return scope;
+    return yield* serverSettings.value.getSettings.pipe(
+      Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
+      Effect.orElseSucceed(() => scope),
+    );
+  });
 
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;

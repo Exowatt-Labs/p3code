@@ -53,35 +53,15 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
   const { Agent, SqliteLocalAgentStore } = yield* CursorSdk.CursorSdk;
   const resolvedEnvironment = environment ?? process.env;
 
-<<<<<<< HEAD
   const resolveCursorApiKey = Effect.fn("CursorTextGeneration.resolveCursorApiKey")(function* (
     operation: TextGenerationOperations.Operation,
   ) {
     if (!cursorSettings.enabled) {
       return yield* new TextGenerationError({
         operation,
-        detail: "Cursor is disabled in T3 Code settings.",
+        detail: "Cursor is disabled in P3 Code settings.",
       });
     }
-||||||| b72740852f
-  const resolveCursorApiKey = (operation: TextGenerationOperations.Operation) =>
-    Effect.gen(function* () {
-      if (!cursorSettings.enabled) {
-        return yield* new TextGenerationError({
-          operation,
-          detail: "Cursor is disabled in T3 Code settings.",
-        });
-      }
-=======
-  const resolveCursorApiKey = (operation: TextGenerationOperations.Operation) =>
-    Effect.gen(function* () {
-      if (!cursorSettings.enabled) {
-        return yield* new TextGenerationError({
-          operation,
-          detail: "Cursor is disabled in P3 Code settings.",
-        });
-      }
->>>>>>> origin/exowatt/main
 
     const apiKey = resolveApiKey
       ? yield* resolveApiKey

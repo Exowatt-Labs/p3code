@@ -152,12 +152,8 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     FileSystem.FileSystem,
     ServerConfig.ServerConfig,
     ServerSettings.ServerSettingsService,
-<<<<<<< HEAD
     DocumentText.DocumentText,
-||||||| b72740852f
-=======
     ProviderRegistry.ProviderRegistry,
->>>>>>> origin/exowatt/main
   ],
 })
   .annotate(Tool.Destructive, true)

@@ -953,9 +953,13 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
   it.effect.each([
     [
       "--append-system-prompt-file missing.md",
+      // exowatt: client failure messages redact paths, explicit messages included.
       (cwd: string) =>
-        new ClaudeAdapterV2.ClaudeAppendSystemPromptFileError({
-          path: NodePath.join(cwd, "missing.md"),
+        makeProviderFailure({
+          cause: new ClaudeAdapterV2.ClaudeAppendSystemPromptFileError({
+            path: NodePath.join(cwd, "missing.md"),
+          }),
+          class: "provider_error",
         }).message,
     ],
     [
@@ -988,10 +992,9 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
         assert.lengthOf(opened, 0);
         assert.isTrue(Exit.isFailure(exit));
         if (!Exit.isFailure(exit)) return;
-        assert.equal(
-          makeProviderFailure({ cause: exit.cause, class: "provider_error" }).message,
-          expectedMessage(cwd),
-        );
+        const message = makeProviderFailure({ cause: exit.cause, class: "provider_error" }).message;
+        assert.equal(message, expectedMessage(cwd));
+        assert.notInclude(message, cwd);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
@@ -4850,19 +4853,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
       assert.include(terminal.failure.message, "run `claude auth login`");
-<<<<<<< HEAD
-      assert.include(terminal.failure.message, configDir);
-      assert.include(terminal.failure.message, JSON.stringify(cwd));
-||||||| b72740852f
-      assert.include(terminal.failure.message, configDir);
-      // The message quotes its paths, which escapes Windows separators.
-      assert.include(terminal.failure.message, JSON.stringify(cwd));
-=======
-      // exowatt: #229 redacts paths from failure messages, so the config dir and
-      // cwd never reach the client; ClaudeHome.test.ts covers the path-specific
-      // login guidance. This integration test only needs to prove auth errors
-      // beat the API fallback.
->>>>>>> origin/exowatt/main
+      // exowatt: failure messages redact paths, so the config dir and cwd never
+      // reach the client; ClaudeHome.test.ts covers the path-specific login
+      // guidance. This test only proves auth errors beat the API fallback.
       assert.notInclude(terminal.failure.message, "repeated API errors");
     }).pipe(
       Effect.provide(
@@ -12285,9 +12278,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             }),
           )
           .pipe(Effect.flip);
+        // exowatt: client failure messages redact paths, explicit messages included.
         assert.equal(
           makeProviderFailure({ cause: refused, class: "provider_error" }).message,
-          new ClaudeAdapterV2.ClaudeAppendSystemPromptFileError({ path: appendFile }).message,
+          makeProviderFailure({
+            cause: new ClaudeAdapterV2.ClaudeAppendSystemPromptFileError({ path: appendFile }),
+            class: "provider_error",
+          }).message,
         );
         assert.lengthOf(processQueues, 1);
         assert.equal(closes, 0);

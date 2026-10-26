@@ -5,7 +5,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   VoiceInputController,
   voiceInputBlocksSubmission,
-  voiceInputFreezesEditor,
   type VoiceDraftSnapshot,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
@@ -47,6 +46,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     revision: 0,
   });
 
+  // oxlint-disable-next-line t3code/react-effect-budget -- the recorder's callbacks read the latest draft
   useLayoutEffect(() => {
     latestInputRef.current = input;
     const revision = revisionRef.current;
@@ -59,6 +59,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     }
   }, [input]);
 
+  // oxlint-disable-next-line t3code/react-effect-budget -- owns the microphone controller for the connection
   useEffect(() => {
     if (!prepared || typeof navigator === "undefined") return;
     let disposed = false;
@@ -128,6 +129,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     typeof AudioWorkletNode !== "undefined";
 
   const previousOwnerRef = useRef(input.ownerKey);
+  // oxlint-disable-next-line t3code/react-effect-budget -- a live recording must drop a changed draft owner
   useLayoutEffect(() => {
     if (previousOwnerRef.current === input.ownerKey) return;
     previousOwnerRef.current = input.ownerKey;
@@ -145,7 +147,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     state,
     level,
     blocksSubmission: voiceInputBlocksSubmission(state),
-    freezesEditor: voiceInputFreezesEditor(state),
+    freezesEditor: voiceInputBlocksSubmission(state),
     start,
     stop,
     cancel,

@@ -127,7 +127,7 @@ function McpConfigErrorHint({ status }: { readonly status: ExowattMcpRuntimeStat
           <code>~/.zprofile</code>) and restart P3 Code; this server is skipped until then.
         </>
       ) : (
-        <>{status.configError} — this server is skipped until the config is fixed.</>
+        <>{status.configError} (this server is skipped until the config is fixed)</>
       )}
     </span>
   );

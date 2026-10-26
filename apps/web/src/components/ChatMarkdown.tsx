@@ -50,15 +50,7 @@ import {
   type ServerProviderSkill,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
-||||||| b72740852f
-import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
-import { githubMediaFetchUrl } from "@t3tools/shared/githubMedia";
-=======
-import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { ExowattGenUiFence } from "./exowatt/genui/ExowattGenUiFence";
-import { githubMediaFetchUrl } from "@t3tools/shared/githubMedia";
->>>>>>> origin/exowatt/main
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -1536,7 +1528,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
     return <MarkdownDetails open={detailsOpen}>{children}</MarkdownDetails>;
   },
   pre: function MarkdownPre({ node, children, ...props }) {
-<<<<<<< HEAD
     const {
       resolvedTheme,
       diffThemeName,
@@ -1545,15 +1536,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
       onRunShellCommand,
       inline,
       mathEnabled,
+      threadRef,
     } = use(ChatMarkdownRendererContext);
-||||||| b72740852f
-    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand } = use(
-      ChatMarkdownRendererContext,
-    );
-=======
-    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand, threadRef } =
-      use(ChatMarkdownRendererContext);
->>>>>>> origin/exowatt/main
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {

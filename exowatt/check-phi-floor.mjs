@@ -1,27 +1,8 @@
 #!/usr/bin/env node
-// Guards the Phi versions P3 Code asks for (MINIMUM_PHI_VERSION, the hard
-// floor, and RECOMMENDED_PHI_VERSION, what the probe auto-updates to; both in
-// apps/server/src/provider/phi/PhiRpc.ts) against what the Forca feed actually
-// publishes. A version above the feed's `latest.version` would demand a Phi
-// nobody can install: the floor strands every user at "Phi vX is too old", the
-// recommended version makes the probe's automatic Phi update a no-op every
-// session. That is exactly what happened when the floor moved to 0.83.0-exo.35
-// while installs sat on exo.32.
-//
-// Exit codes:
-//   0  floor <= latest, or the feed is unreachable and --strict was not given
-//      (GitHub-hosted runners cannot reach forca.apps.exowatt.com; the check
-//      then reports a warning instead of blocking the PR)
-//   1  floor > latest, or the floor could not be read from source
-//   2  feed unreachable under --strict (run locally on the work network)
-//
-// Usage:
-//   node exowatt/check-phi-floor.mjs            # check
-//   node exowatt/check-phi-floor.mjs --print    # print the recommended version
-//   node exowatt/check-phi-floor.mjs --strict   # feed must be reachable
-//
-// Used by .github/workflows/exowatt-pr-check.yml and exowatt-release.yml.
-// Exowatt-owned; kept out of scripts/ so upstream rebases never touch it.
+// Guards MINIMUM_PHI_VERSION and RECOMMENDED_PHI_VERSION (apps/server/src/provider/phi/PhiRpc.ts)
+// against the Forca feed's `latest.version`: a version above it strands users or no-ops the Phi
+// auto-update. Exit 0 ok (or feed unreachable without --strict), 1 floor > latest or unreadable,
+// 2 feed unreachable under --strict. Flags: --print (recommended version), --strict.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

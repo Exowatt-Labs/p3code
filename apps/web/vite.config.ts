@@ -1,11 +1,7 @@
-<<<<<<< HEAD
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- build-time config; resolves the checkout sha synchronously at load.
+import * as NodeChildProcess from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite config runs before any Effect runtime.
 import * as NodeFSP from "node:fs/promises";
-||||||| b72740852f
-=======
-// @effect-diagnostics nodeBuiltinImport:off - build-time config; resolves the checkout sha synchronously at load.
-import * as NodeChildProcess from "node:child_process";
->>>>>>> origin/exowatt/main
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -121,8 +117,9 @@ const browserTestApiPort = 61_000 + ((Hash.string(import.meta.dirname) >>> 0) % 
 
 const browserTestProject = {
   extends: true,
-<<<<<<< HEAD
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.
+  // exowatt: the list also names dependencies only P3 code imports (connector and thread
+  // icons, pets, manifests); discovered mid-run they reload the tester iframe.
   optimizeDeps: {
     include: [
       "vite-plus/test/browser",
@@ -144,22 +141,10 @@ const browserTestProject = {
       "pdfjs-dist",
       "sql.js",
       "tiff",
-||||||| b72740852f
-  // Pre-bundled so the first test importing userEvent does not trigger a mid-run reload.
-  optimizeDeps: { include: ["vite-plus/test/browser"] },
-=======
-  // Pre-bundled so the first test importing userEvent does not trigger a mid-run reload.
-  // exowatt: the same goes for dependencies only P3 code imports (connector and
-  // thread icons, pets, manifests); discovered mid-run they reload the tester
-  // iframe and the shard's first browser file never becomes ready.
-  optimizeDeps: {
-    include: [
-      "vite-plus/test/browser",
       "simple-icons",
       "@fortawesome/free-solid-svg-icons",
       "@zip.js/zip.js",
       "zod",
->>>>>>> origin/exowatt/main
     ],
   },
   test: {
@@ -175,7 +160,9 @@ const browserTestProject = {
       provider: playwright(),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
-<<<<<<< HEAD
+      // exowatt: PR Check shards this suite over 4-vCPU GitHub runners (upstream runs it on
+      // one 32-vCPU runner), where the cold transform can outlast the 60 s default.
+      connectTimeout: 180_000,
       commands: {
         // Playwright's mouse outlives each test, so whatever mounts under its last
         // position starts hovered. test/browserSetup.ts parks it off the page before each test.
@@ -211,12 +198,6 @@ const renderScenariosProject = {
           await NodeFSP.writeFile(`${directory}/${scenario}.json`, json);
         },
       },
-||||||| b72740852f
-=======
-      // exowatt: PR Check shards this suite over 4-vCPU GitHub runners (upstream runs it on
-      // one 32-vCPU runner), where the cold transform can outlast the 60 s default.
-      connectTimeout: 180_000,
->>>>>>> origin/exowatt/main
     },
   },
 } satisfies TestProjectInlineConfiguration;

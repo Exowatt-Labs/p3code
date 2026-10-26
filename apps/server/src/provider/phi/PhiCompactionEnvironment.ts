@@ -1,25 +1,7 @@
 /**
- * Exowatt: the context-aware compaction defaults P3 hands to the Phi engine.
- *
- * Phi's context-aware compaction ladder (background summary applied at a
- * `checkpoint()` call or at run end instead of mid-run, a hidden budget line,
- * per-model soft ceilings) is off for embedders unless they opt in. Over RPC
- * P3 sessions therefore fell back to legacy compaction: an eager mid-run apply
- * at about 0.8 x (300k - 16k) = 227k tokens, even on 1M-context models.
- *
- * P3 defaults `PI_CONTEXT_BUDGET=on` and raises the default soft ceiling to 500k
- * with `PI_COMPACTION_SOFT_CEILING_TOKENS`. (#232 briefly defaulted the ladder
- * off over a suspected `set_model` cost; on Phi 0.83.0-exo.60 setup RPCs take the
- * same few milliseconds with it on or off.) Both are defaults only:
- * - a value the user already set (shell or provider instance environment) wins,
- *   so `PI_CONTEXT_BUDGET=off` opts out;
- * - Phi itself still prefers a model's `compaction.softCeilingTokens` in
- *   models.json, then `compaction.softCeilingTokens` in settings.json, over the
- *   environment default.
- *
- * Phi builds that predate these variables ignore them and keep legacy behavior.
- *
- * @module PhiCompactionEnvironment
+ * Exowatt: Phi's context-aware compaction is off for embedders, so P3 sessions compacted mid-run at
+ * ~227k tokens even on 1M models. Default `PI_CONTEXT_BUDGET=on` and a 500k soft ceiling; a value the
+ * user set wins (`PI_CONTEXT_BUDGET=off` opts out) and Phi still prefers per-model/settings ceilings.
  */
 
 /** Phi's switch for the context-aware compaction ladder. */

@@ -36,12 +36,8 @@ import {
   type PreviewAppearancePreference,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
-<<<<<<< HEAD
 import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
-||||||| b72740852f
-=======
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
->>>>>>> origin/exowatt/main
 import { PREVIEW_VIEWPORT_PRESETS } from "@t3tools/shared/previewViewport";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -775,13 +771,7 @@ function PullRequestLinksOpenInAppSetting() {
   return (
     <SettingsRow
       {...searchableSetting("pull-request-links-open-in-app")}
-<<<<<<< HEAD
-      description="Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host."
-||||||| b72740852f
-      description="Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on GitHub or your git host."
-=======
-      description="Clicking a pull request link opens it in P3 Code. Turn off to open pull request links like any other link, on GitHub or your git host."
->>>>>>> origin/exowatt/main
+      description="Clicking a pull request link opens it in P3 Code. Turn off to open pull request links like any other link, on your git host."
       resetAction={
         openInApp ? null : (
           <SettingResetButton
@@ -1075,7 +1065,6 @@ function DeviceIntegrationControls({
   );
 }
 
-<<<<<<< HEAD
 function AgentBrowserAccessSetting() {
   const { scope } = useSettingsScope();
   const settings = useScopedSettings();
@@ -1110,8 +1099,12 @@ function AgentBrowserAccessSetting() {
           aria-label="Agent browser access"
           checked={settings.enableAgentBrowserAccess}
           onCheckedChange={(enabled) => updateSettings({ enableAgentBrowserAccess: enabled })}
-||||||| b72740852f
-=======
+        />
+      }
+    />
+  );
+}
+
 // Exowatt: the P3 MCP tools every agent session gets by default.
 function AgentP3ToolsSetting() {
   const settings = usePrimarySettings();
@@ -1144,7 +1137,6 @@ function AgentP3ToolsSetting() {
           checked={settings.enableAgentP3Tools}
           onCheckedChange={(checked) => updateSettings({ enableAgentP3Tools: Boolean(checked) })}
           aria-label="Allow agent P3 tools"
->>>>>>> origin/exowatt/main
         />
       }
     />
@@ -1664,16 +1656,10 @@ export function IntegrationsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-<<<<<<< HEAD
-||||||| b72740852f
-      <ProjectDefaultsSettings category="integrations" />
-=======
-      <ProjectDefaultsSettings category="integrations" />
       {/* Exowatt: server-authoritative like agent browser access. */}
       <SettingsSection id="agent-tools" title="Agent tools">
         <AgentP3ToolsSetting />
       </SettingsSection>
->>>>>>> origin/exowatt/main
       <SettingsSection id="browser" title="Browser">
         <AgentBrowserAccessSetting />
         {previewDefaultsDisabled ? (

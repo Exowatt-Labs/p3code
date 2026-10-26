@@ -307,7 +307,7 @@ describe("buildHubModel", () => {
       buildHubModel(artifacts, { turnFilter: "all", latestRunId: run2 }),
       { threadTitle: "Hub", agents: [{ title: "Explore", status: "running" }] },
     );
-    expect(markdown).toContain("# Hub — outputs & sources");
+    expect(markdown).toContain("# Hub: outputs & sources");
     expect(markdown).toContain("- Explore (running)");
     expect(markdown).toContain("- **linear**: create_issue (×2), get_issue");
     expect(markdown).toContain("`docs/plan.md`");

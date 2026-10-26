@@ -61,32 +61,24 @@ const packExecutableTargets = packExecutableTarget
     ]
   : undefined;
 
-<<<<<<< HEAD
 // The root config's `projects` route repo-root runs to package configs,
 // including this one. Inheriting them would make this config a container.
 const { projects: _rootTestProjects, ...baseTestConfig } = baseConfig.test ?? {};
 // Workspace cache configuration is invalid on a package config.
 const { run: _rootRunConfig, ...basePackageConfig } = baseConfig;
-||||||| b72740852f
-=======
-// Exowatt: jsonc-parser's `main` is a UMD build whose factory-scoped
-// `require("./impl/*")` calls survive bundling as runtime requires, so the
-// packed CLI died at startup with MODULE_NOT_FOUND. Its ESM build bundles
-// cleanly but cannot run unbundled (extensionless relative imports), so source
-// keeps importing the package root and only the bundle is pointed at the ESM
-// entry. Resolved to an absolute path so the alias cannot match itself.
+
+// Exowatt: jsonc-parser's UMD `main` leaves runtime `require("./impl/*")` calls in the bundle
+// (MODULE_NOT_FOUND at startup); its ESM build cannot run unbundled. Source keeps the package
+// root and only the bundle aliases the ESM entry, by absolute path so the alias cannot self-match.
 const jsoncParserEsmEntry = NodeModule.createRequire(import.meta.url).resolve(
   "jsonc-parser/lib/esm/main.js",
 );
-// The published fff-node package exposes only an ESM import entry. Ordinary
-// npm and SSH-remote bundles must keep that import, while the SEA build needs a
-// filesystem-backed require. Alias only the executable build to a local shim;
-// unlike a source-level conditional, this lets Rolldown remove the ESM import
-// from the SEA module graph entirely.
+// Exowatt: fff-node ships only an ESM entry, which npm and SSH-remote bundles keep; the SEA
+// build needs a filesystem-backed require, so only it aliases a local shim and Rolldown drops
+// the ESM import from the SEA graph.
 const fffNodeSeaEntry = NodeURL.fileURLToPath(
   new URL("./src/workspace/fffNodeSea.ts", import.meta.url),
 );
->>>>>>> origin/exowatt/main
 
 export default mergeConfig(
   { ...basePackageConfig, test: baseTestConfig },
@@ -122,27 +114,12 @@ export default mergeConfig(
         ...(packExecutable ? { "@ff-labs/fff-node": fffNodeSeaEntry } : {}),
       },
       deps: {
-<<<<<<< HEAD
         // alwaysBundle=false has no opinion; neverBundle must retain transitive native acceleration.
-        alwaysBundle: shouldBundleCliDependency,
-        neverBundle: (id: string) => isExternalCliDependency(id),
-||||||| b72740852f
-        // `neverBundle` forces the native packages out: returning false from
-        // `alwaysBundle` only means "no opinion", so a transitive dependency
-        // would still be bundled — which silently inlined native loaders such
-        // as node-gyp-build, losing native acceleration.
-        alwaysBundle: shouldBundleCliDependency,
-        neverBundle: (id: string) => isExternalCliDependency(id),
-=======
-        // `neverBundle` forces the native packages out: returning false from
-        // `alwaysBundle` only means "no opinion", so a transitive dependency
-        // would still be bundled — which silently inlined native loaders such
-        // as node-gyp-build, losing native acceleration.
+        // exowatt: the SEA build bundles fff-node through its shim instead.
         alwaysBundle: (id: string) =>
           packExecutable && id === "@ff-labs/fff-node" ? true : shouldBundleCliDependency(id),
         neverBundle: (id: string) =>
           packExecutable && id === "@ff-labs/fff-node" ? false : isExternalCliDependency(id),
->>>>>>> origin/exowatt/main
         onlyBundle: false,
       },
       banner: {

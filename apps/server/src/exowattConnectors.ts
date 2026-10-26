@@ -30,9 +30,7 @@ export const issueConnectorAgentToken = Effect.fn("issueConnectorAgentToken")(fu
   const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
   // A stale or unreadable runtime file should not stop token issuance; the
   // client falls back to the origin it is already connected to.
-  const runtimeState = yield* readPersistedServerRuntimeState(input.serverRuntimeStatePath).pipe(
-    Effect.catch(() => Effect.succeed(Option.none())),
-  );
+  const runtimeState = yield* readPersistedServerRuntimeState(input.serverRuntimeStatePath);
   const issued = yield* serverAuth
     .issueSession({
       scopes: AuthStandardClientScopes,

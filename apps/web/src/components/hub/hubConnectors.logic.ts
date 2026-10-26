@@ -1,21 +1,7 @@
 /**
- * Connector rows for the thread Hub.
- *
- * Three existing sources, one list:
- *   - what this thread's own tool calls ran into (`deriveThreadMcpServers`):
- *     an MCP tool that failed on auth mid-thread is the urgent case,
- *   - the harness config inventories plus their runtime status, which is where
- *     enable/disable and `needsLogin`/`configError` live (Customize › MCP), and
- *   - the static connector catalog, so a connector that was never added still
- *     has a row to add it from.
- *
- * v1 read the first source from `exowatt.mcp-servers.updated` activities the
- * server emitted per session. v2 has no such activity, so the thread rows are
- * derived from the thread's own MCP `dynamic_tool` items instead: that keeps
- * "failed in this thread" but loses a session's full startup inventory.
- *
- * Pure on purpose: the panel only renders these rows and calls the existing
- * commands, so the merge is testable without mounting anything.
+ * Connector rows for the thread Hub, merged from the thread's own MCP `dynamic_tool` items (auth
+ * failures here are the urgent case), the harness config inventories with runtime status, and the
+ * static connector catalog. Pure, so the merge is testable without mounting.
  */
 import {
   normalizeMcpUrl,
@@ -442,13 +428,9 @@ export function buildHubConnectors(input: HubConnectorsInput): HubConnectorsMode
 }
 
 /**
- * Header copy. Leads with what failed in this thread, since that is the only
- * thing the Hub asks the reader to act on; otherwise a short inventory count
- * ("4 connected · 1 broken"). Signed-out servers are left out of the line: a
- * Claude harness carrying thirty never-authorized claude.ai connectors is a
- * settings fact, and they are still listed once the card is opened. The
- * connected count is `healthyCount`, the same number the collapsed disclosure
- * shows, so the two can never disagree.
+ * Header copy: what failed in this thread first, else an inventory count ("4 connected · 1
+ * broken"). Signed-out servers stay out of the line (they are listed when opened). The connected
+ * count is `healthyCount`, the same number the collapsed disclosure shows.
  */
 export function hubConnectorsSummary(model: HubConnectorsModel): string | null {
   const urgent = model.urgent.length;

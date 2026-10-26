@@ -630,51 +630,6 @@ const addOrphanedRecoveryCandidate = Effect.fn("addOrphanedRecoveryCandidate")(f
   return threadId;
 });
 
-<<<<<<< HEAD
-||||||| b72740852f
-it("includes imported runless history when selecting fork context through a run", () => {
-  const firstRunId = RunId.make("run:projection-imported-fork:1");
-  const secondRunId = RunId.make("run:projection-imported-fork:2");
-  const runOrdinalById = new Map([
-    [firstRunId, 1],
-    [secondRunId, 2],
-  ]);
-
-  assert.isTrue(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: "v1_import",
-      itemRunId: null,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-  assert.isFalse(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: undefined,
-      itemRunId: null,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-  assert.isTrue(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: "v1_import",
-      itemRunId: firstRunId,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-  assert.isFalse(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: "v1_import",
-      itemRunId: secondRunId,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-});
-
-=======
 it.effect("projects the latest Phi hand-back into both memory and persisted shell snapshots", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -759,49 +714,6 @@ it.effect("projects the latest Phi hand-back into both memory and persisted shel
   }).pipe(Effect.provide(layerTest)),
 );
 
-it("includes imported runless history when selecting fork context through a run", () => {
-  const firstRunId = RunId.make("run:projection-imported-fork:1");
-  const secondRunId = RunId.make("run:projection-imported-fork:2");
-  const runOrdinalById = new Map([
-    [firstRunId, 1],
-    [secondRunId, 2],
-  ]);
-
-  assert.isTrue(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: "v1_import",
-      itemRunId: null,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-  assert.isFalse(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: undefined,
-      itemRunId: null,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-  assert.isTrue(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: "v1_import",
-      itemRunId: firstRunId,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-  assert.isFalse(
-    ProjectionStore.isTurnItemAtOrBeforeRun({
-      historyOrigin: "v1_import",
-      itemRunId: secondRunId,
-      runOrdinalById,
-      sourceRunOrdinal: 1,
-    }),
-  );
-});
-
->>>>>>> origin/exowatt/main
 const restartCancelledWorkSurvivesStaleRunUpdate = Effect.gen(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = yield* addRolledBackRecoveryCandidate("restart-cancelled-work-stale-update");

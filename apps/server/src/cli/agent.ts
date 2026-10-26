@@ -114,56 +114,55 @@ const originFlag = Flag.String("origin").pipe(
   Flag.optional,
 );
 
-const runAgentToken = (flags: {
+const runAgentToken = Effect.fn("runAgentToken")(function* (flags: {
   readonly baseDir: Option.Option<string>;
   readonly devUrl: Option.Option<URL>;
   readonly label: string;
   readonly ttl: Option.Option<Duration.Duration>;
   readonly client: AgentMcpClient;
   readonly origin: Option.Option<string>;
-}) =>
-  Effect.gen(function* () {
-    const logLevel = yield* GlobalFlag.LogLevel;
-    const config = yield* resolveCliAuthConfig(flags, logLevel);
-    const minimumLogLevel = flags.client === "json" ? "Error" : config.logLevel;
-    return yield* Effect.gen(function* () {
-      const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-      const runtimeState = Option.isSome(flags.origin)
-        ? Option.none()
-        : yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
-            // A stale or unreadable runtime file should not stop token issuance.
-            Effect.orElseSucceed(() => Option.none()),
-          );
-      const origin = Option.isSome(flags.origin)
-        ? flags.origin.value.replace(/\/+$/, "")
-        : Option.isSome(runtimeState)
-          ? runtimeState.value.origin
-          : null;
-      const issued = yield* environmentAuth.issueSession({
-        scopes: AuthStandardClientScopes,
-        ttl: Option.getOrElse(flags.ttl, () => DEFAULT_AGENT_TOKEN_TTL),
+}) {
+  const logLevel = yield* GlobalFlag.LogLevel;
+  const config = yield* resolveCliAuthConfig(flags, logLevel);
+  const minimumLogLevel = flags.client === "json" ? "Error" : config.logLevel;
+  return yield* Effect.gen(function* () {
+    const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    const runtimeState = Option.isSome(flags.origin)
+      ? Option.none()
+      : yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
+          // A stale or unreadable runtime file should not stop token issuance.
+          Effect.orElseSucceed(() => Option.none()),
+        );
+    const origin = Option.isSome(flags.origin)
+      ? flags.origin.value.replace(/\/+$/, "")
+      : Option.isSome(runtimeState)
+        ? runtimeState.value.origin
+        : null;
+    const issued = yield* environmentAuth.issueSession({
+      scopes: AuthStandardClientScopes,
+      ttl: Option.getOrElse(flags.ttl, () => DEFAULT_AGENT_TOKEN_TTL),
+      label: flags.label,
+      subject: flags.label,
+    });
+    yield* Console.log(
+      formatAgentTokenOutput({
+        sessionId: issued.sessionId,
+        token: issued.token,
         label: flags.label,
-        subject: flags.label,
-      });
-      yield* Console.log(
-        formatAgentTokenOutput({
-          sessionId: issued.sessionId,
-          token: issued.token,
-          label: flags.label,
-          expiresAt: issued.expiresAt,
-          origin,
-          client: flags.client,
-        }),
-      );
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(EnvironmentAuth.layerRuntime).pipe(
-          Layer.provide(ServerConfig.layer(config)),
-          Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
-        ),
-      ),
+        expiresAt: issued.expiresAt,
+        origin,
+        client: flags.client,
+      }),
     );
-  });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(EnvironmentAuth.layerRuntime).pipe(
+        Layer.provide(ServerConfig.layer(config)),
+        Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
+      ),
+    ),
+  );
+});
 
 const agentTokenCommand = Command.make("token", {
   ...authLocationFlags,

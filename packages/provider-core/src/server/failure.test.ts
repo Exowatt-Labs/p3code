@@ -40,27 +40,6 @@ it("redacts credentials and URL secrets from provider failures", () => {
   assert.notInclude(failure.message, "sk-abcdefghijklmnop");
 });
 
-<<<<<<< HEAD
-||||||| b72740852f
-it("replaces unsafe control characters without stripping whitespace", () => {
-  const failure = makeProviderFailure({ message: "before\u0000\u0007\t\nafter\u007f" });
-
-  assert.equal(failure.message, "before  \t\nafter");
-});
-
-it("bounds provider-controlled failure strings", () => {
-  const failure = makeProviderFailure({
-    message: "m".repeat(MAX_PROVIDER_FAILURE_MESSAGE_LENGTH + 500),
-    code: "c".repeat(MAX_PROVIDER_FAILURE_CODE_LENGTH + 50),
-  });
-
-  assert.equal(failure.message.length, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  assert.equal(failure.code?.length, MAX_PROVIDER_FAILURE_CODE_LENGTH);
-  assert.match(failure.message, /…$/u);
-  assert.match(failure.code ?? "", /…$/u);
-});
-
-=======
 it("redacts complete quoted paths and colon-separated path lists without mangling URLs", () => {
   const failure = makeProviderFailure({
     message:
@@ -103,6 +82,24 @@ it("exowatt: keeps slash-command guidance while redacting real paths", () => {
   assert.include(failure.message, "Config: [REDACTED_PATH]");
 });
 
+it("exowatt: keeps sentence punctuation after a redacted path", () => {
+  assert.equal(
+    makeProviderFailure({ message: "Config not found at /a/b/c. Fix the path and retry." }).message,
+    "Config not found at [REDACTED_PATH]. Fix the path and retry.",
+  );
+  const withExtension = makeProviderFailure({
+    message:
+      "Could not read /a/b/file.json. Also tried (C:\\private\\x.json), ~/.config/y.toml; done",
+  }).message;
+  assert.equal(
+    withExtension,
+    "Could not read [REDACTED_PATH]. Also tried ([REDACTED_PATH]), [REDACTED_PATH]; done",
+  );
+  for (const secret of ["file.json", "x.json", "y.toml", "private"]) {
+    assert.notInclude(withExtension, secret);
+  }
+});
+
 it("redacts network and relative path prefixes without redacting HTTP URLs", () => {
   const failure = makeProviderFailure({
     message: `open '//server/users/Alice Smith/provider.json' open ../.config/provider/credential.json open ~/.config/provider/token.json open "../private/Alice Smith/credential.json" https://example.test/safe/path`,
@@ -119,25 +116,6 @@ it("redacts network and relative path prefixes without redacting HTTP URLs", () 
   assert.include(failure.message, "https://example.test/safe/path");
 });
 
-it("replaces unsafe control characters without stripping whitespace", () => {
-  const failure = makeProviderFailure({ message: "before\u0000\u0007\t\nafter\u007f" });
-
-  assert.equal(failure.message, "before  \t\nafter");
-});
-
-it("bounds provider-controlled failure strings", () => {
-  const failure = makeProviderFailure({
-    message: "m".repeat(MAX_PROVIDER_FAILURE_MESSAGE_LENGTH + 500),
-    code: "c".repeat(MAX_PROVIDER_FAILURE_CODE_LENGTH + 50),
-  });
-
-  assert.equal(failure.message.length, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  assert.equal(failure.code?.length, MAX_PROVIDER_FAILURE_CODE_LENGTH);
-  assert.match(failure.message, /…$/u);
-  assert.match(failure.code ?? "", /…$/u);
-});
-
->>>>>>> origin/exowatt/main
 it("does not split a surrogate pair at the truncation boundary", () => {
   const failure = makeProviderFailure({
     message: `${"a".repeat(MAX_PROVIDER_FAILURE_MESSAGE_LENGTH - 2)}🚀tail`,
@@ -180,7 +158,6 @@ it("preserves actionable handoff errors wrapped by turn startup", () => {
   );
 });
 
-<<<<<<< HEAD
 it("keeps unrecognized reasons and provider text out of category messages", () => {
   for (const cause of [
     "Private launch command",
@@ -215,8 +192,9 @@ it("uses the innermost category without carrying an outer reason into it", () =>
       },
     }).message,
     "The provider session could not be opened. Check that the provider is installed and signed in, then retry the turn.",
-||||||| b72740852f
-=======
+  );
+});
+
 it("diagnoses a provider-start stage without exposing arbitrary argv, environment or credentials", () => {
   const wrap = (cause: unknown) =>
     new ProviderAdapter.ProviderAdapterTurnStartError({
@@ -284,7 +262,29 @@ it("diagnoses a provider-start stage without exposing arbitrary argv, environmen
     makeProviderFailure({ cause: wrap("This provider does not support context compaction.") })
       .message,
     "This provider does not support context compaction.",
->>>>>>> origin/exowatt/main
+  );
+});
+
+it("exowatt: a typed attachment reason outranks the startup code diagnosis", () => {
+  const failure = makeProviderFailure({
+    cause: new ProviderAdapter.ProviderAdapterTurnStartError({
+      driver: ProviderDriverKind.make("codex"),
+      threadId: ThreadId.make("thread:attachment-unreadable"),
+      providerThreadId: ProviderThreadId.make("provider-thread:attachment-unreadable"),
+      runId: RunId.make("run:attachment-unreadable"),
+      cause: new ProviderAdapter.ProviderAdapterProtocolError({
+        driver: ProviderDriverKind.make("codex"),
+        detail: "Failed to read attachment 'private-attachment-id'",
+        reason: "attachment_unreadable",
+        cause: Object.assign(new Error("read ENOENT /Users/alice/attachment.png"), {
+          code: "ENOENT",
+        }),
+      }),
+    }),
+  });
+  assert.equal(
+    failure.message,
+    "The provider could not start this turn: an attachment could not be read. Retry the turn; if it keeps failing, check the provider setup and server logs.",
   );
 });
 

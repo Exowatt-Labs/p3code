@@ -61,17 +61,6 @@ export interface SkippedMachine {
   readonly reason: string;
 }
 
-<<<<<<< HEAD
-/** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
- * Desktop-managed servers use their own feed. */
-||||||| b72740852f
-/**
- * Two kinds are in neither list: servers already on the target, and servers this app hosts,
- * which would relaunch the app mid-run and update with the app's own install anyway. A
- * desktop-managed server follows its own app's update feed, so the channel rule does not apply
- * to it.
- */
-=======
 /**
  * exowatt: P3 servers never self-update from npm (`t3` on npm is stock T3 Code, without Phi).
  * Only a desktop-managed server stays a target: its own P3 desktop installs the update through
@@ -98,13 +87,8 @@ export function partitionExowattServerUpdateTargets<
   return { targets: kept, skipped };
 }
 
-/**
- * Two kinds are in neither list: servers already on the target, and servers this app hosts,
- * which would relaunch the app mid-run and update with the app's own install anyway. A
- * desktop-managed server follows its own app's update feed, so the channel rule does not apply
- * to it.
- */
->>>>>>> origin/exowatt/main
+/** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
+ * Desktop-managed servers use their own feed. */
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
   targetVersion: string,

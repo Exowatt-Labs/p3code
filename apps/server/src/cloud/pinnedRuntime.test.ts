@@ -429,7 +429,6 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("matches a Windows shim whatever its casing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -507,8 +506,8 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
         );
         assert.deepEqual(removed, ["1.1.0"]);
       }),
-||||||| b72740852f
-=======
+  );
+
   // Exowatt: a P3 server refuses stock `t3` installs even over an existing runtime.
   it.effect("refuses to install or reuse stock t3 when running as the P3 server", () =>
     Effect.gen(function* () {
@@ -570,6 +569,5 @@ it.layer(NodeServices.layer)("prunePinnedRuntimes", (it) => {
       assert.equal(npmRuns, 0);
       assert.equal(validations, 0);
     }),
->>>>>>> origin/exowatt/main
   );
 });

@@ -48,23 +48,6 @@ const withEnvironmentCredentials = <A, E, R>(
     ? request.pipe(Effect.provideService(FetchHttpClient.RequestInit, { credentials: "include" }))
     : request;
 
-<<<<<<< HEAD
-const buildEnvironmentAuthHeaders = Effect.fn("environmentHttpAuth.buildEnvironmentAuthHeaders")(
-  function* (
-    authorization: PreparedHttpAuthorization | null,
-    method: HttpMethod.HttpMethod,
-    url: string,
-    signer: Option.Option<ManagedRelayDpopSigner["Service"]>,
-  ): Effect.fn.Return<EnvironmentHttpAuthHeaders, RemoteEnvironmentAuthFetchError> {
-||||||| b72740852f
-const buildEnvironmentAuthHeaders = (
-  authorization: PreparedHttpAuthorization | null,
-  method: HttpMethod.HttpMethod,
-  url: string,
-  signer: Option.Option<ManagedRelayDpopSigner["Service"]>,
-): Effect.Effect<EnvironmentHttpAuthHeaders, RemoteEnvironmentAuthFetchError> =>
-  Effect.gen(function* () {
-=======
 const withEnvironmentRawRequestInit = <A, E, R>(
   authorization: PreparedHttpAuthorization | null,
   requestInit: RequestInit | undefined,
@@ -79,14 +62,13 @@ const withEnvironmentRawRequestInit = <A, E, R>(
   );
 };
 
-const buildEnvironmentAuthHeaders = (
-  authorization: PreparedHttpAuthorization | null,
-  method: HttpMethod.HttpMethod,
-  url: string,
-  signer: Option.Option<ManagedRelayDpopSigner["Service"]>,
-): Effect.Effect<EnvironmentHttpAuthHeaders, RemoteEnvironmentAuthFetchError> =>
-  Effect.gen(function* () {
->>>>>>> origin/exowatt/main
+const buildEnvironmentAuthHeaders = Effect.fn("environmentHttpAuth.buildEnvironmentAuthHeaders")(
+  function* (
+    authorization: PreparedHttpAuthorization | null,
+    method: HttpMethod.HttpMethod,
+    url: string,
+    signer: Option.Option<ManagedRelayDpopSigner["Service"]>,
+  ): Effect.fn.Return<EnvironmentHttpAuthHeaders, RemoteEnvironmentAuthFetchError> {
     if (authorization === null) {
       return {};
     }

@@ -1,20 +1,5 @@
-<<<<<<< HEAD
 // No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 
-||||||| b72740852f
-/**
- * Do not import t3code modules from the string body. The Pi process resolves
- * `@earendil-works/pi-coding-agent` and `typebox` from the user's pi install.
- */
-import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
-
-=======
-/**
- * Do not import t3code modules from the string body. The Pi process resolves
- * `@earendil-works/pi-coding-agent` and `typebox` from the user's pi install.
- */
->>>>>>> origin/exowatt/main
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
@@ -26,14 +11,9 @@ export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 
 /**
- * t3-code MCP tools Pi gets in its tool list from the first turn. Every other
- * tool stays registered but inactive until the agent loads it with
- * `mcp__t3-code__find_tools`: eagerly sending all ~130 schemas cost ~50k
- * prompt tokens on every fresh thread and every mid-run model switch. The core
- * set is delegation, `t3_thread_read` (context-handoff notes after a model
- * switch or fork tell the agent to recover history with it), and PR linking,
- * whose "register every PR" rule lives in its description. Launch, worktree,
- * preview and the other thread tools load on demand.
+ * exowatt: core t3-code tools active from the first turn; the rest load via `find_tools`
+ * (all ~130 schemas cost ~50k prompt tokens per fresh thread or model switch). Core is
+ * delegation, `t3_thread_read` (context-handoff recovery) and PR linking.
  */
 export const PI_T3_EAGER_TOOLS = [
   "orchestrator_capabilities",
@@ -48,12 +28,8 @@ export const PI_T3_FIND_TOOLS_NAME = "mcp__t3-code__find_tools";
 export const PI_T3_LOADED_TOOL_ENTRY = "t3-code-loaded-tool";
 
 /**
- * Pi's system-prompt addition: the hard rules of the shared
- * `T3_CODE_ORCHESTRATION_INSTRUCTIONS`, compacted. Pi registers every t3-code
- * tool itself, so the harness-discovery and ACP fallback notes do not apply,
- * and per-tool detail (workspaceStrategy shapes, schedule objects) arrives
- * with each tool's description once find_tools loads it. Keep the rules in
- * step with the shared text.
+ * exowatt: Pi's compact form of the shared `T3_CODE_ORCHESTRATION_INSTRUCTIONS` (keep the
+ * rules in step). Per-tool detail arrives with each tool once `find_tools` loads it.
  */
 export const PI_T3_ORCHESTRATION_INSTRUCTIONS = `## T3 Code orchestration
 
@@ -62,9 +38,9 @@ The \`t3-code\` MCP server provides app-owned orchestration; its tools are prefi
 - Delegated tasks/subagents are child work of this thread. Pick provider and model from \`orchestrator_capabilities\` (the composer's live catalog, not a native tool's model list). Use native subagent tools only for same-provider work they support; otherwise use \`delegate_task\`, also for cross-provider or explicitly T3-owned child tasks. Keep each \`taskId\` for \`task_status\`/\`task_cancel\`. The returned \`childThreadId\` is backing storage; never replace delegation with thread creation. Every delegated review round is a new \`delegate_task\` carrying the brief, prior findings and open objections, with its own \`taskId\` and \`clientRequestId\`; never continue one with \`t3_thread_send\`.
 - \`t3_thread_launch\` (one thread) and \`create_threads\` (a batch sharing this checkout) create ordinary top-level conversations. Use them only when the user explicitly asks for separate/new/top-level threads or conversations, never merely for "subagent" or parallel delegated work.
 - Choose a new thread's workspace in the \`t3_thread_launch\` call with \`workspaceStrategy\`: a new \`worktree\`, an \`existing_worktree\`, or \`root\`. Omitting it selects root, not your worktree; \`git worktree add\` or \`cd\` in the prompt does not rebind the thread. \`t3_worktree_list\` finds checkouts; \`t3_worktree_handoff\` moves only the calling thread. Launch has no retry key, so check \`t3_thread_list\` before retrying.
-- Recurring work is \`schedule_task\`; the shared app browser is the \`preview_*\` tools (start with \`preview_status\`, \`preview_open\`, \`preview_navigate\`, \`preview_snapshot\`). A secret the user must supply (token, API key, webhook signing secret) comes from \`request_secret\`: pass its one-time \`secretRef\` on, never ask for, invent or repeat a secret in chat. When a chart, table, diagram or mockup says more than prose, build a self-contained HTML page, check it with \`html_preview\`, then publish it with \`html_render\` before the final reply.
+- Recurring work is \`schedule_task\`; the shared app browser is the \`preview_*\` tools (start with \`preview_status\`, \`preview_open\`, \`preview_navigate\`, \`preview_snapshot\`). A secret the user must supply (token, API key, webhook signing secret) comes from \`request_secret\`: pass its one-time \`secretRef\` to a T3 tool or use \`delivery: "file"\` for a shell command; never ask for, invent or repeat a secret in chat. When a chart, table, diagram or mockup says more than prose, build a self-contained HTML page, check it with \`html_preview\`, then publish it with \`html_render\` before the final reply.
 - Link other P3 threads as \`[title](p3://thread/<threadId>)\`, never a bare ID: percent-encode the exact ID (including \`thread:project:…\` and \`delegated-task\` IDs) as one path segment, \`)\` included, and escape backslashes and square brackets in the title. Register every pull request you open with \`link_pull_request\` and link PRs by full GitHub URL, never a bare number.
-- Keep waits and polling bounded, do not duplicate active work, and reuse stable \`clientRequestId\` values on retries.`;
+- Never poll a running delegate (\`task_status\`, \`sleep\`): follow its \`next\` and end your turn; stop one you no longer need with \`task_cancel\`. Do not duplicate active work, and reuse stable \`clientRequestId\` values on retries.`;
 
 export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -647,28 +623,14 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
 
-<<<<<<< HEAD
   // Keep guidance in the system prompt so leading slash commands still expand.
-  pi.on("before_agent_start", (event, ctx) => {
-    reconcileDiscovery(ctx);
+  pi.on("before_agent_start", (event) => {
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.
       sections.t3_code_orchestration = ORCHESTRATION_INSTRUCTIONS;
       return undefined;
     }
-||||||| b72740852f
-  // Deliver orchestration guidance through pi's real system-prompt channel.
-  // Wrapping the first user message instead would stop it from starting
-  // with "/" and silently break slash-command expansion.
-  pi.on("before_agent_start", (event, ctx) => {
-    reconcileDiscovery(ctx);
-=======
-  // Deliver orchestration guidance through pi's real system-prompt channel.
-  // Wrapping the first user message instead would stop it from starting
-  // with "/" and silently break slash-command expansion.
-  pi.on("before_agent_start", (event) => {
->>>>>>> origin/exowatt/main
     return { systemPrompt: event.systemPrompt + "\\n\\n" + ORCHESTRATION_INSTRUCTIONS };
   });
 }

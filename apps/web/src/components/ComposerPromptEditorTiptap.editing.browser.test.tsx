@@ -1,20 +1,25 @@
-import { act, useLayoutEffect, useRef, useState } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { useLayoutEffect, useRef, useState } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { act, render } from "../../test/render";
+import { listContinuationForEnter } from "../composer-list-continuation";
 import { ComposerPromptEditor, type ComposerPromptEditorHandle } from "./ComposerPromptEditor";
 
-let root: Root;
-let container: HTMLDivElement;
 let editor: ComposerPromptEditorHandle | null;
 
+// Mirrors ChatComposer: its command-key handler continues plain Markdown list markers on Enter
+// (composerCommandKey.ts) and leaves real list and task items to the editor.
 function ComposerProbe({ initial, richText }: { initial: string; richText: boolean }) {
   const [value, setValue] = useState(initial);
   const [cursor, setCursor] = useState(initial.length);
+  const [focusRequest, setFocusRequest] = useState<number | null>(null);
   const ref = useRef<ComposerPromptEditorHandle>(null);
   useLayoutEffect(() => {
     editor = ref.current;
   });
+  useLayoutEffect(() => {
+    if (focusRequest !== null) ref.current?.focusAt(focusRequest);
+  }, [focusRequest]);
   return (
     <ComposerPromptEditor
       value={value}
@@ -30,25 +35,25 @@ function ComposerProbe({ initial, richText }: { initial: string; richText: boole
         setValue(next);
         setCursor(nextCursor);
       }}
-      onCommandKeyDown={() => false}
+      onCommandKeyDown={(key, event, isListItem = false) => {
+        if (key !== "Enter" || isListItem || event.isComposing) return false;
+        const selection = ref.current?.readSelectionRange();
+        const snapshot = ref.current?.readSnapshot();
+        if (!selection || !snapshot || selection.start !== selection.end) return false;
+        const edit = listContinuationForEnter(snapshot.value, selection.start);
+        if (!edit) return false;
+        setValue(
+          snapshot.value.slice(0, edit.start) + edit.replacement + snapshot.value.slice(edit.end),
+        );
+        setCursor(edit.cursorAfter);
+        setFocusRequest(edit.cursorAfter);
+        return true;
+      }}
     />
   );
 }
 
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(async () => {
-  await act(() => root.unmount());
-  container.remove();
-  vi.unstubAllGlobals();
-});
-
-async function pressShiftEnter() {
+async function pressShiftEnter(container: HTMLElement) {
   await act(async () => {
     container.querySelector<HTMLElement>("[data-testid=composer-editor]")!.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -61,11 +66,20 @@ async function pressShiftEnter() {
   });
 }
 
+async function expectSnapshot(value: string, expandedCursor: number) {
+  await vi.waitFor(() => {
+    expect(editor!.readSnapshot().value).toBe(value);
+    expect(editor!.readSnapshot().expandedCursor).toBe(expandedCursor);
+  });
+}
+
 describe("composer dictation selection", () => {
   it("reports the selected text range instead of collapsing it to the caret", async () => {
-    await act(() => root.render(<ComposerProbe initial="replace target now" richText={false} />));
+    await using screen = await render(
+      <ComposerProbe initial="replace target now" richText={false} />,
+    );
     await act(() => editor!.focusAt(8));
-    const paragraph = container.querySelector('[data-testid="composer-editor"] p')!;
+    const paragraph = screen.container.querySelector('[data-testid="composer-editor"] p')!;
     const text = paragraph.firstChild!;
     const range = document.createRange();
     range.setStart(text, 8);
@@ -91,60 +105,70 @@ describe("composer list continuation before trailing paragraph", () => {
     async ({ richText, separator }) => {
       const before = "- first\n- last";
       const initial = `${before}${separator}following paragraph`;
-      await act(() => root.render(<ComposerProbe initial={initial} richText={richText} />));
+      await using screen = await render(<ComposerProbe initial={initial} richText={richText} />);
       await act(() => editor!.focusAt(before.length));
-      await pressShiftEnter();
-      expect(editor!.readSnapshot().value).toBe(`${before}\n- ${separator}following paragraph`);
-      expect(editor!.readSnapshot().expandedCursor).toBe(`${before}\n- `.length);
+      await pressShiftEnter(screen.container);
+      await expectSnapshot(`${before}\n- ${separator}following paragraph`, `${before}\n- `.length);
       // Plain mode keeps the marker as paragraph text; rich mode renders upstream's
       // real list item, so only the serialized value and cursor are comparable there.
       if (!richText) {
         const anchor = window.getSelection()?.anchorNode;
         expect(anchor?.parentElement?.closest("p")?.textContent).toBe("- ");
       }
-      await pressShiftEnter();
-      expect(editor!.readSnapshot().value).toBe(`${before}\n${separator}following paragraph`);
-      expect(editor!.readSnapshot().expandedCursor).toBe(`${before}\n`.length);
+      await pressShiftEnter(screen.container);
+      await expectSnapshot(`${before}\n${separator}following paragraph`, `${before}\n`.length);
     },
   );
 
+  it("renumbers the following items when continuing a plain numbered list", async () => {
+    const initial = "1. first\n2. second\nfollowing paragraph";
+    await using screen = await render(<ComposerProbe initial={initial} richText={false} />);
+    await act(() => editor!.focusAt("1. first".length));
+    await pressShiftEnter(screen.container);
+    await expectSnapshot("1. first\n2. \n3. second\nfollowing paragraph", "1. first\n2. ".length);
+  });
+
   it("continues after marked text without formatting the next marker", async () => {
     const initial = "- **last**\nfollowing paragraph";
-    await act(() => root.render(<ComposerProbe initial={initial} richText />));
+    await using screen = await render(<ComposerProbe initial={initial} richText />);
     await act(() => editor!.focusAt(initial.indexOf("\nfollowing")));
-    await pressShiftEnter();
-    expect(editor!.readSnapshot().value).toBe("- **last**\n- \nfollowing paragraph");
-    expect(editor!.readSnapshot().expandedCursor).toBe("- **last**\n- ".length);
+    await pressShiftEnter(screen.container);
+    await expectSnapshot("- **last**\n- \nfollowing paragraph", "- **last**\n- ".length);
   });
 
   it("continues a task item before trailing text and exits on empty", async () => {
     const initial = "- [ ] first\n- [ ] last\n\nfollowing paragraph";
-    await act(() => root.render(<ComposerProbe initial={initial} richText />));
+    await using screen = await render(<ComposerProbe initial={initial} richText />);
     await act(() => editor!.focusAt(initial.indexOf("\n\nfollowing")));
-    await pressShiftEnter();
-    expect(editor!.readSnapshot().value).toBe(
+    await pressShiftEnter(screen.container);
+    await expectSnapshot(
       "- [ ] first\n- [ ] last\n- [ ] \n\nfollowing paragraph",
+      "- [ ] first\n- [ ] last\n- [ ] ".length,
     );
-    expect(editor!.readSnapshot().expandedCursor).toBe("- [ ] first\n- [ ] last\n- [ ] ".length);
-    await pressShiftEnter();
-    expect(editor!.readSnapshot().value).toBe(initial.replace("\n\nfollowing", "\n\n\nfollowing"));
+    await pressShiftEnter(screen.container);
+    await vi.waitFor(() =>
+      expect(editor!.readSnapshot().value).toBe(
+        initial.replace("\n\nfollowing", "\n\n\nfollowing"),
+      ),
+    );
   });
 
   it("splits an item at the caret without moving the rest of the item", async () => {
     const initial = "- first\nfollowing paragraph";
-    await act(() => root.render(<ComposerProbe initial={initial} richText />));
+    await using screen = await render(<ComposerProbe initial={initial} richText />);
     await act(() => editor!.focusAt("- fi".length));
-    await pressShiftEnter();
-    expect(editor!.readSnapshot().value).toBe("- fi\n- rst\nfollowing paragraph");
-    expect(editor!.readSnapshot().expandedCursor).toBe("- fi\n- ".length);
+    await pressShiftEnter(screen.container);
+    await expectSnapshot("- fi\n- rst\nfollowing paragraph", "- fi\n- ".length);
   });
 
   it("continues an item in the middle without displacing later items", async () => {
     const initial = "- first\n- middle\n- last\nfollowing paragraph";
-    await act(() => root.render(<ComposerProbe initial={initial} richText />));
+    await using screen = await render(<ComposerProbe initial={initial} richText />);
     await act(() => editor!.focusAt(initial.indexOf("\n- last")));
-    await pressShiftEnter();
-    expect(editor!.readSnapshot().value).toBe("- first\n- middle\n- \n- last\nfollowing paragraph");
-    expect(editor!.readSnapshot().expandedCursor).toBe("- first\n- middle\n- ".length);
+    await pressShiftEnter(screen.container);
+    await expectSnapshot(
+      "- first\n- middle\n- \n- last\nfollowing paragraph",
+      "- first\n- middle\n- ".length,
+    );
   });
 });

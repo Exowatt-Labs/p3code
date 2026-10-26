@@ -1,11 +1,12 @@
-<<<<<<< HEAD
 import {
+  ModelSelection,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
   ProjectId,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -47,7 +48,7 @@ export class ThreadServerNotRunningError extends Schema.TaggedError<ThreadServer
 ) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
-    return `No running T3 Code server uses ${this.baseDir}. Start T3 Code, then retry.`;
+    return `No running P3 Code server uses ${this.baseDir}. Start P3 Code, then retry.`;
   }
 }
 
@@ -58,7 +59,7 @@ export class ThreadServerUnreachableError extends Schema.TaggedError<ThreadServe
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
     const reason = this.cause instanceof Error ? ` ${this.cause.message}` : "";
-    return `Could not reach the T3 Code server at ${this.origin}.${reason}`;
+    return `Could not reach the P3 Code server at ${this.origin}.${reason}`;
   }
 }
 
@@ -87,7 +88,7 @@ export class ThreadProjectNotFoundError extends Schema.TaggedError<ThreadProject
 ) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
-    return `No T3 Code project matches '${this.identifier}'. Pass a project id or a path inside a project.`;
+    return `No P3 Code project matches '${this.identifier}'. Pass a project id or a path inside a project.`;
   }
 }
 
@@ -100,7 +101,7 @@ export class ThreadNeedsInputError extends Schema.TaggedError<ThreadNeedsInputEr
   override readonly [Runtime.errorExitCode] = 2;
 
   override get message(): string {
-    return `Thread ${this.threadId} is waiting for an answer. Open it in T3 Code to respond.`;
+    return `Thread ${this.threadId} is waiting for an answer. Open it in P3 Code to respond.`;
   }
 }
 
@@ -153,7 +154,13 @@ const decodeToolResult = Schema.decodeUnknownEffect(ToolResult);
 
 const ProjectListResult = Schema.Struct({
   projects: Schema.Array(
-    Schema.Struct({ id: ProjectId, title: Schema.String, workspaceRoot: Schema.String }),
+    Schema.Struct({
+      id: ProjectId,
+      title: Schema.String,
+      workspaceRoot: Schema.String,
+      // exowatt: --thinking-level alone overrides the project's default model.
+      defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
+    }),
   ),
   nextCursor: Schema.NullOr(Schema.Int),
 });
@@ -205,7 +212,10 @@ export type ThreadTools = ReturnType<typeof makeThreadTools>;
  */
 const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E, R>(
   flags: { readonly baseDir: Option.Option<string> },
-  run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
+  run: (
+    tools: ThreadTools,
+    paths: { readonly providerStatusCacheDir: string },
+  ) => Effect.Effect<A, E, R>,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel);
@@ -232,7 +242,9 @@ const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E,
       authorization: `Bearer ${issued.token}`,
       clientName: "t3-thread-cli",
     }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
-    return yield* run(makeThreadTools(session, origin));
+    return yield* run(makeThreadTools(session, origin), {
+      providerStatusCacheDir: config.providerStatusCacheDir,
+    });
   }).pipe(
     Effect.scoped,
     Effect.provide(
@@ -305,6 +317,115 @@ const resolveProject = Effect.fn("cli.thread.resolveProject")(function* (
   }
   return containing.project;
 });
+
+// exowatt: Phi's reasoning effort, sent as the `thinkingLevel` model option.
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+const ProviderCacheFile = Schema.fromJsonString(
+  Schema.Struct({
+    instanceId: Schema.optional(Schema.String),
+    driver: Schema.optional(Schema.String),
+    enabled: Schema.optional(Schema.Boolean),
+    installed: Schema.optional(Schema.Boolean),
+    models: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          slug: Schema.optional(Schema.String),
+          capabilities: Schema.optional(
+            Schema.NullOr(
+              Schema.Struct({
+                optionDescriptors: Schema.optional(
+                  Schema.Array(
+                    Schema.Struct({
+                      id: Schema.optional(Schema.String),
+                      options: Schema.optional(
+                        Schema.Array(Schema.Struct({ id: Schema.optional(Schema.String) })),
+                      ),
+                    }),
+                  ),
+                ),
+              }),
+            ),
+          ),
+        }),
+      ),
+    ),
+  }),
+);
+const decodeProviderCacheFile = Schema.decodeUnknownEffect(ProviderCacheFile);
+const isProviderInstanceId = Schema.is(ProviderInstanceId);
+
+/**
+ * exowatt: the selection for `--thinking-level`, checked against the running installation's
+ * provider cache before anything is created. Without `--provider`/`--model` it overrides the
+ * project's default model.
+ */
+export const resolveThreadCliModelSelection = Effect.fn("cli.thread.resolveModelSelection")(
+  function* (input: {
+    readonly cacheDir: string;
+    readonly projectDefault: ModelSelection | null | undefined;
+    readonly instanceId?: string;
+    readonly model?: string;
+    readonly thinkingLevel: ThinkingLevel;
+  }) {
+    const instanceId = input.instanceId ?? input.projectDefault?.instanceId;
+    const model = input.model ?? input.projectDefault?.model;
+    if (!instanceId || !model) {
+      return yield* new ThreadUsageError({
+        detail: "The project has no default model; pass --provider and --model.",
+      });
+    }
+    if (!isProviderInstanceId(instanceId)) {
+      return yield* new ThreadUsageError({
+        detail: `Invalid provider instance id '${instanceId}'.`,
+      });
+    }
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cache = yield* fileSystem
+      .readFileString(path.join(input.cacheDir, `${instanceId}.json`))
+      .pipe(
+        Effect.flatMap(decodeProviderCacheFile),
+        Effect.mapError(
+          () =>
+            new ThreadUsageError({
+              detail: `Provider instance '${instanceId}' is unavailable or has no model cache.`,
+            }),
+        ),
+      );
+    if (cache.instanceId !== instanceId || cache.enabled === false || cache.installed === false) {
+      return yield* new ThreadUsageError({
+        detail: `Provider instance '${instanceId}' is not ready.`,
+      });
+    }
+    const descriptor = cache.models?.find((candidate) => candidate.slug === model);
+    if (descriptor === undefined) {
+      return yield* new ThreadUsageError({
+        detail: `Model '${model}' is not available on provider instance '${instanceId}'.`,
+      });
+    }
+    const supported = descriptor.capabilities?.optionDescriptors
+      ?.find((candidate) => candidate.id === "thinkingLevel")
+      ?.options?.flatMap((candidate) => (candidate.id ? [candidate.id] : []));
+    // Phi's "default" model follows Pi's own setting, so every level is accepted.
+    const phiDefault = cache.driver === "phi" && model === "default";
+    if (!phiDefault && !supported?.includes(input.thinkingLevel)) {
+      return yield* new ThreadUsageError({
+        detail: `Model '${model}' does not support thinking level '${input.thinkingLevel}'.`,
+      });
+    }
+    const inherited =
+      input.projectDefault?.instanceId === instanceId && input.projectDefault.model === model
+        ? (input.projectDefault.options ?? []).filter((option) => option.id !== "thinkingLevel")
+        : [];
+    return {
+      instanceId: ProviderInstanceId.make(instanceId),
+      model,
+      options: [...inherited, { id: "thinkingLevel", value: input.thinkingLevel }],
+    } satisfies ModelSelection;
+  },
+);
 
 /** Every item on a timeline view, oldest first. */
 const readTimeline = Effect.fn("cli.thread.readTimeline")(function* (
@@ -458,11 +579,34 @@ const titleFromMessage = (message: string) => {
     : firstLine;
 };
 
-const launchWorkspaceStrategy = (input: {
+const launchWorkspaceStrategy = Effect.fn("cli.thread.launchWorkspaceStrategy")(function* (input: {
   readonly worktree: Option.Option<string>;
   readonly branch: Option.Option<string>;
-}) =>
-  Option.match(input.worktree, {
+  readonly existingWorktree: Option.Option<string>;
+}) {
+  // exowatt: --existing-worktree binds a checkout that already exists (P3's old --worktree <path>).
+  if (Option.isSome(input.existingWorktree)) {
+    if (Option.isSome(input.worktree) || Option.isSome(input.branch)) {
+      return yield* new ThreadUsageError({
+        detail: "--existing-worktree cannot be combined with --worktree or --branch.",
+      });
+    }
+    const path = yield* Path.Path;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const resolved = path.resolve(
+      yield* HostProcess.WorkingDirectory,
+      input.existingWorktree.value,
+    );
+    const worktreePath = yield* fileSystem
+      .realPath(resolved)
+      .pipe(
+        Effect.mapError(
+          () => new ThreadUsageError({ detail: `--existing-worktree ${resolved} does not exist.` }),
+        ),
+      );
+    return { type: "existing_worktree" as const, worktreePath };
+  }
+  return yield* Option.match(input.worktree, {
     onNone: () =>
       Option.isSome(input.branch)
         ? Effect.fail(new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." }))
@@ -474,6 +618,7 @@ const launchWorkspaceStrategy = (input: {
         ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
       }),
   });
+});
 
 const jsonFlag = Flag.Boolean("json").pipe(
   Flag.withDescription("Print JSON instead of text."),
@@ -544,6 +689,8 @@ const threadStartCommand = Command.make("start", {
     Flag.optional,
   ),
   provider: Flag.String("provider").pipe(
+    // exowatt: --instance is P3's original name for this flag.
+    Flag.withAlias("instance"),
     Flag.withDescription("Provider instance id. Pass with --model."),
     Flag.optional,
   ),
@@ -559,6 +706,16 @@ const threadStartCommand = Command.make("start", {
   ),
   branch: Flag.String("branch").pipe(
     Flag.withDescription("Branch name for the new worktree."),
+    Flag.optional,
+  ),
+  existingWorktree: Flag.String("existing-worktree").pipe(
+    Flag.withDescription("Run in this existing checkout of the project instead of its folder."),
+    Flag.optional,
+  ),
+  thinkingLevel: Flag.Literals("thinking-level", THINKING_LEVELS).pipe(
+    Flag.withDescription(
+      "Reasoning effort. Without --model, overrides the project's default model.",
+    ),
     Flag.optional,
   ),
   wait: waitFlag,
@@ -577,8 +734,19 @@ const threadStartCommand = Command.make("start", {
       ).pipe(Effect.mapError(() => new ThreadUsageError({ detail: "The title is empty." })));
       yield* withThreadTools(
         flags,
-        Effect.fn("cli.thread.start")(function* (tools) {
+        Effect.fn("cli.thread.start")(function* (tools, paths) {
           const project = yield* resolveProject(tools, flags.project);
+          const modelSelection = Option.isSome(flags.thinkingLevel)
+            ? yield* resolveThreadCliModelSelection({
+                cacheDir: paths.providerStatusCacheDir,
+                projectDefault: project.defaultModelSelection,
+                ...(Option.isSome(flags.provider) ? { instanceId: flags.provider.value } : {}),
+                ...(Option.isSome(flags.model) ? { model: flags.model.value } : {}),
+                thinkingLevel: flags.thinkingLevel.value,
+              })
+            : Option.isSome(flags.provider) && Option.isSome(flags.model)
+              ? { instanceId: flags.provider.value, model: flags.model.value }
+              : undefined;
           const launched = yield* tools.call(
             "t3_thread_launch",
             {
@@ -586,14 +754,7 @@ const threadStartCommand = Command.make("start", {
               title,
               message,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              ...(Option.isSome(flags.provider) && Option.isSome(flags.model)
-                ? {
-                    modelSelection: {
-                      instanceId: flags.provider.value,
-                      model: flags.model.value,
-                    },
-                  }
-                : {}),
+              ...(modelSelection === undefined ? {} : { modelSelection }),
             },
             ThreadLaunchResult,
           );
@@ -708,438 +869,4 @@ export const threadCommand = Command.make("thread").pipe(
     threadSendCommand,
     threadShowCommand,
   ]),
-||||||| b72740852f
-=======
-// @effect-diagnostics nodeBuiltinImport:off - this CLI is the filesystem/HTTP process boundary.
-// @effect-diagnostics globalFetch:off - the installed CLI calls its colocated live server.
-// @effect-diagnostics globalDate:off - the start wait is a wall-clock deadline at this process boundary.
-// @effect-diagnostics globalTimers:off - bounded polling waits for asynchronous provider startup.
-// @effect-diagnostics preferSchemaOverJson:off - request/response bodies cross the HTTP boundary.
-// @effect-diagnostics globalErrorInEffectCatch:off - CLI failures are normalized for terminal output.
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  type ModelSelection,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
-import * as Console from "effect/Console";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as References from "effect/References";
-import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
-import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
-
-import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as ServerConfig from "../config.ts";
-import { readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
-import { authLocationFlags, resolveCliAuthConfig } from "./config.ts";
-
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-
-type ThinkingLevel = (typeof THINKING_LEVELS)[number];
-
-type ShellProject = {
-  readonly id: string;
-  readonly title: string;
-  readonly workspaceRoot: string;
-  readonly defaultModelSelection: ModelSelection | null;
-};
-
-type ProviderCache = {
-  readonly instanceId?: string;
-  readonly driver?: string;
-  readonly enabled?: boolean;
-  readonly installed?: boolean;
-  readonly models?: ReadonlyArray<{
-    readonly slug?: string;
-    readonly capabilities?: {
-      readonly optionDescriptors?: ReadonlyArray<{
-        readonly id?: string;
-        readonly options?: ReadonlyArray<{ readonly id?: string }>;
-      }>;
-    };
-  }>;
-};
-
-class ThreadCliError extends Error {
-  override readonly name = "ThreadCliError";
-}
-
-const isProviderInstanceId = Schema.is(ProviderInstanceId);
-
-const jsonFlag = Flag.Boolean("json").pipe(
-  Flag.withDescription("Emit JSON instead of human-readable output."),
-  Flag.withDefault(false),
-);
-
-function projectMatches(project: ShellProject, identifier: string): boolean {
-  if (project.id === identifier) return true;
-  return NodePath.resolve(project.workspaceRoot) === NodePath.resolve(identifier);
-}
-
-/** One P3 MCP tool call: resolves to the tool's structured result, rejects on a tool error. */
-export type McpToolCall = (name: string, args: Record<string, unknown>) => Promise<unknown>;
-
-const MCP_PROTOCOL_VERSION = "2025-06-18";
-
-/** Read the JSON-RPC message out of a plain JSON or a single-event SSE response body. */
-function parseJsonRpcBody(contentType: string | null, text: string): unknown {
-  if (contentType?.startsWith("text/event-stream") === true) {
-    const data = text
-      .split(/\r?\n/)
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice("data:".length).trim())
-      .findLast((line) => line.length > 0);
-    return data === undefined ? undefined : JSON.parse(data);
-  }
-  return text.length > 0 ? JSON.parse(text) : undefined;
-}
-
-/**
- * A minimal MCP client for the server's own `/mcp` endpoint, authenticated
- * with an environment session. `t3 thread start` goes through the same P3
- * `thread_create` tool outside agents use; v2 has no HTTP dispatch route.
- */
-export async function openMcpToolCaller(
-  origin: string,
-  token: string,
-): Promise<{ readonly call: McpToolCall; readonly close: () => Promise<void> }> {
-  let sessionId: string | null = null;
-  let nextId = 1;
-  const post = async (body: Record<string, unknown>) => {
-    const response = await fetch(`${origin}/mcp`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-        ...(sessionId === null
-          ? {}
-          : { "mcp-session-id": sessionId, "mcp-protocol-version": MCP_PROTOCOL_VERSION }),
-      },
-      body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    if (!response.ok) {
-      throw new ThreadCliError(`P3 MCP request failed (${response.status}): ${text}`);
-    }
-    sessionId = response.headers.get("mcp-session-id") ?? sessionId;
-    return parseJsonRpcBody(response.headers.get("content-type"), text) as
-      | { readonly result?: unknown; readonly error?: { readonly message?: string } }
-      | undefined;
-  };
-  const initialized = await post({
-    jsonrpc: "2.0",
-    id: nextId++,
-    method: "initialize",
-    params: {
-      protocolVersion: MCP_PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: "t3-thread-cli", version: "1.0.0" },
-    },
-  });
-  if (initialized?.error !== undefined) {
-    throw new ThreadCliError(`P3 MCP initialize failed: ${initialized.error.message ?? "error"}`);
-  }
-  await post({ jsonrpc: "2.0", method: "notifications/initialized" });
-  return {
-    call: async (name, args) => {
-      const reply = await post({
-        jsonrpc: "2.0",
-        id: nextId++,
-        method: "tools/call",
-        params: { name, arguments: args },
-      });
-      if (reply?.error !== undefined) {
-        throw new ThreadCliError(`${name} failed: ${reply.error.message ?? "error"}`);
-      }
-      const result = reply?.result as
-        | {
-            readonly isError?: boolean;
-            readonly structuredContent?: unknown;
-            readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
-          }
-        | undefined;
-      const text = result?.content?.find((part) => part.type === "text")?.text;
-      if (result?.isError === true) {
-        throw new ThreadCliError(`${name} failed: ${text ?? "tool error"}`);
-      }
-      return result?.structuredContent ?? (text === undefined ? undefined : JSON.parse(text));
-    },
-    close: async () => {
-      if (sessionId === null) return;
-      await fetch(`${origin}/mcp`, {
-        method: "DELETE",
-        headers: {
-          authorization: `Bearer ${token}`,
-          "mcp-session-id": sessionId,
-          "mcp-protocol-version": MCP_PROTOCOL_VERSION,
-        },
-      }).catch(() => undefined);
-    },
-  };
-}
-
-type ThreadStatus = {
-  readonly state: string;
-  readonly lastError: string | null;
-  readonly latestRun: null | { readonly runId: string; readonly startedAt: string | null };
-};
-
-/** Wait until the first run has started (or settled); a failure is reported with its error. */
-async function waitForThreadStart(
-  call: McpToolCall,
-  threadId: string,
-  pollMs = 250,
-): Promise<ThreadStatus> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const status = (await call("thread_status", { threadId })) as ThreadStatus;
-    if (status.state === "failed") {
-      throw new ThreadCliError(status.lastError ?? "The thread's first run failed to start.");
-    }
-    if (
-      status.latestRun?.startedAt != null ||
-      status.state === "finished" ||
-      status.state === "needs-you"
-    ) {
-      return status;
-    }
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
-  }
-  throw new ThreadCliError(`Timed out waiting for thread '${threadId}' to start.`);
-}
-
-/**
- * Launch a thread with its first message through P3's `thread_create` tool,
- * then wait for that run to start. The launch is one v2 command, so a failure
- * leaves no half-made thread behind.
- */
-export async function dispatchThreadStart(input: {
-  readonly call: McpToolCall;
-  readonly projectId: string;
-  readonly title: string | undefined;
-  readonly message: string;
-  readonly worktreePath: string | null;
-  readonly modelSelection: ModelSelection;
-  readonly pollMs?: number;
-}) {
-  const created = (await input.call("thread_create", {
-    projectId: input.projectId,
-    text: input.message,
-    modelSelection: input.modelSelection,
-    ...(input.title === undefined ? {} : { title: input.title }),
-    ...(input.worktreePath === null ? {} : { worktreePath: input.worktreePath }),
-  })) as { readonly threadId: string; readonly title: string; readonly runId: string | null };
-  const status = await waitForThreadStart(input.call, created.threadId, input.pollMs);
-  return { threadId: created.threadId, title: created.title, runId: created.runId, status };
-}
-
-function withTemporarySession<A, E, R>(
-  environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"],
-  use: (token: string) => Effect.Effect<A, E, R>,
-) {
-  return Effect.acquireUseRelease(
-    environmentAuth.issueSession({
-      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-      label: "t3 thread cli",
-      subject: "headless-thread-launch",
-    }),
-    (issued) => use(issued.token),
-    (issued) => environmentAuth.revokeSession(issued.sessionId).pipe(Effect.ignore({ log: true })),
-  );
-}
-
-async function loadProviderCache(cacheDir: string, instanceId: string): Promise<ProviderCache> {
-  if (!isProviderInstanceId(instanceId)) {
-    throw new ThreadCliError(`Invalid provider instance id '${instanceId}'.`);
-  }
-  const cachePath = NodePath.join(cacheDir, `${instanceId}.json`);
-  const text = await NodeFSP.readFile(cachePath, "utf8").catch((cause) => {
-    throw new ThreadCliError(
-      `Provider instance '${instanceId}' is unavailable or has no model cache: ${String(cause)}`,
-    );
-  });
-  const parsed = JSON.parse(text) as ProviderCache;
-  if (parsed.instanceId !== instanceId || parsed.enabled === false || parsed.installed === false) {
-    throw new ThreadCliError(`Provider instance '${instanceId}' is not ready.`);
-  }
-  return parsed;
-}
-
-function withThinkingLevel(
-  selection: ModelSelection,
-  thinkingLevel: ThinkingLevel | undefined,
-): ModelSelection {
-  if (thinkingLevel === undefined) return selection;
-  const options = (selection.options ?? []).filter((option) => option.id !== "thinkingLevel");
-  return {
-    ...selection,
-    options: [...options, { id: "thinkingLevel", value: thinkingLevel }],
-  };
-}
-
-export async function resolveThreadCliModelSelection(input: {
-  readonly cacheDir: string;
-  readonly project: ShellProject;
-  readonly instanceId?: string;
-  readonly model?: string;
-  readonly thinkingLevel?: ThinkingLevel;
-}): Promise<ModelSelection> {
-  const projectDefault = input.project.defaultModelSelection;
-  const instanceId = input.instanceId ?? projectDefault?.instanceId;
-  const model = input.model ?? projectDefault?.model;
-  if (!instanceId || !model) {
-    throw new ThreadCliError(
-      "The project has no default model selection; pass both --instance and --model.",
-    );
-  }
-  const cache = await loadProviderCache(input.cacheDir, instanceId);
-  const descriptor = cache.models?.find((candidate) => candidate.slug === model);
-  if (!descriptor) {
-    throw new ThreadCliError(
-      `Model '${model}' is not available on provider instance '${instanceId}'.`,
-    );
-  }
-  if (input.thinkingLevel !== undefined) {
-    const supported = descriptor.capabilities?.optionDescriptors
-      ?.find((candidate) => candidate.id === "thinkingLevel")
-      ?.options?.flatMap((candidate) => (candidate.id ? [candidate.id] : []));
-    const phiDefault = cache.driver === "phi" && model === "default";
-    if (!phiDefault && !supported?.includes(input.thinkingLevel)) {
-      throw new ThreadCliError(
-        `Model '${model}' does not support thinking level '${input.thinkingLevel}'.`,
-      );
-    }
-  }
-  return withThinkingLevel(
-    {
-      instanceId: ProviderInstanceId.make(instanceId),
-      model,
-      ...(projectDefault?.instanceId === instanceId && projectDefault.model === model
-        ? { options: projectDefault.options }
-        : {}),
-    },
-    input.thinkingLevel,
-  );
-}
-
-const threadStartCommand = Command.make("start", {
-  ...authLocationFlags,
-  project: Argument.String("project").pipe(
-    Argument.withDescription("Project id or workspace root containing the new thread."),
-  ),
-  message: Argument.String("message").pipe(Argument.withDescription("Initial user message.")),
-  title: Flag.String("title").pipe(Flag.withDescription("Thread title."), Flag.optional),
-  worktree: Flag.String("worktree").pipe(
-    Flag.withDescription("Existing worktree path; defaults to the project's main checkout."),
-    Flag.optional,
-  ),
-  instance: Flag.String("instance").pipe(
-    Flag.withDescription("Provider instance id; defaults to the project selection."),
-    Flag.optional,
-  ),
-  model: Flag.String("model").pipe(
-    Flag.withDescription("Model slug; defaults to the project selection."),
-    Flag.optional,
-  ),
-  thinkingLevel: Flag.Literals("thinking-level", THINKING_LEVELS).pipe(
-    Flag.withDescription("Phi reasoning effort."),
-    Flag.optional,
-  ),
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("Create a P3 thread and start its first turn."),
-  Command.withHandler((flags) => {
-    const run = Effect.gen(function* () {
-      const logLevel = yield* GlobalFlag.LogLevel;
-      const config = yield* resolveCliAuthConfig(flags, logLevel);
-      const minimumLogLevel = config.logLevel;
-      return yield* Effect.gen(function* () {
-        const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const runtime = yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath);
-        if (Option.isNone(runtime)) {
-          return yield* Effect.fail(new ThreadCliError("No running P3 server was discovered."));
-        }
-        const output = yield* withTemporarySession(environmentAuth, (token) =>
-          Effect.tryPromise({
-            try: async () => {
-              const mcp = await openMcpToolCaller(runtime.value.origin, token);
-              try {
-                const listed = (await mcp.call("project_list", {})) as {
-                  readonly projects: ReadonlyArray<{
-                    readonly projectId: string;
-                    readonly title: string;
-                    readonly workspaceRoot: string;
-                    readonly defaultModelSelection: ModelSelection | null;
-                  }>;
-                };
-                const identifier = flags.project.trim();
-                const project = listed.projects
-                  .map((candidate) => ({ ...candidate, id: candidate.projectId }))
-                  .find((candidate) => projectMatches(candidate, identifier));
-                if (!project)
-                  throw new ThreadCliError(`No active project found for '${identifier}'.`);
-
-                const worktree = Option.getOrUndefined(flags.worktree);
-                const effectiveCwd = worktree
-                  ? await NodeFSP.realpath(NodePath.resolve(worktree))
-                  : await NodeFSP.realpath(project.workspaceRoot);
-                const selection = await resolveThreadCliModelSelection({
-                  cacheDir: config.providerStatusCacheDir,
-                  project,
-                  ...(Option.isSome(flags.instance) ? { instanceId: flags.instance.value } : {}),
-                  ...(Option.isSome(flags.model) ? { model: flags.model.value } : {}),
-                  ...(Option.isSome(flags.thinkingLevel)
-                    ? { thinkingLevel: flags.thinkingLevel.value }
-                    : {}),
-                });
-                const worktreePath = worktree ? effectiveCwd : null;
-                const title = Option.getOrUndefined(flags.title)?.trim();
-                const dispatched = await dispatchThreadStart({
-                  call: mcp.call,
-                  projectId: project.id,
-                  title: title === undefined || title.length === 0 ? undefined : title,
-                  message: flags.message,
-                  worktreePath,
-                  modelSelection: selection,
-                });
-                return {
-                  ...dispatched,
-                  projectId: project.id,
-                  worktreePath,
-                  modelSelection: selection,
-                };
-              } finally {
-                await mcp.close();
-              }
-            },
-            catch: (cause) => (cause instanceof Error ? cause : new ThreadCliError(String(cause))),
-          }),
-        );
-        yield* Console.log(
-          flags.json
-            ? JSON.stringify(output)
-            : `Started thread ${output.threadId} in project ${output.projectId}.`,
-        );
-      }).pipe(
-        Effect.provide(
-          EnvironmentAuth.layerRuntime.pipe(
-            Layer.provide(ServerConfig.layer(config)),
-            Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
-          ),
-        ),
-      );
-    });
-    return run;
-  }),
-);
-
-export const threadCommand = Command.make("thread").pipe(
-  Command.withDescription("Manage threads."),
-  Command.withSubcommands([threadStartCommand]),
->>>>>>> origin/exowatt/main
 );

@@ -13,15 +13,7 @@ import {
   isServerUpdateFailureDismissed,
   isVersionMismatchDismissed,
   manualServerUpdateCommand,
-<<<<<<< HEAD
-||||||| b72740852f
-  resolveServerConfigVersionMismatch,
-  resolveServerSelfUpdateCapability,
-=======
   requiresExowattDesktopServerUpdate,
-  resolveServerConfigVersionMismatch,
-  resolveServerSelfUpdateCapability,
->>>>>>> origin/exowatt/main
   resolveVersionMismatch,
 } from "./versionSkew";
 
@@ -36,23 +28,6 @@ describe("versionSkew", () => {
     expect(
       manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/maria's node" }),
     ).toBe("npm install --global --prefix '/opt/maria'\\''s node' t3@0.0.45");
-  });
-<<<<<<< HEAD
-||||||| b72740852f
-
-  it("keeps runner and unknown commands as relaunches", () => {
-    expect(manualServerUpdateCommand("0.0.45")).toBe("npx t3@0.0.45");
-    expect(manualServerUpdateCommand("0.0.45", { kind: "npx" })).toBe("npx t3@0.0.45");
-    expect(manualServerUpdateCommand("0.0.45", { kind: "pnpm-dlx" })).toBe("pnpm dlx t3@0.0.45");
-    expect(manualServerUpdateCommand("0.0.45", { kind: "bunx" })).toBe("bunx t3@0.0.45");
-  });
-=======
-
-  it("keeps runner and unknown commands as relaunches", () => {
-    expect(manualServerUpdateCommand("0.0.45")).toBe("npx t3@0.0.45");
-    expect(manualServerUpdateCommand("0.0.45", { kind: "npx" })).toBe("npx t3@0.0.45");
-    expect(manualServerUpdateCommand("0.0.45", { kind: "pnpm-dlx" })).toBe("pnpm dlx t3@0.0.45");
-    expect(manualServerUpdateCommand("0.0.45", { kind: "bunx" })).toBe("bunx t3@0.0.45");
   });
 
   it("never offers stock t3 to a P3 server or for a P3 build", () => {
@@ -82,7 +57,6 @@ describe("versionSkew", () => {
       }),
     ).toBe(false);
   });
->>>>>>> origin/exowatt/main
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
   });

@@ -85,7 +85,7 @@ export const PI_PROVIDER_FLAVOR: PiProviderFlavor = {
   presentation: PI_PRESENTATION,
   defaultBinary: "pi",
   missingBinaryMessage:
-    "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g @earendil-works/pi-coding-agent`.",
+    "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`.",
   minimumVersion: MINIMUM_PI_VERSION,
   parseVersion: parseGenericCliVersion,
   isSupportedVersion: (version) => compareSemverVersions(version, MINIMUM_PI_VERSION) >= 0,
@@ -194,10 +194,16 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
   launchArgs: ReadonlyArray<string>,
-<<<<<<< HEAD
-  cwd?: string,
+  cwd: string | undefined,
+  flavor: PiProviderFlavor,
 ) {
-  const connection = yield* makePiDiscoveryConnection(piSettings, environment, launchArgs, cwd);
+  const connection = yield* makePiDiscoveryConnection(
+    piSettings,
+    environment,
+    launchArgs,
+    cwd,
+    flavor,
+  );
   const stateData = yield* connection.request({ type: "get_state" });
   const modelsData = yield* connection.request({ type: "get_available_models" });
   const commandsData = yield* connection
@@ -212,52 +218,6 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
     authenticated: discoveredModels.length > 0,
   } satisfies PiDiscovery;
 }, Effect.scoped);
-||||||| b72740852f
-  cwd?: string,
-) =>
-  Effect.gen(function* () {
-    const connection = yield* makePiDiscoveryConnection(piSettings, environment, launchArgs, cwd);
-    const stateData = yield* connection.request({ type: "get_state" });
-    const modelsData = yield* connection.request({ type: "get_available_models" });
-    const commandsData = yield* connection
-      .request({ type: "get_commands" })
-      .pipe(Effect.orElseSucceed(() => undefined));
-    const discoveredModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
-    const { slashCommands, skills } = parsePiDiscoveredCommands(commandsData);
-    return {
-      models: discoveredModels,
-      slashCommands: withPiBuiltinSlashCommands(slashCommands),
-      skills,
-      authenticated: discoveredModels.length > 0,
-    } satisfies PiDiscovery;
-  }).pipe(Effect.scoped);
-=======
-  cwd: string | undefined,
-  flavor: PiProviderFlavor,
-) =>
-  Effect.gen(function* () {
-    const connection = yield* makePiDiscoveryConnection(
-      piSettings,
-      environment,
-      launchArgs,
-      cwd,
-      flavor,
-    );
-    const stateData = yield* connection.request({ type: "get_state" });
-    const modelsData = yield* connection.request({ type: "get_available_models" });
-    const commandsData = yield* connection
-      .request({ type: "get_commands" })
-      .pipe(Effect.orElseSucceed(() => undefined));
-    const discoveredModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
-    const { slashCommands, skills } = parsePiDiscoveredCommands(commandsData);
-    return {
-      models: discoveredModels,
-      slashCommands: withPiBuiltinSlashCommands(slashCommands),
-      skills,
-      authenticated: discoveredModels.length > 0,
-    } satisfies PiDiscovery;
-  }).pipe(Effect.scoped);
->>>>>>> origin/exowatt/main
 
 export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
   function* (
@@ -292,52 +252,12 @@ export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
   }),
 );
 
-<<<<<<< HEAD
 const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionCommand")(function* (
-||||||| b72740852f
-const runPiVersionCommand = (piSettings: PiSettings, environment: NodeJS.ProcessEnv) =>
-  Effect.gen(function* () {
-    const command = piSettings.binaryPath || "pi";
-    const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
-      env: environment,
-    });
-    return yield* spawnAndCollect(
-      command,
-      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: environment,
-        shell: spawnCommand.shell,
-      }),
-    );
-  });
-
-export function buildInitialPiProviderSnapshot(
-=======
-const runPiVersionCommand = (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
   flavor: PiProviderFlavor,
-) =>
-  Effect.gen(function* () {
-    const command = piSettings.binaryPath || flavor.defaultBinary;
-    const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
-      env: environment,
-    });
-    return yield* spawnAndCollect(
-      command,
-      ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env: environment,
-        shell: spawnCommand.shell,
-      }),
-    );
-  });
-
-export function buildInitialPiProviderSnapshot(
->>>>>>> origin/exowatt/main
-  piSettings: PiSettings,
-<<<<<<< HEAD
-  environment: NodeJS.ProcessEnv,
 ) {
-  const command = piSettings.binaryPath || "pi";
+  const command = piSettings.binaryPath || flavor.defaultBinary;
   const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
     env: environment,
   });
@@ -352,63 +272,16 @@ export function buildInitialPiProviderSnapshot(
 
 export const buildInitialPiProviderSnapshot = Effect.fn(
   "PiProviderStatus.buildInitialPiProviderSnapshot",
-)(function* (piSettings: PiSettings): Effect.fn.Return<ServerProviderDraft> {
-  const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
-  const models = piModelsFromSettings(piSettings.customModels);
-  if (!piSettings.enabled) {
-||||||| b72740852f
-): Effect.Effect<ServerProviderDraft> {
-  return Effect.gen(function* () {
-    const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
-    const models = piModelsFromSettings(piSettings.customModels);
-    if (!piSettings.enabled) {
-      return buildServerProvider({
-        presentation: PI_PRESENTATION,
-        enabled: false,
-        checkedAt,
-        models,
-        probe: {
-          installed: false,
-          version: null,
-          status: "warning",
-          auth: { status: "unknown" },
-          message: "Pi is disabled in T3 Code settings.",
-        },
-      });
-    }
-=======
+)(function* (
+  piSettings: PiSettings,
   flavor: PiProviderFlavor = PI_PROVIDER_FLAVOR,
-): Effect.Effect<ServerProviderDraft> {
-  return Effect.gen(function* () {
-    const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
-    const models = piModelsFromSettings(piSettings.customModels, flavor);
-    if (!piSettings.enabled) {
-      return buildServerProvider({
-        presentation: flavor.presentation,
-        enabled: false,
-        checkedAt,
-        models,
-        probe: {
-          installed: false,
-          version: null,
-          status: "warning",
-          auth: { status: "unknown" },
-          message: `${flavor.label} is disabled in P3 Code settings.`,
-        },
-      });
-    }
->>>>>>> origin/exowatt/main
+): Effect.fn.Return<ServerProviderDraft> {
+  const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
+  const models = piModelsFromSettings(piSettings.customModels, flavor);
+  if (!piSettings.enabled) {
     return buildServerProvider({
-<<<<<<< HEAD
-      presentation: PI_PRESENTATION,
-      enabled: false,
-||||||| b72740852f
-      presentation: PI_PRESENTATION,
-      enabled: true,
-=======
       presentation: flavor.presentation,
-      enabled: true,
->>>>>>> origin/exowatt/main
+      enabled: false,
       checkedAt,
       models,
       probe: {
@@ -416,18 +289,12 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-<<<<<<< HEAD
-        message: "Pi is disabled in T3 Code settings.",
-||||||| b72740852f
-        message: "Checking Pi CLI availability...",
-=======
-        message: `Checking ${flavor.label} CLI availability...`,
->>>>>>> origin/exowatt/main
+        message: `${flavor.label} is disabled in P3 Code settings.`,
       },
     });
   }
   return buildServerProvider({
-    presentation: PI_PRESENTATION,
+    presentation: flavor.presentation,
     enabled: true,
     checkedAt,
     models,
@@ -436,7 +303,7 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
       version: null,
       status: "warning",
       auth: { status: "unknown" },
-      message: "Checking Pi CLI availability...",
+      message: `Checking ${flavor.label} CLI availability...`,
     },
   });
 });

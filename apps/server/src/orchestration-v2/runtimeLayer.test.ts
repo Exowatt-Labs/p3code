@@ -1229,7 +1229,6 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
-<<<<<<< HEAD
   it.effect("reports an answer that never reaches its provider without reopening it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1360,12 +1359,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
-  it.effect("dismisses message-capable questions directly and while settling", () =>
-||||||| b72740852f
-  it.effect("dismisses message-capable questions directly and while settling", () =>
-=======
   it.effect("dismisses message-capable questions and clears Phi hand-backs on normal replies", () =>
->>>>>>> origin/exowatt/main
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -5040,11 +5034,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        const dispatch = (key: string, start: boolean) =>
+        // Web/mobile sends release a held queue at send time; a forward from the
+        // threads MCP does not, so only completion can release it.
+        const dispatch = (key: string, start: boolean, forwarded = false) =>
           orchestrator.dispatch({
             type: "message.dispatch",
-            createdBy: "user",
-            creationSource: "web",
+            createdBy: forwarded ? "agent" : "user",
+            creationSource: forwarded ? "mcp" : "web",
             commandId: CommandId.make(`${threadId}:message:${key}`),
             threadId,
             messageId: messageId(key),
@@ -5079,8 +5075,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             });
           });
 
-        // #224: the first message is cut by a restart (or stopped), which holds
-        // the message queued behind it.
+        // The first message is cut by a restart (or stopped), which holds the
+        // message queued behind it.
         yield* dispatch("active", true);
         yield* dispatch("held", false);
         if (cause === "restart") {
@@ -5112,10 +5108,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
 
         // A newer message (a forward) starts on the idle thread past the hold.
         // A newer run that is stopped keeps the hold.
-        yield* dispatch("stopped-newer", true);
+        yield* dispatch("stopped-newer", true, true);
         assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("stopped-newer")).id);
         yield* end("stopped-newer", "interrupted");
-        yield* dispatch("newer", true);
+        yield* dispatch("newer", true, true);
         assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("newer")).id);
         assert.isTrue((yield* runFor("held")).queueHeld);
 

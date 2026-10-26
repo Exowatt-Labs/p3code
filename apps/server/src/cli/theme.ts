@@ -378,28 +378,12 @@ const publishThemeFile = Effect.fn(function* (input: {
   return { themeId, revert, cleanup };
 });
 
-<<<<<<< HEAD
 /** Web and desktop cannot resolve the mobile default, and mobile does not follow this setting. */
-const resolvableThemeIds = Effect.fn(function* (themesDir: string) {
-||||||| b72740852f
-/**
- * The mobile default is absent on purpose -- web and desktop cannot resolve it
- * and mobile does not follow this setting, so naming it would be the silent
- * no-op this check exists to stop.
- */
-const resolvableThemeIds = Effect.fn(function* (themesDir: string) {
-=======
-/**
- * The mobile default is absent on purpose -- web and desktop cannot resolve it
- * and mobile does not follow this setting, so naming it would be the silent
- * no-op this check exists to stop.
- */
 export const resolvableThemeIdsFrom = (
   publishedThemeIds: Iterable<string>,
 ): ReadonlyArray<string> => [...BUILT_IN_THEME_IDS, ...publishedThemeIds].toSorted();
 
 const resolvableThemeIds = Effect.fn("resolvableThemeIds")(function* (themesDir: string) {
->>>>>>> origin/exowatt/main
   const published = yield* readPublishedThemes(themesDir);
   return resolvableThemeIdsFrom(published.map((theme) => theme.id));
 });

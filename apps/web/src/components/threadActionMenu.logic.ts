@@ -78,15 +78,9 @@ export interface ThreadActionMenuState {
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
-<<<<<<< HEAD
-  /** Archive rejects attached providers, so disable it while running. */
-||||||| b72740852f
-  /** Archive rejects a thread with an attached provider, so disable it here rather than let the action fail. */
-=======
   /** Null until the thread detail has loaded; sidebar shells do not include sessions. */
   readonly canRestartSession: boolean | null;
-  /** Archive rejects a thread with an attached provider, so disable it here rather than let the action fail. */
->>>>>>> origin/exowatt/main
+  /** Archive rejects attached providers, so disable it while running. */
   readonly isRunning: boolean;
   readonly supports: {
     readonly settlement: boolean;
@@ -178,7 +172,7 @@ export function buildThreadActionMenuItems(
           ? "Restart session (session status unavailable)"
           : state.canRestartSession
             ? "Restart session"
-            : "Restart session (no session running — next message starts fresh)",
+            : "Restart session (no session running; next message starts fresh)",
       icon: "refresh-cw",
       disabled: state.canRestartSession !== true,
       separatorBefore: true,

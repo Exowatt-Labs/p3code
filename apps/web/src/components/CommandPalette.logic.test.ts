@@ -6,13 +6,7 @@ import {
   buildNestedSearchItems,
   buildThreadActionItems,
   buildLinkedThreadActionItems,
-<<<<<<< HEAD
-||||||| b72740852f
-  enumerateCommandPaletteItems,
-=======
   dispatchGlobalNavigationShortcut,
-  enumerateCommandPaletteItems,
->>>>>>> origin/exowatt/main
   filterPinnedBrowseEntries,
   filterCommandPaletteGroups,
   reduceCommandPaletteUiState,
@@ -89,106 +83,6 @@ describe("reduceCommandPaletteUiState", () => {
       reduceCommandPaletteUiState(second, { _tag: "SetOpen", open: false }).openIntent,
     ).toBeNull();
   });
-<<<<<<< HEAD
-||||||| b72740852f
-
-  it("routes open intents to command mode", () => {
-    const filesOpen = reduceCommandPaletteUiState(closedState, {
-      _tag: "ToggleMode",
-      mode: "files",
-    });
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "OpenAddProject" })).toEqual({
-      open: true,
-      mode: "command",
-      openIntent: { kind: "add-project" },
-    });
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "OpenNewThreadIn" })).toEqual({
-      open: true,
-      mode: "command",
-      openIntent: { kind: "new-thread-in" },
-    });
-  });
-
-  it("preserves the mode on close and resets it on open", () => {
-    const filesOpen = reduceCommandPaletteUiState(closedState, {
-      _tag: "ToggleMode",
-      mode: "files",
-    });
-
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "SetOpen", open: false })).toEqual({
-      open: false,
-      mode: "files",
-      openIntent: null,
-    });
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "SetOpen", open: true })).toEqual({
-      open: true,
-      mode: "command",
-      openIntent: null,
-    });
-  });
-});
-
-describe("enumerateCommandPaletteItems", () => {
-  it("assigns positional jump shortcuts to the first nine displayed items", () => {
-    const items = Array.from({ length: 10 }, (_, index) => ({
-      kind: "action" as const,
-      value: `project-${index + 1}`,
-      searchTerms: [],
-      title: `Project ${index + 1}`,
-      icon: null,
-      shortcutCommand: "chat.new" as const,
-      run: async () => undefined,
-    }));
-
-    expect(enumerateCommandPaletteItems(items).map((item) => item.shortcutCommand)).toEqual([
-      "thread.jump.1",
-      "thread.jump.2",
-      "thread.jump.3",
-      "thread.jump.4",
-      "thread.jump.5",
-      "thread.jump.6",
-      "thread.jump.7",
-      "thread.jump.8",
-      "thread.jump.9",
-      undefined,
-    ]);
-  });
-=======
-
-  it("routes open intents to command mode", () => {
-    const filesOpen = reduceCommandPaletteUiState(closedState, {
-      _tag: "ToggleMode",
-      mode: "files",
-    });
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "OpenAddProject" })).toEqual({
-      open: true,
-      mode: "command",
-      openIntent: { kind: "add-project" },
-    });
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "OpenNewThreadIn" })).toEqual({
-      open: true,
-      mode: "command",
-      openIntent: { kind: "new-thread-in" },
-    });
-  });
-
-  it("preserves the mode on close and resets it on open", () => {
-    const filesOpen = reduceCommandPaletteUiState(closedState, {
-      _tag: "ToggleMode",
-      mode: "files",
-    });
-
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "SetOpen", open: false })).toEqual({
-      open: false,
-      mode: "files",
-      openIntent: null,
-    });
-    expect(reduceCommandPaletteUiState(filesOpen, { _tag: "SetOpen", open: true })).toEqual({
-      open: true,
-      mode: "command",
-      openIntent: null,
-    });
-  });
 });
 
 describe("dispatchGlobalNavigationShortcut", () => {
@@ -227,34 +121,6 @@ describe("dispatchGlobalNavigationShortcut", () => {
     );
     expect(openSettings).not.toHaveBeenCalled();
   });
-});
-
-describe("enumerateCommandPaletteItems", () => {
-  it("assigns positional jump shortcuts to the first nine displayed items", () => {
-    const items = Array.from({ length: 10 }, (_, index) => ({
-      kind: "action" as const,
-      value: `project-${index + 1}`,
-      searchTerms: [],
-      title: `Project ${index + 1}`,
-      icon: null,
-      shortcutCommand: "chat.new" as const,
-      run: async () => undefined,
-    }));
-
-    expect(enumerateCommandPaletteItems(items).map((item) => item.shortcutCommand)).toEqual([
-      "thread.jump.1",
-      "thread.jump.2",
-      "thread.jump.3",
-      "thread.jump.4",
-      "thread.jump.5",
-      "thread.jump.6",
-      "thread.jump.7",
-      "thread.jump.8",
-      "thread.jump.9",
-      undefined,
-    ]);
-  });
->>>>>>> origin/exowatt/main
 });
 
 const LOCAL_ENVIRONMENT_ID = EnvironmentId.make("environment-local");

@@ -1,8 +1,7 @@
-// Exowatt distro: packs the worktree's built server (`apps/server/dist`) as a
-// `0.0.0-dev.<sha>` P3 server tarball under apps/desktop/dev-resources/p3-server/
-// so a dev desktop can install it on an SSH remote ("Push dev server to this
-// host") as its own `versions/` entry beside the release server. Release builds
-// use the same packer from scripts/build-desktop-artifact.ts.
+// Exowatt distro: packs the worktree's built server (`apps/server/dist`) as a `0.0.0-dev.<sha>` P3
+// server tarball under apps/desktop/dev-resources/p3-server/, so a dev desktop can push it to an
+// SSH remote as its own `versions/` entry. Release builds use the same packer
+// (scripts/build-desktop-artifact.ts).
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EXOWATT_DEV_SERVER_VERSION_PREFIX } from "@t3tools/shared/exowatt";

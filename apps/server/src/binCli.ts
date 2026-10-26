@@ -29,7 +29,6 @@ import { sshHelperCommand } from "./cli/sshHelper.ts";
 import { serviceCommand } from "./cli/service.ts";
 import { servicePreflightCommand } from "./cli/servicePreflight.ts";
 import { themeCommand } from "./cli/theme.ts";
-import { threadCommand } from "./cli/thread.ts"; // exowatt
 import { traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
 
@@ -90,7 +89,6 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
 
       servicePreflightCommand,
       themeCommand,
-      threadCommand, // exowatt: `t3 thread start`, through the P3 MCP tools
       traceCommand,
       doctorCommand,
       triageCommand,

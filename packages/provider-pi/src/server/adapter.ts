@@ -238,11 +238,8 @@ export interface PiAdapterV2SessionHookContext {
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
   readonly activeTurn: () => PiAdapterV2HookTurn | null;
   readonly emit: (event: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<void>;
-  /** Completed notice row in the active turn, shaped like an extension `notify`. */
-  readonly emitNotice: (input: {
-    readonly message: string;
-    readonly notifyType: "info" | "warning" | "error";
-  }) => Effect.Effect<void>;
+  /** Completed `system_notice` row in the active turn, shaped like an extension `notify`. */
+  readonly emitNotice: (input: { readonly message: string }) => Effect.Effect<void>;
   /**
    * The runtime switched models on its own. `reassertSelection` makes the next
    * turn re-send the thread's selection even when it did not change.
@@ -722,69 +719,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
       });
-<<<<<<< HEAD
-      const scopedLaunch = yield* agentScope.wrap({
-        command: options.settings.binaryPath || "pi",
-        args: launch.args,
-        name: "pi",
-        threadId: input.threadId,
-        env: launch.env,
-      });
-      // Finalizers run in reverse order: reap detached work after terminating Pi.
-      const scopeUnit = scopedLaunch.unit;
-      const stopScope =
-        scopeUnit === undefined ? Effect.void : yield* Effect.cached(agentScope.stop(scopeUnit));
-      yield* Effect.addFinalizer(() => stopScope);
-      const connection: PiRpcConnection = yield* makePiRpcConnection({
-        command: scopedLaunch.command,
-        args: scopedLaunch.args,
-        cwd,
-        env: launch.env,
-      }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.mapError(
-          (cause) =>
-            new ProviderAdapter.ProviderAdapterOpenSessionError({
-              driver: PI_PROVIDER,
-              providerSessionId: input.providerSessionId,
-              cause,
-            }),
-        ),
-      );
-      // Detached children can keep stdout open after Pi exits.
-      if (scopeUnit !== undefined) {
-        yield* connection.exited.pipe(
-          Effect.matchEffect({ onFailure: () => stopScope, onSuccess: () => stopScope }),
-          Effect.forkIn(scope),
-        );
-      }
-||||||| b72740852f
-      const scopedLaunch = yield* agentScope.wrap({
-        command: options.settings.binaryPath || "pi",
-        args: launch.args,
-        name: "pi",
-        threadId: input.threadId,
-        env: launch.env,
-      });
-      const connection: PiRpcConnection = yield* makePiRpcConnection({
-        command: scopedLaunch.command,
-        args: scopedLaunch.args,
-        cwd,
-        env: launch.env,
-      }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.mapError(
-          (cause) =>
-            new ProviderAdapter.ProviderAdapterOpenSessionError({
-              driver: PI_PROVIDER,
-              providerSessionId: input.providerSessionId,
-              cause,
-            }),
-        ),
-      );
-=======
-      const spawnConnection = () =>
-        Effect.gen(function* () {
+      // exowatt: a timed-out Pi is retired and respawned; every spawn gets its own agent scope unit.
+      const spawnScopeStops = new WeakMap<PiRpcConnection, Effect.Effect<void>>();
+      const spawnConnection = Effect.fnUntraced(
+        function* () {
           const scopedLaunch = yield* agentScope.wrap({
             command: options.settings.binaryPath || "pi",
             args: launch.args,
@@ -792,28 +730,46 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             threadId: input.threadId,
             env: launch.env,
           });
-          return yield* makePiRpcConnection({
+          // Finalizers run in reverse order: reap detached work after terminating Pi.
+          const scopeUnit = scopedLaunch.unit;
+          const stopScope =
+            scopeUnit === undefined
+              ? Effect.void
+              : yield* Effect.cached(agentScope.stop(scopeUnit));
+          yield* Effect.addFinalizer(() => stopScope);
+          const spawned: PiRpcConnection = yield* makePiRpcConnection({
             command: scopedLaunch.command,
             args: scopedLaunch.args,
             cwd,
             env: launch.env,
           });
-        }).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.provideService(Scope.Scope, scope),
-          Effect.mapError(
-            (cause) =>
-              new ProviderAdapter.ProviderAdapterOpenSessionError({
-                driver: PI_PROVIDER,
-                providerSessionId: input.providerSessionId,
-                cause,
-              }),
+          spawnScopeStops.set(spawned, stopScope);
+          // Detached children can keep stdout open after Pi exits (or is retired).
+          if (scopeUnit !== undefined) {
+            yield* spawned.exited.pipe(
+              Effect.matchEffect({ onFailure: () => stopScope, onSuccess: () => stopScope }),
+              Effect.forkIn(scope),
+            );
+          }
+          return spawned;
+        },
+        (effect) =>
+          effect.pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(Scope.Scope, scope),
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: PI_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+            ),
           ),
-        );
+      );
       let connection: PiRpcConnection = yield* spawnConnection();
       let connectionRetired = false;
 
->>>>>>> origin/exowatt/main
       const now = yield* DateTime.now;
       let sessionEntity: OrchestrationV2ProviderSession = {
         id: input.providerSessionId,
@@ -969,7 +925,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
 
       const retireConnection = Effect.suspend(() => {
         connectionRetired = true;
-        return connection.terminate;
+        // Reap the retired process's detached work now; its replacement gets a new scope unit.
+        return connection.terminate.pipe(
+          Effect.andThen(spawnScopeStops.get(connection) ?? Effect.void),
+        );
       });
 
       // Phi can still be loading extensions/MCP or recomputing context in a
@@ -983,23 +942,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         );
 
       const lifecycleRequest = (record: PiRpcRecord) =>
-<<<<<<< HEAD
-        request(record, PI_SESSION_TIMEOUT_MS).pipe(
-          // Timeout does not cancel Pi's lifecycle hook; retire the process before fallback can race it.
-||||||| b72740852f
-        request(record, PI_SESSION_TIMEOUT_MS).pipe(
-          // A local timeout does not cancel Pi's lifecycle hook. Retire the
-          // process before fallback can race its eventual switch/new-session.
-=======
         setupRequest(
           record,
           record["type"] === "switch_session"
             ? PI_SWITCH_SESSION_TIMEOUT_MS
             : PI_SESSION_TIMEOUT_MS,
         ).pipe(
-          // A local timeout does not cancel Pi's lifecycle hook. Retire the
-          // process before fallback can race its eventual switch/new-session.
->>>>>>> origin/exowatt/main
+          // Timeout does not cancel Pi's lifecycle hook; retire the process before fallback can race it.
           Effect.tapError((error) =>
             Effect.logWarning("Pi session lifecycle request failed", {
               providerSessionId: input.providerSessionId,
@@ -1039,13 +988,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       };
 
       /**
-       * Fallback context usage for a settled turn that saw no provider-reported
-       * message usage (or compacted after it). `contextUsage.tokens` is Pi's own
-       * estimate and `tokens` are session-wide totals, so the turn's real
-       * message usage wins whenever there is one (#8144). Usage is secondary
-       * telemetry: the request is bounded and a provider version without stats
-       * simply leaves the turn without a report, which keeps the meter on the
-       * last turn that had one.
+       * Fallback usage for a settled turn without provider-reported message usage: Pi's
+       * `contextUsage.tokens` is an estimate and `tokens` are session totals, so real message
+       * usage wins. Bounded; a Pi without stats leaves the meter on the last reported turn.
        */
       const readTokenUsage = (fallbackUsedTokens: number | null, updatedAt: DateTime.Utc) =>
         request({ type: "get_session_stats" }, 2_000).pipe(
@@ -1058,21 +1003,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
        * update and to `message_end`. Emit it on the running turn only when the
        * total changes, so the meter moves live without a burst of no-op updates.
        */
-<<<<<<< HEAD
       const reportLiveUsage =
         /* Provider events include streaming deltas; avoid a span for each update. */
-        Effect.fnUntraced(function* (turn: ActivePiTurn, usage: unknown) {
-          const usedTokens = nonNegativeInteger(usage, "totalTokens");
-||||||| b72740852f
-      const reportLiveUsage = (turn: ActivePiTurn, usage: unknown) =>
-        Effect.gen(function* () {
-          const usedTokens = nonNegativeInteger(usage, "totalTokens");
-=======
-      const reportLiveUsage = (turn: ActivePiTurn, usage: PiMessageUsage | undefined) =>
-        Effect.gen(function* () {
+        Effect.fnUntraced(function* (turn: ActivePiTurn, usage: PiMessageUsage | undefined) {
           if (usage === undefined) return;
           turn.latestUsage = usage;
->>>>>>> origin/exowatt/main
           if (
             usage.usedTokens === turn.lastLiveUsedTokens ||
             contextWindow === null ||
@@ -1448,12 +1383,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       });
 
       /**
-       * Give a provider-native subagent its own child thread, the same shape
-       * Claude, Codex and Cursor children use: it nests under the parent in the
-       * sidebar, opens from the Agents panel, and carries the child's
-       * transcript (its task, assistant text and tool calls) as it streams.
-       * Phi children run with --no-session, so the transcript is rebuilt from
-       * the snapshots the subagent tool reports rather than a child session.
+       * A provider-native subagent gets its own child thread (as Claude, Codex and Cursor children
+       * do) carrying its task, assistant text and tool calls. Phi children run with --no-session,
+       * so the transcript is rebuilt from the subagent tool's snapshots.
        */
       const syncSubagentChildThread = Effect.fnUntraced(function* (input: {
         readonly turn: ActivePiTurn;
@@ -1768,54 +1700,6 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
-<<<<<<< HEAD
-      const cancelPrompt = Effect.fn("PiAdapter.cancelPrompt")(function* (
-        pending: PendingPiPrompt,
-        resolvedAt: DateTime.Utc,
-      ) {
-        if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
-        yield* connection
-          .send({
-            type: "extension_ui_response",
-            id: pending.nativeRequestId,
-            cancelled: true,
-          })
-          .pipe(Effect.ignore);
-        pending.runtimeRequest = {
-          ...pending.runtimeRequest,
-          status: "cancelled",
-          resolvedAt,
-        };
-        yield* emit({
-          type: "runtime_request.updated",
-          driver: PI_PROVIDER,
-          threadId: pending.node.threadId,
-          runtimeRequest: pending.runtimeRequest,
-        });
-        yield* emit({
-          type: "node.updated",
-          driver: PI_PROVIDER,
-          node: { ...pending.node, status: "cancelled", completedAt: resolvedAt },
-        });
-        yield* emit({
-          type: "turn_item.updated",
-          driver: PI_PROVIDER,
-          turnItem: {
-            ...pending.turnItem,
-||||||| b72740852f
-      const cancelPrompt = (pending: PendingPiPrompt, resolvedAt: DateTime.Utc) =>
-        Effect.gen(function* () {
-          if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
-          yield* connection
-            .send({
-              type: "extension_ui_response",
-              id: pending.nativeRequestId,
-              cancelled: true,
-            })
-            .pipe(Effect.ignore);
-          pending.runtimeRequest = {
-            ...pending.runtimeRequest,
-=======
       /** Phi snapshots have stable run ids; management reads and custom messages update existing rows only. */
       const emitPhiSubagentRuns = Effect.fnUntraced(function* (
         details: unknown,
@@ -2013,11 +1897,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
 
       // ── extension UI prompts ──────────────────────────────
 
-      const emitNotice = Effect.fnUntraced(function* (message: string, notifyType: string) {
+      // exowatt: session hooks (Phi fallback notices) share the extension `notify` row shape.
+      const emitNotice = Effect.fnUntraced(function* (message: string) {
         const turn = threadState?.activeTurn ?? null;
         if (turn === null || message.length === 0) return;
         const emittedAt = yield* DateTime.now;
-        const nativeItemId = `notify:${turn.nextItemOrdinal}`;
+        const nativeItemId = `notify:${turn.providerTurn.id}:${turn.nextItemOrdinal}`;
         yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
         yield* emit({
           type: "turn_item.updated",
@@ -2026,27 +1911,46 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
             status: "completed",
             completedAt: emittedAt,
-            title: "notify",
-            type: "dynamic_tool",
-            toolName: "notify",
-            input: { message, notifyType },
+            title: message,
+            type: "system_notice",
+            message,
           },
         });
       });
 
-      const cancelPrompt = (pending: PendingPiPrompt, resolvedAt: DateTime.Utc) =>
-        Effect.gen(function* () {
-          if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
-          yield* connection
-            .send({
-              type: "extension_ui_response",
-              id: pending.nativeRequestId,
-              cancelled: true,
-            })
-            .pipe(Effect.ignore);
-          pending.runtimeRequest = {
-            ...pending.runtimeRequest,
->>>>>>> origin/exowatt/main
+      const cancelPrompt = Effect.fn("PiAdapter.cancelPrompt")(function* (
+        pending: PendingPiPrompt,
+        resolvedAt: DateTime.Utc,
+      ) {
+        if (pending.expirationFiber !== null) yield* Fiber.interrupt(pending.expirationFiber);
+        yield* connection
+          .send({
+            type: "extension_ui_response",
+            id: pending.nativeRequestId,
+            cancelled: true,
+          })
+          .pipe(Effect.ignore);
+        pending.runtimeRequest = {
+          ...pending.runtimeRequest,
+          status: "cancelled",
+          resolvedAt,
+        };
+        yield* emit({
+          type: "runtime_request.updated",
+          driver: PI_PROVIDER,
+          threadId: pending.node.threadId,
+          runtimeRequest: pending.runtimeRequest,
+        });
+        yield* emit({
+          type: "node.updated",
+          driver: PI_PROVIDER,
+          node: { ...pending.node, status: "cancelled", completedAt: resolvedAt },
+        });
+        yield* emit({
+          type: "turn_item.updated",
+          driver: PI_PROVIDER,
+          turnItem: {
+            ...pending.turnItem,
             status: "cancelled",
             completedAt: resolvedAt,
             updatedAt: resolvedAt,
@@ -2070,47 +1974,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         if (method === undefined) return;
         if (method === "notify") {
           const message = recordString(event, "message") ?? "";
-<<<<<<< HEAD
-          if (turn === null || message.length === 0) return;
-          const emittedAt = yield* DateTime.now;
-          const nativeItemId = `notify:${turn.providerTurn.id}:${turn.nextItemOrdinal}`;
-          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
-          yield* emit({
-            type: "turn_item.updated",
-            driver: PI_PROVIDER,
-            turnItem: {
-              ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
-              status: "completed",
-              completedAt: emittedAt,
-              title: message,
-              type: "system_notice",
-              message,
-            },
-          });
-||||||| b72740852f
-          if (turn === null || message.length === 0) return;
-          const emittedAt = yield* DateTime.now;
-          const nativeItemId = `notify:${turn.nextItemOrdinal}`;
-          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
-          yield* emit({
-            type: "turn_item.updated",
-            driver: PI_PROVIDER,
-            turnItem: {
-              ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
-              status: "completed",
-              completedAt: emittedAt,
-              title: "notify",
-              type: "dynamic_tool",
-              toolName: "notify",
-              input: {
-                message,
-                notifyType: recordString(event, "notifyType") ?? "info",
-              },
-            },
-          });
-=======
-          yield* emitNotice(message, recordString(event, "notifyType") ?? "info");
->>>>>>> origin/exowatt/main
+          yield* emitNotice(message);
           return;
         }
         if (
@@ -2514,7 +2378,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             return state?.activeTurn == null ? null : hookTurn(state, state.activeTurn);
           },
           emit,
-          emitNotice: ({ message, notifyType }) => emitNotice(message, notifyType),
+          emitNotice: ({ message }) => emitNotice(message),
           adoptModel: Effect.fnUntraced(function* ({ model, thinkingLevel, reassertSelection }) {
             // Recording the runtime's model as the applied one makes the next
             // selection differ from it, so applySelection sends the thread's
@@ -3020,67 +2884,70 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
-      const startEventPump = (pumpConnection: PiRpcConnection) =>
-        Effect.gen(function* () {
+      const startEventPump = Effect.fnUntraced(
+        function* (pumpConnection: PiRpcConnection) {
           while (true) {
             const event = yield* Queue.take(pumpConnection.events);
             if (pumpConnection !== connection || connectionRetired) return;
             yield* sessionEventPermit.withPermits(1)(handleSessionEvent(event));
           }
-        }).pipe(
-          Effect.catchCause((cause) =>
-            sessionEventPermit.withPermits(1)(
-              Effect.gen(function* () {
-                // Setup retirement is recoverable in registerThread. Its old
-                // event stream must not poison the replacement runtime.
-                if (pumpConnection !== connection || connectionRetired) return;
-                const state = threadState;
-                if (rollbackBarrier !== null)
-                  yield* Deferred.fail(
-                    rollbackBarrier,
-                    protocolError("Pi transport closed during rollback"),
-                  );
-                pendingWake = null;
-                const interrupted = state?.activeTurn?.interrupted === true;
-                if (state?.activeTurn != null) {
-                  state.activeTurn.failure = interrupted
-                    ? null
-                    : makeProviderFailure({
+        },
+        (effect, pumpConnection) =>
+          effect.pipe(
+            Effect.catchCause((cause) =>
+              sessionEventPermit.withPermits(1)(
+                Effect.gen(function* () {
+                  // Setup retirement is recoverable in registerThread. Its old
+                  // event stream must not poison the replacement runtime.
+                  if (pumpConnection !== connection || connectionRetired) return;
+                  const state = threadState;
+                  if (rollbackBarrier !== null)
+                    yield* Deferred.fail(
+                      rollbackBarrier,
+                      protocolError("Pi transport closed during rollback"),
+                    );
+                  pendingWake = null;
+                  const interrupted = state?.activeTurn?.interrupted === true;
+                  if (state?.activeTurn != null) {
+                    state.activeTurn.failure = interrupted
+                      ? null
+                      : makeProviderFailure({
+                          cause,
+                          message: `${label} process exited unexpectedly.`,
+                          class: "transport_error",
+                        });
+                    yield* finalizeTurn(state, false);
+                  } else {
+                    yield* cancelPendingPrompts(yield* DateTime.now);
+                  }
+                  if (unsolicitedActivityDetected) {
+                    yield* updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
+                    yield* Queue.end(events);
+                  } else if (stopRequested) {
+                    yield* updateProviderSession("stopped", null);
+                    yield* Queue.end(events);
+                  } else {
+                    yield* updateProviderSession(
+                      "error",
+                      interrupted
+                        ? `${label} process was stopped.`
+                        : `${label} process exited unexpectedly.`,
+                    );
+                    yield* Queue.fail(
+                      events,
+                      new ProviderAdapter.ProviderAdapterEventStreamError({
+                        driver: PI_PROVIDER,
+                        providerSessionId: input.providerSessionId,
                         cause,
-                        message: `${label} process exited unexpectedly.`,
-                        class: "transport_error",
-                      });
-                  yield* finalizeTurn(state, false);
-                } else {
-                  yield* cancelPendingPrompts(yield* DateTime.now);
-                }
-                if (unsolicitedActivityDetected) {
-                  yield* updateProviderSession("error", PI_UNSOLICITED_ACTIVITY_ERROR);
-                  yield* Queue.end(events);
-                } else if (stopRequested) {
-                  yield* updateProviderSession("stopped", null);
-                  yield* Queue.end(events);
-                } else {
-                  yield* updateProviderSession(
-                    "error",
-                    interrupted
-                      ? `${label} process was stopped.`
-                      : `${label} process exited unexpectedly.`,
-                  );
-                  yield* Queue.fail(
-                    events,
-                    new ProviderAdapter.ProviderAdapterEventStreamError({
-                      driver: PI_PROVIDER,
-                      providerSessionId: input.providerSessionId,
-                      cause,
-                    }),
-                  );
-                }
-              }),
+                      }),
+                    );
+                  }
+                }),
+              ),
             ),
+            Effect.forkIn(scope),
           ),
-          Effect.forkIn(scope),
-        );
+      );
 
       yield* startEventPump(connection);
 
@@ -3147,7 +3014,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         const stateData = yield* setupRequest({ type: "get_state" });
         if (!modelsDiscovered) {
           const modelsData = yield* setupRequest({ type: "get_available_models" }).pipe(
-            Effect.catchTags({ PiRpcError: () => Effect.succeed(undefined) }),
+            Effect.catchTags({ PiRpcError: () => Effect.void }),
           );
           const models = recordField(modelsData, "models");
           if (Array.isArray(models)) {
@@ -3228,7 +3095,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         // Baseline the session-tree leaf so the first turn's user entry can
         // be located with a `since` cursor instead of a full entry scan.
         const baselineEntries = yield* setupRequest({ type: "get_entries" }).pipe(
-          Effect.catchTags({ PiRpcError: () => Effect.succeed(undefined) }),
+          Effect.catchTags({ PiRpcError: () => Effect.void }),
         );
         lastKnownLeaf = recordString(baselineEntries, "leafId") ?? null;
         leafCursorStale = baselineEntries === undefined;
@@ -4371,11 +4238,9 @@ function isPhiTextSnippetOf(snippet: string, full: string): boolean {
 }
 
 /**
- * Child-thread transcript of one phi background subagent. Phi keeps a rolling
- * timeline of the child's assistant text (snippets) and tool calls; its index
- * plus `timelineDropped` is a stable position, so earlier items keep their
- * place after the window slides. A finished child's full final answer
- * replaces the snippet it ended on.
+ * Child-thread transcript of one phi background subagent. Timeline index plus `timelineDropped` is a
+ * stable position as Phi's rolling window slides; a finished child's final answer replaces the
+ * snippet it ended on.
  */
 export function phiSubagentRunEntries(
   run: unknown,

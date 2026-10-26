@@ -141,100 +141,6 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-<<<<<<< HEAD
-||||||| b72740852f
-  it.effect.each(["darwin", "linux"] as const)(
-    "uses the account shell when SHELL is missing on %s",
-    (platform) =>
-      Effect.gen(function* () {
-        const env: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
-        const commands: string[] = [];
-
-        yield* runShellEnvironment({
-          env,
-          platform,
-          userShell: "/usr/local/bin/fish",
-          handler: (command) => {
-            if (command._tag !== "StandardCommand") return "";
-            commands.push(command.command);
-            return envOutput({ PATH: "/home/test/.local/bin:/usr/bin" });
-          },
-        });
-
-        assert.deepEqual(commands, ["/usr/local/bin/fish"]);
-        assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
-      }),
-  );
-
-  it.effect("tries the account shell before the platform fallback when SHELL has no PATH", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/missing", PATH: "/usr/bin" };
-      const commands: string[] = [];
-
-      yield* runShellEnvironment({
-        env,
-        platform: "linux",
-        userShell: "/usr/local/bin/fish",
-        handler: (command) => {
-          if (command._tag !== "StandardCommand") return "";
-          commands.push(command.command);
-          return command.command === "/usr/local/bin/fish"
-            ? envOutput({ PATH: "/home/test/.local/bin:/usr/bin" })
-            : "";
-        },
-      });
-
-      assert.deepEqual(commands, ["/bin/missing", "/usr/local/bin/fish"]);
-      assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
-    }),
-  );
-
-=======
-  it.effect.each(["darwin", "linux"] as const)(
-    "uses the account shell when SHELL is missing on %s",
-    (platform) =>
-      Effect.gen(function* () {
-        const env: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
-        const commands: string[] = [];
-
-        yield* runShellEnvironment({
-          env,
-          platform,
-          userShell: "/usr/local/bin/fish",
-          handler: (command) => {
-            if (command._tag !== "StandardCommand") return "";
-            commands.push(command.command);
-            return envOutput({ PATH: "/home/test/.local/bin:/usr/bin" });
-          },
-        });
-
-        assert.deepEqual(commands, ["/usr/local/bin/fish"]);
-        assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
-      }),
-  );
-
-  it.effect("tries the account shell before the platform fallback when SHELL has no PATH", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { SHELL: "/bin/missing", PATH: "/usr/bin" };
-      const commands: string[] = [];
-
-      yield* runShellEnvironment({
-        env,
-        platform: "linux",
-        userShell: "/usr/local/bin/fish",
-        handler: (command) => {
-          if (command._tag !== "StandardCommand") return "";
-          commands.push(command.command);
-          return command.command === "/usr/local/bin/fish"
-            ? envOutput({ PATH: "/home/test/.local/bin:/usr/bin" })
-            : "";
-        },
-      });
-
-      assert.deepEqual(commands, ["/bin/missing", "/usr/local/bin/fish"]);
-      assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
-    }),
-  );
   it("parses NUL-separated environments without truncating equals signs or newlines", () => {
     assert.deepEqual(
       DesktopShellEnvironment.parseNullSeparatedEnvironment(
@@ -291,7 +197,30 @@ describe("DesktopShellEnvironment", () => {
     );
   });
 
->>>>>>> origin/exowatt/main
+  // exowatt: the full `env -0` capture rides on upstream's allowlist command, except under nushell.
+  it.effect("adds the full env capture to POSIX login shells but not to nushell", () =>
+    Effect.gen(function* () {
+      const scripts = new Map<string, string>();
+      yield* runShellEnvironment({
+        env: { SHELL: "/opt/homebrew/bin/nu", PATH: "/usr/bin" },
+        platform: "darwin",
+        handler: (command) => {
+          if (command._tag !== "StandardCommand") return "";
+          scripts.set(command.command, command.args.at(-1) ?? "");
+          return command.command === "/bin/zsh" ? envOutput({ PATH: "/opt/bin:/usr/bin" }) : "";
+        },
+      });
+
+      assert.include(scripts.get("/bin/zsh") ?? "", "env -0");
+      assert.include(scripts.get("/bin/zsh") ?? "", "__T3CODE_ENV_PATH_START__");
+      assert.notInclude(scripts.get("/opt/homebrew/bin/nu") ?? "", "env -0");
+      assert.include(
+        scripts.get("/opt/homebrew/bin/nu") ?? "",
+        "print '__T3CODE_ENV_PATH_START__'",
+      );
+    }),
+  );
+
   it.effect("hydrates PATH and missing SSH_AUTH_SOCK from the login shell on macOS", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {

@@ -276,23 +276,15 @@ describe("resolveSidebarThreadStatus", () => {
     ).toBe("approval");
   });
 
-<<<<<<< HEAD
-  it("shows a waiting guest message as a Request, below the agent's own requests", () => {
-    expect(resolveSidebarThreadStatus({ ...idle, pendingGuestMessageCount: 1, runtime })).toBe(
-      "request",
-    );
-||||||| b72740852f
-  it("reports working for running and starting runtimes", () => {
-    expect(resolveSidebarThreadStatus({ ...idle, runtime })).toBe("working");
-=======
   it("shows Input for a passive Phi hand-back without pending user input", () => {
     expect(resolveSidebarThreadStatus({ ...idle, hasAwaitingHumanHandback: true })).toBe("input");
     expect(resolveSidebarThreadStatus({ ...idle, hasAwaitingHumanHandback: false })).toBe("ready");
   });
 
-  it("reports working for running and starting runtimes", () => {
-    expect(resolveSidebarThreadStatus({ ...idle, runtime })).toBe("working");
->>>>>>> origin/exowatt/main
+  it("shows a waiting guest message as a Request, below the agent's own requests", () => {
+    expect(resolveSidebarThreadStatus({ ...idle, pendingGuestMessageCount: 1, runtime })).toBe(
+      "request",
+    );
     expect(
       resolveSidebarThreadStatus({
         ...idle,

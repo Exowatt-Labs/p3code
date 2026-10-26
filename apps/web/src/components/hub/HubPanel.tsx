@@ -1,17 +1,7 @@
 /**
- * Hub right-panel surface: visibility into what the open thread is doing and
- * has done. Agents it spawned, its task list, what it produced (outputs) and
- * what it consulted (sources), and the MCP connectors its harness can reach.
- *
- * Everything here is derived on the client from orchestration v2 state the
- * chat view already holds: the thread shell, its projection (subagents, plans,
- * runs) and its loaded turn items. There is no server-side artifact index in
- * v2, so outputs and sources only cover the history the client has loaded;
- * "Load earlier" in the transcript extends them.
- *
- * What the user did to those rows (pin, hide) and what they added by hand
- * lives in a small server-side overlay (`useThreadHubOverlay`), merged in by
- * `applyHubOverlay`, so it is the same on every client and survives restarts.
+ * Hub right-panel surface: the thread's agents, tasks, outputs, sources and connectors, derived
+ * on the client from v2 state (no server artifact index, so only loaded history counts). Pins,
+ * hides and manual entries live in a server overlay (`useThreadHubOverlay`) shared across clients.
  */
 import type { OrchestrationV2ThreadShell, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import {

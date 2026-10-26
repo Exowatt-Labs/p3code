@@ -233,7 +233,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.exowattFeadsMyIssues]: "server",
   [WS_METHODS.exowattFeadsInbox]: "server",
   [WS_METHODS.exowattFeadsAckNotifications]: "server",
-  [WS_METHODS.exowattFeadsOpenThread]: "server",
   [WS_METHODS.exowattThreadHubGet]: "orchestration",
   [WS_METHODS.exowattThreadHubSubscribe]: "orchestration",
   [WS_METHODS.exowattThreadHubUpsert]: "orchestration",

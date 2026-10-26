@@ -1939,7 +1939,6 @@ export const layerWithOptions = (
               ),
               Effect.andThen(
                 Effect.gen(function* () {
-<<<<<<< HEAD
                   if (
                     event.type === "provider_thread.updated" &&
                     event.providerThread.status === "error"
@@ -1959,21 +1958,10 @@ export const layerWithOptions = (
                       });
                     });
                   }
-                  // Some providers can block before a run subscriber exists
-                  // (project trust, login, or session-switch hooks). Persist
-                  // their runless request artifacts directly so the normal T3
-                  // request UI can answer them and unblock session setup.
-||||||| b72740852f
-                  // Some providers can block before a run subscriber exists
-                  // (project trust, login, or session-switch hooks). Persist
-                  // their runless request artifacts directly so the normal T3
-                  // request UI can answer them and unblock session setup.
-=======
                   // Requests without a run subscriber, and provider-native
                   // background updates after their original run closed, go
                   // directly to ingestion instead of being dropped by the
                   // now-empty (or unrelated) run subscription.
->>>>>>> origin/exowatt/main
                   const threadId = sessionScopedRuntimeRequestThreadId(event);
                   if (threadId !== undefined) {
                     yield* Effect.gen(function* () {

@@ -16,7 +16,6 @@ export function projectPendingUserInputAnswer(
   });
 }
 
-<<<<<<< HEAD
 // Question drafts retain deleted chip records for undo; only transfer referenced records.
 export function threadContextsReferencedByAnswer(
   answer: string,
@@ -24,14 +23,13 @@ export function threadContextsReferencedByAnswer(
 ) {
   const referencedIds = new Set(collectInlineContextIds(answer));
   return threadContexts.filter((record) => referencedIds.has(record.contextId));
-||||||| b72740852f
-=======
+}
+
 /** Message-mode questions accept an ordinary next message, so context inserts stay available. */
 export function canInsertWithPendingUserInputs(
   inputs: ReadonlyArray<{ readonly responseMode?: "message" }>,
 ): boolean {
   return inputs.every((input) => input.responseMode === "message");
->>>>>>> origin/exowatt/main
 }
 
 export interface PendingUserInputDraftAnswer {

@@ -22,6 +22,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -31,6 +32,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -1627,63 +1629,6 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-<<<<<<< HEAD
-||||||| b72740852f
-  it.effect("waits for a slow Pi resume without starting a replacement", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      const { runtime } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      fake.deferNextLifecycle("switch_session");
-      const resumed = yield* runtime.resumeThread({ providerThread }).pipe(Effect.forkChild);
-      const request = yield* fake.takeRequest("switch_session");
-      yield* TestClock.adjust(Duration.millis(16_820));
-      yield* fake.emit({
-        type: "response",
-        id: request.id,
-        command: "switch_session",
-        success: true,
-        data: { cancelled: false },
-      });
-      assert.equal((yield* Fiber.join(resumed)).nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
-      assert.isFalse(fake.allRequests().some((request) => request.type === "new_session"));
-      yield* startTurn(runtime, providerThread, "default");
-      yield* fake.takeRequest("prompt");
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
-=======
-  it.effect("waits for a slow Pi resume without starting a replacement", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      const { runtime } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      fake.deferNextLifecycle("switch_session");
-      const resumed = yield* runtime.resumeThread({ providerThread }).pipe(Effect.forkChild);
-      const request = yield* fake.takeRequest("switch_session");
-      yield* TestClock.adjust(Duration.millis(16_820));
-      yield* fake.emit({
-        type: "response",
-        id: request.id,
-        command: "switch_session",
-        success: true,
-        data: { cancelled: false },
-      });
-      assert.equal((yield* Fiber.join(resumed)).nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
-      assert.isFalse(fake.allRequests().some((request) => request.type === "new_session"));
-      yield* startTurn(runtime, providerThread, "default");
-      yield* fake.takeRequest("prompt");
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
   it.effect("allows a large-session switch past the old 60-second deadline", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -1709,7 +1654,6 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
->>>>>>> origin/exowatt/main
   it.effect("creates a distinct native session after a failed resume", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -1772,128 +1716,6 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-<<<<<<< HEAD
-||||||| b72740852f
-  it.effect("retires a timed-out lifecycle process before a late switch can race replacement", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePi;
-      const { runtime, takeEvent } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      fake.deferNextLifecycle("switch_session");
-      const resumed = yield* runtime
-        .resumeThread({ providerThread })
-        .pipe(Effect.flip, Effect.forkChild);
-      const request = yield* fake.takeRequest("switch_session");
-      yield* TestClock.adjust(Duration.seconds(60));
-      const error = yield* Fiber.join(resumed);
-      assert.match(String(error.cause), /timed out after 60000ms/);
-      yield* takeEvent(
-        (event) =>
-          event.type === "provider_session.updated" && event.providerSession.status === "error",
-      );
-      yield* fake.emit({
-        type: "response",
-        id: request.id,
-        command: "switch_session",
-        success: true,
-        data: { cancelled: false },
-      });
-      yield* runtime
-        .ensureThread({
-          threadId: THREAD_ID,
-          modelSelection: modelSelection("default"),
-          runtimePolicy,
-          existingProviderThread: { ...providerThread, nativeThreadRef: null },
-        })
-        .pipe(Effect.flip);
-      assert.isFalse(
-        fake
-          .allRequests()
-          .some((request) => request.type === "new_session" || request.type === "prompt"),
-      );
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
-  it.effect(
-    "uses the lifecycle deadline for fresh sessions and drops replaced native metadata",
-    () =>
-      Effect.gen(function* () {
-        const fake = yield* makeFakePi;
-        const { runtime } = yield* openRuntime(fake);
-        const providerThread = yield* runtime.ensureThread({
-          threadId: THREAD_ID,
-          modelSelection: modelSelection("default"),
-          runtimePolicy,
-        });
-        fake.deferNextLifecycle("new_session");
-        fake.queueState({ sessionFile: "/fake/fresh-after-delay.jsonl" });
-        const replacing = yield* runtime
-          .ensureThread({
-            threadId: THREAD_ID,
-            modelSelection: modelSelection("default"),
-            runtimePolicy,
-            existingProviderThread: {
-              ...providerThread,
-              nativeThreadRef: null,
-              nativeConversationHeadRef: {
-                driver: PI_PROVIDER,
-                nativeId: "old-leaf",
-                strength: "strong",
-              },
-              contextUsage: { usedTokens: 314_551, maxTokens: 1_000_000 },
-            },
-          })
-          .pipe(Effect.forkChild);
-        const request = yield* fake.takeRequest("new_session");
-        yield* TestClock.adjust(Duration.millis(16_820));
-        yield* fake.emit({
-          type: "response",
-          id: request.id,
-          command: "new_session",
-          success: true,
-          data: { cancelled: false },
-        });
-        const replacement = yield* Fiber.join(replacing);
-        assert.equal(replacement.nativeThreadRef?.nativeId, "/fake/fresh-after-delay.jsonl");
-        assert.isNull(replacement.contextUsage);
-        assert.isNull(replacement.nativeConversationHeadRef);
-      }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
-  it.effect("replaces a native session when the first resume's state refresh fails", () =>
-    Effect.gen(function* () {
-      const original = yield* makeFakePi;
-      const originalRuntime = yield* openRuntime(original);
-      const providerThread = yield* originalRuntime.runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      const fake = yield* makeFakePi;
-      const { runtime } = yield* openRuntime(fake);
-      fake.failNextState();
-      yield* runtime.resumeThread({ providerThread }).pipe(Effect.flip);
-      const replacement = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-        existingProviderThread: { ...providerThread, nativeThreadRef: null },
-      });
-      assert.notEqual(
-        replacement.nativeThreadRef?.nativeId,
-        providerThread.nativeThreadRef?.nativeId,
-      );
-      yield* startTurn(runtime, replacement, "default");
-      yield* fake.takeRequest("prompt");
-      assert.isTrue(fake.allRequests().some((request) => request.type === "new_session"));
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
-  );
-
-=======
   it.effect(
     "restarts a timed-out lifecycle process before a late switch can race replacement",
     () =>
@@ -1943,6 +1765,49 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("gives every spawned Pi its own agent scope and reaps a retired one", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const replacementProcess = yield* makeFakePi;
+      const stopped: Array<string> = [];
+      let spawned = 0;
+      yield* Effect.gen(function* () {
+        const { runtime } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        fake.useNextProcess(replacementProcess);
+        fake.deferNextLifecycle("switch_session");
+        const resumed = yield* runtime
+          .resumeThread({ providerThread })
+          .pipe(Effect.flip, Effect.forkChild);
+        yield* fake.takeRequest("switch_session");
+        yield* TestClock.adjust(Duration.seconds(180));
+        yield* Fiber.join(resumed);
+        assert.deepStrictEqual(stopped, ["t3code-pi-test-1.scope"]);
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+          existingProviderThread: { ...providerThread, nativeThreadRef: null },
+        });
+        assert.equal(spawned, 2);
+        assert.deepStrictEqual(stopped, ["t3code-pi-test-1.scope"]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(AgentScope, {
+          ...AgentScope.defaultValue(),
+          wrap: ({ command, args }) =>
+            Effect.sync(() => ({ command, args, unit: `t3code-pi-test-${++spawned}.scope` })),
+          stop: (unit) => Effect.sync(() => void stopped.push(unit)),
+        }),
+      );
+      assert.deepStrictEqual(stopped, ["t3code-pi-test-1.scope", "t3code-pi-test-2.scope"]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect(
     "uses the lifecycle deadline for fresh sessions and drops replaced native metadata",
     () =>
@@ -2018,7 +1883,6 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
->>>>>>> origin/exowatt/main
   it.effect("retires an interrupted switch before accepting further requests", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -3326,7 +3190,6 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-<<<<<<< HEAD
   it.effect("rolls back past a turn whose start entry was never captured", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -3424,8 +3287,9 @@ describe("PiAdapterV2", () => {
       fake.queueEntries(entries);
       yield* rollBackToStart(100);
       assert.deepEqual(forkedEntries(), ["u2", "u2"]);
-||||||| b72740852f
-=======
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("explains an aborted official subagent in its child thread", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -3872,7 +3736,6 @@ describe("PiAdapterV2", () => {
         (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
       );
       assert.isFalse(yield* runtime.hasPendingBackgroundWork!);
->>>>>>> origin/exowatt/main
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

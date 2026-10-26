@@ -1,20 +1,7 @@
 /**
- * Exowatt: PhiAdapterV2 — Phi on upstream's Pi adapter.
- *
- * Phi is Exowatt's Pi fork and speaks Pi's RPC protocol, so it runs on
- * `makePiAdapterV2` (packages/provider-pi) under the `phi` driver. This file
- * holds only what Phi adds on top of Pi:
- *
- * - `set_model` is session-scoped (`persist: false`);
- * - the `workspace-state` record becomes a passive, durable turn item;
- *   `awaiting-human` never creates a runtime question;
- * - refusal/error fallbacks adopt the model Phi switched to and leave a notice;
- * - child processes inherit the desktop-captured login-shell environment for MCP
- *   config; P3's Feads credential is then overlaid per session.
- *
- * Unsolicited runs (extension follow-ups, background subagent results) become
- * continuation turns through the Pi adapter's own wake handling; nothing
- * Phi-specific is needed for that any more.
+ * Exowatt: Phi (Pi's RPC protocol) on `makePiAdapterV2` under the `phi` driver, adding session-scoped
+ * `set_model`, a passive durable `workspace-state` item (never a runtime question), fallback model
+ * adoption with a notice, and the login-shell environment plus a per-session Feads credential.
  */
 import { PhiSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -118,7 +105,7 @@ export function makePhiSessionHooks(
           reassertSelection: type.startsWith("error_fallback"),
         });
       }
-      yield* context.emitNotice({ message: phiFallbackNotice(type, event), notifyType: "warning" });
+      yield* context.emitNotice({ message: phiFallbackNotice(type, event) });
     });
 
     return {
@@ -126,18 +113,18 @@ export function makePhiSessionHooks(
         turnWorkspaceState = null;
         return Effect.void;
       },
-      onTurnSettled: (turn, status, completedAt) => {
+      onTurnSettled: Effect.fnUntraced(function* (turn, status, completedAt) {
         const pending = turnWorkspaceState;
         turnWorkspaceState = null;
         if (status === "interrupted" || pending?.providerTurnId !== turn.providerTurn.id) {
-          return Effect.void;
+          return;
         }
         const { record } = pending;
         const nativeItemId = `workspace-state:${turn.providerTurn.id}`;
         const recordedAt = DateTime.formatIso(completedAt);
         // A v2 turn item is the durable thread activity: the event sink persists
         // it and projects it to every client, including after session restart.
-        return context.emit({
+        yield* context.emit({
           type: "turn_item.updated",
           driver: context.driver,
           turnItem: {
@@ -168,7 +155,7 @@ export function makePhiSessionHooks(
             },
           },
         });
-      },
+      }),
       onUnhandledEvent: (event) => {
         switch (event["type"]) {
           case "entry_appended": {
@@ -228,7 +215,7 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         delete environment[LEGACY_FEADS_TOKEN_ENV];
       }
       const feadsCredential: Effect.Effect<P3FeadsCredential | undefined> = Option.isNone(feads)
-        ? Effect.succeed(undefined)
+        ? Effect.undefined
         : feads.value.resolvedConfig.pipe(
             Effect.map((config) => ({ token: config.token, baseUrl: config.baseUrl })),
           );

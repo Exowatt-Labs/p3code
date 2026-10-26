@@ -1,23 +1,7 @@
 /**
- * Connectors section of the Hub: the MCP servers this thread's harness can
- * reach, which of them need attention, and a switch for the ones the harness
- * lets P3 toggle.
- *
- * Folded by default. The only rows shown unasked are the ones whose tool
- * failed on auth in this thread — the agent ran into them, so the reader may
- * want to fix them now. A Claude harness typically carries dozens of claude.ai
- * connectors the person never authorized; those are "signed out" in the
- * summary line and behind the disclosure, not a wall of Log in buttons on
- * every new thread.
- *
- * Every write here is an existing command — `harnessMcp.toggle`, `.connect`,
- * `.add` — and the merge itself is `./hubConnectors.logic`. Anything this panel
- * cannot finish in one click (pasting a token, editing a broken config) sends
- * the reader to Customize › MCP rather than growing a second copy of it.
- *
- * Only the thread's own harness is asked for status (Claude Code's answer is a
- * health check of every server), and a thread on a harness P3 does not manage
- * MCP for gets no section.
+ * Hub connectors: the MCP servers this thread's harness reaches. Folded by default; only servers
+ * whose tools failed on auth in this thread show unasked. Writes reuse `harnessMcp.*` commands;
+ * anything needing more than a click goes to Customize › MCP. Only the thread's harness is asked.
  */
 import type {
   EnvironmentId,

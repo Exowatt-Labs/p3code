@@ -83,18 +83,19 @@ const toolError = (tool: HarnessToolName, harness: ExowattHarnessId | null, deta
  * issue itself a token, so it gets a refusal even though the tools are listed
  * for it.
  */
-export const requireP3Access = (tool: HarnessToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        null,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; harness tools need it.`,
-      );
-    }
-    return invocation;
-  });
+export const requireP3Access = Effect.fn("HarnessToolkit.requireP3Access")(function* (
+  tool: HarnessToolName,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      null,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; harness tools need it.`,
+    );
+  }
+  return invocation;
+});
 
 /** Phi is driven through its own binary, whose path the user can override. */
 const phiBinaryPath = Effect.gen(function* () {
@@ -263,7 +264,7 @@ export function connectorAddPayload(input: {
 const recordedServerOrigin = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const state = yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
-    Effect.catchCause(() => Effect.succeed(Option.none())),
+    Effect.catchCause(() => Effect.succeedNone),
   );
   return Option.isSome(state) ? state.value.origin : null;
 });

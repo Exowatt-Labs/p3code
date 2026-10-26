@@ -1,24 +1,7 @@
 {
   "integration/transferBudgetV2.integration.test.ts": 3.1,
-<<<<<<< HEAD
   "src/assets/AssetAccess.test.ts": 1.3,
   "src/auth/EnvironmentAuth.test.ts": 0.8,
-||||||| b72740852f
-  "src/assets/AssetAccess.test.ts": 1.7,
-  "src/assets/AttachmentUpload.test.ts": 0.4,
-  "src/assets/NativeAppIconResolver.test.ts": 1.0,
-  "src/assets/icns.test.ts": 0.1,
-  "src/attachmentStore.test.ts": 0.3,
-  "src/auth/EnvironmentAuth.test.ts": 0.9,
-=======
-  "scripts/migrate-dev-db.test.ts": 0.5,
-  "src/assets/AssetAccess.test.ts": 1.7,
-  "src/assets/AttachmentUpload.test.ts": 0.4,
-  "src/assets/NativeAppIconResolver.test.ts": 1.0,
-  "src/assets/icns.test.ts": 0.1,
-  "src/attachmentStore.test.ts": 0.3,
-  "src/auth/EnvironmentAuth.test.ts": 0.9,
->>>>>>> origin/exowatt/main
   "src/auth/EnvironmentAuthAdmin.test.ts": 1.6,
   "src/auth/McpOAuth.test.ts": 1.5,
   "src/auth/SessionStore.test.ts": 0.9,
@@ -52,22 +35,10 @@
   "src/device/SshDeviceHost.test.ts": 0.5,
   "src/device/deviceToolMaintenance.test.ts": 1.3,
   "src/environment/ServerEnvironment.test.ts": 0.7,
-<<<<<<< HEAD
-  "src/git/GitManager.test.ts": 13.7,
-||||||| b72740852f
-  "src/environment/ServerEnvironmentLabel.test.ts": 0.3,
-  "src/environment/ServerEnvironmentMachine.test.ts": 0.3,
-  "src/environmentTheme.test.ts": 0.6,
-  "src/git/GitManager.test.ts": 46.5,
-=======
-  "src/environment/ServerEnvironmentLabel.test.ts": 0.3,
-  "src/environment/ServerEnvironmentMachine.test.ts": 0.3,
-  "src/environmentTheme.test.ts": 0.6,
   "src/exowattHarnessConfig.test.ts": 12.2,
   "src/exowattServerBundle.smoke.test.ts": 7.2,
-  "src/exowattThreadIcons/ExowattThreadIconReactor.test.ts": 1.0,
-  "src/git/GitManager.test.ts": 46.5,
->>>>>>> origin/exowatt/main
+  "src/exowattThreadIcons/ExowattThreadIconReactor.test.ts": 1,
+  "src/git/GitManager.test.ts": 13.7,
   "src/git/GitWorkflowService.test.ts": 2.7,
   "src/git/linkCreatedPullRequest.test.ts": 1.2,
   "src/http.test.ts": 2,
@@ -98,26 +69,10 @@
   "src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts": 1.3,
   "src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts": 1.1,
   "src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts": 0.6,
-<<<<<<< HEAD
   "src/orchestration-v2/Adapters/CodexAdapterV2.test.ts": 4.5,
   "src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts": 2.8,
+  "src/orchestration-v2/Adapters/PhiAdapterV2.test.ts": 1,
   "src/orchestration-v2/BackgroundWorkStop.integration.test.ts": 4.3,
-||||||| b72740852f
-  "src/orchestration-v2/Adapters/CodexAdapterV2.test.ts": 7.2,
-  "src/orchestration-v2/Adapters/GrokAdapterV2.test.ts": 0.5,
-  "src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts": 4.8,
-  "src/orchestration-v2/Adapters/claudeWorkflowProgress.test.ts": 0.2,
-  "src/orchestration-v2/AttachmentClaims.test.ts": 0.4,
-  "src/orchestration-v2/BackgroundWorkStop.integration.test.ts": 5.7,
-=======
-  "src/orchestration-v2/Adapters/CodexAdapterV2.test.ts": 7.2,
-  "src/orchestration-v2/Adapters/GrokAdapterV2.test.ts": 0.5,
-  "src/orchestration-v2/Adapters/OpenCode2AdapterV2.test.ts": 4.8,
-  "src/orchestration-v2/Adapters/PhiAdapterV2.test.ts": 1.0,
-  "src/orchestration-v2/Adapters/claudeWorkflowProgress.test.ts": 0.2,
-  "src/orchestration-v2/AttachmentClaims.test.ts": 0.4,
-  "src/orchestration-v2/BackgroundWorkStop.integration.test.ts": 5.7,
->>>>>>> origin/exowatt/main
   "src/orchestration-v2/CheckpointCaptureService.test.ts": 0.5,
   "src/orchestration-v2/CheckpointRestoreSafety.test.ts": 0.6,
   "src/orchestration-v2/CheckpointRollbackService.test.ts": 0.6,
@@ -212,24 +167,8 @@
   "src/provider/CodexThreadRevert.test.ts": 0.6,
   "src/provider/Drivers/AntigravityDriver.test.ts": 1.2,
   "src/provider/Drivers/CodexDriver.test.ts": 0.8,
-<<<<<<< HEAD
+  "src/provider/Drivers/PhiDriver.test.ts": 1,
   "src/provider/GrokProvider.test.ts": 1.2,
-||||||| b72740852f
-  "src/provider/Drivers/CodexHomeLayout.test.ts": 0.4,
-  "src/provider/Drivers/antigravityUsageReader.test.ts": 0.3,
-  "src/provider/Drivers/claudeUsage.test.ts": 0.1,
-  "src/provider/Drivers/codexUsage.test.ts": 0.3,
-  "src/provider/EventNdjsonLogger.test.ts": 0.4,
-  "src/provider/GrokProvider.test.ts": 1.8,
-=======
-  "src/provider/Drivers/CodexHomeLayout.test.ts": 0.4,
-  "src/provider/Drivers/PhiDriver.test.ts": 1.0,
-  "src/provider/Drivers/antigravityUsageReader.test.ts": 0.3,
-  "src/provider/Drivers/claudeUsage.test.ts": 0.1,
-  "src/provider/Drivers/codexUsage.test.ts": 0.3,
-  "src/provider/EventNdjsonLogger.test.ts": 0.4,
-  "src/provider/GrokProvider.test.ts": 1.8,
->>>>>>> origin/exowatt/main
   "src/provider/ModelManifest.test.ts": 0.6,
   "src/provider/ProviderAuthService.test.ts": 0.5,
   "src/provider/ProviderInstanceRegistry.test.ts": 1,
@@ -238,21 +177,7 @@
   "src/provider/acp/AcpJsonRpcConnection.test.ts": 6.1,
   "src/provider/acp/AcpSessionRuntime.processTree.test.ts": 1,
   "src/provider/antigravityUsageLimits.test.ts": 0.6,
-<<<<<<< HEAD
-||||||| b72740852f
-  "src/provider/claudeResetCredits.test.ts": 0.2,
-  "src/provider/claudeUsageLimits.test.ts": 0.1,
-  "src/provider/codexLaunchArgs.test.ts": 0.1,
-  "src/provider/codexModelCatalog.test.ts": 0.3,
-  "src/provider/codexUsageLimits.test.ts": 0.2,
-=======
-  "src/provider/claudeResetCredits.test.ts": 0.2,
-  "src/provider/claudeUsageLimits.test.ts": 0.1,
-  "src/provider/codexLaunchArgs.test.ts": 0.1,
-  "src/provider/codexModelCatalog.test.ts": 0.3,
-  "src/provider/codexUsageLimits.test.ts": 0.2,
-  "src/provider/phi/PhiRpc.test.ts": 1.0,
->>>>>>> origin/exowatt/main
+  "src/provider/phi/PhiRpc.test.ts": 1,
   "src/provider/providerCompatibility.test.ts": 1.6,
   "src/provider/providerInstallation.test.ts": 1.1,
   "src/provider/providerMaintenanceRunner.test.ts": 0.5,
@@ -292,21 +217,7 @@
   "src/vcs/GitVcsDriverCore.test.ts": 7.2,
   "src/vcs/VcsProjectConfig.test.ts": 0.7,
   "src/vcs/VcsStatusBroadcaster.test.ts": 1.3,
-<<<<<<< HEAD
   "src/workspace/WorkspaceEntries.test.ts": 0.8,
-||||||| b72740852f
-  "src/workspace/WorkspaceEntries.test.ts": 2.5,
-  "src/workspace/WorkspaceFileSystem.test.ts": 0.4,
-  "src/workspace/WorkspacePaths.test.ts": 0.2,
-  "src/workspace/WorkspaceSearchIndex.test.ts": 0.2,
-  "src/workspace/fileHeaderMimeType.test.ts": 0.1,
-=======
-  "src/workspace/WorkspaceEntries.test.ts": 2.5,
-  "src/workspace/WorkspaceFileSystem.test.ts": 0.4,
-  "src/workspace/WorkspacePaths.test.ts": 0.2,
-  "src/workspace/WorkspaceSearchIndex.test.ts": 0.2,
   "src/workspace/exowattRemoteServerLoad.test.ts": 31.2,
-  "src/workspace/fileHeaderMimeType.test.ts": 0.1,
->>>>>>> origin/exowatt/main
   "src/ws.test.ts": 1.9
 }

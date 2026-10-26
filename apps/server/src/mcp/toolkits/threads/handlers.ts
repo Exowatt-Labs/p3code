@@ -545,18 +545,19 @@ const failWith =
 const newCommandId = (tag: string) =>
   Effect.sync(() => CommandId.make(`mcp:threads:${tag}:${NodeCrypto.randomUUID()}`));
 
-const requireCapability = (tool: ThreadsToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        null,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability.`,
-      );
-    }
-    return invocation;
-  });
+const requireCapability = Effect.fn("ThreadsToolkit.requireCapability")(function* (
+  tool: ThreadsToolName,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      null,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability.`,
+    );
+  }
+  return invocation;
+});
 
 /** Agent provenance for everything these tools create; the caller thread, when there is one. */
 const provenance = (invocation: McpInvocationContext.McpInvocationScope) => {
@@ -577,19 +578,21 @@ const requireConfirmed = (tool: ThreadsToolName, threadId: ThreadId | null, conf
     ? Effect.void
     : toolError(tool, threadId, "pass confirm: true to carry out this irreversible action");
 
-const readShell = (tool: ThreadsToolName, threadId: ThreadId) =>
-  Effect.gen(function* () {
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    const shell = yield* threads
-      .getThreadShell(threadId)
-      .pipe(Effect.mapError(failWith(tool, threadId)));
-    if (shell === null || shell.deletedAt !== null) {
-      return yield* toolError(tool, threadId, "thread not found");
-    }
-    return shell;
-  });
+const readShell = Effect.fn("ThreadsToolkit.readShell")(function* (
+  tool: ThreadsToolName,
+  threadId: ThreadId,
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const shell = yield* threads
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError(failWith(tool, threadId)));
+  if (shell === null || shell.deletedAt !== null) {
+    return yield* toolError(tool, threadId, "thread not found");
+  }
+  return shell;
+});
 
-const readRecords = <
+const readRecords = Effect.fn("ThreadsToolkit.readRecords")(function* <
   K extends Parameters<
     ThreadManagement.ThreadManagementService["Service"]["getProjectThreadRecords"]
   >[1][number],
@@ -600,13 +603,12 @@ const readRecords = <
   filter?: Parameters<
     ThreadManagement.ThreadManagementService["Service"]["getProjectThreadRecords"]
   >[2],
-) =>
-  Effect.gen(function* () {
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    return yield* threads
-      .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, fields, filter)
-      .pipe(Effect.mapError(failWith(tool, shell.id)));
-  });
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  return yield* threads
+    .getProjectThreadRecords({ projectId: shell.projectId, threadId: shell.id }, fields, filter)
+    .pipe(Effect.mapError(failWith(tool, shell.id)));
+});
 
 /**
  * The thread's open approvals and questions. Skipped unless the shell says
@@ -631,37 +633,37 @@ const readPendingRequests = (tool: ThreadsToolName, shell: Shell) => {
       }).pipe(Effect.map((projection) => [...threadsPendingRequests(projection), ...handback]));
 };
 
-const readStatus = (tool: ThreadsToolName, threadId: ThreadId) =>
-  Effect.gen(function* () {
-    const shell = yield* readShell(tool, threadId);
-    return { shell, status: threadsThreadStatus(shell, yield* readPendingRequests(tool, shell)) };
-  });
+const readStatus = Effect.fn("ThreadsToolkit.readStatus")(function* (
+  tool: ThreadsToolName,
+  threadId: ThreadId,
+) {
+  const shell = yield* readShell(tool, threadId);
+  return { shell, status: threadsThreadStatus(shell, yield* readPendingRequests(tool, shell)) };
+});
 
-const dispatch = (
+const dispatch = Effect.fn("ThreadsToolkit.dispatch")(function* (
   tool: ThreadsToolName,
   threadId: ThreadId | null,
   command: OrchestrationV2ServerCommand,
-) =>
-  Effect.gen(function* () {
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    return yield* threads.dispatch(command).pipe(Effect.mapError(failWith(tool, threadId)));
-  });
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  return yield* threads.dispatch(command).pipe(Effect.mapError(failWith(tool, threadId)));
+});
 
 /** One thread command; returns the thread and the sequence it produced. */
-const threadCommand = (
+const threadCommand = Effect.fn("ThreadsToolkit.threadCommand")(function* (
   tool: ThreadsToolName,
   threadId: ThreadId,
   makeCommand: (commandId: CommandId) => OrchestrationV2ServerCommand,
-) =>
-  Effect.gen(function* () {
-    yield* readShell(tool, threadId);
-    const { sequence } = yield* dispatch(
-      tool,
-      threadId,
-      makeCommand(yield* newCommandId(tool.replace(/^thread_/, ""))),
-    );
-    return { threadId, sequence } satisfies ThreadsMutationResult;
-  });
+) {
+  yield* readShell(tool, threadId);
+  const { sequence } = yield* dispatch(
+    tool,
+    threadId,
+    makeCommand(yield* newCommandId(tool.replace(/^thread_/, ""))),
+  );
+  return { threadId, sequence } satisfies ThreadsMutationResult;
+});
 
 // Projects.
 
@@ -841,37 +843,40 @@ const threadTranscript = Effect.fn("ThreadsToolkit.thread_transcript")(function*
   };
 });
 
-const summarizeThread = (threadId: ThreadId, limit: number, maxChars: number) =>
-  Effect.gen(function* () {
-    const shell = yield* readShell("thread_summaries", threadId);
-    const { subagents } = yield* readRecords("thread_summaries", shell, ["subagents"]);
-    const messages =
-      shell.latestRunId === null
-        ? []
-        : (yield* readRecords("thread_summaries", shell, ["messages"], {
-            messageRoles: ["assistant"],
-            messageRunIds: [shell.latestRunId],
-          })).messages;
-    // The run's final assistant message once it settled; while it is still
-    // streaming, the latest assistant message of that run.
-    const latestAssistant =
-      shell.latestRunId === null
-        ? undefined
-        : messages.findLast(
-            (message) => message.role === "assistant" && message.runId === shell.latestRunId,
-          );
-    const latestText =
-      latestAssistant === undefined ? null : truncateText(latestAssistant.text, maxChars);
-    return {
-      threadId: shell.id,
-      title: shell.title,
-      state: threadsThreadState(shell),
-      latestRun: threadsLatestRun(shell),
-      latestAssistantText: latestText?.text ?? null,
-      latestAssistantTruncated: latestText?.truncated ?? false,
-      taskCompletions: threadsTaskCompletions(subagents, { limit, maxChars }),
-    } satisfies ThreadsSummariesResult;
-  });
+const summarizeThread = Effect.fn("ThreadsToolkit.summarizeThread")(function* (
+  threadId: ThreadId,
+  limit: number,
+  maxChars: number,
+) {
+  const shell = yield* readShell("thread_summaries", threadId);
+  const { subagents } = yield* readRecords("thread_summaries", shell, ["subagents"]);
+  const messages =
+    shell.latestRunId === null
+      ? []
+      : (yield* readRecords("thread_summaries", shell, ["messages"], {
+          messageRoles: ["assistant"],
+          messageRunIds: [shell.latestRunId],
+        })).messages;
+  // The run's final assistant message once it settled; while it is still
+  // streaming, the latest assistant message of that run.
+  const latestAssistant =
+    shell.latestRunId === null
+      ? undefined
+      : messages.findLast(
+          (message) => message.role === "assistant" && message.runId === shell.latestRunId,
+        );
+  const latestText =
+    latestAssistant === undefined ? null : truncateText(latestAssistant.text, maxChars);
+  return {
+    threadId: shell.id,
+    title: shell.title,
+    state: threadsThreadState(shell),
+    latestRun: threadsLatestRun(shell),
+    latestAssistantText: latestText?.text ?? null,
+    latestAssistantTruncated: latestText?.truncated ?? false,
+    taskCompletions: threadsTaskCompletions(subagents, { limit, maxChars }),
+  } satisfies ThreadsSummariesResult;
+});
 
 const threadSummaries = Effect.fn("ThreadsToolkit.thread_summaries")(function* (
   input: ThreadsSummariesInput,

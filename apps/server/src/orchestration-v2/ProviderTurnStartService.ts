@@ -485,8 +485,8 @@ export const layer: Layer.Layer<
         }
       }
       const { worktreePath, branch } = projection.thread;
-      const settleWorktreeFailure = (message: string) =>
-        Effect.gen(function* () {
+      const settleWorktreeFailure = Effect.fn("ProviderTurnStartService.settleWorktreeFailure")(
+        function* (message: string) {
           yield* settleRunBeforeStart({
             signal: "provider-worktree-resume-failure",
             status: "failed",
@@ -499,13 +499,14 @@ export const layer: Layer.Layer<
               failure: makeProviderFailure({ class: "provider_error", message }),
             },
           });
-        });
+        },
+      );
       if (worktreePath !== null) {
         const exists = yield* fileSystem
           .exists(worktreePath)
           .pipe(Effect.orElseSucceed(() => true));
         if (!exists && (yield* isManagedWorktreePath(worktreePath))) {
-          // exowatt: never recreate a worktree without a recorded branch (#230).
+          // exowatt: never recreate a worktree without a recorded branch.
           if (branch === null) {
             yield* settleWorktreeFailure(
               "The thread worktree is missing and has no recorded branch; resume stopped without changing the workspace.",
@@ -542,11 +543,12 @@ export const layer: Layer.Layer<
             );
           }
         } else if (exists) {
-          const inspectWorktree = () =>
-            Effect.gen(function* () {
+          const inspectWorktree = Effect.fn("ProviderTurnStartService.inspectWorktree")(
+            function* () {
               yield* gitWorkflow.invalidateLocalStatus(worktreePath);
               return yield* gitWorkflow.localStatus({ cwd: worktreePath });
-            });
+            },
+          );
           const statusResult = yield* Effect.result(inspectWorktree());
           if (statusResult._tag === "Failure") {
             yield* settleWorktreeFailure(

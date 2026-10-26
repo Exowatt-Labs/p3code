@@ -1398,15 +1398,11 @@ export function deriveMessagesTimelineRows(input: {
   activeTurnStartedAt?: string | null;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   supportsConversationRollback: boolean;
-<<<<<<< HEAD
   threadStartCheckpointReady?: boolean;
   availableRevertTurnCounts?: ReadonlySet<number> | undefined;
-||||||| b72740852f
-=======
   /** Client-local display preference; turn items remain available when turned back on. */
   showWorkspaceStateCallouts?: boolean;
   /** Task ids of subagents still working, used by the active tool indicator. */
->>>>>>> origin/exowatt/main
   liveAgentTaskIds?: ReadonlySet<string> | undefined;
   worktreeSetup?: WorktreeSetupSnapshot | null;
 }): MessagesTimelineRow[] {
@@ -1753,7 +1749,6 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
-<<<<<<< HEAD
     if (
       timelineEntry.kind === "work" &&
       timelineEntry.entry.runId != null &&
@@ -1761,8 +1756,9 @@ export function deriveMessagesTimelineRows(input: {
       timelineEntry.entry.questionAnswer !== undefined &&
       claudeResumeCompactionAge(timelineEntry.entry.questionAnswer) !== null
     ) {
-||||||| b72740852f
-=======
+      continue;
+    }
+
     if (timelineEntry.kind === "workspace-state") {
       if (input.showWorkspaceStateCallouts === false) continue;
       const { workspaceState } = timelineEntry;
@@ -1773,7 +1769,6 @@ export function deriveMessagesTimelineRows(input: {
         createdAt: timelineEntry.createdAt,
         workspaceState,
       });
->>>>>>> origin/exowatt/main
       continue;
     }
 

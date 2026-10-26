@@ -1,12 +1,7 @@
-// Exowatt distro: which glyph stands for an MCP connector on Customize › MCP.
-//
-// Pure resolution, so it can be tested without React: a connector's name and
-// address go in, a description of what to draw comes out. Brand marks come
-// from `simple-icons` (CC0), matched on the host the connector talks to first
-// and on its name second — Claude Code prefixes its claude.ai connectors with
-// "claude.ai ", and Google's connectors all live under googleapis.com, so the
-// host alone is not always enough. Nothing is fetched: a favicon service would
-// tell a third party which internal servers a person has connected.
+// Exowatt distro: which glyph stands for an MCP connector on Customize › MCP. Brand marks
+// come from `simple-icons` (CC0), matched on host first and name second (Claude Code
+// prefixes claude.ai connectors; Google's share googleapis.com). Nothing is fetched: a
+// favicon service would tell a third party which internal servers someone connected.
 import {
   siAsana,
   siAtlassian,

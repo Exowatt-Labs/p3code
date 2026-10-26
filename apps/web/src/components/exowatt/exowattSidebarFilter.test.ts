@@ -5,6 +5,7 @@ import {
   countActiveExowattSidebarFilters,
   exowattSidebarFilterWindowMs,
   exowattSidebarThreadNeedsUser,
+  filterExowattOlderSettledScopes,
   filterExowattSidebarThreads,
   isExowattSidebarFilterActive,
   threadPassesExowattSidebarFilter,
@@ -269,5 +270,28 @@ describe("filterExowattSidebarThreads", () => {
         activityMsOf: (t) => (t.id === "b" ? NOW : Number.NEGATIVE_INFINITY),
       }).map((t) => t.id),
     ).toEqual(["b"]);
+  });
+});
+
+describe("filterExowattOlderSettledScopes", () => {
+  const scopes = [
+    { environmentId: "local", projectIds: null },
+    { environmentId: "remote", projectIds: null },
+  ];
+  const narrow = (
+    filter: ExowattSidebarFilterState,
+    primaryEnvironmentId: string | null = "local",
+  ) =>
+    filterExowattOlderSettledScopes(scopes, { filter, primaryEnvironmentId }).map(
+      (scope) => scope.environmentId,
+    );
+
+  it("pages older settled threads only where a filter can still show them", () => {
+    expect(narrow(filterState())).toEqual(["local", "remote"]);
+    expect(narrow(filterState({ window: "7d" }))).toEqual(["local", "remote"]);
+    expect(narrow(filterState({ hideSettled: true }))).toEqual([]);
+    expect(narrow(filterState({ needsMeOnly: true }))).toEqual([]);
+    expect(narrow(filterState({ thisDeviceOnly: true }))).toEqual(["local"]);
+    expect(narrow(filterState({ thisDeviceOnly: true }), null)).toEqual(["local", "remote"]);
   });
 });

@@ -1,10 +1,6 @@
-// Exowatt distro: MCP tool contracts for Threads coordination.
-//
-// These schemas describe the `thread_*` and `project_*` tools that in-app and
-// outside coding agents use to coordinate through P3. They are deliberately
-// thin: every mutation maps onto one orchestration-v2 command or service call,
-// and every read is a projection of the thread shell the UI already renders.
-// Tool names and input shapes are a wire contract used by skills and briefs.
+// Exowatt distro: MCP tool contracts (`thread_*`, `project_*`) agents use to coordinate through
+// P3. Every mutation maps onto one orchestration-v2 command or service call and every read
+// projects the thread shell the UI renders. Tool names and inputs are a wire contract.
 import * as Schema from "effect/Schema";
 
 import {
@@ -41,15 +37,9 @@ import { OrchestrationThreadSearchMatch } from "./threadSearch.ts";
 export const EXOWATT_THREADS_MCP_CAPABILITY = "command-center";
 
 /**
- * Where a thread stands from an agent's point of view.
- *
- * - `running`: a run is preparing, queued, starting or in flight.
- * - `needs-you`: waiting on a human — an approval, a question, or a plan to
- *   accept. The agent surfaces it; it never answers on its own.
- * - `failed`: the latest run failed.
- * - `finished`: the latest run completed and nothing is pending.
- * - `idle`: no run has happened yet, or the last one was interrupted/cancelled.
- * - `archived`: the thread is archived; nothing more will happen.
+ * Where a thread stands for an agent: `running` (a run in flight), `needs-you` (an approval,
+ * question or plan waits on a human; agents never answer it), `failed`, `finished` (completed,
+ * nothing pending), `idle` (never ran or interrupted) or `archived`.
  */
 export const ThreadsThreadState = Schema.Literals([
   "running",
@@ -603,12 +593,8 @@ export const ThreadsSearchResult = Schema.Struct({
 export type ThreadsSearchResult = typeof ThreadsSearchResult.Type;
 
 /**
- * Which checkpoint range to diff. Exactly one of the three forms:
- *
- * - `turnCount` alone: what that one turn changed (`turnCount - 1` → `turnCount`).
- * - `fromTurnCount` + `toTurnCount`: that explicit range.
- * - `full: true` with `toTurnCount` (or `turnCount`): the thread's whole
- *   change set, turn 0 → that turn.
+ * Which checkpoint range to diff, exactly one form: `turnCount` alone (that turn), `fromTurnCount`
+ * + `toTurnCount` (that range), or `full: true` with `toTurnCount` or `turnCount` (turn 0 to it).
  */
 export const ThreadsDiffInput = Schema.Struct({
   threadId: ThreadId.annotate({ description: "The thread to diff." }),

@@ -1,11 +1,7 @@
 /**
- * Settings › Integrations › feads. Token, server and default board for the
- * feads work board, plus a Test button that asks feads who the token belongs
- * to. The token is write-only from here: it goes to the server's secret store
- * and the status stream only ever says whether one is set and who it resolves
- * to.
- *
- * @module ExowattFeadsSettings
+ * Settings › Integrations › feads: token, server, default board and a Test button. The token
+ * is write-only here: it goes to the server's secret store, and the status stream only says
+ * whether one is set and who it resolves to.
  */
 import { EXOWATT_FEADS_DEFAULT_BASE_URL, type ExowattFeadsStatus } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";

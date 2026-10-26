@@ -1,5 +1,8 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 
 import {
   T3_MCP_BEARER_ENV,
@@ -7,24 +10,13 @@ import {
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
-<<<<<<< HEAD
-import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
-||||||| b72740852f
 import {
   buildPiRpcLaunch,
-  materializePiT3McpExtension,
-  resolvePiLaunchArgs,
-} from "./mcpInjection.ts";
-=======
-import {
-  buildPiRpcLaunch,
-  materializePiT3McpExtension,
   PHI_HELPER_MCP_CONFIG_PATH,
   PHI_MCP_BROWSER_AUTH_ENV,
   PHI_MCP_CONFIG_ENV,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
->>>>>>> origin/exowatt/main
 
 const threadId = ThreadId.make("thread-pi-t3-mcp");
 
@@ -104,21 +96,6 @@ describe("pi T3 MCP injection", () => {
     );
   });
 
-<<<<<<< HEAD
-||||||| b72740852f
-  it("falls back to Pi's first supported mode for legacy auto threads", () => {
-    const launch = buildPiRpcLaunch({
-      launchArgs: [],
-      environment: {},
-      mcpSession: undefined,
-      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
-      runtimeMode: "auto",
-    });
-
-    assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
-  });
-
-=======
   it("falls back to auto-accept-edits, never approval-required, for a stray auto mode", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: [],
@@ -128,15 +105,10 @@ describe("pi T3 MCP injection", () => {
       runtimeMode: "auto",
     });
 
-    // Pi has no "auto" mode. The resolve path should already have mapped a
-    // requested "auto" to a concrete mode before launch, but if a literal
-    // "auto" reaches this fallback anyway it must not collapse to
-    // "approval-required" — that is what makes every tool call prompt for
-    // approval instead of running unattended.
+    // exowatt: Pi has no "auto" mode; a literal "auto" reaching launch must not prompt on every tool.
     assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
   });
 
->>>>>>> origin/exowatt/main
   it("forces tools and user extensions off for unattended text generation", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: [

@@ -26,14 +26,11 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
-<<<<<<< HEAD
-export const DESKTOP_DOWNLOAD_URL = "https://t3.codes/download";
-||||||| b72740852f
-=======
+// exowatt: P3 ships from its own GitHub releases (Homebrew cask); t3.codes installs stock T3.
+export const DESKTOP_DOWNLOAD_URL = "https://github.com/Exowatt-Labs/p3code/releases";
 // exowatt: short sha of the serving checkout (apps/web/vite.config.ts); empty in
 // packaged builds.
 export const APP_GIT_SHA = import.meta.env.APP_GIT_SHA || "";
 // exowatt: the same signal that selects the blueprint dev icon (an unpackaged
 // desktop build served from the Vite dev server, or a browser dev session).
 export const IS_DEV_BUILD = APP_STAGE_LABEL === "Dev";
->>>>>>> origin/exowatt/main

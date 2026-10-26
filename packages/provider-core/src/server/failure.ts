@@ -31,7 +31,6 @@ const MAX_PROVIDER_FAILURE_CODE_LENGTH = 128;
 
 const DEFAULT_PROVIDER_FAILURE_MESSAGE = "Provider turn failed.";
 
-<<<<<<< HEAD
 const PROVIDER_FAILURE_CATEGORIES: Partial<
   Record<string, { readonly summary: string; readonly guidance: string }>
 > = {
@@ -58,18 +57,6 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   attachment_unreadable: "an attachment could not be read",
 };
 
-/**
- * Walks a cause chain for curated text without reading arbitrary provider
- * defect text. `known` is the message of a domain error T3 raised itself;
- * `category` is the generic message of the innermost provider wrapper seen.
- */
-function curatedCauseMessages(cause: unknown): {
-  readonly known: string | undefined;
-  readonly category: string | undefined;
-} {
-||||||| b72740852f
-function causeMessage(cause: unknown): string | undefined {
-=======
 /** Only extract a known diagnosis, never an arbitrary error message: spawn errors can include argv/env. */
 function providerStartDiagnosis(value: unknown): string | undefined {
   if (!(value instanceof Error)) return undefined;
@@ -113,25 +100,26 @@ function providerStartDiagnosis(value: unknown): string | undefined {
   return undefined;
 }
 
-/** Translate known categories without exposing arbitrary provider defect text. */
-function causeMessage(cause: unknown): string | undefined {
->>>>>>> origin/exowatt/main
+/**
+ * Walks a cause chain for curated text without reading arbitrary provider
+ * defect text. `known` is the message of a domain error T3 raised itself;
+ * `category` is the generic message of the innermost provider wrapper seen.
+ */
+function curatedCauseMessages(cause: unknown): {
+  readonly known: string | undefined;
+  readonly category: string | undefined;
+} {
   const seen = new Set<unknown>();
-<<<<<<< HEAD
   let category: (typeof PROVIDER_FAILURE_CATEGORIES)[string];
   let reason: string | undefined;
+  // exowatt: diagnose startup errors by known code only, never by raw text.
+  let insideProviderStartError = false;
   const categoryMessage = () => {
     if (category === undefined) return undefined;
     return reason
       ? `${category.summary}: ${reason}. ${category.guidance}`
       : `${category.summary}. ${category.guidance}`;
   };
-||||||| b72740852f
-  let message: string | undefined;
-=======
-  let message: string | undefined;
-  let insideProviderStartError = false;
->>>>>>> origin/exowatt/main
   for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
     seen.add(cause);
     try {
@@ -139,28 +127,21 @@ function causeMessage(cause: unknown): string | undefined {
         cause = Cause.squash(cause);
         continue;
       }
-<<<<<<< HEAD
-      if (typeof cause !== "object") break;
-      const tag = (cause as Record<string, unknown>)._tag;
-||||||| b72740852f
-      if (typeof cause !== "object") break;
-      switch ((cause as Record<string, unknown>)._tag) {
-=======
       if (typeof cause !== "object") {
         if (
           insideProviderStartError &&
           cause === "This provider does not support context compaction."
         ) {
-          return cause;
+          return { known: cause, category: categoryMessage() };
         }
         break;
       }
       const tag = (cause as Record<string, unknown>)._tag;
-      if (insideProviderStartError && tag === undefined) {
+      // A typed reason (e.g. attachment_unreadable) outranks the code diagnosis.
+      if (insideProviderStartError && tag === undefined && reason === undefined) {
         const diagnosis = providerStartDiagnosis(cause);
-        if (diagnosis !== undefined) return diagnosis;
+        if (diagnosis !== undefined) return { known: diagnosis, category: categoryMessage() };
       }
->>>>>>> origin/exowatt/main
       switch (tag) {
         case "ContextHandoffBudgetError":
           return { known: new ContextHandoffBudgetError().message, category: categoryMessage() };
@@ -172,7 +153,6 @@ function causeMessage(cause: unknown): string | undefined {
         case "CursorModelUnavailableError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "ContextHandoffDeliveryUncertainError":
-<<<<<<< HEAD
           return {
             known:
               "T3 could not confirm whether conversation history reached the provider. Retry the turn to recover the session.",
@@ -187,48 +167,13 @@ function causeMessage(cause: unknown): string | undefined {
           ) {
             reason ??= PROVIDER_FAILURE_REASONS[typedReason as ProviderAdapterFailureReason];
           }
-||||||| b72740852f
-          return "T3 could not confirm whether conversation history reached the provider. Retry the turn to recover the session.";
-        case "ProviderAdapterTurnStartError":
-          message =
-            "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
-          break;
-        case "ProviderAdapterEventStreamError":
-          message =
-            "The provider event stream closed unexpectedly. Retry the turn; if it keeps failing, check the provider and server logs.";
-          break;
-        case "ProviderAdapterOpenSessionError":
-          message =
-            "The provider session could not be opened. Check that the provider is installed and signed in, then retry the turn.";
-          break;
-        case "ProviderAdapterResumeThreadError":
-          message =
-            "The provider conversation could not be resumed. Retry the turn; if it keeps failing, check the provider and server logs.";
-=======
-          return "T3 could not confirm whether conversation history reached the provider. Retry the turn to recover the session.";
-        case "ProviderAdapterTurnStartError":
-          insideProviderStartError = true;
-          message =
-            "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
-          break;
-        case "ProviderAdapterEventStreamError":
-          message =
-            "The provider event stream closed unexpectedly. Retry the turn; if it keeps failing, check the provider and server logs.";
-          break;
-        case "ProviderAdapterOpenSessionError":
-          message =
-            "The provider session could not be opened. Check that the provider is installed and signed in, then retry the turn.";
-          break;
-        case "ProviderAdapterResumeThreadError":
-          message =
-            "The provider conversation could not be resumed. Retry the turn; if it keeps failing, check the provider and server logs.";
->>>>>>> origin/exowatt/main
           break;
         }
       }
       if (typeof tag === "string" && Object.hasOwn(PROVIDER_FAILURE_CATEGORIES, tag)) {
         category = PROVIDER_FAILURE_CATEGORIES[tag];
         reason = undefined;
+        if (tag === "ProviderAdapterTurnStartError") insideProviderStartError = true;
       }
       cause = (cause as Record<string, unknown>).cause;
     } catch {
@@ -288,30 +233,38 @@ function replaceUnsafeControlCharacters(value: string): string {
   return sanitized.join("");
 }
 
+const SENTENCE_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?", ")"]);
+
+/** Redacts a whole path token but keeps the sentence punctuation that ends it. */
+function redactPathToken(_match: string, prefix: string, path: string): string {
+  let end = path.length;
+  while (end > 1 && SENTENCE_PUNCTUATION.has(path[end - 1] ?? "")) end -= 1;
+  return `${prefix}[REDACTED_PATH]${path.slice(end)}`;
+}
+
 function redactProviderFailureText(value: string): string {
   return (
     replaceUnsafeControlCharacters(value)
       .replace(/\bhttps?:\/\/[^\s<>"']+/giu, redactUrl)
       // File URLs and quoted paths may contain spaces or the other quote type.
       .replace(/"file:\/\/[^"<>]*"|'file:\/\/[^'<>]*'/giu, "[REDACTED_PATH]")
-      .replace(/\bfile:\/\/[^\s<>"]+/giu, "[REDACTED_PATH]")
+      .replace(/\bfile:\/\/[^\s<>"]+/giu, (match) => redactPathToken(match, "", match))
       .replace(/"\/(?!\/)[^"<>]*"|'\/(?!\/)[^'<>]*'/gu, "[REDACTED_PATH]")
       .replace(/"(?:\/\/|\.\.?\/|~\/)[^"<>]*"|'(?:\/\/|\.\.?\/|~\/)[^'<>]*'/gu, "[REDACTED_PATH]")
       .replace(/"[A-Za-z]:[\\/][^"<>]*"|'[A-Za-z]:[\\/][^'<>]*'/gu, "[REDACTED_PATH]")
       .replace(/"\\\\[^"<>]*"|'\\\\[^'<>]*'/gu, "[REDACTED_PATH]")
-      // Colon is a path-list separator, but not the start of a URL: the first
-      // slash of :// is excluded, and the second is preceded by a slash.
-      // Consume whole unquoted tokens, including path-list separators and
-      // punctuation inside filenames. The quoted cases above handle spaces.
+      // Colon is a path-list separator, not a URL start (the second slash of
+      // :// follows a slash). Consume whole unquoted tokens (list separators,
+      // filename dots) but leave trailing sentence punctuation outside them.
       // A bare slash command ("/compact", "/login") is guidance, not a path.
       .replace(
-        /(^|[\s("'=:])\/(?!\/)(?![a-z][a-z0-9_-]*(?=$|[\s,.;:!?)"']))\S+/gu,
-        "$1[REDACTED_PATH]",
+        /(^|[\s("'=:])(\/(?!\/)(?![a-z][a-z0-9_-]*(?=$|[\s,.;:!?)"']))\S+)/gu,
+        redactPathToken,
       )
-      .replace(/(^|[\s("'=])\/\/\S+/gu, "$1[REDACTED_PATH]")
-      .replace(/(^|[\s("'=:])(?:\.\.?\/|~\/)\S+/gu, "$1[REDACTED_PATH]")
-      .replace(/(^|[\s("'=:])[A-Za-z]:[\\/]\S+/gu, "$1[REDACTED_PATH]")
-      .replace(/(^|[\s("'=:])\\\\\S+/gu, "$1[REDACTED_PATH]")
+      .replace(/(^|[\s("'=])(\/\/\S+)/gu, redactPathToken)
+      .replace(/(^|[\s("'=:])((?:\.\.?\/|~\/)\S+)/gu, redactPathToken)
+      .replace(/(^|[\s("'=:])([A-Za-z]:[\\/]\S+)/gu, redactPathToken)
+      .replace(/(^|[\s("'=:])(\\\\\S+)/gu, redactPathToken)
       .replace(/\b(Bearer|Basic)\s+[^\s,;]+/giu, "$1 [REDACTED]")
       .replace(
         /(["'](?:access[_-]?token|api[_-]?key|authorization|credential|password|secret|token)["']\s*:\s*["'])[^"']*(["'])/giu,
