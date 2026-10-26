@@ -2,6 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { ExowattCustomizeMcpPage } from "../components/exowatt-customize/ExowattCustomizeMcpPage";
 
-export const Route = createFileRoute("/customize/mcp")({
+export const Route = createFileRoute("/settings/customize/mcp")({
   component: ExowattCustomizeMcpPage,
 });

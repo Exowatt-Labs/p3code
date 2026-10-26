@@ -311,6 +311,7 @@ export interface FileRouteTypes {
     | '/settings/archived'
     | '/settings/beta'
     | '/settings/connections'
+    | '/settings/customize'
     | '/settings/diagnostics'
     | '/settings/general'
     | '/settings/integrations'

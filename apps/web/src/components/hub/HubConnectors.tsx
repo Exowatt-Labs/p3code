@@ -264,7 +264,7 @@ export function HubConnectors({
     serverOrigin,
   });
 
-  const openMcpSettings = () => void navigate({ to: "/customize/mcp" });
+  const openMcpSettings = () => void navigate({ to: "/settings/customize/mcp" });
 
   const toggle = (row: HubConnectorRow, enabled: boolean) => {
     if (environmentId === null) return;

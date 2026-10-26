@@ -5,11 +5,11 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useSidebar } from "../ui/sidebar";
 import { type ExowattSidebarNavEntry, ExowattSidebarNavGroup } from "./ExowattSidebarNavGroup";
 
-type ExowattProductRoute = "/orchestrator" | "/customize";
+type ExowattProductRoute = "/orchestrator" | "/settings/customize";
 
 /**
  * Exowatt: the P3 product pages above upstream's thread header. Customize
- * holds the harness MCP, connectors, appearance and pets pages. The
+ * opens Settings › Customize (appearance, pets, harness MCP and assets). The
  * experimental Orchestrator tab sits on top while `exowatt.orchestratorTab`
  * is on.
  */
@@ -44,8 +44,8 @@ export function ExowattSidebarTopNav() {
           id: "customize",
           label: "Customize",
           icon: Grid2x2PlusIcon,
-          isActive: pathname === "/customize" || pathname.startsWith("/customize/"),
-          onSelect: () => navigateTo("/customize"),
+          isActive: pathname.startsWith("/settings/customize"),
+          onSelect: () => navigateTo("/settings/customize"),
         },
       ]}
     />

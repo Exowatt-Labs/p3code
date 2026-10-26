@@ -246,7 +246,7 @@ function OrchestratorRail() {
     {
       label: "Customize",
       icon: Grid2x2PlusIcon,
-      run: () => void router.navigate({ to: "/customize" }),
+      run: () => void router.navigate({ to: "/settings/customize" }),
     },
   ];
   return (
