@@ -76,13 +76,9 @@ export function getModelSelectionStringOptionValue(
 }
 
 /**
- * exowatt: the phi/pi family's reasoning-effort option id was renamed from
- * `thinking` to `thinkingLevel` so every phi-routed model advertises the
- * same id as the rest of the exowatt model catalog (a stored selection must
- * survive a model switch, not get rejected as an unknown option on the new
- * model). A selection already persisted with the old id must still resolve,
- * so this reads `thinkingLevel` first and falls back to the legacy
- * `thinking` id.
+ * exowatt: the phi/pi reasoning-effort option id is `thinkingLevel` (renamed from `thinking`) so
+ * every phi-routed model shares it and a stored selection survives a model switch. Selections
+ * persisted with the old id still resolve: read `thinkingLevel`, then `thinking`.
  */
 const PI_THINKING_LEVEL_OPTION_ID = "thinkingLevel";
 const LEGACY_PI_THINKING_LEVEL_OPTION_ID = "thinking";

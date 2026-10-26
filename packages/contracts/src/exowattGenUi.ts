@@ -1,11 +1,7 @@
-// Exowatt distro: generative UI for the experimental Orchestrator tab.
-//
-// An agent describes a small interface as a json-render style flat spec
-// (`{ root, elements: { id: { type, props, children } } }`) built only from
-// this catalog. The client renders each type with its own prebuilt
-// component; nothing in a spec is ever executed. Buttons carry one of a few
-// named actions (open, settle, ack, send a message, open a URL) that the
-// client runs with the user's own permissions on click.
+// Exowatt distro: generative UI for the Orchestrator tab. An agent describes a small interface as a
+// flat spec (`{ root, elements: { id: { type, props, children } } }`) built only from this
+// catalog; the client renders each type with its own component and never executes a spec.
+// Buttons carry named actions the client runs with the user's own permissions.
 import * as Schema from "effect/Schema";
 
 const Str = (max: number) => Schema.String.check(Schema.isMaxLength(max));

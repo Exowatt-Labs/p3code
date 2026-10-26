@@ -1,16 +1,7 @@
-// Exowatt distro: MCP tool contracts for the harness / connector / feads
-// toolkit.
-//
-// Everything the Customize › MCP, Skills, Plugins and Extensions pages and the
-// Settings › Integrations feads card can do, exposed to an outside coding
-// agent over `/mcp`. The inputs and outputs are the same schemas the
-// WebSocket RPCs use (`exowattHarnessConfig.ts`, `exowattConnectorCatalog.ts`,
-// `exowattFeads.ts`); only the connector catalog needed shapes of its own,
-// because the catalog is static data the client used to join by hand.
-//
-// These tools reconfigure the machine's coding harnesses and mint credentials,
-// so they are for a human-minted `t3 agent token` session only. An in-app
-// provider session gets `HarnessToolError` from every one of them.
+// Exowatt distro: MCP tool contracts for the harness, connector and feads toolkit (what the Customize
+// pages and the feads card do), reusing the WebSocket RPC schemas. They reconfigure harnesses and
+// mint credentials, so only a human-minted `t3 agent token` session may call them; an in-app
+// provider session gets `HarnessToolError`.
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";

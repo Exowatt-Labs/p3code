@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -80,6 +81,7 @@ function commandArgs(command: ChildProcess.Command): ReadonlyArray<string> {
 }
 
 const ARCHIVE = { archiveVersion: "1.2.3-preview.20260911.4" } as const;
+const TEST_NODE_ENGINE_RANGE = "^22.16 || ^23.11 || >=24.10";
 
 describe("ssh tunnel scripts", () => {
   it("rejects archive versions that are not a single exact version segment", () => {
@@ -260,6 +262,90 @@ describe("ssh tunnel scripts", () => {
     }),
   );
 
+  it.effect("rechecks a live tunnel before reusing its prepared runner", () => {
+    let tunnelStarts = 0;
+    let httpRequests = 0;
+    let staleProbeStarted: Deferred.Deferred<void> | null = null;
+    let prepareCalls = 0;
+    const launchScripts: Array<string> = [];
+    const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+    const collectStdin = (command: ChildProcess.Command) =>
+      Effect.gen(function* () {
+        if (command._tag !== "StandardCommand") return new Uint8Array();
+        const stdin: unknown = command.options.stdin;
+        if (typeof stdin !== "object" || stdin === null || !("stream" in stdin)) {
+          return new Uint8Array();
+        }
+        const chunks = yield* Stream.runCollect(stdin.stream as Stream.Stream<Uint8Array>);
+        return new Uint8Array(chunks.flatMap((chunk) => Array.from(chunk)));
+      });
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.gen(function* () {
+        const args = commandArgs(command);
+        if (args.includes("-N")) {
+          tunnelStarts += 1;
+          return makeRunningProcess(() => undefined);
+        }
+        if (args.includes("sh") && args.includes("--")) {
+          const stdin = yield* collectStdin(command);
+          launchScripts.push(new TextDecoder().decode(stdin));
+          return makeSuccessfulProcess('{"remotePort":3773}\n');
+        }
+        return makeSuccessfulProcess('{"stopped":true}\n');
+      }),
+    );
+    const httpClient = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const requestNumber = ++httpRequests;
+        const stale = tunnelStarts === 1 && requestNumber >= 3;
+        if (stale && staleProbeStarted !== null) {
+          yield* Deferred.succeed(staleProbeStarted, undefined);
+        }
+        return HttpClientResponse.fromWeb(request, new Response("", { status: stale ? 503 : 200 }));
+      }),
+    );
+    const layer = Layer.mergeAll(
+      NodeServices.layer,
+      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Layer.succeed(HttpClient.HttpClient, httpClient),
+      Layer.succeed(NetService.NetService, testNetService),
+      SshAuth.SshPasswordPrompt.disabledLayer,
+      TestClock.layer(),
+      SshTunnel.SshEnvironmentManager.layer({
+        resolveCliRunner: Effect.succeed(ARCHIVE),
+        prepareRemoteRunner: () =>
+          Effect.sync(() => {
+            prepareCalls += 1;
+            return {
+              nodeScriptPath: `/prepared/runner-${prepareCalls}.mjs`,
+              nodeEngineRange: TEST_NODE_ENGINE_RANGE,
+            };
+          }),
+      }),
+    );
+    return Effect.gen(function* () {
+      const manager = yield* SshTunnel.SshEnvironmentManager;
+
+      yield* manager.ensureEnvironment(target);
+      assert.equal(prepareCalls, 1);
+      assert.include(launchScripts[0] ?? "", "T3_NODE_SCRIPT_PATH='/prepared/runner-1.mjs'");
+
+      yield* manager.ensureEnvironment(target);
+      assert.equal(prepareCalls, 1);
+      assert.equal(tunnelStarts, 1);
+
+      staleProbeStarted = yield* Deferred.make<void>();
+      const reconnect = yield* Effect.forkChild(manager.ensureEnvironment(target));
+      yield* Deferred.await(staleProbeStarted);
+      yield* TestClock.adjust(Duration.seconds(3));
+      yield* Fiber.join(reconnect);
+
+      assert.equal(prepareCalls, 2);
+      assert.equal(tunnelStarts, 2);
+      assert.include(launchScripts[1] ?? "", "T3_NODE_SCRIPT_PATH='/prepared/runner-2.mjs'");
+    }).pipe(Effect.provide(layer), Effect.scoped);
+  });
+
   it.effect.each(["local tunnel", "remote server"] as const)(
     "waits for %s shutdown before reconnecting the same target",
     (stalledStep) =>
@@ -362,6 +448,118 @@ describe("ssh tunnel scripts", () => {
         );
       }),
   );
+});
+
+describe("configured SSH health-check timeout", () => {
+  it.effect.each([5_000, 30_000])(
+    "connects and reuses a slow tunnel with a %sms timeout",
+    (probeTimeoutMs) =>
+      Effect.gen(function* () {
+        const requests = yield* Queue.unbounded<void>();
+        let tunnelStarts = 0;
+        let tunnelStops = 0;
+        const responseDelayMs = probeTimeoutMs === 30_000 ? 25_000 : 2_500;
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.sync(() => {
+            const args = commandArgs(command);
+            if (args.includes("-N")) {
+              tunnelStarts += 1;
+              return makeRunningProcess(() => {
+                tunnelStops += 1;
+              });
+            }
+            if (args.includes("sh") && args.includes("--")) {
+              return makeSuccessfulProcess('{"remotePort":3773}\n');
+            }
+            return makeSuccessfulProcess("\n");
+          }),
+        );
+        const slowHttpClient = HttpClient.make((request) =>
+          Queue.offer(requests, undefined).pipe(
+            Effect.andThen(Effect.sleep(Duration.millis(responseDelayMs))),
+            Effect.as(HttpClientResponse.fromWeb(request, new Response("", { status: 200 }))),
+          ),
+        );
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, slowHttpClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          SshAuth.SshPasswordPrompt.disabledLayer,
+          SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          TestClock.layer(),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshTunnel.SshEnvironmentManager;
+          const target = { alias: "vm", hostname: "vm", username: "dev", port: 22 };
+          const first = yield* Effect.forkChild(
+            manager.ensureEnvironment(target, { probeTimeoutMs }),
+          );
+          yield* Queue.take(requests);
+          // Let the request fiber register its fake-clock sleep before advancing
+          // the clock; Queue.offer wakes this fiber before Effect.andThen runs.
+          yield* Effect.yieldNow;
+          yield* TestClock.adjust(Duration.millis(responseDelayMs));
+          const connected = yield* Fiber.join(first);
+          const reconnect = yield* Effect.forkChild(
+            manager.ensureEnvironment(target, { probeTimeoutMs }),
+          );
+          yield* Queue.take(requests);
+          yield* Effect.yieldNow;
+          yield* TestClock.adjust(Duration.millis(responseDelayMs));
+          assert.deepEqual(yield* Fiber.join(reconnect), connected);
+          assert.equal(tunnelStarts, 1);
+          assert.equal(tunnelStops, 0);
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+  );
+
+  // exowatt: `waitForHttpReady` is internal upstream, so the default is checked through the manager.
+  it.effect("keeps the one-second default for callers without a preference", () => {
+    let completed = 0;
+    const requests = Queue.unbounded<void>();
+    return Effect.gen(function* () {
+      const requestQueue = yield* requests;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          const args = commandArgs(command);
+          if (args.includes("-N")) return makeRunningProcess(() => undefined);
+          if (args.includes("sh") && args.includes("--")) {
+            return makeSuccessfulProcess('{"remotePort":3773}\n');
+          }
+          return makeSuccessfulProcess("\n");
+        }),
+      );
+      const slowClient = HttpClient.make((request) =>
+        Queue.offer(requestQueue, undefined).pipe(
+          Effect.andThen(Effect.sleep(Duration.millis(2_500))),
+          Effect.map(() => {
+            completed += 1;
+            return HttpClientResponse.fromWeb(request, new Response("", { status: 200 }));
+          }),
+        ),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, slowClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        TestClock.layer(),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const target = { alias: "vm", hostname: "vm", username: "dev", port: 22 };
+        const fiber = yield* Effect.forkChild(Effect.result(manager.ensureEnvironment(target)));
+        yield* Queue.take(requestQueue);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(Duration.minutes(1));
+        assert.isTrue(Result.isFailure(yield* Fiber.join(fiber)));
+        assert.equal(completed, 0);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    });
+  });
 });
 
 // On macOS, Node can bind 127.0.0.1:<port> while another process (such as the

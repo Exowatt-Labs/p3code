@@ -1,13 +1,7 @@
-// Exowatt distro: a Font Awesome icon per thread.
-//
-// When a thread gets its title (generated for a user thread, given at spawn
-// for a subagent) the server asks the text-generation model to pick one icon
-// from this list and stores it next to the thread
-// (`apps/server/src/exowattThreadIcons/`). The sidebar draws it on subagent
-// rows with the thread's status light. The list is the contract: the model's
-// output schema is an enum of these names, and the web client imports exactly
-// these glyphs from `@fortawesome/free-solid-svg-icons`, so an icon the client
-// does not know can never be stored.
+// Exowatt distro: a Font Awesome icon per thread, picked by the text-generation model from this
+// list when the thread gets its title and drawn on subagent rows. The list is the contract: the
+// model's output schema is an enum of these names and the web client imports exactly these
+// glyphs, so an unknown icon can never be stored.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ThreadId } from "./baseSchemas.ts";

@@ -117,13 +117,15 @@ with SQLite's online backup API (`sqlite3 .backup`, a consistent snapshot taken
 while production keeps writing); everything else is mirrored with `rsync`
 (attachments are cloned copy-on-write the first time); logs,
 `server-runtime.json` and the ownership lock stay Dev's own. The copy is cleared
-of scheduled tasks, the effect outbox, launch workflows, command receipts,
-provider session runtime, auth sessions and pairing links (the launcher's
-`SIDE_EFFECT_TABLES`, the same set upstream's `migrate-dev-db` drops), and
-`continueThreadsAfterServerUpdate` is forced off in the copy's `settings.json`
-(including per-project overrides): otherwise upstream's restart continuation
-resumes every run that was live in production at copy time as a second agent
-on the same thread and repo. So the dev server never repeats work production
+of scheduled tasks and their pending webhook deliveries and replay keys, the
+effect outbox, launch workflows, command receipts, provider session runtime,
+auth sessions and pairing links (the launcher's `SIDE_EFFECT_TABLES`: upstream's
+`migrate-dev-db` set plus the webhook tables, which survive here because foreign
+keys are off), and `continueThreadsAfterServerUpdate` is forced off in the
+copy's `settings.json` (including per-project overrides): otherwise upstream's
+restart continuation resumes every run that was live in production at copy time
+as a second agent on the same thread and repo. Idle compaction is forced off
+there too (`idleCompaction: "off"`), since it sends `/compact` turns on its own. So the dev server never repeats work production
 owns. Dev's own
 changes last until the next launch replaces the copy, and a schema migration in
 the live tree only ever touches the copy. The dev Electron runs as
@@ -156,7 +158,7 @@ one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
   under 5 minutes wall clock.
 - Typechecks and unit-tests only the packages a PR touches plus their
   dependents ([`affected-packages.mjs`](./affected-packages.mjs)); mobile,
-  marketing and the relay are never checked. Docs-only PRs pass in seconds.
+  marketing, the relay and the task cache are never checked. Docs-only PRs pass in seconds.
 - `PR Check` is the single required status check on `exowatt/main` (repo
   ruleset, admins may bypass). `gh pr merge --auto --squash` merges as soon as
   it is green; `gh pr merge --admin` skips it.
@@ -222,7 +224,7 @@ connects on the installed server immediately and stages the newer build in
 the background; a "Remote updated to X" toast confirms and the new server is
 used on the next reconnect. Bump the token's revision only when the
 desktop/server wire contract changes incompatibly (including an upstream
-rebase that changes it; the 0.1.1 base is `p3.4`). Installs from before the token existed
+rebase that changes it; the 0.1.3 base is `p3.5`). Installs from before the token existed
 (`0.0.37-exowatt.*`) are treated as `p3.1`.
 
 ### Dev builds

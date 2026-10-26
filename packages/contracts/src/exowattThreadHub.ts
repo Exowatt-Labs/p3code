@@ -1,11 +1,7 @@
-// Exowatt distro: the thread Hub's per-thread overlay.
-//
-// The Hub derives a thread's outputs and sources on the client from v2 turn
-// items (`apps/web/src/lib/hubArtifacts.ts`). What the user does to that list
-// lives on the environment so it survives restarts and syncs across clients:
-// an item can be pinned or hidden, and a link, file path or note can be added
-// by hand. One entry per (thread, kind, key); `kind` and `key` are the client's
-// own item identity, so the server stores them without interpreting them.
+// Exowatt distro: the thread Hub's per-thread overlay. The client derives outputs and sources from
+// turn items (`apps/web/src/lib/hubArtifacts.ts`); pins, hides and hand-added links, paths and
+// notes live here so they survive restarts and sync. One entry per (thread, kind, key); `kind`
+// and `key` are the client's own item identity, stored uninterpreted.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";

@@ -5,6 +5,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Sink from "effect/Sink";
@@ -665,16 +666,20 @@ describe("exowatt prepareRemoteRunner", () => {
     ]);
     const events: Array<unknown> = [];
     return Effect.gen(function* () {
+      const upgraded = yield* Deferred.make<void>();
       const prepared = yield* prepare({
         source: newer,
-        onEvent: (event) => Effect.sync(() => void events.push(event)),
+        onEvent: (event) =>
+          Effect.sync(() => void events.push(event)).pipe(
+            Effect.andThen(Deferred.succeed(upgraded, undefined)),
+          ),
       })(target, runner, {});
       assert.deepStrictEqual(prepared, {
         ...runner,
         nodeScriptPath: installedEntry("0.0.37-exowatt.14"),
       });
-      // Let the detached upgrade fiber run to completion (live clock).
-      yield* Effect.sleep("100 millis");
+      // The detached upgrade fiber reports through onEvent once it finishes.
+      yield* Deferred.await(upgraded);
       assert.equal(spawner.spawned.length, 3);
       assert.deepStrictEqual(events, [
         {
@@ -773,11 +778,16 @@ describe("exowatt stop stock server script (executed)", () => {
       );
       for (const file of [stockBin, p3Bin]) {
         NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
-        NodeFS.writeFileSync(file, "#!/bin/sh\nsleep 30\n", { mode: 0o755 });
+        NodeFS.writeFileSync(file, "#!/bin/sh\necho ready\nsleep 30\n", { mode: 0o755 });
       }
       const serveArgs = ["serve", "--host", "127.0.0.1", "--port", "3774"];
-      const stock = NodeChildProcess.spawn("sh", [stockBin, ...serveArgs], { stdio: "ignore" });
-      const p3 = NodeChildProcess.spawn("sh", [p3Bin, ...serveArgs], { stdio: "ignore" });
+      const spawnStandIn = (bin: string) =>
+        NodeChildProcess.spawn("sh", [bin, ...serveArgs], { stdio: ["ignore", "pipe", "ignore"] });
+      // Each stand-in prints once its shell runs with the server-like argv.
+      const started = (child: NodeChildProcess.ChildProcess) =>
+        new Promise<void>((resolve) => child.stdout?.once("data", () => resolve()));
+      const stock = spawnStandIn(stockBin);
+      const p3 = spawnStandIn(p3Bin);
       const stockExit = new Promise<void>((resolve) => stock.once("exit", () => resolve()));
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
@@ -786,7 +796,7 @@ describe("exowatt stop stock server script (executed)", () => {
           NodeFS.rmSync(home, { recursive: true, force: true });
         }),
       );
-      yield* Effect.sleep("100 millis");
+      yield* Effect.promise(() => Promise.all([started(stock), started(p3)]));
       const output = NodeChildProcess.execFileSync("sh", ["-s"], {
         input: stopScript,
         env,

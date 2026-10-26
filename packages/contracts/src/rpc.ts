@@ -397,8 +397,6 @@ import {
   ExowattFeadsError,
   ExowattFeadsInboxSnapshot,
   ExowattFeadsMyIssuesSnapshot,
-  ExowattFeadsOpenThreadInput,
-  ExowattFeadsOpenThreadResult,
   ExowattFeadsStatus,
   ExowattFeadsTestResult,
 } from "./exowattFeads.ts";
@@ -588,7 +586,6 @@ export const WS_METHODS = {
   exowattFeadsMyIssues: "exowatt.feads.myIssues",
   exowattFeadsInbox: "exowatt.feads.inbox",
   exowattFeadsAckNotifications: "exowatt.feads.ackNotifications",
-  exowattFeadsOpenThread: "exowatt.feads.openThread",
   exowattThreadHubGet: "exowatt.threadHub.get",
   exowattThreadHubSubscribe: "exowatt.threadHub.subscribe",
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
@@ -980,14 +977,6 @@ export const WsExowattFeadsInboxRpc = Rpc.make(WS_METHODS.exowattFeadsInbox, {
 export const WsExowattFeadsAckNotificationsRpc = Rpc.make(WS_METHODS.exowattFeadsAckNotifications, {
   payload: ExowattFeadsAckInput,
   success: ExowattFeadsAckResult,
-  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
-});
-
-// Opening a bead as a thread: the server builds the brief and starts the turn,
-// so the client only names the bead and the project it should be worked in.
-export const WsExowattFeadsOpenThreadRpc = Rpc.make(WS_METHODS.exowattFeadsOpenThread, {
-  payload: ExowattFeadsOpenThreadInput,
-  success: ExowattFeadsOpenThreadResult,
   error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
 });
 
@@ -2223,7 +2212,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattFeadsMyIssuesRpc,
   WsExowattFeadsInboxRpc,
   WsExowattFeadsAckNotificationsRpc,
-  WsExowattFeadsOpenThreadRpc,
   WsExowattThreadHubGetRpc, // exowatt
   WsExowattThreadHubSubscribeRpc, // exowatt
   WsExowattThreadHubUpsertRpc, // exowatt

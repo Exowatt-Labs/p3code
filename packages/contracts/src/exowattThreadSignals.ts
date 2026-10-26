@@ -1,10 +1,6 @@
-// Exowatt distro: thread signals, the experimental Orchestrator's report lane.
-//
-// Any agent can raise a one-line signal on its own thread at any step: green
-// (something got done), yellow (it needs the user: a sign-in, a hands-on task,
-// a question it could not answer) or red (an error). The Orchestrator tab and
-// the orchestrator agent read every thread's open signals instead of reading
-// each thread's last message. Acking a signal closes it.
+// Exowatt distro: thread signals, the Orchestrator's report lane. Any agent can raise a one-line
+// signal on its thread: green (done), yellow (needs the user) or red (error). The Orchestrator
+// reads open signals instead of each thread's last message; acking a signal closes it.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";

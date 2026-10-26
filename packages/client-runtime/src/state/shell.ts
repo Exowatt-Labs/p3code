@@ -367,7 +367,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           yield* session.initialConfig.pipe(
             Effect.map((config) => ({
               supportsCompletionMarker: config.shellResumeCompletionMarker === true,
-              omitIdleSubagents: config.shellThreadFamilies === true,
+              // exowatt: P3 nests finished subagents under their parent row ("+N", child
+              // list) and the Hub lists them, so the shell keeps idle children.
+              omitIdleSubagents: false,
               omitOlderSettled:
                 config.shellOlderSettled === true && config.shellThreadFamilies === true,
             })),

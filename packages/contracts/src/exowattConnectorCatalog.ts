@@ -1,13 +1,7 @@
 /**
- * Exowatt distro: the static catalog of MCP connectors P3 offers in
- * Customize › MCP, above each harness's own inventory.
- *
- * It is deliberately plain data rather than an RPC payload: the list is the
- * same for every P3 install, so the client can render it without a round trip
- * and a later PR adds an entry by appending to `EXOWATT_CONNECTOR_CATALOG`.
- * Only the two things the client cannot know come from the server — this
- * server's own origin (see `resolvePrimaryEnvironmentHttpUrl`) and the bearer
- * token minted by `exowatt.connectors.issueAgentToken`.
+ * Exowatt distro: the static MCP connector catalog in Customize › MCP. Plain data, the same for
+ * every install, so the client renders it without a round trip; add an entry by appending to
+ * `EXOWATT_CONNECTOR_CATALOG`. Only the server origin and the minted token come from the server.
  */
 import * as Schema from "effect/Schema";
 
@@ -18,13 +12,9 @@ export const ExowattConnectorId = Schema.Literals(["p3", "feads", "team-activity
 export type ExowattConnectorId = typeof ExowattConnectorId.Type;
 
 /**
- * How a connector proves who it is.
- *
- * - `none`: no credential in v1.
- * - `p3-agent-token`: P3 mints it, the same bearer session `t3 agent token`
- *   issues (standard client scopes, labelled so Authorized Clients can show it).
- * - `user-token`: the person pastes it; P3 never stores it, it goes straight
- *   into the harness entry.
+ * How a connector proves who it is: `none` (no credential in v1), `p3-agent-token` (P3 mints the
+ * same bearer session `t3 agent token` issues, labelled for Authorized Clients) or `user-token`
+ * (pasted by the person, never stored by P3, written straight into the harness entry).
  */
 export type ExowattConnectorAuth =
   | { readonly kind: "none" }
@@ -131,14 +121,9 @@ export class ExowattConnectorError extends Schema.TaggedError<ExowattConnectorEr
 ) {}
 
 /**
- * What the auto-connect reconciler did to one harness.
- *
- * - `added`: the harness had no `p3` entry and now has one.
- * - `moved`: it had one, pointed at an origin this server no longer listens on.
- * - `rotated`: its token was missing, revoked, unreadable, or about to expire.
- * - `unchanged`: the entry was already good, so nothing was written.
- * - `skipped`: the harness is not installed, or auto-connect is off.
- * - `failed`: P3 could not read or write that harness's config.
+ * What the auto-connect reconciler did to one harness: `added` a `p3` entry, `moved` it to this
+ * server's origin, `rotated` a missing/revoked/expiring token, left it `unchanged`, `skipped` it
+ * (not installed, or auto-connect off), or `failed` to read or write its config.
  */
 export const ExowattConnectorAutoConnectAction = Schema.Literals([
   "added",

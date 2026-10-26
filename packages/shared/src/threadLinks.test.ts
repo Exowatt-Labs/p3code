@@ -3,6 +3,9 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import {
   formatThreadLink,
+  formatP3ThreadLinkHref,
+  isThreadLinkHref,
+  parseP3ThreadLinkHref,
   parseThreadLinkHref,
   relabelThreadLinks,
   resolveThreadLinkRef,
@@ -98,16 +101,46 @@ describe("thread links", () => {
     );
   });
 
-  it("writes the thread id verbatim so the link opens that exact thread", () => {
+  // exowatt: the tool `link` field and copied links use P3's `p3://thread/<id>` form (plan D3).
+  it("encodes the thread id as one segment so the link opens that exact thread", () => {
     const link = formatThreadLink("thread:delegated-task:mcp%3A1", "Fix");
-    expect(link).toBe("[Fix](t3-thread://v1/thread:delegated-task:mcp%3A1)");
-    expect(parseThreadLinkHref(link.slice(link.indexOf("](") + 2, -1))).toBe(
+    expect(link).toBe("[Fix](p3://thread/thread%3Adelegated-task%3Amcp%253A1)");
+    expect(parseP3ThreadLinkHref(link.slice(link.indexOf("](") + 2, -1))).toBe(
       "thread:delegated-task:mcp%3A1",
     );
+    expect(formatP3ThreadLinkHref("thread/1)")).toBe("p3://thread/thread%2F1%29");
   });
 
-  it("formats a label that would otherwise break the Markdown link", () => {
-    expect(formatThreadLink("t1", "Fix [ci] \\ build")).toBe("[Fix ci build](t3-thread://v1/t1)");
-    expect(formatThreadLink("t1", " ] ")).toBe("[t1](t3-thread://v1/t1)");
+  it("escapes a label that would otherwise break the Markdown link", () => {
+    expect(formatThreadLink("t1", "Fix [ci] \\ build")).toBe(
+      "[Fix \\[ci\\] \\\\ build](p3://thread/t1)",
+    );
+    expect(formatThreadLink("t1", " Fix\n the  build ")).toBe("[Fix the build](p3://thread/t1)");
+    expect(formatThreadLink("t1", "  ")).toBe("[t1](p3://thread/t1)");
+  });
+
+  it("relabels links with the current title and leaves unknown threads alone", () => {
+    const titles = new Map([["renamed", "Fix [the] build\nnow"]]);
+    expect(
+      relabelThreadLinks(
+        "See [Old name](t3-thread://v1/renamed) and [Gone](t3-thread://v1/deleted).",
+        (threadId) => titles.get(threadId),
+      ),
+    ).toBe("See [Fix the build now](t3-thread://v1/renamed) and [Gone](t3-thread://v1/deleted).");
+  });
+
+  it("parses P3 thread links, percent-decoding the id segment", () => {
+    expect(parseP3ThreadLinkHref("p3://thread/thread-1")).toBe("thread-1");
+    expect(parseP3ThreadLinkHref("p3://thread/thread%3Aproject%3A1%29")).toBe("thread:project:1)");
+    expect(parseP3ThreadLinkHref("p3://thread/")).toBeNull();
+    expect(parseP3ThreadLinkHref("p3://thread/a/b")).toBeNull();
+    expect(parseP3ThreadLinkHref("p3://thread/%E0%A4%A")).toBeNull();
+    expect(parseP3ThreadLinkHref("t3-thread://v1/thread-1")).toBeNull();
+  });
+
+  it("recognizes both thread-link forms", () => {
+    expect(isThreadLinkHref("p3://thread/thread-1")).toBe(true);
+    expect(isThreadLinkHref("t3-thread://v1/thread-1")).toBe(true);
+    expect(isThreadLinkHref("https://example.com/thread-1")).toBe(false);
   });
 });
