@@ -62,6 +62,7 @@ import {
   PersonView,
   ProgressView,
   TabsView,
+  SectionHeader,
   WidgetLabel,
 } from "./GenUiWidgets";
 
@@ -99,8 +100,8 @@ const toneLane = (tone: SectionTone): GenUiLane => tone;
 const KPI_COLS: Record<number, string> = {
   2: "grid-cols-2",
   3: "grid-cols-2 @md:grid-cols-3",
-  4: "grid-cols-2 @lg:grid-cols-4",
-  5: "grid-cols-2 @2xl:grid-cols-5",
+  4: "grid-cols-2 @md:grid-cols-4",
+  5: "grid-cols-3 @xl:grid-cols-5",
   6: "grid-cols-3 @2xl:grid-cols-6",
 };
 
@@ -385,7 +386,7 @@ function RowList({
   }
   const shown = all ? rows : rows.slice(0, ROW_LIMIT);
   return (
-    <ul className="flex min-w-0 flex-1 flex-col">
+    <ul className="gu-divide flex min-w-0 flex-1 flex-col divide-y">
       {shown.map((item) => (
         <ThreadRow
           key={`${item.threadId ?? ""}:${item.title}`}
@@ -470,11 +471,29 @@ export function GenUiView({
       <Fragment key={child}>{render(child, depth + 1)}</Fragment>
     ));
     switch (element.type) {
-      case "Stack":
+      case "Stack": {
+        const childIds = element.children ?? [];
+        // A row of bare Metrics is a stat strip, so it stays one line instead of wrapping like cards.
+        if (
+          element.props.direction === "row" &&
+          childIds.length > 1 &&
+          childIds.every((child) => spec.elements[child]?.type === "Metric")
+        ) {
+          return (
+            <div
+              className={cn(
+                "gu-line grid min-w-0 items-end gap-x-8 gap-y-3 border-b pb-3",
+                KPI_COLS[Math.min(6, childIds.length)],
+              )}
+            >
+              {kids}
+            </div>
+          );
+        }
         return (
           <div
             className={cn(
-              "min-w-0 gap-2.5",
+              "min-w-0 gap-x-8 gap-y-6",
               // Rows are an even grid: equal columns, equal-height cards per row.
               element.props.direction === "row"
                 ? cn(
@@ -487,12 +506,13 @@ export function GenUiView({
             {kids}
           </div>
         );
+      }
       case "Grid":
         return (
           <div
             data-cols={element.props.cols ?? Math.min(3, Math.max(1, kids.length))}
             className={cn(
-              "gu-grid grid min-w-0 items-stretch gap-2.5",
+              "gu-grid grid min-w-0 items-stretch gap-x-8 gap-y-6",
               GRID_COLS[element.props.cols ?? Math.min(3, Math.max(1, kids.length))],
             )}
           >
@@ -522,7 +542,7 @@ export function GenUiView({
         }
         if (section === null) {
           return (
-            <div className="gu-card flex h-full min-w-0 flex-col gap-2 rounded-xl p-3">
+            <div className="flex h-full min-w-0 flex-col gap-2">
               {description}
               {kids}
             </div>
@@ -530,20 +550,9 @@ export function GenUiView({
         }
         const count = countItems(spec, element.children ?? [], bind);
         return (
-          <section
-            data-tone={section.tone}
-            className="gu-card flex h-full min-w-0 flex-col overflow-hidden rounded-xl"
-          >
-            {/* The section's lane shows once, as a solid header band. */}
-            <header className="gu-band flex h-9 shrink-0 items-center gap-2 px-3">
-              <h4 className="gu-tone-text min-w-0 flex-1 truncate text-xs font-semibold tracking-wide uppercase">
-                {section.label}
-              </h4>
-              {count > 0 ? (
-                <span className="gu-tone-text text-xs font-semibold tabular-nums">{count}</span>
-              ) : null}
-            </header>
-            <div className="flex min-w-0 flex-1 flex-col gap-2 p-1.5">
+          <section className="flex h-full min-w-0 flex-col">
+            <SectionHeader tone={section.tone} title={section.label} count={count} />
+            <div className="flex min-w-0 flex-1 flex-col gap-2 pt-1">
               {description}
               {kids}
             </div>
@@ -588,7 +597,8 @@ export function GenUiView({
         return (
           <div
             className={cn(
-              "grid min-w-0 items-stretch gap-2.5",
+              // A stat strip: plain numbers in a row, a hairline under them.
+              "gu-line grid min-w-0 items-end gap-x-8 gap-y-3 border-b pb-3",
               KPI_COLS[Math.max(2, element.props.items.length)],
             )}
           >
@@ -786,7 +796,7 @@ export function GenUiView({
   };
 
   return (
-    <div data-genui="" className="@container flex min-w-0 flex-col gap-2.5">
+    <div data-genui="" className="@container flex min-w-0 flex-col gap-6">
       {render(spec.root)}
       <ThreadPeek
         thread={peek ? findThread(peek.threadId) : null}

@@ -463,14 +463,17 @@ function OrchestratorBoard({
                   type="button"
                   aria-expanded={!isCollapsed}
                   onClick={() => toggle(group.id)}
-                  className="flex h-7 items-center gap-1.5 rounded-md px-1 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-accent/60 hover:text-foreground"
+                  className="flex h-8 items-center gap-2 rounded-md px-1 text-left text-sm font-semibold text-foreground hover:bg-accent/60"
                 >
                   <ChevronRightIcon
-                    className={cn("size-3.5 transition-transform", !isCollapsed && "rotate-90")}
+                    className={cn(
+                      "size-3.5 text-muted-foreground transition-transform",
+                      !isCollapsed && "rotate-90",
+                    )}
                   />
-                  <span aria-hidden className={cn("h-3 w-1 rounded-full", GROUP_DOT[group.id])} />
+                  <span aria-hidden className={cn("size-2 rounded-full", GROUP_DOT[group.id])} />
                   {group.id === "quiet" ? "Quiet" : GROUP_LABEL[group.id]}
-                  <span className="rounded-full bg-muted px-1.5 text-2xs leading-4 text-foreground tabular-nums">
+                  <span className="font-normal text-muted-foreground tabular-nums">
                     {group.cards.length}
                   </span>
                 </button>
