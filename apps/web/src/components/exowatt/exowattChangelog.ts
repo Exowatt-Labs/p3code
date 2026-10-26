@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.189",
+    date: "2026-10-26",
+    upstream: "0.1.1",
     items: [
       "Generated views on the Orchestrator tab look calmer: sections are a plain title with a status dot and a thin line instead of bordered cards with coloured bands, the stats at the top are a single row of numbers, rows use one small icon, and only the main action is outlined.",
     ],
