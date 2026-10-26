@@ -156,8 +156,14 @@ export interface EnvironmentThreadShell {
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
+<<<<<<< HEAD
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
+||||||| b72740852f
+=======
+  /** Latest settled Phi turn requested a passive response, not a runtime input. */
+  readonly hasAwaitingHumanHandback?: boolean;
+>>>>>>> origin/exowatt/main
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -221,7 +227,11 @@ function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary 
   const parkAtIdle =
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     thread.status !== "failed";
-  if (thread.latestRunId === null && thread.activeProviderThreadId === null && !parkAtIdle) {
+  // exowatt: threads imported from v1 keep their provider thread but have no
+  // runs. Without a run or a background roster there is no runtime to show;
+  // reporting `idle` here would paint every imported thread as "Waiting".
+  // (Subsumes upstream's "no run and no provider thread" check.)
+  if (thread.latestRunId === null && !parkAtIdle) {
     return null;
   }
   const status = parkAtIdle ? "idle" : (thread.activityRunStatus ?? thread.status);
@@ -314,7 +324,14 @@ export function presentThreadShell(
       thread.pendingRuntimeRequest?.kind === "user_input" &&
       (thread.pendingRuntimeRequest.blocking !== false || !runtimeIsWorking),
     pendingSubagentRequest,
+<<<<<<< HEAD
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+||||||| b72740852f
+=======
+    hasAwaitingHumanHandback:
+      thread.latestWorkspaceState?.endState === "awaiting-human" &&
+      !threadRunStatusIsActive(thread.activityRunStatus ?? thread.status),
+>>>>>>> origin/exowatt/main
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     providerInstanceHistory: thread.providerInstanceHistory ?? [],

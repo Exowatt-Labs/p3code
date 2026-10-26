@@ -81,14 +81,19 @@ function makeRestartAdapter(
   state: Ref.Ref<RestartAdapterState>,
   sessionCapabilities: OrchestrationV2ProviderCapabilities = pooledCapabilities,
   providerInstanceId = initialSelection.instanceId,
+  runtimeDriver = driver,
+  onLiveSelection?: (
+    selection: ModelSelection,
+  ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>,
 ): ProviderAdapter.ProviderAdapterV2["Service"] {
+  const driver = runtimeDriver;
   return {
     instanceId: providerInstanceId,
     driver,
     getCapabilities: () => Effect.succeed(sessionCapabilities),
     planSelectionTransition: ({ current, target }) =>
       Effect.succeed(
-        current.model === target.model
+        current.model === target.model || onLiveSelection !== undefined
           ? ({ type: "apply_on_next_turn" } as const)
           : ({ type: "restart_session" } as const),
       ),
@@ -251,6 +256,7 @@ function makeRestartAdapter(
               }
               yield* publishTerminal(active, "completed");
             }),
+          ...(onLiveSelection === undefined ? {} : { setModelSelection: onLiveSelection }),
           steerTurn: () => Effect.void,
           interruptTurn: () =>
             Effect.gen(function* () {
@@ -279,6 +285,329 @@ function makeRestartAdapter(
   };
 }
 
+<<<<<<< HEAD
+||||||| b72740852f
+function makeCompletingHandoffAdapter(
+  startCount: Ref.Ref<number>,
+): ProviderAdapter.ProviderAdapterV2["Service"] {
+  return {
+    instanceId: handoffProviderInstanceId,
+    driver: handoffDriver,
+    getCapabilities: () => Effect.succeed(exclusiveCapabilities),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+    openSession: (sessionInput) =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const now = yield* DateTime.now;
+        return {
+          instanceId: handoffProviderInstanceId,
+          driver: handoffDriver,
+          providerSessionId: sessionInput.providerSessionId,
+          providerSession: {
+            id: sessionInput.providerSessionId,
+            driver: handoffDriver,
+            providerInstanceId: handoffProviderInstanceId,
+            status: "ready",
+            cwd: sessionInput.runtimePolicy.cwd ?? "/fallback",
+            model: sessionInput.modelSelection.model,
+            capabilities: exclusiveCapabilities,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+          events: Stream.fromQueue(events),
+          ensureThread: (threadInput) =>
+            Effect.gen(function* () {
+              const createdAt = yield* DateTime.now;
+              return {
+                id: ProviderThreadId.make(`provider-thread:handoff:${threadInput.threadId}`),
+                driver: handoffDriver,
+                providerInstanceId: handoffProviderInstanceId,
+                providerSessionId: sessionInput.providerSessionId,
+                appThreadId: threadInput.threadId,
+                ownerNodeId: null,
+                nativeThreadRef: {
+                  driver: handoffDriver,
+                  nativeId: `native-thread:handoff:${threadInput.threadId}`,
+                  strength: "strong",
+                },
+                nativeConversationHeadRef: null,
+                status: "idle",
+                firstRunOrdinal: null,
+                lastRunOrdinal: null,
+                handoffIds: [],
+                forkedFrom: null,
+                createdAt,
+                updatedAt: createdAt,
+              } satisfies OrchestrationV2ProviderThread;
+            }),
+          resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+          startTurn: (input) =>
+            Effect.gen(function* () {
+              yield* Ref.update(startCount, (count) => count + 1);
+              const occurredAt = yield* DateTime.now;
+              const providerTurnId = ProviderTurnId.make(
+                `provider-turn:handoff:${input.attemptId}`,
+              );
+              yield* Queue.offer(events, {
+                type: "provider_turn.updated",
+                driver: handoffDriver,
+                providerTurn: {
+                  id: providerTurnId,
+                  providerThreadId: input.providerThread.id,
+                  nodeId: input.rootNodeId,
+                  runAttemptId: input.attemptId,
+                  nativeTurnRef: {
+                    driver: handoffDriver,
+                    nativeId: `native:${providerTurnId}`,
+                    strength: "strong",
+                  },
+                  ordinal: input.providerTurnOrdinal,
+                  status: "completed",
+                  startedAt: occurredAt,
+                  completedAt: occurredAt,
+                },
+              });
+              yield* Queue.offer(events, {
+                type: "turn.terminal",
+                driver: handoffDriver,
+                providerThreadId: input.providerThread.id,
+                providerTurnId,
+                runOrdinal: input.runOrdinal,
+                status: "completed",
+                failure: null,
+                threadDisposition: "reusable",
+              });
+            }),
+          steerTurn: () => Effect.void,
+          interruptTurn: () => Effect.void,
+          respondToRuntimeRequest: () => Effect.void,
+          readThreadSnapshot: () => Effect.die("unused readThreadSnapshot"),
+          rollbackThread: () => Effect.die("unused rollbackThread"),
+          forkThread: () => Effect.die("unused forkThread"),
+        };
+      }),
+  };
+}
+
+=======
+function makeCompletingHandoffAdapter(
+  startCount: Ref.Ref<number>,
+): ProviderAdapter.ProviderAdapterV2["Service"] {
+  return {
+    instanceId: handoffProviderInstanceId,
+    driver: handoffDriver,
+    getCapabilities: () => Effect.succeed(exclusiveCapabilities),
+    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+    openSession: (sessionInput) =>
+      Effect.gen(function* () {
+        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const now = yield* DateTime.now;
+        return {
+          instanceId: handoffProviderInstanceId,
+          driver: handoffDriver,
+          providerSessionId: sessionInput.providerSessionId,
+          providerSession: {
+            id: sessionInput.providerSessionId,
+            driver: handoffDriver,
+            providerInstanceId: handoffProviderInstanceId,
+            status: "ready",
+            cwd: sessionInput.runtimePolicy.cwd ?? "/fallback",
+            model: sessionInput.modelSelection.model,
+            capabilities: exclusiveCapabilities,
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+          events: Stream.fromQueue(events),
+          ensureThread: (threadInput) =>
+            Effect.gen(function* () {
+              const createdAt = yield* DateTime.now;
+              return {
+                id: ProviderThreadId.make(`provider-thread:handoff:${threadInput.threadId}`),
+                driver: handoffDriver,
+                providerInstanceId: handoffProviderInstanceId,
+                providerSessionId: sessionInput.providerSessionId,
+                appThreadId: threadInput.threadId,
+                ownerNodeId: null,
+                nativeThreadRef: {
+                  driver: handoffDriver,
+                  nativeId: `native-thread:handoff:${threadInput.threadId}`,
+                  strength: "strong",
+                },
+                nativeConversationHeadRef: null,
+                status: "idle",
+                firstRunOrdinal: null,
+                lastRunOrdinal: null,
+                handoffIds: [],
+                forkedFrom: null,
+                createdAt,
+                updatedAt: createdAt,
+              } satisfies OrchestrationV2ProviderThread;
+            }),
+          resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+          startTurn: (input) =>
+            Effect.gen(function* () {
+              yield* Ref.update(startCount, (count) => count + 1);
+              const occurredAt = yield* DateTime.now;
+              const providerTurnId = ProviderTurnId.make(
+                `provider-turn:handoff:${input.attemptId}`,
+              );
+              yield* Queue.offer(events, {
+                type: "provider_turn.updated",
+                driver: handoffDriver,
+                providerTurn: {
+                  id: providerTurnId,
+                  providerThreadId: input.providerThread.id,
+                  nodeId: input.rootNodeId,
+                  runAttemptId: input.attemptId,
+                  nativeTurnRef: {
+                    driver: handoffDriver,
+                    nativeId: `native:${providerTurnId}`,
+                    strength: "strong",
+                  },
+                  ordinal: input.providerTurnOrdinal,
+                  status: "completed",
+                  startedAt: occurredAt,
+                  completedAt: occurredAt,
+                },
+              });
+              yield* Queue.offer(events, {
+                type: "turn.terminal",
+                driver: handoffDriver,
+                providerThreadId: input.providerThread.id,
+                providerTurnId,
+                runOrdinal: input.runOrdinal,
+                status: "completed",
+                failure: null,
+                threadDisposition: "reusable",
+              });
+            }),
+          steerTurn: () => Effect.void,
+          interruptTurn: () => Effect.void,
+          respondToRuntimeRequest: () => Effect.void,
+          readThreadSnapshot: () => Effect.die("unused readThreadSnapshot"),
+          rollbackThread: () => Effect.die("unused rollbackThread"),
+          forkThread: () => Effect.die("unused forkThread"),
+        };
+      }),
+  };
+}
+
+it.live("applies a Phi model change to the running session before persisting it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const name = "selection-phi-live";
+      const cwd = yield* checkpointWorkspace(name);
+      const threadId = ThreadId.make(`thread:${name}`);
+      const state = yield* Ref.make<RestartAdapterState>({
+        activeTurn: null,
+        opened: [],
+        started: [],
+        closedSessionCount: 0,
+        failedReplacementOpen: true,
+      });
+      const changedModels: string[] = [];
+      let failNext = false;
+      const registry = ProviderAdapterRegistry.layerSingle(
+        makeRestartAdapter(
+          state,
+          pooledCapabilities,
+          providerInstanceId,
+          ProviderDriverKind.make("phi"),
+          (selection) =>
+            Effect.suspend(() => {
+              changedModels.push(selection.model);
+              if (failNext) {
+                return Effect.fail(
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: ProviderDriverKind.make("phi"),
+                    detail: "simulated model rejection",
+                  }),
+                );
+              }
+              return Effect.void;
+            }),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`${name}:create`),
+          threadId,
+          projectId: ProjectId.make(`project:${name}`),
+          title: name,
+          modelSelection: initialSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const running = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${name}:first`),
+          threadId,
+          messageId: MessageId.make(`${name}:first`),
+          text: "first",
+          attachments: [],
+          modelSelection: initialSelection,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(running);
+        yield* worker.drain();
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const activeProviderThread = before.providerThreads.find(
+          (thread) => thread.id === before.thread.activeProviderThreadId,
+        );
+        assert.isDefined(activeProviderThread);
+
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`${name}:switch`),
+          threadId,
+          modelSelection: replacementSelection,
+        });
+        const changed = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(changedModels, [replacementSelection.model]);
+        assert.equal(changed.thread.modelSelection.model, replacementSelection.model);
+        assert.equal(changed.thread.activeProviderThreadId, activeProviderThread.id);
+        assert.equal(changed.runs[0]?.status, "running");
+
+        failNext = true;
+        const failed = yield* Effect.exit(
+          orchestrator.dispatch({
+            type: "thread.model-selection.set",
+            commandId: CommandId.make(`${name}:reject`),
+            threadId,
+            modelSelection: { ...replacementSelection, model: "third-model" },
+          }),
+        );
+        assert.equal(failed._tag, "Failure");
+        assert.deepEqual(changedModels, [replacementSelection.model, "third-model"]);
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(after.thread.modelSelection.model, replacementSelection.model);
+        assert.equal(after.runs[0]?.status, "running");
+      }).pipe(Effect.provide(ProviderReplayHarness.layerWithRegistry({ name }, registry)));
+    }),
+  ),
+);
+
+>>>>>>> origin/exowatt/main
 it.live("retries a failed selection restart session open before completing", () =>
   Effect.scoped(
     Effect.gen(function* () {

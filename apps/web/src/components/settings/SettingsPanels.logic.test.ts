@@ -85,6 +85,66 @@ describe("getChangedBrowserSettingLabels", () => {
         ...DEFAULT_UNIFIED_SETTINGS,
         browserCustomSearchUrl: "https://search.example/?q=%s",
       }),
+<<<<<<< HEAD
     ).toEqual(["Search engine"]);
+||||||| b72740852f
+    ).toEqual([]);
+  });
+
+  it("labels each browser default that differs", () => {
+    expect(
+      getChangedBrowserSettingLabels({
+        ...DEFAULT_UNIFIED_SETTINGS,
+        browserDefaultViewport: { _tag: "freeform", width: 900, height: 600 },
+        browserDefaultZoomFactor: 1.5,
+        browserDefaultAppearance: "dark",
+        browserRecordingFrameRate: 60,
+        browserRecordingShowKeyPresses: true,
+        browserRecordingShowMousePresses: true,
+        browserLinkTarget: "app",
+        browserAutoShowFloatingPreview: !DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
+        pullRequestLinksOpenInApp: false,
+      }),
+    ).toEqual([
+      "Browser viewport",
+      "Browser zoom",
+      "Browser appearance",
+      "Recording frame rate",
+      "Recording key presses",
+      "Recording mouse presses",
+      "Open links in",
+      "Floating preview",
+      "Open pull requests in T3 Code",
+    ]);
+=======
+    ).toEqual([]);
+  });
+
+  it("labels each browser default that differs", () => {
+    expect(
+      getChangedBrowserSettingLabels({
+        ...DEFAULT_UNIFIED_SETTINGS,
+        browserDefaultViewport: { _tag: "freeform", width: 900, height: 600 },
+        browserDefaultZoomFactor: 1.5,
+        browserDefaultAppearance: "dark",
+        browserRecordingFrameRate: 60,
+        browserRecordingShowKeyPresses: true,
+        browserRecordingShowMousePresses: true,
+        browserLinkTarget: "app",
+        browserAutoShowFloatingPreview: !DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
+        pullRequestLinksOpenInApp: false,
+      }),
+    ).toEqual([
+      "Browser viewport",
+      "Browser zoom",
+      "Browser appearance",
+      "Recording frame rate",
+      "Recording key presses",
+      "Recording mouse presses",
+      "Open links in",
+      "Floating preview",
+      "Open pull requests in P3 Code",
+    ]);
+>>>>>>> origin/exowatt/main
   });
 });

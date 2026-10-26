@@ -141,6 +141,157 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
+<<<<<<< HEAD
+||||||| b72740852f
+  it.effect.each(["darwin", "linux"] as const)(
+    "uses the account shell when SHELL is missing on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
+        const commands: string[] = [];
+
+        yield* runShellEnvironment({
+          env,
+          platform,
+          userShell: "/usr/local/bin/fish",
+          handler: (command) => {
+            if (command._tag !== "StandardCommand") return "";
+            commands.push(command.command);
+            return envOutput({ PATH: "/home/test/.local/bin:/usr/bin" });
+          },
+        });
+
+        assert.deepEqual(commands, ["/usr/local/bin/fish"]);
+        assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
+      }),
+  );
+
+  it.effect("tries the account shell before the platform fallback when SHELL has no PATH", () =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { SHELL: "/bin/missing", PATH: "/usr/bin" };
+      const commands: string[] = [];
+
+      yield* runShellEnvironment({
+        env,
+        platform: "linux",
+        userShell: "/usr/local/bin/fish",
+        handler: (command) => {
+          if (command._tag !== "StandardCommand") return "";
+          commands.push(command.command);
+          return command.command === "/usr/local/bin/fish"
+            ? envOutput({ PATH: "/home/test/.local/bin:/usr/bin" })
+            : "";
+        },
+      });
+
+      assert.deepEqual(commands, ["/bin/missing", "/usr/local/bin/fish"]);
+      assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
+    }),
+  );
+
+=======
+  it.effect.each(["darwin", "linux"] as const)(
+    "uses the account shell when SHELL is missing on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { PATH: "/usr/bin" };
+        const commands: string[] = [];
+
+        yield* runShellEnvironment({
+          env,
+          platform,
+          userShell: "/usr/local/bin/fish",
+          handler: (command) => {
+            if (command._tag !== "StandardCommand") return "";
+            commands.push(command.command);
+            return envOutput({ PATH: "/home/test/.local/bin:/usr/bin" });
+          },
+        });
+
+        assert.deepEqual(commands, ["/usr/local/bin/fish"]);
+        assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
+      }),
+  );
+
+  it.effect("tries the account shell before the platform fallback when SHELL has no PATH", () =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { SHELL: "/bin/missing", PATH: "/usr/bin" };
+      const commands: string[] = [];
+
+      yield* runShellEnvironment({
+        env,
+        platform: "linux",
+        userShell: "/usr/local/bin/fish",
+        handler: (command) => {
+          if (command._tag !== "StandardCommand") return "";
+          commands.push(command.command);
+          return command.command === "/usr/local/bin/fish"
+            ? envOutput({ PATH: "/home/test/.local/bin:/usr/bin" })
+            : "";
+        },
+      });
+
+      assert.deepEqual(commands, ["/bin/missing", "/usr/local/bin/fish"]);
+      assert.equal(env.PATH, "/home/test/.local/bin:/usr/bin");
+    }),
+  );
+  it("parses NUL-separated environments without truncating equals signs or newlines", () => {
+    assert.deepEqual(
+      DesktopShellEnvironment.parseNullSeparatedEnvironment(
+        [
+          "SIMPLE=value",
+          "WITH_EQUALS=left=middle=right",
+          "WITH_NEWLINE=first line\nsecond line",
+          "=missing-name",
+          "INVALID-NAME=ignored",
+          "EMPTY=",
+          "",
+        ].join("\0"),
+      ),
+      {
+        SIMPLE: "value",
+        WITH_EQUALS: "left=middle=right",
+        WITH_NEWLINE: "first line\nsecond line",
+        EMPTY: "",
+      },
+    );
+  });
+
+  // Harnesses must inherit the RECONCILED allowlist values, not the raw shell ones:
+  // a phi found only through the launcher PATH would otherwise be unresolvable, and
+  // the macOS UTF-8 locale fallback would stop applying to agents.
+  it("reconciles the harness environment with the hydrated allowlist values", () => {
+    const rawLogin = {
+      PATH: "/opt/homebrew/bin:/usr/bin",
+      SSH_AUTH_SOCK: "/tmp/shell.sock",
+      SLACK_USER_TOKEN: "xoxp-kept-verbatim",
+      SHLVL: "1",
+    };
+    const hydratedPath = "/opt/homebrew/bin:/usr/bin:/Applications/P3.app/Contents/Resources/bin";
+    const reconciled: NodeJS.ProcessEnv = {
+      PATH: hydratedPath,
+      SSH_AUTH_SOCK: "/private/tmp/launchd.sock",
+      LC_CTYPE: "UTF-8",
+      UNRELATED_DESKTOP_VAR: "must-not-leak-in",
+    };
+
+    assert.deepEqual(DesktopShellEnvironment.reconcileHarnessEnvironment(rawLogin, reconciled), {
+      PATH: hydratedPath,
+      SSH_AUTH_SOCK: "/private/tmp/launchd.sock",
+      LC_CTYPE: "UTF-8",
+      SLACK_USER_TOKEN: "xoxp-kept-verbatim",
+      SHLVL: "1",
+    });
+  });
+
+  it("leaves an empty capture empty so the caller reports no harness environment", () => {
+    assert.deepEqual(
+      DesktopShellEnvironment.reconcileHarnessEnvironment({}, { PATH: "/usr/bin" }),
+      {},
+    );
+  });
+
+>>>>>>> origin/exowatt/main
   it.effect("hydrates PATH and missing SSH_AUTH_SOCK from the login shell on macOS", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = {

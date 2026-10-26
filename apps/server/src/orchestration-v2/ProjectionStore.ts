@@ -613,6 +613,8 @@ export interface ProjectionStoreV2Shape {
   readonly canStartQueuedRun: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  /** Whether a queued run on the thread is held. One indexed row read. */
+  readonly hasHeldQueuedRun: (threadId: ThreadId) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getRecoveryThreadIds: (
     kind: ProjectionRecoveryKind,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
@@ -1129,6 +1131,7 @@ type ShellThreadRow = {
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
+  readonly latest_workspace_state_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
@@ -1562,6 +1565,18 @@ function secretRequestAsPendingInput(
   };
 }
 
+function latestWorkspaceStateForShell(
+  providerTurnId: OrchestrationV2ThreadProjection["providerTurns"][number]["id"] | null,
+  turnItems: OrchestrationV2ThreadProjection["turnItems"],
+): OrchestrationV2ThreadShell["latestWorkspaceState"] {
+  if (providerTurnId === null) return null;
+  const item = turnItems.findLast(
+    (candidate) =>
+      candidate.providerTurnId === providerTurnId && candidate.type === "workspace_state",
+  );
+  return item?.type === "workspace_state" ? item.payload : null;
+}
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -1676,8 +1691,32 @@ export function threadShellFromProjection(
       latestRootProviderFailure(latestRun, projection.turnItems),
       providerSession?.lastError ?? null,
     ),
+<<<<<<< HEAD
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
+||||||| b72740852f
+    pendingRuntimeRequest:
+      pendingRuntimeRequest === null
+        ? null
+        : {
+            id: pendingRuntimeRequest.id,
+            kind: pendingRuntimeRequest.kind,
+            createdAt: pendingRuntimeRequest.createdAt,
+          },
+=======
+    pendingRuntimeRequest:
+      pendingRuntimeRequest === null
+        ? null
+        : {
+            id: pendingRuntimeRequest.id,
+            kind: pendingRuntimeRequest.kind,
+            createdAt: pendingRuntimeRequest.createdAt,
+          },
+    latestWorkspaceState: latestWorkspaceStateForShell(
+      projection.providerTurns?.at(-1)?.id ?? null,
+      projection.turnItems ?? [],
+    ),
+>>>>>>> origin/exowatt/main
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -1791,7 +1830,14 @@ type ShellThreadState = {
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
+<<<<<<< HEAD
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+||||||| b72740852f
+  readonly pendingRuntimeRequest: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null;
+=======
+  readonly pendingRuntimeRequest: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null;
+  readonly latestWorkspaceState: OrchestrationV2ThreadShell["latestWorkspaceState"];
+>>>>>>> origin/exowatt/main
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -1947,8 +1993,29 @@ function shellFromState(input: {
     lastErrorClass: input.state.lastErrorClass,
     lastErrorCode: input.state.lastErrorCode,
     usageLimitResetAt: input.state.usageLimitResetAt,
+<<<<<<< HEAD
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
+||||||| b72740852f
+    pendingRuntimeRequest:
+      input.state.pendingRuntimeRequest === null
+        ? null
+        : {
+            id: input.state.pendingRuntimeRequest.id,
+            kind: input.state.pendingRuntimeRequest.kind,
+            createdAt: input.state.pendingRuntimeRequest.createdAt,
+          },
+=======
+    pendingRuntimeRequest:
+      input.state.pendingRuntimeRequest === null
+        ? null
+        : {
+            id: input.state.pendingRuntimeRequest.id,
+            kind: input.state.pendingRuntimeRequest.kind,
+            createdAt: input.state.pendingRuntimeRequest.createdAt,
+          },
+    latestWorkspaceState: input.state.latestWorkspaceState,
+>>>>>>> origin/exowatt/main
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -5284,6 +5351,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    const hasHeldQueuedRun: ProjectionStoreV2Shape["hasHeldQueuedRun"] = (threadId) =>
+      sql<{ readonly held: number }>`
+        SELECT 1 AS held FROM orchestration_v2_projection_runs
+        WHERE thread_id = ${threadId} AND status = 'queued'
+          AND json_extract(payload_json, '$.queueHeld') = 1
+        LIMIT 1`.pipe(
+        Effect.map((rows) => rows.length > 0),
+        Effect.mapError(controlReadError(threadId)),
+      );
+
     const getMessageCount: ProjectionStoreV2Shape["getMessageCount"] = (threadId) =>
       sql<{
         count: number;
@@ -5903,6 +5980,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 LIMIT 1
               ) AS pending_secret_request_payload_json,
               (
+                SELECT item.payload_json
+                FROM orchestration_v2_projection_turn_items item
+                  INDEXED BY orchestration_v2_projection_turn_items_provider_turn_idx
+                WHERE item.thread_id = t.thread_id
+                  AND item.type = 'workspace_state'
+                  AND item.provider_turn_id = (
+                    SELECT turn.provider_turn_id
+                    FROM orchestration_v2_projection_provider_turns turn
+                    WHERE turn.thread_id = t.thread_id
+                    ORDER BY turn.rowid DESC LIMIT 1
+                  )
+                ORDER BY item.ordinal DESC LIMIT 1
+              ) AS latest_workspace_state_payload_json,
+              (
                 SELECT message.updated_at
                 FROM orchestration_v2_projection_messages message
                 WHERE message.thread_id = t.thread_id
@@ -6336,6 +6427,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         const thread = yield* decodeThreadPayload(row.payload_json);
         let pendingRuntimeRequest =
           row.pending_request_payload_json !== null
+<<<<<<< HEAD
             ? pendingRuntimeRequestSummary(
                 yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
               )
@@ -6349,6 +6441,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               yield* decodeTurnItemPayload(row.pending_secret_request_payload_json),
             ) ?? pendingRuntimeRequest;
         }
+||||||| b72740852f
+            ? yield* decodeRuntimeRequestPayload(row.pending_request_payload_json)
+            : row.pending_secret_request_payload_json !== null
+              ? secretRequestAsPendingInput(
+                  yield* decodeTurnItemPayload(row.pending_secret_request_payload_json),
+                )
+              : null;
+=======
+            ? yield* decodeRuntimeRequestPayload(row.pending_request_payload_json)
+            : row.pending_secret_request_payload_json !== null
+              ? secretRequestAsPendingInput(
+                  yield* decodeTurnItemPayload(row.pending_secret_request_payload_json),
+                )
+              : null;
+        const workspaceStateItem =
+          row.latest_workspace_state_payload_json === null
+            ? null
+            : yield* decodeTurnItemPayload(row.latest_workspace_state_payload_json);
+>>>>>>> origin/exowatt/main
         let terminalFailureItem =
           row.terminal_failure_payload_json === null
             ? null
@@ -6445,6 +6556,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             row.last_error,
           ),
           pendingRuntimeRequest,
+          latestWorkspaceState:
+            workspaceStateItem?.type === "workspace_state" ? workspaceStateItem.payload : null,
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null
@@ -6782,6 +6895,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getThreadProjection,
+<<<<<<< HEAD
       getTurnStartContext: readOnReader(getTurnStartContext),
       getTurnStartHistory: readOnReader(getTurnStartHistory),
       getRuntimeRecoveryProjection: readOnReader(getRuntimeRecoveryProjection),
@@ -6812,6 +6926,66 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getTimelinePage: readOnReader(getTimelinePage),
       getThreadHistoryPage: readOnReader(getThreadHistoryPage),
       searchThread: readOnReader(searchThread),
+||||||| b72740852f
+      getTurnStartContext,
+      getTurnStartHistory,
+      getRuntimeRecoveryProjection,
+      getRunningTurnContext,
+      getThreadProviderContext,
+      getRuntimeResponseContext,
+      getCheckpointContext,
+      getCheckpointCaptureContext,
+      getRunMessage,
+      canStartQueuedRun,
+      getPendingNativeUserInputs,
+      hasUnpairedRunInterruptRequest,
+      isNodeStored,
+      getMessageCount,
+      getNextTurnItemOrdinal,
+      getTurnItem,
+      getThreadRecords,
+      getRuntimeRequest,
+      getPlan,
+      getProviderControlContext,
+      getLimitRecoveryCandidates,
+      getRecoveryThreadIds,
+      getUnreadableThreadIds,
+      getThreadSnapshot,
+      getThreadSnapshotWindow,
+      getTimelinePage,
+      getThreadHistoryPage,
+      searchThread,
+=======
+      getTurnStartContext,
+      getTurnStartHistory,
+      getRuntimeRecoveryProjection,
+      getRunningTurnContext,
+      getThreadProviderContext,
+      getRuntimeResponseContext,
+      getCheckpointContext,
+      getCheckpointCaptureContext,
+      getRunMessage,
+      canStartQueuedRun,
+      hasHeldQueuedRun,
+      getPendingNativeUserInputs,
+      hasUnpairedRunInterruptRequest,
+      isNodeStored,
+      getMessageCount,
+      getNextTurnItemOrdinal,
+      getTurnItem,
+      getThreadRecords,
+      getRuntimeRequest,
+      getPlan,
+      getProviderControlContext,
+      getLimitRecoveryCandidates,
+      getRecoveryThreadIds,
+      getUnreadableThreadIds,
+      getThreadSnapshot,
+      getThreadSnapshotWindow,
+      getTimelinePage,
+      getThreadHistoryPage,
+      searchThread,
+>>>>>>> origin/exowatt/main
       searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),
     } satisfies ProjectionStoreV2Shape;
@@ -7415,6 +7589,7 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
           const providerThread = projection.providerThreads.find(
             (candidate) => candidate.id === target.providerThreadId,
           );
+<<<<<<< HEAD
           const checkpoint = projection.checkpoints.find(
             (candidate) => candidate.id === target.checkpointId,
           );
@@ -7433,6 +7608,69 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
             runsToRollback: [],
             rootNodes: [],
             staleCheckpoints: [],
+||||||| b72740852f
+        }),
+      getThreadProjection: (threadId) =>
+        Effect.gen(function* () {
+          const { projections: existing, providerThreadInstanceIds } = yield* Ref.get(replayState);
+          const readProjection = (
+            targetThreadId: ThreadId,
+            seenThreadIds: ReadonlySet<ThreadId>,
+          ): OrchestrationV2ThreadProjection | null => {
+            const projection = existing.get(targetThreadId);
+            if (!projection) {
+              return null;
+            }
+            const forkedFrom = projection.thread.forkedFrom;
+            if (forkedFrom?.type !== "run" || seenThreadIds.has(forkedFrom.threadId)) {
+              return withLocalVisibleTurnItems(projection);
+            }
+            const sourceProjection = readProjection(
+              forkedFrom.threadId,
+              new Set([...seenThreadIds, targetThreadId]),
+            );
+            return {
+              ...projection,
+              visibleTurnItems: buildVisibleTurnItems({
+                projection,
+                sourceProjection,
+              }),
+            };
+=======
+        }),
+      hasHeldQueuedRun: (threadId) =>
+        Effect.map(Ref.get(replayState), ({ projections }) =>
+          (projections.get(threadId)?.runs ?? []).some(
+            (run) => run.status === "queued" && run.queueHeld === true,
+          ),
+        ),
+      getThreadProjection: (threadId) =>
+        Effect.gen(function* () {
+          const { projections: existing, providerThreadInstanceIds } = yield* Ref.get(replayState);
+          const readProjection = (
+            targetThreadId: ThreadId,
+            seenThreadIds: ReadonlySet<ThreadId>,
+          ): OrchestrationV2ThreadProjection | null => {
+            const projection = existing.get(targetThreadId);
+            if (!projection) {
+              return null;
+            }
+            const forkedFrom = projection.thread.forkedFrom;
+            if (forkedFrom?.type !== "run" || seenThreadIds.has(forkedFrom.threadId)) {
+              return withLocalVisibleTurnItems(projection);
+            }
+            const sourceProjection = readProjection(
+              forkedFrom.threadId,
+              new Set([...seenThreadIds, targetThreadId]),
+            );
+            return {
+              ...projection,
+              visibleTurnItems: buildVisibleTurnItems({
+                projection,
+                sourceProjection,
+              }),
+            };
+>>>>>>> origin/exowatt/main
           };
           if (
             providerThread === undefined ||

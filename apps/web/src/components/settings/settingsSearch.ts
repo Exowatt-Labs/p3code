@@ -23,7 +23,7 @@ export type SettingsPath =
   | "/settings/projects"
   | "/settings/general"
   | "/settings/diagnostics"
-  | "/settings/appearance"
+  | "/settings/customize"
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
@@ -82,7 +82,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": "Diagnostics",
   "/settings/projects": "Project",
   "/settings/general": "General",
-  "/settings/appearance": "Appearance",
+  "/settings/customize": "Customize",
   "/settings/keybindings": "Keybindings",
   "/settings/snap-shot": "SnapShots",
   "/settings/providers": "Providers",
@@ -229,14 +229,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "color-scheme",
     title: "Color scheme",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["appearance light dark system mode"],
     targetId: "appearance",
   },
   {
     id: "theme",
     title: "Themes",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["appearance colors palette custom import"],
     targetId: "appearance",
   },
@@ -244,26 +244,26 @@ export const SETTINGS_SEARCH_ITEMS = [
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: "Contrast",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["colors borders interface"],
   },
   {
     // Prefixed because the slider control already owns the `glass-opacity` id.
     id: "setting-glass-opacity",
     title: "Glass opacity",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["transparent transparency solid menus dialogs composer"],
   },
   {
     id: "diff-color-scheme",
     title: "Diff colors",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["red green blue orange additions deletions changes counts palette colorblind"],
   },
   {
     id: "chat-width",
     title: "Chat width",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["wide full width column layout messages composer monitor"],
   },
   {
@@ -275,62 +275,129 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "panel-animations",
     title: "Panel animations",
-    to: "/settings/appearance",
+    to: "/settings/customize",
   },
   {
     id: "environment-identification",
     title: "Environment identification",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["dev nightly artwork pill label hide none"],
     targetId: "appearance-interface",
   },
   {
     id: "interface-font",
     title: "Interface font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size system sans"],
   },
   {
     id: "prompt-font",
     title: "Prompt font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size composer input"],
   },
   {
     id: "code-font",
     title: "Code font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size monospace code blocks diffs file previews"],
   },
   {
     id: "terminal-font",
     title: "Terminal font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size monospace output"],
   },
   {
     id: "font-smoothing",
     title: "Font smoothing",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography text grayscale anti aliasing macos thin"],
     macOnly: true,
   },
   {
     id: "word-wrap",
     title: "Word wrap",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["long lines code blocks tables diffs file previews"],
   },
   {
     id: "composer-context",
     title: "Composer context",
-    to: "/settings/appearance",
+    to: "/settings/customize",
+  },
+  // exowatt: P3's own Customize rows, blended into the same page.
+  {
+    id: "exowatt-accent",
+    title: "Exowatt accent",
+    to: "/settings/customize",
+    searchTerms: ["color sunrise orange signal brand blueprint"],
+  },
+  {
+    id: "exowatt-new-thread-sunrise",
+    title: "New-thread sunrise",
+    to: "/settings/customize",
+    searchTerms: ["background visual hero empty thread"],
+  },
+  {
+    id: "exowatt-status-light-blink",
+    title: "Status-light blink",
+    to: "/settings/customize",
+    searchTerms: ["animation pulse running indicator intensity"],
+  },
+  {
+    id: "exowatt-sidebar-density",
+    title: "Sidebar density",
+    to: "/settings/customize",
+    searchTerms: ["compact comfortable rows"],
+  },
+  {
+    id: "exowatt-sidebar-group-by-project",
+    title: "Group threads by project",
+    to: "/settings/customize",
+    searchTerms: ["sidebar sections flat stream"],
+  },
+  {
+    id: "exowatt-sidebar-project-sort",
+    title: "Project sort order",
+    to: "/settings/customize",
+    searchTerms: ["sidebar sections manual drag"],
+  },
+  {
+    id: "exowatt-sidebar-nest-dispatched",
+    title: "Nest dispatched threads",
+    to: "/settings/customize",
+    searchTerms: ["sidebar subagents children origin parent"],
+  },
+  {
+    id: "exowatt-sidebar-sort",
+    title: "Default thread sort",
+    to: "/settings/customize",
+    searchTerms: ["sidebar order recent activity created name status"],
+  },
+  {
+    id: "exowatt-session-state-callouts",
+    title: "Session-state callouts",
+    to: "/settings/customize",
+    searchTerms: ["phi chat header timeline card feads"],
+  },
+  {
+    id: "exowatt-orchestrator-tab",
+    title: "Orchestrator tab",
+    to: "/settings/customize",
+    searchTerms: ["experimental signals board"],
+  },
+  {
+    id: "exowatt-thread-signals",
+    title: "Thread signals for agents",
+    to: "/settings/customize",
+    searchTerms: ["experimental mcp t3_signal_emit orchestrator"],
   },
   {
     id: "project-grouping",
-    title: "Project grouping",
+    title: "Merge repositories across environments",
     to: "/settings/general",
-    searchTerms: ["combine matching repositories environments sidebar"],
+    searchTerms: ["combine matching repositories environments logical project"],
   },
   {
     id: "project-order",
@@ -424,7 +491,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Response streaming",
     to: "/settings/general",
     scope: "project-defaults",
-    searchTerms: ["output token paragraph buffered wait turn legacy"],
+    searchTerms: ["output token paragraph buffered wait turn live"],
   },
   {
     id: "hide-whitespace-changes",
@@ -631,15 +698,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "legacy-context-window-indicator",
-    title: "Context window indicator (legacy)",
+    title: "Context window indicator",
     to: "/settings/general",
     searchTerms: ["composer meter usage tokens circle old"],
-  },
-  {
-    id: "legacy-sidebar",
-    title: "Sidebar (legacy)",
-    to: "/settings/general",
-    searchTerms: ["project thread tree old flat list"],
   },
   {
     id: "keybindings",
@@ -718,6 +779,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     searchTerms: ["refresh availability versions auth state models background probes seconds off"],
     providerSettingsOnly: true,
+  },
+  {
+    id: "agent-p3-tools",
+    title: "Agent P3 tools",
+    to: "/settings/integrations",
+    searchTerms: [
+      "mcp p3 threads projects settings harness forward listen create agents sessions threads",
+    ],
   },
   {
     id: "agent-browser-access",
@@ -814,7 +883,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: "Open pull requests in T3 Code",
+    title: "Open pull requests in P3 Code",
     to: "/settings/integrations",
     searchTerms: [
       `pr links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
@@ -848,6 +917,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/source-control",
     scope: "project-defaults",
     searchTerms: ["pull request merge squash rebase last selected"],
+  },
+  {
+    id: "feads-token",
+    title: "feads token",
+    to: "/settings/integrations",
+    searchTerms: ["feads agent token bearer fdsa board beads agentwatch tracker connect secret"],
+  },
+  {
+    id: "feads-server",
+    title: "feads server",
+    to: "/settings/integrations",
+    searchTerms: ["feads url dashboard address host self-hosted"],
+  },
+  {
+    id: "feads-default-board",
+    title: "feads default board",
+    to: "/settings/integrations",
+    searchTerms: ["feads board id forca route file beads"],
+  },
+  {
+    id: "feads-connection",
+    title: "feads connection",
+    to: "/settings/integrations",
+    searchTerms: ["feads test token actor who am i verify identity"],
   },
   {
     id: "source-control",
@@ -1017,6 +1110,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "remote-health-check-timeout",
+    title: "Remote health-check timeout",
+    to: "/settings/connections",
+    searchTerms: ["ssh slow network latency connection reconnect seconds"],
+    desktopOnly: true,
+  },
+  {
     id: "remote-environments",
     title: "Environments",
     to: "/settings/connections",
@@ -1054,7 +1154,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/diagnostics": "environment",
   "/settings/projects": "project",
   "/settings/general": null,
-  "/settings/appearance": null,
+  "/settings/customize": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
@@ -1205,6 +1305,22 @@ export function searchSettings(
 
   return settingsForThisPlatform(items)
     .flatMap((item, index) => {
+<<<<<<< HEAD
+||||||| b72740852f
+      if (!isElectron && item.desktopOnly === true) return [];
+      if (item.releaseChannelOnly && !isElectron && HOSTED_APP_CHANNEL === null) return [];
+      if (item.macOnly && !isMacPlatform(platform)) return [];
+      if (item.windowsOnly && !isWindowsPlatform(platform)) return [];
+
+=======
+      if (!isElectron && item.desktopOnly === true) return [];
+      // exowatt: the desktop has no update track (Homebrew ships P3 updates); only a hosted
+      // channel build shows the row.
+      if (item.releaseChannelOnly && HOSTED_APP_CHANNEL === null) return [];
+      if (item.macOnly && !isMacPlatform(platform)) return [];
+      if (item.windowsOnly && !isWindowsPlatform(platform)) return [];
+
+>>>>>>> origin/exowatt/main
       const title = normalizeSearchText(item.title);
       const fields = [
         title,

@@ -315,6 +315,7 @@ export function startDesktopUpdateLaunchNotice(): () => void {
     followHandedOffServers(handedOff);
   }
 
+<<<<<<< HEAD
   let notifiedNotAppliedVersion: string | null = null;
   return appAtomRegistry.subscribe(
     desktopUpdateStateAtom,
@@ -333,4 +334,33 @@ export function startDesktopUpdateLaunchNotice(): () => void {
     },
     { immediate: true },
   );
+||||||| b72740852f
+  useEffect(() => {
+    if (notAppliedVersion === null || notifiedNotAppliedVersion === notAppliedVersion) return;
+    notifiedNotAppliedVersion = notAppliedVersion;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: "Update did not apply",
+        description: `T3 Code is still on ${APP_VERSION}. Install ${notAppliedVersion} again from the update button.`,
+      }),
+    );
+  }, [notAppliedVersion]);
+
+  return null;
+=======
+  useEffect(() => {
+    if (notAppliedVersion === null || notifiedNotAppliedVersion === notAppliedVersion) return;
+    notifiedNotAppliedVersion = notAppliedVersion;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: "Update did not apply",
+        description: `P3 Code is still on ${APP_VERSION}. Install ${notAppliedVersion} again from the update button.`,
+      }),
+    );
+  }, [notAppliedVersion]);
+
+  return null;
+>>>>>>> origin/exowatt/main
 }

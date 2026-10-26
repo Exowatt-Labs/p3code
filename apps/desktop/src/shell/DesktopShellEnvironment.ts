@@ -70,6 +70,7 @@ export class DesktopShellEnvironment extends Context.Service<
   {
     // Reuses the installation result; false leaves server hydration enabled.
     readonly installIntoProcess: Effect.Effect<boolean>;
+    readonly harnessEnvironment: Effect.Effect<EnvironmentPatch | undefined>;
   }
 >()("@t3tools/desktop/shell/DesktopShellEnvironment") {}
 
@@ -190,6 +191,9 @@ const knownWindowsCliDirs = (env: NodeJS.ProcessEnv): ReadonlyArray<string> => [
 
 const startMarker = (name: string) => `__T3CODE_ENV_${name}_START__`;
 const endMarker = (name: string) => `__T3CODE_ENV_${name}_END__`;
+const FULL_ENV_START_MARKER = "__T3CODE_FULL_ENV_START__";
+const FULL_ENV_END_MARKER = "__T3CODE_FULL_ENV_END__";
+const ENVIRONMENT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 const executableName = (command: string): string => command.split(/[\\/]/u).at(-1) ?? command;
 
@@ -203,6 +207,35 @@ const logShellEnvironmentCommandError = (
     }),
   );
 
+<<<<<<< HEAD
+||||||| b72740852f
+const capturePosixEnvironmentCommand = (names: ReadonlyArray<string>) =>
+  names
+    .map((name) => {
+      return [
+        `printf '%s\\n' '${startMarker(name)}'`,
+        `printenv ${name} || true`,
+        `printf '%s\\n' '${endMarker(name)}'`,
+      ].join("; ");
+    })
+    .join("; ");
+
+=======
+const capturePosixEnvironmentCommand = (names: ReadonlyArray<string>) =>
+  [
+    ...names.map((name) => {
+      return [
+        `printf '%s\\n' '${startMarker(name)}'`,
+        `printenv ${name} || true`,
+        `printf '%s\\n' '${endMarker(name)}'`,
+      ].join("; ");
+    }),
+    `printf '\\0%s\\0' '${FULL_ENV_START_MARKER}'`,
+    "env -0",
+    `printf '\\0%s\\0' '${FULL_ENV_END_MARKER}'`,
+  ].join("; ");
+
+>>>>>>> origin/exowatt/main
 const captureWindowsEnvironmentCommand = (names: ReadonlyArray<string>) =>
   [
     "$ErrorActionPreference = 'Stop'",
@@ -237,6 +270,31 @@ const extractEnvironment = (output: string, names: ReadonlyArray<string>): Envir
   }
 
   return environment;
+};
+
+export const parseNullSeparatedEnvironment = (output: string): EnvironmentPatch => {
+  const environment: EnvironmentPatch = {};
+
+  for (const entry of output.split("\0")) {
+    const separator = entry.indexOf("=");
+    if (separator <= 0) continue;
+
+    const name = entry.slice(0, separator);
+    if (!ENVIRONMENT_NAME_PATTERN.test(name)) continue;
+    environment[name] = entry.slice(separator + 1);
+  }
+
+  return environment;
+};
+
+const extractFullEnvironment = (output: string): EnvironmentPatch => {
+  const startBoundary = `\0${FULL_ENV_START_MARKER}\0`;
+  const endBoundary = `\0${FULL_ENV_END_MARKER}\0`;
+  const start = output.indexOf(startBoundary);
+  if (start === -1) return {};
+  const valueStart = start + startBoundary.length;
+  const end = output.indexOf(endBoundary, valueStart);
+  return end === -1 ? {} : parseNullSeparatedEnvironment(output.slice(valueStart, end));
 };
 
 const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(function* (input: {
@@ -304,9 +362,15 @@ const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(
   return "";
 });
 
+interface LoginShellEnvironmentCapture {
+  readonly allowlisted: EnvironmentPatch;
+  readonly full: EnvironmentPatch;
+}
+
 const readLoginShellEnvironment = (
   shell: string,
   names: ReadonlyArray<string>,
+<<<<<<< HEAD
 ): Effect.Effect<EnvironmentPatch, never, ChildProcessSpawner.ChildProcessSpawner> =>
   names.length === 0
     ? Effect.succeed({})
@@ -316,6 +380,30 @@ const readLoginShellEnvironment = (
         args: ["-ilc", buildEnvironmentCaptureCommand(shell, names)],
         timeout: LOGIN_SHELL_TIMEOUT,
       }).pipe(Effect.map((output) => extractEnvironment(output, names)));
+||||||| b72740852f
+): Effect.Effect<EnvironmentPatch, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  names.length === 0
+    ? Effect.succeed({})
+    : runCommandOutput({
+        probe: "login-shell",
+        command: shell,
+        args: ["-ilc", capturePosixEnvironmentCommand(names)],
+        timeout: LOGIN_SHELL_TIMEOUT,
+      }).pipe(Effect.map((output) => extractEnvironment(output, names)));
+=======
+): Effect.Effect<LoginShellEnvironmentCapture, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  runCommandOutput({
+    probe: "login-shell",
+    command: shell,
+    args: ["-ilc", capturePosixEnvironmentCommand(names)],
+    timeout: LOGIN_SHELL_TIMEOUT,
+  }).pipe(
+    Effect.map((output) => ({
+      allowlisted: extractEnvironment(output, names),
+      full: extractFullEnvironment(output),
+    })),
+  );
+>>>>>>> origin/exowatt/main
 
 const readLaunchctlPath = runCommandOutput({
   probe: "launchctl-path",
@@ -391,18 +479,18 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
   function* (
     config: ShellEnvironmentConfig,
   ): Effect.fn.Return<
-    void,
+    EnvironmentPatch,
     never,
     ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
   > {
     const fileSystem = yield* FileSystem.FileSystem;
     const shellEnvironment: EnvironmentPatch = {};
+    const fullEnvironment: EnvironmentPatch = {};
 
     for (const shell of listLoginShellCandidates(config.platform, config.env.SHELL)) {
-      Object.assign(
-        shellEnvironment,
-        yield* readLoginShellEnvironment(shell, LOGIN_SHELL_ENV_NAMES),
-      );
+      const capture = yield* readLoginShellEnvironment(shell, LOGIN_SHELL_ENV_NAMES);
+      Object.assign(shellEnvironment, capture.allowlisted);
+      Object.assign(fullEnvironment, capture.full);
       if (shellEnvironment.PATH) break;
     }
 
@@ -489,23 +577,60 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
         }
       }
     }
+
+    return reconcileHarnessEnvironment(fullEnvironment, config.env);
   },
 );
+
+/**
+ * The harness base environment is the raw login-shell capture, but the allowlisted
+ * names above were deliberately reconciled with the inherited desktop values (PATH
+ * merged with the launcher PATH, an inherited SSH_AUTH_SOCK kept, the macOS UTF-8
+ * locale fallback, a discovered DBus address). Harness children must see those
+ * same resolved values, otherwise a phi found only through the launcher PATH becomes
+ * unresolvable and the locale fix silently stops applying to agents.
+ */
+export const reconcileHarnessEnvironment = (
+  fullEnvironment: EnvironmentPatch,
+  reconciled: NodeJS.ProcessEnv,
+): EnvironmentPatch => {
+  if (Object.keys(fullEnvironment).length === 0) return fullEnvironment;
+  const result: EnvironmentPatch = { ...fullEnvironment };
+  for (const name of [...LOGIN_SHELL_ENV_NAMES, "LC_CTYPE"]) {
+    const value = reconciled[name];
+    if (value !== undefined && value !== "") result[name] = value;
+  }
+  return result;
+};
+
+interface ShellEnvironmentInstallation {
+  /** Whether the login/profile environment was installed; false leaves server hydration enabled. */
+  readonly installed: boolean;
+  /** exowatt: the full login-shell capture handed to harness children (Feads/MCP credentials). */
+  readonly harnessEnvironment: EnvironmentPatch | undefined;
+}
 
 const installShellEnvironment = (
   config: ShellEnvironmentConfig,
 ): Effect.Effect<
-  boolean,
+  ShellEnvironmentInstallation,
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
 > => {
   if (config.platform === "win32") {
-    return installWindowsEnvironment(config);
+    return installWindowsEnvironment(config).pipe(
+      Effect.map((installed) => ({ installed, harnessEnvironment: undefined })),
+    );
   }
   if (config.platform === "darwin" || config.platform === "linux") {
-    return installPosixEnvironment(config).pipe(Effect.as(true));
+    return installPosixEnvironment(config).pipe(
+      Effect.map((environment) => ({
+        installed: true,
+        harnessEnvironment: Object.keys(environment).length > 0 ? environment : undefined,
+      })),
+    );
   }
-  return Effect.succeed(false);
+  return Effect.succeed({ installed: false, harnessEnvironment: undefined });
 };
 
 /** @public */
@@ -513,19 +638,29 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  let capturedHarnessEnvironment: EnvironmentPatch | undefined;
   const installIntoProcess: DesktopShellEnvironment["Service"]["installIntoProcess"] =
     yield* Effect.cached(
       installShellEnvironment({
         env: process.env,
         platform: environment.platform,
       }).pipe(
+        Effect.tap(({ harnessEnvironment: captured }) =>
+          Effect.sync(() => {
+            capturedHarnessEnvironment = captured;
+          }),
+        ),
+        Effect.map(({ installed }) => installed),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.withSpan("desktop.shellEnvironment.installIntoProcess"),
       ),
     );
+  const harnessEnvironment = Effect.sync(() =>
+    capturedHarnessEnvironment === undefined ? undefined : { ...capturedHarnessEnvironment },
+  );
 
-  return DesktopShellEnvironment.of({ installIntoProcess });
+  return DesktopShellEnvironment.of({ installIntoProcess, harnessEnvironment });
 });
 
 export const layer = Layer.effect(DesktopShellEnvironment, make);

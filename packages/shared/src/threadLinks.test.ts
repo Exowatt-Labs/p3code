@@ -3,6 +3,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import {
   formatThreadLink,
+<<<<<<< HEAD
   parseThreadLinkHref,
   relabelThreadLinks,
   resolveThreadLinkRef,
@@ -42,6 +43,15 @@ describe("thread link destinations", () => {
     expect(resolveThreadLinkRef(source, [ref("remote", "other-chat")])).toBeNull();
   });
 });
+||||||| b72740852f
+import { formatThreadLink, parseThreadLinkHref, relabelThreadLinks } from "./threadLinks.ts";
+=======
+  isThreadLinkHref,
+  parseP3ThreadLinkHref,
+  parseThreadLinkHref,
+  relabelThreadLinks,
+} from "./threadLinks.ts";
+>>>>>>> origin/exowatt/main
 
 describe("thread links", () => {
   it("takes the thread id verbatim, percent escapes included", () => {
@@ -110,4 +120,43 @@ describe("thread links", () => {
     expect(formatThreadLink("t1", "Fix [ci] \\ build")).toBe("[Fix ci build](t3-thread://v1/t1)");
     expect(formatThreadLink("t1", " ] ")).toBe("[t1](t3-thread://v1/t1)");
   });
+<<<<<<< HEAD
+||||||| b72740852f
+
+  it("relabels links with the current title and leaves unknown threads alone", () => {
+    const titles = new Map([["renamed", "Fix [the] build\nnow"]]);
+    expect(
+      relabelThreadLinks(
+        "See [Old name](t3-thread://v1/renamed) and [Gone](t3-thread://v1/deleted).",
+        (threadId) => titles.get(threadId),
+      ),
+    ).toBe("See [Fix the build now](t3-thread://v1/renamed) and [Gone](t3-thread://v1/deleted).");
+  });
+=======
+
+  it("relabels links with the current title and leaves unknown threads alone", () => {
+    const titles = new Map([["renamed", "Fix [the] build\nnow"]]);
+    expect(
+      relabelThreadLinks(
+        "See [Old name](t3-thread://v1/renamed) and [Gone](t3-thread://v1/deleted).",
+        (threadId) => titles.get(threadId),
+      ),
+    ).toBe("See [Fix the build now](t3-thread://v1/renamed) and [Gone](t3-thread://v1/deleted).");
+  });
+
+  it("parses P3 thread links, percent-decoding the id segment", () => {
+    expect(parseP3ThreadLinkHref("p3://thread/thread-1")).toBe("thread-1");
+    expect(parseP3ThreadLinkHref("p3://thread/thread%3Aproject%3A1%29")).toBe("thread:project:1)");
+    expect(parseP3ThreadLinkHref("p3://thread/")).toBeNull();
+    expect(parseP3ThreadLinkHref("p3://thread/a/b")).toBeNull();
+    expect(parseP3ThreadLinkHref("p3://thread/%E0%A4%A")).toBeNull();
+    expect(parseP3ThreadLinkHref("t3-thread://v1/thread-1")).toBeNull();
+  });
+
+  it("recognizes both thread-link forms", () => {
+    expect(isThreadLinkHref("p3://thread/thread-1")).toBe(true);
+    expect(isThreadLinkHref("t3-thread://v1/thread-1")).toBe(true);
+    expect(isThreadLinkHref("https://example.com/thread-1")).toBe(false);
+  });
+>>>>>>> origin/exowatt/main
 });

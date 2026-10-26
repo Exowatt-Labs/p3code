@@ -44,11 +44,21 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
+  GEN_UI_FENCE_LANGUAGE,
   type ServerConfig,
   type ScopedThreadRef,
   type ServerProviderSkill,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
+<<<<<<< HEAD
+||||||| b72740852f
+import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
+import { githubMediaFetchUrl } from "@t3tools/shared/githubMedia";
+=======
+import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
+import { ExowattGenUiFence } from "./exowatt/genui/ExowattGenUiFence";
+import { githubMediaFetchUrl } from "@t3tools/shared/githubMedia";
+>>>>>>> origin/exowatt/main
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -90,7 +100,11 @@ import { createIncrementalMarkdownPlugin } from "../markdown-incremental";
 import { defaultUrlTransform } from "react-markdown";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import {
+  isThreadLinkHref,
+  parseP3ThreadLinkHref,
+  parseThreadLinkHref,
+} from "@t3tools/shared/threadLinks";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink } from "./chat/MarkdownThreadLink";
 import { mathKind } from "@t3tools/shared/markdownMath";
@@ -639,7 +653,7 @@ function useChatMarkdownState({
   const markdownUrlTransform = (href: string) => {
     if (parseAssistantCitationHref(href)) return href;
     if (parseComposerContextHref(href)) return href;
-    if (parseThreadLinkHref(href)) return href;
+    if (isThreadLinkHref(href)) return href;
     if (isWindowsDrivePathHref(href)) return href;
     return rewriteMarkdownFileUriHref(href) ?? defaultUrlTransform(href);
   };
@@ -1059,11 +1073,23 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
     if (citation) return <AssistantCitationChip citation={citation} />;
-    const linkedThreadId = href ? parseThreadLinkHref(href) : null;
+    // exowatt: P3 agents write `p3://thread/<id>`; it renders like upstream's thread links.
+    const p3LinkedThreadId = href ? parseP3ThreadLinkHref(href) : null;
+    const linkedThreadId = href ? (parseThreadLinkHref(href) ?? p3LinkedThreadId) : null;
     if (linkedThreadId) {
       const label = hastPlainTextDeep(node) || linkedThreadId;
+      // A p3:// link that names no thread here keeps its href, so the app-wide
+      // thread-link handler can still resolve it in another environment.
+      const fallbackHref = p3LinkedThreadId !== null ? href : undefined;
       return environmentId ? (
-        <MarkdownThreadLink environmentId={environmentId} threadId={linkedThreadId} label={label} />
+        <MarkdownThreadLink
+          environmentId={environmentId}
+          threadId={linkedThreadId}
+          label={label}
+          fallbackHref={fallbackHref}
+        />
+      ) : fallbackHref ? (
+        <a href={fallbackHref}>{label}</a>
       ) : (
         <span>{label}</span>
       );
@@ -1510,6 +1536,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
     return <MarkdownDetails open={detailsOpen}>{children}</MarkdownDetails>;
   },
   pre: function MarkdownPre({ node, children, ...props }) {
+<<<<<<< HEAD
     const {
       resolvedTheme,
       diffThemeName,
@@ -1519,6 +1546,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
       inline,
       mathEnabled,
     } = use(ChatMarkdownRendererContext);
+||||||| b72740852f
+    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand } = use(
+      ChatMarkdownRendererContext,
+    );
+=======
+    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand, threadRef } =
+      use(ChatMarkdownRendererContext);
+>>>>>>> origin/exowatt/main
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
@@ -1557,6 +1592,26 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
+    // exowatt: generated UI (```p3-ui), drawn only while the Orchestrator tab is on.
+    if (language === GEN_UI_FENCE_LANGUAGE) {
+      return (
+        <ExowattGenUiFence
+          code={codeBlock.code}
+          isStreaming={isStreaming}
+          environmentId={threadRef?.environmentId ?? null}
+        >
+          <MarkdownCodeBlock
+            code={codeBlock.code}
+            language={language}
+            fenceTitle={fenceTitle}
+            theme={resolvedTheme}
+            isStreaming={isStreaming}
+          >
+            {highlightedCode}
+          </MarkdownCodeBlock>
+        </ExowattGenUiFence>
+      );
+    }
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock

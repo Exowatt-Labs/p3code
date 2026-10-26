@@ -17,6 +17,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
@@ -551,8 +552,12 @@ const makeCodexAdapter = (capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>) =
       }),
   }) satisfies ProviderAdapter.ProviderAdapterV2["Service"];
 
-const waitForIdle = Effect.fn("LegacyV1Cutover.waitForIdle")(function* (threadId: ThreadId) {
+const dispatchAndAwaitIdle = Effect.fn("LegacyV1Cutover.dispatchAndAwaitIdle")(function* (
+  threadId: ThreadId,
+  command: Parameters<Orchestrator.OrchestratorV2Shape["dispatch"]>[0],
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+<<<<<<< HEAD
   const eventSink = yield* EventSink.EventSinkV2;
   const isIdle = (projection: OrchestrationV2ThreadProjection) =>
     projection.runs.every(
@@ -562,7 +567,38 @@ const waitForIdle = Effect.fn("LegacyV1Cutover.waitForIdle")(function* (threadId
   const current = yield* orchestrator.getThreadProjection(threadId);
   if (isIdle(current)) {
     return current;
+||||||| b72740852f
+  for (let attempt = 0; attempt < 1_000; attempt += 1) {
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    if (
+      projection.runs.every(
+        (run) => !["queued", "starting", "running", "waiting"].includes(run.status),
+      )
+    ) {
+      return projection;
+    }
+    yield* Effect.sleep("5 millis");
+=======
+  const terminal = yield* orchestrator.streamDomainEvents.pipe(
+    Stream.filter(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.threadId === threadId &&
+        ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status),
+    ),
+    Stream.runHead,
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  yield* orchestrator.dispatch(command);
+  const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+  yield* worker.drain();
+  const event = yield* Fiber.join(terminal);
+  assert.equal(event._tag, "Some", "the dispatched continuation must emit a terminal receipt");
+  if (event._tag === "Some" && event.value.type === "run.updated") {
+    assert.equal(event.value.payload.status, "completed");
+>>>>>>> origin/exowatt/main
   }
+<<<<<<< HEAD
   // Projections commit with their events, so each later event is the only time to re-read.
   const [idle] = yield* eventSink.stream({ afterSequence }).pipe(
     Stream.mapEffect(() => orchestrator.getThreadProjection(threadId)),
@@ -576,6 +612,12 @@ const waitForIdle = Effect.fn("LegacyV1Cutover.waitForIdle")(function* (threadId
     );
   }
   return idle;
+||||||| b72740852f
+  return yield* Effect.die(new Error("Cutover test timed out waiting for idle"));
+=======
+  yield* worker.drain();
+  return yield* orchestrator.getThreadProjection(threadId);
+>>>>>>> origin/exowatt/main
 });
 
 const layerBoot = (input: {
@@ -678,7 +720,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
               const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
               const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
               const projections = yield* ProjectionStore.ProjectionStoreV2;
-              const orchestrator = yield* Orchestrator.OrchestratorV2;
 
               assert.equal(yield* importer.pendingThreadCount, ALL_THREADS.length);
               const shellImport = yield* importer.reconcileShells;
@@ -818,7 +859,9 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 ["message:cutover:interrupted:2", 2, "interrupted"],
               ]);
 
-              yield* orchestrator.dispatch({
+              // First continuation of a migrated thread: a fresh provider session
+              // receives the newest transcript suffix inside the 32k handoff.
+              const continued = yield* dispatchAndAwaitIdle(longThreadId, {
                 type: "message.dispatch",
                 createdBy: "user",
                 creationSource: "web",
@@ -829,7 +872,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 attachments: [],
                 dispatchMode: { type: "start_immediately" },
               });
-              const continued = yield* waitForIdle(longThreadId);
 
               const runs = continued.runs.filter((run) => run.ordinal >= 1);
               assert.equal(runs.at(-1)?.status, "completed");
@@ -846,7 +888,10 @@ describe("orchestration v2 legacy v1 cutover", () => {
               assert.include(turns[0]!.text, "Context handoff (manual_context):");
               assert.include(turns[0]!.text, `User message:\n${CONTINUATION_PROMPT}`);
 
-              yield* orchestrator.dispatch({
+              // The next continuation reuses the provider thread without a new
+              // handoff: the imported context is only reissued until a v2 run
+              // completes.
+              const continuedAgain = yield* dispatchAndAwaitIdle(longThreadId, {
                 type: "message.dispatch",
                 createdBy: "user",
                 creationSource: "web",
@@ -857,7 +902,6 @@ describe("orchestration v2 legacy v1 cutover", () => {
                 attachments: [],
                 dispatchMode: { type: "start_immediately" },
               });
-              const continuedAgain = yield* waitForIdle(longThreadId);
               assert.equal(continuedAgain.contextHandoffs.length, 1);
               assert.equal((yield* Ref.get(capturedTurns)).length, 2);
 

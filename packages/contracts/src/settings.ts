@@ -20,7 +20,12 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
-import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
+import {
+  EnvironmentMachineKind,
+  ScopedThreadRef,
+  ThreadEnvMode,
+  WorktreeSubmodules,
+} from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
@@ -64,6 +69,59 @@ export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = "upda
 export const SidebarThreadSortOrder = Schema.Literals(["updated_at", "created_at"]);
 export type SidebarThreadSortOrder = typeof SidebarThreadSortOrder.Type;
 const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = "updated_at";
+
+// exowatt: "manual" is upstream's drag order (activeOrderKey) on v2; the
+// other modes ignore order keys. "activity" stays the P3 default.
+export const ExowattSidebarThreadSortMode = Schema.Literals([
+  "activity",
+  "created_at",
+  "name",
+  "status",
+  "manual",
+]);
+export type ExowattSidebarThreadSortMode = typeof ExowattSidebarThreadSortMode.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE: ExowattSidebarThreadSortMode = "activity";
+
+export const ExowattSidebarThreadFilter = Schema.Literals([
+  "all",
+  "running",
+  "needs-attention",
+  "pinned",
+]);
+export type ExowattSidebarThreadFilter = typeof ExowattSidebarThreadFilter.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER: ExowattSidebarThreadFilter = "all";
+
+// Sidebar filter control (next to the sort control): a single-choice activity
+// window plus three independent toggles. "all" keeps every thread, matching the
+// pre-filter sidebar.
+export const ExowattSidebarFilterWindow = Schema.Literals(["all", "24h", "48h", "7d"]);
+export type ExowattSidebarFilterWindow = typeof ExowattSidebarFilterWindow.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW: ExowattSidebarFilterWindow = "all";
+
+export const ExowattAccent = Schema.Literals(["sunrise", "amber", "ocean", "orchid"]);
+export type ExowattAccent = typeof ExowattAccent.Type;
+export const DEFAULT_EXOWATT_ACCENT: ExowattAccent = "sunrise";
+
+export const ExowattStatusLightBlink = Schema.Literals(["off", "subtle", "standard", "strong"]);
+export type ExowattStatusLightBlink = typeof ExowattStatusLightBlink.Type;
+export const DEFAULT_EXOWATT_STATUS_LIGHT_BLINK: ExowattStatusLightBlink = "standard";
+
+export const ExowattSidebarDensity = Schema.Literals(["comfortable", "compact"]);
+export type ExowattSidebarDensity = typeof ExowattSidebarDensity.Type;
+// Compact is the P3 default: single-line thread rows in the default sidebar.
+export const DEFAULT_EXOWATT_SIDEBAR_DENSITY: ExowattSidebarDensity = "compact";
+
+// Order of the per-project sections when the default sidebar groups by
+// project. Separate from upstream's `sidebarProjectSortOrder` (which the
+// command palette and legacy tree still use) because it adds "name".
+export const ExowattSidebarProjectSort = Schema.Literals([
+  "activity",
+  "created_at",
+  "name",
+  "manual",
+]);
+export type ExowattSidebarProjectSort = typeof ExowattSidebarProjectSort.Type;
+export const DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT: ExowattSidebarProjectSort = "activity";
 
 export const SidebarProjectGroupingMode = Schema.Literals([
   "repository",
@@ -285,6 +343,9 @@ export const LoadBalancingWeights = Schema.Record(
 );
 
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
+export const RemoteHealthCheckTimeoutSeconds = Schema.Literals([1, 2, 5, 10, 30]);
+export type RemoteHealthCheckTimeoutSeconds = typeof RemoteHealthCheckTimeoutSeconds.Type;
+export const DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS: RemoteHealthCheckTimeoutSeconds = 1;
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
@@ -306,7 +367,7 @@ export type ModelPreferences = {
   readonly providerModelPreferences: typeof ProviderModelPreferences.Type;
 };
 
-export const ClientSettingsSchema = Schema.Struct({
+export const ClientSettingsFields = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -317,6 +378,9 @@ export const ClientSettingsSchema = Schema.Struct({
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
   loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   loadBalancingWeights: LoadBalancingWeights.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  remoteHealthCheckTimeoutSeconds: RemoteHealthCheckTimeoutSeconds.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS)),
+  ),
   appearanceContrast: AppearanceContrast.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),
@@ -383,6 +447,19 @@ export const ClientSettingsSchema = Schema.Struct({
   environmentIdentificationMode: EnvironmentIdentificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE)),
   ),
+  "exowatt.accent": ExowattAccent.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_ACCENT)),
+  ),
+  "exowatt.newThreadSunrise": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  "exowatt.sidebarDensity": ExowattSidebarDensity.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_DENSITY)),
+  ),
+  "exowatt.sidebarSort": ExowattSidebarThreadSortMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_SORT_MODE)),
+  ),
+  "exowatt.statusLightBlink": ExowattStatusLightBlink.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_STATUS_LIGHT_BLINK)),
+  ),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
@@ -424,7 +501,16 @@ export const ClientSettingsSchema = Schema.Struct({
   pullRequestLinksOpenInApp: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   planModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  contextWindowMeterEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Retired upstream switch for the context-window meter. Upstream defaulted it
+  // off and the desktop app wrote that default back to disk for everyone, so a
+  // persisted value carries no intent; `migrateLegacyClientSettingsInput`
+  // drops it and the ring is governed by `exowatt.contextWindowMeterHidden`.
+  contextWindowMeterEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Exowatt: the context-window ring next to the send button is on for every
+  // provider (Claude, Codex, Phi); this is the opt-out.
+  "exowatt.contextWindowMeterHidden": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   composerCollapseOnScroll: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   composerRichTextEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sendShortcut: Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"]).pipe(
@@ -449,6 +535,44 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   sidebarThreadSortOrder: SidebarThreadSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_SORT_ORDER)),
+  ),
+  // P3 default-sidebar layout: section the stream by project. Off keeps
+  // upstream's flat stream; the legacy-sidebar migration below turns it on for
+  // users whose layout was project-grouped.
+  "exowatt.sidebarGroupByProject": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.workspaceStateCallouts": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  "exowatt.sidebarNestDispatched": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  // P3 sidebar filter control. Defaults are "show everything", so a fresh
+  // client renders exactly the unfiltered sidebar.
+  "exowatt.sidebarFilterWindow": ExowattSidebarFilterWindow.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_FILTER_WINDOW)),
+  ),
+  "exowatt.sidebarFilterThisDevice": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarFilterNeedsMe": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarFilterHideSettled": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  "exowatt.sidebarProjectSort": ExowattSidebarProjectSort.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_PROJECT_SORT)),
+  ),
+  // Experimental Orchestrator tab (P3). Off renders exactly the sidebar without it.
+  "exowatt.orchestratorTab": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // The thread the Orchestrator tab chats with; null means the first pinned thread.
+  "exowatt.orchestratorThread": Schema.NullOr(ScopedThreadRef).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  exowattSidebarThreadFilter: ExowattSidebarThreadFilter.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_THREAD_FILTER)),
   ),
   sidebarThreadPreviewCount: SidebarThreadPreviewCount.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_PREVIEW_COUNT)),
@@ -476,9 +600,194 @@ export const ClientSettingsSchema = Schema.Struct({
   // The quieter sidebar, composer and panel design. Off keeps the classic look.
   redesignEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
+
+// `exowatt.sidebarSort` (Customize page) and the sidebar header briefly wrote
+// two keys for the same preference, and the header's group-by toggle likewise
+// predates its `exowatt.*` key. The old keys are gone; a persisted value under
+// either is carried over once, on read, unless the surviving key is set.
+const LEGACY_EXOWATT_SIDEBAR_SORT_KEY = "exowattSidebarThreadSortMode";
+const LEGACY_EXOWATT_SIDEBAR_GROUP_KEY = "exowattSidebarThreadGroupByProject";
+export function migrateLegacyClientSettingsInput(input: unknown): unknown {
+  if (typeof input !== "object" || input === null) {
+    return input;
+  }
+  const {
+    [LEGACY_EXOWATT_SIDEBAR_SORT_KEY]: legacySort,
+    [LEGACY_EXOWATT_SIDEBAR_GROUP_KEY]: legacyGroup,
+    ...rest
+  } = input as Record<string, unknown>;
+  if (LEGACY_EXOWATT_SIDEBAR_SORT_KEY in input && !("exowatt.sidebarSort" in rest)) {
+    rest["exowatt.sidebarSort"] = legacySort;
+  }
+  if (LEGACY_EXOWATT_SIDEBAR_GROUP_KEY in input && !("exowatt.sidebarGroupByProject" in rest)) {
+    rest["exowatt.sidebarGroupByProject"] = legacyGroup;
+  }
+  // P3 retired the legacy per-project sidebar: a persisted opt-in flips off
+  // unconditionally so nobody lands on it again. That layout was grouped by
+  // project, so the default sidebar starts grouped for those users unless they
+  // already chose a grouping for it.
+  if (rest.legacySidebarEnabled === true) {
+    rest.legacySidebarEnabled = false;
+    if (!("exowatt.sidebarGroupByProject" in rest)) {
+      rest["exowatt.sidebarGroupByProject"] = true;
+    }
+  }
+  // Upstream's context-meter switch defaulted off and was persisted as such
+  // for every user, so its stored value says nothing about what they wanted.
+  // Drop it; `exowatt.contextWindowMeterHidden` is the only opt-out that counts.
+  delete rest.contextWindowMeterEnabled;
+  return rest;
+}
+// Accepts any persisted input at runtime (retired keys included), but is typed
+// as the fields' encoded shape so `Schema.encodeSync(ClientSettingsSchema)`
+// keeps returning a typed object instead of `unknown`.
+const ClientSettingsPersistedInput = Schema.Unknown as unknown as Schema.Codec<
+  typeof ClientSettingsFields.Encoded
+>;
+export const ClientSettingsSchema = ClientSettingsPersistedInput.pipe(
+  Schema.decodeTo(
+    ClientSettingsFields,
+    SchemaTransformation.transform({
+      decode: (input) =>
+        migrateLegacyClientSettingsInput(input) as typeof ClientSettingsFields.Encoded,
+      encode: (settings) => settings,
+    }),
+  ),
+);
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
+
+// ── Client Settings Patch ───────────────────────────────────────
+
+export const ClientSettingsPatch = Schema.Struct({
+  chatWidth: Schema.optionalKey(ChatWidth),
+  loadBalancingEnabled: Schema.optionalKey(Schema.Boolean),
+  loadBalancingWeights: Schema.optionalKey(LoadBalancingWeights),
+  remoteHealthCheckTimeoutSeconds: Schema.optionalKey(RemoteHealthCheckTimeoutSeconds),
+  appearanceContrast: Schema.optionalKey(AppearanceContrast),
+  browserDefaultViewport: Schema.optionalKey(PreviewViewportSetting),
+  browserDefaultZoomFactor: Schema.optionalKey(PreviewZoomFactor),
+  browserDefaultAppearance: Schema.optionalKey(PreviewAppearancePreference),
+  panelAnimationDurationMs: Schema.optionalKey(PanelAnimationDurationMs),
+  browserLinkTarget: Schema.optionalKey(BrowserLinkTarget),
+  browserProfiles: Schema.optionalKey(Schema.Array(BrowserProfile)),
+  browserDefaultProfileId: Schema.optionalKey(BrowserProfileId),
+  browserRecordingFrameRate: Schema.optionalKey(BrowserRecordingFrameRate),
+  browserRecordingShowKeyPresses: Schema.optionalKey(Schema.Boolean),
+  browserRecordingShowMousePresses: Schema.optionalKey(Schema.Boolean),
+  browserAutoShowFloatingPreview: Schema.optionalKey(Schema.Boolean),
+  confirmQuit: Schema.optionalKey(QuitConfirmationMode),
+  confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
+  confirmThreadDelete: Schema.optionalKey(Schema.Boolean),
+  confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
+  diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
+  diffLayout: Schema.optionalKey(DiffLayout),
+  environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
+  "exowatt.accent": Schema.optionalKey(ExowattAccent),
+  "exowatt.newThreadSunrise": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarDensity": Schema.optionalKey(ExowattSidebarDensity),
+  "exowatt.sidebarSort": Schema.optionalKey(ExowattSidebarThreadSortMode),
+  "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),
+  glassOpacity: Schema.optionalKey(GlassOpacity),
+  fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
+  fontSizePrompt: Schema.optionalKey(PromptFontSize),
+  fontSizeCode: Schema.optionalKey(CodeFontSize),
+  fontSizeTerminal: Schema.optionalKey(TerminalFontSize),
+  fontFamilyCode: Schema.optionalKey(FontFamilyPreference),
+  fontFamilyComposer: Schema.optionalKey(FontFamilyPreference),
+  fontFamilySans: Schema.optionalKey(FontFamilyPreference),
+  fontFamilyTerminal: Schema.optionalKey(FontFamilyPreference),
+  fontSmoothing: Schema.optionalKey(Schema.Boolean),
+  persistComposerContextStrip: Schema.optionalKey(Schema.Boolean),
+  onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  favorites: Schema.optionalKey(ModelFavorites),
+  providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
+  planModeEnabled: Schema.optionalKey(Schema.Boolean),
+  contextWindowMeterEnabled: Schema.optionalKey(Schema.Boolean),
+  "exowatt.contextWindowMeterHidden": Schema.optionalKey(Schema.Boolean),
+  composerCollapseOnScroll: Schema.optionalKey(Schema.Boolean),
+  composerRichTextEnabled: Schema.optionalKey(Schema.Boolean),
+  sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
+  proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
+  showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
+  legacySidebarEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
+  sidebarProjectGroupingOverrides: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
+  ),
+  sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
+  sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
+  "exowatt.sidebarGroupByProject": Schema.optionalKey(Schema.Boolean),
+  "exowatt.workspaceStateCallouts": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarNestDispatched": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarFilterWindow": Schema.optionalKey(ExowattSidebarFilterWindow),
+  "exowatt.sidebarFilterThisDevice": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarFilterNeedsMe": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarFilterHideSettled": Schema.optionalKey(Schema.Boolean),
+  "exowatt.sidebarProjectSort": Schema.optionalKey(ExowattSidebarProjectSort),
+  "exowatt.orchestratorTab": Schema.optionalKey(Schema.Boolean),
+  "exowatt.orchestratorThread": Schema.optionalKey(Schema.NullOr(ScopedThreadRef)),
+  exowattSidebarThreadFilter: Schema.optionalKey(ExowattSidebarThreadFilter),
+  sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
+  timestampFormat: Schema.optionalKey(TimestampFormat),
+  wordWrap: Schema.optionalKey(Schema.Boolean),
+  notificationMode: Schema.optionalKey(NotificationMode),
+  inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
+  diffColorScheme: Schema.optionalKey(DiffColorScheme),
+  diffFilesCollapsed: Schema.optionalKey(Schema.Boolean),
+  pullRequestMergeMethodOverrides: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, PullRequestMergeMethod),
+  ),
+  pullRequestLinksOpenInApp: Schema.optionalKey(Schema.Boolean),
+  followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
+  snapShotEnabled: Schema.optionalKey(Schema.Boolean),
+  snapShotIncludeAccessibility: Schema.optionalKey(Schema.Boolean),
+  snapShotShortcut: Schema.optionalKey(SnapShotShortcut),
+  snapShotPlaySound: Schema.optionalKey(Schema.Boolean),
+  snapShotSound: Schema.optionalKey(SnapShotSound),
+  snapShotFlash: Schema.optionalKey(Schema.Boolean),
+  snapShotAnimations: Schema.optionalKey(Schema.Boolean),
+});
+export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;
+
+/**
+ * Exowatt: a client-settings patch the environment asks every client to apply
+ * once. Client-local preferences (appearance, fonts, sidebar layout,
+ * confirmations) live in each client's own storage, so an agent driving P3
+ * over MCP cannot write them directly; instead it records the patch here and
+ * each client applies it exactly once per `setAt` generation, the same way
+ * `defaultTheme` / `defaultThemeSetAt` work. A preference the user changes
+ * afterwards sticks until the next push. Empty `setAt` means nothing pushed.
+ */
+export const ExowattClientSettingsPush = Schema.Struct({
+  patch: ClientSettingsPatch,
+  setAt: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type ExowattClientSettingsPush = typeof ExowattClientSettingsPush.Type;
+export const EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH: ExowattClientSettingsPush = {
+  patch: {},
+  setAt: "",
+};
+
+/**
+ * Exowatt: the thread every P3 client of this environment is asked to show
+ * (MCP `thread_focus`). Recorded as a server setting so it persists, streams
+ * with the rest of the server config, and each client acts on it exactly once
+ * per `requestedAt` generation, like `exowattClientSettingsPush`. A client
+ * that only sees it long after it was made ignores it. Empty `requestedAt`
+ * means nothing requested.
+ */
+export const ExowattThreadFocusRequest = Schema.Struct({
+  threadId: Schema.String.check(Schema.isMaxLength(128)),
+  requestedAt: Schema.String.check(Schema.isMaxLength(64)),
+});
+export type ExowattThreadFocusRequest = typeof ExowattThreadFocusRequest.Type;
+export const EMPTY_EXOWATT_THREAD_FOCUS_REQUEST: ExowattThreadFocusRequest = {
+  threadId: "",
+  requestedAt: "",
+};
 
 const UsageModelTokenPrice = Schema.Number.check(
   Schema.isFinite(),
@@ -738,6 +1047,43 @@ export const AntigravityAuthMethod = Schema.Literals(
 );
 export type AntigravityAuthMethod = typeof AntigravityAuthMethod.Type;
 
+export const PhiSettings = makeProviderSettingsSchema(
+  {
+    // Phi is P3 Code's default harness. Keep native extension, skill, context,
+    // auth, model, and session discovery enabled unless the user opts out via
+    // Phi's own configuration.
+    enabled: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    binaryPath: makeBinaryPathSetting("phi").pipe(
+      Schema.annotateKey({
+        title: "Binary path",
+        description: "Path to the Phi coding-agent binary.",
+        providerSettingsForm: { placeholder: "phi", clearWhenEmpty: "omit" },
+      }),
+    ),
+    launchArgs: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Launch arguments",
+        description:
+          "Optional Phi arguments. P3 Code always controls RPC mode, session identity, and approval enforcement.",
+        providerSettingsForm: { placeholder: "--thinking high", clearWhenEmpty: "omit" },
+      }),
+    ),
+    // exowatt: same shape as PiSettings so the Pi adapter/provider stack accepts it.
+    customModels: Schema.Array(CustomModelSetting).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+  },
+  {
+    order: ["binaryPath", "launchArgs"],
+  },
+);
+export type PhiSettings = typeof PhiSettings.Type;
+
 export const AntigravitySettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(
@@ -913,7 +1259,8 @@ export const BackgroundActivitySettings = Schema.Struct({
 }).pipe(Schema.withDecodingDefault(Effect.succeed({})));
 export type BackgroundActivitySettings = typeof BackgroundActivitySettings.Type;
 
-export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph"]);
+// exowatt: "token" streams every delta live (P3 default; see ServerSettings.responseStreamingMode).
+export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph", "token"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 
 const StorageRetentionDays = Schema.NullOr(
@@ -1116,8 +1463,13 @@ export const ServerSettings = Schema.Struct({
   previousWorktreesDirectories: Schema.Array(TrimmedString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  // How assistant text reaches clients during a turn. Deliberately a fresh
+  // key (was `enableLegacyTokenStreaming`, before that
+  // `enableAssistantStreaming`): decoding drops the old key. Upstream defaults
+  // to `paragraph`; P3 Code defaults to `token` so replies stream live
+  // (exowatt: stream-default).
   responseStreamingMode: ResponseStreamingMode.pipe(
-    Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
+    Schema.withDecodingDefault(Effect.succeed("token" as const)),
   ),
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
@@ -1125,6 +1477,9 @@ export const ServerSettings = Schema.Struct({
   ),
 
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  enableAgentThreadTools: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Whether every in-app agent session receives the full P3 MCP surface. */
+  enableAgentP3Tools: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   projectAgentBrowserAccessOverrides: Schema.Record(ProjectId, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -1265,6 +1620,32 @@ export const ServerSettings = Schema.Struct({
   usageModelAliases: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  exowattClientSettingsPush: ExowattClientSettingsPush.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_EXOWATT_CLIENT_SETTINGS_PUSH)),
+  ),
+  exowattThreadFocusRequest: ExowattThreadFocusRequest.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_EXOWATT_THREAD_FOCUS_REQUEST)),
+  ),
+  /**
+   * Whether P3 keeps itself connected to the coding harnesses installed on
+   * this machine: at startup and every twelve hours it writes a `p3` MCP entry
+   * with a fresh agent token into each harness's own config, and rotates the
+   * token before it expires. Off means the Customize › MCP "Add to" buttons
+   * (and `connector_add`) are the only way in.
+   *
+   * Server-authoritative: it is the server that owns the harness configs and
+   * mints the tokens, and the answer must not differ between the desktop
+   * window and a phone attached to the same server.
+   */
+  exowattAutoConnectHarnesses: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  /**
+   * Experimental: agents on this environment get the thread-signal MCP tools
+   * (`t3_signal_emit`, `t3_thread_signals`, `t3_signal_ack`) that feed the
+   * Orchestrator tab. Off hides and refuses them.
+   */
+  exowattThreadSignals: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -1285,8 +1666,10 @@ const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new S
   ),
 );
 
+// exowatt: Phi is P3 Code's default harness, so its unconfigured default slot
+// is enabled like Codex and Claude (it was `providers.phi.enabled: true`).
 const DEFAULT_ENABLED_DEFAULT_INSTANCES: ReadonlySet<ProviderInstanceId> = new Set(
-  ["codex", "claudeAgent"].map((instanceId) => ProviderInstanceId.make(instanceId)),
+  ["codex", "claudeAgent", "phi"].map((instanceId) => ProviderInstanceId.make(instanceId)),
 );
 
 export const isUnconfiguredDefaultInstanceEnabled = (instanceId: ProviderInstanceId): boolean =>
@@ -1475,6 +1858,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
+  enableAgentThreadTools: Schema.optionalKey(Schema.Boolean),
   projectAgentBrowserAccessOverrides: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)),
   ),
@@ -1504,7 +1888,12 @@ export const ServerSettingsPatch = Schema.Struct({
   enableDeviceSupport: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(SshDeviceHostConfigs),
+<<<<<<< HEAD
   easDeviceHosts: Schema.optionalKey(EasDeviceHostConfigs),
+||||||| b72740852f
+=======
+  enableAgentP3Tools: Schema.optionalKey(Schema.Boolean),
+>>>>>>> origin/exowatt/main
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
   compactIdleThreads: Schema.optionalKey(LegacyCompactIdleThreads),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
@@ -1571,6 +1960,12 @@ export const ServerSettingsPatch = Schema.Struct({
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
+  // Whole-value replacement, like `providerInstances`: a new push supersedes the
+  // previous one rather than merging its keys into it.
+  exowattClientSettingsPush: Schema.optionalKey(ExowattClientSettingsPush),
+  exowattThreadFocusRequest: Schema.optionalKey(ExowattThreadFocusRequest),
+  exowattAutoConnectHarnesses: Schema.optionalKey(Schema.Boolean),
+  exowattThreadSignals: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -1605,6 +2000,7 @@ export function requiredScopesForProjectMutation(
     ...requiredScopesForServerSettingsPatch({ defaultProjectScripts: mutation.scripts }),
   ];
 }
+<<<<<<< HEAD
 
 export const ClientSettingsPatch = Schema.Struct({
   notificationMode: Schema.optionalKey(NotificationMode),
@@ -1683,3 +2079,80 @@ export const ClientSettingsPatch = Schema.Struct({
   redesignEnabled: Schema.optionalKey(Schema.Boolean),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;
+||||||| b72740852f
+
+export const ClientSettingsPatch = Schema.Struct({
+  notificationMode: Schema.optionalKey(NotificationMode),
+  inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
+  diffColorScheme: Schema.optionalKey(DiffColorScheme),
+  chatWidth: Schema.optionalKey(ChatWidth),
+  loadBalancingEnabled: Schema.optionalKey(Schema.Boolean),
+  loadBalancingWeights: Schema.optionalKey(LoadBalancingWeights),
+  appearanceContrast: Schema.optionalKey(AppearanceContrast),
+  panelAnimationDurationMs: Schema.optionalKey(PanelAnimationDurationMs),
+  browserDefaultViewport: Schema.optionalKey(PreviewViewportSetting),
+  browserDefaultZoomFactor: Schema.optionalKey(PreviewZoomFactor),
+  browserDefaultAppearance: Schema.optionalKey(PreviewAppearancePreference),
+  browserRecordingFrameRate: Schema.optionalKey(BrowserRecordingFrameRate),
+  browserRecordingShowKeyPresses: Schema.optionalKey(Schema.Boolean),
+  browserRecordingShowMousePresses: Schema.optionalKey(Schema.Boolean),
+  browserLinkTarget: Schema.optionalKey(BrowserLinkTarget),
+  browserAutoShowFloatingPreview: Schema.optionalKey(Schema.Boolean),
+  browserProfiles: Schema.optionalKey(Schema.Array(BrowserProfile)),
+  browserDefaultProfileId: Schema.optionalKey(BrowserProfileId),
+  confirmQuit: Schema.optionalKey(QuitConfirmationMode),
+  confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
+  confirmThreadDelete: Schema.optionalKey(Schema.Boolean),
+  confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
+  diffFilesCollapsed: Schema.optionalKey(Schema.Boolean),
+  diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
+  diffLayout: Schema.optionalKey(DiffLayout),
+  environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
+  glassOpacity: Schema.optionalKey(GlassOpacity),
+  onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
+  fontSizePrompt: Schema.optionalKey(PromptFontSize),
+  fontSizeCode: Schema.optionalKey(CodeFontSize),
+  fontSizeTerminal: Schema.optionalKey(TerminalFontSize),
+  fontFamilyCode: Schema.optionalKey(FontFamilyPreference),
+  fontFamilyComposer: Schema.optionalKey(FontFamilyPreference),
+  fontFamilySans: Schema.optionalKey(FontFamilyPreference),
+  fontFamilyTerminal: Schema.optionalKey(FontFamilyPreference),
+  fontSmoothing: Schema.optionalKey(Schema.Boolean),
+  persistComposerContextStrip: Schema.optionalKey(Schema.Boolean),
+  favorites: Schema.optionalKey(ModelFavorites),
+  providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
+  pullRequestMergeMethodOverrides: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, PullRequestMergeMethod),
+  ),
+  pullRequestLinksOpenInApp: Schema.optionalKey(Schema.Boolean),
+  planModeEnabled: Schema.optionalKey(Schema.Boolean),
+  contextWindowMeterEnabled: Schema.optionalKey(Schema.Boolean),
+  composerCollapseOnScroll: Schema.optionalKey(Schema.Boolean),
+  composerRichTextEnabled: Schema.optionalKey(Schema.Boolean),
+  sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
+  followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
+  proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
+  showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
+  legacySidebarEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
+  sidebarProjectGroupingOverrides: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
+  ),
+  sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
+  sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
+  sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
+  timestampFormat: Schema.optionalKey(TimestampFormat),
+  snapShotEnabled: Schema.optionalKey(Schema.Boolean),
+  snapShotIncludeAccessibility: Schema.optionalKey(Schema.Boolean),
+  snapShotShortcut: Schema.optionalKey(SnapShotShortcut),
+  snapShotPlaySound: Schema.optionalKey(Schema.Boolean),
+  snapShotSound: Schema.optionalKey(SnapShotSound),
+  snapShotFlash: Schema.optionalKey(Schema.Boolean),
+  snapShotAnimations: Schema.optionalKey(Schema.Boolean),
+  wordWrap: Schema.optionalKey(Schema.Boolean),
+});
+export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;
+=======
+>>>>>>> origin/exowatt/main

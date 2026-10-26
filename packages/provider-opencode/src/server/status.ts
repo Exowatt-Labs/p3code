@@ -404,6 +404,7 @@ export function openCodeCommandsToServerProviderSlashCommands(
   return commands;
 }
 
+<<<<<<< HEAD
 export const makePendingOpenCodeProvider = Effect.fn(
   "OpencodeProviderStatus.makePendingOpenCodeProvider",
 )(function* (openCodeSettings: OpenCodeSettings): Effect.fn.Return<ServerProviderDraft> {
@@ -413,6 +414,67 @@ export const makePendingOpenCodeProvider = Effect.fn(
     openCodeSettings.customModels,
     DEFAULT_OPENCODE_MODEL_CAPABILITIES,
   );
+||||||| b72740852f
+export const makePendingOpenCodeProvider = (
+  openCodeSettings: OpenCodeSettings,
+): Effect.Effect<ServerProviderDraft> =>
+  Effect.gen(function* () {
+    const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
+    const models = providerModelsFromSettings(
+      [],
+      openCodeSettings.customModels,
+      DEFAULT_OPENCODE_MODEL_CAPABILITIES,
+    );
+
+    if (!openCodeSettings.enabled) {
+      return buildServerProvider({
+        presentation: OPENCODE_PRESENTATION,
+        enabled: false,
+        checkedAt,
+        models,
+        probe: {
+          installed: false,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          message:
+            openCodeSettings.serverUrl.trim().length > 0
+              ? "OpenCode is disabled in T3 Code settings. A server URL is configured."
+              : "OpenCode is disabled in T3 Code settings.",
+        },
+      });
+    }
+=======
+export const makePendingOpenCodeProvider = (
+  openCodeSettings: OpenCodeSettings,
+): Effect.Effect<ServerProviderDraft> =>
+  Effect.gen(function* () {
+    const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
+    const models = providerModelsFromSettings(
+      [],
+      openCodeSettings.customModels,
+      DEFAULT_OPENCODE_MODEL_CAPABILITIES,
+    );
+
+    if (!openCodeSettings.enabled) {
+      return buildServerProvider({
+        presentation: OPENCODE_PRESENTATION,
+        enabled: false,
+        checkedAt,
+        models,
+        probe: {
+          installed: false,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          message:
+            openCodeSettings.serverUrl.trim().length > 0
+              ? "OpenCode is disabled in P3 Code settings. A server URL is configured."
+              : "OpenCode is disabled in P3 Code settings.",
+        },
+      });
+    }
+>>>>>>> origin/exowatt/main
 
   if (!openCodeSettings.enabled) {
     return buildServerProvider({
@@ -735,8 +797,8 @@ export const checkOpenCodeProviderStatus = Effect.fn("checkOpenCodeProviderStatu
         status: "warning",
         auth: { status: "unknown" },
         message: isExternalServer
-          ? "OpenCode is disabled in T3 Code settings. A server URL is configured."
-          : "OpenCode is disabled in T3 Code settings.",
+          ? "OpenCode is disabled in P3 Code settings. A server URL is configured."
+          : "OpenCode is disabled in P3 Code settings.",
       },
     });
   }

@@ -1341,6 +1341,7 @@ export function PullRequestDetailPanel({
                 resolveConflicts={resolveConflictsControl}
               />
               {checkoutControl}
+<<<<<<< HEAD
               <PullRequestActionsMenu
                 environmentId={environmentId}
                 reference={reference}
@@ -1385,6 +1386,548 @@ export function PullRequestDetailPanel({
                 openOnHostText={openOnHostText}
                 copyReference={copyReference}
               />
+||||||| b72740852f
+              <Menu>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <MenuTrigger
+                        render={
+                          <Button
+                            aria-label={
+                              refreshing ? "Refreshing pull request" : "More pull request actions"
+                            }
+                            size="icon-xs"
+                            variant="ghost-muted"
+                          />
+                        }
+                      >
+                        {refreshing ? (
+                          <RefreshIcon refreshing size="md" />
+                        ) : (
+                          <MoreHorizontalIcon className="size-4" />
+                        )}
+                      </MenuTrigger>
+                    }
+                  />
+                  <TooltipPopup>
+                    {refreshing ? "Refreshing pull request" : "More pull request actions"}
+                  </TooltipPopup>
+                </Tooltip>
+                <MenuPopup align="end" side="bottom">
+                  <PullRequestThreadLinks
+                    display="menu-item"
+                    environmentId={environmentId}
+                    reference={reference}
+                    url={detail.url}
+                    threadRef={
+                      threadRef ??
+                      (typeof composerDraftTarget === "object" ? composerDraftTarget : null)
+                    }
+                    onPickerOpenChange={setThreadPickerOpen}
+                  />
+                  <MenuItem disabled={refreshing} onClick={() => void refreshFromHost()}>
+                    <RefreshIcon size="sm" refreshing={refreshing} />
+                    Refresh
+                  </MenuItem>
+                  <MenuItem disabled={handoff !== null} onClick={askAboutPullRequest}>
+                    <MessageCircleQuestionIcon className="mt-1 size-3.5 shrink-0 self-start" />
+                    <span className="flex min-w-0 flex-col">
+                      <span>{handoff === "ask" ? "Opening..." : "Ask a question"}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {attachTarget !== null
+                          ? "Adds the pull request to this thread's composer."
+                          : "Opens a thread that knows which pull request you mean."}
+                      </span>
+                    </span>
+                  </MenuItem>
+                  <MenuItem disabled={handoff !== null} onClick={explainPullRequest}>
+                    <BookOpenIcon className="mt-1 size-3.5 shrink-0 self-start" />
+                    <span className="flex min-w-0 flex-col">
+                      <span>{handoff === "explain" ? "Opening..." : "Explain this PR"}</span>
+                      <span className="text-xs text-muted-foreground">
+                        A walk through the diff and what to read closely.
+                      </span>
+                    </span>
+                  </MenuItem>
+                  <MenuItem
+                    disabled={handoff !== null || !canFixFindings}
+                    onClick={startFixFindings}
+                  >
+                    <HammerIcon className="size-3.5" />
+                    {handoff === "findings" ? "Preparing..." : handoffLabels.fixFindings}
+                  </MenuItem>
+                  {reviewGuidesEnabled && guideWriter.canWrite ? (
+                    <MenuItem disabled={guideWriter.running} onClick={writeGuide}>
+                      <SparklesIcon className="size-3.5" />
+                      {guideWriter.running
+                        ? "Writing guide..."
+                        : guideWriter.data?.guide == null
+                          ? "Write guide"
+                          : "Rewrite guide"}
+                    </MenuItem>
+                  ) : null}
+                  {pickableEnvironments.length > 0 ? (
+                    <ActOnEnvironmentPicker
+                      environments={pickableEnvironments}
+                      value={actingEnvironmentId}
+                      onChange={(next) => setActingScope({ pullRequestKey, environmentId: next })}
+                      disabled={handoff !== null}
+                    />
+                  ) : null}
+                  <MenuSeparator />
+                  {detail.state === "open" ? (
+                    <>
+                      {showsDraftToggle ? (
+                        <MenuItem
+                          disabled={actionPending}
+                          onClick={() => void perform(detail.isDraft ? "ready" : "draft")}
+                        >
+                          {detail.isDraft ? (
+                            <PullRequestGlyph.pullRequest className="size-3.5" />
+                          ) : (
+                            <PullRequestGlyph.draft className="size-3.5" />
+                          )}
+                          {detail.isDraft ? "Ready for review" : "Convert to draft"}
+                        </MenuItem>
+                      ) : null}
+                      {showsMergeNow ? (
+                        <MenuItem
+                          closeOnClick={inlineConfirm.isArmed("merge")}
+                          aria-label={
+                            inlineConfirm.isArmed("merge") ? "Confirm merge?" : "Merge now"
+                          }
+                          disabled={actionPending}
+                          {...inlineConfirm.props(
+                            "merge",
+                            () => void perform("merge", selectedMergeMethod),
+                          )}
+                        >
+                          <PullRequestGlyph.merged className="size-3.5" />
+                          {inlineConfirm.isArmed("merge") ? "Confirm merge?" : "Merge now"}
+                        </MenuItem>
+                      ) : null}
+                      {autoMergeArmed && can("disable-auto-merge") ? (
+                        <MenuItem
+                          disabled={actionPending}
+                          onClick={() => void perform("disable-auto-merge")}
+                        >
+                          <PullRequestGlyph.merged className="size-3.5" />
+                          Disable auto-merge
+                        </MenuItem>
+                      ) : showsAutoMerge ? (
+                        <MenuItem
+                          closeOnClick={inlineConfirm.isArmed("enable-auto-merge")}
+                          aria-label={
+                            inlineConfirm.isArmed("enable-auto-merge")
+                              ? "Confirm auto-merge?"
+                              : "Enable auto-merge"
+                          }
+                          disabled={actionPending}
+                          {...inlineConfirm.props(
+                            "enable-auto-merge",
+                            () => void perform("enable-auto-merge", selectedMergeMethod),
+                          )}
+                        >
+                          <PullRequestGlyph.merged className="size-3.5" />
+                          {inlineConfirm.isArmed("enable-auto-merge")
+                            ? "Confirm auto-merge?"
+                            : "Enable auto-merge"}
+                        </MenuItem>
+                      ) : null}
+                      {showsMergeMethods ? (
+                        <>
+                          {showsDraftToggle || showsMergeNow || showsAutoMerge ? (
+                            <MenuSeparator />
+                          ) : null}
+                          <MenuRadioGroup
+                            value={selectedMergeMethod}
+                            onValueChange={(method) => {
+                              const selectedMethod = method as PullRequestMergeMethod;
+                              setMergeMethod(selectedMethod);
+                              setLastSelectedMergeMethod(selectedMethod);
+                            }}
+                          >
+                            {allowedMergeMethods.map((method) => (
+                              <MenuRadioItem
+                                key={method}
+                                value={method}
+                                disabled={actionPending}
+                                closeOnClick
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <PullRequestGlyph.merged className="size-3.5" />
+                                  <span>{PULL_REQUEST_MERGE_METHOD_LABELS[method]}</span>
+                                </span>
+                              </MenuRadioItem>
+                            ))}
+                          </MenuRadioGroup>
+                        </>
+                      ) : null}
+                      {pullRequestActionMenuHasGroup(
+                        showsDraftToggle,
+                        showsAutoMerge || showsMergeNow,
+                        showsMergeMethods,
+                      ) ? (
+                        <MenuSeparator />
+                      ) : null}
+                    </>
+                  ) : null}
+                  <MenuItem onClick={() => void readLocalApi()?.shell.openExternal(detail.url)}>
+                    <ArrowUpRightIcon className="size-3.5" />
+                    {openOnHostText}
+                  </MenuItem>
+                  <MenuItem onClick={() => copyReference(detail.url, "PR link")}>
+                    <LinkIcon className="size-3.5" />
+                    Copy link
+                    <MenuShortcut>
+                      {shortcutLabelForCommand(keybindings, "thread.copyReference")}
+                    </MenuShortcut>
+                  </MenuItem>
+                  <MenuItem onClick={() => copyReference(`#${reference.number}`, "PR number")}>
+                    <CopyIcon className="size-3.5" />
+                    Copy PR number
+                    <MenuShortcut>
+                      {shortcutLabelForCommand(keybindings, "pullRequest.copyNumber")}
+                    </MenuShortcut>
+                  </MenuItem>
+                  {detail.state === "open" && can("close") ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        closeOnClick={inlineConfirm.isArmed("close")}
+                        aria-label={
+                          inlineConfirm.isArmed("close") ? "Confirm close?" : "Close pull request"
+                        }
+                        variant="destructive"
+                        disabled={actionPending}
+                        {...inlineConfirm.props("close", () => void perform("close"))}
+                      >
+                        <PullRequestGlyph.closed className="size-3.5" />
+                        {inlineConfirm.isArmed("close") ? "Confirm close?" : "Close pull request"}
+                      </MenuItem>
+                    </>
+                  ) : detail.state === "closed" && can("reopen") ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem disabled={actionPending} onClick={() => void perform("reopen")}>
+                        <PullRequestGlyph.reopen className="size-3.5" />
+                        Reopen pull request
+                      </MenuItem>
+                    </>
+                  ) : detail.state === "merged" && can("revert") ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        closeOnClick={inlineConfirm.isArmed("revert")}
+                        aria-label={
+                          inlineConfirm.isArmed("revert") ? "Confirm revert?" : "Revert changes"
+                        }
+                        variant={inlineConfirm.isArmed("revert") ? "destructive" : "default"}
+                        disabled={actionPending}
+                        {...inlineConfirm.props("revert", () => void perform("revert"))}
+                      >
+                        <RotateCcwIcon className="size-3.5" />
+                        {inlineConfirm.isArmed("revert") ? "Confirm revert?" : "Revert changes"}
+                      </MenuItem>
+                    </>
+                  ) : null}
+                  {showsDeleteBranch ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        variant="destructive"
+                        disabled={actionPending || !environmentConnected}
+                        onClick={() => void confirmDeleteBranch()}
+                      >
+                        <Trash2Icon className="mt-1 size-3.5 shrink-0 self-start" />
+                        <span className="flex min-w-0 flex-col">
+                          <span>
+                            {pendingAction === "delete-branch"
+                              ? "Deleting branch..."
+                              : "Delete branch"}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {environmentConnected
+                              ? detail.headBranch
+                              : "Reconnect to delete this branch"}
+                          </span>
+                        </span>
+                      </MenuItem>
+                    </>
+                  ) : null}
+                </MenuPopup>
+              </Menu>
+=======
+              <Menu>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <MenuTrigger
+                        render={
+                          <Button
+                            aria-label={
+                              refreshing ? "Refreshing pull request" : "More pull request actions"
+                            }
+                            size="icon-xs"
+                            variant="ghost-muted"
+                          />
+                        }
+                      >
+                        {refreshing ? (
+                          <RefreshIcon refreshing size="md" />
+                        ) : (
+                          <MoreHorizontalIcon className="size-4" />
+                        )}
+                      </MenuTrigger>
+                    }
+                  />
+                  <TooltipPopup>
+                    {refreshing ? "Refreshing pull request" : "More pull request actions"}
+                  </TooltipPopup>
+                </Tooltip>
+                <MenuPopup align="end" side="bottom">
+                  <PullRequestThreadLinks
+                    display="menu-item"
+                    environmentId={environmentId}
+                    reference={reference}
+                    url={detail.url}
+                    threadRef={
+                      threadRef ??
+                      (typeof composerDraftTarget === "object" ? composerDraftTarget : null)
+                    }
+                    onPickerOpenChange={setThreadPickerOpen}
+                  />
+                  <MenuItem disabled={refreshing} onClick={() => void refreshFromHost()}>
+                    <RefreshIcon size="sm" refreshing={refreshing} />
+                    Refresh
+                  </MenuItem>
+                  <MenuItem disabled={handoff !== null} onClick={askAboutPullRequest}>
+                    <MessageCircleQuestionIcon className="mt-1 size-3.5 shrink-0 self-start" />
+                    <span className="flex min-w-0 flex-col">
+                      <span>{handoff === "ask" ? "Opening..." : "Ask a question"}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {attachTarget !== null
+                          ? "Adds the pull request to this thread's composer."
+                          : "Opens a thread that knows which pull request you mean."}
+                      </span>
+                    </span>
+                  </MenuItem>
+                  <MenuItem disabled={handoff !== null} onClick={explainPullRequest}>
+                    <BookOpenIcon className="mt-1 size-3.5 shrink-0 self-start" />
+                    <span className="flex min-w-0 flex-col">
+                      <span>{handoff === "explain" ? "Opening..." : "Explain this PR"}</span>
+                      <span className="text-xs text-muted-foreground">
+                        A walk through the diff and what to read closely.
+                      </span>
+                    </span>
+                  </MenuItem>
+                  <MenuItem
+                    disabled={handoff !== null || !canFixFindings}
+                    onClick={startFixFindings}
+                  >
+                    <HammerIcon className="size-3.5" />
+                    {handoff === "findings" ? "Preparing..." : handoffLabels.fixFindings}
+                  </MenuItem>
+                  {reviewGuidesEnabled && guideWriter.canWrite ? (
+                    <MenuItem disabled={guideWriter.running} onClick={writeGuide}>
+                      <SparklesIcon className="size-3.5" />
+                      {guideWriter.running
+                        ? "Writing guide..."
+                        : guideWriter.data?.guide == null
+                          ? "Write guide"
+                          : "Rewrite guide"}
+                    </MenuItem>
+                  ) : null}
+                  {pickableEnvironments.length > 0 ? (
+                    <ActOnEnvironmentPicker
+                      environments={pickableEnvironments}
+                      value={actingEnvironmentId}
+                      onChange={(next) => setActingScope({ pullRequestKey, environmentId: next })}
+                      disabled={handoff !== null}
+                    />
+                  ) : null}
+                  <MenuSeparator />
+                  {detail.state === "open" ? (
+                    <>
+                      {showsDraftToggle ? (
+                        <MenuItem
+                          disabled={actionPending}
+                          onClick={() => void perform(detail.isDraft ? "ready" : "draft")}
+                        >
+                          {detail.isDraft ? (
+                            <PullRequestGlyph.pullRequest className="size-3.5" />
+                          ) : (
+                            <PullRequestGlyph.draft className="size-3.5" />
+                          )}
+                          {detail.isDraft ? "Ready for review" : "Convert to draft"}
+                        </MenuItem>
+                      ) : null}
+                      {showsMergeNow ? (
+                        <MenuItem
+                          closeOnClick={inlineConfirm.isArmed("merge")}
+                          aria-label={
+                            inlineConfirm.isArmed("merge") ? "Confirm merge?" : "Merge now"
+                          }
+                          disabled={actionPending}
+                          {...inlineConfirm.props(
+                            "merge",
+                            () => void perform("merge", selectedMergeMethod),
+                          )}
+                        >
+                          <PullRequestGlyph.merged className="size-3.5" />
+                          {inlineConfirm.isArmed("merge") ? "Confirm merge?" : "Merge now"}
+                        </MenuItem>
+                      ) : null}
+                      {autoMergeArmed && can("disable-auto-merge") ? (
+                        <MenuItem
+                          disabled={actionPending}
+                          onClick={() => void perform("disable-auto-merge")}
+                        >
+                          <PullRequestGlyph.merged className="size-3.5" />
+                          Disable auto-merge
+                        </MenuItem>
+                      ) : showsAutoMerge ? (
+                        <MenuItem
+                          closeOnClick={inlineConfirm.isArmed("enable-auto-merge")}
+                          aria-label={
+                            inlineConfirm.isArmed("enable-auto-merge")
+                              ? "Confirm auto-merge?"
+                              : "Enable auto-merge"
+                          }
+                          disabled={actionPending}
+                          {...inlineConfirm.props(
+                            "enable-auto-merge",
+                            () => void perform("enable-auto-merge", selectedMergeMethod),
+                          )}
+                        >
+                          <PullRequestGlyph.merged className="size-3.5" />
+                          {inlineConfirm.isArmed("enable-auto-merge")
+                            ? "Confirm auto-merge?"
+                            : "Enable auto-merge"}
+                        </MenuItem>
+                      ) : null}
+                      {showsMergeMethods ? (
+                        <>
+                          {showsDraftToggle || showsMergeNow || showsAutoMerge ? (
+                            <MenuSeparator />
+                          ) : null}
+                          <MenuRadioGroup
+                            value={selectedMergeMethod}
+                            onValueChange={(method) => {
+                              const selectedMethod = method as PullRequestMergeMethod;
+                              setMergeMethod(selectedMethod);
+                              setLastSelectedMergeMethod(selectedMethod);
+                            }}
+                          >
+                            {allowedMergeMethods.map((method) => (
+                              <MenuRadioItem
+                                key={method}
+                                value={method}
+                                disabled={actionPending}
+                                closeOnClick
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <PullRequestGlyph.merged className="size-3.5" />
+                                  <span>{PULL_REQUEST_MERGE_METHOD_LABELS[method]}</span>
+                                </span>
+                              </MenuRadioItem>
+                            ))}
+                          </MenuRadioGroup>
+                        </>
+                      ) : null}
+                      {pullRequestActionMenuHasGroup(
+                        showsDraftToggle,
+                        showsAutoMerge || showsMergeNow,
+                        showsMergeMethods,
+                      ) ? (
+                        <MenuSeparator />
+                      ) : null}
+                    </>
+                  ) : null}
+                  <MenuItem onClick={() => void readLocalApi()?.shell.openExternal(detail.url)}>
+                    <ArrowUpRightIcon className="size-3.5" />
+                    {openOnHostText}
+                  </MenuItem>
+                  <MenuItem onClick={() => copyReference(detail.url, "PR link")}>
+                    <LinkIcon className="size-3.5" />
+                    Copy link
+                  </MenuItem>
+                  <MenuItem onClick={() => copyReference(`#${reference.number}`, "PR number")}>
+                    <CopyIcon className="size-3.5" />
+                    Copy PR number
+                    <MenuShortcut>
+                      {shortcutLabelForCommand(keybindings, "pullRequest.copyNumber")}
+                    </MenuShortcut>
+                  </MenuItem>
+                  {detail.state === "open" && can("close") ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        closeOnClick={inlineConfirm.isArmed("close")}
+                        aria-label={
+                          inlineConfirm.isArmed("close") ? "Confirm close?" : "Close pull request"
+                        }
+                        variant="destructive"
+                        disabled={actionPending}
+                        {...inlineConfirm.props("close", () => void perform("close"))}
+                      >
+                        <PullRequestGlyph.closed className="size-3.5" />
+                        {inlineConfirm.isArmed("close") ? "Confirm close?" : "Close pull request"}
+                      </MenuItem>
+                    </>
+                  ) : detail.state === "closed" && can("reopen") ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem disabled={actionPending} onClick={() => void perform("reopen")}>
+                        <PullRequestGlyph.reopen className="size-3.5" />
+                        Reopen pull request
+                      </MenuItem>
+                    </>
+                  ) : detail.state === "merged" && can("revert") ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        closeOnClick={inlineConfirm.isArmed("revert")}
+                        aria-label={
+                          inlineConfirm.isArmed("revert") ? "Confirm revert?" : "Revert changes"
+                        }
+                        variant={inlineConfirm.isArmed("revert") ? "destructive" : "default"}
+                        disabled={actionPending}
+                        {...inlineConfirm.props("revert", () => void perform("revert"))}
+                      >
+                        <RotateCcwIcon className="size-3.5" />
+                        {inlineConfirm.isArmed("revert") ? "Confirm revert?" : "Revert changes"}
+                      </MenuItem>
+                    </>
+                  ) : null}
+                  {showsDeleteBranch ? (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem
+                        variant="destructive"
+                        disabled={actionPending || !environmentConnected}
+                        onClick={() => void confirmDeleteBranch()}
+                      >
+                        <Trash2Icon className="mt-1 size-3.5 shrink-0 self-start" />
+                        <span className="flex min-w-0 flex-col">
+                          <span>
+                            {pendingAction === "delete-branch"
+                              ? "Deleting branch..."
+                              : "Delete branch"}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {environmentConnected
+                              ? detail.headBranch
+                              : "Reconnect to delete this branch"}
+                          </span>
+                        </span>
+                      </MenuItem>
+                    </>
+                  ) : null}
+                </MenuPopup>
+              </Menu>
+>>>>>>> origin/exowatt/main
             </TooltipProvider>
           ) : null}
           {onClose ? (

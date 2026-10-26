@@ -59,10 +59,16 @@
     "character-entities": "2.0.2",
     "effect": "catalog:",
     "jose": "catalog:",
-    "node-pty": "^1.2.0-beta.15",
+    "jsonc-parser": "3.3.1",
+    "node-pty": "1.2.0-beta.15",
     "playwright-core": "1.60.0",
     "proper-lockfile": "4.1.2",
+<<<<<<< HEAD
     "saxes": "6.0.0",
+||||||| b72740852f
+=======
+    "smol-toml": "^1.8.0",
+>>>>>>> origin/exowatt/main
     "stream-chain": "^4.2.5",
     "stream-json": "3.6.0",
     "undici": "catalog:",

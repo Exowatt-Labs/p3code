@@ -14,13 +14,16 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
-import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as DesktopUpdateTransport from "./DesktopUpdateTransport.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
+
 import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
 
 describe("DesktopUpdates", () => {
+<<<<<<< HEAD
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>
@@ -31,14 +34,196 @@ describe("DesktopUpdates", () => {
             return yield* updates.getState;
           }),
         ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
+||||||| b72740852f
+  it("preserves complete causes for update poller and event failures", () => {
+    const cause = Cause.combine(
+      Cause.fail(new Error("updater failed")),
+      Cause.die(new Error("updater defect")),
+    );
+    const pollerError = new DesktopUpdates.DesktopUpdatePollerError({
+      poller: "startup",
+      cause,
+    });
+    const eventError = new DesktopUpdates.DesktopUpdateEventHandlingError({
+      event: "download-progress",
+      cause,
+    });
+    const reportedError = new DesktopUpdates.DesktopUpdaterReportedError({
+      operation: "download",
+      cause,
+    });
+    const unexpectedActionError = new DesktopUpdates.DesktopUpdateUnexpectedActionError({
+      action: "install",
+      cause,
+    });
 
-      const deb = yield* linuxState("deb\n");
-      assert.equal(deb.status, "idle");
+    assert.strictEqual(pollerError.cause, cause);
+    assert.equal(pollerError.poller, "startup");
+    assert.equal(pollerError.message, "Desktop update startup poller failed.");
+    assert.strictEqual(eventError.cause, cause);
+    assert.equal(eventError.event, "download-progress");
+    assert.equal(eventError.message, "Failed to handle desktop update download-progress event.");
+    assert.strictEqual(reportedError.cause, cause);
+    assert.equal(reportedError.operation, "download");
+    assert.equal(reportedError.message, "Desktop updater download operation reported an error.");
+    assert.strictEqual(unexpectedActionError.cause, cause);
+    assert.equal(unexpectedActionError.action, "install");
+    assert.equal(
+      unexpectedActionError.message,
+      "Desktop update install action failed unexpectedly.",
+    );
+  });
 
-      const unmarked = yield* linuxState(undefined);
-      assert.equal(unmarked.status, "disabled");
-    }),
-  );
+  it.effect("configures the updater and runs startup checks on the test clock", () => {
+    const harness = makeHarness();
+
+    return Effect.gen(function* () {
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+
+          const state = yield* updates.getState;
+          assert.equal(state.enabled, true);
+          assert.equal(state.status, "idle");
+          assert.deepEqual(harness.feedUrls(), [
+            { provider: "generic", url: "http://localhost:4141" },
+          ]);
+          assert.equal(harness.listenerCount(), 6);
+          assert.equal(harness.checkCount(), 0);
+
+          yield* TestClock.adjust(Duration.millis(15_000));
+          assert.equal(harness.checkCount(), 1);
+        }),
+      );
+
+      assert.equal(harness.listenerCount(), 0);
+    }).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
+    Effect.gen(function* () {
+      const linuxState = (packageType: string | undefined) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            return yield* updates.getState;
+          }),
+        ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
+=======
+  it("preserves complete causes for update poller and event failures", () => {
+    const cause = Cause.combine(
+      Cause.fail(new Error("updater failed")),
+      Cause.die(new Error("updater defect")),
+    );
+    const pollerError = new DesktopUpdates.DesktopUpdatePollerError({
+      poller: "startup",
+      cause,
+    });
+    const eventError = new DesktopUpdates.DesktopUpdateEventHandlingError({
+      event: "download-progress",
+      cause,
+    });
+    const reportedError = new DesktopUpdates.DesktopUpdaterReportedError({
+      operation: "download",
+      cause,
+    });
+    const unexpectedActionError = new DesktopUpdates.DesktopUpdateUnexpectedActionError({
+      action: "install",
+      cause,
+    });
+
+    assert.strictEqual(pollerError.cause, cause);
+    assert.equal(pollerError.poller, "startup");
+    assert.equal(pollerError.message, "Desktop update startup poller failed.");
+    assert.strictEqual(eventError.cause, cause);
+    assert.equal(eventError.event, "download-progress");
+    assert.equal(eventError.message, "Failed to handle desktop update download-progress event.");
+    assert.strictEqual(reportedError.cause, cause);
+    assert.equal(reportedError.operation, "download");
+    assert.equal(reportedError.message, "Desktop updater download operation reported an error.");
+    assert.strictEqual(unexpectedActionError.cause, cause);
+    assert.equal(unexpectedActionError.action, "install");
+    assert.equal(
+      unexpectedActionError.message,
+      "Desktop update install action failed unexpectedly.",
+    );
+  });
+
+  it.effect("configures the updater and runs startup checks on the test clock", () => {
+    const harness = makeHarness();
+
+    return Effect.gen(function* () {
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+
+          const state = yield* updates.getState;
+          assert.equal(state.enabled, true);
+          assert.equal(state.status, "idle");
+          assert.equal(harness.listenerCount(), 7);
+          assert.equal(harness.checkCount(), 0);
+
+          yield* TestClock.adjust(Duration.millis(15_000));
+          assert.equal(harness.checkCount(), 1);
+        }),
+      );
+
+      assert.equal(harness.listenerCount(), 0);
+    }).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("keeps P3 force-check enabled while the stock Electron updater is disabled", () => {
+    const harness = makeHarness({
+      env: { T3CODE_DISABLE_AUTO_UPDATE: "true" },
+    });
+>>>>>>> origin/exowatt/main
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const initialState = yield* updates.getState;
+        assert.isTrue(initialState.enabled);
+        assert.notEqual(
+          initialState.message,
+          "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.",
+        );
+
+        const clickedResult = yield* updates.check("web-ui");
+        assert.isTrue(clickedResult.checked);
+        assert.equal(harness.checkCount(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("uses a distinct P3 emergency kill switch and message", () => {
+    const harness = makeHarness({
+      env: { P3CODE_DISABLE_AUTO_UPDATE: "true" },
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const state = yield* updates.getState;
+        assert.isFalse(state.enabled);
+        assert.equal(state.status, "disabled");
+        const reason = yield* updates.disabledReason;
+        assert.isTrue(Option.isSome(reason));
+        if (Option.isSome(reason)) {
+          assert.equal(
+            reason.value,
+            "P3 Code updates are disabled by the P3CODE_DISABLE_AUTO_UPDATE emergency setting.",
+          );
+        }
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
 
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {
     const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
@@ -60,7 +245,180 @@ describe("DesktopUpdates", () => {
         assert.equal(harness.sentStates.at(-1)?.message, reason);
         assert.equal(harness.checkCount(), 0);
       }),
+<<<<<<< HEAD
     ).pipe(Effect.provide(harness.layer));
+||||||| b72740852f
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("updates and broadcasts state from updater events", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "available");
+        assert.equal(state.availableVersion, "1.2.4");
+        assert.isNotNull(state.checkedAt);
+        assert.equal(harness.sentStates.at(-1)?.status, "available");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("enables nightly full changelog release notes and broadcasts summaries", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        yield* updates.setChannel("nightly");
+        assert.equal(harness.fullChangelog(), true);
+
+        harness.emit("update-available", {
+          version: "1.2.4-nightly.20260709.766",
+          releaseNotes: [
+            {
+              version: "1.2.4-nightly.20260709.766",
+              note: `<h2>What's Changed</h2><ul><li>feat(client): persist offline environment data by <a>@juliusmarminge</a> in <a>#3795</a></li></ul><h2>Full Changelog</h2>`,
+            },
+            {
+              version: "1.2.4-nightly.20260709.765",
+              note: "- [codex] Upgrade Clerk stack by @juliusmarminge in #3821",
+            },
+            { version: "1.2.4-nightly.20260709.764", note: "- Change 764" },
+            { version: "1.2.4-nightly.20260709.763", note: "- Change 763" },
+            { version: "1.2.4-nightly.20260709.762", note: "- Change 762" },
+            { version: "1.2.4-nightly.20260709.761", note: "- Change 761" },
+            { version: "1.2.4-nightly.20260709.760", note: "- Change 760" },
+          ],
+        });
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "available");
+        assert.deepEqual(state.releaseNotes, [
+          {
+            version: "1.2.4-nightly.20260709.766",
+            items: ["feat(client): persist offline environment data by @juliusmarminge in #3795"],
+            totalItems: 1,
+          },
+          {
+            version: "1.2.4-nightly.20260709.765",
+            items: ["[codex] Upgrade Clerk stack by @juliusmarminge in #3821"],
+            totalItems: 1,
+          },
+          { version: "1.2.4-nightly.20260709.764", items: ["Change 764"], totalItems: 1 },
+          { version: "1.2.4-nightly.20260709.763", items: ["Change 763"], totalItems: 1 },
+          { version: "1.2.4-nightly.20260709.762", items: ["Change 762"], totalItems: 1 },
+          { version: "1.2.4-nightly.20260709.761", items: ["Change 761"], totalItems: 1 },
+        ]);
+        assert.equal(state.omittedReleaseCount, 1);
+        assert.deepEqual(harness.sentStates.at(-1)?.releaseNotes, state.releaseNotes);
+        assert.equal(harness.sentStates.at(-1)?.omittedReleaseCount, 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+=======
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("updates and broadcasts state from updater events", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "available");
+        assert.equal(state.availableVersion, "1.2.4");
+        assert.isNotNull(state.checkedAt);
+        assert.equal(harness.sentStates.at(-1)?.status, "available");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("keeps a failed background stage actionable with its fallback message", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* flushCallbacks;
+        harness.emit(
+          "update-staging-error",
+          new Error("P3 Code could not download the update. Fallback: brew fetch --cask p3-code"),
+        );
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "available");
+        assert.equal(state.availableVersion, "1.2.4");
+        assert.equal(state.errorContext, "download");
+        assert.include(state.message ?? "", "brew fetch --cask p3-code");
+        assert.isTrue(state.canRetry);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("enables nightly full changelog release notes and broadcasts summaries", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        yield* updates.setChannel("nightly");
+        assert.equal(harness.fullChangelog(), true);
+
+        harness.emit("update-available", {
+          version: "1.2.4-nightly.20260709.766",
+          releaseNotes: [
+            {
+              version: "1.2.4-nightly.20260709.766",
+              note: `<h2>What's Changed</h2><ul><li>feat(client): persist offline environment data by <a>@juliusmarminge</a> in <a>#3795</a></li></ul><h2>Full Changelog</h2>`,
+            },
+            {
+              version: "1.2.4-nightly.20260709.765",
+              note: "- [codex] Upgrade Clerk stack by @juliusmarminge in #3821",
+            },
+          ],
+        });
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "available");
+        assert.deepEqual(state.releaseNotes, [
+          {
+            version: "1.2.4-nightly.20260709.766",
+            items: ["feat(client): persist offline environment data by @juliusmarminge in #3795"],
+            totalItems: 1,
+          },
+          {
+            version: "1.2.4-nightly.20260709.765",
+            items: ["[codex] Upgrade Clerk stack by @juliusmarminge in #3821"],
+            totalItems: 1,
+          },
+        ]);
+        assert.deepEqual(harness.sentStates.at(-1)?.releaseNotes, state.releaseNotes);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+>>>>>>> origin/exowatt/main
   });
 
   it.effect("checks for newer releases after an update has been downloaded", () => {
@@ -91,7 +449,6 @@ describe("DesktopUpdates", () => {
         assert.deepEqual(unchangedState.releaseNotes, [
           { version: "1.2.4", items: ["fix: queued update"], totalItems: 1 },
         ]);
-        assert.equal(unchangedState.omittedReleaseCount, 0);
 
         const nextResult = yield* updates.check("poll");
         assert.isTrue(nextResult.checked);
@@ -134,12 +491,80 @@ describe("DesktopUpdates", () => {
         assert.deepEqual(state.releaseNotes, [
           { version: "1.2.4", items: ["fix: queued update"], totalItems: 1 },
         ]);
+        assert.equal(state.downloadPercent, 100);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+<<<<<<< HEAD
+||||||| b72740852f
+  it.effect("preserves a queued installer when the feed offers another channel", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("update-available", {
+          version: "1.2.4",
+          releaseNotes: "## What's changed\n- fix: queued update",
+        });
+        yield* flushCallbacks;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+
+        yield* updates.check("poll");
+        harness.emit("update-available", { version: "1.2.5-nightly.20260710.1" });
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "downloaded");
+        assert.equal(state.availableVersion, "1.2.4");
+        assert.equal(state.downloadedVersion, "1.2.4");
+        assert.deepEqual(state.releaseNotes, [
+          { version: "1.2.4", items: ["fix: queued update"], totalItems: 1 },
+        ]);
         assert.equal(state.omittedReleaseCount, 0);
         assert.equal(state.downloadPercent, 100);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
+=======
+  it.effect("preserves a queued installer when the feed offers another channel", () => {
+    const harness = makeHarness();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("update-available", {
+          version: "1.2.4",
+          releaseNotes: "## What's changed\n- fix: queued update",
+        });
+        yield* flushCallbacks;
+        harness.emit("update-downloaded", { version: "1.2.4" });
+        yield* flushCallbacks;
+
+        yield* updates.check("poll");
+        harness.emit("update-available", { version: "1.2.5-nightly.20260710.1" });
+        yield* flushCallbacks;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "downloaded");
+        assert.equal(state.availableVersion, "1.2.4");
+        assert.equal(state.downloadedVersion, "1.2.4");
+        assert.deepEqual(state.releaseNotes, [
+          { version: "1.2.4", items: ["fix: queued update"], totalItems: 1 },
+        ]);
+        assert.equal(state.downloadPercent, 100);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+>>>>>>> origin/exowatt/main
   it.effect(
     "rejects install while a refresh check is in progress and releases the reservation",
     () =>
@@ -238,15 +663,14 @@ describe("DesktopUpdates", () => {
       new Error("request failed for https://user:secret@example.com/update?token=secret"),
       { code: "ERR_UPDATER_LATEST_VERSION_NOT_FOUND" },
     );
-    const updaterError = new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
-      channel: null,
+    const updaterError = new DesktopUpdateTransport.DesktopUpdateTransportCheckError({
       cause,
     });
     const harness = makeHarness({ checkForUpdates: Effect.fail(updaterError) });
     const loggedAnnotations: Array<Record<string, unknown>> = [];
     const logger = Logger.make(({ fiber }) => {
       const annotations = fiber.getRef(References.CurrentLogAnnotations);
-      if (annotations.errorTag === "ElectronUpdaterCheckForUpdatesError") {
+      if (annotations.errorTag === "DesktopUpdateTransportCheckError") {
         loggedAnnotations.push(annotations);
       }
     });
@@ -261,18 +685,14 @@ describe("DesktopUpdates", () => {
         const state = yield* updates.getState;
         const loggedAnnotation = loggedAnnotations.at(-1);
         assert.isDefined(loggedAnnotation);
-        assert.equal(loggedAnnotation.errorTag, "ElectronUpdaterCheckForUpdatesError");
-        assert.isNull(loggedAnnotation.channel);
-        assert.equal(
-          loggedAnnotation.cause,
+        assert.equal(loggedAnnotation.errorTag, "DesktopUpdateTransportCheckError");
+        assert.include(
+          String(loggedAnnotation.cause),
           "Error [ERR_UPDATER_LATEST_VERSION_NOT_FOUND]: request failed for [redacted URL]",
         );
         assert.notProperty(loggedAnnotation, "error");
         assert.notInclude(Object.values(loggedAnnotation).map(String).join(" "), "secret");
-        assert.equal(
-          state.message,
-          "Electron updater failed to check for updates on channel default.",
-        );
+        assert.equal(state.message, "P3 Code could not check the Exowatt release feed.");
         assert.notInclude(state.message ?? "", "secret");
       }),
     ).pipe(
@@ -286,14 +706,125 @@ describe("DesktopUpdates", () => {
     );
   });
 
+<<<<<<< HEAD
+||||||| b72740852f
+  it.effect("logs the redacted cause of an updater error event", () => {
+    const harness = makeHarness();
+    const cause = Object.assign(new Error("404 Not Found\nHeaders: authorization=secret"), {
+      code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+    });
+    const loggedAnnotations: Array<Record<string, unknown>> = [];
+    const logger = Logger.make(({ fiber }) => {
+      const annotations = fiber.getRef(References.CurrentLogAnnotations);
+      if (annotations.errorTag === "DesktopUpdaterReportedError") {
+        loggedAnnotations.push(annotations);
+      }
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("error", cause);
+        yield* flushCallbacks;
+
+        const loggedAnnotation = loggedAnnotations.at(-1);
+        assert.isDefined(loggedAnnotation);
+        assert.equal(loggedAnnotation.operation, "background");
+        assert.equal(
+          loggedAnnotation.cause,
+          "Error [ERR_UPDATER_CHANNEL_FILE_NOT_FOUND]: 404 Not Found",
+        );
+        assert.notInclude(JSON.stringify(loggedAnnotations), "secret");
+        const state = yield* updates.getState;
+        assert.equal(state.message, "Desktop updater background operation reported an error.");
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          TestClock.layer(),
+          harness.layer,
+          Logger.layer([logger], { mergeWithExisting: false }),
+        ),
+      ),
+    );
+  });
+
+=======
+  it.effect("logs the redacted cause of an updater error event", () => {
+    const harness = makeHarness();
+    const cause = Object.assign(new Error("404 Not Found\nHeaders: authorization=secret"), {
+      code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+    });
+    const loggedAnnotations: Array<Record<string, unknown>> = [];
+    const logger = Logger.make(({ fiber }) => {
+      const annotations = fiber.getRef(References.CurrentLogAnnotations);
+      if (annotations.errorTag === "DesktopUpdaterReportedError") {
+        loggedAnnotations.push(annotations);
+      }
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        harness.emit("error", cause);
+        yield* flushCallbacks;
+
+        const loggedAnnotation = loggedAnnotations.at(-1);
+        assert.isDefined(loggedAnnotation);
+        assert.equal(loggedAnnotation.operation, "background");
+        assert.equal(
+          loggedAnnotation.cause,
+          "Error [ERR_UPDATER_CHANNEL_FILE_NOT_FOUND]: 404 Not Found",
+        );
+        assert.notInclude(JSON.stringify(loggedAnnotations), "secret");
+        const state = yield* updates.getState;
+        assert.equal(state.message, "Desktop updater background operation reported an error.");
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          TestClock.layer(),
+          harness.layer,
+          Logger.layer([logger], { mergeWithExisting: false }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("surfaces a failed detached install on the next launch", () => {
+    const harness = makeHarness({
+      previousInstallFailure:
+        "Homebrew could not upgrade P3 Code. The previous app is still installed.",
+    });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const state = yield* updates.getState;
+        assert.equal(state.status, "error");
+        assert.equal(state.errorContext, "install");
+        assert.equal(
+          state.message,
+          "Homebrew could not upgrade P3 Code. The previous app is still installed.",
+        );
+        assert.isTrue(state.canRetry);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+>>>>>>> origin/exowatt/main
   it.effect("recovers download state after an unexpected setup failure", () => {
     let disableDifferentialCalls = 0;
     const harness = makeHarness({
-      setDisableDifferentialDownload: Effect.suspend(() => {
+      downloadUpdate: Effect.suspend(() => {
         disableDifferentialCalls += 1;
-        return disableDifferentialCalls === 1
-          ? Effect.void
-          : Effect.die(new Error("download setup failed"));
+        return Effect.die(new Error("download setup failed"));
       }),
     });
 
@@ -324,12 +855,9 @@ describe("DesktopUpdates", () => {
       const actionStarted = yield* Deferred.make<void>();
       let disableDifferentialCalls = 0;
       const harness = makeHarness({
-        setDisableDifferentialDownload: Effect.suspend(() => {
+        downloadUpdate: Effect.suspend(() => {
           disableDifferentialCalls += 1;
           if (disableDifferentialCalls === 1) {
-            return Effect.void;
-          }
-          if (disableDifferentialCalls === 2) {
             return Deferred.succeed(actionStarted, undefined).pipe(Effect.andThen(Effect.never));
           }
           return Effect.void;
@@ -744,6 +1272,71 @@ describe("DesktopUpdates", () => {
       ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
     }),
   );
+<<<<<<< HEAD
+||||||| b72740852f
+
+  it.effect("preserves settings failure context when an update channel cannot be persisted", () => {
+    const diskFailure = new Error("disk exploded");
+    const settingsFailure = new DesktopAppSettings.DesktopSettingsWriteError({
+      operation: "replace-settings-file",
+      path: "/tmp/settings.json",
+      cause: diskFailure,
+    });
+    const harness = makeHarness({ setUpdateChannelError: settingsFailure });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const error = yield* updates.setChannel("nightly").pipe(Effect.flip);
+
+        assert.instanceOf(error, DesktopUpdates.DesktopUpdateChannelPersistenceError);
+        assert.equal(error.channel, "nightly");
+        assert.strictEqual(error.cause, settingsFailure);
+        assert.strictEqual(error.cause.cause, diskFailure);
+        assert.equal(error.message, "Failed to persist the nightly desktop update channel.");
+        assert.notInclude(error.message, diskFailure.message);
+
+        const checkResult = yield* updates.check("manual");
+        assert.isTrue(checkResult.checked);
+        assert.equal(harness.checkCount(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+=======
+
+  it.effect("preserves settings failure context when an update channel cannot be persisted", () => {
+    const diskFailure = new Error("disk exploded");
+    const settingsFailure = new DesktopAppSettings.DesktopSettingsWriteError({
+      operation: "replace-settings-file",
+      path: "/tmp/settings.json",
+      cause: diskFailure,
+    });
+    const harness = makeHarness({ setUpdateChannelError: settingsFailure });
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+
+        const error = yield* updates.setChannel("nightly").pipe(Effect.flip);
+
+        assert.instanceOf(error, DesktopUpdates.DesktopUpdateChannelPersistenceError);
+        assert.isTrue(DesktopUpdates.isDesktopUpdateSetChannelError(error));
+        assert.equal(error.channel, "nightly");
+        assert.strictEqual(error.cause, settingsFailure);
+        assert.strictEqual(error.cause.cause, diskFailure);
+        assert.equal(error.message, "Failed to persist the nightly desktop update channel.");
+        assert.notInclude(error.message, diskFailure.message);
+
+        const checkResult = yield* updates.check("manual");
+        assert.isTrue(checkResult.checked);
+        assert.equal(harness.checkCount(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+>>>>>>> origin/exowatt/main
 });
 
 describe("describeUpdateErrorCause", () => {

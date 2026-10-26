@@ -255,7 +255,7 @@ function mountUpdateButton(
 }
 
 export function showBootError(error: unknown) {
-  console.error("T3 Code failed to start.", error);
+  console.error("P3 Code failed to start.", error);
   const bootShell = document.getElementById("boot-shell");
   if (!bootShell) return;
 
@@ -263,6 +263,7 @@ export function showBootError(error: unknown) {
   const environment = readEnvironment(bridge);
   const offline = !bridge && navigator.onLine === false;
 
+<<<<<<< HEAD
   const status = element("span", { className: "boot-error-sr" });
   status.setAttribute("aria-live", "polite");
   // Clearing first makes screen readers announce a repeated message.
@@ -272,6 +273,15 @@ export function showBootError(error: unknown) {
     status.textContent = "";
     announcement = setTimeout(() => (status.textContent = text), 100);
   };
+||||||| b72740852f
+  const message = document.createElement("p");
+  message.textContent = "T3 Code could not load.";
+  content.append(message);
+=======
+  const message = document.createElement("p");
+  message.textContent = "P3 Code could not load.";
+  content.append(message);
+>>>>>>> origin/exowatt/main
 
   const message = element("div", {}, [
     element("h1", { textContent: "T3 Code failed to start" }),

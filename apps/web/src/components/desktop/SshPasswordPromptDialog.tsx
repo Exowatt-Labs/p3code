@@ -158,9 +158,17 @@ function ActiveSshPasswordPrompt({
         <DialogHeader>
           <DialogTitle>SSH verification required</DialogTitle>
           <DialogDescription>
+<<<<<<< HEAD
             Enter the password or verification code required by <code>{target}</code>. T3 Code
             passes your response to the local SSH process and keeps it in memory to reuse for this
             host. T3 Code does not write it to disk.
+||||||| b72740852f
+            T3 needs your SSH password to connect to <code>{target}</code>. The password is passed
+            to the local SSH process for this connection attempt and is not saved by T3 Code.
+=======
+            P3 needs your SSH password to connect to <code>{target}</code>. The password is passed
+            to the local SSH process for this connection attempt and is not saved by P3 Code.
+>>>>>>> origin/exowatt/main
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>

@@ -53,8 +53,8 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
-  type ProviderInteractionMode,
   type ProviderInstanceId,
+  type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   ProviderRequestKind,
@@ -424,6 +424,43 @@ function invalidOptionSelections(
   return problems;
 }
 
+/**
+ * Carries the parent's option selections onto a delegated target that only
+ * overrides the model, dropping any option the target model does not
+ * advertise under the same id and clamping a `select` value to one of its
+ * choices (falling back to the model's own default choice, or dropping the
+ * option, when the inherited value is not offered). Options are inherited
+ * one invariant at a time, by design: a `thinkingLevel`/effort selection is
+ * meaningful across most models in the catalog, but another model-specific
+ * option carried verbatim onto an unrelated model would be silent noise at
+ * best and a wrong setting at worst.
+ */
+function inheritableOptionSelections(
+  inherited: ReadonlyArray<ProviderOptionSelection> | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ReadonlyArray<ProviderOptionSelection> {
+  if (inherited === undefined || descriptors === undefined || descriptors.length === 0) return [];
+  const result: Array<ProviderOptionSelection> = [];
+  for (const selection of inherited) {
+    const descriptor = descriptors.find((candidate) => candidate.id === selection.id);
+    if (descriptor === undefined) continue;
+    if (descriptor.type === "boolean") {
+      if (typeof selection.value === "boolean") result.push(selection);
+      continue;
+    }
+    if (descriptor.type === "select") {
+      const exact = descriptor.options.find((choice) => choice.id === selection.value);
+      if (exact !== undefined) {
+        result.push(selection);
+        continue;
+      }
+      const fallback = descriptor.options.find((choice) => choice.isDefault === true);
+      if (fallback !== undefined) result.push({ id: selection.id, value: fallback.id });
+    }
+  }
+  return result;
+}
+
 function taskStatusForRun(
   run: Pick<OrchestrationV2Run, "status" | "restartCancelledBackgroundWork"> | undefined,
 ): OrchestratorMcpDelegateTaskResult["status"] {
@@ -678,13 +715,39 @@ function interactionModeRank(mode: ProviderInteractionMode): number {
   return mode === "plan" ? 0 : 1;
 }
 
+/**
+ * Whether a provider's advertised modes include "auto". An empty or
+ * undefined list means the provider does not report a restricted set, so
+ * "auto" is assumed supported (matches `providerRuntimeMode` in
+ * RuntimePolicy.ts).
+ */
+function targetSupportsAuto(targetSupportedModes: ReadonlyArray<RuntimeMode> | undefined): boolean {
+  return (
+    targetSupportedModes === undefined ||
+    targetSupportedModes.length === 0 ||
+    targetSupportedModes.includes("auto")
+  );
+}
+
 export function resolveRuntimeMode(
   parentMode: RuntimeMode,
   requested: OrchestratorMcpRuntimeMode | undefined,
   target?: Pick<ResolvedTarget, "modelSelection" | "supportedRuntimeModes">,
 ): Effect.Effect<RuntimeMode, OrchestratorMcpFailure> {
   const inherited = requested === undefined || requested === "inherit";
-  const resolved = inherited ? parentMode : requested;
+  let resolved = inherited ? parentMode : requested;
+  // exowatt (#250): "auto" has no universal meaning: Codex-style providers
+  // treat it as a real automated mode, but Pi has no "auto" mode at all. When
+  // the target provider cannot run "auto", never refuse it or let it collapse
+  // to "approval-required" (that is what makes every tool call prompt for
+  // approval). Fall back to the parent's own effective mode instead — which
+  // can never escalate past the parent — and only drop further to
+  // "auto-accept-edits" when the parent's mode is itself "auto" (e.g. the
+  // parent is running "auto" on a different provider that does support it).
+  const autoFallback = resolved === "auto" && !targetSupportsAuto(target?.supportedRuntimeModes);
+  if (autoFallback) {
+    resolved = parentMode === "auto" ? "auto-accept-edits" : parentMode;
+  }
   if (runtimeModeRank(resolved) > runtimeModeRank(parentMode)) {
     return Effect.fail(
       failure(
@@ -697,7 +760,7 @@ export function resolveRuntimeMode(
   if (supported === undefined || supported.length === 0 || supported.includes(resolved)) {
     return Effect.succeed(resolved);
   }
-  if (!inherited) {
+  if (!inherited && !autoFallback) {
     return Effect.fail(
       failure(
         "invalid_request",
@@ -1008,6 +1071,15 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":
       return jsonText({ toolName: item.toolName, input: item.input, output: item.output });
+    case "workspace_state":
+      return [
+        `Session state: ${item.payload.endState}`,
+        item.payload.question,
+        ...item.payload.openItems.map((openItem) => `- ${openItem}`),
+        item.payload.feadsEpic === undefined ? undefined : `feads: ${item.payload.feadsEpic}`,
+      ]
+        .filter((line): line is string => line !== undefined)
+        .join("\n");
   }
 }
 
@@ -1459,6 +1531,7 @@ const make = Effect.gen(function* () {
       for (const selection of requestedOptions) {
         selections.set(selection.id, selection);
       }
+<<<<<<< HEAD
       options = [...selections.values()];
     }
     return {
@@ -1466,6 +1539,134 @@ const make = Effect.gen(function* () {
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };
   });
+||||||| b72740852f
+
+      const inheritedSelection = input.parent.thread.modelSelection;
+      const requestedModel = input.target?.model;
+      const model =
+        requestedModel ??
+        (instanceId === inheritedSelection.instanceId
+          ? inheritedSelection.model
+          : provider?.models[0]?.slug);
+      if (model === undefined) {
+        return yield* failure(
+          "model_unavailable",
+          `Provider ${instanceId} has no model available for inheritance.`,
+        );
+      }
+      if (
+        requestedModel !== undefined &&
+        provider !== undefined &&
+        provider.models.length > 0 &&
+        !provider.models.some((candidate) => candidate.slug === requestedModel)
+      ) {
+        return yield* failure(
+          "model_unavailable",
+          `Model ${requestedModel} is not advertised by provider ${instanceId}.`,
+        );
+      }
+
+      const requestedOptions = input.target?.options;
+      if (requestedOptions !== undefined) {
+        const descriptors = provider.models.find((candidate) => candidate.slug === model)
+          ?.capabilities?.optionDescriptors;
+        const invalid = invalidOptionSelections(requestedOptions, descriptors);
+        if (invalid.length > 0) {
+          return yield* failure(
+            "invalid_request",
+            `Model ${model} on provider ${instanceId} rejected options: ${invalid.join(" ")}`,
+          );
+        }
+      }
+
+      return {
+        modelSelection:
+          instanceId === inheritedSelection.instanceId &&
+          model === inheritedSelection.model &&
+          requestedOptions === undefined
+            ? inheritedSelection
+            : requestedOptions === undefined
+              ? { instanceId, model }
+              : { instanceId, model, options: requestedOptions },
+        supportedRuntimeModes: provider.supportedRuntimeModes,
+      };
+    });
+=======
+
+      const inheritedSelection = input.parent.thread.modelSelection;
+      const requestedModel = input.target?.model;
+      const model =
+        requestedModel ??
+        (instanceId === inheritedSelection.instanceId
+          ? inheritedSelection.model
+          : provider?.models[0]?.slug);
+      if (model === undefined) {
+        return yield* failure(
+          "model_unavailable",
+          `Provider ${instanceId} has no model available for inheritance.`,
+        );
+      }
+      if (
+        requestedModel !== undefined &&
+        provider !== undefined &&
+        provider.models.length > 0 &&
+        !provider.models.some((candidate) => candidate.slug === requestedModel)
+      ) {
+        return yield* failure(
+          "model_unavailable",
+          `Model ${requestedModel} is not advertised by provider ${instanceId}.`,
+        );
+      }
+
+      const requestedOptions = input.target?.options;
+      if (requestedOptions !== undefined) {
+        const descriptors = provider.models.find((candidate) => candidate.slug === model)
+          ?.capabilities?.optionDescriptors;
+        const invalid = invalidOptionSelections(requestedOptions, descriptors);
+        if (invalid.length > 0) {
+          return yield* failure(
+            "invalid_request",
+            `Model ${model} on provider ${instanceId} rejected options: ${invalid.join(" ")}`,
+          );
+        }
+      }
+
+      if (
+        instanceId === inheritedSelection.instanceId &&
+        model === inheritedSelection.model &&
+        requestedOptions === undefined
+      ) {
+        return {
+          modelSelection: inheritedSelection,
+          supportedRuntimeModes: provider.supportedRuntimeModes,
+        };
+      }
+      if (requestedOptions !== undefined) {
+        return {
+          modelSelection: { instanceId, model, options: requestedOptions },
+          supportedRuntimeModes: provider.supportedRuntimeModes,
+        };
+      }
+      // A target that only overrides the model (same or different provider
+      // instance) still inherits the parent's effort/reasoning level unless
+      // it explicitly supplies its own options. Without this, every model
+      // switch silently dropped the parent's effort and the child ran at
+      // whatever default the new model happens to pick (often its lowest).
+      const targetDescriptors = provider.models.find((candidate) => candidate.slug === model)
+        ?.capabilities?.optionDescriptors;
+      const inheritedOptions = inheritableOptionSelections(
+        inheritedSelection.options,
+        targetDescriptors,
+      );
+      return {
+        modelSelection:
+          inheritedOptions.length > 0
+            ? { instanceId, model, options: inheritedOptions }
+            : { instanceId, model },
+        supportedRuntimeModes: provider.supportedRuntimeModes,
+      };
+    });
+>>>>>>> origin/exowatt/main
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined

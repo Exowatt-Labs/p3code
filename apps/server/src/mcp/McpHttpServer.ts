@@ -26,6 +26,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+<<<<<<< HEAD
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import {
@@ -35,6 +36,28 @@ import {
   MAX_REPORTED_DEPTH,
   toolOutcome,
 } from "../telemetry/ProviderDimensions.ts";
+||||||| b72740852f
+=======
+// exowatt: environment-session principal and the P3 toolkits.
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ExowattMcpPrincipal from "./McpToolVisibility.ts";
+import { ClientSettingsToolkitHandlersLive } from "./toolkits/clientSettings/handlers.ts";
+import { ClientSettingsToolkit } from "./toolkits/clientSettings/tools.ts";
+import { HarnessToolkitHandlersLive } from "./toolkits/harness/handlers.ts";
+import { HarnessToolkit } from "./toolkits/harness/tools.ts";
+import { SettingsToolkitHandlersLive } from "./toolkits/settings/handlers.ts";
+import { SettingsToolkit } from "./toolkits/settings/tools.ts";
+import { ThreadFocusToolkitHandlersLive } from "./toolkits/threadFocus/handlers.ts";
+import { ThreadFocusToolkit } from "./toolkits/threadFocus/tools.ts";
+import { ThreadHubToolkitHandlersLive } from "./toolkits/threadHub/handlers.ts"; // exowatt
+import { ThreadHubToolkit } from "./toolkits/threadHub/tools.ts"; // exowatt
+import { ThreadSignalsToolkitHandlersLive } from "./toolkits/threadSignals/handlers.ts"; // exowatt
+import { ThreadSignalsToolkit } from "./toolkits/threadSignals/tools.ts"; // exowatt
+import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
+import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
+>>>>>>> origin/exowatt/main
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -152,6 +175,60 @@ const looksLikeProviderToken = (token: string) => token.length > 0 && !token.inc
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
+  // exowatt: optional so upstream test layers that build only the registry
+  // keep working; the server always provides all three.
+  const environmentAuth = yield* Effect.serviceOption(EnvironmentAuth.EnvironmentAuth);
+  const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+
+  // exowatt: provider sessions get the P3 toolkits while the user's agent-tool
+  // settings allow it. Read per request so a settings change applies at once.
+  const withExowattCapabilities = (scope: McpInvocationContext.McpInvocationScope) =>
+    Option.isNone(serverSettings)
+      ? Effect.succeed(scope)
+      : serverSettings.value.getSettings.pipe(
+          Effect.map((settings) =>
+            ExowattMcpPrincipal.withThreadSignals(
+              ExowattMcpPrincipal.providerSessionsGetCommandCenter(settings)
+                ? ExowattMcpPrincipal.withCommandCenter(scope)
+                : scope,
+              settings,
+            ),
+          ),
+          Effect.orElseSucceed(() => scope),
+        );
+
+  // exowatt: a bearer that is neither a provider-session credential nor an
+  // OAuth MCP-client session may be an environment auth session minted by
+  // `t3 agent token`.
+  const resolveEnvironmentSession = (request: HttpServerRequest.HttpServerRequest) =>
+    Effect.gen(function* () {
+      if (Option.isNone(environmentAuth) || Option.isNone(serverEnvironment)) {
+        return undefined;
+      }
+      const session = yield* environmentAuth.value
+        .authenticateHttpRequest(request)
+        .pipe(Effect.option);
+      if (Option.isNone(session)) return undefined;
+      const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
+        environmentId: yield* serverEnvironment.value.getEnvironmentId,
+        session: session.value,
+        issuedAt: yield* Clock.currentTimeMillis,
+      });
+      if (scope === "insufficient_scope") {
+        yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
+          sessionId: session.value.sessionId,
+          subject: session.value.subject,
+        });
+        return scope;
+      }
+      if (Option.isNone(serverSettings)) return scope;
+      return yield* serverSettings.value.getSettings.pipe(
+        Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
+        Effect.orElseSucceed(() => scope),
+      );
+    });
+
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const authorization = request.headers.authorization;
@@ -159,11 +236,17 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       authorization?.startsWith("Bearer ") === true
         ? authorization.slice("Bearer ".length).trim()
         : "";
+    const providerInvocation = yield* registry.resolve(token);
     const invocation =
-      (yield* registry.resolve(token)) ??
-      (Option.isSome(clients) && token.length > 0
-        ? yield* clients.value.authenticate(request)
-        : undefined);
+      providerInvocation !== undefined
+        ? yield* withExowattCapabilities(providerInvocation)
+        : token.length === 0
+          ? undefined
+          : ((Option.isSome(clients) ? yield* clients.value.authenticate(request) : undefined) ??
+            (yield* resolveEnvironmentSession(request)));
+    if (invocation === "insufficient_scope") {
+      return ExowattMcpPrincipal.insufficientScopeResponse();
+    }
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason: token.length === 0 ? "missing_bearer_token" : "unknown_or_expired_token",
@@ -176,7 +259,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     }
     return yield* httpEffect.pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
-      Effect.map(normalizeMcpHttpResponse),
+      Effect.map((response) =>
+        normalizeMcpHttpResponse(
+          ExowattMcpPrincipal.filterMcpToolsListResponse(invocation, response),
+        ),
+      ),
     );
   }) satisfies McpAuthMiddleware;
 }).pipe(Effect.withSpan("McpHttpServer.makeAuthMiddleware"));
@@ -1033,6 +1120,17 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+// exowatt: the P3 toolkits, gated by the "command-center" capability.
+export const layerExowattToolkits = Layer.mergeAll(
+  toolkitRegistration(ThreadsToolkit, ThreadsToolkitHandlersLive),
+  toolkitRegistration(ThreadFocusToolkit, ThreadFocusToolkitHandlersLive),
+  toolkitRegistration(ThreadHubToolkit, ThreadHubToolkitHandlersLive),
+  toolkitRegistration(ThreadSignalsToolkit, ThreadSignalsToolkitHandlersLive),
+  toolkitRegistration(HarnessToolkit, HarnessToolkitHandlersLive),
+  toolkitRegistration(SettingsToolkit, SettingsToolkitHandlersLive),
+  toolkitRegistration(ClientSettingsToolkit, ClientSettingsToolkitHandlersLive),
+);
+
 export const layerMcpTransport = McpServer.layerHttp({
   name: "T3 Code",
   version: packageJson.version,
@@ -1053,4 +1151,5 @@ export const layer = Layer.mergeAll(
   layerPullRequestsToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
+  layerExowattToolkits, // exowatt
 ).pipe(Layer.provideMerge(layerMcpTransport));

@@ -58,16 +58,23 @@ export class DesktopSshEnvironment extends Context.Service<
     ) => Effect.Effect<DesktopSshEnvironmentTarget, SshCommandError | SshInvalidTargetError>;
     readonly ensureEnvironment: (
       target: DesktopSshEnvironmentTarget,
-      options?: { readonly issuePairingToken?: boolean },
+      options?: SshTunnel.SshEnvironmentEnsureOptions,
     ) => Effect.Effect<DesktopSshEnvironmentBootstrap, DesktopSshEnvironmentOperationError>;
     readonly disconnectEnvironment: (
       target: DesktopSshEnvironmentTarget,
     ) => Effect.Effect<void, DesktopSshEnvironmentOperationError>;
+    // Exowatt: one-off authenticated remote operation (see SshEnvironmentManagerShape).
+    readonly runRemoteOperation: <T>(
+      target: DesktopSshEnvironmentTarget,
+      operation: SshTunnel.SshRemoteOperation<T>,
+    ) => Effect.Effect<T, DesktopSshEnvironmentOperationError>;
   }
 >()("@t3tools/desktop/ssh/DesktopSshEnvironment") {}
 
 export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
+  // Exowatt: prepares the remote (P3 server install + phi check) before launch.
+  readonly prepareRemoteRunner?: SshTunnel.SshPrepareRemoteRunner;
 }
 
 function discoverDesktopSshHostsEffect(input?: { readonly homeDir?: string }) {
@@ -97,7 +104,7 @@ function toSshPasswordPromptError(
       break;
     case "DesktopSshPromptWindowUnavailableError":
     case "DesktopSshPromptPresentationError":
-      message = "T3 Code window is not available for SSH authentication.";
+      message = "P3 Code window is not available for SSH authentication.";
       break;
     case "DesktopSshPromptTimedOutError":
       message = `SSH authentication timed out for ${cause.destination}.`;
@@ -133,6 +140,7 @@ export const make = Effect.gen(function* () {
   const passwordPrompt = SshAuth.SshPasswordPrompt.of(makePasswordPrompt(prompts));
 
   return DesktopSshEnvironment.of({
+<<<<<<< HEAD
     discoverHosts: Effect.fn("desktop.ssh.discoverHosts")(function* (input) {
       return yield* discoverDesktopSshHostsEffect(input);
     }, Effect.provide(runtimeContext)),
@@ -153,16 +161,82 @@ export const make = Effect.gen(function* () {
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
       Effect.provide(runtimeContext),
     ),
+||||||| b72740852f
+    discoverHosts: (input) =>
+      discoverDesktopSshHostsEffect(input).pipe(
+        Effect.provide(runtimeContext),
+        Effect.withSpan("desktop.ssh.discoverHosts"),
+      ),
+    resolveHost: (alias) =>
+      resolveSshTarget(alias.trim()).pipe(
+        Effect.provide(runtimeContext),
+        Effect.withSpan("desktop.ssh.resolveHost"),
+      ),
+    ensureEnvironment: (target, ensureOptions) =>
+      manager
+        .ensureEnvironment(target, ensureOptions)
+        .pipe(
+          Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
+          Effect.provide(runtimeContext),
+          Effect.withSpan("desktop.ssh.ensureEnvironment"),
+        ),
+    disconnectEnvironment: (target) =>
+      manager
+        .disconnectEnvironment(target)
+        .pipe(
+          Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
+          Effect.provide(runtimeContext),
+          Effect.withSpan("desktop.ssh.disconnectEnvironment"),
+        ),
+=======
+    discoverHosts: (input) =>
+      discoverDesktopSshHostsEffect(input).pipe(
+        Effect.provide(runtimeContext),
+        Effect.withSpan("desktop.ssh.discoverHosts"),
+      ),
+    resolveHost: (alias) =>
+      resolveSshTarget(alias.trim()).pipe(
+        Effect.provide(runtimeContext),
+        Effect.withSpan("desktop.ssh.resolveHost"),
+      ),
+    ensureEnvironment: (target, ensureOptions) =>
+      manager
+        .ensureEnvironment(target, ensureOptions)
+        .pipe(
+          Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
+          Effect.provide(runtimeContext),
+          Effect.withSpan("desktop.ssh.ensureEnvironment"),
+        ),
+    disconnectEnvironment: (target) =>
+      manager
+        .disconnectEnvironment(target)
+        .pipe(
+          Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
+          Effect.provide(runtimeContext),
+          Effect.withSpan("desktop.ssh.disconnectEnvironment"),
+        ),
+    runRemoteOperation: (target, operation) =>
+      manager
+        .runRemoteOperation(target, operation)
+        .pipe(
+          Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
+          Effect.provide(runtimeContext),
+          Effect.withSpan("desktop.ssh.runRemoteOperation"),
+        ),
+>>>>>>> origin/exowatt/main
   });
 });
 
 export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
   Layer.effect(DesktopSshEnvironment, make).pipe(
     Layer.provide(
-      SshTunnel.SshEnvironmentManager.layer(
-        options.resolveCliRunner === undefined
+      SshTunnel.SshEnvironmentManager.layer({
+        ...(options.resolveCliRunner === undefined
           ? {}
-          : { resolveCliRunner: options.resolveCliRunner },
-      ),
+          : { resolveCliRunner: options.resolveCliRunner }),
+        ...(options.prepareRemoteRunner === undefined
+          ? {}
+          : { prepareRemoteRunner: options.prepareRemoteRunner }),
+      }),
     ),
   );

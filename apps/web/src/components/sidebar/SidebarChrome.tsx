@@ -3,16 +3,18 @@ import type { ReactNode } from "react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
+import { APP_BASE_NAME } from "../../branding";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { usePullRequestsSupported } from "../../state/environments";
-import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
   SidebarStageBackdrop,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
+import { EXOWATT_CHANGELOG_ROUTE, ExowattChangelogButton } from "../exowatt/ExowattChangelogButton";
+import { ExowattVersionLabel } from "../exowatt/ExowattVersionLabel";
 import { Badge } from "../ui/badge";
 import {
   SidebarFooter,
@@ -116,17 +118,15 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+  // exowatt: P3 wordmark.
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
-      <span
-        className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
-        )}
-      >
-        Code
-      </span>
+    <span
+      className={cn(
+        "-translate-y-px truncate text-sm font-semibold tracking-tight",
+        onBackdrop ? "text-white" : "text-foreground",
+      )}
+    >
+      {APP_BASE_NAME}
     </span>
   );
 }
@@ -160,8 +160,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const { isMobile, setOpenMobile } = useSidebar();
+  // exowatt: the What's new page is a utility page too, so it shows Back.
   const isOnUtilityPage = useLocation({
-    select: (location) => isSidebarUtilityPage(location.pathname),
+    select: (location) =>
+      isSidebarUtilityPage(location.pathname) || location.pathname === EXOWATT_CHANGELOG_ROUTE,
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const closeMobileSidebar = () => {
@@ -221,6 +223,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label="Usage"
             onClick={handleUsageClick}
           />
+          {/* exowatt: What's new and the build label. */}
+          <ExowattChangelogButton />
+          <ExowattVersionLabel />
         </>
       )}
       <SidebarUpdatePill />

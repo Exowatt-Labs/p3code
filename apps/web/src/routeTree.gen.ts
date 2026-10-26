@@ -11,16 +11,63 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
+<<<<<<< HEAD
 import { Route as GuestRouteImport } from './routes/guest'
+||||||| b72740852f
+=======
+import { Route as OrchestratorRouteImport } from './routes/orchestrator'
+import { Route as CustomizeRouteImport } from './routes/customize'
+>>>>>>> origin/exowatt/main
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
+import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+<<<<<<< HEAD
+||||||| b72740852f
+import { Route as SettingsStorageRouteImport } from './routes/settings.storage'
+import { Route as SettingsSourceControlRouteImport } from './routes/settings.source-control'
+import { Route as SettingsSnapShotRouteImport } from './routes/settings.snap-shot'
+import { Route as SettingsScheduledTasksRouteImport } from './routes/settings.scheduled-tasks'
+import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
+import { Route as SettingsProjectsRouteImport } from './routes/settings.projects'
+import { Route as SettingsOpenSourceLicensesRouteImport } from './routes/settings.open-source-licenses'
+import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
+import { Route as SettingsIntegrationsRouteImport } from './routes/settings.integrations'
+import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
+import { Route as SettingsDiagnosticsRouteImport } from './routes/settings.diagnostics'
+import { Route as SettingsConnectionsRouteImport } from './routes/settings.connections'
+import { Route as SettingsArchivedRouteImport } from './routes/settings.archived'
+import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
+=======
+import { Route as SettingsStorageRouteImport } from './routes/settings.storage'
+import { Route as SettingsSourceControlRouteImport } from './routes/settings.source-control'
+import { Route as SettingsSnapShotRouteImport } from './routes/settings.snap-shot'
+import { Route as SettingsScheduledTasksRouteImport } from './routes/settings.scheduled-tasks'
+import { Route as SettingsProvidersRouteImport } from './routes/settings.providers'
+import { Route as SettingsProjectsRouteImport } from './routes/settings.projects'
+import { Route as SettingsPetsRouteImport } from './routes/settings.pets'
+import { Route as SettingsOpenSourceLicensesRouteImport } from './routes/settings.open-source-licenses'
+import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
+import { Route as SettingsIntegrationsRouteImport } from './routes/settings.integrations'
+import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
+import { Route as SettingsDiagnosticsRouteImport } from './routes/settings.diagnostics'
+import { Route as SettingsCustomizeRouteImport } from './routes/settings.customize'
+import { Route as SettingsConnectionsRouteImport } from './routes/settings.connections'
+import { Route as SettingsArchivedRouteImport } from './routes/settings.archived'
+import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
+>>>>>>> origin/exowatt/main
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
+<<<<<<< HEAD
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
+||||||| b72740852f
+=======
+import { Route as CustomizeSplatRouteImport } from './routes/customize.$'
+>>>>>>> origin/exowatt/main
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
+<<<<<<< HEAD
 import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
 import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
 import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.settings.snap-shot'
@@ -36,6 +83,15 @@ import { Route as ChatSettingsConnectionsRouteImport } from './routes/_chat.sett
 import { Route as ChatSettingsBetaRouteImport } from './routes/_chat.settings.beta'
 import { Route as ChatSettingsArchivedRouteImport } from './routes/_chat.settings.archived'
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
+||||||| b72740852f
+=======
+import { Route as SettingsCustomizeIndexRouteImport } from './routes/settings.customize.index'
+import { Route as SettingsCustomizeSkillsRouteImport } from './routes/settings.customize.skills'
+import { Route as SettingsCustomizePluginsRouteImport } from './routes/settings.customize.plugins'
+import { Route as SettingsCustomizePetsRouteImport } from './routes/settings.customize.pets'
+import { Route as SettingsCustomizeMcpRouteImport } from './routes/settings.customize.mcp'
+import { Route as SettingsCustomizeExtensionsRouteImport } from './routes/settings.customize.extensions'
+>>>>>>> origin/exowatt/main
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 
@@ -49,9 +105,21 @@ const PairRoute = PairRouteImport.update({
   path: '/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
+<<<<<<< HEAD
 const GuestRoute = GuestRouteImport.update({
   id: '/guest',
   path: '/guest',
+||||||| b72740852f
+=======
+const OrchestratorRoute = OrchestratorRouteImport.update({
+  id: '/orchestrator',
+  path: '/orchestrator',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomizeRoute = CustomizeRouteImport.update({
+  id: '/customize',
+  path: '/customize',
+>>>>>>> origin/exowatt/main
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConnectAgentRoute = ConnectAgentRouteImport.update({
@@ -64,6 +132,11 @@ const ConnectRoute = ConnectRouteImport.update({
   path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChangelogRoute = ChangelogRouteImport.update({
+  id: '/changelog',
+  path: '/changelog',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatRoute = ChatRouteImport.update({
   id: '/_chat',
   getParentRoute: () => rootRouteImport,
@@ -73,11 +146,168 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ChatRoute,
 } as any)
+<<<<<<< HEAD
+||||||| b72740852f
+const SettingsStorageRoute = SettingsStorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsSourceControlRoute = SettingsSourceControlRouteImport.update({
+  id: '/source-control',
+  path: '/source-control',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsSnapShotRoute = SettingsSnapShotRouteImport.update({
+  id: '/snap-shot',
+  path: '/snap-shot',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsScheduledTasksRoute = SettingsScheduledTasksRouteImport.update({
+  id: '/scheduled-tasks',
+  path: '/scheduled-tasks',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsProvidersRoute = SettingsProvidersRouteImport.update({
+  id: '/providers',
+  path: '/providers',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsProjectsRoute = SettingsProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsOpenSourceLicensesRoute =
+  SettingsOpenSourceLicensesRouteImport.update({
+    id: '/open-source-licenses',
+    path: '/open-source-licenses',
+    getParentRoute: () => SettingsRoute,
+  } as any)
+const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
+  id: '/keybindings',
+  path: '/keybindings',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
+  id: '/general',
+  path: '/general',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
+  id: '/diagnostics',
+  path: '/diagnostics',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsConnectionsRoute = SettingsConnectionsRouteImport.update({
+  id: '/connections',
+  path: '/connections',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsArchivedRoute = SettingsArchivedRouteImport.update({
+  id: '/archived',
+  path: '/archived',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
+  getParentRoute: () => SettingsRoute,
+} as any)
+=======
+const SettingsStorageRoute = SettingsStorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsSourceControlRoute = SettingsSourceControlRouteImport.update({
+  id: '/source-control',
+  path: '/source-control',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsSnapShotRoute = SettingsSnapShotRouteImport.update({
+  id: '/snap-shot',
+  path: '/snap-shot',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsScheduledTasksRoute = SettingsScheduledTasksRouteImport.update({
+  id: '/scheduled-tasks',
+  path: '/scheduled-tasks',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsProvidersRoute = SettingsProvidersRouteImport.update({
+  id: '/providers',
+  path: '/providers',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsProjectsRoute = SettingsProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsPetsRoute = SettingsPetsRouteImport.update({
+  id: '/pets',
+  path: '/pets',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsOpenSourceLicensesRoute =
+  SettingsOpenSourceLicensesRouteImport.update({
+    id: '/open-source-licenses',
+    path: '/open-source-licenses',
+    getParentRoute: () => SettingsRoute,
+  } as any)
+const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
+  id: '/keybindings',
+  path: '/keybindings',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
+  id: '/general',
+  path: '/general',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
+  id: '/diagnostics',
+  path: '/diagnostics',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsCustomizeRoute = SettingsCustomizeRouteImport.update({
+  id: '/customize',
+  path: '/customize',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsConnectionsRoute = SettingsConnectionsRouteImport.update({
+  id: '/connections',
+  path: '/connections',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsArchivedRoute = SettingsArchivedRouteImport.update({
+  id: '/archived',
+  path: '/archived',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
+  getParentRoute: () => SettingsRoute,
+} as any)
+>>>>>>> origin/exowatt/main
 const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
   id: '/projects/$projectKey',
   path: '/projects/$projectKey',
   getParentRoute: () => rootRouteImport,
 } as any)
+<<<<<<< HEAD
 const ChatUsageRoute = ChatUsageRouteImport.update({
   id: '/usage',
   path: '/usage',
@@ -87,6 +317,13 @@ const ChatSettingsRoute = ChatSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
   getParentRoute: () => ChatRoute,
+||||||| b72740852f
+=======
+const CustomizeSplatRoute = CustomizeSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => CustomizeRoute,
+>>>>>>> origin/exowatt/main
 } as any)
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
   id: '/pull-requests',
@@ -98,6 +335,7 @@ const ChatNewRoute = ChatNewRouteImport.update({
   path: '/new',
   getParentRoute: () => ChatRoute,
 } as any)
+<<<<<<< HEAD
 const ChatSettingsStorageRoute = ChatSettingsStorageRouteImport.update({
   id: '/storage',
   path: '/storage',
@@ -177,6 +415,41 @@ const ChatSettingsAppearanceRoute = ChatSettingsAppearanceRouteImport.update({
   path: '/appearance',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+||||||| b72740852f
+=======
+const SettingsCustomizeIndexRoute = SettingsCustomizeIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => SettingsCustomizeRoute,
+} as any)
+const SettingsCustomizeSkillsRoute = SettingsCustomizeSkillsRouteImport.update({
+  id: '/skills',
+  path: '/skills',
+  getParentRoute: () => SettingsCustomizeRoute,
+} as any)
+const SettingsCustomizePluginsRoute =
+  SettingsCustomizePluginsRouteImport.update({
+    id: '/plugins',
+    path: '/plugins',
+    getParentRoute: () => SettingsCustomizeRoute,
+  } as any)
+const SettingsCustomizePetsRoute = SettingsCustomizePetsRouteImport.update({
+  id: '/pets',
+  path: '/pets',
+  getParentRoute: () => SettingsCustomizeRoute,
+} as any)
+const SettingsCustomizeMcpRoute = SettingsCustomizeMcpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => SettingsCustomizeRoute,
+} as any)
+const SettingsCustomizeExtensionsRoute =
+  SettingsCustomizeExtensionsRouteImport.update({
+    id: '/extensions',
+    path: '/extensions',
+    getParentRoute: () => SettingsCustomizeRoute,
+  } as any)
+>>>>>>> origin/exowatt/main
 const ChatDraftDraftIdRoute = ChatDraftDraftIdRouteImport.update({
   id: '/draft/$draftId',
   path: '/draft/$draftId',
@@ -191,18 +464,65 @@ const ChatEnvironmentIdThreadIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
+  '/changelog': typeof ChangelogRoute
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+<<<<<<< HEAD
   '/guest': typeof GuestRoute
+||||||| b72740852f
+=======
+  '/customize': typeof CustomizeRouteWithChildren
+  '/orchestrator': typeof OrchestratorRoute
+>>>>>>> origin/exowatt/main
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+<<<<<<< HEAD
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
+||||||| b72740852f
+=======
+  '/customize/$': typeof CustomizeSplatRoute
+>>>>>>> origin/exowatt/main
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+<<<<<<< HEAD
+||||||| b72740852f
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/connections': typeof SettingsConnectionsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
+  '/settings/keybindings': typeof SettingsKeybindingsRoute
+  '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
+  '/settings/snap-shot': typeof SettingsSnapShotRoute
+  '/settings/source-control': typeof SettingsSourceControlRoute
+  '/settings/storage': typeof SettingsStorageRoute
+=======
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/connections': typeof SettingsConnectionsRoute
+  '/settings/customize': typeof SettingsCustomizeRouteWithChildren
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
+  '/settings/keybindings': typeof SettingsKeybindingsRoute
+  '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/pets': typeof SettingsPetsRoute
+  '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
+  '/settings/snap-shot': typeof SettingsSnapShotRoute
+  '/settings/source-control': typeof SettingsSourceControlRoute
+  '/settings/storage': typeof SettingsStorageRoute
+>>>>>>> origin/exowatt/main
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+<<<<<<< HEAD
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
   '/settings/archived': typeof ChatSettingsArchivedRoute
   '/settings/beta': typeof ChatSettingsBetaRoute
@@ -218,21 +538,76 @@ export interface FileRoutesByFullPath {
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+||||||| b72740852f
+=======
+  '/settings/customize/extensions': typeof SettingsCustomizeExtensionsRoute
+  '/settings/customize/mcp': typeof SettingsCustomizeMcpRoute
+  '/settings/customize/pets': typeof SettingsCustomizePetsRoute
+  '/settings/customize/plugins': typeof SettingsCustomizePluginsRoute
+  '/settings/customize/skills': typeof SettingsCustomizeSkillsRoute
+  '/settings/customize/': typeof SettingsCustomizeIndexRoute
+>>>>>>> origin/exowatt/main
 }
 export interface FileRoutesByTo {
+  '/changelog': typeof ChangelogRoute
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+<<<<<<< HEAD
   '/guest': typeof GuestRoute
+||||||| b72740852f
+=======
+  '/customize': typeof CustomizeRouteWithChildren
+  '/orchestrator': typeof OrchestratorRoute
+>>>>>>> origin/exowatt/main
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+<<<<<<< HEAD
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
+||||||| b72740852f
+=======
+  '/customize/$': typeof CustomizeSplatRoute
+>>>>>>> origin/exowatt/main
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+<<<<<<< HEAD
+||||||| b72740852f
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/connections': typeof SettingsConnectionsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
+  '/settings/keybindings': typeof SettingsKeybindingsRoute
+  '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
+  '/settings/snap-shot': typeof SettingsSnapShotRoute
+  '/settings/source-control': typeof SettingsSourceControlRoute
+  '/settings/storage': typeof SettingsStorageRoute
+=======
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/connections': typeof SettingsConnectionsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
+  '/settings/keybindings': typeof SettingsKeybindingsRoute
+  '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/pets': typeof SettingsPetsRoute
+  '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
+  '/settings/snap-shot': typeof SettingsSnapShotRoute
+  '/settings/source-control': typeof SettingsSourceControlRoute
+  '/settings/storage': typeof SettingsStorageRoute
+>>>>>>> origin/exowatt/main
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+<<<<<<< HEAD
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
   '/settings/archived': typeof ChatSettingsArchivedRoute
   '/settings/beta': typeof ChatSettingsBetaRoute
@@ -248,23 +623,79 @@ export interface FileRoutesByTo {
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+||||||| b72740852f
+=======
+  '/settings/customize/extensions': typeof SettingsCustomizeExtensionsRoute
+  '/settings/customize/mcp': typeof SettingsCustomizeMcpRoute
+  '/settings/customize/pets': typeof SettingsCustomizePetsRoute
+  '/settings/customize/plugins': typeof SettingsCustomizePluginsRoute
+  '/settings/customize/skills': typeof SettingsCustomizeSkillsRoute
+  '/settings/customize': typeof SettingsCustomizeIndexRoute
+>>>>>>> origin/exowatt/main
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_chat': typeof ChatRouteWithChildren
+  '/changelog': typeof ChangelogRoute
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+<<<<<<< HEAD
   '/guest': typeof GuestRoute
+||||||| b72740852f
+=======
+  '/customize': typeof CustomizeRouteWithChildren
+  '/orchestrator': typeof OrchestratorRoute
+>>>>>>> origin/exowatt/main
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
+<<<<<<< HEAD
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
   '/_chat/usage': typeof ChatUsageRoute
+||||||| b72740852f
+=======
+  '/customize/$': typeof CustomizeSplatRoute
+>>>>>>> origin/exowatt/main
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
+<<<<<<< HEAD
+||||||| b72740852f
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/connections': typeof SettingsConnectionsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
+  '/settings/keybindings': typeof SettingsKeybindingsRoute
+  '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
+  '/settings/snap-shot': typeof SettingsSnapShotRoute
+  '/settings/source-control': typeof SettingsSourceControlRoute
+  '/settings/storage': typeof SettingsStorageRoute
+=======
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/archived': typeof SettingsArchivedRoute
+  '/settings/connections': typeof SettingsConnectionsRoute
+  '/settings/customize': typeof SettingsCustomizeRouteWithChildren
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
+  '/settings/keybindings': typeof SettingsKeybindingsRoute
+  '/settings/open-source-licenses': typeof SettingsOpenSourceLicensesRoute
+  '/settings/pets': typeof SettingsPetsRoute
+  '/settings/projects': typeof SettingsProjectsRoute
+  '/settings/providers': typeof SettingsProvidersRoute
+  '/settings/scheduled-tasks': typeof SettingsScheduledTasksRoute
+  '/settings/snap-shot': typeof SettingsSnapShotRoute
+  '/settings/source-control': typeof SettingsSourceControlRoute
+  '/settings/storage': typeof SettingsStorageRoute
+>>>>>>> origin/exowatt/main
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
+<<<<<<< HEAD
   '/_chat/settings/appearance': typeof ChatSettingsAppearanceRoute
   '/_chat/settings/archived': typeof ChatSettingsArchivedRoute
   '/_chat/settings/beta': typeof ChatSettingsBetaRoute
@@ -280,20 +711,41 @@ export interface FileRoutesById {
   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
+||||||| b72740852f
+=======
+  '/settings/customize/extensions': typeof SettingsCustomizeExtensionsRoute
+  '/settings/customize/mcp': typeof SettingsCustomizeMcpRoute
+  '/settings/customize/pets': typeof SettingsCustomizePetsRoute
+  '/settings/customize/plugins': typeof SettingsCustomizePluginsRoute
+  '/settings/customize/skills': typeof SettingsCustomizeSkillsRoute
+  '/settings/customize/': typeof SettingsCustomizeIndexRoute
+>>>>>>> origin/exowatt/main
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/changelog'
     | '/connect'
     | '/connect-agent'
+<<<<<<< HEAD
     | '/guest'
+||||||| b72740852f
+=======
+    | '/customize'
+    | '/orchestrator'
+>>>>>>> origin/exowatt/main
     | '/pair'
     | '/welcome'
     | '/new'
     | '/pull-requests'
+<<<<<<< HEAD
     | '/settings'
     | '/usage'
+||||||| b72740852f
+=======
+    | '/customize/$'
+>>>>>>> origin/exowatt/main
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -301,28 +753,56 @@ export interface FileRouteTypes {
     | '/settings/archived'
     | '/settings/beta'
     | '/settings/connections'
+    | '/settings/customize'
     | '/settings/diagnostics'
     | '/settings/general'
     | '/settings/integrations'
     | '/settings/keybindings'
     | '/settings/open-source-licenses'
+    | '/settings/pets'
     | '/settings/projects'
     | '/settings/providers'
     | '/settings/scheduled-tasks'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+<<<<<<< HEAD
+||||||| b72740852f
+    | '/$environmentId/$threadId'
+    | '/draft/$draftId'
+=======
+    | '/$environmentId/$threadId'
+    | '/draft/$draftId'
+    | '/settings/customize/extensions'
+    | '/settings/customize/mcp'
+    | '/settings/customize/pets'
+    | '/settings/customize/plugins'
+    | '/settings/customize/skills'
+    | '/settings/customize/'
+>>>>>>> origin/exowatt/main
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/changelog'
     | '/connect'
     | '/connect-agent'
+<<<<<<< HEAD
     | '/guest'
+||||||| b72740852f
+=======
+    | '/customize'
+    | '/orchestrator'
+>>>>>>> origin/exowatt/main
     | '/pair'
     | '/welcome'
     | '/new'
     | '/pull-requests'
+<<<<<<< HEAD
     | '/settings'
     | '/usage'
+||||||| b72740852f
+=======
+    | '/customize/$'
+>>>>>>> origin/exowatt/main
     | '/projects/$projectKey'
     | '/'
     | '/$environmentId/$threadId'
@@ -336,28 +816,92 @@ export interface FileRouteTypes {
     | '/settings/integrations'
     | '/settings/keybindings'
     | '/settings/open-source-licenses'
+    | '/settings/pets'
     | '/settings/projects'
     | '/settings/providers'
     | '/settings/scheduled-tasks'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+<<<<<<< HEAD
+||||||| b72740852f
+    | '/'
+    | '/$environmentId/$threadId'
+    | '/draft/$draftId'
+=======
+    | '/'
+    | '/$environmentId/$threadId'
+    | '/draft/$draftId'
+    | '/settings/customize/extensions'
+    | '/settings/customize/mcp'
+    | '/settings/customize/pets'
+    | '/settings/customize/plugins'
+    | '/settings/customize/skills'
+    | '/settings/customize'
+>>>>>>> origin/exowatt/main
   id:
     | '__root__'
     | '/_chat'
+    | '/changelog'
     | '/connect'
     | '/connect-agent'
+<<<<<<< HEAD
     | '/guest'
+||||||| b72740852f
+=======
+    | '/customize'
+    | '/orchestrator'
+>>>>>>> origin/exowatt/main
     | '/pair'
     | '/welcome'
     | '/_chat/new'
     | '/_chat/pull-requests'
+<<<<<<< HEAD
     | '/_chat/settings'
     | '/_chat/usage'
+||||||| b72740852f
+=======
+    | '/customize/$'
+>>>>>>> origin/exowatt/main
     | '/projects/$projectKey'
+<<<<<<< HEAD
+||||||| b72740852f
+    | '/settings/appearance'
+    | '/settings/archived'
+    | '/settings/connections'
+    | '/settings/diagnostics'
+    | '/settings/general'
+    | '/settings/integrations'
+    | '/settings/keybindings'
+    | '/settings/open-source-licenses'
+    | '/settings/projects'
+    | '/settings/providers'
+    | '/settings/scheduled-tasks'
+    | '/settings/snap-shot'
+    | '/settings/source-control'
+    | '/settings/storage'
+=======
+    | '/settings/appearance'
+    | '/settings/archived'
+    | '/settings/connections'
+    | '/settings/customize'
+    | '/settings/diagnostics'
+    | '/settings/general'
+    | '/settings/integrations'
+    | '/settings/keybindings'
+    | '/settings/open-source-licenses'
+    | '/settings/pets'
+    | '/settings/projects'
+    | '/settings/providers'
+    | '/settings/scheduled-tasks'
+    | '/settings/snap-shot'
+    | '/settings/source-control'
+    | '/settings/storage'
+>>>>>>> origin/exowatt/main
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
+<<<<<<< HEAD
     | '/_chat/settings/appearance'
     | '/_chat/settings/archived'
     | '/_chat/settings/beta'
@@ -373,13 +917,29 @@ export interface FileRouteTypes {
     | '/_chat/settings/snap-shot'
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
+||||||| b72740852f
+=======
+    | '/settings/customize/extensions'
+    | '/settings/customize/mcp'
+    | '/settings/customize/pets'
+    | '/settings/customize/plugins'
+    | '/settings/customize/skills'
+    | '/settings/customize/'
+>>>>>>> origin/exowatt/main
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
+  ChangelogRoute: typeof ChangelogRoute
   ConnectRoute: typeof ConnectRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
+<<<<<<< HEAD
   GuestRoute: typeof GuestRoute
+||||||| b72740852f
+=======
+  CustomizeRoute: typeof CustomizeRouteWithChildren
+  OrchestratorRoute: typeof OrchestratorRoute
+>>>>>>> origin/exowatt/main
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
@@ -401,11 +961,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PairRouteImport
       parentRoute: typeof rootRouteImport
     }
+<<<<<<< HEAD
     '/guest': {
       id: '/guest'
       path: '/guest'
       fullPath: '/guest'
       preLoaderRoute: typeof GuestRouteImport
+||||||| b72740852f
+=======
+    '/orchestrator': {
+      id: '/orchestrator'
+      path: '/orchestrator'
+      fullPath: '/orchestrator'
+      preLoaderRoute: typeof OrchestratorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/customize': {
+      id: '/customize'
+      path: '/customize'
+      fullPath: '/customize'
+      preLoaderRoute: typeof CustomizeRouteImport
+>>>>>>> origin/exowatt/main
       parentRoute: typeof rootRouteImport
     }
     '/connect-agent': {
@@ -422,6 +998,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/changelog': {
+      id: '/changelog'
+      path: '/changelog'
+      fullPath: '/changelog'
+      preLoaderRoute: typeof ChangelogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat': {
       id: '/_chat'
       path: ''
@@ -436,6 +1019,220 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof ChatRoute
     }
+<<<<<<< HEAD
+||||||| b72740852f
+    '/settings/storage': {
+      id: '/settings/storage'
+      path: '/storage'
+      fullPath: '/settings/storage'
+      preLoaderRoute: typeof SettingsStorageRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/source-control': {
+      id: '/settings/source-control'
+      path: '/source-control'
+      fullPath: '/settings/source-control'
+      preLoaderRoute: typeof SettingsSourceControlRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/snap-shot': {
+      id: '/settings/snap-shot'
+      path: '/snap-shot'
+      fullPath: '/settings/snap-shot'
+      preLoaderRoute: typeof SettingsSnapShotRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/scheduled-tasks': {
+      id: '/settings/scheduled-tasks'
+      path: '/scheduled-tasks'
+      fullPath: '/settings/scheduled-tasks'
+      preLoaderRoute: typeof SettingsScheduledTasksRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/providers': {
+      id: '/settings/providers'
+      path: '/providers'
+      fullPath: '/settings/providers'
+      preLoaderRoute: typeof SettingsProvidersRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/projects': {
+      id: '/settings/projects'
+      path: '/projects'
+      fullPath: '/settings/projects'
+      preLoaderRoute: typeof SettingsProjectsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/open-source-licenses': {
+      id: '/settings/open-source-licenses'
+      path: '/open-source-licenses'
+      fullPath: '/settings/open-source-licenses'
+      preLoaderRoute: typeof SettingsOpenSourceLicensesRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/keybindings': {
+      id: '/settings/keybindings'
+      path: '/keybindings'
+      fullPath: '/settings/keybindings'
+      preLoaderRoute: typeof SettingsKeybindingsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/integrations': {
+      id: '/settings/integrations'
+      path: '/integrations'
+      fullPath: '/settings/integrations'
+      preLoaderRoute: typeof SettingsIntegrationsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/general': {
+      id: '/settings/general'
+      path: '/general'
+      fullPath: '/settings/general'
+      preLoaderRoute: typeof SettingsGeneralRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/diagnostics': {
+      id: '/settings/diagnostics'
+      path: '/diagnostics'
+      fullPath: '/settings/diagnostics'
+      preLoaderRoute: typeof SettingsDiagnosticsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/connections': {
+      id: '/settings/connections'
+      path: '/connections'
+      fullPath: '/settings/connections'
+      preLoaderRoute: typeof SettingsConnectionsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/archived': {
+      id: '/settings/archived'
+      path: '/archived'
+      fullPath: '/settings/archived'
+      preLoaderRoute: typeof SettingsArchivedRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/appearance': {
+      id: '/settings/appearance'
+      path: '/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof SettingsAppearanceRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+=======
+    '/settings/storage': {
+      id: '/settings/storage'
+      path: '/storage'
+      fullPath: '/settings/storage'
+      preLoaderRoute: typeof SettingsStorageRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/source-control': {
+      id: '/settings/source-control'
+      path: '/source-control'
+      fullPath: '/settings/source-control'
+      preLoaderRoute: typeof SettingsSourceControlRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/snap-shot': {
+      id: '/settings/snap-shot'
+      path: '/snap-shot'
+      fullPath: '/settings/snap-shot'
+      preLoaderRoute: typeof SettingsSnapShotRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/scheduled-tasks': {
+      id: '/settings/scheduled-tasks'
+      path: '/scheduled-tasks'
+      fullPath: '/settings/scheduled-tasks'
+      preLoaderRoute: typeof SettingsScheduledTasksRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/providers': {
+      id: '/settings/providers'
+      path: '/providers'
+      fullPath: '/settings/providers'
+      preLoaderRoute: typeof SettingsProvidersRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/projects': {
+      id: '/settings/projects'
+      path: '/projects'
+      fullPath: '/settings/projects'
+      preLoaderRoute: typeof SettingsProjectsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/pets': {
+      id: '/settings/pets'
+      path: '/pets'
+      fullPath: '/settings/pets'
+      preLoaderRoute: typeof SettingsPetsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/open-source-licenses': {
+      id: '/settings/open-source-licenses'
+      path: '/open-source-licenses'
+      fullPath: '/settings/open-source-licenses'
+      preLoaderRoute: typeof SettingsOpenSourceLicensesRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/keybindings': {
+      id: '/settings/keybindings'
+      path: '/keybindings'
+      fullPath: '/settings/keybindings'
+      preLoaderRoute: typeof SettingsKeybindingsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/integrations': {
+      id: '/settings/integrations'
+      path: '/integrations'
+      fullPath: '/settings/integrations'
+      preLoaderRoute: typeof SettingsIntegrationsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/general': {
+      id: '/settings/general'
+      path: '/general'
+      fullPath: '/settings/general'
+      preLoaderRoute: typeof SettingsGeneralRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/diagnostics': {
+      id: '/settings/diagnostics'
+      path: '/diagnostics'
+      fullPath: '/settings/diagnostics'
+      preLoaderRoute: typeof SettingsDiagnosticsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/customize': {
+      id: '/settings/customize'
+      path: '/customize'
+      fullPath: '/settings/customize'
+      preLoaderRoute: typeof SettingsCustomizeRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/connections': {
+      id: '/settings/connections'
+      path: '/connections'
+      fullPath: '/settings/connections'
+      preLoaderRoute: typeof SettingsConnectionsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/archived': {
+      id: '/settings/archived'
+      path: '/archived'
+      fullPath: '/settings/archived'
+      preLoaderRoute: typeof SettingsArchivedRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/appearance': {
+      id: '/settings/appearance'
+      path: '/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof SettingsAppearanceRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+>>>>>>> origin/exowatt/main
     '/projects/$projectKey': {
       id: '/projects/$projectKey'
       path: '/projects/$projectKey'
@@ -443,6 +1240,7 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsProjectKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
+<<<<<<< HEAD
     '/_chat/usage': {
       id: '/_chat/usage'
       path: '/usage'
@@ -456,6 +1254,15 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings'
       preLoaderRoute: typeof ChatSettingsRouteImport
       parentRoute: typeof ChatRoute
+||||||| b72740852f
+=======
+    '/customize/$': {
+      id: '/customize/$'
+      path: '/$'
+      fullPath: '/customize/$'
+      preLoaderRoute: typeof CustomizeSplatRouteImport
+      parentRoute: typeof CustomizeRoute
+>>>>>>> origin/exowatt/main
     }
     '/_chat/pull-requests': {
       id: '/_chat/pull-requests'
@@ -471,6 +1278,7 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatNewRouteImport
       parentRoute: typeof ChatRoute
     }
+<<<<<<< HEAD
     '/_chat/settings/storage': {
       id: '/_chat/settings/storage'
       path: '/storage'
@@ -575,6 +1383,50 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/appearance'
       preLoaderRoute: typeof ChatSettingsAppearanceRouteImport
       parentRoute: typeof ChatSettingsRoute
+||||||| b72740852f
+=======
+    '/settings/customize/': {
+      id: '/settings/customize/'
+      path: '/'
+      fullPath: '/settings/customize/'
+      preLoaderRoute: typeof SettingsCustomizeIndexRouteImport
+      parentRoute: typeof SettingsCustomizeRoute
+    }
+    '/settings/customize/skills': {
+      id: '/settings/customize/skills'
+      path: '/skills'
+      fullPath: '/settings/customize/skills'
+      preLoaderRoute: typeof SettingsCustomizeSkillsRouteImport
+      parentRoute: typeof SettingsCustomizeRoute
+    }
+    '/settings/customize/plugins': {
+      id: '/settings/customize/plugins'
+      path: '/plugins'
+      fullPath: '/settings/customize/plugins'
+      preLoaderRoute: typeof SettingsCustomizePluginsRouteImport
+      parentRoute: typeof SettingsCustomizeRoute
+    }
+    '/settings/customize/pets': {
+      id: '/settings/customize/pets'
+      path: '/pets'
+      fullPath: '/settings/customize/pets'
+      preLoaderRoute: typeof SettingsCustomizePetsRouteImport
+      parentRoute: typeof SettingsCustomizeRoute
+    }
+    '/settings/customize/mcp': {
+      id: '/settings/customize/mcp'
+      path: '/mcp'
+      fullPath: '/settings/customize/mcp'
+      preLoaderRoute: typeof SettingsCustomizeMcpRouteImport
+      parentRoute: typeof SettingsCustomizeRoute
+    }
+    '/settings/customize/extensions': {
+      id: '/settings/customize/extensions'
+      path: '/extensions'
+      fullPath: '/settings/customize/extensions'
+      preLoaderRoute: typeof SettingsCustomizeExtensionsRouteImport
+      parentRoute: typeof SettingsCustomizeRoute
+>>>>>>> origin/exowatt/main
     }
     '/_chat/draft/$draftId': {
       id: '/_chat/draft/$draftId'
@@ -655,11 +1507,135 @@ const ChatRouteChildren: ChatRouteChildren = {
 
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
+<<<<<<< HEAD
+||||||| b72740852f
+interface SettingsRouteChildren {
+  SettingsAppearanceRoute: typeof SettingsAppearanceRoute
+  SettingsArchivedRoute: typeof SettingsArchivedRoute
+  SettingsConnectionsRoute: typeof SettingsConnectionsRoute
+  SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
+  SettingsGeneralRoute: typeof SettingsGeneralRoute
+  SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
+  SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
+  SettingsOpenSourceLicensesRoute: typeof SettingsOpenSourceLicensesRoute
+  SettingsProjectsRoute: typeof SettingsProjectsRoute
+  SettingsProvidersRoute: typeof SettingsProvidersRoute
+  SettingsScheduledTasksRoute: typeof SettingsScheduledTasksRoute
+  SettingsSnapShotRoute: typeof SettingsSnapShotRoute
+  SettingsSourceControlRoute: typeof SettingsSourceControlRoute
+  SettingsStorageRoute: typeof SettingsStorageRoute
+}
+
+const SettingsRouteChildren: SettingsRouteChildren = {
+  SettingsAppearanceRoute: SettingsAppearanceRoute,
+  SettingsArchivedRoute: SettingsArchivedRoute,
+  SettingsConnectionsRoute: SettingsConnectionsRoute,
+  SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
+  SettingsGeneralRoute: SettingsGeneralRoute,
+  SettingsIntegrationsRoute: SettingsIntegrationsRoute,
+  SettingsKeybindingsRoute: SettingsKeybindingsRoute,
+  SettingsOpenSourceLicensesRoute: SettingsOpenSourceLicensesRoute,
+  SettingsProjectsRoute: SettingsProjectsRoute,
+  SettingsProvidersRoute: SettingsProvidersRoute,
+  SettingsScheduledTasksRoute: SettingsScheduledTasksRoute,
+  SettingsSnapShotRoute: SettingsSnapShotRoute,
+  SettingsSourceControlRoute: SettingsSourceControlRoute,
+  SettingsStorageRoute: SettingsStorageRoute,
+}
+
+const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
+  SettingsRouteChildren,
+)
+
+=======
+interface CustomizeRouteChildren {
+  CustomizeSplatRoute: typeof CustomizeSplatRoute
+}
+
+const CustomizeRouteChildren: CustomizeRouteChildren = {
+  CustomizeSplatRoute: CustomizeSplatRoute,
+}
+
+const CustomizeRouteWithChildren = CustomizeRoute._addFileChildren(
+  CustomizeRouteChildren,
+)
+
+interface SettingsCustomizeRouteChildren {
+  SettingsCustomizeExtensionsRoute: typeof SettingsCustomizeExtensionsRoute
+  SettingsCustomizeMcpRoute: typeof SettingsCustomizeMcpRoute
+  SettingsCustomizePetsRoute: typeof SettingsCustomizePetsRoute
+  SettingsCustomizePluginsRoute: typeof SettingsCustomizePluginsRoute
+  SettingsCustomizeSkillsRoute: typeof SettingsCustomizeSkillsRoute
+  SettingsCustomizeIndexRoute: typeof SettingsCustomizeIndexRoute
+}
+
+const SettingsCustomizeRouteChildren: SettingsCustomizeRouteChildren = {
+  SettingsCustomizeExtensionsRoute: SettingsCustomizeExtensionsRoute,
+  SettingsCustomizeMcpRoute: SettingsCustomizeMcpRoute,
+  SettingsCustomizePetsRoute: SettingsCustomizePetsRoute,
+  SettingsCustomizePluginsRoute: SettingsCustomizePluginsRoute,
+  SettingsCustomizeSkillsRoute: SettingsCustomizeSkillsRoute,
+  SettingsCustomizeIndexRoute: SettingsCustomizeIndexRoute,
+}
+
+const SettingsCustomizeRouteWithChildren =
+  SettingsCustomizeRoute._addFileChildren(SettingsCustomizeRouteChildren)
+
+interface SettingsRouteChildren {
+  SettingsAppearanceRoute: typeof SettingsAppearanceRoute
+  SettingsArchivedRoute: typeof SettingsArchivedRoute
+  SettingsConnectionsRoute: typeof SettingsConnectionsRoute
+  SettingsCustomizeRoute: typeof SettingsCustomizeRouteWithChildren
+  SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
+  SettingsGeneralRoute: typeof SettingsGeneralRoute
+  SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
+  SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
+  SettingsOpenSourceLicensesRoute: typeof SettingsOpenSourceLicensesRoute
+  SettingsPetsRoute: typeof SettingsPetsRoute
+  SettingsProjectsRoute: typeof SettingsProjectsRoute
+  SettingsProvidersRoute: typeof SettingsProvidersRoute
+  SettingsScheduledTasksRoute: typeof SettingsScheduledTasksRoute
+  SettingsSnapShotRoute: typeof SettingsSnapShotRoute
+  SettingsSourceControlRoute: typeof SettingsSourceControlRoute
+  SettingsStorageRoute: typeof SettingsStorageRoute
+}
+
+const SettingsRouteChildren: SettingsRouteChildren = {
+  SettingsAppearanceRoute: SettingsAppearanceRoute,
+  SettingsArchivedRoute: SettingsArchivedRoute,
+  SettingsConnectionsRoute: SettingsConnectionsRoute,
+  SettingsCustomizeRoute: SettingsCustomizeRouteWithChildren,
+  SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
+  SettingsGeneralRoute: SettingsGeneralRoute,
+  SettingsIntegrationsRoute: SettingsIntegrationsRoute,
+  SettingsKeybindingsRoute: SettingsKeybindingsRoute,
+  SettingsOpenSourceLicensesRoute: SettingsOpenSourceLicensesRoute,
+  SettingsPetsRoute: SettingsPetsRoute,
+  SettingsProjectsRoute: SettingsProjectsRoute,
+  SettingsProvidersRoute: SettingsProvidersRoute,
+  SettingsScheduledTasksRoute: SettingsScheduledTasksRoute,
+  SettingsSnapShotRoute: SettingsSnapShotRoute,
+  SettingsSourceControlRoute: SettingsSourceControlRoute,
+  SettingsStorageRoute: SettingsStorageRoute,
+}
+
+const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
+  SettingsRouteChildren,
+)
+
+>>>>>>> origin/exowatt/main
 const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
+  ChangelogRoute: ChangelogRoute,
   ConnectRoute: ConnectRoute,
   ConnectAgentRoute: ConnectAgentRoute,
+<<<<<<< HEAD
   GuestRoute: GuestRoute,
+||||||| b72740852f
+=======
+  CustomizeRoute: CustomizeRouteWithChildren,
+  OrchestratorRoute: OrchestratorRoute,
+>>>>>>> origin/exowatt/main
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,

@@ -260,10 +260,18 @@ function FullDiskAccessStep({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Let T3 Code read {source.name}&rsquo;s cookies</DialogTitle>
+        <DialogTitle>Let P3 Code read {source.name}&rsquo;s cookies</DialogTitle>
         <DialogDescription>
+<<<<<<< HEAD
           To import cookies from {source.name}, T3 Code needs Full Disk Access. Turn it on in System
           Settings, then come back to finish the import. You can revoke it again once the import is
+||||||| b72740852f
+          To import cookies from {source.name}, T3 Code needs Full Disk Access. Turn it on in System
+          Settings, then come back to finish the import — you can revoke it again once the import is
+=======
+          To import cookies from {source.name}, P3 Code needs Full Disk Access. Turn it on in System
+          Settings, then come back to finish the import — you can revoke it again once the import is
+>>>>>>> origin/exowatt/main
           done.
         </DialogDescription>
       </DialogHeader>
@@ -294,8 +302,8 @@ function FullDiskAccessStep({
         {!permission.isReady(["fullDiskAccess"]) ? (
           <p className="mt-3 text-xs text-muted-foreground">
             {stillRequired
-              ? "Access is still required. Quit and reopen T3 Code if you just allowed it, then retry the import."
-              : "If access doesn't update after you allow it, quit and reopen T3 Code, then retry the import."}
+              ? "Access is still required. Quit and reopen P3 Code if you just allowed it, then retry the import."
+              : "If access doesn't update after you allow it, quit and reopen P3 Code, then retry the import."}
           </p>
         ) : null}
       </DialogPanel>

@@ -2,6 +2,7 @@ import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
+  PhiSettings,
   ProviderDriverKind,
 } from "@t3tools/contracts";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
@@ -13,6 +14,14 @@ import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
 
 export const providerClients = makeProviderClientRegistry([
+  // exowatt: Phi, P3's default harness, listed first; it draws Pi's icon.
+  {
+    driverKind: ProviderDriverKind.make("phi"),
+    label: "Phi",
+    badgeLabel: "Stable Adapter",
+    settingsSchema: PhiSettings,
+    icon: piClient.icon,
+  },
   {
     driverKind: ProviderDriverKind.make("codex"),
     label: "Codex",

@@ -17,6 +17,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { EXOWATT_P3_SERVER_ENV } from "./exowattP3Server.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
@@ -326,6 +327,51 @@ it.layer(NodeServices.layer)("server self update", (it) => {
     }),
   );
 
+<<<<<<< HEAD
+||||||| b72740852f
+  it.effect("preserves the preflight refusal reason", () =>
+    Effect.gen(function* () {
+      const { selfUpdate } = yield* makeHarness({ preflight: "blocked" });
+      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
+        "local update required",
+      );
+    }),
+  );
+
+=======
+  // Exowatt: the P3 server the desktop installed must never be replaced by stock t3.
+  it.effect("refuses to self-update a P3 server before staging anything", () =>
+    Effect.gen(function* () {
+      const { selfUpdate, order } = yield* makeHarness();
+      const previous = process.env[EXOWATT_P3_SERVER_ENV];
+      process.env[EXOWATT_P3_SERVER_ENV] = "1";
+      const error = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(
+        Effect.flip,
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (previous === undefined) delete process.env[EXOWATT_P3_SERVER_ENV];
+            else process.env[EXOWATT_P3_SERVER_ENV] = previous;
+          }),
+        ),
+      );
+      expect(error.reason).toContain("P3 Code server");
+      expect(error.reason).toContain("t3@1.1.0");
+      expect(order).toEqual([]);
+      // The next update on the same instance still works: the guard is per call.
+      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" })).updateId).toBe("launcher-id");
+    }),
+  );
+
+  it.effect("preserves the preflight refusal reason", () =>
+    Effect.gen(function* () {
+      const { selfUpdate } = yield* makeHarness({ preflight: "blocked" });
+      expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
+        "local update required",
+      );
+    }),
+  );
+
+>>>>>>> origin/exowatt/main
   it.effect("allows only one update at a time", () =>
     Effect.gen(function* () {
       const requested = yield* Deferred.make<void>();

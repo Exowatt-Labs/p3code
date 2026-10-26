@@ -1,7 +1,6 @@
 import {
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
   DesktopUpdateChannelSchema,
-  type DesktopRuntimeInfo,
   type DesktopUpdateActionResult,
   type DesktopUpdateChannel,
   type DesktopUpdateCheckResult,
@@ -29,10 +28,10 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
-import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as DesktopUpdateTransport from "./DesktopUpdateTransport.ts";
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
 import { resolveDefaultDesktopUpdateChannel } from "./updateChannels.ts";
 import {
@@ -50,7 +49,7 @@ import {
 } from "./updateMachine.ts";
 
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
-const AUTO_UPDATE_POLL_INTERVAL = "4 minutes";
+const AUTO_UPDATE_POLL_INTERVAL = "6 hours";
 const PREPARED_INSTALL_CHECK_WAIT = Duration.seconds(90);
 
 type UpdateAction = "check" | "download" | "install" | "install-recovery" | "channel";
@@ -58,9 +57,6 @@ type UpdateAction = "check" | "download" | "install" | "install-recovery" | "cha
 interface DesktopPreparedUpdateInstallResult extends DesktopUpdateActionResult {
   readonly failed: boolean;
 }
-
-const AppUpdateYmlConfig = Schema.Record(Schema.String, Schema.String);
-type AppUpdateYmlConfig = typeof AppUpdateYmlConfig.Type;
 
 const UpdateInfo = Schema.Struct({
   version: Schema.String,
@@ -78,7 +74,6 @@ const DesktopUpdateInstallRecord = Schema.fromJsonString(
 const decodeInstallRecord = Schema.decodeUnknownEffect(DesktopUpdateInstallRecord);
 const encodeInstallRecord = Schema.encodeEffect(DesktopUpdateInstallRecord);
 
-const decodeAppUpdateYmlConfig = Schema.decodeUnknownEffect(AppUpdateYmlConfig);
 const decodeUpdateInfo = Schema.decodeUnknownEffect(UpdateInfo);
 const decodeDownloadProgressInfo = Schema.decodeUnknownEffect(DownloadProgressInfo);
 
@@ -123,7 +118,12 @@ export class DesktopUpdatePollerError extends Schema.TaggedError<DesktopUpdatePo
 export class DesktopUpdateEventHandlingError extends Schema.TaggedError<DesktopUpdateEventHandlingError>()(
   "DesktopUpdateEventHandlingError",
   {
-    event: Schema.Literals(["update-available", "download-progress", "update-downloaded"]),
+    event: Schema.Literals([
+      "update-available",
+      "update-staging-error",
+      "download-progress",
+      "update-downloaded",
+    ]),
     cause: Schema.Defect(),
   },
 ) {
@@ -163,6 +163,7 @@ export const DesktopUpdateSetChannelError = Schema.Union([
   DesktopUpdateChannelPersistenceError,
 ]);
 export type DesktopUpdateSetChannelError = typeof DesktopUpdateSetChannelError.Type;
+export const isDesktopUpdateSetChannelError = Schema.is(DesktopUpdateSetChannelError);
 
 export class DesktopUpdates extends Context.Service<
   DesktopUpdates,
@@ -254,21 +255,6 @@ export function describeUpdateErrorCause(cause: unknown): string {
   }
 }
 
-function parseAppUpdateYml(raw: string): Effect.Effect<Option.Option<AppUpdateYmlConfig>> {
-  const entries: Record<string, string> = {};
-  for (const line of raw.split("\n")) {
-    const match = line.match(/^(\w+):\s*(.+)$/);
-    if (match?.[1] && match[2]) {
-      entries[match[1]] = match[2].trim();
-    }
-  }
-
-  return decodeAppUpdateYmlConfig(entries).pipe(
-    Effect.map((config) => (config.provider ? Option.some(config) : Option.none())),
-    Effect.orElseSucceed(() => Option.none<AppUpdateYmlConfig>()),
-  );
-}
-
 function createBaseUpdateState(
   channel: DesktopUpdateChannel,
   disabledReason: Option.Option<string>,
@@ -308,29 +294,16 @@ function shouldBroadcastDownloadProgress(
 function getAutoUpdateDisabledReason(args: {
   isDevelopment: boolean;
   isPackaged: boolean;
-  platform: NodeJS.Platform;
-  appImage?: string | undefined;
-  isDebPackage: boolean;
   disabledByEnv: boolean;
-  hasUpdateFeedConfig: boolean;
+  transportDisabledReason: string | null;
 }): string | null {
-  if (!args.hasUpdateFeedConfig) {
-    return "Automatic updates are not available because no update feed is configured.";
-  }
   if (args.isDevelopment || !args.isPackaged) {
     return "Automatic updates are only available in packaged production builds.";
   }
   if (args.disabledByEnv) {
-    return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
+    return "P3 Code updates are disabled by the P3CODE_DISABLE_AUTO_UPDATE emergency setting.";
   }
-  if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return "Automatic updates on Linux require the AppImage or the .deb package.";
-  }
-  return null;
-}
-
-function isArm64HostRunningIntelBuild(runtimeInfo: DesktopRuntimeInfo): boolean {
-  return runtimeInfo.hostArch === "arm64" && runtimeInfo.appArch === "x64";
+  return args.transportDisabledReason;
 }
 
 /** @public */
@@ -338,13 +311,12 @@ export const make = Effect.gen(function* () {
   const config = yield* DesktopConfig.DesktopConfig;
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
   const desktopState = yield* DesktopState.DesktopState;
-  const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  const updateTransport = yield* DesktopUpdateTransport.DesktopUpdateTransport;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
+  const fileSystem = yield* FileSystem.FileSystem;
 
-  const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
     ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>
@@ -386,6 +358,7 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+<<<<<<< HEAD
   const readAppUpdateYml = fileSystem.readFileString(environment.appUpdateYmlPath, "utf-8").pipe(
     Effect.option,
     Effect.flatMap(
@@ -411,17 +384,43 @@ export const make = Effect.gen(function* () {
     Effect.map((appUpdateYmlConfig) => Option.isSome(appUpdateYmlConfig) || config.mockUpdates),
   );
 
+||||||| b72740852f
+  const readAppUpdateYml = fileSystem.readFileString(environment.appUpdateYmlPath, "utf-8").pipe(
+    Effect.option,
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(Option.none<AppUpdateYmlConfig>()),
+        onSome: parseAppUpdateYml,
+      }),
+    ),
+  );
+
+  // The .deb carries electron-builder's resources/package-type marker.
+  // electron-updater reads the same file and installs updates with dpkg.
+  const isDebPackage =
+    environment.platform === "linux" && environment.isPackaged
+      ? yield* fileSystem
+          .readFileString(environment.path.join(environment.resourcesPath, "package-type"))
+          .pipe(
+            Effect.map((packageType) => packageType.trim() === "deb"),
+            Effect.orElseSucceed(() => false),
+          )
+      : false;
+
+  const hasUpdateFeedConfig = Ref.get(appUpdateYmlConfigRef).pipe(
+    Effect.map((appUpdateYmlConfig) => Option.isSome(appUpdateYmlConfig) || config.mockUpdates),
+  );
+
+=======
+>>>>>>> origin/exowatt/main
   const resolveDisabledReason = Effect.gen(function* () {
-    const hasFeedConfig = yield* hasUpdateFeedConfig;
+    const transportDisabledReason = yield* updateTransport.disabledReason;
     return Option.fromNullishOr(
       getAutoUpdateDisabledReason({
         isDevelopment: environment.isDevelopment,
         isPackaged: environment.isPackaged,
-        platform: environment.platform,
-        appImage: Option.getOrUndefined(config.appImagePath),
-        isDebPackage,
-        disabledByEnv: config.disableAutoUpdate,
-        hasUpdateFeedConfig: hasFeedConfig,
+        disabledByEnv: config.disableP3AutoUpdate,
+        transportDisabledReason,
       }),
     );
   });
@@ -453,16 +452,9 @@ export const make = Effect.gen(function* () {
     channel: DesktopUpdateChannel,
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
-    const allowsPrerelease = channel === "nightly";
-    yield* electronUpdater.setChannel(channel);
-    yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
-    yield* electronUpdater.setAllowDowngrade(allowsPrerelease);
-    yield* electronUpdater.setFullChangelog(allowsPrerelease);
+    yield* updateTransport.setChannel(channel);
     yield* logUpdaterInfo("using update channel", {
       channel,
-      allowPrerelease: allowsPrerelease,
-      allowDowngrade: allowsPrerelease,
-      fullChangelog: allowsPrerelease,
     });
   });
 
@@ -490,25 +482,28 @@ export const make = Effect.gen(function* () {
       yield* setState(reduceDesktopUpdateStateOnCheckStart(state, checkedAt));
       yield* logUpdaterInfo("checking for updates", { reason });
 
-      return yield* electronUpdater.checkForUpdates.pipe(
-        Effect.as(true),
-        Effect.catchTags({
-          ElectronUpdaterCheckForUpdatesError: Effect.fn(
-            "desktop.updates.handleCheckForUpdatesFailure",
-          )(function* (error) {
-            const failedAt = yield* currentIsoTimestamp;
-            yield* updateState((current) =>
-              reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
-            );
-            yield* logUpdaterError(error.message, {
-              errorTag: error._tag,
-              cause: describeUpdateErrorCause(error.cause),
-              channel: error.channel,
-            });
-            return true;
+      return yield* updateTransport
+        .checkForUpdates({
+          force: reason !== "startup" && reason !== "poll",
+        })
+        .pipe(
+          Effect.as(true),
+          Effect.catchTags({
+            DesktopUpdateTransportCheckError: Effect.fn(
+              "desktop.updates.handleCheckForUpdatesFailure",
+            )(function* (error) {
+              const failedAt = yield* currentIsoTimestamp;
+              yield* updateState((current) =>
+                reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+              );
+              yield* logUpdaterError(error.message, {
+                errorTag: error._tag,
+                cause: describeUpdateErrorCause(error.cause),
+              });
+              return true;
+            }),
           }),
-        }),
-      );
+        );
     });
 
     return yield* actionReservation === "held"
@@ -531,15 +526,12 @@ export const make = Effect.gen(function* () {
 
     return yield* Effect.gen(function* () {
       yield* setState(reduceDesktopUpdateStateOnDownloadStart(state));
-      yield* electronUpdater.setDisableDifferentialDownload(
-        isArm64HostRunningIntelBuild(environment.runtimeInfo),
-      );
       yield* logUpdaterInfo("downloading update");
-      yield* electronUpdater.downloadUpdate;
+      yield* updateTransport.downloadUpdate;
       return { accepted: true, completed: true };
     }).pipe(
       Effect.catchTags({
-        ElectronUpdaterDownloadUpdateError: Effect.fn("desktop.updates.handleDownloadFailure")(
+        DesktopUpdateTransportDownloadError: Effect.fn("desktop.updates.handleDownloadFailure")(
           function* (error) {
             yield* updateState((current) =>
               reduceDesktopUpdateStateOnDownloadFailure(current, error.message),
@@ -547,7 +539,6 @@ export const make = Effect.gen(function* () {
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
               cause: describeUpdateErrorCause(error.cause),
-              channel: error.channel,
             });
             return { accepted: true, completed: false };
           },
@@ -749,22 +740,16 @@ export const make = Effect.gen(function* () {
             (instance) => instance.stop({ timeout: Duration.seconds(5) }),
             { concurrency: "unbounded" },
           );
-          yield* electronUpdater.quitAndInstall({
-            isSilent: true,
-            isForceRunAfter: true,
-          });
+          yield* updateTransport.quitAndInstall;
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({
-            ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
+            DesktopUpdateTransportInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
                 yield* recoverFailedInstall(error.message);
                 yield* logUpdaterError(error.message, {
                   errorTag: error._tag,
                   cause: describeUpdateErrorCause(error.cause),
-                  channel: error.channel,
-                  isSilent: error.isSilent,
-                  isForceRunAfter: error.isForceRunAfter,
                 });
                 return { accepted: true, completed: false, failed: true };
               },
@@ -981,6 +966,17 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const handleUpdateStagingError = Effect.fn("desktop.updates.handleUpdateStagingError")(function* (
+    cause: unknown,
+  ) {
+    const message =
+      cause instanceof Error ? cause.message : "P3 Code could not prepare the available update.";
+    yield* updateState((current) => reduceDesktopUpdateStateOnDownloadFailure(current, message));
+    yield* logUpdaterError(message, {
+      event: "update-staging-error",
+    });
+  });
+
   const handleUpdateDownloaded = Effect.fn("desktop.updates.handleUpdateDownloaded")(function* (
     raw: unknown,
   ) {
@@ -1027,9 +1023,8 @@ export const make = Effect.gen(function* () {
         void Effect.runPromiseWith(context)(effect);
       };
 
-      const appUpdateYmlConfig = yield* readAppUpdateYml;
-      yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
-
+      // Upstream's "install did not apply" record (#18414) is transport-neutral:
+      // it compares the version that started the install with the one running now.
       const notAppliedVersion = yield* readNotAppliedInstallVersion;
       yield* Ref.set(notAppliedVersionRef, notAppliedVersion);
       if (Option.isSome(notAppliedVersion)) {
@@ -1039,6 +1034,7 @@ export const make = Effect.gen(function* () {
         });
       }
 
+<<<<<<< HEAD
       if (config.mockUpdates) {
         yield* electronUpdater.setFeedURL({
           provider: "generic",
@@ -1050,45 +1046,71 @@ export const make = Effect.gen(function* () {
       const disabledReason = yield* resolveDisabledReason;
       yield* setState(yield* baseUpdateState(settings.updateChannel, disabledReason));
       if (Option.isSome(disabledReason)) {
+||||||| b72740852f
+      if (config.mockUpdates) {
+        yield* electronUpdater.setFeedURL({
+          provider: "generic",
+          url: `http://localhost:${config.mockUpdateServerPort}`,
+        } as ElectronUpdater.ElectronUpdaterFeedUrl);
+      }
+
+      const settings = yield* desktopSettings.get;
+      const enabled = yield* shouldEnableAutoUpdates;
+      yield* setState(yield* baseUpdateState(settings.updateChannel, enabled));
+      if (!enabled) {
+=======
+      const enabled = yield* shouldEnableAutoUpdates;
+      // P3 has one private Homebrew cask. Never let a persisted upstream T3
+      // nightly preference redirect or suppress the P3 release feed.
+      const updateChannel = "latest" as const;
+      yield* setState(yield* baseUpdateState(updateChannel, enabled));
+      if (!enabled) {
+>>>>>>> origin/exowatt/main
         return;
       }
       yield* Ref.set(updaterConfiguredRef, true);
 
-      yield* electronUpdater.setAutoDownload(false);
-      yield* electronUpdater.setAutoInstallOnAppQuit(false);
-      yield* applyAutoUpdaterChannel(settings.updateChannel);
-      yield* electronUpdater.setDisableDifferentialDownload(
-        isArm64HostRunningIntelBuild(environment.runtimeInfo),
-      );
+      yield* applyAutoUpdaterChannel(updateChannel);
 
-      if (isArm64HostRunningIntelBuild(environment.runtimeInfo)) {
-        yield* logUpdaterInfo(
-          "Apple Silicon host detected while running Intel build; updates will switch to arm64 packages",
-        );
-      }
-
-      yield* electronUpdater.on("checking-for-update", () => {
+      yield* updateTransport.on("checking-for-update", () => {
         runEffect(
           logUpdaterInfo("looking for updates").pipe(
             Effect.withSpan("desktop.updates.handleCheckingForUpdate"),
           ),
         );
       });
-      yield* electronUpdater.on("update-available", (info: unknown) => {
+      yield* updateTransport.on("update-available", (info: unknown) => {
         runEffect(handleUpdateAvailable(info));
       });
-      yield* electronUpdater.on("update-not-available", () => {
+      yield* updateTransport.on("update-not-available", () => {
         runEffect(handleUpdateNotAvailable);
       });
-      yield* electronUpdater.on("error", (error: unknown) => {
+      yield* updateTransport.on("error", (error: unknown) => {
         runEffect(handleUpdaterError(error));
       });
-      yield* electronUpdater.on("download-progress", (progress: unknown) => {
+      yield* updateTransport.on("update-staging-error", (error: unknown) => {
+        runEffect(handleUpdateStagingError(error));
+      });
+      yield* updateTransport.on("download-progress", (progress: unknown) => {
         runEffect(handleDownloadProgress(progress));
       });
-      yield* electronUpdater.on("update-downloaded", (info: unknown) => {
+      yield* updateTransport.on("update-downloaded", (info: unknown) => {
         runEffect(handleUpdateDownloaded(info));
       });
+
+      const previousInstallFailure = yield* updateTransport.previousInstallFailure;
+      if (previousInstallFailure !== null) {
+        yield* updateState((current) => ({
+          ...current,
+          status: "error",
+          message: previousInstallFailure,
+          errorContext: "install",
+          canRetry: true,
+        }));
+        yield* logUpdaterWarning("previous Homebrew update failed", {
+          message: previousInstallFailure,
+        });
+      }
 
       yield* startUpdatePollers;
     }).pipe(Effect.withSpan("desktop.updates.configure")),
@@ -1126,11 +1148,7 @@ export const make = Effect.gen(function* () {
         }
 
         yield* applyAutoUpdaterChannel(nextChannel);
-        const allowDowngrade = yield* electronUpdater.allowDowngrade;
-        yield* electronUpdater.setAllowDowngrade(true);
-        yield* checkForUpdates("channel-change", "held").pipe(
-          Effect.ensuring(electronUpdater.setAllowDowngrade(allowDowngrade).pipe(Effect.ignore)),
-        );
+        yield* checkForUpdates("channel-change", "held");
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
     }),

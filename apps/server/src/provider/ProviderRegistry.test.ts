@@ -52,6 +52,7 @@ import * as OpenCodeServerLedger from "@t3tools/provider-opencode/server/OpenCod
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as ServerConfig from "../config.ts";
+import * as HarnessLaunchEnvironment from "./HarnessLaunchEnvironment.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import {
   readProviderStatusCache,
@@ -308,9 +309,14 @@ const awaitPersistedProvider = (
 const layerTestNodeServices = Layer.mergeAll(
   ProviderLatestVersions.layer,
   NodeServices.layer,
+<<<<<<< HEAD
   Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
     endpoint: Effect.succeed("unused-private-pipe"),
   }),
+||||||| b72740852f
+=======
+  HarnessLaunchEnvironment.layerTest({}),
+>>>>>>> origin/exowatt/main
   Layer.mock(CodexInstallation.CodexInstallation)({
     managedDirectory: "unused-managed-installation",
   }),
@@ -1940,7 +1946,8 @@ it.layer(
           decodeServerSettings(
             deepMerge(encodedDefaultServerSettings, {
               providerInstances: {
-                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+                // exowatt: phi is a built-in driver and would otherwise be probed too.
+                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode", "phi"),
                 [ProviderInstanceId.make("codex")]: {
                   driver: ProviderDriverKind.make("codex"),
                   enabled: true,
@@ -2033,7 +2040,8 @@ it.layer(
           );
           yield* serverSettings.updateSettings({
             providerInstances: {
-              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+              // exowatt: phi is a built-in driver and would otherwise be probed too.
+              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode", "phi"),
               [ProviderInstanceId.make("codex")]: {
                 driver: ProviderDriverKind.make("codex"),
                 enabled: true,
@@ -2123,6 +2131,7 @@ it.layer(
       }),
     );
 
+<<<<<<< HEAD
     const startupSettings = (instanceId?: string) =>
       decodeServerSettings({
         ...encodedDefaultServerSettings,
@@ -2140,7 +2149,154 @@ it.layer(
           ...(instanceId ? { [instanceId]: { driver: "ghostDriver" } } : {}),
         },
       });
+||||||| b72740852f
+    it.effect(
+      "keeps Cursor disabled and skips provider probing when settings use their defaults",
+      () =>
+        Effect.gen(function* () {
+          const serverSettings = yield* makeMutableServerSettingsService(
+            decodeServerSettings(
+              deepMerge(encodedDefaultServerSettings, {
+                providerInstances: disabledDefaultSlots("codex", "grok"),
+              }),
+            ),
+          );
+          let cursorSpawned = false;
+          const scope = yield* Scope.make();
+          yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+          const layerProviderRegistry = ProviderRegistry.layer.pipe(
+            Layer.provideMerge(ProviderInstanceRegistryHydration.layer),
+            Layer.provideMerge(AntigravityInstallation.AntigravityInstallation.layer),
+            Layer.provideMerge(
+              Layer.succeed(ServerSettingsModule.ServerSettingsService, serverSettings),
+            ),
+            Layer.provideMerge(ServerSecretStore.layer),
+            Layer.provideMerge(
+              ServerConfig.layerTest(process.cwd(), {
+                prefix: "t3-provider-registry-",
+              }),
+            ),
+            Layer.provideMerge(layerTestHttpClient),
+            Layer.provideMerge(
+              Layer.succeed(
+                ProviderEventLoggers.ProviderEventLoggers,
+                ProviderEventLoggers.NoOpProviderEventLoggers,
+              ),
+            ),
+            Layer.provideMerge(ProviderLatestVersions.layer),
+            Layer.provideMerge(McpProviderSessions.layer),
+            Layer.provideMerge(ModelManifest.layerTest),
+            Layer.provideMerge(ResetCreditCoordinator.layerTest),
+            Layer.provideMerge(
+              OpenCodeRuntime.layer.pipe(Layer.provide(OpenCodeServerLedger.layerTest)),
+            ),
+            Layer.provideMerge(layerBackgroundPolicyAlwaysRun),
+            Layer.provideMerge(
+              layerMockCommandSpawner((command, args) => {
+                if (command === "cursor-agent") {
+                  cursorSpawned = true;
+                }
+                const joined = args.join(" ");
+                if (joined === "--version") {
+                  return {
+                    stdout: `${command} 1.0.0\n`,
+                    stderr: "",
+                    code: 0,
+                  };
+                }
+                if (joined === "auth status") {
+                  return {
+                    stdout: '{"authenticated":true}\n',
+                    stderr: "",
+                    code: 0,
+                  };
+                }
+                throw new Error(`Unexpected args: ${command} ${joined}`);
+              }),
+            ),
+          );
+          const runtimeServices = yield* Layer.build(
+            Layer.mergeAll(
+              Layer.succeed(ServerSettingsModule.ServerSettingsService, serverSettings),
+              layerProviderRegistry,
+            ),
+          ).pipe(Scope.provide(scope));
+=======
+    it.effect(
+      "keeps Cursor disabled and skips provider probing when settings use their defaults",
+      () =>
+        Effect.gen(function* () {
+          const serverSettings = yield* makeMutableServerSettingsService(
+            decodeServerSettings(
+              deepMerge(encodedDefaultServerSettings, {
+                // exowatt: phi is a built-in driver and would otherwise be probed too.
+                providerInstances: disabledDefaultSlots("codex", "grok", "phi"),
+              }),
+            ),
+          );
+          let cursorSpawned = false;
+          const scope = yield* Scope.make();
+          yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+          const layerProviderRegistry = ProviderRegistry.layer.pipe(
+            Layer.provideMerge(ProviderInstanceRegistryHydration.layer),
+            Layer.provideMerge(AntigravityInstallation.AntigravityInstallation.layer),
+            Layer.provideMerge(
+              Layer.succeed(ServerSettingsModule.ServerSettingsService, serverSettings),
+            ),
+            Layer.provideMerge(ServerSecretStore.layer),
+            Layer.provideMerge(
+              ServerConfig.layerTest(process.cwd(), {
+                prefix: "t3-provider-registry-",
+              }),
+            ),
+            Layer.provideMerge(layerTestHttpClient),
+            Layer.provideMerge(
+              Layer.succeed(
+                ProviderEventLoggers.ProviderEventLoggers,
+                ProviderEventLoggers.NoOpProviderEventLoggers,
+              ),
+            ),
+            Layer.provideMerge(ProviderLatestVersions.layer),
+            Layer.provideMerge(McpProviderSessions.layer),
+            Layer.provideMerge(ModelManifest.layerTest),
+            Layer.provideMerge(ResetCreditCoordinator.layerTest),
+            Layer.provideMerge(
+              OpenCodeRuntime.layer.pipe(Layer.provide(OpenCodeServerLedger.layerTest)),
+            ),
+            Layer.provideMerge(layerBackgroundPolicyAlwaysRun),
+            Layer.provideMerge(
+              layerMockCommandSpawner((command, args) => {
+                if (command === "cursor-agent") {
+                  cursorSpawned = true;
+                }
+                const joined = args.join(" ");
+                if (joined === "--version") {
+                  return {
+                    stdout: `${command} 1.0.0\n`,
+                    stderr: "",
+                    code: 0,
+                  };
+                }
+                if (joined === "auth status") {
+                  return {
+                    stdout: '{"authenticated":true}\n',
+                    stderr: "",
+                    code: 0,
+                  };
+                }
+                throw new Error(`Unexpected args: ${command} ${joined}`);
+              }),
+            ),
+          );
+          const runtimeServices = yield* Layer.build(
+            Layer.mergeAll(
+              Layer.succeed(ServerSettingsModule.ServerSettingsService, serverSettings),
+              layerProviderRegistry,
+            ),
+          ).pipe(Scope.provide(scope));
+>>>>>>> origin/exowatt/main
 
+<<<<<<< HEAD
     const hydrateDuringSettingsChange = Effect.fnUntraced(function* (input: {
       seed: ContractServerSettings;
       saved: ContractServerSettings;
@@ -2169,6 +2325,60 @@ it.layer(
                 }),
               )
             : settings.getSettings;
+||||||| b72740852f
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            const providers = yield* registry.getProviders;
+            const cursorProvider = providers.find(
+              (provider) => provider.instanceId === ProviderInstanceId.make("cursor"),
+            );
+
+            assert.deepStrictEqual(providers.map((provider) => provider.instanceId).toSorted(), [
+              "antigravity",
+              "claudeAgent",
+              "codex",
+              "cursor",
+              "grok",
+              "muse",
+              "opencode",
+              "pi",
+            ]);
+            assert.strictEqual(cursorProvider?.enabled, false);
+            assert.strictEqual(cursorProvider?.status, "disabled");
+            assert.strictEqual(cursorProvider?.message, "Cursor is disabled in T3 Code settings.");
+            const museProvider = providers.find((provider) => provider.driver === "muse");
+            assert.strictEqual(museProvider?.enabled, false);
+            assert.strictEqual(museProvider?.status, "disabled");
+            assert.strictEqual(cursorSpawned, false);
+          }).pipe(Effect.provide(runtimeServices));
+=======
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            const providers = yield* registry.getProviders;
+            const cursorProvider = providers.find(
+              (provider) => provider.instanceId === ProviderInstanceId.make("cursor"),
+            );
+
+            assert.deepStrictEqual(providers.map((provider) => provider.instanceId).toSorted(), [
+              "antigravity",
+              "claudeAgent",
+              "codex",
+              "cursor",
+              "grok",
+              "muse",
+              "opencode",
+              "phi", // exowatt
+              "pi",
+            ]);
+            assert.strictEqual(cursorProvider?.enabled, false);
+            assert.strictEqual(cursorProvider?.status, "disabled");
+            assert.strictEqual(cursorProvider?.message, "Cursor is disabled in P3 Code settings.");
+            const museProvider = providers.find((provider) => provider.driver === "muse");
+            assert.strictEqual(museProvider?.enabled, false);
+            assert.strictEqual(museProvider?.status, "disabled");
+            assert.strictEqual(cursorSpawned, false);
+          }).pipe(Effect.provide(runtimeServices));
+>>>>>>> origin/exowatt/main
         }),
         streamChanges: Stream.empty,
         subscribeChanges: Effect.gen(function* () {
@@ -2239,6 +2449,7 @@ it.layer(
 
     it.effect("does not apply a queued settings change older than the registry seed", () =>
       Effect.gen(function* () {
+<<<<<<< HEAD
         const seed = startupSettings("ghost_current");
         const unavailable = yield* hydrateDuringSettingsChange({
           seed,
@@ -2247,6 +2458,23 @@ it.layer(
         });
         assert.include(unavailable, "ghost_current");
         assert.notInclude(unavailable, "ghost_stale");
+||||||| b72740852f
+        const status = yield* checkCodexProviderStatus(disabledCodexSettings).pipe(
+          Effect.provide(layerFailingSpawner("spawn codex ENOENT")),
+        );
+        assert.strictEqual(status.enabled, false);
+        assert.strictEqual(status.status, "disabled");
+        assert.strictEqual(status.installed, false);
+        assert.strictEqual(status.message, "Codex is disabled in T3 Code settings.");
+=======
+        const status = yield* checkCodexProviderStatus(disabledCodexSettings).pipe(
+          Effect.provide(layerFailingSpawner("spawn codex ENOENT")),
+        );
+        assert.strictEqual(status.enabled, false);
+        assert.strictEqual(status.status, "disabled");
+        assert.strictEqual(status.installed, false);
+        assert.strictEqual(status.message, "Codex is disabled in P3 Code settings.");
+>>>>>>> origin/exowatt/main
       }),
     );
 

@@ -4822,12 +4822,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   it.effect("names an expired Claude login instead of the terminal API error", () =>
     Effect.gen(function* () {
-      const configDir = "/synthetic/Claude config";
-      // The adapter resolves the cwd on the host, which adds a drive letter on Windows.
-      const cwd = NodePath.resolve("/synthetic/project");
-      const harness = yield* makeWakeHarnessWithOptions({
-        environment: { CLAUDE_CONFIG_DIR: configDir },
-      });
+      const harness = yield* makeWakeHarness;
       const now = yield* DateTime.now;
       yield* harness.runtime.startTurn(
         makeClaudeTestTurnInput({
@@ -4837,11 +4832,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           attemptId: RunAttemptId.make("attempt-claude-auth-failure"),
           text: "Continue.",
           attachments: [],
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd,
-          }),
         }),
       );
       yield* Queue.offerAll(harness.sdkMessages, [
@@ -4860,8 +4850,19 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
       assert.include(terminal.failure.message, "run `claude auth login`");
+<<<<<<< HEAD
       assert.include(terminal.failure.message, configDir);
       assert.include(terminal.failure.message, JSON.stringify(cwd));
+||||||| b72740852f
+      assert.include(terminal.failure.message, configDir);
+      // The message quotes its paths, which escapes Windows separators.
+      assert.include(terminal.failure.message, JSON.stringify(cwd));
+=======
+      // exowatt: #229 redacts paths from failure messages, so the config dir and
+      // cwd never reach the client; ClaudeHome.test.ts covers the path-specific
+      // login guidance. This integration test only needs to prove auth errors
+      // beat the API fallback.
+>>>>>>> origin/exowatt/main
       assert.notInclude(terminal.failure.message, "repeated API errors");
     }).pipe(
       Effect.provide(

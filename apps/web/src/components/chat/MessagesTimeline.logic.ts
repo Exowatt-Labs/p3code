@@ -625,6 +625,12 @@ type MessagesTimelineRowContent =
       resourceSummary?: boolean;
     }
   | {
+      kind: "workspace-state";
+      id: string;
+      createdAt: string;
+      workspaceState: Extract<TimelineEntry, { kind: "workspace-state" }>["workspaceState"];
+    }
+  | {
       kind: "proposed-plan";
       id: string;
       createdAt: string;
@@ -1110,7 +1116,7 @@ function deriveTurnFolds(input: {
       ? group.entries.findIndex((entry) => entry.id === group.terminalEntry?.id)
       : group.entries.length;
     for (const [index, entry] of group.entries.entries()) {
-      if (entry.id === group.terminalEntry?.id) {
+      if (entry.id === group.terminalEntry?.id || entry.kind === "workspace-state") {
         continue;
       }
       const isCompaction = timelineEntryIsCompaction(entry);
@@ -1392,8 +1398,15 @@ export function deriveMessagesTimelineRows(input: {
   activeTurnStartedAt?: string | null;
   turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
   supportsConversationRollback: boolean;
+<<<<<<< HEAD
   threadStartCheckpointReady?: boolean;
   availableRevertTurnCounts?: ReadonlySet<number> | undefined;
+||||||| b72740852f
+=======
+  /** Client-local display preference; turn items remain available when turned back on. */
+  showWorkspaceStateCallouts?: boolean;
+  /** Task ids of subagents still working, used by the active tool indicator. */
+>>>>>>> origin/exowatt/main
   liveAgentTaskIds?: ReadonlySet<string> | undefined;
   worktreeSetup?: WorktreeSetupSnapshot | null;
 }): MessagesTimelineRow[] {
@@ -1740,6 +1753,7 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+<<<<<<< HEAD
     if (
       timelineEntry.kind === "work" &&
       timelineEntry.entry.runId != null &&
@@ -1747,6 +1761,19 @@ export function deriveMessagesTimelineRows(input: {
       timelineEntry.entry.questionAnswer !== undefined &&
       claudeResumeCompactionAge(timelineEntry.entry.questionAnswer) !== null
     ) {
+||||||| b72740852f
+=======
+    if (timelineEntry.kind === "workspace-state") {
+      if (input.showWorkspaceStateCallouts === false) continue;
+      const { workspaceState } = timelineEntry;
+      if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
+      nextRows.push({
+        kind: "workspace-state",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        workspaceState,
+      });
+>>>>>>> origin/exowatt/main
       continue;
     }
 
@@ -2398,6 +2425,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         mcpAppReferencesEqual(a.mcpApp, bm.mcpApp)
       );
     }
+    case "workspace-state":
+      return a.workspaceState === (b as typeof a).workspaceState;
 
     case "event":
       return (

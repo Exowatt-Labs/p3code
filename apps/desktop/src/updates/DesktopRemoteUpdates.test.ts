@@ -679,4 +679,48 @@ describe("DesktopRemoteUpdates", () => {
       }),
     );
   });
+<<<<<<< HEAD
+||||||| b72740852f
+
+  it.effect("fails fast with the disabled reason when updates are off", () => {
+    const harness = makeHarness({ env: { T3CODE_DISABLE_AUTO_UPDATE: "true" } });
+
+    return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(requests, request("req-3"));
+        yield* settle;
+
+        const terminals = terminalReports(reports);
+        assert.equal(terminals.length, 1);
+        assert.equal(terminals[0]?.outcome, "failed");
+        assert.equal(
+          terminals[0]?.reason,
+          "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.",
+        );
+        assert.equal(harness.quitAndInstalls(), 0);
+      }),
+    );
+  });
+=======
+
+  it.effect("fails fast with the disabled reason when updates are off", () => {
+    const harness = makeHarness({ env: { P3CODE_DISABLE_AUTO_UPDATE: "true" } });
+
+    return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(requests, request("req-3"));
+        yield* settle;
+
+        const terminals = terminalReports(reports);
+        assert.equal(terminals.length, 1);
+        assert.equal(terminals[0]?.outcome, "failed");
+        assert.equal(
+          terminals[0]?.reason,
+          "P3 Code updates are disabled by the P3CODE_DISABLE_AUTO_UPDATE emergency setting.",
+        );
+        assert.equal(harness.quitAndInstalls(), 0);
+      }),
+    );
+  });
+>>>>>>> origin/exowatt/main
 });

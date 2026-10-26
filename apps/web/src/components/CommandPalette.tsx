@@ -64,7 +64,11 @@ import {
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
+  ScrollTextIcon,
+  SparklesIcon,
+  ServerIcon,
   SettingsIcon,
   SquarePenIcon,
   TextSearchIcon,
@@ -88,7 +92,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import {
   composerPromptLink,
@@ -98,16 +101,45 @@ import {
 import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useTheme } from "../hooks/useTheme";
+<<<<<<< HEAD
+||||||| b72740852f
+import { useCustomThemes } from "../hooks/useCustomThemes";
+import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
+import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
+import { getThemeDefinition } from "../themePalette";
+import {
+  STANDARD_THEME_CARDS,
+  getThemeCardDefinition,
+  ThemePreviewCircle,
+} from "./settings/ThemePreviewCircles";
+=======
+import { useRestartPhiSessions } from "../hooks/useRestartProviderSessions";
+import { toastProviderSessionsRestart } from "../lib/restartSessionToast";
+import { useCustomThemes } from "../hooks/useCustomThemes";
+import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
+import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
+import { getThemeDefinition } from "../themePalette";
+import {
+  STANDARD_THEME_CARDS,
+  getThemeCardDefinition,
+  ThemePreviewCircle,
+} from "./settings/ThemePreviewCircles";
+>>>>>>> origin/exowatt/main
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
-import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { useRestartThreadSession } from "../hooks/useRestartThreadSession";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
+import { environmentCatalog } from "../connection/catalog";
+import {
+  EXOWATT_PUSH_DEV_SERVER_LABEL,
+  resolveExowattPushDevServerAction,
+} from "./chat/exowattRemoteServer";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useNewProject } from "../hooks/useNewProject";
@@ -133,11 +165,7 @@ import {
 import { onOpenCommandPalette } from "../commandPaletteBus";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { isTerminalFocused } from "../lib/terminalFocus";
-import {
-  PULL_REQUESTS_PANEL_REF,
-  selectActiveRightPanel,
-  useRightPanelStore,
-} from "../rightPanelStore";
+import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { getLatestThreadForProject, sortThreads } from "../lib/threadSort";
 import {
   cn,
@@ -162,6 +190,7 @@ import {
   buildRootGroups,
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
+  dispatchGlobalNavigationShortcut,
   enumerateCommandPaletteItems,
   findHighlightedCommandPaletteItem,
   type CommandPaletteActionItem,
@@ -236,7 +265,27 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
+<<<<<<< HEAD
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
+||||||| b72740852f
+import { getProjectOrderKey } from "../logicalProject";
+import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import {
+  buildSidebarProjectPickerEntries,
+  buildSidebarProjectSnapshots,
+} from "../sidebarProjectGrouping";
+import type { Project } from "../types";
+=======
+import { EXOWATT_CHANGELOG_LABEL, EXOWATT_CHANGELOG_ROUTE } from "./exowatt/ExowattChangelogButton";
+import { useExowattOpenLogs } from "./exowatt/ExowattLogsButton";
+import { getProjectOrderKey } from "../logicalProject";
+import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
+import {
+  buildSidebarProjectPickerEntries,
+  buildSidebarProjectSnapshots,
+} from "../sidebarProjectGrouping";
+import type { Project } from "../types";
+>>>>>>> origin/exowatt/main
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -300,6 +349,16 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           usagePageOpen,
         },
       });
+      if (
+        dispatchGlobalNavigationShortcut(event, command, {
+          openSettings: () => {
+            setOpen(false);
+            void navigate({ to: "/settings" });
+          },
+        })
+      ) {
+        return;
+      }
       if (command === "appearance.cycle") {
         event.preventDefault();
         event.stopPropagation();
@@ -480,6 +539,7 @@ function OpenCommandPaletteDialog(props: {
 }) {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
+<<<<<<< HEAD
   const { clearOpenIntent, openIntent, openChildSearch, setOpen } = props;
   const initialSearch = props.initialContext ?? {
     query: openIntent?.kind === "search" ? openIntent.query : "",
@@ -489,6 +549,18 @@ function OpenCommandPaletteDialog(props: {
     reduceCommandPaletteSearchState,
     initialSearch.query,
     createCommandPaletteSearchState,
+||||||| b72740852f
+  const { clearOpenIntent, openIntent, openOverlayMode, setOpen } = props;
+  const [query, setQuery] = useState(openIntent?.kind === "search" ? openIntent.query : "");
+  const [linkedThreadSearch, setLinkedThreadSearch] = useState(
+    openIntent?.kind === "search" ? openIntent : null,
+=======
+  const exowattLogs = useExowattOpenLogs();
+  const { clearOpenIntent, openIntent, openOverlayMode, setOpen } = props;
+  const [query, setQuery] = useState(openIntent?.kind === "search" ? openIntent.query : "");
+  const [linkedThreadSearch, setLinkedThreadSearch] = useState(
+    openIntent?.kind === "search" ? openIntent : null,
+>>>>>>> origin/exowatt/main
   );
   const { query, views: viewStack } = searchState;
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
@@ -503,6 +575,9 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const exowattRetryEnvironment = useAtomCommand(environmentCatalog.retryNow, {
+    reportFailure: false,
+  });
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
@@ -520,9 +595,7 @@ function OpenCommandPaletteDialog(props: {
   const startProjectClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
     reportFailure: false,
   });
-  const stopThreadSession = useAtomCommand(threadEnvironment.stopSession, {
-    reportFailure: false,
-  });
+  const restartThreadSession = useRestartThreadSession();
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -533,18 +606,11 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const restartAllPhiSessions = useRestartPhiSessions();
   const projects = useProjects();
-  const referenceThreadRef =
-    pathname === "/pull-requests"
-      ? environments.some(
-          (environment) => environment.serverConfig?.environment.capabilities.pullRequests === true,
-        )
-        ? PULL_REQUESTS_PANEL_REF
-        : null
-      : activeThread
-        ? scopeThreadRef(activeThread.environmentId, activeThread.id)
-        : null;
-  const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
+  const referenceThreadRef = activeThread
+    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+    : null;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
@@ -552,14 +618,11 @@ function OpenCommandPaletteDialog(props: {
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
   );
   const activeThreadReferenceCopyTarget =
-    referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
+    referenceThreadRef === null
       ? null
       : resolveThreadReferenceCopyTarget({
           threadId: referenceThreadRef.threadId,
-          openPanelPullRequestUrl,
-          pullRequests: activeThread?.pullRequests,
-          linkedPullRequestUrl:
-            activeThread?.linkedPullRequest?.url ?? activeThread?.branchPullRequest?.url ?? null,
+          threadTitle: activeThread?.title,
         });
   const copyActiveThreadReference = async () => {
     const target = activeThreadReferenceCopyTarget;
@@ -1250,6 +1313,19 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  // Exowatt: stops every idle Phi session so the next message picks up a new binary.
+  actionItems.push({
+    kind: "action",
+    value: "action:restart-all-phi-sessions",
+    searchTerms: ["restart all phi sessions", "reload phi", "provider processes"],
+    title: "Restart all phi sessions",
+    description: "Stops idle Phi processes so the next message starts the latest binary.",
+    icon: <RefreshCwIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      toastProviderSessionsRestart(await restartAllPhiSessions());
+    },
+  });
+
   if (scratchTargetEnvironmentId !== null) {
     actionItems.push({
       kind: "action",
@@ -1329,12 +1405,21 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:copy-thread-reference",
+<<<<<<< HEAD
       searchTerms:
         activeThreadReferenceCopyTarget.kind === "pull-request"
           ? ["copy", "pull request", "link", "reference"]
           : ["copy", "thread id", "reference"],
       title:
         activeThreadReferenceCopyTarget.kind === "pull-request" ? "Copy PR link" : "Copy thread ID",
+||||||| b72740852f
+      searchTerms: ["copy", "pull request", "pr link", "thread id", "reference"],
+      title:
+        activeThreadReferenceCopyTarget.kind === "pull-request" ? "Copy PR link" : "Copy thread ID",
+=======
+      searchTerms: ["copy", "thread link", "reference"],
+      title: "Copy thread link",
+>>>>>>> origin/exowatt/main
       description: activeThreadReferenceCopyTarget.value,
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "thread.copyReference",
@@ -1396,18 +1481,7 @@ function OpenCommandPaletteDialog(props: {
       icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         const { environmentId } = thread;
-        if (thread.runtime !== null) {
-          const stopped = await stopThreadSession({
-            environmentId,
-            input: { threadId: thread.id },
-          });
-          if (stopped._tag === "Failure") throw squashAtomCommandFailure(stopped);
-        }
-        toastManager.add({
-          type: "success",
-          title: "Agent session will restart",
-          description: "Your next message starts a fresh session.",
-        });
+        if (!(await restartThreadSession(scopeThreadRef(environmentId, thread.id)))) return;
         const project = projectByKey.get(`${environmentId}:${thread.projectId}`);
         if (!project) return;
         const refreshed = await refreshProviders({
@@ -1552,6 +1626,49 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(themeEditorItem);
 
+  // Exowatt (dev builds only): install the worktree's packed server on an SSH
+  // remote as its own versions/ entry, then reconnect to it.
+  for (const environment of environments) {
+    const push = resolveExowattPushDevServerAction({
+      environment,
+      bridge: window.desktopBridge,
+      isDevelopment: import.meta.env.DEV,
+    });
+    if (push === null) continue;
+    actionItems.push({
+      kind: "action",
+      value: `action:exowatt-push-dev-server:${environment.environmentId}`,
+      searchTerms: ["push dev server", "p3", "remote", "ssh", push.host, environment.label],
+      title: `${EXOWATT_PUSH_DEV_SERVER_LABEL}: ${push.host}`,
+      description: "Dev only. Installs the packed worktree server beside the release server.",
+      icon: <ServerIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        try {
+          const result = await push.push();
+          toastManager.add(
+            stackedThreadToast({
+              type: "success",
+              title: `Dev server ${result.version} installed on ${push.host}`,
+              description: "Reconnecting with the pushed server.",
+            }),
+          );
+        } catch (error) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not push the dev server",
+              description:
+                error instanceof Error ? error.message : "The remote host rejected the install.",
+            }),
+          );
+          return;
+        }
+        await window.desktopBridge?.disconnectSshEnvironment(push.target);
+        await exowattRetryEnvironment(environment.environmentId);
+      },
+    });
+  }
+
   if (
     environments.some(
       (environment) => environment.serverConfig?.environment.capabilities.pullRequests === true,
@@ -1602,8 +1719,31 @@ function OpenCommandPaletteDialog(props: {
     searchTerms: ["settings", "preferences", "configuration", "keybindings"],
     title: "Open settings",
     icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "settings.open",
     run: async () => {
       await navigate({ to: "/settings" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:exowatt-changelog",
+    searchTerms: ["what's new", "whats new", "changelog", "release notes", "version", "update"],
+    title: EXOWATT_CHANGELOG_LABEL,
+    icon: <SparklesIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: EXOWATT_CHANGELOG_ROUTE });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:exowatt-logs",
+    searchTerms: ["logs", "log folder", "diagnostics", "trace", "debug", "finder", "reveal"],
+    title: exowattLogs.label,
+    icon: <ScrollTextIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await exowattLogs.openLogs();
     },
   });
 

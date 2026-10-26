@@ -3,6 +3,7 @@ import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 
 import {
+  EXOWATT_P3_SERVER_UPDATE_GUIDANCE,
   resolveServerSelfUpdateCapability,
   resolveVersionMismatch,
   supportsDesktopAppUpdate,
@@ -60,8 +61,50 @@ export interface SkippedMachine {
   readonly reason: string;
 }
 
+<<<<<<< HEAD
 /** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
  * Desktop-managed servers use their own feed. */
+||||||| b72740852f
+/**
+ * Two kinds are in neither list: servers already on the target, and servers this app hosts,
+ * which would relaunch the app mid-run and update with the app's own install anyway. A
+ * desktop-managed server follows its own app's update feed, so the channel rule does not apply
+ * to it.
+ */
+=======
+/**
+ * exowatt: P3 servers never self-update from npm (`t3` on npm is stock T3 Code, without Phi).
+ * Only a desktop-managed server stays a target: its own P3 desktop installs the update through
+ * the P3 Homebrew updater. Every other behind server is skipped, so the run never asks npm.
+ */
+export function partitionExowattServerUpdateTargets<
+  Target extends Pick<ServerUpdateTarget, "environmentId" | "serverLabel" | "selfUpdate">,
+>(
+  targets: ReadonlyArray<Target>,
+): { readonly targets: Target[]; readonly skipped: SkippedMachine[] } {
+  const kept: Target[] = [];
+  const skipped: SkippedMachine[] = [];
+  for (const target of targets) {
+    if (target.selfUpdate === "desktop-managed") {
+      kept.push(target);
+    } else {
+      skipped.push({
+        environmentId: target.environmentId,
+        label: target.serverLabel,
+        reason: EXOWATT_P3_SERVER_UPDATE_GUIDANCE,
+      });
+    }
+  }
+  return { targets: kept, skipped };
+}
+
+/**
+ * Two kinds are in neither list: servers already on the target, and servers this app hosts,
+ * which would relaunch the app mid-run and update with the app's own install anyway. A
+ * desktop-managed server follows its own app's update feed, so the channel rule does not apply
+ * to it.
+ */
+>>>>>>> origin/exowatt/main
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
   targetVersion: string,

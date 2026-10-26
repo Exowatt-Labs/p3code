@@ -260,6 +260,249 @@ describe("ssh tunnel scripts", () => {
     }),
   );
 
+<<<<<<< HEAD
+||||||| b72740852f
+  it.live("drains diagnostics beyond pipe capacity after readiness", () =>
+    Effect.gen(function* () {
+      const nodeSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const executable = yield* HostProcess.ExecutablePath;
+      const input = yield* Queue.unbounded<Uint8Array>();
+      const readerStarted = yield* Deferred.make<void>();
+      const tunnelSpawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle>();
+      let finalized = 0;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (!commandArgs(command).includes("-N")) {
+            return makeSuccessfulProcess('{"remotePort":3773}\n');
+          }
+          const child = yield* nodeSpawner.spawn(
+            ChildProcess.make(
+              executable,
+              [
+                "-e",
+                `process.stdin.once("data", () => {
+                process.stderr.write(Buffer.alloc(2 * 1024 * 1024, "x"), () => {
+                  process.stdout.write("diagnostics complete\\n");
+                });
+              });`,
+              ],
+              { stdin: { stream: Stream.fromQueue(input) } },
+            ),
+          );
+          yield* Deferred.succeed(tunnelSpawned, child);
+          return {
+            ...child,
+            stderr: Stream.fromEffect(Deferred.succeed(readerStarted, undefined)).pipe(
+              Stream.flatMap(() => child.stderr),
+              Stream.ensuring(
+                Effect.sync(() => {
+                  finalized += 1;
+                }),
+              ),
+            ),
+          };
+        }),
+      );
+      const httpClient = HttpClient.make((request) =>
+        Deferred.await(readerStarted).pipe(
+          Effect.as(HttpClientResponse.fromWeb(request, new Response("", { status: 200 }))),
+        ),
+      );
+      const layer = Layer.mergeAll(
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, httpClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+        yield* manager.ensureEnvironment(target);
+        const child = yield* Deferred.await(tunnelSpawned);
+        const progress = yield* child.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Queue.offer(input, new TextEncoder().encode("write diagnostics"));
+        // The deadline only bounds a blocked subprocess; success waits for its write callback.
+        assert.deepEqual(yield* Fiber.join(progress).pipe(Effect.timeout("5 seconds")), [
+          "diagnostics complete",
+        ]);
+        assert.isTrue(yield* child.isRunning);
+        yield* manager.disconnectEnvironment(target);
+        assert.equal(finalized, 1);
+        assert.isFalse(yield* child.isRunning);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
+=======
+  it.live("drains diagnostics beyond pipe capacity after readiness", () =>
+    Effect.gen(function* () {
+      const nodeSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const executable = yield* HostProcess.ExecutablePath;
+      const input = yield* Queue.unbounded<Uint8Array>();
+      const readerStarted = yield* Deferred.make<void>();
+      const tunnelSpawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle>();
+      let finalized = 0;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (!commandArgs(command).includes("-N")) {
+            return makeSuccessfulProcess('{"remotePort":3773}\n');
+          }
+          const child = yield* nodeSpawner.spawn(
+            ChildProcess.make(
+              executable,
+              [
+                "-e",
+                `process.stdin.once("data", () => {
+                process.stderr.write(Buffer.alloc(2 * 1024 * 1024, "x"), () => {
+                  process.stdout.write("diagnostics complete\\n");
+                });
+              });`,
+              ],
+              { stdin: { stream: Stream.fromQueue(input) } },
+            ),
+          );
+          yield* Deferred.succeed(tunnelSpawned, child);
+          return {
+            ...child,
+            stderr: Stream.fromEffect(Deferred.succeed(readerStarted, undefined)).pipe(
+              Stream.flatMap(() => child.stderr),
+              Stream.ensuring(
+                Effect.sync(() => {
+                  finalized += 1;
+                }),
+              ),
+            ),
+          };
+        }),
+      );
+      const httpClient = HttpClient.make((request) =>
+        Deferred.await(readerStarted).pipe(
+          Effect.as(HttpClientResponse.fromWeb(request, new Response("", { status: 200 }))),
+        ),
+      );
+      const layer = Layer.mergeAll(
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, httpClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+      );
+      yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+        yield* manager.ensureEnvironment(target);
+        const child = yield* Deferred.await(tunnelSpawned);
+        const progress = yield* child.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Queue.offer(input, new TextEncoder().encode("write diagnostics"));
+        // The deadline only bounds a blocked subprocess; success waits for its write callback.
+        assert.deepEqual(yield* Fiber.join(progress).pipe(Effect.timeout("5 seconds")), [
+          "diagnostics complete",
+        ]);
+        assert.isTrue(yield* child.isRunning);
+        yield* manager.disconnectEnvironment(target);
+        assert.equal(finalized, 1);
+        assert.isFalse(yield* child.isRunning);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+  it.effect("rechecks a live tunnel before reusing its prepared runner", () => {
+    let tunnelStarts = 0;
+    let httpRequests = 0;
+    let staleProbeStarted: Deferred.Deferred<void> | null = null;
+    let prepareCalls = 0;
+    const launchScripts: Array<string> = [];
+    const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
+    const collectStdin = (command: ChildProcess.Command) =>
+      Effect.gen(function* () {
+        if (command._tag !== "StandardCommand") return new Uint8Array();
+        const stdin: unknown = command.options.stdin;
+        if (typeof stdin !== "object" || stdin === null || !("stream" in stdin)) {
+          return new Uint8Array();
+        }
+        const chunks = yield* Stream.runCollect(stdin.stream as Stream.Stream<Uint8Array>);
+        return new Uint8Array(chunks.flatMap((chunk) => Array.from(chunk)));
+      });
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.gen(function* () {
+        const args = commandArgs(command);
+        if (args.includes("-N")) {
+          tunnelStarts += 1;
+          return makeRunningProcess(() => undefined);
+        }
+        if (args.includes("sh") && args.includes("--")) {
+          const stdin = yield* collectStdin(command);
+          launchScripts.push(new TextDecoder().decode(stdin));
+          return makeSuccessfulProcess('{"remotePort":3773}\n');
+        }
+        return makeSuccessfulProcess('{"stopped":true}\n');
+      }),
+    );
+    const httpClient = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const requestNumber = ++httpRequests;
+        const stale = tunnelStarts === 1 && requestNumber >= 3;
+        if (stale && staleProbeStarted !== null) {
+          yield* Deferred.succeed(staleProbeStarted, undefined);
+        }
+        return HttpClientResponse.fromWeb(request, new Response("", { status: stale ? 503 : 200 }));
+      }),
+    );
+    const layer = Layer.mergeAll(
+      NodeServices.layer,
+      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Layer.succeed(HttpClient.HttpClient, httpClient),
+      Layer.succeed(NetService.NetService, testNetService),
+      SshAuth.SshPasswordPrompt.disabledLayer,
+      TestClock.layer(),
+      SshTunnel.SshEnvironmentManager.layer({
+        resolveCliRunner: Effect.succeed(ARCHIVE),
+        prepareRemoteRunner: () =>
+          Effect.sync(() => {
+            prepareCalls += 1;
+            return {
+              nodeScriptPath: `/prepared/runner-${prepareCalls}.mjs`,
+              nodeEngineRange: TEST_NODE_ENGINE_RANGE,
+            };
+          }),
+      }),
+    );
+    return Effect.gen(function* () {
+      const manager = yield* SshTunnel.SshEnvironmentManager;
+
+      yield* manager.ensureEnvironment(target);
+      assert.equal(prepareCalls, 1);
+      assert.include(launchScripts[0] ?? "", "T3_NODE_SCRIPT_PATH='/prepared/runner-1.mjs'");
+
+      yield* manager.ensureEnvironment(target);
+      assert.equal(prepareCalls, 1);
+      assert.equal(tunnelStarts, 1);
+
+      staleProbeStarted = yield* Deferred.make<void>();
+      const reconnect = yield* Effect.forkChild(manager.ensureEnvironment(target));
+      yield* Deferred.await(staleProbeStarted);
+      yield* TestClock.adjust(Duration.seconds(3));
+      yield* Fiber.join(reconnect);
+
+      assert.equal(prepareCalls, 2);
+      assert.equal(tunnelStarts, 2);
+      assert.include(launchScripts[1] ?? "", "T3_NODE_SCRIPT_PATH='/prepared/runner-2.mjs'");
+    }).pipe(Effect.provide(layer), Effect.scoped);
+  });
+
+>>>>>>> origin/exowatt/main
   it.effect.each(["local tunnel", "remote server"] as const)(
     "waits for %s shutdown before reconnecting the same target",
     (stalledStep) =>
@@ -368,3 +611,1108 @@ describe("ssh tunnel scripts", () => {
 // desktop app with network access on) listens on *:<port>. Linux refuses that
 // bind unless both sockets set SO_REUSEPORT, so on Linux the preload adds it to
 // the picker's probe and the holder sets it too.
+<<<<<<< HEAD
+||||||| b72740852f
+const MACOS_BIND_PRELOAD = `const net = require("node:net");
+const listen = net.Server.prototype.listen;
+net.Server.prototype.listen = function (port, host, callback) {
+  if (typeof port !== "number" || typeof host !== "string") return listen.apply(this, arguments);
+  return listen.call(this, { port, host, reusePort: true }, callback);
+};
+`;
+
+describe("remote port picker", () => {
+  const hostPlatform = HostProcess.Platform.defaultValue();
+  const linuxHost = hostPlatform === "linux";
+  const windowsHost = hostPlatform === "win32";
+
+  const holdWildcardPort = Effect.acquireRelease(
+    Effect.callback<NodeNet.Server>((resume) => {
+      const server = NodeNet.createServer((socket) => socket.destroy());
+      server.once("error", (error) => resume(Effect.die(error)));
+      server.listen({ port: 0, host: "0.0.0.0", reusePort: linuxHost }, () =>
+        resume(Effect.succeed(server)),
+      );
+    }),
+    (server) =>
+      Effect.callback<void>((resume) => {
+        server.close(() => resume(Effect.void));
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)("skips a port another server answers on loopback", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pick-port-" });
+      yield* fs.writeFileString(`${root}/preload.cjs`, MACOS_BIND_PRELOAD);
+      yield* fs.writeFileString(`${root}/pick-port.cjs`, SshTunnel.REMOTE_PICK_PORT_SCRIPT);
+      const holder = yield* holdWildcardPort;
+      const heldPort = (holder.address() as NodeNet.AddressInfo).port;
+
+      const child = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, [
+          ...(linuxHost ? ["--require", `${root}/preload.cjs`] : []),
+          `${root}/pick-port.cjs`,
+          "",
+          String(heldPort),
+          "20",
+        ]),
+      );
+      const [stdout, exitCode] = yield* Effect.all(
+        [
+          child.stdout.pipe(
+            Stream.decodeText(),
+            Stream.runFold(
+              () => "",
+              (acc, chunk) => acc + chunk,
+            ),
+          ),
+          child.exitCode.pipe(Effect.map(Number)),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      assert.equal(exitCode, 0);
+      const picked = Number(stdout);
+      assert.isAbove(picked, heldPort);
+      assert.isBelow(picked, heldPort + 20);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+const runScript = (home: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const child = yield* spawner.spawn(
+      ChildProcess.make("sh", args, {
+        env: { PATH: process.env.PATH ?? "", HOME: home },
+        extendEnv: false,
+      }),
+    );
+    const [stdout, stderr, exitCode] = yield* Effect.all(
+      [
+        child.stdout.pipe(
+          Stream.decodeText(),
+          Stream.runFold(
+            () => "",
+            (acc, chunk) => acc + chunk,
+          ),
+        ),
+        child.stderr.pipe(
+          Stream.decodeText(),
+          Stream.runFold(
+            () => "",
+            (acc, chunk) => acc + chunk,
+          ),
+        ),
+        child.exitCode.pipe(Effect.map(Number)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { stdout, stderr, exitCode };
+  });
+
+describe("archive runner script", () => {
+  const hostPlatform = HostProcess.Platform.defaultValue();
+  const hostArch = HostProcess.Architecture.defaultValue();
+  const windowsHost = hostPlatform === "win32";
+  const archiveVersion = "1.2.3-preview.20260911.4";
+
+  const runRunner = (home: string, runner: string) => runScript(home, [runner, "--version"]);
+
+  const makeMirror = Effect.fn("makeMirror")(function* (root: string) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const platform = hostPlatform === "darwin" ? "darwin" : "linux";
+    const arch = hostArch === "arm64" ? "arm64" : "x64";
+    const stem = `t3-${archiveVersion}-${platform}-${arch}`;
+    const stage = `${root}/stage/${stem}`;
+    const release = `${root}/mirror/v${archiveVersion}`;
+    const script = [
+      "set -eu",
+      `mkdir -p '${stage}' '${release}'`,
+      `printf '#!/bin/sh\\necho t3 v${archiveVersion}\\n' > '${stage}/t3'`,
+      `chmod +x '${stage}/t3'`,
+      `tar -czf '${release}/${stem}.tar.gz' -C '${root}/stage' '${stem}'`,
+      `cd '${release}' && (sha256sum '${stem}.tar.gz' 2>/dev/null || shasum -a 256 '${stem}.tar.gz') > SHA256SUMS`,
+    ].join("\n");
+    const child = yield* spawner.spawn(ChildProcess.make("sh", ["-c", script]));
+    assert.equal(Number(yield* child.exitCode), 0);
+    return `file://${root}/mirror`;
+  });
+
+  it.effect.skipIf(windowsHost)(
+    "installs once when several launches race, and reclaims stale locks",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-archive-runner-" });
+        const releaseBaseUrl = yield* makeMirror(root);
+        const runner = `${root}/run-t3.sh`;
+        yield* fs.writeFileString(
+          runner,
+          SshTunnel.buildRemoteT3RunnerScript({ archiveVersion, releaseBaseUrl }),
+        );
+        const home = `${root}/home`;
+        yield* fs.makeDirectory(home, { recursive: true });
+
+        const results = yield* Effect.all(
+          [runRunner(home, runner), runRunner(home, runner), runRunner(home, runner)],
+          { concurrency: "unbounded" },
+        );
+        for (const result of results) {
+          assert.equal(result.exitCode, 0, result.stderr);
+          assert.include(result.stdout, `t3 v${archiveVersion}`);
+        }
+        const versionsDir = `${home}/.t3/runtime/versions`;
+        assert.deepEqual(yield* fs.readDirectory(versionsDir), [archiveVersion]);
+        assert.equal(
+          (yield* fs.readFileString(`${versionsDir}/${archiveVersion}/.install-complete`)).trim(),
+          archiveVersion,
+        );
+
+        const lock = `${versionsDir}/.${archiveVersion}.install.lock`;
+        yield* fs.remove(`${versionsDir}/${archiveVersion}`, { recursive: true });
+        yield* fs.makeDirectory(lock);
+        yield* fs.writeFileString(`${lock}/pid`, "999999\n");
+        const afterDead = yield* runRunner(home, runner);
+        assert.equal(afterDead.exitCode, 0, afterDead.stderr);
+
+        yield* fs.remove(`${versionsDir}/${archiveVersion}`, { recursive: true });
+        yield* fs.makeDirectory(lock);
+        const afterUnowned = yield* runRunner(home, runner);
+        assert.equal(afterUnowned.exitCode, 0, afterUnowned.stderr);
+        assert.isFalse(yield* fs.exists(lock));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+});
+
+describe("launch script", () => {
+  const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+  const FAKE_SERVER = `const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const args = process.argv.slice(2);
+const flag = (name) => args[args.indexOf(name) + 1];
+// --answer-once stalls every request after the first, like a busy server;
+// --exit-after-answer exits right after the first answer.
+const answerOnce = args.includes("--answer-once");
+const exitAfterAnswer = args.includes("--exit-after-answer");
+let answered = false;
+const server = http.createServer((_request, response) => {
+  if (answerOnce && answered) return;
+  answered = true;
+  response.end("ok", () => {
+    if (exitAfterAnswer) process.exit(0);
+  });
+});
+server.listen(Number(flag("--port")), "127.0.0.1", () => {
+  const port = server.address().port;
+  const userdata = path.join(flag("--base-dir"), "userdata");
+  fs.mkdirSync(userdata, { recursive: true });
+  fs.writeFileSync(
+    path.join(userdata, "server-runtime.json"),
+    JSON.stringify({ version: 1, pid: process.pid, port, origin: "http://127.0.0.1:" + port }),
+  );
+  console.log(port);
+});
+`;
+
+  const isAlive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const freeLoopbackPort = Effect.callback<number>((resume) => {
+    const server = NodeNet.createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() =>
+        resume(Effect.succeed(typeof address === "object" && address ? address.port : 0)),
+      );
+    });
+  });
+
+  const isListening = (port: number) =>
+    Effect.callback<boolean>((resume) => {
+      const socket = NodeNet.connect(port, "127.0.0.1");
+      socket.once("connect", () => {
+        socket.destroy();
+        resume(Effect.succeed(true));
+      });
+      socket.once("error", () => resume(Effect.succeed(false)));
+    });
+
+  const launchResult = (stdout: string) => JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+
+  const prepareLaunch = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-launch-script-" });
+    const home = `${root}/home`;
+    const stateDir = `${home}/.t3/ssh-launch/test-state`;
+    const fakeServer = `${root}/fake-t3.cjs`;
+    const launch = `${root}/launch.sh`;
+    yield* fs.makeDirectory(stateDir, { recursive: true });
+    yield* fs.writeFileString(`${stateDir}/port`, `${yield* freeLoopbackPort}\n`);
+    yield* fs.writeFileString(fakeServer, FAKE_SERVER);
+    yield* fs.writeFileString(
+      launch,
+      SshTunnel.buildRemoteLaunchScript({ nodeScriptPath: fakeServer }),
+    );
+    const readManagedPid = fs
+      .readFileString(`${stateDir}/pid`)
+      .pipe(Effect.map((pid) => Number(pid.trim())));
+    // Launched servers outlive the script, so stop each PID the script
+    // recorded, including one it recorded just before a failed assertion.
+    const launchedPids: Array<number> = [];
+    yield* Effect.addFinalizer(() =>
+      readManagedPid.pipe(
+        Effect.map((pid) => [...launchedPids, pid]),
+        Effect.orElseSucceed(() => launchedPids),
+        Effect.map((pids) => {
+          for (const pid of pids) {
+            if (isAlive(pid)) process.kill(pid, "SIGKILL");
+          }
+        }),
+      ),
+    );
+    const runLaunchScript = runScript(home, [launch, "test-state"]);
+    const runLaunch = runLaunchScript.pipe(
+      Effect.map((result) => {
+        assert.equal(result.exitCode, 0, result.stderr);
+        return launchResult(result.stdout);
+      }),
+    );
+    const launchManaged = Effect.gen(function* () {
+      const launched = yield* runLaunch;
+      const pid = yield* readManagedPid;
+      launchedPids.push(pid);
+      assert.equal(launched.serverKind, "managed");
+      return { launched, pid };
+    });
+    // An unreaped server runs under a parent that never waits on it, so once it
+    // exits it lingers as a zombie.
+    const startDefaultHomeServer = (
+      flags: ReadonlyArray<string>,
+      options?: { readonly unreaped?: boolean },
+    ) =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const args = [fakeServer, "serve", "--port", "0", "--base-dir", `${home}/.t3`, ...flags];
+        const server = yield* spawner.spawn(
+          options?.unreaped
+            ? ChildProcess.make("sh", ["-c", 'node "$@" & exec sleep 600', "sh", ...args])
+            : ChildProcess.make("node", args),
+        );
+        const port = yield* server.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.runHead,
+        );
+        return Number(Option.getOrThrow(port));
+      });
+    return {
+      home,
+      stateDir,
+      launch,
+      readManagedPid,
+      runLaunchScript,
+      runLaunch,
+      launchManaged,
+      startDefaultHomeServer,
+    };
+  });
+
+  it.effect.skipIf(windowsHost)(
+    "reuses its own managed server and yields only to a different default-home server",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, readManagedPid, runLaunch, launchManaged, startDefaultHomeServer } =
+          yield* prepareLaunch;
+        const { launched, pid: managedPid } = yield* launchManaged;
+
+        assert.deepEqual(yield* runLaunch, launched);
+        assert.equal(yield* readManagedPid, managedPid);
+        assert.isTrue(isAlive(managedPid));
+
+        yield* fs.writeFileString(`${stateDir}/port`, `${yield* freeLoopbackPort}\n`);
+        assert.deepEqual(yield* runLaunch, launched);
+        assert.equal(yield* readManagedPid, managedPid);
+        assert.equal(
+          (yield* fs.readFileString(`${stateDir}/port`)).trim(),
+          `${launched.remotePort}`,
+        );
+
+        const servicePort = yield* startDefaultHomeServer([]);
+        assert.deepEqual(yield* runLaunch, {
+          remotePort: servicePort,
+          serverKind: "external",
+        });
+        assert.isFalse(yield* isListening(launched.remotePort));
+        assert.isFalse(yield* fs.exists(`${stateDir}/pid`));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "waits for its busy managed server instead of replacing it",
+    () =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const { readManagedPid, runLaunch, launchManaged } = yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+
+        process.kill(pid, "SIGSTOP");
+        yield* spawner.spawn(ChildProcess.make("sh", ["-c", `sleep 5; kill -CONT ${pid}`]));
+        assert.deepEqual(yield* runLaunch, launched);
+        assert.equal(yield* readManagedPid, pid);
+        assert.isTrue(isAlive(pid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "fails without stopping a managed server that never becomes ready",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, launch, readManagedPid, runLaunchScript, launchManaged } =
+          yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+
+        const script = yield* fs.readFileString(launch);
+        assert.include(script, 'wait_ready "60000"');
+        yield* fs.writeFileString(
+          launch,
+          script.replaceAll('wait_ready "60000"', 'wait_ready "1500"'),
+        );
+        process.kill(pid, "SIGSTOP");
+        const result = yield* runLaunchScript;
+        assert.equal(result.exitCode, 1, result.stdout);
+        assert.include(result.stderr, "the server was left running");
+        assert.isTrue(isAlive(pid));
+        assert.equal(yield* readManagedPid, pid);
+        assert.equal(
+          (yield* fs.readFileString(`${stateDir}/port`)).trim(),
+          `${launched.remotePort}`,
+        );
+        assert.equal((yield* fs.readFileString(`${stateDir}/managed`)).trim(), "managed");
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "still replaces its managed server when the runner changes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, readManagedPid, runLaunch, launchManaged } = yield* prepareLaunch;
+        const { pid: previousPid } = yield* launchManaged;
+
+        yield* fs.writeFileString(`${stateDir}/run-t3.sh`, "# previous runner\n");
+        assert.equal((yield* runLaunch).serverKind, "managed");
+        const replacementPid = yield* readManagedPid;
+        assert.notEqual(replacementPid, previousPid);
+        assert.isFalse(isAlive(previousPid));
+        assert.isTrue(isAlive(replacementPid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "replaces a managed server that exited but was not reaped",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const { home, stateDir, readManagedPid, runLaunch, launchManaged } = yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+        process.kill(pid, "SIGKILL");
+
+        // A crashed server whose parent never reaps it stays a zombie, which
+        // kill -0 still reports. Its pid file and runtime record keep naming it.
+        const parent = yield* spawner.spawn(
+          ChildProcess.make("sh", ["-c", "sleep 600 & echo $!; exec sleep 600"]),
+        );
+        const zombie = Number(
+          Option.getOrThrow(
+            yield* parent.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead),
+          ),
+        );
+        process.kill(zombie, "SIGKILL");
+        assert.include((yield* runScript(home, ["-c", `ps -o stat= -p ${zombie}`])).stdout, "Z");
+        yield* fs.writeFileString(`${stateDir}/pid`, `${zombie}\n`);
+        yield* fs.writeFileString(
+          `${home}/.t3/userdata/server-runtime.json`,
+          JSON.stringify({
+            version: 1,
+            pid: zombie,
+            port: launched.remotePort,
+            origin: `http://127.0.0.1:${launched.remotePort}`,
+          }),
+        );
+
+        assert.equal((yield* runLaunch).serverKind, "managed");
+        const replacementPid = yield* readManagedPid;
+        assert.notEqual(replacementPid, zombie);
+        assert.isTrue(isAlive(replacementPid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "adopts a server it has no managed record for instead of restarting it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, launchManaged, runLaunch } = yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+
+        yield* fs.remove(`${stateDir}/managed`);
+        yield* fs.writeFileString(`${stateDir}/run-t3.sh`, "# superseded runner\n");
+        assert.deepEqual(yield* runLaunch, {
+          remotePort: launched.remotePort,
+          serverKind: "external",
+        });
+        assert.isTrue(isAlive(pid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "keeps an adopted default-home server without launching another beside it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, runLaunch, startDefaultHomeServer } = yield* prepareLaunch;
+        yield* fs.writeFileString(`${stateDir}/managed`, "managed\n");
+        const servicePort = yield* startDefaultHomeServer(["--answer-once"]);
+
+        assert.deepEqual(yield* runLaunch, { remotePort: servicePort, serverKind: "external" });
+        assert.isFalse(yield* fs.exists(`${stateDir}/pid`));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "launches a replacement when the adopted server exits during the handover",
+    () =>
+      Effect.gen(function* () {
+        const { readManagedPid, runLaunch, launchManaged, startDefaultHomeServer } =
+          yield* prepareLaunch;
+        const { pid: previousPid } = yield* launchManaged;
+        yield* startDefaultHomeServer(["--exit-after-answer"], { unreaped: true });
+
+        const result = yield* runLaunch;
+        assert.equal(result.serverKind, "managed");
+        const replacementPid = yield* readManagedPid;
+        assert.notEqual(replacementPid, previousPid);
+        assert.isTrue(isAlive(replacementPid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+});
+=======
+const MACOS_BIND_PRELOAD = `const net = require("node:net");
+const listen = net.Server.prototype.listen;
+net.Server.prototype.listen = function (port, host, callback) {
+  if (typeof port !== "number" || typeof host !== "string") return listen.apply(this, arguments);
+  return listen.call(this, { port, host, reusePort: true }, callback);
+};
+`;
+
+describe("remote port picker", () => {
+  const hostPlatform = HostProcess.Platform.defaultValue();
+  const linuxHost = hostPlatform === "linux";
+  const windowsHost = hostPlatform === "win32";
+
+  const holdWildcardPort = Effect.acquireRelease(
+    Effect.callback<NodeNet.Server>((resume) => {
+      const server = NodeNet.createServer((socket) => socket.destroy());
+      server.once("error", (error) => resume(Effect.die(error)));
+      server.listen({ port: 0, host: "0.0.0.0", reusePort: linuxHost }, () =>
+        resume(Effect.succeed(server)),
+      );
+    }),
+    (server) =>
+      Effect.callback<void>((resume) => {
+        server.close(() => resume(Effect.void));
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)("skips a port another server answers on loopback", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pick-port-" });
+      yield* fs.writeFileString(`${root}/preload.cjs`, MACOS_BIND_PRELOAD);
+      yield* fs.writeFileString(`${root}/pick-port.cjs`, SshTunnel.REMOTE_PICK_PORT_SCRIPT);
+      const holder = yield* holdWildcardPort;
+      const heldPort = (holder.address() as NodeNet.AddressInfo).port;
+
+      const child = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, [
+          ...(linuxHost ? ["--require", `${root}/preload.cjs`] : []),
+          `${root}/pick-port.cjs`,
+          "",
+          String(heldPort),
+          "20",
+        ]),
+      );
+      const [stdout, exitCode] = yield* Effect.all(
+        [
+          child.stdout.pipe(
+            Stream.decodeText(),
+            Stream.runFold(
+              () => "",
+              (acc, chunk) => acc + chunk,
+            ),
+          ),
+          child.exitCode.pipe(Effect.map(Number)),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      assert.equal(exitCode, 0);
+      const picked = Number(stdout);
+      assert.isAbove(picked, heldPort);
+      assert.isBelow(picked, heldPort + 20);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+const runScript = (home: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const child = yield* spawner.spawn(
+      ChildProcess.make("sh", args, {
+        env: { PATH: process.env.PATH ?? "", HOME: home },
+        extendEnv: false,
+      }),
+    );
+    const [stdout, stderr, exitCode] = yield* Effect.all(
+      [
+        child.stdout.pipe(
+          Stream.decodeText(),
+          Stream.runFold(
+            () => "",
+            (acc, chunk) => acc + chunk,
+          ),
+        ),
+        child.stderr.pipe(
+          Stream.decodeText(),
+          Stream.runFold(
+            () => "",
+            (acc, chunk) => acc + chunk,
+          ),
+        ),
+        child.exitCode.pipe(Effect.map(Number)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { stdout, stderr, exitCode };
+  });
+
+describe("archive runner script", () => {
+  const hostPlatform = HostProcess.Platform.defaultValue();
+  const hostArch = HostProcess.Architecture.defaultValue();
+  const windowsHost = hostPlatform === "win32";
+  const archiveVersion = "1.2.3-preview.20260911.4";
+
+  const runRunner = (home: string, runner: string) => runScript(home, [runner, "--version"]);
+
+  const makeMirror = Effect.fn("makeMirror")(function* (root: string) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const platform = hostPlatform === "darwin" ? "darwin" : "linux";
+    const arch = hostArch === "arm64" ? "arm64" : "x64";
+    const stem = `t3-${archiveVersion}-${platform}-${arch}`;
+    const stage = `${root}/stage/${stem}`;
+    const release = `${root}/mirror/v${archiveVersion}`;
+    const script = [
+      "set -eu",
+      `mkdir -p '${stage}' '${release}'`,
+      `printf '#!/bin/sh\\necho t3 v${archiveVersion}\\n' > '${stage}/t3'`,
+      `chmod +x '${stage}/t3'`,
+      `tar -czf '${release}/${stem}.tar.gz' -C '${root}/stage' '${stem}'`,
+      `cd '${release}' && (sha256sum '${stem}.tar.gz' 2>/dev/null || shasum -a 256 '${stem}.tar.gz') > SHA256SUMS`,
+    ].join("\n");
+    const child = yield* spawner.spawn(ChildProcess.make("sh", ["-c", script]));
+    assert.equal(Number(yield* child.exitCode), 0);
+    return `file://${root}/mirror`;
+  });
+
+  it.effect.skipIf(windowsHost)(
+    "installs once when several launches race, and reclaims stale locks",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-archive-runner-" });
+        const releaseBaseUrl = yield* makeMirror(root);
+        const runner = `${root}/run-t3.sh`;
+        yield* fs.writeFileString(
+          runner,
+          SshTunnel.buildRemoteT3RunnerScript({ archiveVersion, releaseBaseUrl }),
+        );
+        const home = `${root}/home`;
+        yield* fs.makeDirectory(home, { recursive: true });
+
+        const results = yield* Effect.all(
+          [runRunner(home, runner), runRunner(home, runner), runRunner(home, runner)],
+          { concurrency: "unbounded" },
+        );
+        for (const result of results) {
+          assert.equal(result.exitCode, 0, result.stderr);
+          assert.include(result.stdout, `t3 v${archiveVersion}`);
+        }
+        const versionsDir = `${home}/.t3/runtime/versions`;
+        assert.deepEqual(yield* fs.readDirectory(versionsDir), [archiveVersion]);
+        assert.equal(
+          (yield* fs.readFileString(`${versionsDir}/${archiveVersion}/.install-complete`)).trim(),
+          archiveVersion,
+        );
+
+        const lock = `${versionsDir}/.${archiveVersion}.install.lock`;
+        yield* fs.remove(`${versionsDir}/${archiveVersion}`, { recursive: true });
+        yield* fs.makeDirectory(lock);
+        yield* fs.writeFileString(`${lock}/pid`, "999999\n");
+        const afterDead = yield* runRunner(home, runner);
+        assert.equal(afterDead.exitCode, 0, afterDead.stderr);
+
+        yield* fs.remove(`${versionsDir}/${archiveVersion}`, { recursive: true });
+        yield* fs.makeDirectory(lock);
+        const afterUnowned = yield* runRunner(home, runner);
+        assert.equal(afterUnowned.exitCode, 0, afterUnowned.stderr);
+        assert.isFalse(yield* fs.exists(lock));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+});
+
+describe("launch script", () => {
+  const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+  const FAKE_SERVER = `const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const args = process.argv.slice(2);
+const flag = (name) => args[args.indexOf(name) + 1];
+// --answer-once stalls every request after the first, like a busy server;
+// --exit-after-answer exits right after the first answer.
+const answerOnce = args.includes("--answer-once");
+const exitAfterAnswer = args.includes("--exit-after-answer");
+let answered = false;
+const server = http.createServer((_request, response) => {
+  if (answerOnce && answered) return;
+  answered = true;
+  response.end("ok", () => {
+    if (exitAfterAnswer) process.exit(0);
+  });
+});
+server.listen(Number(flag("--port")), "127.0.0.1", () => {
+  const port = server.address().port;
+  const userdata = path.join(flag("--base-dir"), "userdata");
+  fs.mkdirSync(userdata, { recursive: true });
+  fs.writeFileSync(
+    path.join(userdata, "server-runtime.json"),
+    JSON.stringify({ version: 1, pid: process.pid, port, origin: "http://127.0.0.1:" + port }),
+  );
+  console.log(port);
+});
+`;
+
+  const isAlive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const freeLoopbackPort = Effect.callback<number>((resume) => {
+    const server = NodeNet.createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() =>
+        resume(Effect.succeed(typeof address === "object" && address ? address.port : 0)),
+      );
+    });
+  });
+
+  const isListening = (port: number) =>
+    Effect.callback<boolean>((resume) => {
+      const socket = NodeNet.connect(port, "127.0.0.1");
+      socket.once("connect", () => {
+        socket.destroy();
+        resume(Effect.succeed(true));
+      });
+      socket.once("error", () => resume(Effect.succeed(false)));
+    });
+
+  const launchResult = (stdout: string) => JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
+
+  const prepareLaunch = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-launch-script-" });
+    const home = `${root}/home`;
+    const stateDir = `${home}/.t3/ssh-launch/test-state`;
+    const fakeServer = `${root}/fake-t3.cjs`;
+    const launch = `${root}/launch.sh`;
+    yield* fs.makeDirectory(stateDir, { recursive: true });
+    yield* fs.writeFileString(`${stateDir}/port`, `${yield* freeLoopbackPort}\n`);
+    yield* fs.writeFileString(fakeServer, FAKE_SERVER);
+    yield* fs.writeFileString(
+      launch,
+      SshTunnel.buildRemoteLaunchScript({ nodeScriptPath: fakeServer }),
+    );
+    const readManagedPid = fs
+      .readFileString(`${stateDir}/pid`)
+      .pipe(Effect.map((pid) => Number(pid.trim())));
+    // Launched servers outlive the script, so stop each PID the script
+    // recorded, including one it recorded just before a failed assertion.
+    const launchedPids: Array<number> = [];
+    yield* Effect.addFinalizer(() =>
+      readManagedPid.pipe(
+        Effect.map((pid) => [...launchedPids, pid]),
+        Effect.orElseSucceed(() => launchedPids),
+        Effect.map((pids) => {
+          for (const pid of pids) {
+            if (isAlive(pid)) process.kill(pid, "SIGKILL");
+          }
+        }),
+      ),
+    );
+    const runLaunchScript = runScript(home, [launch, "test-state"]);
+    const runLaunch = runLaunchScript.pipe(
+      Effect.map((result) => {
+        assert.equal(result.exitCode, 0, result.stderr);
+        return launchResult(result.stdout);
+      }),
+    );
+    const launchManaged = Effect.gen(function* () {
+      const launched = yield* runLaunch;
+      const pid = yield* readManagedPid;
+      launchedPids.push(pid);
+      assert.equal(launched.serverKind, "managed");
+      return { launched, pid };
+    });
+    // An unreaped server runs under a parent that never waits on it, so once it
+    // exits it lingers as a zombie.
+    const startDefaultHomeServer = (
+      flags: ReadonlyArray<string>,
+      options?: { readonly unreaped?: boolean },
+    ) =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const args = [fakeServer, "serve", "--port", "0", "--base-dir", `${home}/.t3`, ...flags];
+        const server = yield* spawner.spawn(
+          options?.unreaped
+            ? ChildProcess.make("sh", ["-c", 'node "$@" & exec sleep 600', "sh", ...args])
+            : ChildProcess.make("node", args),
+        );
+        const port = yield* server.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.runHead,
+        );
+        return Number(Option.getOrThrow(port));
+      });
+    return {
+      home,
+      stateDir,
+      launch,
+      readManagedPid,
+      runLaunchScript,
+      runLaunch,
+      launchManaged,
+      startDefaultHomeServer,
+    };
+  });
+
+  it.effect.skipIf(windowsHost)(
+    "reuses its own managed server and yields only to a different default-home server",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, readManagedPid, runLaunch, launchManaged, startDefaultHomeServer } =
+          yield* prepareLaunch;
+        const { launched, pid: managedPid } = yield* launchManaged;
+
+        assert.deepEqual(yield* runLaunch, launched);
+        assert.equal(yield* readManagedPid, managedPid);
+        assert.isTrue(isAlive(managedPid));
+
+        yield* fs.writeFileString(`${stateDir}/port`, `${yield* freeLoopbackPort}\n`);
+        assert.deepEqual(yield* runLaunch, launched);
+        assert.equal(yield* readManagedPid, managedPid);
+        assert.equal(
+          (yield* fs.readFileString(`${stateDir}/port`)).trim(),
+          `${launched.remotePort}`,
+        );
+
+        const servicePort = yield* startDefaultHomeServer([]);
+        assert.deepEqual(yield* runLaunch, {
+          remotePort: servicePort,
+          serverKind: "external",
+        });
+        assert.isFalse(yield* isListening(launched.remotePort));
+        assert.isFalse(yield* fs.exists(`${stateDir}/pid`));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "waits for its busy managed server instead of replacing it",
+    () =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const { readManagedPid, runLaunch, launchManaged } = yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+
+        process.kill(pid, "SIGSTOP");
+        yield* spawner.spawn(ChildProcess.make("sh", ["-c", `sleep 5; kill -CONT ${pid}`]));
+        assert.deepEqual(yield* runLaunch, launched);
+        assert.equal(yield* readManagedPid, pid);
+        assert.isTrue(isAlive(pid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "fails without stopping a managed server that never becomes ready",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, launch, readManagedPid, runLaunchScript, launchManaged } =
+          yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+
+        const script = yield* fs.readFileString(launch);
+        assert.include(script, 'wait_ready "60000"');
+        yield* fs.writeFileString(
+          launch,
+          script.replaceAll('wait_ready "60000"', 'wait_ready "1500"'),
+        );
+        process.kill(pid, "SIGSTOP");
+        const result = yield* runLaunchScript;
+        assert.equal(result.exitCode, 1, result.stdout);
+        assert.include(result.stderr, "the server was left running");
+        assert.isTrue(isAlive(pid));
+        assert.equal(yield* readManagedPid, pid);
+        assert.equal(
+          (yield* fs.readFileString(`${stateDir}/port`)).trim(),
+          `${launched.remotePort}`,
+        );
+        assert.equal((yield* fs.readFileString(`${stateDir}/managed`)).trim(), "managed");
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "still replaces its managed server when the runner changes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, readManagedPid, runLaunch, launchManaged } = yield* prepareLaunch;
+        const { pid: previousPid } = yield* launchManaged;
+
+        yield* fs.writeFileString(`${stateDir}/run-t3.sh`, "# previous runner\n");
+        assert.equal((yield* runLaunch).serverKind, "managed");
+        const replacementPid = yield* readManagedPid;
+        assert.notEqual(replacementPid, previousPid);
+        assert.isFalse(isAlive(previousPid));
+        assert.isTrue(isAlive(replacementPid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "replaces a managed server that exited but was not reaped",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const { home, stateDir, readManagedPid, runLaunch, launchManaged } = yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+        process.kill(pid, "SIGKILL");
+
+        // A crashed server whose parent never reaps it stays a zombie, which
+        // kill -0 still reports. Its pid file and runtime record keep naming it.
+        const parent = yield* spawner.spawn(
+          ChildProcess.make("sh", ["-c", "sleep 600 & echo $!; exec sleep 600"]),
+        );
+        const zombie = Number(
+          Option.getOrThrow(
+            yield* parent.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead),
+          ),
+        );
+        process.kill(zombie, "SIGKILL");
+        assert.include((yield* runScript(home, ["-c", `ps -o stat= -p ${zombie}`])).stdout, "Z");
+        yield* fs.writeFileString(`${stateDir}/pid`, `${zombie}\n`);
+        yield* fs.writeFileString(
+          `${home}/.t3/userdata/server-runtime.json`,
+          JSON.stringify({
+            version: 1,
+            pid: zombie,
+            port: launched.remotePort,
+            origin: `http://127.0.0.1:${launched.remotePort}`,
+          }),
+        );
+
+        assert.equal((yield* runLaunch).serverKind, "managed");
+        const replacementPid = yield* readManagedPid;
+        assert.notEqual(replacementPid, zombie);
+        assert.isTrue(isAlive(replacementPid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "adopts a server it has no managed record for instead of restarting it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, launchManaged, runLaunch } = yield* prepareLaunch;
+        const { launched, pid } = yield* launchManaged;
+
+        yield* fs.remove(`${stateDir}/managed`);
+        yield* fs.writeFileString(`${stateDir}/run-t3.sh`, "# superseded runner\n");
+        assert.deepEqual(yield* runLaunch, {
+          remotePort: launched.remotePort,
+          serverKind: "external",
+        });
+        assert.isTrue(isAlive(pid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "keeps an adopted default-home server without launching another beside it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir, runLaunch, startDefaultHomeServer } = yield* prepareLaunch;
+        yield* fs.writeFileString(`${stateDir}/managed`, "managed\n");
+        const servicePort = yield* startDefaultHomeServer(["--answer-once"]);
+
+        assert.deepEqual(yield* runLaunch, { remotePort: servicePort, serverKind: "external" });
+        assert.isFalse(yield* fs.exists(`${stateDir}/pid`));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "launches a replacement when the adopted server exits during the handover",
+    () =>
+      Effect.gen(function* () {
+        const { readManagedPid, runLaunch, launchManaged, startDefaultHomeServer } =
+          yield* prepareLaunch;
+        const { pid: previousPid } = yield* launchManaged;
+        yield* startDefaultHomeServer(["--exit-after-answer"], { unreaped: true });
+
+        const result = yield* runLaunch;
+        assert.equal(result.serverKind, "managed");
+        const replacementPid = yield* readManagedPid;
+        assert.notEqual(replacementPid, previousPid);
+        assert.isTrue(isAlive(replacementPid));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  );
+});
+
+describe("configured SSH health-check timeout", () => {
+  it.effect.each([5_000, 30_000])(
+    "connects and reuses a slow tunnel with a %sms timeout",
+    (probeTimeoutMs) =>
+      Effect.gen(function* () {
+        const requests = yield* Queue.unbounded<void>();
+        let tunnelStarts = 0;
+        let tunnelStops = 0;
+        const responseDelayMs = probeTimeoutMs === 30_000 ? 25_000 : 2_500;
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.sync(() => {
+            const args = commandArgs(command);
+            if (args.includes("-N")) {
+              tunnelStarts += 1;
+              return makeRunningProcess(() => {
+                tunnelStops += 1;
+              });
+            }
+            if (args.includes("sh") && args.includes("--")) {
+              return makeSuccessfulProcess('{"remotePort":3773}\n');
+            }
+            return makeSuccessfulProcess("\n");
+          }),
+        );
+        const slowHttpClient = HttpClient.make((request) =>
+          Queue.offer(requests, undefined).pipe(
+            Effect.andThen(Effect.sleep(Duration.millis(responseDelayMs))),
+            Effect.as(HttpClientResponse.fromWeb(request, new Response("", { status: 200 }))),
+          ),
+        );
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, slowHttpClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          SshAuth.SshPasswordPrompt.disabledLayer,
+          SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          TestClock.layer(),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshTunnel.SshEnvironmentManager;
+          const target = { alias: "vm", hostname: "vm", username: "dev", port: 22 };
+          const first = yield* Effect.forkChild(
+            manager.ensureEnvironment(target, { probeTimeoutMs }),
+          );
+          yield* Queue.take(requests);
+          // Let the request fiber register its fake-clock sleep before advancing
+          // the clock; Queue.offer wakes this fiber before Effect.andThen runs.
+          yield* Effect.yieldNow;
+          yield* TestClock.adjust(Duration.millis(responseDelayMs));
+          const connected = yield* Fiber.join(first);
+          const reconnect = yield* Effect.forkChild(
+            manager.ensureEnvironment(target, { probeTimeoutMs }),
+          );
+          yield* Queue.take(requests);
+          yield* Effect.yieldNow;
+          yield* TestClock.adjust(Duration.millis(responseDelayMs));
+          assert.deepEqual(yield* Fiber.join(reconnect), connected);
+          assert.equal(tunnelStarts, 1);
+          assert.equal(tunnelStops, 0);
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+  );
+
+  it.effect("keeps the one-second default for callers without a preference", () => {
+    let completed = 0;
+    const slowClient = HttpClient.make((request) =>
+      Effect.sleep(Duration.millis(2_500)).pipe(
+        Effect.map(() => {
+          completed += 1;
+          return HttpClientResponse.fromWeb(request, new Response("", { status: 200 }));
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Effect.result(
+          SshTunnel.waitForHttpReady({ baseUrl: "http://127.0.0.1:3773/", timeoutMs: 4_000 }),
+        ),
+      );
+      yield* TestClock.adjust(Duration.seconds(4));
+      assert.isTrue(Result.isFailure(yield* Fiber.join(fiber)));
+      assert.equal(completed, 0);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(TestClock.layer(), Layer.succeed(HttpClient.HttpClient, slowClient)),
+      ),
+    );
+  });
+});
+>>>>>>> origin/exowatt/main

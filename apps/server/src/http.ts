@@ -285,11 +285,23 @@ function resolveDevRedirectUrl(devUrl: URL, requestUrl: URL): string {
   return redirectUrl.toString();
 }
 
+<<<<<<< HEAD
 const authenticateRawRouteWithScope =
   /* Request instrumentation already owns the span; keep this helper in that context. */
   Effect.fnUntraced(function* (
     scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
   ) {
+||||||| b72740852f
+const authenticateRawRouteWithScope = (
+  scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
+) =>
+  Effect.gen(function* () {
+=======
+export const authenticateRawRouteWithScope = (
+  scope: typeof AuthOrchestrationReadScope | typeof AuthOrchestrationOperateScope,
+) =>
+  Effect.gen(function* () {
+>>>>>>> origin/exowatt/main
     const request = yield* HttpServerRequest.HttpServerRequest;
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const session = yield* serverAuth.authenticateHttpRequest(request).pipe(
@@ -436,7 +448,10 @@ export const layerAssetRoute = HttpRouter.add(
         Effect.orElseSucceed(() =>
           HttpServerResponse.empty({
             status: 502,
-            headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+            headers: {
+              "cache-control": "private, no-store",
+              "x-content-type-options": "nosniff",
+            },
           }),
         ),
       );

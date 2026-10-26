@@ -1,5 +1,11 @@
+<<<<<<< HEAD
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite config runs before any Effect runtime.
 import * as NodeFSP from "node:fs/promises";
+||||||| b72740852f
+=======
+// @effect-diagnostics nodeBuiltinImport:off - build-time config; resolves the checkout sha synchronously at load.
+import * as NodeChildProcess from "node:child_process";
+>>>>>>> origin/exowatt/main
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -49,6 +55,23 @@ const configuredDesktopUpdateRepository =
   process.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
   process.env.GITHUB_REPOSITORY?.trim() ||
   "";
+// exowatt: short sha of the checkout serving this build, shown next to the
+// version in dev so the running code is identifiable at a glance. The dev
+// launcher passes P3_DEV_GIT_SHA; otherwise ask git, and stay empty when
+// neither is available (packaged builds, no git).
+const configuredAppGitSha = (() => {
+  const explicit = process.env.P3_DEV_GIT_SHA?.trim();
+  if (explicit) return explicit;
+  try {
+    return NodeChildProcess.execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: import.meta.dirname,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+})();
 const configuredHostedAppUrl = (() => {
   const explicitHostedAppUrl = process.env.VITE_HOSTED_APP_URL?.trim();
   if (explicitHostedAppUrl) {
@@ -98,6 +121,7 @@ const browserTestApiPort = 61_000 + ((Hash.string(import.meta.dirname) >>> 0) % 
 
 const browserTestProject = {
   extends: true,
+<<<<<<< HEAD
   // Pre-bundle lazy browser and worker dependencies to avoid mid-run reloads.
   optimizeDeps: {
     include: [
@@ -120,6 +144,22 @@ const browserTestProject = {
       "pdfjs-dist",
       "sql.js",
       "tiff",
+||||||| b72740852f
+  // Pre-bundled so the first test importing userEvent does not trigger a mid-run reload.
+  optimizeDeps: { include: ["vite-plus/test/browser"] },
+=======
+  // Pre-bundled so the first test importing userEvent does not trigger a mid-run reload.
+  // exowatt: the same goes for dependencies only P3 code imports (connector and
+  // thread icons, pets, manifests); discovered mid-run they reload the tester
+  // iframe and the shard's first browser file never becomes ready.
+  optimizeDeps: {
+    include: [
+      "vite-plus/test/browser",
+      "simple-icons",
+      "@fortawesome/free-solid-svg-icons",
+      "@zip.js/zip.js",
+      "zod",
+>>>>>>> origin/exowatt/main
     ],
   },
   test: {
@@ -135,6 +175,7 @@ const browserTestProject = {
       provider: playwright(),
       instances: [{ browser: "chromium" }],
       screenshotFailures: false,
+<<<<<<< HEAD
       commands: {
         // Playwright's mouse outlives each test, so whatever mounts under its last
         // position starts hovered. test/browserSetup.ts parks it off the page before each test.
@@ -170,6 +211,12 @@ const renderScenariosProject = {
           await NodeFSP.writeFile(`${directory}/${scenario}.json`, json);
         },
       },
+||||||| b72740852f
+=======
+      // exowatt: PR Check shards this suite over 4-vCPU GitHub runners (upstream runs it on
+      // one 32-vCPU runner), where the cold transform can outlast the 60 s default.
+      connectTimeout: 180_000,
+>>>>>>> origin/exowatt/main
     },
   },
 } satisfies TestProjectInlineConfiguration;
@@ -318,6 +365,7 @@ export default defineConfig(() => {
       ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
+      "import.meta.env.APP_GIT_SHA": JSON.stringify(configuredAppGitSha),
     },
     resolve: {
       tsconfigPaths: true,

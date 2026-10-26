@@ -13,6 +13,7 @@ import * as Fiber from "effect/Fiber";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderLatestVersions from "./ProviderLatestVersions.ts";
 import {
@@ -126,6 +127,82 @@ function stdoutSpawner(
 }
 
 it.layer(NodeServices.layer)("providerMaintenance", (it) => {
+<<<<<<< HEAD
+||||||| b72740852f
+  it.effect("reads cached versions through ProviderLatestVersions", () =>
+    resolveLatestProviderVersion(manualPackageTool).pipe(
+      Effect.provideServiceEffect(
+        ProviderLatestVersions.ProviderLatestVersions,
+        ProviderLatestVersions.make([["@example/package-tool", "9.9.9"]]),
+      ),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make(() =>
+          Effect.die("cached provider version should not make an HTTP request"),
+        ),
+      ),
+      Effect.map((version) => {
+        expect(version).toBe("9.9.9");
+      }),
+    ),
+  );
+
+=======
+  it.effect("exowatt: reads latest from a versions manifest when the package name is a URL", () =>
+    resolveLatestProviderVersion(
+      makeProviderMaintenanceCapabilities({
+        provider: driver("phi"),
+        packageName: "https://forca.example/downloads/versions.json",
+        updateExecutable: "phi",
+        updateArgs: ["update", "--self"],
+        updateLockKey: "phi",
+      }),
+    ).pipe(
+      Effect.provide(ProviderLatestVersions.layer),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          expect(request.url).toBe("https://forca.example/downloads/versions.json");
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({ latest: { version: "0.83.0-exo.29", releaseId: "x" } }),
+            ),
+          );
+        }),
+      ),
+      Effect.map((version) => {
+        expect(version).toBe("0.83.0-exo.29");
+        expect(
+          createProviderVersionAdvisory({
+            driver: driver("phi"),
+            currentVersion: "0.83.0-exo.26",
+            latestVersion: version,
+          }).status,
+        ).toBe("behind_latest");
+      }),
+    ),
+  );
+
+  it.effect("reads cached versions through ProviderLatestVersions", () =>
+    resolveLatestProviderVersion(manualPackageTool).pipe(
+      Effect.provideServiceEffect(
+        ProviderLatestVersions.ProviderLatestVersions,
+        ProviderLatestVersions.make([["@example/package-tool", "9.9.9"]]),
+      ),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make(() =>
+          Effect.die("cached provider version should not make an HTTP request"),
+        ),
+      ),
+      Effect.map((version) => {
+        expect(version).toBe("9.9.9");
+      }),
+    ),
+  );
+
+>>>>>>> origin/exowatt/main
   it.effect("prefers the installer's own latest version over the npm registry", () =>
     resolveLatestProviderVersion({ ...manualPackageTool, latestVersion: "1.2.0" }).pipe(
       Effect.provide(ProviderLatestVersions.layer),

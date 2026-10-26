@@ -30,6 +30,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const shared = {
@@ -112,7 +113,15 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     title: TrimmedNonEmptyString,
     modelSelection: Schema.optional(ModelSelection),
-    runtimeMode: Schema.optional(RuntimeMode),
+    runtimeMode: Schema.optional(
+      RuntimeMode.annotate({
+        description:
+          "Omitted inherits this thread's own mode. phi has no 'auto' mode: a " +
+          "target provider without one (phi today) resolves a requested " +
+          "'auto' to this thread's own effective mode instead, never to " +
+          "'approval-required'.",
+      }),
+    ),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(
       OrchestrationV2ThreadLaunchWorkspaceStrategy.annotate({
@@ -143,7 +152,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     FileSystem.FileSystem,
     ServerConfig.ServerConfig,
     ServerSettings.ServerSettingsService,
+<<<<<<< HEAD
     DocumentText.DocumentText,
+||||||| b72740852f
+=======
+    ProviderRegistry.ProviderRegistry,
+>>>>>>> origin/exowatt/main
   ],
 })
   .annotate(Tool.Destructive, true)

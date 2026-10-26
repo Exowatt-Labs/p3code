@@ -7,7 +7,13 @@
     "erasableSyntaxOnly": false,
     "verbatimModuleSyntax": false,
     "jsx": "react-jsx",
+<<<<<<< HEAD
     "lib": ["ES2023", "ESNext.Disposable", "DOM", "DOM.Iterable"],
+||||||| b72740852f
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+=======
+    "lib": ["ES2023", "ES2024.Promise", "DOM", "DOM.Iterable"],
+>>>>>>> origin/exowatt/main
     "paths": {
       "~/*": ["./src/*"]
     },

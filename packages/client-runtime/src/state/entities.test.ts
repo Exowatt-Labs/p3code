@@ -22,9 +22,109 @@ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 const environmentId = EnvironmentId.make("environment-v2");
 
 describe("V2 client presentation", () => {
+<<<<<<< HEAD
   it("keeps async questions in Working until the run completes", () => {
     const runId = RunId.make("run-async-question");
     const running = {
+||||||| b72740852f
+  it("presents shell timestamps and status without constructing V1 state", () => {
+    const shell = presentThreadShell(environmentId, v2ThreadShell);
+    expect(shell.environmentId).toBe(environmentId);
+    expect(shell.createdAt).toBe("2026-06-20T00:00:00.000Z");
+    expect(shell.runtime).toBeNull();
+    expect(shell.source).toBe(v2ThreadShell);
+  });
+
+  it("preserves active ordering and both pull-request sources", () => {
+    const linkedPullRequest = {
+      projectId: v2ThreadShell.projectId,
+      repository: "pingdotgg/t3code",
+      number: 42,
+      url: "https://github.com/pingdotgg/t3code/pull/42",
+    };
+    const branchPullRequest = { ...linkedPullRequest, number: 43 };
+    const shell = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      activeOrderKey: "m",
+      linkedPullRequest,
+      branchPullRequest,
+    });
+
+    expect(shell.activeOrderKey).toBe("m");
+    expect(shell.linkedPullRequest).toEqual(linkedPullRequest);
+    expect(shell.branchPullRequest).toEqual(branchPullRequest);
+  });
+
+  it("presents provider errors carried by failed thread shells", () => {
+    const runId = RunId.make("run-failed");
+    const shell = presentThreadShell(environmentId, {
+=======
+  it("presents shell timestamps and status without constructing V1 state", () => {
+    const shell = presentThreadShell(environmentId, v2ThreadShell);
+    expect(shell.environmentId).toBe(environmentId);
+    expect(shell.createdAt).toBe("2026-06-20T00:00:00.000Z");
+    expect(shell.runtime).toBeNull();
+    expect(shell.source).toBe(v2ThreadShell);
+  });
+
+  // exowatt: v1-imported threads keep their provider thread but have no runs.
+  it("presents no runtime for an imported thread without runs", () => {
+    const shell = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestRunId: null,
+      activeProviderThreadId: ProviderThreadId.make("provider-thread-imported"),
+      status: "idle",
+    });
+    expect(shell.runtime).toBeNull();
+  });
+
+  it("derives a passive hand-back from a settled shell, clearing it during the next run", () => {
+    const handback = { endState: "awaiting-human" as const, question: "Ship it?" };
+    const settled = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestWorkspaceState: handback,
+      status: "completed",
+    });
+    expect(settled.hasAwaitingHumanHandback).toBe(true);
+    expect(settled.hasPendingUserInput).toBe(false);
+    const running = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      latestWorkspaceState: handback,
+      status: "running",
+    });
+    expect(running.hasAwaitingHumanHandback).toBe(false);
+    expect(
+      presentThreadShell(environmentId, {
+        ...v2ThreadShell,
+        latestWorkspaceState: { endState: "complete" },
+      }).hasAwaitingHumanHandback,
+    ).toBe(false);
+  });
+
+  it("preserves active ordering and both pull-request sources", () => {
+    const linkedPullRequest = {
+      projectId: v2ThreadShell.projectId,
+      repository: "pingdotgg/t3code",
+      number: 42,
+      url: "https://github.com/pingdotgg/t3code/pull/42",
+    };
+    const branchPullRequest = { ...linkedPullRequest, number: 43 };
+    const shell = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      activeOrderKey: "m",
+      linkedPullRequest,
+      branchPullRequest,
+    });
+
+    expect(shell.activeOrderKey).toBe("m");
+    expect(shell.linkedPullRequest).toEqual(linkedPullRequest);
+    expect(shell.branchPullRequest).toEqual(branchPullRequest);
+  });
+
+  it("presents provider errors carried by failed thread shells", () => {
+    const runId = RunId.make("run-failed");
+    const shell = presentThreadShell(environmentId, {
+>>>>>>> origin/exowatt/main
       ...v2ThreadShell,
       snoozedAt: DateTime.makeUnsafe("2026-06-19T23:59:00.000Z"),
       snoozedUntil: DateTime.makeUnsafe("2026-06-20T01:00:00.000Z"),

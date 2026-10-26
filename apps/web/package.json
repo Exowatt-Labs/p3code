@@ -28,6 +28,7 @@
     "@effect/atom-react": "catalog:",
     "@fontsource-variable/inter": "^5.3.0",
     "@formkit/auto-animate": "^0.9.0",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@legendapp/list": "catalog:",
     "@noble/hashes": "catalog:",
     "@pierre/diffs": "catalog:",
@@ -57,6 +58,7 @@
     "@tiptap/pm": "^3.31.3",
     "@tiptap/react": "^3.31.3",
     "@tiptap/starter-kit": "^3.31.3",
+    "@zip.js/zip.js": "2.8.36",
     "class-variance-authority": "^0.7.1",
     "culori": "^4.0.2",
     "dompurify": "^3.4.16",
@@ -79,15 +81,21 @@
     "react-dom": "catalog:",
     "react-markdown": "^10.1.0",
     "remark-gfm": "catalog:",
+<<<<<<< HEAD
     "remark-math": "6.0.0",
     "remark-parse": "catalog:",
     "saxes": "6.0.0",
     "sql.js": "1.15.0",
+||||||| b72740852f
+=======
+    "simple-icons": "16.31.0",
+>>>>>>> origin/exowatt/main
     "tailwind-merge": "^3.4.0",
     "tiff": "7.1.3",
     "unbash": "^5.0.0",
     "unified": "catalog:",
     "use-sync-external-store": "^1.6.0",
+    "zod": "4.1.12",
     "zustand": "^5.0.11"
   },
   "devDependencies": {
@@ -106,6 +114,7 @@
     "@vitejs/plugin-react": "^6.1.2",
     "@vitest/browser-playwright": "5.0.5",
     "compression": "^1.8.2",
+    "fake-indexeddb": "6.2.5",
     "oxc-transform-react": "~0.152.0",
     "playwright": "1.60.0",
     "tailwindcss": "^4.0.0",

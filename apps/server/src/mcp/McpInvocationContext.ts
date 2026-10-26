@@ -1,5 +1,6 @@
 import {
   type AuthMcpClientAccess,
+  type AuthSessionId,
   type EnvironmentId,
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
@@ -18,6 +19,10 @@ const ALL_MCP_CAPABILITIES = [
   "worktree",
   "device",
   "pull-requests",
+  // exowatt: the P3 Threads / settings / harness toolkits (EXOWATT_THREADS_MCP_CAPABILITY).
+  "command-center",
+  // exowatt: the experimental thread-signal tools (server setting `exowattThreadSignals`).
+  "thread-signals",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
@@ -47,7 +52,21 @@ export interface McpInvocationScope {
   readonly requestNamespace: string;
   readonly thread: McpThreadCaller | undefined;
   readonly client: McpClientCaller | undefined;
+  /**
+   * exowatt: set when the bearer is an environment auth session (`t3 agent
+   * token`) rather than a provider-session or OAuth MCP-client credential.
+   * Such a caller has no thread and no OAuth client grant; it only holds the
+   * "command-center" capability, so every upstream tool refuses it.
+   */
+  readonly environmentSession?: {
+    readonly sessionId: AuthSessionId;
+    readonly subject: string;
+  };
 }
+
+/** exowatt: the calling thread, or null for an outside (`t3 agent token` or OAuth) caller. */
+export const callerThreadId = (scope: McpInvocationScope): ThreadId | null =>
+  scope.thread?.threadId ?? null;
 
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,

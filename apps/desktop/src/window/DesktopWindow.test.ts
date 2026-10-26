@@ -140,6 +140,7 @@ function makeFakeBrowserWindow() {
     setZoomLevel: webContents.setZoomLevel,
     setWindowButtonPosition: window.setWindowButtonPosition,
     setBackgroundThrottling: webContents.setBackgroundThrottling,
+    setWindowOpenHandler: webContents.setWindowOpenHandler,
     setAutoHideCursor: window.setAutoHideCursor,
     setFullScreen: window.setFullScreen,
     setOpacity: window.setOpacity,
@@ -472,6 +473,174 @@ describe("DesktopWindow", () => {
     );
   });
 
+<<<<<<< HEAD
+||||||| b72740852f
+  it("recognizes only same-origin renderer navigations", () => {
+    assert.isTrue(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "t3code://app/settings/connections",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "https://accounts.microsoft.com/oauth",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "not a url",
+      }),
+    );
+  });
+
+  it.effect("does not open a development window until the backend is ready", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        createdWindowOptions,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.activate;
+        assert.equal(yield* Ref.get(createCount), 0);
+
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.equal(yield* Ref.get(createCount), 1);
+        assert.equal(createdWindowOptions[0]?.width, 1100);
+        assert.equal(createdWindowOptions[0]?.height, 780);
+        assert.isUndefined(createdWindowOptions[0]?.x);
+        assert.isUndefined(createdWindowOptions[0]?.y);
+        assert.isTrue(createdWindowOptions[0]?.disableAutoHideCursor);
+        assert.isFalse(createdWindowOptions[0]?.webPreferences?.backgroundThrottling);
+        assert.deepEqual(fakeWindow.setAutoHideCursor.mock.calls, [[false]]);
+        assert.deepEqual(fakeWindow.loadURL.mock.calls[0], ["t3code-dev://app/"]);
+        assert.equal(fakeWindow.openDevTools.mock.calls.length, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+=======
+  it("recognizes opaque same-app renderer navigations", () => {
+    assert.isTrue(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "t3code://app/settings/connections",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "t3code://app/env-a/thread-1",
+      }),
+    );
+    for (const navigationUrl of [
+      "t3code://app/settings/connections",
+      "t3code://app/customize/appearance",
+      "http://127.0.0.1:3773/settings/connections",
+      "http://127.0.0.1:3773/customize/appearance",
+      "http://127.0.0.1:3773/draft/draft-1",
+    ]) {
+      assert.isFalse(
+        DesktopWindow.isApplicationThreadNavigationUrl({
+          applicationUrl: "t3code://app/",
+          navigationUrl,
+        }),
+      );
+    }
+    assert.isTrue(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "p3://thread/thread-1",
+      }),
+    );
+    assert.isTrue(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "http://127.0.0.1:3773/env-a/thread-1",
+      }),
+    );
+    assert.isTrue(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "http://127.0.0.1:3773/oauth/callback",
+        navigationUrl: "http://127.0.0.1:3773/oauth/callback#/env-a/thread-1",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "http://127.0.0.1:3000/admin/users",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "https://accounts.microsoft.com/oauth",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "https://accounts.microsoft.com/oauth",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "not a url",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "https://accounts.microsoft.com/oauth",
+      }),
+    );
+  });
+
+  it.effect("does not open a development window until the backend is ready", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        createdWindowOptions,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.activate;
+        assert.equal(yield* Ref.get(createCount), 0);
+
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.equal(yield* Ref.get(createCount), 1);
+        assert.equal(createdWindowOptions[0]?.width, 1100);
+        assert.equal(createdWindowOptions[0]?.height, 780);
+        assert.isUndefined(createdWindowOptions[0]?.x);
+        assert.isUndefined(createdWindowOptions[0]?.y);
+        assert.isTrue(createdWindowOptions[0]?.disableAutoHideCursor);
+        assert.isFalse(createdWindowOptions[0]?.webPreferences?.backgroundThrottling);
+        assert.deepEqual(fakeWindow.setAutoHideCursor.mock.calls, [[false]]);
+        assert.deepEqual(fakeWindow.loadURL.mock.calls[0], ["t3code-dev://app/"]);
+        assert.equal(fakeWindow.openDevTools.mock.calls.length, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+>>>>>>> origin/exowatt/main
   it.effect(
     "opens and reopens the window without backend readiness when local execution is disabled",
     () =>
@@ -969,10 +1138,36 @@ describe("DesktopWindow", () => {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
 
+        const windowOpenHandler = fakeWindow.setWindowOpenHandler.mock.calls[0]?.[0];
+        if (!windowOpenHandler) {
+          return yield* Effect.die("window-open handler was not registered");
+        }
+        assert.deepEqual(windowOpenHandler({ url: "p3://thread/thread-1" }), { action: "deny" });
+        assert.deepEqual(windowOpenHandler({ url: "t3code-dev://app/env-a/thread-1" }), {
+          action: "deny",
+        });
+        assert.deepEqual(openedExternalUrls, []);
+
         const willNavigate = fakeWindow.webContentsListeners.get("will-navigate");
         if (!willNavigate) {
           return yield* Effect.die("will-navigate listener was not registered");
         }
+        for (const url of [
+          "t3code-dev://app/settings/connections",
+          "t3code-dev://app/customize/appearance",
+        ]) {
+          let appRoutePrevented = false;
+          willNavigate(
+            {
+              preventDefault: () => {
+                appRoutePrevented = true;
+              },
+            },
+            url,
+          );
+          assert.isFalse(appRoutePrevented);
+        }
+
         let prevented = false;
         willNavigate(
           {

@@ -19,13 +19,54 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
 
+<<<<<<< HEAD
 const layerShellEnvironment = (prepared = true) =>
+||||||| b72740852f
+const PersistedServerObservabilitySettingsDocument = Schema.Struct({
+  observability: Schema.Struct({
+    otlpTracesUrl: Schema.String,
+    otlpMetricsUrl: Schema.String,
+    otlpLogsUrl: Schema.String,
+  }),
+});
+
+const encodePersistedServerObservabilitySettingsDocument = Schema.encodeEffect(
+  Schema.fromJsonString(PersistedServerObservabilitySettingsDocument),
+);
+
+const isDesktopBackendObservabilitySettingsReadError = Schema.is(
+  DesktopBackendConfiguration.DesktopBackendObservabilitySettingsReadError,
+);
+
+const layerShellEnvironment = (prepared = true) =>
+=======
+const PersistedServerObservabilitySettingsDocument = Schema.Struct({
+  observability: Schema.Struct({
+    otlpTracesUrl: Schema.String,
+    otlpMetricsUrl: Schema.String,
+    otlpLogsUrl: Schema.String,
+  }),
+});
+
+const encodePersistedServerObservabilitySettingsDocument = Schema.encodeEffect(
+  Schema.fromJsonString(PersistedServerObservabilitySettingsDocument),
+);
+
+const isDesktopBackendObservabilitySettingsReadError = Schema.is(
+  DesktopBackendConfiguration.DesktopBackendObservabilitySettingsReadError,
+);
+
+const layerShellEnvironment = (prepared = true, harnessEnvironment?: Record<string, string>) =>
+>>>>>>> origin/exowatt/main
   Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
     installIntoProcess: Effect.succeed(prepared),
+    harnessEnvironment: Effect.succeed(harnessEnvironment),
   });
 
-const layerBackendConfiguration = (prepared = true) =>
-  DesktopBackendConfiguration.layer.pipe(Layer.provide(layerShellEnvironment(prepared)));
+const layerBackendConfiguration = (prepared = true, harnessEnvironment?: Record<string, string>) =>
+  DesktopBackendConfiguration.layer.pipe(
+    Layer.provide(layerShellEnvironment(prepared, harnessEnvironment)),
+  );
 
 const layerServerExposure = Layer.succeed(DesktopServerExposure.DesktopServerExposure, {
   getState: Effect.die("unexpected getState"),
@@ -105,6 +146,7 @@ const withHarness = <A, E, R>(
     | DesktopBackendConfiguration.DesktopBackendConfiguration
   >,
   prepared = true,
+  harnessEnvironment?: Record<string, string>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -114,7 +156,7 @@ const withHarness = <A, E, R>(
 
     return yield* effect.pipe(
       Effect.provide(
-        layerBackendConfiguration(prepared).pipe(
+        layerBackendConfiguration(prepared, harnessEnvironment).pipe(
           Layer.provideMerge(layerServerExposure),
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
@@ -265,6 +307,26 @@ describe("DesktopBackendConfiguration", () => {
           first.bootstrap.desktopBootstrapToken,
         );
       }),
+    ),
+  );
+
+  it.effect("delivers the captured harness environment through the bootstrap envelope", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        const config = yield* configuration.resolvePrimary;
+
+        assert.deepEqual(config.bootstrap.harnessEnvironment, {
+          SLACK_USER_TOKEN: "secret-marker",
+          OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example",
+        });
+        assert.notProperty(config.env, "SLACK_USER_TOKEN");
+      }),
+      true,
+      {
+        SLACK_USER_TOKEN: "secret-marker",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example",
+      },
     ),
   );
 

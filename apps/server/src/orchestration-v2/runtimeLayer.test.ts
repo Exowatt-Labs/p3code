@@ -18,6 +18,7 @@ import {
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   ProjectId,
   type PullRequestDetail,
   type PullRequestComment,
@@ -1228,6 +1229,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+<<<<<<< HEAD
   it.effect("reports an answer that never reaches its provider without reopening it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1359,11 +1361,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   );
 
   it.effect("dismisses message-capable questions directly and while settling", () =>
+||||||| b72740852f
+  it.effect("dismisses message-capable questions directly and while settling", () =>
+=======
+  it.effect("dismisses message-capable questions and clears Phi hand-backs on normal replies", () =>
+>>>>>>> origin/exowatt/main
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
 
-      const seedQuestion = Effect.fn("runtimeLayerTest.seedQuestion")(function* (name: string) {
+      const seedQuestion = Effect.fn("runtimeLayerTest.seedQuestion")(function* (
+        name: string,
+        nativeRequestRef: OrchestrationV2RuntimeRequest["nativeRequestRef"] = null,
+      ) {
         const threadId = ThreadId.make(`${name}-thread`);
         const requestId = RuntimeRequestId.make(`${name}-request`);
         const nodeId = NodeId.make(`${name}-node`);
@@ -1420,7 +1430,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
                 id: requestId,
                 nodeId,
                 providerTurnId: null,
-                nativeRequestRef: null,
+                nativeRequestRef,
                 kind: "user_input",
                 status: "pending",
                 responseCapability: { type: "message" },
@@ -1497,6 +1507,49 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       assert.equal(
         settledProjection.turnItems.find((item) => item.id === settled.itemId)?.status,
         "cancelled",
+      );
+
+      // No Phi session exists in this fixture: a reply still clears a passive
+      // hand-back when the old adapter's in-memory question was lost on restart.
+      const handback = yield* seedQuestion("runtime-phi-handback", {
+        driver: ProviderDriverKind.make("phi"),
+        nativeId: "workspace-state:old-turn",
+        strength: "weak",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("runtime-phi-handback-reply"),
+        threadId: handback.threadId,
+        messageId: MessageId.make("runtime-phi-handback-message"),
+        text: "Yes, ship it with this screenshot.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const replied = yield* orchestrator.getThreadProjection(handback.threadId);
+      assert.equal(replied.runtimeRequests[0]?.status, "resolved");
+      assert.equal(replied.runtimeRequests[0]?.decision, "cancel");
+      assert.equal(replied.nodes.find((node) => node.id === handback.nodeId)?.status, "cancelled");
+      assert.equal(replied.messages[0]?.text, "Yes, ship it with this screenshot.");
+      assert.equal(replied.runs.length, 1);
+
+      const actualQuestion = yield* seedQuestion("runtime-other-question");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("runtime-other-question-message-command"),
+        threadId: actualQuestion.threadId,
+        messageId: MessageId.make("runtime-other-question-message"),
+        text: "Another message",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(actualQuestion.threadId)).runtimeRequests[0]
+          ?.status,
+        "pending",
       );
     }),
   );
@@ -4962,6 +5015,119 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         keys.map(messageId),
       );
     }),
+  );
+
+  it.effect.each(["restart", "stop"] as const)(
+    "drains messages held by a %s once a newer message on the idle thread completes",
+    (cause) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make(`runtime-layer-overtaken-hold-${cause}`);
+        const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          projectId: ProjectId.make(`${threadId}:project`),
+          title: "Overtaken hold",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+        });
+        const dispatch = (key: string, start: boolean) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`${threadId}:message:${key}`),
+            threadId,
+            messageId: messageId(key),
+            text: key,
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: start ? "start_immediately" : "queue_after_active" },
+          });
+        const runFor = (key: string) =>
+          Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
+            const run = runs.find((candidate) => candidate.userMessageId === messageId(key));
+            assert.isDefined(run);
+            return run;
+          });
+        const end = (key: string, status: "completed" | "interrupted") =>
+          Effect.gen(function* () {
+            const run = yield* runFor(key);
+            const now = yield* DateTime.now;
+            yield* eventSink.write({
+              events: [
+                {
+                  id: EventId.make(`${threadId}:${key}:${status}`),
+                  type: "run.updated",
+                  threadId,
+                  runId: run.id,
+                  ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+                  providerInstanceId: run.providerInstanceId,
+                  occurredAt: now,
+                  payload: { ...run, status, startedAt: now, completedAt: now },
+                },
+              ],
+            });
+          });
+
+        // #224: the first message is cut by a restart (or stopped), which holds
+        // the message queued behind it.
+        yield* dispatch("active", true);
+        yield* dispatch("held", false);
+        if (cause === "restart") {
+          yield* recovery.reconcile("startup");
+        } else {
+          yield* orchestrator.dispatch({
+            type: "run.interrupt",
+            commandId: CommandId.make(`${threadId}:interrupt`),
+            threadId,
+            runId: (yield* runFor("active")).id,
+            holdQueue: true,
+          });
+          yield* end("active", "interrupted");
+        }
+        assert.isTrue((yield* runFor("held")).queueHeld);
+
+        const startedRunIds = yield* Queue.unbounded<RunId>();
+        const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        yield* eventSink.stream({ threadId, afterSequence }).pipe(
+          Stream.runForEach((stored) =>
+            (stored.event.type === "run.created" || stored.event.type === "run.updated") &&
+            stored.event.payload.status === "starting"
+              ? Queue.offer(startedRunIds, stored.event.payload.id)
+              : Effect.void,
+          ),
+          Effect.forkScoped,
+        );
+        yield* Effect.yieldNow;
+
+        // A newer message (a forward) starts on the idle thread past the hold.
+        // A newer run that is stopped keeps the hold.
+        yield* dispatch("stopped-newer", true);
+        assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("stopped-newer")).id);
+        yield* end("stopped-newer", "interrupted");
+        yield* dispatch("newer", true);
+        assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("newer")).id);
+        assert.isTrue((yield* runFor("held")).queueHeld);
+
+        // Once it completes, the held message drains instead of stranding.
+        yield* end("newer", "completed");
+        assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("held")).id);
+        assert.isFalse(
+          (yield* orchestrator.getThreadProjection(threadId)).runs.some(
+            (run) => run.status === "queued",
+          ),
+        );
+      }),
   );
 
   it.effect.each(["startup", "shutdown"] as const)(

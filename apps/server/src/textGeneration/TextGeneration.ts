@@ -19,6 +19,8 @@ export type {
   PrContentGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
+  ThreadIconGenerationInput,
+  ThreadIconGenerationResult,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
 } from "@t3tools/provider-core/server/textGeneration";
@@ -32,7 +34,8 @@ type TextGenerationOp =
   | "generatePrContent"
   | "generateBranchName"
   | "generateThreadTitle"
-  | "generateReviewGuide";
+  | "generateReviewGuide"
+  | "generateThreadIcon";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -94,8 +97,27 @@ export const make = Effect.gen(function* () {
             return yield* textGeneration.generateThreadTitle({ ...input, linkedContext });
           }),
         ),
+<<<<<<< HEAD
       );
     }),
+||||||| b72740852f
+      ),
+=======
+      ),
+    generateThreadIcon: (input) =>
+      resolveInstance(registry, "generateThreadIcon", input.modelSelection.instanceId).pipe(
+        Effect.flatMap((textGeneration) =>
+          textGeneration.generateThreadIcon
+            ? textGeneration.generateThreadIcon(input)
+            : Effect.fail(
+                new TextGenerationError({
+                  operation: "generateThreadIcon",
+                  detail: `Provider instance '${input.modelSelection.instanceId}' cannot pick thread icons.`,
+                }),
+              ),
+        ),
+      ),
+>>>>>>> origin/exowatt/main
   });
 });
 

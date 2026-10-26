@@ -7,7 +7,24 @@ import {
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
+<<<<<<< HEAD
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
+||||||| b72740852f
+import {
+  buildPiRpcLaunch,
+  materializePiT3McpExtension,
+  resolvePiLaunchArgs,
+} from "./mcpInjection.ts";
+=======
+import {
+  buildPiRpcLaunch,
+  materializePiT3McpExtension,
+  PHI_HELPER_MCP_CONFIG_PATH,
+  PHI_MCP_BROWSER_AUTH_ENV,
+  PHI_MCP_CONFIG_ENV,
+  resolvePiLaunchArgs,
+} from "./mcpInjection.ts";
+>>>>>>> origin/exowatt/main
 
 const threadId = ThreadId.make("thread-pi-t3-mcp");
 
@@ -87,6 +104,39 @@ describe("pi T3 MCP injection", () => {
     );
   });
 
+<<<<<<< HEAD
+||||||| b72740852f
+  it("falls back to Pi's first supported mode for legacy auto threads", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      mcpSession: undefined,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      runtimeMode: "auto",
+    });
+
+    assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
+  });
+
+=======
+  it("falls back to auto-accept-edits, never approval-required, for a stray auto mode", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      mcpSession: undefined,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      runtimeMode: "auto",
+    });
+
+    // Pi has no "auto" mode. The resolve path should already have mapped a
+    // requested "auto" to a concrete mode before launch, but if a literal
+    // "auto" reaches this fallback anyway it must not collapse to
+    // "approval-required" — that is what makes every tool call prompt for
+    // approval instead of running unattended.
+    assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
+  });
+
+>>>>>>> origin/exowatt/main
   it("forces tools and user extensions off for unattended text generation", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: [
@@ -124,6 +174,63 @@ describe("pi T3 MCP injection", () => {
     assert.deepInclude(resolvePiLaunchArgs("prompt pi immediately"), { ok: false });
     assert.deepInclude(resolvePiLaunchArgs("--plan @instructions.md"), { ok: false });
   });
+
+  it("runs helper processes without MCP while sessions keep the user MCP config", () => {
+    const environment = {
+      [PHI_MCP_CONFIG_ENV]: "/home/user/mcp.json",
+      [PHI_MCP_BROWSER_AUTH_ENV]: "1",
+      [T3_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
+      [T3_MCP_BEARER_ENV]: "stale-token",
+    };
+    const helper = buildPiRpcLaunch({
+      launchArgs: [],
+      environment,
+      mcpSession: undefined,
+      extensionPath: undefined,
+      ephemeral: true,
+      disableExtensions: true,
+      disableMcp: true,
+    });
+    assert.equal(helper.env[PHI_MCP_CONFIG_ENV], PHI_HELPER_MCP_CONFIG_PATH);
+    assert.equal(helper.env[PHI_MCP_BROWSER_AUTH_ENV], "0");
+    assert.isFalse(helper.hasT3Mcp);
+    assert.isUndefined(helper.env[T3_MCP_URL_ENV]);
+    assert.isUndefined(helper.env[T3_MCP_BEARER_ENV]);
+    // The fork helper persists a session, so MCP suppression cannot depend on --no-session.
+    const fork = buildPiRpcLaunch({
+      launchArgs: [],
+      environment,
+      mcpSession: undefined,
+      extensionPath: undefined,
+      disableExtensions: true,
+      disableTools: true,
+      disableMcp: true,
+    });
+    assert.notInclude(fork.args, "--no-session");
+    assert.equal(fork.env[PHI_MCP_CONFIG_ENV], PHI_HELPER_MCP_CONFIG_PATH);
+    assert.equal(fork.env[PHI_MCP_BROWSER_AUTH_ENV], "0");
+    const session = buildPiRpcLaunch({
+      launchArgs: [],
+      environment,
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+    });
+    assert.equal(session.env[PHI_MCP_CONFIG_ENV], "/home/user/mcp.json");
+    assert.equal(session.env[PHI_MCP_BROWSER_AUTH_ENV], "1");
+    assert.isTrue(session.hasT3Mcp);
+    assert.equal(session.env[T3_MCP_URL_ENV], mcpSession.endpoint);
+    assert.equal(session.env[T3_MCP_BEARER_ENV], "secret-pi-token");
+    assert.equal(environment[PHI_MCP_CONFIG_ENV], "/home/user/mcp.json");
+  });
+
+  it.effect("points helper processes at an MCP config path that can never be read", () =>
+    Effect.gen(function* () {
+      // Phi reads the config with readFile and treats any failure as "no servers".
+      const fs = yield* FileSystem.FileSystem;
+      const read = yield* Effect.exit(fs.readFileString(PHI_HELPER_MCP_CONFIG_PATH));
+      assert.isTrue(read._tag === "Failure");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it("rejects --provider without --model, which Pi 1.0 refuses at startup", () => {
     const rejection = {

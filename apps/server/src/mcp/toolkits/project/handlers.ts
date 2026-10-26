@@ -9,11 +9,17 @@ import * as Project from "../../../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+<<<<<<< HEAD
 import * as ServerSettings from "../../../serverSettings.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { resolveRuntimeMode } from "../../OrchestratorMcpService.ts";
+||||||| b72740852f
+=======
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+>>>>>>> origin/exowatt/main
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { resolveRuntimeMode } from "../../OrchestratorMcpService.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -55,7 +61,7 @@ const access = Effect.gen(function* () {
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_thread_launch: McpToolAccess.startsThreads(
     (input) => input,
-    (input, { runtimeMode, interactionMode }) =>
+    (input, { interactionMode }) =>
       Effect.gen(function* () {
         const context = yield* readCaller();
         const { caller } = context;
@@ -150,12 +156,34 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
           });
+<<<<<<< HEAD
         const startedRuntimeMode =
           projectDefaults !== undefined && input.runtimeMode === undefined
             ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
                 Effect.orElseSucceed(() => runtimeMode),
               )
             : runtimeMode;
+||||||| b72740852f
+=======
+        // exowatt (#250): "auto" has no universal meaning across providers (phi
+        // has no "auto" mode). Resolve it against the target provider's
+        // advertised modes, as delegate_task/create_threads do, so a launch
+        // never silently turns "auto" into "approval-required" and forces an
+        // approval prompt on every tool call.
+        const providers = yield* ProviderRegistry.ProviderRegistry.pipe(
+          Effect.flatMap((registry) => registry.getProviders),
+        );
+        const runtimeMode = yield* resolveRuntimeMode(
+          context.limits.runtimeMode,
+          input.runtimeMode,
+          {
+            modelSelection,
+            supportedRuntimeModes: providers.find(
+              (provider) => provider.instanceId === modelSelection.instanceId,
+            )?.supportedRuntimeModes,
+          },
+        );
+>>>>>>> origin/exowatt/main
         const result = yield* ThreadMessageIntake.launchThread({
           commandId,
           threadId,

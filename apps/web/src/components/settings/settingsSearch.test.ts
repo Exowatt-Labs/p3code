@@ -90,6 +90,7 @@ describe("searchSettings", () => {
     expect(searchSettings("hold to quit")).toEqual([]);
     expect(searchSettings("wsl")).toEqual([]);
     expect(searchSettings("update track")).toEqual([]);
+    expect(searchSettings("remote health-check timeout")).toEqual([]);
   });
 
   it("hides settings whose controls are unavailable", () => {
@@ -147,6 +148,202 @@ describe("searchSettings", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+<<<<<<< HEAD
+||||||| b72740852f
+
+  it("serves anchor props to panels from the catalog", () => {
+    expect(searchableSetting("word-wrap")).toEqual({ id: "word-wrap", title: "Word wrap" });
+    expect(searchableSetting("archive")).toEqual({ id: "archive", title: "Archived threads" });
+  });
+
+  it("routes appearance settings to their current section", () => {
+    expect(searchSettings("theme")[0]).toMatchObject({
+      id: "theme",
+      to: "/settings/appearance",
+    });
+    expect(searchSettings("word wrap")[0]).toMatchObject({
+      id: "word-wrap",
+      to: "/settings/appearance",
+    });
+    expect(searchSettings("composer context")[0]).toMatchObject({
+      id: "composer-context",
+      to: "/settings/appearance",
+    });
+    expect(searchSettings("environment identification")[0]).toMatchObject({
+      id: "environment-identification",
+      to: "/settings/appearance",
+      targetId: "appearance-interface",
+    });
+  });
+
+  it("routes conditional window capture settings to the stable toggle row", () => {
+    const targets = [
+      "capture accessibility data",
+      "capture shortcut",
+      "capture sound",
+      "capture flash",
+      "capture animations",
+    ].map((query) => {
+      const match = searchSettings(query)[0];
+      return [match?.id, match?.targetId];
+    });
+
+    expect(targets).toEqual([
+      ["snap-shot-accessibility", "snap-shot-enabled"],
+      ["snap-shot-shortcut", "snap-shot-enabled"],
+      ["snap-shot-sound", "snap-shot-enabled"],
+      ["snap-shot-flash", "snap-shot-enabled"],
+      ["snap-shot-animations", "snap-shot-enabled"],
+    ]);
+  });
+
+  it("routes browser recording quality to integrations", () => {
+    const result = searchSettings("recording frame rate")[0];
+    expect(result).toMatchObject({
+      id: "browser-recording-frame-rate",
+      to: "/settings/integrations",
+    });
+    expect(result).not.toHaveProperty("targetId");
+  });
+
+  it("routes where links open to integrations", () => {
+    expect(searchSettings("open links in")[0]).toMatchObject({
+      id: "browser-link-target",
+      to: "/settings/integrations",
+    });
+    expect(searchSettings("external links")[0]).toMatchObject({ id: "browser-link-target" });
+  });
+
+  it("finds the default browser profile action in the profiles list", () => {
+    expect(searchSettings("default profile")[0]).toMatchObject({
+      id: "browser-default-profile",
+      to: "/settings/integrations",
+      targetId: "browser-profiles",
+    });
+  });
+
+  it.each([
+    ["default model", "default-model", "/settings/general"],
+    ["new threads", "new-threads", "/settings/general"],
+    ["agent browser access", "agent-browser-access", "/settings/integrations"],
+    ["automatically pull", "automatic-pull", "/settings/source-control"],
+    ["actions", "project-actions", "/settings/projects"],
+    ["project overview", "project-overview", "/settings/projects"],
+  ])("routes %s to its owning category", (query, id, to) => {
+    expect(searchSettings(query)[0]).toMatchObject({ id, to });
+  });
+
+  it("keeps environment settings discoverable without a primary environment", () => {
+    const available = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      hasMacProviderSettingsEnvironment: false,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: true,
+    });
+    expect(searchSettings("writing style", available)[0]?.id).toBe("source-control-writing-style");
+    expect(searchSettings("auto-settle", available)).toHaveLength(3);
+  });
+=======
+
+  it("serves anchor props to panels from the catalog", () => {
+    expect(searchableSetting("word-wrap")).toEqual({ id: "word-wrap", title: "Word wrap" });
+    expect(searchableSetting("archive")).toEqual({ id: "archive", title: "Archived threads" });
+  });
+
+  it("routes appearance settings to their current section", () => {
+    expect(searchSettings("theme")[0]).toMatchObject({
+      id: "theme",
+      to: "/settings/customize",
+    });
+    expect(searchSettings("word wrap")[0]).toMatchObject({
+      id: "word-wrap",
+      to: "/settings/customize",
+    });
+    expect(searchSettings("composer context")[0]).toMatchObject({
+      id: "composer-context",
+      to: "/settings/customize",
+    });
+    expect(searchSettings("environment identification")[0]).toMatchObject({
+      id: "environment-identification",
+      to: "/settings/customize",
+      targetId: "appearance-interface",
+    });
+  });
+
+  it("routes conditional window capture settings to the stable toggle row", () => {
+    const targets = [
+      "capture accessibility data",
+      "capture shortcut",
+      "capture sound",
+      "capture flash",
+      "capture animations",
+    ].map((query) => {
+      const match = searchSettings(query)[0];
+      return [match?.id, match?.targetId];
+    });
+
+    expect(targets).toEqual([
+      ["snap-shot-accessibility", "snap-shot-enabled"],
+      ["snap-shot-shortcut", "snap-shot-enabled"],
+      ["snap-shot-sound", "snap-shot-enabled"],
+      ["snap-shot-flash", "snap-shot-enabled"],
+      ["snap-shot-animations", "snap-shot-enabled"],
+    ]);
+  });
+
+  it("routes browser recording quality to integrations", () => {
+    const result = searchSettings("recording frame rate")[0];
+    expect(result).toMatchObject({
+      id: "browser-recording-frame-rate",
+      to: "/settings/integrations",
+    });
+    expect(result).not.toHaveProperty("targetId");
+  });
+
+  it("routes where links open to integrations", () => {
+    expect(searchSettings("open links in")[0]).toMatchObject({
+      id: "browser-link-target",
+      to: "/settings/integrations",
+    });
+    expect(searchSettings("external links")[0]).toMatchObject({ id: "browser-link-target" });
+  });
+
+  it("finds the default browser profile action in the profiles list", () => {
+    expect(searchSettings("default profile")[0]).toMatchObject({
+      id: "browser-default-profile",
+      to: "/settings/integrations",
+      targetId: "browser-profiles",
+    });
+  });
+
+  it.each([
+    ["default model", "default-model", "/settings/general"],
+    ["new threads", "new-threads", "/settings/general"],
+    ["agent browser access", "agent-browser-access", "/settings/integrations"],
+    ["automatically pull", "automatic-pull", "/settings/source-control"],
+    ["actions", "project-actions", "/settings/projects"],
+    ["project overview", "project-overview", "/settings/projects"],
+  ])("routes %s to its owning category", (query, id, to) => {
+    expect(searchSettings(query)[0]).toMatchObject({ id, to });
+  });
+
+  it("keeps environment settings discoverable without a primary environment", () => {
+    const available = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      hasMacProviderSettingsEnvironment: false,
+      canManageLocalBackend: false,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: true,
+    });
+    expect(searchSettings("writing style", available)[0]?.id).toBe("source-control-writing-style");
+    expect(searchSettings("auto-settle", available)).toHaveLength(3);
+  });
+>>>>>>> origin/exowatt/main
 });
 
 describe("settings search targets", () => {
@@ -169,7 +366,8 @@ describe("settings search targets", () => {
     const streaming = getSettingsSearchTargetScope("response-streaming")!;
     expect(streaming.scope).toBe("project-defaults");
     expect(isSettingsSearchScopeAvailable(streaming.scope, "project")).toBe(true);
-    for (const id of ["legacy-plan-mode", "legacy-context-window-indicator", "legacy-sidebar"]) {
+    // P3 retired the legacy sidebar switch, so that upstream target is gone.
+    for (const id of ["legacy-plan-mode", "legacy-context-window-indicator"]) {
       expect(getSettingsSearchTargetScope(id)!.scope).toBeNull();
     }
   });

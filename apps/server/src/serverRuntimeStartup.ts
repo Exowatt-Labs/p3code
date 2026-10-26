@@ -347,7 +347,15 @@ const resolveStartupBrowserTarget = Effect.gen(function* () {
 
 /** Prints the one-time admin pairing URL to stdout only; logger records reach trace files and collectors. */
 export const announceStartupPairingUrl = (pairingUrl: string) =>
+<<<<<<< HEAD
   Effect.logInfo("Authentication required. Open T3 Code using the pairing URL.").pipe(
+||||||| b72740852f
+  Effect.logInfo("Authentication required. Open T3 Code using the pairing URL.").pipe(
+    // Indented to match the annotation line the pretty logger printed before.
+=======
+  Effect.logInfo("Authentication required. Open P3 Code using the pairing URL.").pipe(
+    // Indented to match the annotation line the pretty logger printed before.
+>>>>>>> origin/exowatt/main
     Effect.andThen(Console.log(`  pairingUrl: ${pairingUrl}`)),
   );
 

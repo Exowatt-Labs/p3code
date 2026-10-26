@@ -67,13 +67,32 @@ export interface RemoteT3RunnerOptions {
   readonly releaseBaseUrl?: string | null;
 }
 
+/**
+ * Exowatt: runs on the remote (with the manager's SSH auth handling) before a
+ * server is launched, and may return an adjusted runner — e.g. one that points
+ * at a server build the hook just installed. Skipped while a live tunnel exists.
+ */
+export type SshPrepareRemoteRunner = (
+  target: DesktopSshEnvironmentTarget,
+  runner: RemoteT3RunnerOptions | undefined,
+  authOptions: SshAuth.SshAuthOptions,
+) => Effect.Effect<
+  RemoteT3RunnerOptions | undefined,
+  SshCommandError | SshInvalidTargetError | SshLaunchError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+>;
+
 export interface SshEnvironmentManagerOptions {
   readonly resolveCliRunner?: Effect.Effect<RemoteT3RunnerOptions>;
+  readonly prepareRemoteRunner?: SshPrepareRemoteRunner;
 }
 
 interface SshTunnelEntry {
   readonly key: string;
   readonly target: DesktopSshEnvironmentTarget;
+  // Runner the remote server was launched with; pairing must reuse it verbatim
+  // so the remote runner script does not change (which forces a relaunch).
+  readonly runner: RemoteT3RunnerOptions | undefined;
   readonly remotePort: number;
   readonly remoteServerKind: "external" | "managed" | null;
   readonly localPort: number;
@@ -137,10 +156,15 @@ interface SshAuthAttemptInput<T> extends SshAuthOperationInput<T> {
   readonly authSecret: string | null;
 }
 
+export interface SshEnvironmentEnsureOptions {
+  readonly issuePairingToken?: boolean;
+  readonly probeTimeoutMs?: number;
+}
+
 export interface SshEnvironmentManagerShape {
   readonly ensureEnvironment: (
     target: DesktopSshEnvironmentTarget,
-    options?: { readonly issuePairingToken?: boolean },
+    options?: SshEnvironmentEnsureOptions,
   ) => Effect.Effect<
     DesktopSshEnvironmentBootstrap,
     SshEnvironmentEffectError,
@@ -149,7 +173,22 @@ export interface SshEnvironmentManagerShape {
   readonly disconnectEnvironment: (
     target: DesktopSshEnvironmentTarget,
   ) => Effect.Effect<void, SshEnvironmentEffectError, SshEnvironmentEffectContext>;
+  // Exowatt: one-off authenticated remote operation (no tunnel), e.g. stopping
+  // a stock T3 service so the P3 server can start (exowattRemoteServer.ts).
+  readonly runRemoteOperation: <T>(
+    target: DesktopSshEnvironmentTarget,
+    operation: SshRemoteOperation<T>,
+  ) => Effect.Effect<T, SshEnvironmentEffectError, SshEnvironmentEffectContext>;
 }
+
+export type SshRemoteOperation<T> = (
+  resolvedTarget: DesktopSshEnvironmentTarget,
+  authOptions: SshAuth.SshAuthOptions,
+) => Effect.Effect<
+  T,
+  SshCommandError | SshInvalidTargetError | SshLaunchError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+>;
 
 const RemoteLaunchResult = Schema.Struct({
   remotePort: Schema.Number,
@@ -1105,6 +1144,7 @@ const reserveLocalTunnelPort = Effect.fn("ssh/tunnel.reserveLocalTunnelPort")(fu
 });
 
 const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: {
+  readonly probeTimeoutMs: number;
   readonly key: string;
   readonly resolvedTarget: DesktopSshEnvironmentTarget;
   readonly remotePort: number;
@@ -1114,6 +1154,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   readonly authOptions: SshAuth.SshAuthOptions;
   readonly remoteServerKind: "external" | "managed" | null;
   readonly scope: Scope.Closeable;
+  readonly runner?: RemoteT3RunnerOptions;
 }): Effect.fn.Return<
   SshTunnelEntry,
   SshCommandError | SshInvalidTargetError | SshReadinessError,
@@ -1217,6 +1258,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   const tunnelEntry: SshTunnelEntry = {
     key: input.key,
     target: input.resolvedTarget,
+    runner: input.runner,
     remotePort: input.remotePort,
     remoteServerKind: input.remoteServerKind,
     localPort: input.localPort,
@@ -1281,7 +1323,8 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   yield* Effect.raceFirst(
     waitForHttpReady({
       baseUrl: input.httpBaseUrl,
-      timeoutMs: SSH_READY_TIMEOUT_MS,
+      timeoutMs: Math.max(SSH_READY_TIMEOUT_MS, input.probeTimeoutMs * 2),
+      probeTimeoutMs: input.probeTimeoutMs,
     }),
     exitFailure,
   ).pipe(
@@ -1509,6 +1552,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
   });
 
   const createTunnelEntry = Effect.fn("ssh/tunnel.ensureTunnelEntry.create")(function* (input: {
+    readonly probeTimeoutMs: number;
     readonly key: string;
     readonly resolvedTarget: DesktopSshEnvironmentTarget;
     readonly runner?: RemoteT3RunnerOptions;
@@ -1546,6 +1590,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       target: input.resolvedTarget,
       operation: (authOptions) =>
         startSshTunnel({
+          probeTimeoutMs: input.probeTimeoutMs,
           key: input.key,
           resolvedTarget: input.resolvedTarget,
           remotePort,
@@ -1555,6 +1600,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           authOptions,
           remoteServerKind: remoteLaunch.remoteServerKind,
           scope: entryScope,
+          ...(input.runner === undefined ? {} : { runner: input.runner }),
         }),
     }).pipe(
       Effect.onExit((exit) =>
@@ -1624,45 +1670,68 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     return tunnelEntry;
   });
 
+  const checkExistingTunnelEntry = Effect.fn("ssh/tunnel.checkExistingTunnelEntry")(function* (
+    key: string,
+    resolvedTarget: DesktopSshEnvironmentTarget,
+    probeTimeoutMs: number,
+  ): Effect.fn.Return<
+    SshTunnelEntry | null,
+    SshEnvironmentEffectError,
+    SshEnvironmentEffectContext
+  > {
+    const entry = tunnels.get(key) ?? null;
+    if (entry === null) {
+      return null;
+    }
+
+    yield* Effect.logDebug("ssh.environment.tunnel.existing.check", {
+      ...sshTargetLogFields(resolvedTarget),
+      key,
+      localPort: entry.localPort,
+      remotePort: entry.remotePort,
+    });
+    const readinessExit = yield* Effect.exit(
+      waitForHttpReady({
+        baseUrl: entry.httpBaseUrl,
+        timeoutMs: Math.max(2_000, probeTimeoutMs * 2),
+        probeTimeoutMs,
+      }),
+    );
+    if (Exit.isSuccess(readinessExit)) {
+      yield* Effect.logDebug("ssh.environment.tunnel.reused", {
+        ...sshTargetLogFields(resolvedTarget),
+        key,
+        localPort: entry.localPort,
+        remotePort: entry.remotePort,
+      });
+      return entry;
+    }
+    yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
+      ...sshTargetLogFields(resolvedTarget),
+      key,
+      localPort: entry.localPort,
+      remotePort: entry.remotePort,
+      cause: readinessExit.cause,
+    });
+    // Closing a stale forward must not run the manager-owned remote stop.
+    tunnels.delete(key);
+    yield* closeTunnelEntry(entry);
+    return null;
+  });
+
   const ensureTunnelEntry = Effect.fn("ssh/tunnel.ensureTunnelEntry")(function* (
     key: string,
     resolvedTarget: DesktopSshEnvironmentTarget,
+    probeTimeoutMs: number,
     runner?: RemoteT3RunnerOptions,
+    existingEntry?: SshTunnelEntry | null,
   ): Effect.fn.Return<SshTunnelEntry, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
-    const entry = tunnels.get(key) ?? null;
-
-    if (entry !== null) {
-      yield* Effect.logDebug("ssh.environment.tunnel.existing.check", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-      });
-      const readinessExit = yield* Effect.exit(
-        waitForHttpReady({ baseUrl: entry.httpBaseUrl, timeoutMs: 2_000 }),
-      );
-      if (Exit.isSuccess(readinessExit)) {
-        yield* Effect.logDebug("ssh.environment.tunnel.reused", {
-          ...sshTargetLogFields(resolvedTarget),
-          key,
-          localPort: entry.localPort,
-          remotePort: entry.remotePort,
-        });
-        return entry;
-      }
-      yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-        cause: readinessExit.cause,
-      });
-      // Closing a stale forward must not run the manager-owned remote stop.
-      tunnels.delete(key);
-      yield* closeTunnelEntry(entry);
+    if (existingEntry !== undefined && existingEntry !== null) {
+      return existingEntry;
     }
 
     return yield* createTunnelEntry({
+      probeTimeoutMs,
       key,
       resolvedTarget,
       ...(runner === undefined ? {} : { runner }),
@@ -1679,7 +1748,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
 
   const ensureEnvironment = Effect.fn("ssh/tunnel.ensureEnvironment")(function* (
     target: DesktopSshEnvironmentTarget,
-    requestOptions?: { readonly issuePairingToken?: boolean },
+    requestOptions?: SshEnvironmentEnsureOptions,
   ): Effect.fn.Return<
     DesktopSshEnvironmentBootstrap,
     SshEnvironmentEffectError,
@@ -1700,17 +1769,41 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       ...sshTargetLogFields(resolvedTarget),
       key,
     });
-    const runner =
+    const resolvedRunner =
       options.resolveCliRunner === undefined ? undefined : yield* options.resolveCliRunner;
-    yield* Effect.logDebug("ssh.environment.runner.resolved", {
-      ...sshTargetLogFields(resolvedTarget),
-      ...sshRunnerLogFields(runner),
-      key,
-    });
     return yield* withTargetLock(
       key,
       Effect.gen(function* () {
-        const entry = yield* ensureTunnelEntry(key, resolvedTarget, runner);
+        // Exowatt: probe the cached entry before reusing its runner. A tunnel
+        // can survive in this map after its SSH process died, while the remote
+        // runner may have a staged exact-version upgrade waiting to be used.
+        const probeTimeoutMs = requestOptions?.probeTimeoutMs ?? SSH_READY_PROBE_TIMEOUT_MS;
+        const existingEntry = yield* checkExistingTunnelEntry(key, resolvedTarget, probeTimeoutMs);
+        const liveRunner = existingEntry?.runner;
+        const prepareRemoteRunner = options.prepareRemoteRunner;
+        const runner =
+          prepareRemoteRunner === undefined
+            ? resolvedRunner
+            : liveRunner !== undefined
+              ? liveRunner
+              : yield* runWithSshAuth({
+                  key,
+                  target: resolvedTarget,
+                  operation: (authOptions) =>
+                    prepareRemoteRunner(resolvedTarget, resolvedRunner, authOptions),
+                });
+        yield* Effect.logDebug("ssh.environment.runner.resolved", {
+          ...sshTargetLogFields(resolvedTarget),
+          ...sshRunnerLogFields(runner),
+          key,
+        });
+        const entry = yield* ensureTunnelEntry(
+          key,
+          resolvedTarget,
+          probeTimeoutMs,
+          runner,
+          existingEntry,
+        );
 
         const pairingResult = requestOptions?.issuePairingToken
           ? yield* runWithSshAuth({
@@ -1782,7 +1875,25 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     );
   });
 
-  return SshEnvironmentManager.of({ ensureEnvironment, disconnectEnvironment });
+  // Exowatt: see SshEnvironmentManagerShape.runRemoteOperation.
+  const runRemoteOperation = Effect.fn("ssh/tunnel.runRemoteOperation")(function* <T>(
+    target: DesktopSshEnvironmentTarget,
+    operation: SshRemoteOperation<T>,
+  ): Effect.fn.Return<T, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
+    const baseResolved = yield* resolveSshTarget(target.alias || target.hostname);
+    const resolvedTarget: DesktopSshEnvironmentTarget = {
+      ...baseResolved,
+      ...(target.username !== null ? { username: target.username } : {}),
+      ...(target.port !== null ? { port: target.port } : {}),
+    };
+    return yield* runWithSshAuth({
+      key: targetConnectionKey(resolvedTarget),
+      target: resolvedTarget,
+      operation: (authOptions) => operation(resolvedTarget, authOptions),
+    });
+  });
+
+  return SshEnvironmentManager.of({ ensureEnvironment, disconnectEnvironment, runRemoteOperation });
 });
 
 /**

@@ -97,6 +97,7 @@ export default defineConfig({
       "~": NodeURL.fileURLToPath(new URL("./apps/web/src", import.meta.url)),
     },
   },
+  assetsInclude: ["**/*.wasm", "**/*.wasm?inline"],
   test: {
     environment: "node",
     // Fixture subprocesses must not inherit the outer task runner’s cache policy.
@@ -581,7 +582,35 @@ export default defineConfig({
         rules: { "shadcn/no-arbitrary-values": "off" },
       },
       {
+<<<<<<< HEAD
         // ESNext types allow APIs absent from Hermes; restrict shared client code, exempting Node tests.
+||||||| b72740852f
+        // Shared client code must not call APIs missing from Hermes. Our ESNext
+        // TypeScript target accepts them even when they would crash mobile at launch.
+        // Tests run on Node and are exempt.
+=======
+        // exowatt: the pets panel and sprite are vendored from upstream pets and
+        // keep their own pixel-art styling; restyling them would fork the vendor copy.
+        files: ["apps/web/src/components/exowatt-pets/vendor/**"],
+        rules: {
+          "shadcn/no-arbitrary-values": "off",
+          "shadcn/no-raw-colors": "off",
+          "shadcn/no-restyle": "off",
+          "shadcn/no-unknown-classes": "off",
+          "shadcn/require-static-classes": "off",
+          // The vendored hooks keep their own memoization and animation refs; the
+          // React Compiler skips what it cannot compile, as it did before.
+          "react/exhaustive-effect-dependencies": "off",
+          "react/refs": "off",
+          "react/set-state-in-effect": "off",
+          "t3code/no-manual-memo": "off",
+        },
+      },
+      {
+        // Shared client code must not call APIs missing from Hermes. Our ESNext
+        // TypeScript target accepts them even when they would crash mobile at launch.
+        // Tests run on Node and are exempt.
+>>>>>>> origin/exowatt/main
         files: [
           "apps/mobile/src/**",
           "packages/client-runtime/src/**",
