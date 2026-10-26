@@ -230,6 +230,11 @@ import {
 } from "./composerSubmission";
 import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { pendingDraftWork } from "./pendingDraftWork";
+import {
+  ComposerSpeechButton,
+  ComposerSpeechRecordingPill,
+} from "../exowatt/ExowattComposerSpeechButton";
+import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { importComposerThreadAttachment } from "./composerThreadImport";
 import { isTimelineScrollTarget } from "./timelineScrollTarget";
 import {
@@ -259,7 +264,10 @@ import {
   type ThreadShell,
 } from "../../types";
 import { type ComposerPromptHistoryPosition } from "./composerPromptHistory";
-import type { PendingUserInputDraftAnswer } from "../../pendingUserInput";
+import {
+  canInsertWithPendingUserInputs,
+  type PendingUserInputDraftAnswer,
+} from "../../pendingUserInput";
 import type {
   LatestProposedPlanState,
   PendingApproval,
@@ -942,6 +950,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerModelOptions,
     selectedModel,
     composerProviderState,
+    readCurrentModelDispatchState,
   } = useComposerProviderModel({
     providerStatuses,
     settings,
@@ -1021,48 +1030,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     selectedModelOptionsForDispatch,
   );
-  // exowatt: read the model state from the draft store at send time so a model
-  // picked moments before sending is the one dispatched (the render-time
-  // values above can lag one commit behind the picker).
-  const readCurrentModelDispatchState = () => {
-    const latestDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
-    const latestInstanceId = latestDraft?.activeProvider ?? selectedInstanceId;
-    const latestProviderEntry =
-      providerInstanceEntries.find(
-        (entry) => entry.instanceId === latestInstanceId && entry.enabled && entry.isAvailable,
-      ) ?? selectedProviderEntry;
-    const latestProvider = latestProviderEntry?.driverKind ?? selectedProvider;
-    const latestProviderModels = latestProviderEntry?.models ?? selectedProviderModels;
-    const latestModelState = readEffectiveComposerModelState({
-      threadRef: composerDraftTarget,
-      providers: providerStatuses,
-      selectedProvider: latestProvider,
-      selectedInstanceId: latestInstanceId,
-      threadModelSelection: activeThreadModelSelection,
-      projectModelSelection: activeProjectDefaultModelSelection,
-      settings,
-    });
-    const latestProviderState = getComposerProviderState({
-      provider: latestProvider,
-      model: latestModelState.selectedModel,
-      models: latestProviderModels,
-      promptInjectionState: getComposerPromptInjectionState(promptRef.current),
-      modelOptions: latestModelState.modelOptions?.[latestInstanceId],
-      planModeEnabled: settings.planModeEnabled,
-    });
-    return {
-      selectedPromptEffort: latestProviderState.promptEffort,
-      selectedModelOptionsForDispatch: latestProviderState.modelOptionsForDispatch,
-      selectedModelSelection: createModelSelection(
-        latestInstanceId,
-        latestModelState.selectedModel,
-        latestProviderState.modelOptionsForDispatch,
-      ),
-      selectedProvider: latestProvider,
-      selectedModel: latestModelState.selectedModel,
-      selectedProviderModels: latestProviderModels,
-    };
-  };
   const selectedModelForPicker = selectedModel;
   const modelOptionsByInstance = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
   for (const entry of providerInstanceEntries) {
@@ -2704,6 +2671,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }
   if (tasksDrawerThreadId !== activeThreadId) setTasksDrawerThreadId(activeThreadId);
 
+  // exowatt: a passive Phi hand-back (awaiting-human workspace state) never blocks cite/paste.
+  const hasBlockingUserInput = !canInsertWithPendingUserInputs(pendingUserInputs);
   const insertComposerText = (
     text: string,
     position: "cursor" | "end",
@@ -2717,7 +2686,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       text.length === 0 ||
       isConnecting ||
       activePendingIsResponding ||
-      (pendingUserInputs.length > 0 && !activePendingProgress?.activeQuestion) ||
+      (hasBlockingUserInput && !activePendingProgress?.activeQuestion) ||
       projectSelectionRequired ||
       (options?.citationCommentAnchor && !composerEditorRef.current)
     ) {
@@ -3307,39 +3276,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           composerEditorRef.current?.focusAt(nextCollapsedCursor);
         });
       },
-      getSendContext: () => ({
-        answeringPendingUserInput: activePendingProgress !== null,
-        shownPendingApprovalIds: pendingApprovals
-          .map((approval) => approval.requestId)
-          .filter((requestId) => !heldRequestIds.has(requestId)),
-        prompt: promptRef.current,
-        images: composerImagesRef.current,
-        files: composerFilesRef.current,
-        terminalContexts: composerTerminalContextsRef.current,
-        previewAnnotations: composerPreviewAnnotations,
-        reviewComments: composerReviewComments,
-        threadContexts: composerThreadContexts,
-        selectedPromptEffort,
-        selectedModelOptionsForDispatch,
-        selectedModelSelection,
-        multipleModelSelections:
-          routeKind === "draft" && multipleModelSelections !== null
-            ? multipleModelSelections.map((selection) =>
-                selection.instanceId === selectedModelSelection.instanceId &&
-                selection.model === selectedModelSelection.model
-                  ? selectedModelSelection
-                  : selection,
-              )
-            : null,
-        providerAvailable:
-          multipleModelSelections !== null ||
-          (!noProviderAvailable && providerSendBlockReason === null),
-        selectedProvider,
-        selectedModel,
-        selectedProviderModels,
-        interactionMode,
-        interactionModeEnabled: planModeUiEnabled,
-      }),
+      getSendContext: () => {
+        // exowatt: model state comes from the draft store at send time.
+        const dispatchState = readCurrentModelDispatchState(promptRef.current);
+        return {
+          answeringPendingUserInput: activePendingProgress !== null,
+          shownPendingApprovalIds: pendingApprovals
+            .map((approval) => approval.requestId)
+            .filter((requestId) => !heldRequestIds.has(requestId)),
+          prompt: promptRef.current,
+          images: composerImagesRef.current,
+          files: composerFilesRef.current,
+          terminalContexts: composerTerminalContextsRef.current,
+          previewAnnotations: composerPreviewAnnotations,
+          reviewComments: composerReviewComments,
+          threadContexts: composerThreadContexts,
+          ...dispatchState,
+          multipleModelSelections:
+            routeKind === "draft" && multipleModelSelections !== null
+              ? multipleModelSelections.map((selection) =>
+                  selection.instanceId === dispatchState.selectedModelSelection.instanceId &&
+                  selection.model === dispatchState.selectedModelSelection.model
+                    ? dispatchState.selectedModelSelection
+                    : selection,
+                )
+              : null,
+          providerAvailable:
+            multipleModelSelections !== null ||
+            (!noProviderAvailable && providerSendBlockReason === null),
+          interactionMode,
+          interactionModeEnabled: planModeUiEnabled,
+        };
+      },
       setMultipleModelSelections,
       validateProviderInput: (providerInput: string) => {
         const validationMessage = getComposerSubmissionValidationMessage({
@@ -3877,6 +3845,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     }
                     disabled={
                       isConnecting ||
+                      speechInput.freezesEditor ||
                       projectSelectionRequired ||
                       isChoiceOnlyPendingQuestion ||
                       activePendingIsResponding
@@ -3957,6 +3926,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   }
                   className="flex shrink-0 flex-nowrap items-center justify-end gap-2"
                 >
+                  <ComposerSpeechButton
+                    state={speechInput.state}
+                    progress={null}
+                    disabled={
+                      !speechInput.available || isConnecting || activePendingProgress !== null
+                    }
+                    disabledReason={
+                      activePendingProgress !== null
+                        ? "Voice input is unavailable while answering a question"
+                        : !speechInput.available
+                          ? "Voice input is unavailable in this browser"
+                          : undefined
+                    }
+                    onStart={speechInput.start}
+                    onCancel={speechInput.cancel}
+                  />
                   {composerAttachButton}
                   <ComposerFooterPrimaryActions
                     compact={isComposerResting || isComposerPrimaryActionsCompact}

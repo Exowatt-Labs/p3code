@@ -1,8 +1,6 @@
-// Exowatt distro: where the sidebar "Logs" button and its command-palette entry
-// send the user. In the desktop app the main process reveals its log directory
-// in the OS file manager; in browser mode (or if the reveal fails) we fall back
-// to upstream's Diagnostics settings page, which has the trace/span log viewer
-// and its own "Open logs folder" action.
+// Exowatt distro: where "Logs" (command palette) sends the user. The desktop app reveals its
+// log directory in the OS file manager; in a browser, or if the reveal fails, it falls back to
+// upstream's Diagnostics settings page (log viewer and "Open logs folder").
 import type { DesktopBridge } from "@t3tools/contracts";
 
 export const EXOWATT_LOGS_DIAGNOSTICS_ROUTE = "/settings/diagnostics" as const;

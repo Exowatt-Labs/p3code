@@ -37,6 +37,7 @@ import {
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
 import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import { PREVIEW_VIEWPORT_PRESETS } from "@t3tools/shared/previewViewport";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -770,7 +771,7 @@ function PullRequestLinksOpenInAppSetting() {
   return (
     <SettingsRow
       {...searchableSetting("pull-request-links-open-in-app")}
-      description="Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host."
+      description="Clicking a pull request link opens it in P3 Code. Turn off to open pull request links like any other link, on your git host."
       resetAction={
         openInApp ? null : (
           <SettingResetButton
@@ -1098,6 +1099,44 @@ function AgentBrowserAccessSetting() {
           aria-label="Agent browser access"
           checked={settings.enableAgentBrowserAccess}
           onCheckedChange={(enabled) => updateSettings({ enableAgentBrowserAccess: enabled })}
+        />
+      }
+    />
+  );
+}
+
+// Exowatt: the P3 MCP tools every agent session gets by default.
+function AgentP3ToolsSetting() {
+  const settings = usePrimarySettings();
+  const updateSettings = useUpdatePrimarySettings();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("agent-p3-tools")}
+      title="Agent P3 tools"
+      description="Give every agent session P3's own tools: read and drive the other threads here, manage projects, change settings, and configure the harnesses. Destructive actions still require an explicit confirm from the agent."
+      status={
+        settings.enableAgentP3Tools
+          ? undefined
+          : "Applies to sessions started from now on; a running agent keeps the tools it was given."
+      }
+      resetAction={
+        settings.enableAgentP3Tools !== DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools ? (
+          <SettingResetButton
+            label="agent P3 tools"
+            onClick={() =>
+              updateSettings({
+                enableAgentP3Tools: DEFAULT_UNIFIED_SETTINGS.enableAgentP3Tools,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          checked={settings.enableAgentP3Tools}
+          onCheckedChange={(checked) => updateSettings({ enableAgentP3Tools: Boolean(checked) })}
+          aria-label="Allow agent P3 tools"
         />
       }
     />
@@ -1617,6 +1656,10 @@ export function IntegrationsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      {/* Exowatt: server-authoritative like agent browser access. */}
+      <SettingsSection id="agent-tools" title="Agent tools">
+        <AgentP3ToolsSetting />
+      </SettingsSection>
       <SettingsSection id="browser" title="Browser">
         <AgentBrowserAccessSetting />
         {previewDefaultsDisabled ? (

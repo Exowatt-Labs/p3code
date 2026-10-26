@@ -61,6 +61,14 @@ export interface RightPanelFileProps {
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;
 }
 
+/** exowatt: the Hub reads v2 thread state, so it renders only for server threads. */
+export interface RightPanelHubProps {
+  readonly available: boolean;
+  readonly onOpenFile: HubPanelProps["onOpenFile"];
+  readonly onOpenDiff: HubPanelProps["onOpenDiff"];
+  readonly pathRoots: HubPanelProps["pathRoots"];
+}
+
 export function RightPanelSurfaceContent(props: {
   readonly surface: RightPanelSurface | null;
   readonly activeSurfaceId: string | null;

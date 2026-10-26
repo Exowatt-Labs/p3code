@@ -50,6 +50,7 @@ import {
   type ServerProviderSkill,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
+import { ExowattGenUiFence } from "./exowatt/genui/ExowattGenUiFence";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -1535,6 +1536,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       onRunShellCommand,
       inline,
       mathEnabled,
+      threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);

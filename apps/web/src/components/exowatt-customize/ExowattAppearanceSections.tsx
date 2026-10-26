@@ -26,7 +26,7 @@ import { EXOWATT_ACCENT_PRESETS, selectExowattCustomization } from "./exowattCus
  * Exowatt: P3's own rows on Settings › Customize › Appearance. Upstream's
  * AppearanceSettingsPanel mounts them where they belong (accent next to the
  * theme library, blink under Motion, sidebar and chat after Typography), so
- * one page holds every look-and-feel choice.
+ * one page holds every look-and-feel choice. Experimental rows sit in Beta.
  */
 
 const BLINK_LABELS: Record<Exclude<ExowattStatusLightBlink, "off">, string> = {
@@ -357,8 +357,8 @@ function ChatSection() {
   );
 }
 
-/** Experimental P3 features, each off by default. */
-function ExperimentalSection() {
+/** Experimental P3 features, each off by default; mounted in Settings › Beta. */
+export function ExowattExperimentalSection() {
   const orchestratorTab = useClientSettings((settings) => settings["exowatt.orchestratorTab"]);
   const threadSignals = usePrimarySettings((settings) => settings.exowattThreadSignals);
   const updateSettings = useUpdatePrimarySettings();
@@ -394,13 +394,12 @@ function ExperimentalSection() {
   );
 }
 
-/** Sidebar, chat and experimental sections, after upstream's Typography. */
+/** Sidebar and chat sections, after upstream's Typography. */
 export function ExowattWorkspaceSections() {
   return (
     <>
       <SidebarSection />
       <ChatSection />
-      <ExperimentalSection />
     </>
   );
 }

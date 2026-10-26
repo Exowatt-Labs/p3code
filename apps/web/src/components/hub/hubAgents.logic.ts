@@ -1,16 +1,7 @@
 /**
- * The Hub's agent roster, from v2 data only.
- *
- * Two sources, one list:
- *   - `projection.subagents`: every helper the thread's runs spawned, provider
- *     subagents (`provider_native`) and T3 delegated tasks (`app_owned`) alike,
- *     with status, model and timing;
- *   - child thread shells whose `lineage.parentThreadId` is this thread and
- *     whose `relationshipToParent` is "subagent", so a child is still listed
- *     (from its own latest run) when the projection does not name it, e.g. a
- *     spawn from a run whose history is not loaded.
- *
- * Live agents first in spawn order, then finished ones newest first.
+ * The Hub's agent roster from v2 data: `projection.subagents` plus child thread shells whose
+ * lineage names this thread as a subagent parent (so a child shows even when its spawning run is
+ * not loaded). Live agents first in spawn order, then finished ones newest first.
  */
 import type {
   OrchestrationV2Subagent,

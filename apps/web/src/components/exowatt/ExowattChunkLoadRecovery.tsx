@@ -51,7 +51,7 @@ export function ExowattChunkLoadRecovery() {
       role="alert"
       className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 border-b border-border bg-background/95 px-4 py-3 text-sm text-foreground shadow-lg backdrop-blur"
     >
-      <span>P3 was updated — restart to continue.</span>
+      <span>P3 was updated. Restart to continue.</span>
       <Button size="sm" onClick={restart}>
         Restart P3
       </Button>

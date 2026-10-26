@@ -4,14 +4,9 @@ import { exowattSidebarThreadNeedsUser } from "./exowattSidebarFilter";
 import { resolveExowattSidebarActivityMs } from "./exowattSidebarThreadSort";
 
 /**
- * Subagent nesting for the v2 sidebar. v2 models provider subagents (Claude's
- * Agent tool, Codex native subagents) and T3 `delegate_task` children as real
- * threads with `lineage.relationshipToParent === "subagent"`. Upstream drops
- * them from the sidebar; P3 nests them, collapsed, under their top-level
- * ancestor so the parent row can show "+N" and roll up their status.
- *
- * Children never become top-level rows: one whose ancestor is missing (deleted
- * or not loaded) stays hidden, exactly as upstream hides it today.
+ * P3 nests subagent threads (`relationshipToParent === "subagent"`) under their top-level
+ * ancestor so the parent row shows "+N" and rolls up their status. A child whose ancestor is
+ * missing never becomes a top-level row; it stays hidden, as upstream hides every subagent.
  */
 export type ExowattSidebarNestingThread = Pick<
   SidebarThreadSummary,
@@ -120,4 +115,11 @@ export function summarizeExowattSidebarChildren(
     if (Number.isFinite(activity) && activity > latestActivityMs) latestActivityMs = activity;
   }
   return { count: children.length, running, needsUser, latestActivityMs };
+}
+
+/** An expanded child list highlights the open child, so its parent row does not highlight too. */
+export function exowattShowsActiveChild(
+  nesting: { readonly expanded: boolean; readonly activeChildKey: string | null } | undefined,
+): boolean {
+  return nesting !== undefined && nesting.expanded && nesting.activeChildKey !== null;
 }

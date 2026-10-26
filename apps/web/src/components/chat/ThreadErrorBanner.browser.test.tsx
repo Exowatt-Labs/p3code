@@ -1,28 +1,11 @@
 import "../../index.css";
 
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 
+import { act, render } from "../../../test/render";
 import { ThreadErrorBanner } from "./ThreadErrorBanner";
 
-let root: Root;
-let container: HTMLDivElement;
-
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
-  vi.unstubAllGlobals();
-});
-
-const expandButton = () =>
+const expandButton = (container: HTMLElement) =>
   Array.from(container.querySelectorAll("button")).find(
     (button) => button.textContent === "Show full error" || button.textContent === "Show less",
   ) ?? null;
@@ -30,18 +13,19 @@ const expandButton = () =>
 // exowatt: #72 long gateway/model errors stay readable in full instead of being clamped for good.
 it("offers to expand long errors instead of clamping them for good", async () => {
   const longError = `Phi model request failed (exowatt/fable): 400: ${"tools.0.custom.strict: Extra inputs are not permitted. ".repeat(6)}`;
-  await act(async () => root.render(<ThreadErrorBanner error={longError} />));
+  await using screen = await render(<ThreadErrorBanner error={longError} />);
+  const { container } = screen;
 
-  const button = expandButton();
+  const button = expandButton(container);
   expect(button).not.toBeNull();
   expect(button?.getAttribute("aria-expanded")).toBe("false");
   expect(container.querySelector(".line-clamp-3")?.textContent).toBe(longError);
 
-  await act(async () => button?.click());
-  expect(expandButton()?.getAttribute("aria-expanded")).toBe("true");
+  await act(() => button?.click());
+  expect(expandButton(container)?.getAttribute("aria-expanded")).toBe("true");
   expect(container.querySelector(".line-clamp-3")).toBeNull();
   expect(container.textContent).toContain(longError);
 
-  await act(async () => root.render(<ThreadErrorBanner error="Aborted" />));
-  expect(expandButton()).toBeNull();
+  await screen.rerender(<ThreadErrorBanner error="Aborted" />);
+  expect(expandButton(container)).toBeNull();
 });

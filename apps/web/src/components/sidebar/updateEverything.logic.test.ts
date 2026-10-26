@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   collectRestartingMachines,
   collectServerUpdateTargets,
+  partitionExowattServerUpdateTargets,
   runUpdateEverything,
   type UpdateEverythingMachine,
 } from "./updateEverything.logic";

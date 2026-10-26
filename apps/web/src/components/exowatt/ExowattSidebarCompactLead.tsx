@@ -8,6 +8,7 @@ import {
   MessageCircleQuestionIcon,
   MessageSquareIcon,
   ShieldQuestionIcon,
+  UserRoundIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -17,7 +18,16 @@ import { cn } from "~/lib/utils";
 export function ExowattSidebarCompactLead(props: {
   readonly status: {
     readonly label: string;
-    readonly icon: "working" | "waiting" | "approval" | "input" | "failed" | "woke" | "done" | null;
+    readonly icon:
+      | "working"
+      | "waiting"
+      | "approval"
+      | "input"
+      | "request"
+      | "failed"
+      | "woke"
+      | "done"
+      | null;
     readonly className: string;
   } | null;
   readonly harness: ReactNode;
@@ -51,13 +61,15 @@ export function ExowattSidebarCompactLead(props: {
           ? ShieldQuestionIcon
           : status.icon === "input"
             ? MessageCircleQuestionIcon
-            : status.icon === "failed"
-              ? CircleAlertIcon
-              : status.icon === "woke"
-                ? AlarmClockIcon
-                : status.icon === "done"
-                  ? CircleCheckIcon
-                  : ClockIcon;
+            : status.icon === "request"
+              ? UserRoundIcon
+              : status.icon === "failed"
+                ? CircleAlertIcon
+                : status.icon === "woke"
+                  ? AlarmClockIcon
+                  : status.icon === "done"
+                    ? CircleCheckIcon
+                    : ClockIcon;
   return (
     <span
       role="img"

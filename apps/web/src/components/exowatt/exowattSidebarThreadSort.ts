@@ -56,12 +56,9 @@ function timestampMs(value: string | null | undefined): number | null {
 }
 
 /**
- * "When was this thread last touched": the latest user message, the latest
- * run's request/start/completion, an un-settle, or creation. `updatedAt` only
- * counts when none of those exist: v2 bumps it for bookkeeping (order-key
- * writes, pins, auto-settle, restart recovery), which is not activity, and
- * letting it in would make a drag or a pin reshuffle the list.
- * Returns -Infinity when nothing parses.
+ * Last activity: latest user message, run request/start/completion, un-settle, or creation
+ * (-Infinity when nothing parses). `updatedAt` counts only without those: v2 bumps it for
+ * bookkeeping (order keys, pins, auto-settle), so a drag or a pin would reshuffle the list.
  */
 export function resolveExowattSidebarActivityMs(thread: ExowattSidebarActivityThread): number {
   let signal: number | null = null;

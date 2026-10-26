@@ -708,12 +708,10 @@ describe("instance-scoped model selection", () => {
     );
   });
 
-  // Regression for the thread-model-silently-switches-and-loses-effort bug:
-  // a draft's per-provider model memory must never override the thread's
-  // real selection unless it was recorded from a genuine user pick in *this*
-  // draft. `modelSelectionByProvider` can otherwise be populated by a sticky
-  // seed, a rolled-back optimistic update, or a future bug with no explicit
-  // flag set, and the thread's own model/effort must survive that.
+  // Regression: a draft's per-provider model memory must never override the thread's
+  // real selection unless it came from a genuine user pick in this draft. A sticky seed
+  // or rolled-back optimistic update can populate `modelSelectionByProvider`; the
+  // thread's own model/effort must survive that.
   it("ignores a non-explicit draft model selection and keeps the thread's own model", () => {
     const instanceId = ProviderInstanceId.make("phi");
     const driver = ProviderDriverKind.make("phi");

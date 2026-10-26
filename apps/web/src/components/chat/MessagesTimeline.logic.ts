@@ -1400,6 +1400,9 @@ export function deriveMessagesTimelineRows(input: {
   supportsConversationRollback: boolean;
   threadStartCheckpointReady?: boolean;
   availableRevertTurnCounts?: ReadonlySet<number> | undefined;
+  /** Client-local display preference; turn items remain available when turned back on. */
+  showWorkspaceStateCallouts?: boolean;
+  /** Task ids of subagents still working, used by the active tool indicator. */
   liveAgentTaskIds?: ReadonlySet<string> | undefined;
   worktreeSetup?: WorktreeSetupSnapshot | null;
 }): MessagesTimelineRow[] {
@@ -1753,6 +1756,19 @@ export function deriveMessagesTimelineRows(input: {
       timelineEntry.entry.questionAnswer !== undefined &&
       claudeResumeCompactionAge(timelineEntry.entry.questionAnswer) !== null
     ) {
+      continue;
+    }
+
+    if (timelineEntry.kind === "workspace-state") {
+      if (input.showWorkspaceStateCallouts === false) continue;
+      const { workspaceState } = timelineEntry;
+      if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
+      nextRows.push({
+        kind: "workspace-state",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        workspaceState,
+      });
       continue;
     }
 

@@ -48,11 +48,9 @@ function GlyphBody({ glyph }: { readonly glyph: ExowattConnectorGlyph }) {
 }
 
 /**
- * Exowatt distro: the small tile in front of a connector row on Customize ›
- * MCP. Brand marks where we have one (Gmail, Drive, Notion, …), P3's own icon
- * for this server, an "E" for Exowatt's servers, initials for the rest. Purely
- * decorative — the row title carries the name — so it is hidden from assistive
- * technology.
+ * Exowatt distro: the tile in front of a connector row on Customize › MCP: a brand mark, P3's
+ * icon for this server, "E" for Exowatt's servers, or initials. Decorative (the row title
+ * carries the name), so it is hidden from assistive technology.
  */
 export function ExowattConnectorIcon({
   name,

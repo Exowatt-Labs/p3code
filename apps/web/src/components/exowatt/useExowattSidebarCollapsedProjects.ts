@@ -4,6 +4,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 
 const COLLAPSED_PROJECTS_KEY = "t3code:sidebar-v2:exowatt-collapsed-projects";
 const EMPTY: readonly string[] = [];
+const COLLAPSED_PROJECTS_SCHEMA = Schema.Array(Schema.String);
 
 /**
  * Which project sections of the grouped default sidebar are folded. Device
@@ -16,7 +17,7 @@ export function useExowattSidebarCollapsedProjects(): {
   const [collapsed, setCollapsed] = useLocalStorage(
     COLLAPSED_PROJECTS_KEY,
     EMPTY,
-    Schema.Array(Schema.String),
+    COLLAPSED_PROJECTS_SCHEMA,
   );
   const collapsedProjectKeys = new Set(collapsed);
   const toggleProjectCollapsed = (projectKey: string) =>

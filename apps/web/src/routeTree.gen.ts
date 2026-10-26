@@ -11,13 +11,16 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
+import { Route as OrchestratorRouteImport } from './routes/orchestrator'
 import { Route as GuestRouteImport } from './routes/guest'
+import { Route as CustomizeRouteImport } from './routes/customize'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
+import { Route as CustomizeSplatRouteImport } from './routes/customize.$'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
@@ -28,17 +31,25 @@ import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.setting
 import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.settings.scheduled-tasks'
 import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
 import { Route as ChatSettingsProjectsRouteImport } from './routes/_chat.settings.projects'
+import { Route as ChatSettingsPetsRouteImport } from './routes/_chat.settings.pets'
 import { Route as ChatSettingsOpenSourceLicensesRouteImport } from './routes/_chat.settings.open-source-licenses'
 import { Route as ChatSettingsKeybindingsRouteImport } from './routes/_chat.settings.keybindings'
 import { Route as ChatSettingsIntegrationsRouteImport } from './routes/_chat.settings.integrations'
 import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings.general'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
+import { Route as ChatSettingsCustomizeRouteImport } from './routes/_chat.settings.customize'
 import { Route as ChatSettingsConnectionsRouteImport } from './routes/_chat.settings.connections'
 import { Route as ChatSettingsBetaRouteImport } from './routes/_chat.settings.beta'
 import { Route as ChatSettingsArchivedRouteImport } from './routes/_chat.settings.archived'
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
+import { Route as ChatSettingsCustomizeIndexRouteImport } from './routes/_chat.settings.customize.index'
+import { Route as ChatSettingsCustomizeSkillsRouteImport } from './routes/_chat.settings.customize.skills'
+import { Route as ChatSettingsCustomizePluginsRouteImport } from './routes/_chat.settings.customize.plugins'
+import { Route as ChatSettingsCustomizePetsRouteImport } from './routes/_chat.settings.customize.pets'
+import { Route as ChatSettingsCustomizeMcpRouteImport } from './routes/_chat.settings.customize.mcp'
+import { Route as ChatSettingsCustomizeExtensionsRouteImport } from './routes/_chat.settings.customize.extensions'
 
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
@@ -50,9 +61,19 @@ const PairRoute = PairRouteImport.update({
   path: '/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrchestratorRoute = OrchestratorRouteImport.update({
+  id: '/orchestrator',
+  path: '/orchestrator',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const GuestRoute = GuestRouteImport.update({
   id: '/guest',
   path: '/guest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CustomizeRoute = CustomizeRouteImport.update({
+  id: '/customize',
+  path: '/customize',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConnectAgentRoute = ConnectAgentRouteImport.update({
@@ -83,6 +104,11 @@ const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
   id: '/projects/$projectKey',
   path: '/projects/$projectKey',
   getParentRoute: () => rootRouteImport,
+} as any)
+const CustomizeSplatRoute = CustomizeSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => CustomizeRoute,
 } as any)
 const ChatUsageRoute = ChatUsageRouteImport.update({
   id: '/usage',
@@ -136,6 +162,11 @@ const ChatSettingsProjectsRoute = ChatSettingsProjectsRouteImport.update({
   path: '/projects',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsPetsRoute = ChatSettingsPetsRouteImport.update({
+  id: '/pets',
+  path: '/pets',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
 const ChatSettingsOpenSourceLicensesRoute =
   ChatSettingsOpenSourceLicensesRouteImport.update({
     id: '/open-source-licenses',
@@ -161,6 +192,11 @@ const ChatSettingsGeneralRoute = ChatSettingsGeneralRouteImport.update({
 const ChatSettingsDiagnosticsRoute = ChatSettingsDiagnosticsRouteImport.update({
   id: '/diagnostics',
   path: '/diagnostics',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
+const ChatSettingsCustomizeRoute = ChatSettingsCustomizeRouteImport.update({
+  id: '/customize',
+  path: '/customize',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
 const ChatSettingsConnectionsRoute = ChatSettingsConnectionsRouteImport.update({
@@ -194,19 +230,58 @@ const ChatEnvironmentIdThreadIdRoute =
     path: '/$environmentId/$threadId',
     getParentRoute: () => ChatRoute,
   } as any)
+const ChatSettingsCustomizeIndexRoute =
+  ChatSettingsCustomizeIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => ChatSettingsCustomizeRoute,
+  } as any)
+const ChatSettingsCustomizeSkillsRoute =
+  ChatSettingsCustomizeSkillsRouteImport.update({
+    id: '/skills',
+    path: '/skills',
+    getParentRoute: () => ChatSettingsCustomizeRoute,
+  } as any)
+const ChatSettingsCustomizePluginsRoute =
+  ChatSettingsCustomizePluginsRouteImport.update({
+    id: '/plugins',
+    path: '/plugins',
+    getParentRoute: () => ChatSettingsCustomizeRoute,
+  } as any)
+const ChatSettingsCustomizePetsRoute =
+  ChatSettingsCustomizePetsRouteImport.update({
+    id: '/pets',
+    path: '/pets',
+    getParentRoute: () => ChatSettingsCustomizeRoute,
+  } as any)
+const ChatSettingsCustomizeMcpRoute =
+  ChatSettingsCustomizeMcpRouteImport.update({
+    id: '/mcp',
+    path: '/mcp',
+    getParentRoute: () => ChatSettingsCustomizeRoute,
+  } as any)
+const ChatSettingsCustomizeExtensionsRoute =
+  ChatSettingsCustomizeExtensionsRouteImport.update({
+    id: '/extensions',
+    path: '/extensions',
+    getParentRoute: () => ChatSettingsCustomizeRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
   '/changelog': typeof ChangelogRoute
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+  '/customize': typeof CustomizeRouteWithChildren
   '/guest': typeof GuestRoute
+  '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
+  '/customize/$': typeof CustomizeSplatRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -214,29 +289,40 @@ export interface FileRoutesByFullPath {
   '/settings/archived': typeof ChatSettingsArchivedRoute
   '/settings/beta': typeof ChatSettingsBetaRoute
   '/settings/connections': typeof ChatSettingsConnectionsRoute
+  '/settings/customize': typeof ChatSettingsCustomizeRouteWithChildren
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/general': typeof ChatSettingsGeneralRoute
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
   '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
+  '/settings/pets': typeof ChatSettingsPetsRoute
   '/settings/projects': typeof ChatSettingsProjectsRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/customize/extensions': typeof ChatSettingsCustomizeExtensionsRoute
+  '/settings/customize/mcp': typeof ChatSettingsCustomizeMcpRoute
+  '/settings/customize/pets': typeof ChatSettingsCustomizePetsRoute
+  '/settings/customize/plugins': typeof ChatSettingsCustomizePluginsRoute
+  '/settings/customize/skills': typeof ChatSettingsCustomizeSkillsRoute
+  '/settings/customize/': typeof ChatSettingsCustomizeIndexRoute
 }
 export interface FileRoutesByTo {
   '/changelog': typeof ChangelogRoute
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+  '/customize': typeof CustomizeRouteWithChildren
   '/guest': typeof GuestRoute
+  '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
   '/usage': typeof ChatUsageRoute
+  '/customize/$': typeof CustomizeSplatRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -250,12 +336,19 @@ export interface FileRoutesByTo {
   '/settings/integrations': typeof ChatSettingsIntegrationsRoute
   '/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
+  '/settings/pets': typeof ChatSettingsPetsRoute
   '/settings/projects': typeof ChatSettingsProjectsRoute
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
+  '/settings/customize/extensions': typeof ChatSettingsCustomizeExtensionsRoute
+  '/settings/customize/mcp': typeof ChatSettingsCustomizeMcpRoute
+  '/settings/customize/pets': typeof ChatSettingsCustomizePetsRoute
+  '/settings/customize/plugins': typeof ChatSettingsCustomizePluginsRoute
+  '/settings/customize/skills': typeof ChatSettingsCustomizeSkillsRoute
+  '/settings/customize': typeof ChatSettingsCustomizeIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -263,13 +356,16 @@ export interface FileRoutesById {
   '/changelog': typeof ChangelogRoute
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
+  '/customize': typeof CustomizeRouteWithChildren
   '/guest': typeof GuestRoute
+  '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
   '/_chat/usage': typeof ChatUsageRoute
+  '/customize/$': typeof CustomizeSplatRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -278,17 +374,25 @@ export interface FileRoutesById {
   '/_chat/settings/archived': typeof ChatSettingsArchivedRoute
   '/_chat/settings/beta': typeof ChatSettingsBetaRoute
   '/_chat/settings/connections': typeof ChatSettingsConnectionsRoute
+  '/_chat/settings/customize': typeof ChatSettingsCustomizeRouteWithChildren
   '/_chat/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/_chat/settings/general': typeof ChatSettingsGeneralRoute
   '/_chat/settings/integrations': typeof ChatSettingsIntegrationsRoute
   '/_chat/settings/keybindings': typeof ChatSettingsKeybindingsRoute
   '/_chat/settings/open-source-licenses': typeof ChatSettingsOpenSourceLicensesRoute
+  '/_chat/settings/pets': typeof ChatSettingsPetsRoute
   '/_chat/settings/projects': typeof ChatSettingsProjectsRoute
   '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
   '/_chat/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
+  '/_chat/settings/customize/extensions': typeof ChatSettingsCustomizeExtensionsRoute
+  '/_chat/settings/customize/mcp': typeof ChatSettingsCustomizeMcpRoute
+  '/_chat/settings/customize/pets': typeof ChatSettingsCustomizePetsRoute
+  '/_chat/settings/customize/plugins': typeof ChatSettingsCustomizePluginsRoute
+  '/_chat/settings/customize/skills': typeof ChatSettingsCustomizeSkillsRoute
+  '/_chat/settings/customize/': typeof ChatSettingsCustomizeIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -297,13 +401,16 @@ export interface FileRouteTypes {
     | '/changelog'
     | '/connect'
     | '/connect-agent'
+    | '/customize'
     | '/guest'
+    | '/orchestrator'
     | '/pair'
     | '/welcome'
     | '/new'
     | '/pull-requests'
     | '/settings'
     | '/usage'
+    | '/customize/$'
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -324,18 +431,27 @@ export interface FileRouteTypes {
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/customize/extensions'
+    | '/settings/customize/mcp'
+    | '/settings/customize/pets'
+    | '/settings/customize/plugins'
+    | '/settings/customize/skills'
+    | '/settings/customize/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/changelog'
     | '/connect'
     | '/connect-agent'
+    | '/customize'
     | '/guest'
+    | '/orchestrator'
     | '/pair'
     | '/welcome'
     | '/new'
     | '/pull-requests'
     | '/settings'
     | '/usage'
+    | '/customize/$'
     | '/projects/$projectKey'
     | '/'
     | '/$environmentId/$threadId'
@@ -356,19 +472,28 @@ export interface FileRouteTypes {
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
+    | '/settings/customize/extensions'
+    | '/settings/customize/mcp'
+    | '/settings/customize/pets'
+    | '/settings/customize/plugins'
+    | '/settings/customize/skills'
+    | '/settings/customize'
   id:
     | '__root__'
     | '/_chat'
     | '/changelog'
     | '/connect'
     | '/connect-agent'
+    | '/customize'
     | '/guest'
+    | '/orchestrator'
     | '/pair'
     | '/welcome'
     | '/_chat/new'
     | '/_chat/pull-requests'
     | '/_chat/settings'
     | '/_chat/usage'
+    | '/customize/$'
     | '/projects/$projectKey'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
@@ -377,17 +502,25 @@ export interface FileRouteTypes {
     | '/_chat/settings/archived'
     | '/_chat/settings/beta'
     | '/_chat/settings/connections'
+    | '/_chat/settings/customize'
     | '/_chat/settings/diagnostics'
     | '/_chat/settings/general'
     | '/_chat/settings/integrations'
     | '/_chat/settings/keybindings'
     | '/_chat/settings/open-source-licenses'
+    | '/_chat/settings/pets'
     | '/_chat/settings/projects'
     | '/_chat/settings/providers'
     | '/_chat/settings/scheduled-tasks'
     | '/_chat/settings/snap-shot'
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
+    | '/_chat/settings/customize/extensions'
+    | '/_chat/settings/customize/mcp'
+    | '/_chat/settings/customize/pets'
+    | '/_chat/settings/customize/plugins'
+    | '/_chat/settings/customize/skills'
+    | '/_chat/settings/customize/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -395,7 +528,9 @@ export interface RootRouteChildren {
   ChangelogRoute: typeof ChangelogRoute
   ConnectRoute: typeof ConnectRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
+  CustomizeRoute: typeof CustomizeRouteWithChildren
   GuestRoute: typeof GuestRoute
+  OrchestratorRoute: typeof OrchestratorRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
@@ -417,11 +552,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PairRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/orchestrator': {
+      id: '/orchestrator'
+      path: '/orchestrator'
+      fullPath: '/orchestrator'
+      preLoaderRoute: typeof OrchestratorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/guest': {
       id: '/guest'
       path: '/guest'
       fullPath: '/guest'
       preLoaderRoute: typeof GuestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/customize': {
+      id: '/customize'
+      path: '/customize'
+      fullPath: '/customize'
+      preLoaderRoute: typeof CustomizeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/connect-agent': {
@@ -465,6 +614,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectKey'
       preLoaderRoute: typeof ProjectsProjectKeyRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/customize/$': {
+      id: '/customize/$'
+      path: '/$'
+      fullPath: '/customize/$'
+      preLoaderRoute: typeof CustomizeSplatRouteImport
+      parentRoute: typeof CustomizeRoute
     }
     '/_chat/usage': {
       id: '/_chat/usage'
@@ -536,6 +692,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsProjectsRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/settings/pets': {
+      id: '/_chat/settings/pets'
+      path: '/pets'
+      fullPath: '/settings/pets'
+      preLoaderRoute: typeof ChatSettingsPetsRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/settings/open-source-licenses': {
       id: '/_chat/settings/open-source-licenses'
       path: '/open-source-licenses'
@@ -569,6 +732,13 @@ declare module '@tanstack/react-router' {
       path: '/diagnostics'
       fullPath: '/settings/diagnostics'
       preLoaderRoute: typeof ChatSettingsDiagnosticsRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
+    '/_chat/settings/customize': {
+      id: '/_chat/settings/customize'
+      path: '/customize'
+      fullPath: '/settings/customize'
+      preLoaderRoute: typeof ChatSettingsCustomizeRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
     '/_chat/settings/connections': {
@@ -613,19 +783,86 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatEnvironmentIdThreadIdRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/settings/customize/': {
+      id: '/_chat/settings/customize/'
+      path: '/'
+      fullPath: '/settings/customize/'
+      preLoaderRoute: typeof ChatSettingsCustomizeIndexRouteImport
+      parentRoute: typeof ChatSettingsCustomizeRoute
+    }
+    '/_chat/settings/customize/skills': {
+      id: '/_chat/settings/customize/skills'
+      path: '/skills'
+      fullPath: '/settings/customize/skills'
+      preLoaderRoute: typeof ChatSettingsCustomizeSkillsRouteImport
+      parentRoute: typeof ChatSettingsCustomizeRoute
+    }
+    '/_chat/settings/customize/plugins': {
+      id: '/_chat/settings/customize/plugins'
+      path: '/plugins'
+      fullPath: '/settings/customize/plugins'
+      preLoaderRoute: typeof ChatSettingsCustomizePluginsRouteImport
+      parentRoute: typeof ChatSettingsCustomizeRoute
+    }
+    '/_chat/settings/customize/pets': {
+      id: '/_chat/settings/customize/pets'
+      path: '/pets'
+      fullPath: '/settings/customize/pets'
+      preLoaderRoute: typeof ChatSettingsCustomizePetsRouteImport
+      parentRoute: typeof ChatSettingsCustomizeRoute
+    }
+    '/_chat/settings/customize/mcp': {
+      id: '/_chat/settings/customize/mcp'
+      path: '/mcp'
+      fullPath: '/settings/customize/mcp'
+      preLoaderRoute: typeof ChatSettingsCustomizeMcpRouteImport
+      parentRoute: typeof ChatSettingsCustomizeRoute
+    }
+    '/_chat/settings/customize/extensions': {
+      id: '/_chat/settings/customize/extensions'
+      path: '/extensions'
+      fullPath: '/settings/customize/extensions'
+      preLoaderRoute: typeof ChatSettingsCustomizeExtensionsRouteImport
+      parentRoute: typeof ChatSettingsCustomizeRoute
+    }
   }
 }
+
+interface ChatSettingsCustomizeRouteChildren {
+  ChatSettingsCustomizeExtensionsRoute: typeof ChatSettingsCustomizeExtensionsRoute
+  ChatSettingsCustomizeMcpRoute: typeof ChatSettingsCustomizeMcpRoute
+  ChatSettingsCustomizePetsRoute: typeof ChatSettingsCustomizePetsRoute
+  ChatSettingsCustomizePluginsRoute: typeof ChatSettingsCustomizePluginsRoute
+  ChatSettingsCustomizeSkillsRoute: typeof ChatSettingsCustomizeSkillsRoute
+  ChatSettingsCustomizeIndexRoute: typeof ChatSettingsCustomizeIndexRoute
+}
+
+const ChatSettingsCustomizeRouteChildren: ChatSettingsCustomizeRouteChildren = {
+  ChatSettingsCustomizeExtensionsRoute: ChatSettingsCustomizeExtensionsRoute,
+  ChatSettingsCustomizeMcpRoute: ChatSettingsCustomizeMcpRoute,
+  ChatSettingsCustomizePetsRoute: ChatSettingsCustomizePetsRoute,
+  ChatSettingsCustomizePluginsRoute: ChatSettingsCustomizePluginsRoute,
+  ChatSettingsCustomizeSkillsRoute: ChatSettingsCustomizeSkillsRoute,
+  ChatSettingsCustomizeIndexRoute: ChatSettingsCustomizeIndexRoute,
+}
+
+const ChatSettingsCustomizeRouteWithChildren =
+  ChatSettingsCustomizeRoute._addFileChildren(
+    ChatSettingsCustomizeRouteChildren,
+  )
 
 interface ChatSettingsRouteChildren {
   ChatSettingsAppearanceRoute: typeof ChatSettingsAppearanceRoute
   ChatSettingsArchivedRoute: typeof ChatSettingsArchivedRoute
   ChatSettingsBetaRoute: typeof ChatSettingsBetaRoute
   ChatSettingsConnectionsRoute: typeof ChatSettingsConnectionsRoute
+  ChatSettingsCustomizeRoute: typeof ChatSettingsCustomizeRouteWithChildren
   ChatSettingsDiagnosticsRoute: typeof ChatSettingsDiagnosticsRoute
   ChatSettingsGeneralRoute: typeof ChatSettingsGeneralRoute
   ChatSettingsIntegrationsRoute: typeof ChatSettingsIntegrationsRoute
   ChatSettingsKeybindingsRoute: typeof ChatSettingsKeybindingsRoute
   ChatSettingsOpenSourceLicensesRoute: typeof ChatSettingsOpenSourceLicensesRoute
+  ChatSettingsPetsRoute: typeof ChatSettingsPetsRoute
   ChatSettingsProjectsRoute: typeof ChatSettingsProjectsRoute
   ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
   ChatSettingsScheduledTasksRoute: typeof ChatSettingsScheduledTasksRoute
@@ -639,11 +876,13 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsArchivedRoute: ChatSettingsArchivedRoute,
   ChatSettingsBetaRoute: ChatSettingsBetaRoute,
   ChatSettingsConnectionsRoute: ChatSettingsConnectionsRoute,
+  ChatSettingsCustomizeRoute: ChatSettingsCustomizeRouteWithChildren,
   ChatSettingsDiagnosticsRoute: ChatSettingsDiagnosticsRoute,
   ChatSettingsGeneralRoute: ChatSettingsGeneralRoute,
   ChatSettingsIntegrationsRoute: ChatSettingsIntegrationsRoute,
   ChatSettingsKeybindingsRoute: ChatSettingsKeybindingsRoute,
   ChatSettingsOpenSourceLicensesRoute: ChatSettingsOpenSourceLicensesRoute,
+  ChatSettingsPetsRoute: ChatSettingsPetsRoute,
   ChatSettingsProjectsRoute: ChatSettingsProjectsRoute,
   ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
   ChatSettingsScheduledTasksRoute: ChatSettingsScheduledTasksRoute,
@@ -678,12 +917,26 @@ const ChatRouteChildren: ChatRouteChildren = {
 
 const ChatRouteWithChildren = ChatRoute._addFileChildren(ChatRouteChildren)
 
+interface CustomizeRouteChildren {
+  CustomizeSplatRoute: typeof CustomizeSplatRoute
+}
+
+const CustomizeRouteChildren: CustomizeRouteChildren = {
+  CustomizeSplatRoute: CustomizeSplatRoute,
+}
+
+const CustomizeRouteWithChildren = CustomizeRoute._addFileChildren(
+  CustomizeRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
   ChangelogRoute: ChangelogRoute,
   ConnectRoute: ConnectRoute,
   ConnectAgentRoute: ConnectAgentRoute,
+  CustomizeRoute: CustomizeRouteWithChildren,
   GuestRoute: GuestRoute,
+  OrchestratorRoute: OrchestratorRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,

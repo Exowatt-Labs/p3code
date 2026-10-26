@@ -1,4 +1,4 @@
-/* eslint-disable unicorn/prefer-add-event-listener, unicorn/require-post-message-target-origin -- AudioWorklet MessagePort APIs are not Window messaging APIs. */
+/* eslint-disable unicorn/require-post-message-target-origin -- AudioWorklet MessagePort APIs are not Window messaging APIs. */
 import { PcmResampler } from "./pcmResampler";
 
 declare const sampleRate: number;

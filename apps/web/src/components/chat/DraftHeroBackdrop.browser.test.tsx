@@ -1,48 +1,28 @@
 import { ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   applyExowattCustomization,
   selectExowattCustomization,
 } from "../exowatt-customize/exowattCustomize";
+import { render } from "../../../test/render";
 import { DraftHeroBackdrop } from "./DraftHeroBackdrop";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 
-let root: Root;
-let container: HTMLDivElement;
-
-beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-});
-
-afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
-  vi.unstubAllGlobals();
-});
-
-async function renderBackdrop(visible: boolean) {
-  await act(async () => root.render(<DraftHeroBackdrop visible={visible} />));
-}
-
 describe("DraftHeroBackdrop", () => {
   it("renders only while the new-thread hero is visible", async () => {
-    await renderBackdrop(false);
-    expect(container.innerHTML).toBe("");
+    await using screen = await render(<DraftHeroBackdrop visible={false} />);
+    expect(screen.container.innerHTML).toBe("");
 
-    await renderBackdrop(true);
-    expect(container.querySelector('[data-draft-hero-backdrop="true"]')).not.toBeNull();
+    await screen.rerender(<DraftHeroBackdrop visible />);
+    expect(screen.container.querySelector('[data-draft-hero-backdrop="true"]')).not.toBeNull();
   });
 
   it("renders responsive bundled vector artwork with theme-aware contrast", async () => {
-    await renderBackdrop(true);
+    await using screen = await render(<DraftHeroBackdrop visible />);
+    const { container } = screen;
     const backdrop = container.querySelector<HTMLElement>('[data-draft-hero-backdrop="true"]')!;
     const artwork = backdrop.querySelector("img");
 
@@ -87,10 +67,8 @@ describe("DraftHeroBackdrop", () => {
       expect(settingsRoot.dataset.exowattNewThreadSunrise).toBe(
         settings["exowatt.newThreadSunrise"] ? "on" : "off",
       );
-      await act(async () => root.unmount());
-      root = createRoot(container);
-      await renderBackdrop(true);
-      expect(container.querySelector('[data-draft-hero-artwork="true"]')).not.toBeNull();
+      await using screen = await render(<DraftHeroBackdrop visible />);
+      expect(screen.container.querySelector('[data-draft-hero-artwork="true"]')).not.toBeNull();
     }
   });
 });

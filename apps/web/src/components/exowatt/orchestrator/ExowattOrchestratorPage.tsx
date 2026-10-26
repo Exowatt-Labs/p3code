@@ -1,12 +1,8 @@
 /**
- * Exowatt: /orchestrator, the experimental Orchestrator tab
- * (`exowatt.orchestratorTab`). Two resizable columns: the orchestrator
- * thread's chat at full height on the left, and on the right the latest
- * generated view above a grouped board of every other open thread (needs you,
- * errors, working, done, quiet). The P3 sidebar folds to an icon rail while
- * the tab is open, since the board replaces its thread list, and a board card
- * opens its thread in a drawer without leaving the tab. Everything arrives on
- * existing subscriptions (thread shells, the signal feed), so nothing polls.
+ * Exowatt: /orchestrator (`exowatt.orchestratorTab`). The orchestrator chat on the left; the
+ * latest generated view above a board of every other open thread on the right. The P3 sidebar
+ * folds while the tab is open; board cards open in a drawer. Nothing polls: data arrives on
+ * existing subscriptions (thread shells, the signal feed).
  */
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";

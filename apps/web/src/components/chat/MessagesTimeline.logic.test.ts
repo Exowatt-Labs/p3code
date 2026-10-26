@@ -17,6 +17,7 @@ import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   workEntryDisplayIndicatesToolFailure,
   type TimelineEntry,
+  type WorkspaceState,
 } from "../../session-logic";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
@@ -4203,5 +4204,84 @@ describe("shouldCollapseUserMessage", () => {
 
     expect(shouldCollapseUserMessage(`${citation} Can you expand on this?`)).toBe(false);
     expect(shouldCollapseUserMessage(`${citation} ${"More text. ".repeat(60)}`)).toBe(true);
+  });
+});
+
+// exowatt: Phi workspace-state hand-back card (docs/internals/exowatt-delta.md).
+describe("workspace-state rows", () => {
+  const runId = RunId.make("turn-ws");
+  const rowIds = (
+    workspaceState: Partial<WorkspaceState>,
+    options: { readonly showWorkspaceStateCallouts?: boolean } = {},
+  ) =>
+    deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "work-entry",
+          kind: "work",
+          createdAt: "2026-01-01T00:00:01Z",
+          entry: {
+            id: "work",
+            createdAt: "2026-01-01T00:00:01Z",
+            runId,
+            label: "Ran command",
+            tone: "tool",
+          },
+        },
+        {
+          id: "assistant-entry",
+          kind: "message",
+          createdAt: "2026-01-01T00:00:05Z",
+          message: {
+            id: MessageId.make("assistant-ws"),
+            role: "assistant",
+            text: "Done for now.",
+            runId,
+            createdAt: "2026-01-01T00:00:05Z",
+            updatedAt: "2026-01-01T00:00:06Z",
+            streaming: false,
+          },
+        },
+        {
+          id: "workspace-state-entry",
+          kind: "workspace-state",
+          createdAt: "2026-01-01T00:00:07Z",
+          workspaceState: {
+            id: "workspace-state-item",
+            providerTurnId: null,
+            createdAt: "2026-01-01T00:00:07Z",
+            endState: "awaiting-human",
+            question: "Merge the PR?",
+            openItems: [],
+            feadsEpic: null,
+            recordedAt: "2026-01-01T00:00:07Z",
+            ...workspaceState,
+          },
+        },
+      ],
+      latestRun: {
+        runId,
+        status: "completed",
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:00:08Z",
+      },
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      ...options,
+    }).map((row) => row.id);
+
+  it("shows the card after the folded turn when it has open items or an epic", () => {
+    const expected = ["turn-fold:turn-ws", "assistant-entry", "workspace-state-entry"];
+    expect(rowIds({ openItems: ["Review the PR"] })).toEqual(expected);
+    expect(rowIds({ feadsEpic: "p3-123" })).toEqual(expected);
+  });
+
+  it("hides the card without open items or an epic, or when callouts are off", () => {
+    expect(rowIds({})).not.toContain("workspace-state-entry");
+    expect(
+      rowIds({ openItems: ["Review the PR"] }, { showWorkspaceStateCallouts: false }),
+    ).not.toContain("workspace-state-entry");
   });
 });

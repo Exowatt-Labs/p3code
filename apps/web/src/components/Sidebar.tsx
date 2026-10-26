@@ -21,7 +21,7 @@ import {
   type DragStartEvent,
   type Modifier,
 } from "@dnd-kit/core";
-import { SortableContext } from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
   canSnooze,
@@ -53,11 +53,15 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  isOlderSettledThreadShell,
   ProjectId,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
-import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
+import type {
+  OlderSettledScope,
+  OlderSettledShelfEnvironment,
+} from "@t3tools/client-runtime/state/threads";
 
 import { ChevronDownIcon, FolderIcon, ListFilterIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import {
@@ -153,6 +157,7 @@ import {
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import {
@@ -225,16 +230,16 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
+import { EXOWATT_SIDEBAR_OTHER_SECTION_KEY } from "./exowatt/exowattSidebarSections";
+import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
+import { useExowattSidebarProjects } from "./exowatt/useExowattSidebarProjects";
 import {
   resolveExowattSidebarRowProjectPrefix,
   resolveExowattSidebarRowVariant,
 } from "./exowatt/exowattSidebarDensity";
-import {
-  orderExowattSidebarSectionProjects,
-  partitionExowattSidebarSections,
-} from "./exowatt/exowattSidebarSections";
-import { useExowattSidebarCollapsedProjects } from "./exowatt/useExowattSidebarCollapsedProjects";
-import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+// exowatt: P3 sidebar sort, filters and nested subagents.
+import { type ExowattSidebarView, useExowattSidebarView } from "./exowatt/useExowattSidebarView";
+import { exowattShowsActiveChild } from "./exowatt/exowattSidebarNesting";
 import { TooltipProvider } from "./ui/tooltip";
 import { composerDraftHasUserContent, DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -401,6 +406,11 @@ function useSidebarThreads(input: {
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
   readonly routeRowThreadKey: string | null;
+  // exowatt: the open thread itself, so a nested subagent keeps its own highlight.
+  readonly routeThreadKey: string | null;
+  readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly projectGroups: readonly SidebarProjectSnapshot[];
+  readonly primaryEnvironmentId: EnvironmentId | null;
 }) {
   const {
     projectScopeKey,
@@ -410,7 +420,16 @@ function useSidebarThreads(input: {
     threads,
     routeRowThreadKey,
   } = input;
-  const workingShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
+  const groupByProject = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
+  // Working is a flat-stream shelf; grouped threads remain in Active.
+  const workingShelfSetting = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
+  const workingShelfEnabled = workingShelfSetting && !groupByProject;
+  // exowatt: P3 sort mode, filters and subagent nesting over the same shells.
+  const exowattSidebarView = useExowattSidebarView({
+    threads,
+    routeThreadKey: input.routeThreadKey,
+    primaryEnvironmentId: input.primaryEnvironmentId,
+  });
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -450,20 +469,33 @@ function useSidebarThreads(input: {
     optimisticDrop,
     workingShelfEnabled,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
+    filterThreads: exowattSidebarView.filterThreads,
+    sortActive: exowattSidebarView.sortActive,
   });
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
-    scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
+    scopes: exowattSidebarView.filterOlderSettledScopes(
+      olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
+    ),
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
   const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
-  useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
+  // exowatt: pages follow every held settled row, so a P3 filter that hides rows
+  // pages in one page per "Show more", never the whole history.
+  useOlderSettledShelfGrowth(
+    olderSettledShelf,
+    exowattSidebarView.filterActive
+      ? partition.exowattHeldThreads.filter(
+          (thread) => thread.settledOverride === "settled" && olderSettledShelf.isListed(thread),
+        )
+      : listedSettledThreads,
+  );
   const settledCount =
-    settledThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
+    settledThreads.length + olderSettledShelf.unloadedCount(partition.exowattHeldThreads);
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
     if (
@@ -486,13 +518,61 @@ function useSidebarThreads(input: {
   const visibleWorkingThreads = workingShelfExpanded
     ? workingThreads
     : routeThreadOnly(workingThreads, routeRowThreadKey);
-  const orderedThreads = [
-    ...pinnedThreads,
-    ...activeThreads,
-    ...visibleWorkingThreads,
-    ...visibleSnoozedThreads,
-    ...renderedSettledThreads,
-  ];
+  // exowatt: project sections over the already classified/filtered/sorted
+  // shelves. Collapsing a project hides its rows from jump navigation.
+  const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const orderedProjects = orderItemsByPreferredIds({
+    items: input.projects,
+    preferredIds: projectOrder,
+    getId: getProjectOrderKey,
+    getPreferenceIds: (project) => [
+      getProjectOrderKey(project),
+      legacyProjectCwdPreferenceKey(project.workspaceRoot),
+    ],
+  });
+  const exowattProjects = useExowattSidebarProjects({
+    projects: input.projectGroups,
+    orderedProjects,
+    threads,
+    shelves: {
+      pinned: pinnedThreads,
+      active: activeThreads,
+      snoozed: snoozedThreads,
+      settled: settledThreads,
+      visibleSnoozed: visibleSnoozedThreads,
+      renderedSettled: renderedSettledThreads,
+    },
+  });
+  // exowatt: a project's Settled count includes its older settled threads that are not paged in.
+  const unloadedSettledByProject = exowattProjects.grouped
+    ? unloadedOlderSettledByProject(olderSettledShelf.environments, partition.exowattHeldThreads)
+    : EMPTY_UNLOADED_SETTLED;
+  const exowattUnloadedSettledCountOf = (projectKey: string): number => {
+    const group = input.projectGroups.find((project) => project.projectKey === projectKey);
+    let count = 0;
+    for (const ref of group?.memberProjectRefs ?? []) {
+      count += unloadedSettledByProject.get(`${ref.environmentId}:${ref.projectId}`) ?? 0;
+    }
+    return count;
+  };
+  const orderedThreads = exowattProjects.grouped
+    ? exowattProjects.sections.flatMap((section) =>
+        section.collapsed
+          ? []
+          : [
+              ...section.pinned,
+              ...section.active,
+              ...section.visibleSnoozed,
+              ...section.renderedSettled,
+            ],
+      )
+    : [
+        ...pinnedThreads,
+        ...activeThreads,
+        ...visibleWorkingThreads,
+        ...visibleSnoozedThreads,
+        ...renderedSettledThreads,
+      ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
@@ -510,6 +590,7 @@ function useSidebarThreads(input: {
     groupByProject,
     exowattSidebarView,
     exowattProjects,
+    exowattUnloadedSettledCountOf,
     orderedProjects,
     searchableThreads: [
       ...pinnedThreads,
@@ -555,7 +636,10 @@ function useSidebarThreads(input: {
 function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const { threads, scopedProjectKeys, serverConfigs, optimisticDrop, workingShelfEnabled } = input;
   const preciseNow = new Date().toISOString();
-  const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys);
+  const exowattHeldThreads = filterSidebarV2VisibleThreads(threads, scopedProjectKeys);
+  // exowatt: subagents nest under their parent row instead; P3 filters run
+  // before classification so every shelf honours them.
+  const visible = input.filterThreads(exowattHeldThreads, Date.parse(preciseNow));
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
@@ -615,7 +699,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const sortedPinned = sortPinnedThreadsForSidebar(pinned);
   const sortedActive = workingShelfEnabled
     ? sortInboxThreadsByReturn(active, inboxObservation.returnedAt)
-    : sortThreadsForSidebar(active);
+    : input.sortActive(active); // exowatt: upstream's key order is the Manual mode.
   return {
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
@@ -643,8 +727,33 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     ),
     settledThreads: sortSettledThreads(settled),
     visibleThreads: visible,
+    exowattHeldThreads,
     snoozeNow: preciseNow,
   };
+}
+
+const EMPTY_UNLOADED_SETTLED: ReadonlyMap<string, number> = new Map();
+
+/** exowatt: older settled threads per `environmentId:projectId` that this client does not hold. */
+function unloadedOlderSettledByProject(
+  environments: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment>,
+  heldThreads: readonly EnvironmentThreadShell[],
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const [environmentId, { older }] of environments) {
+    for (const [projectId, count] of older?.counts ?? []) {
+      counts.set(`${environmentId}:${projectId}`, count);
+    }
+  }
+  if (counts.size === 0) return counts;
+  for (const thread of heldThreads) {
+    const older = environments.get(thread.environmentId)?.older;
+    if (older == null || !isOlderSettledThreadShell(thread.source, older.beforeMs)) continue;
+    const key = `${thread.environmentId}:${thread.projectId}`;
+    const count = counts.get(key);
+    if (count !== undefined) counts.set(key, Math.max(0, count - 1));
+  }
+  return counts;
 }
 
 /** The sidebar's scope per environment: the scoped projects there, or every project. */
@@ -1139,6 +1248,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     groupByProject,
     exowattSidebarView,
     exowattProjects,
+    exowattUnloadedSettledCountOf,
     orderedProjects,
     pinnedThreads,
     draggableThreadKeys,
@@ -1179,6 +1289,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     optimisticDrop,
     threads,
     routeRowThreadKey,
+    routeThreadKey,
+    projects,
+    projectGroups,
+    primaryEnvironmentId,
   });
   const { sortActive: exowattSortActive, activeTimeOrdered: exowattActiveTimeOrdered } =
     exowattSidebarView;
@@ -1800,6 +1914,42 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     items.push(...settledRows);
     return items;
   })();
+  // exowatt: every visible row in its displayed order for keyboard traversal
+  // and dnd-kit measurement. A collapsed project's rows do not register.
+  const sidebarListItemsFresh: readonly SidebarListItem[] = exowattProjects.grouped
+    ? exowattProjects.sections.flatMap((project) =>
+        project.collapsed
+          ? []
+          : [
+              ...project.pinned.map((thread) => ({ thread, section: "pinned" as const })),
+              ...project.active.map((thread) => ({ thread, section: "active" as const })),
+              ...project.visibleSnoozed.map((thread) => ({ thread, section: "snoozed" as const })),
+              ...project.renderedSettled.map((thread) => ({
+                thread,
+                section: "settled" as const,
+              })),
+            ].map(({ thread, section }) => ({
+              kind: "thread" as const,
+              key: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+              section,
+            })),
+      )
+    : flatSidebarListItems;
+  const groupedProjectByThreadKey = new Map<string, string>();
+  for (const project of exowattProjects.sections) {
+    if (project.projectKey === null) continue;
+    for (const thread of [
+      ...project.pinned,
+      ...project.active,
+      ...project.visibleSnoozed,
+      ...project.renderedSettled,
+    ]) {
+      groupedProjectByThreadKey.set(
+        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        project.projectKey,
+      );
+    }
+  }
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
   const sidebarListItemsKey = sidebarListItemsFresh
     .map((item) => (item.kind === "thread" ? item.section + ":" + item.key : item.marker))
@@ -2872,17 +3022,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           query: event.target.value,
                         })
                       }
-                      onReset={() => {
-                        setProjectScopeKey(null);
-                        updateClientSettings({
-                          "exowatt.sidebarFilterWindow": EXOWATT_SIDEBAR_FILTER_DEFAULTS.window,
-                          "exowatt.sidebarFilterThisDevice":
-                            EXOWATT_SIDEBAR_FILTER_DEFAULTS.thisDeviceOnly,
-                          "exowatt.sidebarFilterNeedsMe":
-                            EXOWATT_SIDEBAR_FILTER_DEFAULTS.needsMeOnly,
-                          "exowatt.sidebarFilterHideSettled":
-                            EXOWATT_SIDEBAR_FILTER_DEFAULTS.hideSettled,
-                        });
+                    />
+                    <ComboboxEmpty>No matching projects.</ComboboxEmpty>
+                    <ComboboxList>
+                      {(item: (typeof projectScopeItems)[number]) => {
+                        const project = projectGroupByScopeKey.get(item.value) ?? null;
+                        return (
+                          <ComboboxItem
+                            key={item.value}
+                            hideIndicator
+                            value={item}
+                            onContextMenu={(event) => {
+                              if (project) handleProjectSettings(event, project);
+                            }}
+                          >
+                            {project ? (
+                              <ProjectFavicon project={project} className="size-4 shrink-0" />
+                            ) : (
+                              <FolderIcon className="size-4 shrink-0" />
+                            )}
+                            <span className="min-w-0 flex-1 truncate text-sm">{item.label}</span>
+                            {project && showProjectEnvironments ? (
+                              <ProjectEnvironmentBadge
+                                group={project}
+                                primaryEnvironmentId={primaryEnvironmentId}
+                                machineByEnvironmentId={environmentMachineById}
+                              />
+                            ) : null}
+                            {project ? (
+                              <Button
+                                size="icon-xs"
+                                variant="ghost-muted"
+                                tabIndex={-1}
+                                aria-hidden="true"
+                                title={`Project settings for ${project.displayName}`}
+                                className="ml-auto"
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  void handleProjectSettings(event, project);
+                                }}
+                              >
+                                <SettingsIcon className="size-3.5" />
+                              </Button>
+                            ) : null}
+                          </ComboboxItem>
+                        );
                       }}
                     </ComboboxList>
                   </ComboboxPopup>
@@ -2906,56 +3090,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
-              trailing={
-                <>
-                  <ExowattSidebarThreadViewControl
-                    projects={projectGroups}
-                    projectScopeKey={projectScopeKey}
-                    onProjectScopeChange={setProjectScopeKey}
-                    onOpenProjectSettings={openProjectSettings}
-                    mode={sidebarThreadSortMode}
-                    groupByProject={sidebarThreadGroupByProject}
-                    onModeChange={(mode: ExowattSidebarThreadSortMode) =>
-                      updateClientSettings({ "exowatt.sidebarSort": mode })
-                    }
-                    onGroupByProjectChange={(enabled) =>
-                      updateClientSettings({ "exowatt.sidebarGroupByProject": enabled })
-                    }
-                    projectSort={exowattProjectSort}
-                    onProjectSortChange={(sort) =>
-                      updateClientSettings({ "exowatt.sidebarProjectSort": sort })
-                    }
-                    filter={exowattSidebarFilter}
-                    onFilterChange={(patch) =>
-                      updateClientSettings({
-                        ...(patch.window === undefined
-                          ? {}
-                          : { "exowatt.sidebarFilterWindow": patch.window }),
-                        ...(patch.thisDeviceOnly === undefined
-                          ? {}
-                          : { "exowatt.sidebarFilterThisDevice": patch.thisDeviceOnly }),
-                        ...(patch.needsMeOnly === undefined
-                          ? {}
-                          : { "exowatt.sidebarFilterNeedsMe": patch.needsMeOnly }),
-                        ...(patch.hideSettled === undefined
-                          ? {}
-                          : { "exowatt.sidebarFilterHideSettled": patch.hideSettled }),
-                      })
-                    }
-                    onReset={() => {
-                      setProjectScopeKey(null);
-                      updateClientSettings({
-                        "exowatt.sidebarFilterWindow": EXOWATT_SIDEBAR_FILTER_DEFAULTS.window,
-                        "exowatt.sidebarFilterThisDevice":
-                          EXOWATT_SIDEBAR_FILTER_DEFAULTS.thisDeviceOnly,
-                        "exowatt.sidebarFilterNeedsMe": EXOWATT_SIDEBAR_FILTER_DEFAULTS.needsMeOnly,
-                        "exowatt.sidebarFilterHideSettled":
-                          EXOWATT_SIDEBAR_FILTER_DEFAULTS.hideSettled,
-                      });
-                    }}
-                  />
-                </>
-              }
             />
           </SidebarGroup>
         }
@@ -3046,7 +3180,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 onDragOver={handleThreadDragOver}
                 onDragEnd={handleThreadDragEnd}
               >
-                <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
+                <SortableContext
+                  items={sortableIds}
+                  strategy={
+                    exowattProjects.grouped && !isContextDrag
+                      ? verticalListSortingStrategy
+                      : sidebarSortingStrategy
+                  }
+                >
                   <ul
                     ref={attachListMotionRef}
                     // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
@@ -3131,7 +3272,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 : null
                             }
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                            isActive={routeRowThreadKey === threadKey}
+                            isActive={
+                              routeRowThreadKey === threadKey &&
+                              // exowatt: an expanded child list highlights the open child instead.
+                              !exowattShowsActiveChild(
+                                exowattSidebarView.rowNestingByKey.get(threadKey),
+                              )
+                            }
                             revealRef={
                               routeRowThreadKey === threadKey ? revealActiveRow : undefined
                             }
@@ -3245,12 +3392,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             for (const thread of project.visibleSnoozed)
                               items.push(renderThreadRow(thread, "snoozed"));
                           }
-                          if (project.settled.length > 0) {
+                          const projectSettledCount =
+                            project.settled.length + exowattUnloadedSettledCountOf(sectionKey);
+                          if (projectSettledCount > 0) {
                             items.push(
                               <ExowattSidebarProjectShelfHeader
                                 key={`${sectionKey}:settled`}
                                 shelf="settled"
-                                count={project.settled.length}
+                                count={projectSettledCount}
                                 expanded={settledShelfExpanded}
                                 onToggle={toggleSettledShelf}
                               />,
@@ -3446,7 +3595,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter
-        showUndoNotice={isSearchingThreads || sidebarListItemsFresh.length === 0}
+        showUndoNotice={
+          // exowatt: grouped sections have no shelf header to host the notice.
+          isSearchingThreads || sidebarListItemsFresh.length === 0 || exowattProjects.grouped
+        }
       />
     </>
   );

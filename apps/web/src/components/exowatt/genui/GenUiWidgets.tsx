@@ -1,9 +1,6 @@
 /**
- * Exowatt: the richer generated-UI widgets (KPIs, progress, charts, kanban,
- * map, gallery, form, callout, person, code, sandboxed HTML, tabs,
- * accordion). Each is a plain renderer for one catalog type; colors come
- * from the `--gu-*` and `data-tone` tokens in index.css so they follow the
- * active theme.
+ * Exowatt: the richer generated-UI widgets, one plain renderer per catalog type. Colors come
+ * from the `--gu-*` and `data-tone` tokens in index.css, so they follow the active theme.
  */
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { GenUiAction, GenUiElement, GenUiLane, GenUiRowItem } from "@t3tools/contracts";

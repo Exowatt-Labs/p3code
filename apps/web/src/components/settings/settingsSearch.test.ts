@@ -148,6 +148,25 @@ describe("searchSettings", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  // exowatt: Appearance lives in Settings › Customize; P3 hides New design (D1) and Guest links (D4).
+  it("routes appearance settings to Customize and hides the Beta rows P3 does not ship", () => {
+    expect(searchSettings("theme")[0]).toMatchObject({ id: "theme", to: "/settings/customize" });
+    expect(searchSettings("render math")[0]).toMatchObject({
+      id: "math-rendering",
+      to: "/settings/customize",
+    });
+    expect(searchSettings("new design").map((item) => item.id)).not.toContain("new-design");
+    expect(searchSettings("guest links").map((item) => item.id)).not.toContain("guest-links");
+    expect(searchSettings("working section")[0]).toMatchObject({
+      id: "working-shelf",
+      to: "/settings/beta",
+    });
+    expect(searchSettings("orchestrator tab")[0]).toMatchObject({
+      id: "exowatt-orchestrator-tab",
+      to: "/settings/beta",
+    });
+  });
 });
 
 describe("settings search targets", () => {

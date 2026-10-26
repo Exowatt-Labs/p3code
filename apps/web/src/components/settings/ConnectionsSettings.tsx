@@ -1,4 +1,10 @@
 import { SessionPermissions } from "./SessionPermissions";
+import {
+  DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS,
+  RemoteHealthCheckTimeoutSeconds,
+} from "@t3tools/contracts/settings";
+import * as Schema from "effect/Schema";
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
@@ -31,7 +37,12 @@ import {
   missingTailscaleEndpointDescription,
   resolveLocalVersionStatusLabel,
 } from "./ConnectionsSettings.logic";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingResetButton,
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+} from "./settingsLayout";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { searchableSetting } from "./settingsSearch";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
@@ -149,6 +160,52 @@ function LocalVersionStatusLabel() {
     <span className="text-xs text-muted-foreground">
       {resolveLocalVersionStatusLabel(updateState)}
     </span>
+  );
+}
+
+const isRemoteHealthCheckTimeoutSeconds = Schema.is(RemoteHealthCheckTimeoutSeconds);
+
+function RemoteHealthCheckTimeoutSetting() {
+  const timeout = useClientSettings((settings) => settings.remoteHealthCheckTimeoutSeconds);
+  return (
+    <SettingsRow
+      {...searchableSetting("remote-health-check-timeout")}
+      description="How long to wait for each SSH connection health check. Increase this on slower networks. Applies on the next connection attempt."
+      resetAction={
+        timeout !== DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS ? (
+          <SettingResetButton
+            label="remote health-check timeout"
+            onClick={() =>
+              updateClientSettings({
+                remoteHealthCheckTimeoutSeconds: DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={String(timeout)}
+          onValueChange={(value) => {
+            const seconds = Number(value);
+            if (isRemoteHealthCheckTimeoutSeconds(seconds)) {
+              updateClientSettings({ remoteHealthCheckTimeoutSeconds: seconds });
+            }
+          }}
+        >
+          <SelectTrigger aria-label="Remote health-check timeout" className="w-40">
+            <SelectValue>{timeout === 1 ? "1 second (default)" : `${timeout} seconds`}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {RemoteHealthCheckTimeoutSeconds.literals.map((seconds) => (
+              <SelectItem key={seconds} value={String(seconds)}>
+                {seconds === 1 ? "1 second (default)" : `${seconds} seconds`}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }
 

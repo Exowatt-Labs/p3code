@@ -1,9 +1,7 @@
 /**
- * Exowatt: a generated view's thread row and its peek. A row shows the
- * thread's icon chip, title, detail and a snippet of what it did last, with
- * the main action on the row and the thread controls in a ⋯ menu. Clicking
- * the row opens a peek (latest signal, last messages, a quick reply box)
- * without leaving the tab.
+ * Exowatt: a generated view's thread row (icon, title, detail, last-activity snippet, main
+ * action, controls in a ⋯ menu) and its peek (latest signal, last messages, quick reply),
+ * which opens without leaving the tab.
  */
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { ExowattThreadSignal, GenUiAction, GenUiRowItem } from "@t3tools/contracts";

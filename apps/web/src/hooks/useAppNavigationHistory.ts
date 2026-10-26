@@ -1,5 +1,4 @@
-import { useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import type { AnyRouter } from "@tanstack/react-router";
 
 export type AppNavigationHistoryDirection = "back" | "forward";
 
@@ -49,16 +48,13 @@ export function installAppNavigationHistory(input: {
   return () => unsubscribe?.();
 }
 
-export function useAppNavigationHistory(): void {
-  const router = useRouter();
-
-  useEffect(() => {
-    return installAppNavigationHistory({
-      target: window,
-      navigate: (direction) => {
-        if (direction === "back") router.history.back();
-        else router.history.forward();
-      },
-    });
-  }, [router]);
+/** Mouse back/forward buttons move through the app's history for the life of the app. */
+export function startAppNavigationHistory(router: AnyRouter): () => void {
+  return installAppNavigationHistory({
+    target: window,
+    navigate: (direction) => {
+      if (direction === "back") router.history.back();
+      else router.history.forward();
+    },
+  });
 }

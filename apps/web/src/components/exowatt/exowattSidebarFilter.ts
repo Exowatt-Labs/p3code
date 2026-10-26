@@ -134,6 +134,23 @@ export function threadPassesExowattSidebarFilter(
   return true;
 }
 
+/**
+ * Narrows upstream's older-settled paging scopes to rows the filters can show. Rows the server
+ * holds back are settled and idle (live rows stay in the shell), so "Hide settled" and "Needs
+ * me" can show none of them; "This device only" keeps the primary environment's scopes.
+ */
+export function filterExowattOlderSettledScopes<T extends { readonly environmentId: string }>(
+  scopes: readonly T[],
+  input: Pick<ExowattSidebarFilterContext, "filter" | "primaryEnvironmentId">,
+): readonly T[] {
+  const { filter, primaryEnvironmentId } = input;
+  if (filter.hideSettled || filter.needsMeOnly) return [];
+  if (filter.thisDeviceOnly && primaryEnvironmentId !== null) {
+    return scopes.filter((scope) => scope.environmentId === primaryEnvironmentId);
+  }
+  return scopes;
+}
+
 export function filterExowattSidebarThreads<T extends ExowattSidebarFilterThread>(
   threads: readonly T[],
   input: ExowattSidebarFilterContext & {

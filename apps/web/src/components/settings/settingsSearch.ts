@@ -269,7 +269,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "math-rendering",
     title: "Render math",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["latex tex katex equations formulas markdown"],
   },
   {
@@ -390,13 +390,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "exowatt-orchestrator-tab",
     title: "Orchestrator tab",
-    to: "/settings/customize",
+    to: "/settings/beta",
     searchTerms: ["experimental signals board"],
   },
   {
     id: "exowatt-thread-signals",
     title: "Thread signals for agents",
-    to: "/settings/customize",
+    to: "/settings/beta",
     searchTerms: ["experimental mcp t3_signal_emit orchestrator"],
   },
   {
@@ -1287,6 +1287,15 @@ export function filterAvailableSettingsSearchItems(
   );
 }
 
+/**
+ * exowatt: upstream rows P3 keeps hidden. P3 ships one look, the new design (D1), and no
+ * guest links (D4); the Beta panel skips these rows and search never offers them.
+ */
+export const EXOWATT_HIDDEN_SETTING_IDS: ReadonlySet<string> = new Set([
+  "new-design",
+  "guest-links",
+]);
+
 /** The settings that exist on this platform and app channel. */
 export function settingsForThisPlatform(
   items: ReadonlyArray<SettingsSearchItem>,
@@ -1294,8 +1303,11 @@ export function settingsForThisPlatform(
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
   return items.filter(
     (item) =>
+      !EXOWATT_HIDDEN_SETTING_IDS.has(item.id) &&
       (isElectron || item.desktopOnly !== true) &&
-      (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
+      // exowatt: the desktop has no update track (Homebrew ships P3 updates); only a hosted
+      // channel build shows the row.
+      (!item.releaseChannelOnly || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),
   );

@@ -4,6 +4,8 @@ import { Atom } from "effect/reactivity";
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
 
+const EXOWATT_GUEST_SHARING_AVAILABLE: boolean = false;
+
 /**
  * Whether this environment offers "Share with guest": the user may create links there, and its
  * Guest links beta is on (Settings > Beta). The server refuses links while the beta is off.
@@ -11,6 +13,8 @@ import { serverEnvironment } from "~/state/server";
 export const canShareWithGuestAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(
     (get) =>
+      // exowatt: guest sharing stays off in P3 (plan D4); this hides the menu, palette and header entries.
+      EXOWATT_GUEST_SHARING_AVAILABLE &&
       get(serverEnvironment.createGuestShare.permissionAtom(environmentId)) &&
       get(environmentPresentations.serverConfigsAtom).get(environmentId)?.settings
         .guestSharingEnabled === true,

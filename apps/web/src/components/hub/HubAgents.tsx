@@ -1,12 +1,7 @@
 /**
- * Agents section of the Hub: the helpers this thread spawned, live ones first
- * with a ticking timer and what they are doing, finished ones dimmed with
- * their final duration. Provider subagents and T3 delegated tasks share the
- * list (see `hubAgents.logic.ts`); a row with a child thread opens it.
- *
- * Built from the same pieces as the title-bar lineage control
- * (`ThreadRelationshipIcon`, `AgentElapsed`, `SubagentTooltipContent`) so a
- * helper reads the same in both places.
+ * Hub Agents: subagents and delegated tasks this thread spawned (`hubAgents.logic.ts`), live
+ * first. Built from the title-bar lineage control's pieces (`ThreadRelationshipIcon`,
+ * `AgentElapsed`, `SubagentTooltipContent`) so a helper reads the same in both places.
  */
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type {

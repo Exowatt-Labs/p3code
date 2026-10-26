@@ -1,9 +1,7 @@
 /**
- * Exowatt: renders a generated-UI spec (`GenUiSpec`, a json-render style flat
- * spec) with P3's own components. Each catalog type maps to one prebuilt
- * component here; unknown input never reaches this file because
- * `parseGenUiSpec` rejects it first. Buttons run one of the named actions with
- * the user's own permissions, on click only.
+ * Exowatt: renders a generated-UI spec (`GenUiSpec`) with P3's own components, one per catalog
+ * type; `parseGenUiSpec` rejects anything else first. Buttons run a named action with the
+ * user's own permissions, on click only.
  */
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type {

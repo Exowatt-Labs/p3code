@@ -655,6 +655,7 @@ type ThreadStatusInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
+  | "hasAwaitingHumanHandback"
   | "interactionMode"
   | "latestRun"
   | "runtime"
@@ -861,6 +862,7 @@ type SidebarThreadStatusInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
+  | "hasAwaitingHumanHandback"
   | "runtime"
   | "blockedOnThreadWait"
 >;

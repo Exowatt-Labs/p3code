@@ -1,4 +1,8 @@
-import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
+import type {
+  ThreadStructure,
+  ThreadStructureRuntime,
+  ThreadStructureVisibleTurnItem,
+} from "@t3tools/client-runtime/state/shell";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
   type AssetResource,
@@ -150,8 +154,9 @@ function workspaceStateFromItem(item: WorkspaceStateItem): WorkspaceState {
   };
 }
 
+// Reads the quiet thread structure: workspace_state items never stream, so they are all there.
 export function deriveWorkspaceStates(
-  items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  items: ReadonlyArray<ThreadStructureVisibleTurnItem>,
 ): WorkspaceState[] {
   return items.flatMap(({ item }) =>
     item.type === "workspace_state" ? [workspaceStateFromItem(item)] : [],
@@ -160,7 +165,7 @@ export function deriveWorkspaceStates(
 
 /** A new provider turn supersedes the previous hand-back immediately. */
 export function deriveLatestWorkspaceState(
-  items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  items: ReadonlyArray<ThreadStructureVisibleTurnItem>,
   latestProviderTurnId: OrchestrationV2TurnItem["providerTurnId"],
 ): WorkspaceState | null {
   if (latestProviderTurnId === null) return null;
