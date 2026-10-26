@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.187",
+    date: "2026-10-26",
+    upstream: "0.1.1",
     items: [
       "The sidebar's sort now applies with the Working shelf on too. Before, the shelf kept its own order, so picking Oldest first or another sort did nothing.",
     ],
