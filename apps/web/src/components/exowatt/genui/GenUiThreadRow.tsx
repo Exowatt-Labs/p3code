@@ -126,8 +126,15 @@ export function ThreadRow({
       data-thread-row={thread ? thread.id : undefined}
       onClick={thread ? () => onPeek(thread.id, false) : undefined}
     >
-      {/* One quiet icon from P3's own set; the section header carries the status. */}
-      <span aria-hidden className="grid size-5 shrink-0 place-items-center text-muted-foreground">
+      {/* The icon takes the row's lane colour: a bare list or live $thread rows have no section header to show it. */}
+      <span
+        aria-hidden
+        data-tone={item.lane ?? "neutral"}
+        className={cn(
+          "grid size-5 shrink-0 place-items-center",
+          item.lane && item.lane !== "neutral" ? "gu-tone-text" : "text-muted-foreground",
+        )}
+      >
         {thread ? (
           <ThreadGlyph thread={thread} />
         ) : (
