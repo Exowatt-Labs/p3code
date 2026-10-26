@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { PetsSettingsPanel } from "./vendor/react/PetsSettingsPanel";
 import type { PetStore } from "./vendor/react/petStore";
 import { loadP3Pets } from "./petRuntime";
+import { SettingsPageContainer } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 
 import "./vendor/react/pets.css";
@@ -30,7 +31,7 @@ function P3PetsSettingsLoader({ onRetry }: { onRetry: () => void }) {
     };
   }, []);
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+    <SettingsPageContainer>
       <div id="pets">
         {store ? (
           <PetsSettingsPanel store={store} />
@@ -43,6 +44,6 @@ function P3PetsSettingsLoader({ onRetry }: { onRetry: () => void }) {
           <p role="status">Loading pets…</p>
         )}
       </div>
-    </div>
+    </SettingsPageContainer>
   );
 }

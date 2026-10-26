@@ -17,7 +17,7 @@ export type SettingsPath =
   | "/settings/projects"
   | "/settings/general"
   | "/settings/diagnostics"
-  | "/settings/appearance"
+  | "/settings/customize"
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
@@ -75,7 +75,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diagnostics": "Diagnostics",
   "/settings/projects": "Project",
   "/settings/general": "General",
-  "/settings/appearance": "Appearance",
+  "/settings/customize": "Customize",
   "/settings/keybindings": "Keybindings",
   "/settings/snap-shot": "SnapShots",
   "/settings/providers": "Providers",
@@ -201,14 +201,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "color-scheme",
     title: "Color scheme",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["appearance light dark system mode"],
     targetId: "appearance",
   },
   {
     id: "theme",
     title: "Themes",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["appearance colors palette custom import"],
     targetId: "appearance",
   },
@@ -216,81 +216,148 @@ export const SETTINGS_SEARCH_ITEMS = [
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: "Contrast",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["colors borders interface"],
   },
   {
     // Prefixed because the slider control already owns the `glass-opacity` id.
     id: "setting-glass-opacity",
     title: "Glass opacity",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["transparent transparency solid menus dialogs composer"],
   },
   {
     id: "diff-color-scheme",
     title: "Diff colors",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["red green blue orange additions deletions changes counts palette colorblind"],
   },
   {
     id: "chat-width",
     title: "Chat width",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["wide full width column layout messages composer monitor"],
   },
   {
     id: "panel-animations",
     title: "Panel animations",
-    to: "/settings/appearance",
+    to: "/settings/customize",
   },
   {
     id: "environment-identification",
     title: "Environment identification",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["dev nightly artwork pill label hide none"],
     targetId: "appearance-interface",
   },
   {
     id: "interface-font",
     title: "Interface font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size system sans"],
   },
   {
     id: "prompt-font",
     title: "Prompt font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size composer input"],
   },
   {
     id: "code-font",
     title: "Code font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size monospace code blocks diffs file previews"],
   },
   {
     id: "terminal-font",
     title: "Terminal font",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography family size monospace output"],
   },
   {
     id: "font-smoothing",
     title: "Font smoothing",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["typography text grayscale anti aliasing macos thin"],
     macOnly: true,
   },
   {
     id: "word-wrap",
     title: "Word wrap",
-    to: "/settings/appearance",
+    to: "/settings/customize",
     searchTerms: ["long lines code blocks tables diffs file previews"],
   },
   {
     id: "composer-context",
     title: "Composer context",
-    to: "/settings/appearance",
+    to: "/settings/customize",
+  },
+  // exowatt: P3's own Customize rows, blended into the same page.
+  {
+    id: "exowatt-accent",
+    title: "Exowatt accent",
+    to: "/settings/customize",
+    searchTerms: ["color sunrise orange signal brand blueprint"],
+  },
+  {
+    id: "exowatt-new-thread-sunrise",
+    title: "New-thread sunrise",
+    to: "/settings/customize",
+    searchTerms: ["background visual hero empty thread"],
+  },
+  {
+    id: "exowatt-status-light-blink",
+    title: "Status-light blink",
+    to: "/settings/customize",
+    searchTerms: ["animation pulse running indicator intensity"],
+  },
+  {
+    id: "exowatt-sidebar-density",
+    title: "Sidebar density",
+    to: "/settings/customize",
+    searchTerms: ["compact comfortable rows"],
+  },
+  {
+    id: "exowatt-sidebar-group-by-project",
+    title: "Group threads by project",
+    to: "/settings/customize",
+    searchTerms: ["sidebar sections flat stream"],
+  },
+  {
+    id: "exowatt-sidebar-project-sort",
+    title: "Project sort order",
+    to: "/settings/customize",
+    searchTerms: ["sidebar sections manual drag"],
+  },
+  {
+    id: "exowatt-sidebar-nest-dispatched",
+    title: "Nest dispatched threads",
+    to: "/settings/customize",
+    searchTerms: ["sidebar subagents children origin parent"],
+  },
+  {
+    id: "exowatt-sidebar-sort",
+    title: "Default thread sort",
+    to: "/settings/customize",
+    searchTerms: ["sidebar order recent activity created name status"],
+  },
+  {
+    id: "exowatt-session-state-callouts",
+    title: "Session-state callouts",
+    to: "/settings/customize",
+    searchTerms: ["phi chat header timeline card feads"],
+  },
+  {
+    id: "exowatt-orchestrator-tab",
+    title: "Orchestrator tab",
+    to: "/settings/customize",
+    searchTerms: ["experimental signals board"],
+  },
+  {
+    id: "exowatt-thread-signals",
+    title: "Thread signals for agents",
+    to: "/settings/customize",
+    searchTerms: ["experimental mcp t3_signal_emit orchestrator"],
   },
   {
     id: "project-grouping",
@@ -1024,7 +1091,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/diagnostics": "environment",
   "/settings/projects": "project",
   "/settings/general": null,
-  "/settings/appearance": null,
+  "/settings/customize": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
