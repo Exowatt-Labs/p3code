@@ -462,7 +462,7 @@ function OrchestratorBoard({
                   accessory={<span className="font-normal tabular-nums">{group.cards.length}</span>}
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <span aria-hidden className={cn("h-3 w-1 rounded-full", GROUP_DOT[group.id])} />
+                    <span aria-hidden className={cn("size-2 rounded-full", GROUP_DOT[group.id])} />
                     {group.id === "quiet" ? "Quiet" : GROUP_LABEL[group.id]}
                   </span>
                 </CollapsibleSectionHeader>
