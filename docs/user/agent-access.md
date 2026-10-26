@@ -25,7 +25,7 @@ cat ~/.t3/userdata/server-runtime.json
 
 **You usually do not have to.** P3 connects itself: at startup, every twelve hours, and whenever you switch the setting back on, it writes a `p3` entry — this server's `/mcp` plus an `Authorization` header — into the config of every harness installed on the machine (Phi, Codex, Claude Code, Cursor, Grok, OpenCode), and rotates the token a week before it expires. Harnesses you do not have are left alone, and a harness that is already connected is not rewritten. Each harness gets its own session, listed in Settings › Authorized Clients as `p3-auto:<harness>` — revoke one there and the next run mints a replacement.
 
-The switch is Customize › MCP › **Exowatt connectors** › **Keep P3 connected**, with **Reconnect now** beside it when you do not want to wait. The same row's **Add to** buttons still write a single harness on demand, and the CLI route below is for other machines, for scripts, and for a harness on a box where P3 is not running.
+The switch is Settings › Customize › MCP › **Exowatt connectors** › **Keep P3 connected**, with **Reconnect now** beside it when you do not want to wait. The same row's **Add to** buttons still write a single harness on demand, and the CLI route below is for other machines, for scripts, and for a harness on a box where P3 is not running.
 
 ```bash
 npx t3 agent token --label claude-code
@@ -67,7 +67,7 @@ claude mcp add --transport http p3 http://127.0.0.1:3773/mcp \
 
 ## 4. What the agent can do
 
-Every action in the app has a tool: the sidebar's right-click menu, the thread header, the composer controls, the Project Settings dialog, the Settings pages, and Customize › MCP / Skills / Plugins / Extensions. Tool results are JSON with the typed payload under `structuredContent`.
+Every action in the app has a tool: the sidebar's right-click menu, the thread header, the composer controls, the Project Settings dialog, the Settings pages, and Settings › Customize › MCP / Skills / Plugins / Extensions. Tool results are JSON with the typed payload under `structuredContent`.
 
 **Reading threads**
 

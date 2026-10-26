@@ -322,19 +322,19 @@ describe("searchSettings", () => {
   it("routes appearance settings to their current section", () => {
     expect(searchSettings("theme")[0]).toMatchObject({
       id: "theme",
-      to: "/settings/appearance",
+      to: "/settings/customize",
     });
     expect(searchSettings("word wrap")[0]).toMatchObject({
       id: "word-wrap",
-      to: "/settings/appearance",
+      to: "/settings/customize",
     });
     expect(searchSettings("composer context")[0]).toMatchObject({
       id: "composer-context",
-      to: "/settings/appearance",
+      to: "/settings/customize",
     });
     expect(searchSettings("environment identification")[0]).toMatchObject({
       id: "environment-identification",
-      to: "/settings/appearance",
+      to: "/settings/customize",
       targetId: "appearance-interface",
     });
   });

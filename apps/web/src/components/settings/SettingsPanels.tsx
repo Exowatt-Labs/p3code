@@ -170,6 +170,11 @@ import {
 import { searchableSetting } from "./settingsSearch";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
+import {
+  ExowattAccentSection,
+  ExowattStatusLightBlinkRow,
+  ExowattWorkspaceSections,
+} from "../exowatt-customize/ExowattAppearanceSections";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: "Artwork",
@@ -1055,6 +1060,9 @@ export function AppearanceSettingsPanel() {
         </div>
       </SettingsSection>
 
+      {/* exowatt: P3 accent and sunrise sit with the themes. */}
+      <ExowattAccentSection />
+
       <SettingsSection id="appearance-interface" title="Interface">
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
@@ -1306,6 +1314,8 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="motion" title="Motion">
+        {/* exowatt: P3's status-light blink is motion too. */}
+        <ExowattStatusLightBlinkRow />
         <SettingsRow
           {...searchableSetting("panel-animations")}
           description="Set how fast panels open and close."
@@ -1360,6 +1370,8 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <TypographySection />
+      {/* exowatt: sidebar, chat and experimental P3 options. */}
+      <ExowattWorkspaceSections />
     </SettingsPageContainer>
   );
 }

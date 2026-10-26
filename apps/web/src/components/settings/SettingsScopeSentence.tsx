@@ -42,7 +42,13 @@ import {
 } from "./settingsScopeAxis";
 
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
-  "/settings/appearance",
+  // exowatt: Customize and its sub-pages are device or primary-environment pages.
+  "/settings/customize",
+  "/settings/customize/pets",
+  "/settings/customize/mcp",
+  "/settings/customize/skills",
+  "/settings/customize/plugins",
+  "/settings/customize/extensions",
   "/settings/snap-shot",
   "/settings/connections",
 ]);

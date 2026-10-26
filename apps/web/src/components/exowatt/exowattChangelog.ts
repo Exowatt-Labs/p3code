@@ -27,6 +27,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
     items: [
+      "Customize now lives in Settings as one tab. Its Appearance page holds every look-and-feel choice in one place: themes, contrast and fonts sit next to the P3 accent, new-thread sunrise, status-light blink, sidebar and chat options, and each of those is now findable from the settings search. Pets, MCP, Skills, Plugins and Extensions are tabs along the top of the same page. The Customize button in the sidebar opens it, and old Appearance and Customize links still land there.",
       "The Agents tab is gone from the sidebar. Its feads Agentwatch and My board feeds are still there for agents through the feads_agentwatch, feads_my_issues and feads_inbox tools.",
     ],
   },

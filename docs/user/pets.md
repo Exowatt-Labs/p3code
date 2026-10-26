@@ -6,7 +6,7 @@ celebrating a new completion, and reacting to errors. All P3 providers use the s
 activity indicators, including Codex and Phi, locally and over remote connections.
 When you leave the thread, he returns to idle.
 
-Open **Customize → Pets** to:
+Open **Settings → Customize → Pets** to:
 
 - Enable or disable the pet.
 - Adjust size and cursor curiosity.
