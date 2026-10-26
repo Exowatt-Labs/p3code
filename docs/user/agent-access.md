@@ -135,7 +135,7 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 | `connector_list` / `connector_add`                                   | The Exowatt connector catalog (p3, feads, team-activity, fluxbots) with where each is configured; add one to a harness, minting a token when needed.  |
 | `connector_reconcile`                                                | Run the automatic connection now: every installed harness gets a valid `p3` entry, and says what changed per harness.                                 |
 | `feads_status` / `feads_configure` / `feads_clear` / `feads_test`    | The feads integration on Settings › Integrations.                                                                                                     |
-| `feads_agentwatch` / `feads_my_issues` / `feads_inbox` / `feads_ack` | The Agents-tab feeds, and acknowledging notifications.                                                                                                |
+| `feads_agentwatch` / `feads_my_issues` / `feads_inbox` / `feads_ack` | Who is active on the board, your in-progress beads, your inbox, and acknowledging notifications.                                                      |
 
 Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` → `thread_transcript`, `thread_summaries` or `thread_diff` → `thread_update` with `settled: true` when done.
 

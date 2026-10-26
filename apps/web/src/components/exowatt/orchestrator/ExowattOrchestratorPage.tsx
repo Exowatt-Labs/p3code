@@ -13,7 +13,6 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { ExowattThreadSignal, ScopedThreadRef } from "@t3tools/contracts";
 import { Navigate, useRouter } from "@tanstack/react-router";
 import {
-  BotIcon,
   CheckIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
@@ -74,7 +73,7 @@ const refKey = (ref: ScopedThreadRef) => `${ref.environmentId}\u0000${ref.thread
 
 export function ExowattOrchestratorPage() {
   const enabled = useClientSettings((settings) => settings["exowatt.orchestratorTab"]);
-  if (!enabled) return <Navigate to="/agents" replace />;
+  if (!enabled) return <Navigate to="/" replace />;
   return <OrchestratorPageContent />;
 }
 
@@ -244,7 +243,6 @@ function OrchestratorRail() {
   if (isMobile || open) return null;
   const entries = [
     { label: "Show sidebar", icon: PanelLeftOpenIcon, run: () => void setOpen(true) },
-    { label: "Agents", icon: BotIcon, run: () => void router.navigate({ to: "/agents" }) },
     {
       label: "Customize",
       icon: Grid2x2PlusIcon,
