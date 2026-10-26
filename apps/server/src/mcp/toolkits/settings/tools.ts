@@ -1,13 +1,7 @@
-// Exowatt distro: the Settings MCP toolkit.
-//
-// Every server-authoritative action on the Settings pages, as a tool. The
-// caller is an outside coding agent holding a `t3 agent token` bearer session,
-// so the descriptions are written for someone who cannot see the UI: what the
-// tool changes, what it returns, and which value goes where. Tool names are a
-// wire contract; keep them stable.
-//
-// Every handler requires the "command-center" capability (see `requireP3Access`
-// in handlers.ts); in-app agent sessions carry it and may change settings.
+// Exowatt distro: the Settings MCP toolkit, every server-authoritative action on the
+// Settings pages as a tool. Descriptions are written for a caller who cannot see the UI.
+// Tool names are a wire contract; keep them stable. Every handler requires the
+// "command-center" capability (see `requireP3Access` in handlers.ts).
 import {
   McpSettingsKeybindingsResult,
   McpSettingsProviderListResult,
@@ -77,7 +71,7 @@ export const SettingsGetTool = Tool.make("settings_get", {
 
 export const SettingsUpdateTool = Tool.make("settings_update", {
   description:
-    "Change server settings with a sparse patch: only the fields you send are written, and the full (redacted) settings come back. Takes effect immediately for every connected client. `providerInstances` is whole-map replacement — send the complete map from settings_get with your edit applied, or you will drop the instances you left out.",
+    "Change server settings with a sparse patch: only the fields you send are written, and the full (redacted) settings come back. Takes effect immediately for every connected client. `providerInstances` is whole-map replacement: send the complete map from settings_get with your edit applied, or you will drop the instances you left out.",
   parameters: McpSettingsUpdateInput,
   success: ServerSettings,
   failure: SettingsToolError,
@@ -152,7 +146,7 @@ export const ProviderListTool = Tool.make("provider_list", {
 
 export const ProviderRefreshTool = Tool.make("provider_refresh", {
   description:
-    "Re-probe provider instances — installed version, auth status, model list — and return the refreshed snapshots. Pass `instanceId` for one instance, omit it for all of them. Installs nothing.",
+    "Re-probe provider instances (installed version, auth status, model list) and return the refreshed snapshots. Pass `instanceId` for one instance, omit it for all of them. Installs nothing.",
   parameters: McpSettingsProviderRefreshInput,
   success: McpSettingsProviderListResult,
   failure: SettingsToolError,
@@ -189,7 +183,7 @@ export const ThemeSetTool = Tool.make("theme_set", {
 
 export const ThemeListTool = Tool.make("theme_list", {
   description:
-    "List the theme ids theme_set accepts — this build's built-ins plus the palettes this machine publishes — along with the environment theme currently set. Read-only.",
+    "List the theme ids theme_set accepts (this build's built-ins plus the palettes this machine publishes), along with the environment theme currently set. Read-only.",
   parameters: Tool.EmptyParams,
   success: McpSettingsThemeListResult,
   failure: SettingsToolError,

@@ -1,21 +1,7 @@
 /**
- * The feads MCP door, called from the server.
- *
- * The dashboard serves a deliberately small set of `/api/*` routes — the feeds
- * the poller reads, ack, flares, the change feed — and no route for one bead's
- * long-form fields or for writing a comment (checked against feads `main`; the
- * poller's `/api/issues` is itself a door feads has not opened yet, which is
- * why it is read 404-tolerantly). What *is* served, at `/mcp` with the same
- * bearer token, is feads' own MCP surface: `show`, `comments`, `comment`. So
- * everything "Open as P3 thread" needs beyond the poller goes over MCP rather
- * than through REST paths P3 wishes existed.
- *
- * Streamable HTTP, minimally: `initialize` (whose response carries the session
- * id in a header), the `notifications/initialized` acknowledgement, then one
- * `tools/call` per call, all in a single session. Nothing here fails the
- * caller — every outcome is data, because a bead that cannot be read still
- * becomes a thread and a comment that cannot be posted is a toast, not an
- * error.
+ * The feads MCP door, called from the server. The dashboard's `/api/*` routes cannot read one
+ * bead's long-form fields or post a comment, so "Open as P3 thread" uses feads' own `/mcp`
+ * (`show`, `comments`, `comment`) with the same bearer token. Nothing here fails the caller.
  *
  * @module FeadsMcp
  */

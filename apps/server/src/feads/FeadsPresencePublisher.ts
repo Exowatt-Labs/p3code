@@ -1,21 +1,7 @@
 /**
- * FeadsPresencePublisher - feads Agentwatch presence for P3 threads on every
- * engine except Phi.
- *
- * Agentwatch counts a person's live agent sessions only from runtime-presence
- * rows. Phi publishes its own (P3 hands it the token, see PhiFeadsEnvironment),
- * so the `phi` driver is skipped outright: double counting is the failure this
- * module must never cause. Every other live provider session gets one `main`
- * row: `working` while its thread has a run in flight, `idle` while the session
- * is open, and a DELETE once it stops, the thread loses it, or the token
- * changes. Rows are re-sent every 30 s because feads counts a row live for
- * 45 s and prunes it after 90 s without a heartbeat.
- *
- * State comes from the v2 domain event tail, followed from layer build so a
- * session opened right at activation is not missed. Network work waits for
- * activation, re-reads the token every cycle, and fails open: it never touches
- * a turn, backs off with jitter (honouring Retry-After), and logs a failure
- * category once. `P3_FEADS_PRESENCE=0` turns all of it off.
+ * FeadsPresencePublisher - feads Agentwatch presence for P3 threads on every engine except
+ * Phi, which publishes its own rows (double counting must never happen). Each live session's
+ * `main` row is re-sent every 30 s (feads counts a row live for 45 s) and the module fails open.
  *
  * @module FeadsPresencePublisher
  */
@@ -71,9 +57,8 @@ const P3_CLIENT = "p3";
 const MAX_ID_BYTES = 128;
 const MAX_LABEL_BYTES = 80;
 const SAFE_TOOL_NAME = /^[A-Za-z0-9_.:-]{1,128}$/u;
-// eslint-disable-next-line no-control-regex -- feads 400s a row whose text holds one.
+// feads 400s a row whose text holds a control character.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
-// eslint-disable-next-line no-control-regex -- see CONTROL_CHARACTER.
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;
 const ACTIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "preparing",

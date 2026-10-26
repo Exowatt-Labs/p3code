@@ -1,14 +1,7 @@
-// Exowatt distro: the thread MCP toolkit. It is shared by in-app and outside
-// coding agents holding a `t3 agent token` session. The read tools return what
-// the server already knows. Nothing here runs a model on the user's behalf.
-// Tool names are a wire contract; keep them stable.
-//
-// Between them the tools cover every thread and project action the UI offers,
-// so an agent -- outside or in-app -- is never worse off than the sidebar's
-// context menu. The ones that destroy work (`thread_delete`, `thread_revert`,
-// `project_delete`) take `confirm: true`; the Phi extension exposes the same
-// guarded surface, so a coordinated prompt is never one injection away from
-// destructive tools.
+// Exowatt distro: the thread MCP toolkit, shared by in-app and outside coding agents
+// holding a `t3 agent token` session. Nothing here runs a model on the user's behalf.
+// Tool names are a wire contract; keep them stable. Tools that destroy work
+// (`thread_delete`, `thread_revert`, `project_delete`) take `confirm: true`.
 import {
   ThreadsCreateProjectInput,
   ThreadsCreateProjectResult,
@@ -91,7 +84,7 @@ export const ProjectCreateTool = Tool.make("project_create", {
 
 export const ProjectUpdateTool = Tool.make("project_update", {
   description:
-    "Change a project's settings — everything in the Project Settings dialog: name, workspace root, default model, default thread environment, favicon, and the script list. Pass only the fields to change; `scripts` replaces the whole list, so read it from project_list first.",
+    "Change a project's settings, covering everything in the Project Settings dialog: name, workspace root, default model, default thread environment, favicon, and the script list. Pass only the fields to change; `scripts` replaces the whole list, so read it from project_list first.",
   parameters: ThreadsUpdateProjectInput,
   success: ThreadsProjectMutationResult,
   failure: ThreadsToolError,
@@ -271,7 +264,7 @@ export const ThreadStopTool = Tool.make("thread_stop", {
 
 export const ThreadDeleteTool = Tool.make("thread_delete", {
   description:
-    "Delete a thread and its history. Destructive and permanent — there is no undo and no archive to restore from; prefer thread_update with `archived: true`. Pass `confirm: true`. Ask the user first.",
+    "Delete a thread and its history. Destructive and permanent: there is no undo and no archive to restore from; prefer thread_update with `archived: true`. Pass `confirm: true`. Ask the user first.",
   parameters: ThreadsDeleteThreadInput,
   success: ThreadsMutationResult,
   failure: ThreadsToolError,
@@ -305,7 +298,7 @@ export const ThreadUnpinTool = Tool.make("thread_unpin", {
 
 export const ThreadPinReorderTool = Tool.make("thread_pin_reorder", {
   description:
-    "Move an already-pinned thread within the pinned order by writing its `orderKey`. Pinned threads sort by plain string comparison of these keys, so only this thread changes — read the neighbours' keys from thread_detail and pick one that sorts between them.",
+    "Move an already-pinned thread within the pinned order by writing its `orderKey`. Pinned threads sort by plain string comparison of these keys, so only this thread changes; read the neighbours' keys from thread_detail and pick one that sorts between them.",
   parameters: ThreadsPinReorderInput,
   success: ThreadsMutationResult,
   failure: ThreadsToolError,

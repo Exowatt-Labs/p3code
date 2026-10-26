@@ -1,13 +1,8 @@
 /**
  * Exowatt: green/yellow/red thread signals for the experimental Orchestrator.
- *
- * Agents raise signals on their own thread through MCP; the Orchestrator tab
- * subscribes to every open signal in the environment and the orchestrator
- * agent lists and acks them. `subscribe` emits the open set now and again
- * after every change, so one push replaces any polling.
- *
- * Deliberately outside the orchestration v2 event log, like the thread Hub:
- * nothing in a thread's run history depends on it.
+ * Agents raise signals on their own thread through MCP; `subscribe` emits the open
+ * set now and after every change, so one push replaces any polling.
+ * Deliberately outside the orchestration v2 event log: no run history depends on it.
  */
 import {
   type ExowattThreadSignal,

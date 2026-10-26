@@ -1,15 +1,8 @@
 /**
- * Exowatt: the thread Hub's per-thread overlay store.
- *
- * The Hub derives a thread's outputs and sources on the client; this store
- * keeps what the user did to them (pin, hide) and what they added by hand
- * (a link, a file path, a note), so the Hub reads the same on every client of
- * the environment and after a restart. Changes are published per thread, and
- * `subscribe` re-reads and emits that thread's entries after each one, so a
- * pin on one client shows up live on the others.
- *
- * Deliberately not part of the orchestration v2 event log: nothing in the
- * thread's run history depends on it, and it is P3-only presentation state.
+ * Exowatt: the thread Hub's per-thread overlay store. The Hub derives outputs and sources on
+ * the client; this store keeps what the user did to them (pin, hide) and added by hand (a link,
+ * file path, note), so every client reads the same after a restart.
+ * Deliberately not part of the orchestration v2 event log: no run history depends on it.
  */
 import {
   ExowattThreadHubError,

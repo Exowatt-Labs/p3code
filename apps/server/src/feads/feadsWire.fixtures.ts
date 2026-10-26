@@ -1,9 +1,7 @@
 /**
- * Sample feads wire payloads shared by the decoder and bridge tests. The
- * notifications one is the verbatim shape of the live GET /api/notifications
- * response (2026-09-04) and the agentwatch one follows the live GET
- * /api/agentwatch response (2026-10-22); the issues one follows the /api/issues
- * contract from the plan. Each has a few unknown fields sprinkled in.
+ * Sample feads wire payloads shared by the decoder and bridge tests. The notifications and
+ * agentwatch ones follow the live API responses; the issues one follows the planned
+ * /api/issues contract. Each has a few unknown fields sprinkled in.
  */
 /** The shape of the live GET /api/agentwatch response, plus a few unknown fields. */
 export const AGENTWATCH_FIXTURE = {

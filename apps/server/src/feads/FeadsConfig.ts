@@ -1,8 +1,7 @@
 /**
- * Pure pieces of the feads integration: how the stored config and the
- * environment combine into the configuration in force, URL normalisation, and
- * the decoder for the identity probe. No I/O, so these are the unit-tested
- * surface; `FeadsService` is the thin effectful shell around them.
+ * Pure pieces of the feads integration: how the stored config and the environment combine
+ * into the configuration in force, URL normalisation, and the decoder for the identity probe.
+ * No I/O, so these are the unit-tested surface; `FeadsService` is the effectful shell.
  *
  * @module FeadsConfig
  */

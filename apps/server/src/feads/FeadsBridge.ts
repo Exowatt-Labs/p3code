@@ -1,12 +1,7 @@
 /**
- * FeadsBridge - the server-side poller behind the /agents feads panels.
- *
- * While a token is configured it reads Agentwatch, the actor's in-progress
- * beads and the unread inbox from feads on the FeadsPollSchedule cadence, and
- * republishes each as a snapshot stream. Doors feads has not opened yet (404)
- * degrade to `available: false`; transport errors keep the last good rows and
- * back off. The one write is `ackNotifications`, which also refreshes the inbox
- * straight away.
+ * FeadsBridge - the server-side poller behind the /agents feads panels. While a token is
+ * configured it reads Agentwatch, the in-progress beads and the unread inbox. A 404 door
+ * degrades to `available: false`; transport errors keep the last good rows and back off.
  *
  * @module FeadsBridge
  */

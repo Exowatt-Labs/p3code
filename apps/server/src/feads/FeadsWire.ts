@@ -1,11 +1,7 @@
 /**
- * feads wire format → P3 contract shapes.
- *
- * The three bearer-authenticated doors the poller reads (`/api/agentwatch`,
- * `/api/issues`, `/api/notifications`) are decoded here with deliberately loose
- * schemas: every field optional, unknown fields ignored, timestamps accepted as
- * epoch ms or ISO. A 404 is a door feads has not opened yet and becomes
- * `missing`, never a failure.
+ * feads wire format → P3 contract shapes. The poller's doors (`/api/agentwatch`,
+ * `/api/issues`, `/api/notifications`) are decoded with loose schemas: fields optional,
+ * unknown fields ignored. A 404 is a door feads has not opened yet and becomes `missing`.
  *
  * @module FeadsWire
  */

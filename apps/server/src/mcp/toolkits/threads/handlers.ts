@@ -291,10 +291,8 @@ export function threadsPendingRequests(
 
 /**
  * Re-key an agent's answers onto the question ids the thread actually used.
- * Providers use free-form ids (Claude uses the question text), and a
- * coordinator may key by a word. Ids that already match pass through; an
- * unknown key lands on the id it names case-insensitively, or on the only
- * question when there is just one.
+ * Ids that already match pass through; an unknown key lands on the id it names
+ * case-insensitively, or on the only question when there is just one.
  */
 export function threadsNormalizeAnswers(
   answers: ProviderUserInputAnswers,
@@ -341,7 +339,7 @@ export function threadsListenSummary(
   milestone: ThreadsMilestone,
   status: ThreadsThreadStatus,
 ): string {
-  const head = `${milestone} — "${status.title}"`;
+  const head = `${milestone}: "${status.title}"`;
   switch (milestone) {
     case "needs-you": {
       const waiting = status.hasPendingApprovals
@@ -358,7 +356,7 @@ export function threadsListenSummary(
             : request.prompt,
         )
         .join("; ");
-      return asked.length > 0 ? `${head}: ${waiting} — ${asked}` : `${head}: ${waiting}`;
+      return asked.length > 0 ? `${head}: ${waiting}: ${asked}` : `${head}: ${waiting}`;
     }
     case "failed":
       return status.lastError

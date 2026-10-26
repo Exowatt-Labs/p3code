@@ -1,9 +1,7 @@
-// Exowatt distro: handlers for the client-settings push toolkit.
-//
-// The push is one server setting (`exowattClientSettingsPush`) written through
-// the ordinary settings patch, so it persists, streams to every connected
-// client with the rest of the server config, and is redacted like everything
-// else. `setAt` is the generation clients key their once-only apply on.
+// Exowatt distro: handlers for the client-settings push toolkit. The push is one server
+// setting (`exowattClientSettingsPush`) written through the ordinary settings patch, so it
+// persists, streams to every connected client, and is redacted like everything else.
+// `setAt` is the generation clients key their once-only apply on.
 import {
   type ClientSettingsApplyInput,
   type ClientSettingsApplyResult,

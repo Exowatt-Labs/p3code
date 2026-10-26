@@ -366,7 +366,9 @@ export function SavedBackendListRow({
           serverVersion: lastDescriptor?.serverVersion,
           targetVersion: APP_VERSION,
         }) ? (
-          <span className="text-muted-foreground text-xs">{EXOWATT_P3_SERVER_UPDATE_GUIDANCE}.</span>
+          <span className="text-muted-foreground text-xs">
+            {EXOWATT_P3_SERVER_UPDATE_GUIDANCE}.
+          </span>
         ) : (
           <OutdatedServerUpdateAction
             environmentId={environmentId}

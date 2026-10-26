@@ -1,26 +1,24 @@
 // @effect-diagnostics nodeBuiltinImport:off - boots the packed CLI as a real child process.
-// @effect-diagnostics globalDate:off - Date.now only bounds the readiness poll.
 // @effect-diagnostics globalFetch:off - plain fetch probes the child from outside any Effect runtime.
-// @effect-diagnostics globalTimers:off - plain timers pace the poll and the kill grace period.
+// @effect-diagnostics globalTimers:off - a plain timer bounds the kill grace period.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 
 /**
- * Exowatt: the shipped artifact is the packed `dist/bin.mjs`, not `src/bin.ts`.
- * Third-party packages bundle differently from how plain Node loads them (the
- * jsonc-parser UMD entry survived bundling as a runtime `require("./impl/*")`
- * and crash-looped every packed server), and no other test exercises that
- * bundle. Pack into a scratch directory, boot it the way the desktop app and the
- * remote installer do, and require it to answer HTTP.
+ * Exowatt: the shipped artifact is the packed `dist/bin.mjs`, not `src/bin.ts`, and bundling
+ * changes how third-party packages load (jsonc-parser's UMD entry crash-looped packed servers).
+ * Pack into a scratch directory, boot it the way the desktop app and the remote installer do,
+ * and require it to answer HTTP.
  */
 
 const serverRoot = NodePath.resolve(import.meta.dirname, "..");
 const vpBin = NodePath.join(serverRoot, "node_modules", ".bin", "vp");
-const READY_TIMEOUT_MS = 45_000;
+// `serve` prints this once the HTTP listener is bound.
+const READY_PATTERN = /server is ready/iu;
 
 function run(command: string, args: ReadonlyArray<string>, cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -72,8 +70,28 @@ async function answersHttp(port: number): Promise<boolean> {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+// Settles on the server's own readiness line, or rejects if the process exits first.
+function waitForReady(child: NodeChildProcess.ChildProcess, output: () => string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const settle = (finish: () => void) => {
+      child.stdout?.off("data", onData);
+      child.stderr?.off("data", onData);
+      child.off("exit", onExit);
+      finish();
+    };
+    const onData = () => {
+      if (READY_PATTERN.test(output())) settle(resolve);
+    };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) =>
+      settle(() =>
+        reject(
+          new Error(`server exited before listening (code=${code} signal=${signal}):\n${output()}`),
+        ),
+      );
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", onData);
+    child.once("exit", onExit);
+  });
 }
 
 it("packed server bundle boots under the running Node and serves HTTP", async () => {
@@ -123,27 +141,18 @@ it("packed server bundle boots under the running Node and serves HTTP", async ()
     child.stderr?.on("data", (chunk: Buffer) => {
       output += chunk.toString();
     });
-    const process_ = child;
-    const hasExited = () => process_.exitCode !== null || process_.signalCode !== null;
-
-    const deadline = Date.now() + READY_TIMEOUT_MS;
-    let ready = false;
-    while (!ready && Date.now() < deadline && !hasExited()) {
-      ready = await answersHttp(port);
-      if (!ready) {
-        await sleep(250);
-      }
+    await waitForReady(child, () => output);
+    // The readiness line can print just before the router takes its first request.
+    try {
+      await expect.poll(() => answersHttp(port)).toBe(true);
+    } catch (cause) {
+      throw new Error(`server did not answer on 127.0.0.1:${port}:\n${output}`, { cause });
     }
-    assert.isTrue(
-      ready,
-      hasExited()
-        ? `server exited before listening (code=${process_.exitCode} signal=${process_.signalCode}):\n${output}`
-        : `server did not answer on 127.0.0.1:${port} within ${READY_TIMEOUT_MS}ms:\n${output}`,
-    );
   } finally {
     if (child && child.exitCode === null) {
       child.kill("SIGTERM");
       await new Promise<void>((resolve) => {
+        // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- A server that ignores SIGTERM must not leak; the SIGKILL fallback is cleanup, not a test milestone.
         const timer = setTimeout(() => {
           child?.kill("SIGKILL");
           resolve();
@@ -156,4 +165,4 @@ it("packed server bundle boots under the running Node and serves HTTP", async ()
     }
     NodeFS.rmSync(scratch, { recursive: true, force: true });
   }
-}, 120_000);
+});

@@ -1,15 +1,7 @@
-// Exowatt distro: the harness / connector / feads MCP toolkit.
-//
-// One tool per action the Customize › MCP, Skills, Plugins and Extensions
-// pages and the Settings › Integrations feads card offer, so an outside coding
-// agent can set its own machine up instead of walking a human through the UI.
-// Every tool wraps the same server module the matching WebSocket RPC calls
-// (`exowattHarnessConfig.ts`, `exowattConnectors.ts`, `feads/`), and the
-// inputs are those RPCs' schemas verbatim.
-//
-// Tool names are a wire contract; keep them stable. These tools reconfigure
-// harnesses and mint credentials, so the handlers refuse anything but a
-// human-minted `t3 agent token` session.
+// Exowatt distro: the harness / connector / feads MCP toolkit, one tool per action on the
+// Customize › MCP, Skills, Plugins and Extensions pages and the Settings › Integrations feads
+// card. Inputs are those RPCs' schemas verbatim. Tool names are a wire contract; keep them
+// stable. Handlers refuse anything but a human-minted `t3 agent token` session.
 import {
   ExowattConnectorAddInput,
   ExowattConnectorAddResult,
@@ -94,7 +86,7 @@ export const HarnessMcpAddTool = Tool.make("harness_mcp_add", {
 
 export const HarnessMcpToggleTool = Tool.make("harness_mcp_toggle", {
   description:
-    "Enable or disable one MCP server in a harness. Phi is toggled through its own control CLI, the other harnesses by editing their config; harnesses with no stable enable/disable setting refuse. `inventory` is the refreshed config inventory, and is null for Phi, which owns effective state itself — read it back with harness_mcp_status.",
+    "Enable or disable one MCP server in a harness. Phi is toggled through its own control CLI, the other harnesses by editing their config; harnesses with no stable enable/disable setting refuse. `inventory` is the refreshed config inventory, and is null for Phi, which owns effective state itself; read it back with harness_mcp_status.",
   parameters: ExowattHarnessMcpToggleInput,
   success: ExowattHarnessMcpToggleResult,
   failure: HarnessToolError,
@@ -106,7 +98,7 @@ export const HarnessMcpToggleTool = Tool.make("harness_mcp_toggle", {
 
 export const HarnessMcpStatusTool = Tool.make("harness_mcp_status", {
   description:
-    "A harness's runtime view of its MCP servers. Phi: whether each is enabled, its credential state (valid, expired, absent), whether it needs an OAuth login, a login already running, and any config error that made Phi drop the server at load time. Claude Code: every server `claude mcp list` health-checks — including the claude.ai connectors (Gmail, Slack, Drive, …) that live in the person's claude.ai account and appear in no config file, marked `managedBy: \"claude.ai\"` — with `connectionError` when a server was unreachable; that answer is cached for about 90 seconds unless `refresh` is set. Codex: every server in its config with its `codex mcp list --json` auth state (`needsLogin` for an OAuth server without a credential); no health check. `available: false` means the harness has no such CLI, or is none of Phi, Claude Code and Codex. Read-only.",
+    "A harness's runtime view of its MCP servers. Phi: whether each is enabled, its credential state (valid, expired, absent), whether it needs an OAuth login, a login already running, and any config error that made Phi drop the server at load time. Claude Code: every server `claude mcp list` health-checks, including the claude.ai connectors (Gmail, Slack, Drive, …) that live in the person's claude.ai account and appear in no config file, marked `managedBy: \"claude.ai\"`, with `connectionError` when a server was unreachable; that answer is cached for about 90 seconds unless `refresh` is set. Codex: every server in its config with its `codex mcp list --json` auth state (`needsLogin` for an OAuth server without a credential); no health check. `available: false` means the harness has no such CLI, or is none of Phi, Claude Code and Codex. Read-only.",
   parameters: ExowattHarnessMcpStatusInput,
   success: ExowattHarnessMcpStatusResult,
   failure: HarnessToolError,
@@ -155,7 +147,7 @@ export const HarnessAssetToggleTool = Tool.make("harness_asset_toggle", {
 
 export const ConnectorListTool = Tool.make("connector_list", {
   description:
-    "The Exowatt MCP connector catalog P3 offers — this P3 server itself, feads, team activity — with the url P3 would write, whether it needs a token, which harnesses already have it configured, and which ones connector_add would accept. Read-only.",
+    "The Exowatt MCP connector catalog P3 offers (this P3 server itself, feads, team activity), with the url P3 would write, whether it needs a token, which harnesses already have it configured, and which ones connector_add would accept. Read-only.",
   parameters: Tool.EmptyParams,
   success: ExowattConnectorListResult,
   failure: HarnessToolError,
@@ -179,7 +171,7 @@ export const ConnectorAddTool = Tool.make("connector_add", {
 
 export const ConnectorReconcileTool = Tool.make("connector_reconcile", {
   description:
-    "Run the auto-connect reconciliation now: for every harness installed on this machine, make sure its config has a `p3` MCP entry pointing at this server's `/mcp` with a token that is still valid, minting and rotating as needed. Returns one row per harness saying what happened (`added`, `moved`, `rotated`, `unchanged`, `skipped`, `failed`). Idempotent — a machine that is already connected is not rewritten. Does nothing when the `exowattAutoConnectHarnesses` setting is off, on a dev server, or before this server has recorded its own origin.",
+    "Run the auto-connect reconciliation now: for every harness installed on this machine, make sure its config has a `p3` MCP entry pointing at this server's `/mcp` with a token that is still valid, minting and rotating as needed. Returns one row per harness saying what happened (`added`, `moved`, `rotated`, `unchanged`, `skipped`, `failed`). Idempotent: a machine that is already connected is not rewritten. Does nothing when the `exowattAutoConnectHarnesses` setting is off, on a dev server, or before this server has recorded its own origin.",
   parameters: Tool.EmptyParams,
   success: ExowattConnectorAutoConnectReport,
   failure: HarnessToolError,
@@ -204,7 +196,7 @@ export const FeadsStatusTool = Tool.make("feads_status", {
 
 export const FeadsConfigureTool = Tool.make("feads_configure", {
   description:
-    "Point this P3 server at feads: store an agent token, and optionally a base url and default board. The token is write-only — it goes to the server's secret store and no tool ever reads it back. Pass only the fields to change; omitting `token` keeps the stored one.",
+    "Point this P3 server at feads: store an agent token, and optionally a base url and default board. The token is write-only: it goes to the server's secret store and no tool ever reads it back. Pass only the fields to change; omitting `token` keeps the stored one.",
   parameters: ExowattFeadsConfigureInput,
   success: ExowattFeadsStatus,
   failure: HarnessToolError,
@@ -265,7 +257,7 @@ export const FeadsMyIssuesTool = Tool.make("feads_my_issues", {
 
 export const FeadsInboxTool = Tool.make("feads_inbox", {
   description:
-    "The latest feads notification inbox snapshot for this server's actor — mentions, assignments, comments on owned beads — with the unread count and a dashboard link per row. Read-only, and served from the poller's last good result.",
+    "The latest feads notification inbox snapshot for this server's actor (mentions, assignments, comments on owned beads), with the unread count and a dashboard link per row. Read-only, and served from the poller's last good result.",
   parameters: Tool.EmptyParams,
   success: ExowattFeadsInboxSnapshot,
   failure: HarnessToolError,

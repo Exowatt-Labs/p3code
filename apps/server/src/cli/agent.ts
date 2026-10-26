@@ -1,11 +1,7 @@
-// Exowatt distro: `t3 agent token` — mint a bearer session for a coding agent
-// and print the MCP config that lets it drive this server's thread tools.
-//
-// It is `t3 auth session issue` with agent-shaped defaults (standard client
-// scopes, a 30-day TTL, a label the Authorized Clients UI can show) plus the
-// origin of the running server read from `server-runtime.json`, so the output
-// is paste-ready. Revocation is unchanged: `t3 auth session revoke <id>` or
-// the Authorized Clients page.
+// Exowatt distro: `t3 agent token` mints a bearer session for a coding agent and prints
+// the MCP config that lets it drive this server's thread tools. It is `t3 auth session
+// issue` with agent-shaped defaults (standard client scopes, 30-day TTL, a label for
+// Authorized Clients) plus the origin of the running server, so the output is paste-ready.
 import { AuthStandardClientScopes } from "@t3tools/contracts";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";

@@ -1,12 +1,7 @@
 /**
- * The brief a bead becomes when it is opened as a P3 thread.
- *
- * Pure on purpose: the first user message of the new thread is built here from
- * whatever the server knows about the bead, so the same builder can back an MCP
- * tool later without a second copy of the wording. Everything except the id is
- * optional — feads' own `show`/`comments` tools are the usual source, the
- * poller's listing row and an inbox notification the fallbacks — so a bead the
- * server could only half read still produces a usable brief.
+ * The brief a bead becomes when it is opened as a P3 thread. Pure on purpose: built from
+ * whatever the server knows about the bead (everything except the id is optional), so a
+ * half-read bead still produces a usable brief and an MCP tool can reuse the builder.
  *
  * @module FeadsBeadBrief
  */
@@ -102,7 +97,7 @@ function renderComments(comments: ReadonlyArray<FeadsBeadComment>): string | nul
   if (rendered.length === 0) return null;
   const omitted = comments.length - recent.length;
   return omitted > 0
-    ? `${rendered.join("\n")}\n\n(${omitted} older comment${omitted === 1 ? "" : "s"} not shown — read the bead for the rest.)`
+    ? `${rendered.join("\n")}\n\n(${omitted} older comment${omitted === 1 ? "" : "s"} not shown; read the bead for the rest.)`
     : rendered.join("\n");
 }
 
@@ -140,7 +135,7 @@ export function buildFeadsBeadBrief(input: FeadsBeadBriefInput): FeadsBeadBrief 
       ? null
       : // The poller's row carries no long-form fields, so the agent has to go
         // and read them; saying so beats a brief that pretends to be complete.
-        "This brief carries only what the board listing exposes — reading the bead " +
+        "This brief carries only what the board listing exposes: reading the bead " +
         "itself failed or returned nothing. Read it before you start: the dashboard " +
         "link above, or `show`/`comments` on the feads MCP server.",
     "Work this item; keep its feads state honest (in_progress now, close when it lands) " +

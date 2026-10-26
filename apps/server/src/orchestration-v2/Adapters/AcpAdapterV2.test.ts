@@ -4588,7 +4588,6 @@ describe("AcpAdapterV2", () => {
           new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
         );
         const baseClock = yield* Clock.Clock;
-        const promptSettled = yield* Deferred.make<void>();
         const finalizeScheduled = yield* Deferred.make<void>();
         const finalizationClockRead = yield* Deferred.make<void>();
         const releaseFinalizationClockRead = yield* Deferred.make<void>();

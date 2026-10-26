@@ -183,12 +183,10 @@ export const startsThreads = <P, A, E, R>(
   );
 
 /**
- * exowatt: the P3 toolkits (Threads, Hub, focus, settings, harness, client
- * settings). Their access rule is the "command-center" capability, which only
- * P3 grants: to `t3 agent token` environment sessions, and to provider
- * sessions while the user's agent-tool settings allow it. OAuth clients never
- * hold it. `refuse` builds the toolkit's own error, so the refusal keeps the
- * shape its tools advertise; handlers may still apply narrower rules.
+ * exowatt: the P3 toolkits (Threads, Hub, focus, settings, harness, client settings).
+ * Their access rule is the "command-center" capability, which only P3 grants: to `t3 agent
+ * token` environment sessions, and to provider sessions while the user's agent-tool
+ * settings allow it. OAuth clients never hold it. `refuse` builds the toolkit's own error.
  */
 export const usesCommandCenter = <P, A, E, R, F>(
   refuse: () => F,

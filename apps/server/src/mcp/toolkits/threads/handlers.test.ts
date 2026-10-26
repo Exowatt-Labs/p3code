@@ -404,7 +404,7 @@ describe("threadsListenSummary", () => {
     );
     assert.strictEqual(
       threadsListenSummary("needs-you", status),
-      'needs-you — "Worker": waiting for an approval — Run tests (Allow / Deny)',
+      'needs-you: "Worker": waiting for an approval: Run tests (Allow / Deny)',
     );
     assert.strictEqual(threadsMilestone("idle"), null);
     assert.strictEqual(threadsMilestone("archived"), "finished");
@@ -947,7 +947,7 @@ describe("Threads toolkit handlers", () => {
       yield* PubSub.publish(harness.events, { threadId: WORKER } as OrchestrationV2DomainEvent);
       const result = yield* Fiber.join(fiber);
       assert.strictEqual(result.milestone, "failed");
-      assert.strictEqual(result.summary, `failed — "Thread ${WORKER}": boom`);
+      assert.strictEqual(result.summary, `failed: "Thread ${WORKER}": boom`);
     }),
   );
 });

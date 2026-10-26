@@ -1,11 +1,7 @@
 /**
- * FeadsService - the server-side home of the feads integration's configuration.
- *
- * Owns the stored token / server URL / default board (one JSON entry in the
- * server secret store), folds in the `P3_FEADS_*` environment overrides, and
- * publishes an `ExowattFeadsStatus` snapshot that never carries the token. The
- * identity probe (`test`) is the only network call here; polling lives in the
- * FeadsBridge and reports back through `recordPoll`.
+ * FeadsService - server-side home of the feads configuration: the stored token / server URL /
+ * default board plus `P3_FEADS_*` overrides. Its `ExowattFeadsStatus` snapshot never carries
+ * the token; polling lives in FeadsBridge and reports back through `recordPoll`.
  *
  * @module FeadsService
  */
