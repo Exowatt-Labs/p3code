@@ -5,6 +5,8 @@
  */
 
 export const EXOWATT_CHANGELOG_NEXT_VERSION = "next";
+export const EXOWATT_CHANGELOG_ROUTE = "/changelog" as const;
+export const EXOWATT_CHANGELOG_LABEL = "What's new";
 
 export interface ExowattChangelogRelease {
   /** `0.0.38-exowatt.23`, or `next` for the entry the next release will carry. */
@@ -28,6 +30,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "P3 Code's own panels now match the new design: the Hub is flatter, the Session state card after a Phi turn looks like the plan card, and nested subagent rows and the Orchestrator board use the sidebar's status colors and section headers.",
       "Buttons filled with your P3 accent now use dark text where white was hard to read, and a named or imported theme (Grove, a VS Code theme) keeps its own button color. Customize › Appearance says when a theme is overriding the accent.",
       "Status-light blink (Customize › Appearance › Motion) works again: it sets how fast the sidebar's Working lights pulse, or stops them.",
+      "The bottom of the sidebar now shows only the update button. Settings, Usage, Pull requests, What's new and the version moved to a P3 Code menu in the command palette (⌘K, or ⋯ More on a phone) and to Settings › General › About.",
     ],
   },
   {

@@ -26,6 +26,7 @@ import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
+import { ExowattAboutSettingsRows } from "../exowatt/ExowattAboutSettingsRows";
 import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
@@ -1817,6 +1818,8 @@ export function GeneralSettingsPanel() {
             />
           </>
         )}
+        {/* exowatt: the build, What's new and logs left the sidebar footer for here. */}
+        <ExowattAboutSettingsRows />
         <MobileAppSettingsRow />
         <SettingsRow
           {...searchableSetting("privacy-policy")}

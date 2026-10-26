@@ -101,7 +101,7 @@ dev Electron exposes the Chrome DevTools Protocol on `127.0.0.1:9333`
 (`P3_DEV_REMOTE_DEBUGGING_PORT`, `0` disables) — `GET /json` lists the page,
 then `Runtime.evaluate` / `Page.captureScreenshot` over its websocket.
 
-The sidebar footer shows the commit the launch started from (`P3 dev·<sha>`).
+Settings › General › About (P3 Code build) and the palette's **About P3 Code** show the commit the launch started from (`P3 Code dev @ <sha>`).
 Logs live in `~/Library/Logs/P3 Code Dev/` (`dev-latest.log`,
 `server-watch.log`, `launcher.log`).
 `P3_DEV_UPDATE_ONLY=1 "/Applications/P3 Code Dev.app/Contents/MacOS/p3-code-dev"`
@@ -134,7 +134,7 @@ collide.
 
 ## Changelog (What's new)
 
-The sidebar footer's **What's new** button (and the palette command) opens
+**What's new** (in the command palette's P3 Code menu, ⌘K or ⋯ More on a phone, and in Settings › General › About) opens
 `/changelog`, a scrollable feed of every P3 Code release rendered from
 [`apps/web/src/components/exowatt/exowattChangelog.ts`](../apps/web/src/components/exowatt/exowattChangelog.ts).
 

@@ -672,6 +672,24 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["phone tablet iPhone iPad iOS Android App Store Google Play QR"],
   },
   {
+    id: "exowatt-build",
+    title: "P3 Code build",
+    to: "/settings/general",
+    searchTerms: ["about version build release copy t3 code p3"],
+  },
+  {
+    id: "exowatt-whats-new",
+    title: "What's new",
+    to: "/settings/general",
+    searchTerms: ["changelog release notes updates new features"],
+  },
+  {
+    id: "exowatt-logs",
+    title: "Logs",
+    to: "/settings/general",
+    searchTerms: ["log folder diagnostics debug trace bug report"],
+  },
+  {
     id: "privacy-policy",
     title: "Privacy policy",
     to: "/settings/general",

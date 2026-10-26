@@ -51,6 +51,7 @@ import {
 } from "@t3tools/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  CircleEllipsisIcon,
   ArrowLeftIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -244,8 +245,14 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
-import { EXOWATT_CHANGELOG_LABEL, EXOWATT_CHANGELOG_ROUTE } from "./exowatt/ExowattChangelogButton";
+import { EXOWATT_CHANGELOG_LABEL, EXOWATT_CHANGELOG_ROUTE } from "./exowatt/exowattChangelog";
 import { useExowattOpenLogs } from "./exowatt/ExowattLogsButton";
+import {
+  buildExowattPaletteMenu,
+  EXOWATT_PALETTE_MENU_GROUP,
+  EXOWATT_PALETTE_MENU_TITLE,
+  makeExowattAboutItem,
+} from "./exowatt/exowattPaletteMenu";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -392,6 +399,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           openNewThreadIn();
         } else if (detail.open === "add-project") {
           openAddProject();
+        } else if (detail.open === "exowatt-menu") {
+          dispatch({ _tag: "OpenExowattMenu" });
         } else if (detail.query !== undefined) {
           dispatch({
             _tag: "OpenSearch",
@@ -1550,6 +1559,14 @@ function OpenCommandPaletteDialog(props: {
           groups: [{ value: "themes", label: "Change theme", items: [] }],
         });
         return;
+      case "exowatt-menu":
+        pushPaletteView({
+          addonIcon: <CircleEllipsisIcon className={ADDON_ICON_CLASS} />,
+          groups: [
+            { value: EXOWATT_PALETTE_MENU_GROUP, label: EXOWATT_PALETTE_MENU_TITLE, items: [] },
+          ],
+        });
+        return;
     }
   });
   useLayoutEffect(() => {
@@ -1719,6 +1736,10 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  // exowatt: the sidebar footer keeps only update controls; its utilities live in this menu.
+  actionItems.push(makeExowattAboutItem());
+  const exowattMenuItem = buildExowattPaletteMenu(actionItems);
+  actionItems.unshift(exowattMenuItem);
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems });
   // Every setting goes to the palette's own matcher, so settings get the same
   // word starts and typo tolerance as threads.
@@ -1755,7 +1776,9 @@ function OpenCommandPaletteDialog(props: {
         ? changeThemeItem.groups
         : currentView?.groups[0]?.value === "appearance"
           ? changeAppearanceItem.groups
-          : (currentView?.groups ?? rootGroups);
+          : currentView?.groups[0]?.value === EXOWATT_PALETTE_MENU_GROUP
+            ? exowattMenuItem.groups
+            : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
