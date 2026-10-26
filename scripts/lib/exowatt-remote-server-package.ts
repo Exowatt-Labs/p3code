@@ -1,9 +1,6 @@
-// Exowatt distro: the P3 desktop ships its own server build as an npm-style
-// tarball so SSH remotes run the P3 server (with the Phi adapter) instead of
-// installing upstream `t3@<version>` from the public npm registry. The P3
-// repository is private, so a GitHub release asset cannot be fetched from a
-// remote host without credentials; the desktop streams this tarball over the
-// existing SSH session instead (see packages/ssh/src/exowattRemoteServer.ts).
+// Exowatt distro: the P3 desktop ships its server build as an npm-style tarball so SSH remotes run
+// the P3 server (with Phi) instead of upstream `t3@<version>` from npm. The repo is private, so the
+// desktop streams the tarball over the SSH session (packages/ssh/src/exowattRemoteServer.ts).
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -58,12 +55,9 @@ export interface ExowattRemoteServerPackageJson {
 }
 
 /**
- * The server bundle inlines everything except the CLI runtime externals (the
- * same split upstream's self-contained CLI archive ships), so the manifest
- * lists only those: the rest, including `workspace:*` provider packages, would
- * make the remote `npm install` fail. `catalog:` specs are already resolved by
- * the caller, and the version is the P3 release version so a remote install is
- * pinned to exactly the desktop build that shipped it.
+ * The bundle inlines everything except the CLI runtime externals, so the manifest lists only those
+ * (anything else, e.g. `workspace:*` providers, breaks the remote `npm install`). `catalog:` specs
+ * arrive resolved, and the version pins the remote install to the desktop build that shipped it.
  */
 export function buildExowattRemoteServerPackageJson(input: {
   readonly version: string;

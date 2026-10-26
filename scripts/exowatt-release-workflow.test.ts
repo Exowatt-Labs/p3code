@@ -42,7 +42,7 @@ interface ReleaseWorkflow {
 const workflowPath = NodeURL.fileURLToPath(
   new URL("../.github/workflows/exowatt-release.yml", import.meta.url),
 );
-const workflow = Schema.decodeUnknownSync(fromYaml(Schema.Unknown))(
+const workflow = Schema.decodeSync(fromYaml(Schema.Unknown))(
   NodeFS.readFileSync(workflowPath, "utf8"),
 ) as ReleaseWorkflow;
 const release = workflow.jobs.release;

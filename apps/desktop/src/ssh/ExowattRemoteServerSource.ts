@@ -1,9 +1,6 @@
-// Exowatt distro: locates the P3 server tarball a desktop can install on SSH
-// remotes. Packaged builds ship it under `Contents/Resources/p3-server/`
-// (staged by scripts/lib/exowatt-remote-server-package.ts); dev builds may
-// pack one into `apps/desktop/dev-resources/p3-server/` with
-// `pnpm exowatt:pack-dev-server`. Either way the remote never runs upstream's
-// `npx t3@<version>` (packages/ssh/src/exowattRemoteServer.ts).
+// Exowatt distro: locates the P3 server tarball a desktop installs on SSH remotes: packaged under
+// `Contents/Resources/p3-server/`, or in dev `apps/desktop/dev-resources/p3-server/` from
+// `pnpm exowatt:pack-dev-server`. The remote never runs upstream's `npx t3@<version>`.
 import {
   EXOWATT_DEV_SERVER_VERSION_PREFIX,
   EXOWATT_P3_SERVER_COMPAT,

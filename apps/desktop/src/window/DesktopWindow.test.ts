@@ -473,6 +473,83 @@ describe("DesktopWindow", () => {
     );
   });
 
+  it("recognizes opaque same-app renderer navigations", () => {
+    assert.isTrue(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "t3code://app/settings/connections",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "t3code://app/env-a/thread-1",
+      }),
+    );
+    for (const navigationUrl of [
+      "t3code://app/settings/connections",
+      "t3code://app/customize/appearance",
+      "http://127.0.0.1:3773/settings/connections",
+      "http://127.0.0.1:3773/customize/appearance",
+      "http://127.0.0.1:3773/draft/draft-1",
+    ]) {
+      assert.isFalse(
+        DesktopWindow.isApplicationThreadNavigationUrl({
+          applicationUrl: "t3code://app/",
+          navigationUrl,
+        }),
+      );
+    }
+    assert.isTrue(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "p3://thread/thread-1",
+      }),
+    );
+    assert.isTrue(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "http://127.0.0.1:3773/env-a/thread-1",
+      }),
+    );
+    assert.isTrue(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "http://127.0.0.1:3773/oauth/callback",
+        navigationUrl: "http://127.0.0.1:3773/oauth/callback#/env-a/thread-1",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "http://127.0.0.1:3000/admin/users",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "https://accounts.microsoft.com/oauth",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "https://accounts.microsoft.com/oauth",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isSameOriginRendererNavigation({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "not a url",
+      }),
+    );
+    assert.isFalse(
+      DesktopWindow.isApplicationThreadNavigationUrl({
+        applicationUrl: "t3code://app/",
+        navigationUrl: "https://accounts.microsoft.com/oauth",
+      }),
+    );
+  });
+
   it.effect(
     "opens and reopens the window without backend readiness when local execution is disabled",
     () =>

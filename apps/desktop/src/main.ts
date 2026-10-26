@@ -88,13 +88,10 @@ if (process.argv.includes("--version")) {
   Electron.app.exit(0);
 }
 
-// exowatt: an unpackaged dev build that runs against the installed app's state
-// (T3CODE_HOME=~/.t3, see exowatt/dev-launcher) must also decrypt that state.
-// Electron derives the macOS Keychain item for safeStorage ("<name> Safe
-// Storage") from app.name before `ready`; the packaged build's name is "t3code"
-// (scripts/build-desktop-artifact.ts) while a dev binary reports "Electron", so
-// the connection catalog and saved environments would be unreadable. Must run
-// synchronously at module load, before Electron finishes pre-ready init.
+// exowatt: a dev build running on the installed app's state (exowatt/dev-launcher) must decrypt it.
+// safeStorage's Keychain item ("<name> Safe Storage") comes from app.name before `ready`: packaged
+// "t3code", dev "Electron". So the override sets the name synchronously at module load, before
+// Electron finishes pre-ready init.
 const keychainAppNameOverride = process.env.T3CODE_DESKTOP_KEYCHAIN_APP_NAME?.trim();
 if (keychainAppNameOverride && !Electron.app.isPackaged) {
   Electron.app.setName(keychainAppNameOverride);

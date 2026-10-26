@@ -38,6 +38,24 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  // exowatt: the desktop identity is P3 Code in development and production.
+  it.effect("carries the P3 Code identity in development and production", () =>
+    Effect.gen(function* () {
+      const development = yield* makeEnvironment(
+        {},
+        { T3CODE_HOME: "/tmp/t3", VITE_DEV_SERVER_URL: "http://localhost:5173" },
+      );
+      assert.equal(development.branding.baseName, "P3 Code");
+      assert.equal(development.displayName, "P3 Code (Dev)");
+      assert.equal(development.appUserModelId, "com.exowatt.p3code.dev");
+
+      const production = yield* makeEnvironment({}, { T3CODE_HOME: "/tmp/t3" });
+      assert.equal(production.branding.baseName, "P3 Code");
+      assert.equal(production.displayName, "P3 Code (Beta)");
+      assert.equal(production.appUserModelId, "com.exowatt.p3code");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

@@ -185,7 +185,46 @@ function buildConnectingSplashDataUrl(shouldUseDarkColors: boolean): string {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-function isSameOriginRendererNavigation(input: {
+function hasSameApplicationAuthority(application: URL, navigation: URL): boolean {
+  if (application.origin !== "null" && navigation.origin !== "null") {
+    return application.origin === navigation.origin;
+  }
+  return (
+    application.protocol === navigation.protocol &&
+    application.hostname === navigation.hostname &&
+    application.port === navigation.port
+  );
+}
+
+export function isApplicationThreadNavigationUrl(input: {
+  readonly applicationUrl: string;
+  readonly navigationUrl: string;
+}): boolean {
+  try {
+    const navigation = new URL(input.navigationUrl, input.applicationUrl);
+    if (navigation.protocol === "p3:" && navigation.hostname === "thread") {
+      return navigation.pathname.split("/").filter(Boolean).length === 1;
+    }
+
+    // App-owned renderer routes are handled by the delegated web navigation
+    // listener. Only the documented local server URL is unambiguously a thread
+    // link here; treating every same-app two-segment path as one breaks routes
+    // such as /settings/connections and /customize/appearance.
+    const isKnownLoopbackRoute =
+      (navigation.protocol === "http:" || navigation.protocol === "https:") &&
+      isLoopbackHost(navigation.hostname) &&
+      navigation.port === "3773";
+    if (!isKnownLoopbackRoute) return false;
+
+    const path = navigation.hash.startsWith("#/") ? navigation.hash.slice(1) : navigation.pathname;
+    const segments = path.split("/").filter(Boolean);
+    return segments.length === 2 && !isNonThreadApplicationRouteRoot(segments[0]!);
+  } catch {
+    return false;
+  }
+}
+
+export function isSameOriginRendererNavigation(input: {
   readonly applicationUrl: string;
   readonly navigationUrl: string;
 }): boolean {

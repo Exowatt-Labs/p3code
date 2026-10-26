@@ -160,6 +160,16 @@ export const make = Effect.gen(function* () {
       Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
       Effect.provide(runtimeContext),
     ),
+    runRemoteOperation: Effect.fn("desktop.ssh.runRemoteOperation")(
+      function* <T>(
+        target: DesktopSshEnvironmentTarget,
+        operation: SshTunnel.SshRemoteOperation<T>,
+      ) {
+        return yield* manager.runRemoteOperation(target, operation);
+      },
+      Effect.provideService(SshAuth.SshPasswordPrompt, passwordPrompt),
+      Effect.provide(runtimeContext),
+    ),
   });
 });
 

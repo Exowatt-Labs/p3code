@@ -207,6 +207,21 @@ const logShellEnvironmentCommandError = (
     }),
   );
 
+// exowatt: nushell has no `env -0`, so it gets only the allowlisted names.
+const isNushell = (shell: string): boolean => executableName(shell).toLowerCase().startsWith("nu");
+
+// exowatt: after upstream's allowlist capture, POSIX shells also dump the whole
+// login environment (`env -0`) for harness children (Phi/Feads credentials).
+const captureLoginShellEnvironmentCommand = (shell: string, names: ReadonlyArray<string>) =>
+  isNushell(shell)
+    ? buildEnvironmentCaptureCommand(shell, names)
+    : [
+        ...(names.length > 0 ? [buildEnvironmentCaptureCommand(shell, names)] : []),
+        `printf '\\0%s\\0' '${FULL_ENV_START_MARKER}'`,
+        "env -0",
+        `printf '\\0%s\\0' '${FULL_ENV_END_MARKER}'`,
+      ].join("; ");
+
 const captureWindowsEnvironmentCommand = (names: ReadonlyArray<string>) =>
   [
     "$ErrorActionPreference = 'Stop'",
@@ -341,15 +356,20 @@ interface LoginShellEnvironmentCapture {
 const readLoginShellEnvironment = (
   shell: string,
   names: ReadonlyArray<string>,
-): Effect.Effect<EnvironmentPatch, never, ChildProcessSpawner.ChildProcessSpawner> =>
-  names.length === 0
-    ? Effect.succeed({})
+): Effect.Effect<LoginShellEnvironmentCapture, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  names.length === 0 && isNushell(shell)
+    ? Effect.succeed({ allowlisted: {}, full: {} })
     : runCommandOutput({
         probe: "login-shell",
         command: shell,
-        args: ["-ilc", buildEnvironmentCaptureCommand(shell, names)],
+        args: ["-ilc", captureLoginShellEnvironmentCommand(shell, names)],
         timeout: LOGIN_SHELL_TIMEOUT,
-      }).pipe(Effect.map((output) => extractEnvironment(output, names)));
+      }).pipe(
+        Effect.map((output) => ({
+          allowlisted: extractEnvironment(output, names),
+          full: extractFullEnvironment(output),
+        })),
+      );
 
 const readLaunchctlPath = runCommandOutput({
   probe: "launchctl-path",
@@ -529,12 +549,9 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
 );
 
 /**
- * The harness base environment is the raw login-shell capture, but the allowlisted
- * names above were deliberately reconciled with the inherited desktop values (PATH
- * merged with the launcher PATH, an inherited SSH_AUTH_SOCK kept, the macOS UTF-8
- * locale fallback, a discovered DBus address). Harness children must see those
- * same resolved values, otherwise a phi found only through the launcher PATH becomes
- * unresolvable and the locale fix silently stops applying to agents.
+ * Harness children get the raw login-shell capture with the allowlisted names replaced by
+ * their reconciled desktop values (merged PATH, kept SSH_AUTH_SOCK, UTF-8 locale fallback),
+ * so a phi found only through the launcher PATH still resolves.
  */
 export const reconcileHarnessEnvironment = (
   fullEnvironment: EnvironmentPatch,
