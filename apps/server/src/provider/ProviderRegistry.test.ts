@@ -312,6 +312,7 @@ const layerTestNodeServices = Layer.mergeAll(
   Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
     endpoint: Effect.succeed("unused-private-pipe"),
   }),
+  HarnessLaunchEnvironment.layerTest({}),
   Layer.mock(CodexInstallation.CodexInstallation)({
     managedDirectory: "unused-managed-installation",
   }),
@@ -2066,7 +2067,15 @@ it.layer(
           decodeServerSettings(
             deepMerge(encodedDefaultServerSettings, {
               providerInstances: {
-                ...disabledDefaultSlots("codex", "claudeAgent", "cursor", "grok", "opencode"),
+                // exowatt: phi is a built-in driver and would otherwise be probed too.
+                ...disabledDefaultSlots(
+                  "codex",
+                  "claudeAgent",
+                  "cursor",
+                  "grok",
+                  "opencode",
+                  "phi",
+                ),
                 ghost_main: {
                   driver: "ghostDriver",
                   displayName: "A fork-only driver we don't ship",
@@ -2139,6 +2148,7 @@ it.layer(
             "antigravity",
             "pi",
             "muse",
+            "phi", // exowatt
           ),
           ...(instanceId ? { [instanceId]: { driver: "ghostDriver" } } : {}),
         },

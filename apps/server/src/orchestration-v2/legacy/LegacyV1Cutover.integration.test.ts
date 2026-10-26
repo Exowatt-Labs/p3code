@@ -557,29 +557,26 @@ const dispatchAndAwaitIdle = Effect.fn("LegacyV1Cutover.dispatchAndAwaitIdle")(f
   command: Parameters<Orchestrator.OrchestratorV2Shape["dispatch"]>[0],
 ) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const eventSink = yield* EventSink.EventSinkV2;
-  const isIdle = (projection: OrchestrationV2ThreadProjection) =>
-    projection.runs.every(
-      (run) => !["queued", "starting", "running", "waiting"].includes(run.status),
-    );
-  const afterSequence = yield* eventSink.latestSequence();
-  const current = yield* orchestrator.getThreadProjection(threadId);
-  if (isIdle(current)) {
-    return current;
-  }
-  // Projections commit with their events, so each later event is the only time to re-read.
-  const [idle] = yield* eventSink.stream({ afterSequence }).pipe(
-    Stream.mapEffect(() => orchestrator.getThreadProjection(threadId)),
-    Stream.filter(isIdle),
-    Stream.take(1),
-    Stream.runCollect,
+  const terminal = yield* orchestrator.streamDomainEvents.pipe(
+    Stream.filter(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.threadId === threadId &&
+        ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status),
+    ),
+    Stream.runHead,
+    Effect.forkScoped({ startImmediately: true }),
   );
-  if (idle === undefined) {
-    return yield* Effect.die(
-      new Error("Cutover test event stream ended before the thread went idle"),
-    );
+  yield* orchestrator.dispatch(command);
+  const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+  yield* worker.drain();
+  const event = yield* Fiber.join(terminal);
+  assert.equal(event._tag, "Some", "the dispatched continuation must emit a terminal receipt");
+  if (event._tag === "Some" && event.value.type === "run.updated") {
+    assert.equal(event.value.payload.status, "completed");
   }
-  return idle;
+  yield* worker.drain();
+  return yield* orchestrator.getThreadProjection(threadId);
 });
 
 const layerBoot = (input: {

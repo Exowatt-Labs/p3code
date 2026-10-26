@@ -1,14 +1,6 @@
-/**
- * Exowatt: the per-thread Font Awesome icon store.
- *
- * One row per thread whose icon has been picked (`ExowattThreadIconReactor`
- * writes them). `subscribe` emits every row once, then each upsert or removal
- * as it lands, so a client folds the feed into a map and an icon picked for a
- * subagent a second after it spawns reaches the sidebar without a refetch.
- *
- * Deliberately not part of the orchestration v2 event log: nothing in a
- * thread's run history depends on it, and it is P3-only presentation state.
- */
+// exowatt: per-thread Font Awesome icons, one row per picked thread. `subscribe` emits every
+// row, then each upsert/removal, so an icon picked just after a subagent spawns reaches the
+// sidebar without a refetch. Kept out of the v2 event log: P3-only presentation state.
 import {
   ExowattThreadIconsError,
   type ExowattThreadIcon,

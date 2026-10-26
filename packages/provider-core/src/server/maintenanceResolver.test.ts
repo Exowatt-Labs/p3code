@@ -127,6 +127,42 @@ function stdoutSpawner(
 }
 
 it.layer(NodeServices.layer)("providerMaintenance", (it) => {
+  it.effect("exowatt: reads latest from a versions manifest when the package name is a URL", () =>
+    resolveLatestProviderVersion(
+      makeProviderMaintenanceCapabilities({
+        provider: driver("phi"),
+        packageName: "https://forca.example/downloads/versions.json",
+        updateExecutable: "phi",
+        updateArgs: ["update", "--self"],
+        updateLockKey: "phi",
+      }),
+    ).pipe(
+      Effect.provide(ProviderLatestVersions.layer),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          expect(request.url).toBe("https://forca.example/downloads/versions.json");
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({ latest: { version: "0.83.0-exo.29", releaseId: "x" } }),
+            ),
+          );
+        }),
+      ),
+      Effect.map((version) => {
+        expect(version).toBe("0.83.0-exo.29");
+        expect(
+          createProviderVersionAdvisory({
+            driver: driver("phi"),
+            currentVersion: "0.83.0-exo.26",
+            latestVersion: version,
+          }).status,
+        ).toBe("behind_latest");
+      }),
+    ),
+  );
+
   it.effect("prefers the installer's own latest version over the npm registry", () =>
     resolveLatestProviderVersion({ ...manualPackageTool, latestVersion: "1.2.0" }).pipe(
       Effect.provide(ProviderLatestVersions.layer),
@@ -229,7 +265,7 @@ it.layer(NodeServices.layer)("providerMaintenance", (it) => {
       updateCommand: null,
       canUpdate: false,
       message:
-        "Version 2.1.117 is out. T3 Code runs /Applications/Tool.app/Contents/Resources/bin/package-tool; update it with the app or tool that installed it.",
+        "Version 2.1.117 is out. P3 Code runs /Applications/Tool.app/Contents/Resources/bin/package-tool; update it with the app or tool that installed it.",
     });
   });
 

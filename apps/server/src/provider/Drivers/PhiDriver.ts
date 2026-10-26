@@ -1,15 +1,7 @@
 /**
- * Exowatt: PhiDriver — `ProviderDriver` for Phi, Exowatt's Pi fork.
- *
- * Phi speaks Pi's RPC protocol, so this composes upstream's Pi stack
- * (packages/provider-pi): the orchestration adapter (`PhiAdapterV2`, a
- * flavored `makePiAdapterV2`), the Pi probe with Phi's branding and version
- * policy and Pi-backed text generation. What stays Phi's own
- * is distribution: Phi ships from the Forca feed and updates by re-running the
- * Forca installer.
- *
- * Phi state (sessions, settings, extensions, auth) lives in the user's own
- * `~/.pi/agent`, so continuation identity uses the default instance grouping.
+ * Exowatt: `ProviderDriver` for Phi on upstream's Pi stack (flavored adapter, probe, text generation).
+ * Phi's own part is distribution (Forca feed and installer). Phi state lives in `~/.pi/agent`, so
+ * continuation identity uses the default instance grouping.
  */
 import { PhiSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -83,13 +75,9 @@ export const PHI_PROVIDER_FLAVOR: PiProviderFlavor = {
     "Phi has no usable models. Run `phi` in a terminal and use /login, or configure an API key in ~/.pi/agent.",
 };
 
-// Latest version comes from the Forca versions feed (URL package name →
-// manifest lookup in maintenanceResolver). The update re-runs the Forca
-// installer: the standalone binary refuses `phi update --self` and names this
-// exact command as the way to update. Download first, then run, so a failed
-// download is an error rather than `sh` reading an empty pipe and exiting 0.
-// The installer picks the build from `uname -m`, which lies under Rosetta: on
-// a Mac that can run arm64, run it as arm64.
+// Latest version: the Forca versions feed. Updates re-run the Forca installer (the binary refuses
+// `phi update --self`); download first so a failed download errors instead of `sh` exiting 0 on an
+// empty pipe. `uname -m` lies under Rosetta, so a Mac that can run arm64 runs it as arm64.
 const PHI_UPDATE_SCRIPT = [
   "set -e",
   'installer="$(mktemp)"',
@@ -99,45 +87,44 @@ const PHI_UPDATE_SCRIPT = [
 ].join("; ");
 
 const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
-  resolve: (context) =>
-    Effect.gen(function* () {
-      const manualOnly = makeManualOnlyProviderMaintenanceCapabilities({
-        provider: DRIVER_KIND,
-        packageName: PHI_VERSIONS_MANIFEST_URL,
-      });
-      if (context === null || context.platform === "win32") return manualOnly;
+  resolve: Effect.fn("PhiDriver.resolveMaintenance")(function* (context) {
+    const manualOnly = makeManualOnlyProviderMaintenanceCapabilities({
+      provider: DRIVER_KIND,
+      packageName: PHI_VERSIONS_MANIFEST_URL,
+    });
+    if (context === null || context.platform === "win32") return manualOnly;
 
-      // The curl installer owns ~/.local/share/phi/phi (or PHI_INSTALL_DIR/phi)
-      // and stamps the install with phi-version.json. Do not offer an update
-      // for an arbitrary binaryPath: re-running the installer would update a
-      // different executable than the one the user selected.
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = context.env.HOME?.trim();
-      const configuredInstallDir = context.env.PHI_INSTALL_DIR?.trim();
-      const installDir =
-        configuredInstallDir || (home ? path.join(home, ".local", "share", "phi") : null);
-      if (installDir === null) return manualOnly;
-      const installerBinary = path.join(installDir, "phi");
-      if (normalizeCommandPath(context.realCommandPath) !== normalizeCommandPath(installerBinary)) {
-        return manualOnly;
-      }
-      const hasInstallerStamp = yield* fileSystem
-        .exists(path.join(installDir, "phi-version.json"))
-        .pipe(Effect.orElseSucceed(() => false));
-      if (!hasInstallerStamp) return manualOnly;
+    // The curl installer owns ~/.local/share/phi/phi (or PHI_INSTALL_DIR/phi)
+    // and stamps the install with phi-version.json. Do not offer an update
+    // for an arbitrary binaryPath: re-running the installer would update a
+    // different executable than the one the user selected.
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = context.env.HOME?.trim();
+    const configuredInstallDir = context.env.PHI_INSTALL_DIR?.trim();
+    const installDir =
+      configuredInstallDir || (home ? path.join(home, ".local", "share", "phi") : null);
+    if (installDir === null) return manualOnly;
+    const installerBinary = path.join(installDir, "phi");
+    if (normalizeCommandPath(context.realCommandPath) !== normalizeCommandPath(installerBinary)) {
+      return manualOnly;
+    }
+    const hasInstallerStamp = yield* fileSystem
+      .exists(path.join(installDir, "phi-version.json"))
+      .pipe(Effect.orElseSucceed(() => false));
+    if (!hasInstallerStamp) return manualOnly;
 
-      return makeProviderMaintenanceCapabilities({
-        provider: DRIVER_KIND,
-        packageName: PHI_VERSIONS_MANIFEST_URL,
-        updateExecutable: "sh",
-        updateArgs: ["-c", PHI_UPDATE_SCRIPT],
-        updateLockKey: "phi",
-        updateCommand: `curl -fsSL ${PHI_INSTALLER_URL} | sh`,
-        platform: context.platform,
-        env: { ...context.env, PHI_INSTALL_DIR: installDir },
-      });
-    }),
+    return makeProviderMaintenanceCapabilities({
+      provider: DRIVER_KIND,
+      packageName: PHI_VERSIONS_MANIFEST_URL,
+      updateExecutable: "sh",
+      updateArgs: ["-c", PHI_UPDATE_SCRIPT],
+      updateLockKey: "phi",
+      updateCommand: `curl -fsSL ${PHI_INSTALLER_URL} | sh`,
+      platform: context.platform,
+      env: { ...context.env, PHI_INSTALL_DIR: installDir },
+    });
+  }),
 };
 
 /**
@@ -186,143 +173,149 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
   },
   configSchema: PhiSettings,
   defaultConfig: (): PhiSettings => decodePhiSettings({}),
-  create: ({ instanceId, displayName, accentColor, environment, enabled, config }) =>
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const pathService = yield* Path.Path;
-      const httpClient = yield* HttpClient.HttpClient;
-      const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
-      const host = yield* ProviderHost.ProviderHost;
-      const { cwd } = host.paths;
-      const processEnv = yield* mergeProviderInstanceEnvironment(environment);
-      const continuationIdentity = defaultProviderContinuationIdentity({
-        driverKind: DRIVER_KIND,
-        instanceId,
-      });
-      const stampIdentity = withInstanceIdentity({
-        instanceId,
-        displayName,
-        accentColor,
-        continuationGroupKey: continuationIdentity.continuationKey,
-      });
-      const effectiveConfig = { ...config, enabled } satisfies PhiSettings;
-      const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
-        resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
-          binaryPath: effectiveConfig.binaryPath,
-          env: processEnv,
-        }).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, pathService),
-        ),
-      );
-
-      const orchestrationAdapter = yield* PhiAdapterV2Driver.create({
-        instanceId,
-        displayName,
-        accentColor,
-        environment,
-        enabled,
-        config,
+  create: Effect.fn("PhiDriver.create")(function* ({
+    instanceId,
+    displayName,
+    accentColor,
+    environment,
+    enabled,
+    config,
+  }) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const pathService = yield* Path.Path;
+    const httpClient = yield* HttpClient.HttpClient;
+    const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
+    const host = yield* ProviderHost.ProviderHost;
+    const { cwd } = host.paths;
+    const processEnv = yield* mergeProviderInstanceEnvironment(environment);
+    const continuationIdentity = defaultProviderContinuationIdentity({
+      driverKind: DRIVER_KIND,
+      instanceId,
+    });
+    const stampIdentity = withInstanceIdentity({
+      instanceId,
+      displayName,
+      accentColor,
+      continuationGroupKey: continuationIdentity.continuationKey,
+    });
+    const effectiveConfig = { ...config, enabled } satisfies PhiSettings;
+    const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
+      resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
+        binaryPath: effectiveConfig.binaryPath,
+        env: processEnv,
       }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ProviderDriverError({
-              driver: DRIVER_KIND,
-              instanceId,
-              detail: "Failed to build Phi orchestration adapter.",
-              cause,
-            }),
-        ),
-      );
-      const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv);
-
-      const checkProvider = checkPiProviderStatus(
-        effectiveConfig,
-        processEnv,
-        cwd,
-        PHI_PROVIDER_FLAVOR,
-      ).pipe(
-        Effect.map((snapshot) => stampIdentity(withPhiRecommendation(snapshot))),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      );
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, pathService),
+      ),
+    );
 
-      const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
-      const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<PhiSettings>>({
-        resolveMaintenance,
-        getSettings: snapshotSettings.getSettings,
-        streamSettings: snapshotSettings.streamSettings,
-        haveSettingsChanged: haveProviderSnapshotSettingsChanged,
-        initialSnapshot: (settings) =>
-          buildInitialPiProviderSnapshot(settings.provider, PHI_PROVIDER_FLAVOR).pipe(
-            Effect.map(stampIdentity),
-          ),
-        checkProvider,
-        enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
-          resolveMaintenance().pipe(
-            Effect.flatMap((maintenanceCapabilities) =>
-              enrichPiSnapshot({
-                snapshot: currentSnapshot,
-                maintenanceCapabilities,
-                enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
-                publishSnapshot,
-              }),
-            ),
-            Effect.provideService(HttpClient.HttpClient, httpClient),
-            Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
-          ),
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ProviderDriverError({
-              driver: DRIVER_KIND,
-              instanceId,
-              detail: "Failed to build Phi snapshot.",
-              cause,
-            }),
+    const orchestrationAdapter = yield* PhiAdapterV2Driver.create({
+      instanceId,
+      displayName,
+      accentColor,
+      environment,
+      enabled,
+      config,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderDriverError({
+            driver: DRIVER_KIND,
+            instanceId,
+            detail: "Failed to build Phi orchestration adapter.",
+            cause,
+          }),
+      ),
+    );
+    const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv);
+
+    const checkProvider = checkPiProviderStatus(
+      effectiveConfig,
+      processEnv,
+      cwd,
+      PHI_PROVIDER_FLAVOR,
+    ).pipe(
+      Effect.map((snapshot) => stampIdentity(withPhiRecommendation(snapshot))),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+
+    const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
+    const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<PhiSettings>>({
+      resolveMaintenance,
+      getSettings: snapshotSettings.getSettings,
+      streamSettings: snapshotSettings.streamSettings,
+      haveSettingsChanged: haveProviderSnapshotSettingsChanged,
+      initialSnapshot: (settings) =>
+        buildInitialPiProviderSnapshot(settings.provider, PHI_PROVIDER_FLAVOR).pipe(
+          Effect.map(stampIdentity),
         ),
-      );
+      checkProvider,
+      enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
+        resolveMaintenance().pipe(
+          Effect.flatMap((maintenanceCapabilities) =>
+            enrichPiSnapshot({
+              snapshot: currentSnapshot,
+              maintenanceCapabilities,
+              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
+              publishSnapshot,
+            }),
+          ),
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
+        ),
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderDriverError({
+            driver: DRIVER_KIND,
+            instanceId,
+            detail: "Failed to build Phi snapshot.",
+            cause,
+          }),
+      ),
+    );
 
-      return {
-        instanceId,
-        driverKind: DRIVER_KIND,
-        continuationIdentity,
-        displayName,
-        accentColor,
-        enabled,
-        snapshot,
-        snapshotForCwd: (workspaceCwd) =>
-          !effectiveConfig.enabled
-            ? snapshot.getSnapshot
-            : Effect.all([
-                snapshot.getSnapshot,
-                discoverPiCommandsForCwd(
-                  effectiveConfig,
-                  processEnv,
-                  workspaceCwd,
-                  PHI_PROVIDER_FLAVOR,
-                ).pipe(
-                  Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-                  Effect.mapError(
-                    (cause) =>
-                      new ProviderDriverError({
-                        driver: DRIVER_KIND,
-                        instanceId,
-                        detail: "Failed to discover Phi workspace commands.",
-                        cause,
-                      }),
-                  ),
+    return {
+      instanceId,
+      driverKind: DRIVER_KIND,
+      continuationIdentity,
+      displayName,
+      accentColor,
+      enabled,
+      snapshot,
+      snapshotForCwd: (workspaceCwd) =>
+        !effectiveConfig.enabled
+          ? snapshot.getSnapshot
+          : Effect.all([
+              snapshot.getSnapshot,
+              discoverPiCommandsForCwd(
+                effectiveConfig,
+                processEnv,
+                workspaceCwd,
+                PHI_PROVIDER_FLAVOR,
+              ).pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderDriverError({
+                      driver: DRIVER_KIND,
+                      instanceId,
+                      detail: "Failed to discover Phi workspace commands.",
+                      cause,
+                    }),
                 ),
-              ]).pipe(
-                Effect.map(([machineSnapshot, commands]) => ({
-                  ...machineSnapshot,
-                  ...commands,
-                  slashCommandsPending: false,
-                })),
               ),
-        orchestrationAdapter,
-        textGeneration,
-      } satisfies ProviderInstance;
-    }),
+            ]).pipe(
+              Effect.map(([machineSnapshot, commands]) => ({
+                ...machineSnapshot,
+                ...commands,
+                slashCommandsPending: false,
+              })),
+            ),
+      orchestrationAdapter,
+      textGeneration,
+    } satisfies ProviderInstance;
+  }),
 };

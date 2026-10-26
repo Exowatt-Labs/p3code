@@ -18,12 +18,9 @@ export const PHI_MCP_CONFIG_ENV = "PHI_MCP_CONFIG";
 /** Phi's switch for opening a browser for MCP OAuth logins. */
 export const PHI_MCP_BROWSER_AUTH_ENV = "PHI_MCP_BROWSER_AUTH";
 /**
- * exowatt: helper processes (text generation, provider discovery, session forks)
- * run without MCP. Phi's built-in MCP extension ignores `--no-extensions`, so each
- * helper otherwise connected every configured server, ran OAuth refreshes, and
- * held its prompt on server instructions. The platform null device is never a
- * directory, so this child path can never be read and Phi treats the MCP config
- * as absent.
+ * exowatt: helper processes (text generation, discovery, session forks) run without MCP, since
+ * Phi's MCP extension ignores `--no-extensions`. The null device is never a directory, so this
+ * path can never be read and Phi treats the MCP config as absent.
  */
 export const PHI_HELPER_MCP_CONFIG_PATH = `${NodeOS.devNull}/p3-helper-no-mcp.json`;
 
@@ -318,14 +315,8 @@ export function buildPiRpcLaunch(input: {
         : {}),
       ...(hasT3Extension && input.runtimeMode !== undefined
         ? {
-            // Pi has no "auto" runtime mode. This is defence in depth only:
-            // the resolve path (OrchestratorMcpService.resolveRuntimeMode)
-            // should already have translated a requested "auto" into a
-            // concrete mode before it ever reaches a Pi launch. If a stray
-            // literal "auto" shows up here anyway, it must never collapse to
-            // "approval-required" — that is what makes every tool call pop
-            // an approval prompt. Fall back to the least-surprising concrete
-            // mode instead.
+            // exowatt: Pi has no "auto" mode and resolveRuntimeMode should already map it. A stray
+            // literal "auto" must never collapse to "approval-required" (every tool call would prompt).
             [T3_PI_RUNTIME_MODE_ENV]:
               input.runtimeMode === "auto" ? "auto-accept-edits" : input.runtimeMode,
           }

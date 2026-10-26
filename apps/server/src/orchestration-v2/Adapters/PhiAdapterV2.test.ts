@@ -642,6 +642,37 @@ describe("PhiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.effect("keeps Phi's MCP connection notices out of the timeline", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const { runtime, providerThread, takeEvent } = yield* openPhi(fake);
+
+      yield* startTurn(runtime, providerThread, { ordinal: 1, model: "anthropic/claude-a" });
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "extension_ui_request",
+        id: "mcp-status",
+        method: "notify",
+        message: "mcp: monday needs an OAuth login, opening a browser.",
+      });
+      yield* fake.emit({
+        type: "extension_ui_request",
+        id: "other",
+        method: "notify",
+        message: "Context compacted",
+      });
+      const notice = yield* takeEvent(
+        (event): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
+          event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
+      );
+      assert.isTrue(
+        notice.turnItem.type === "system_notice" && notice.turnItem.message === "Context compacted",
+      );
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent(isTerminal);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.effect(
     "re-sends the thread's model after an error fallback but keeps a refusal escalation",
     () =>
@@ -662,13 +693,12 @@ describe("PhiAdapterV2", () => {
         });
         const notice = yield* takeEvent(
           (event): event is Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }> =>
-            event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool",
+            event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
         );
         assert.isTrue(
-          notice.turnItem.type === "dynamic_tool" &&
-            String(Object(notice.turnItem.input)["message"]).includes(
-              "Phi rerouted to openai/gpt-b",
-            ),
+          notice.turnItem.type === "system_notice" &&
+            notice.turnItem.message.includes("Phi rerouted to openai/gpt-b") &&
+            notice.turnItem.id.length > 0,
         );
         yield* fake.emit({ type: "agent_settled" });
         yield* takeEvent(isTerminal);

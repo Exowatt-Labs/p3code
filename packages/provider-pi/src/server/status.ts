@@ -85,7 +85,7 @@ export const PI_PROVIDER_FLAVOR: PiProviderFlavor = {
   presentation: PI_PRESENTATION,
   defaultBinary: "pi",
   missingBinaryMessage:
-    "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g @earendil-works/pi-coding-agent`.",
+    "Pi CLI (`pi`) is not installed or not on PATH. Install with `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`.",
   minimumVersion: MINIMUM_PI_VERSION,
   parseVersion: parseGenericCliVersion,
   isSupportedVersion: (version) => compareSemverVersions(version, MINIMUM_PI_VERSION) >= 0,
@@ -194,9 +194,16 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
   launchArgs: ReadonlyArray<string>,
-  cwd?: string,
+  cwd: string | undefined,
+  flavor: PiProviderFlavor,
 ) {
-  const connection = yield* makePiDiscoveryConnection(piSettings, environment, launchArgs, cwd);
+  const connection = yield* makePiDiscoveryConnection(
+    piSettings,
+    environment,
+    launchArgs,
+    cwd,
+    flavor,
+  );
   const stateData = yield* connection.request({ type: "get_state" });
   const modelsData = yield* connection.request({ type: "get_available_models" });
   const commandsData = yield* connection
@@ -248,8 +255,9 @@ export const discoverPiCommandsForCwd = Effect.fn("discoverPiCommandsForCwd")(
 const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionCommand")(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv,
+  flavor: PiProviderFlavor,
 ) {
-  const command = piSettings.binaryPath || "pi";
+  const command = piSettings.binaryPath || flavor.defaultBinary;
   const spawnCommand = yield* resolveSpawnCommand(command, ["--version"], {
     env: environment,
   });
@@ -264,12 +272,15 @@ const runPiVersionCommand = Effect.fn("PiProviderStatus.runPiVersionCommand")(fu
 
 export const buildInitialPiProviderSnapshot = Effect.fn(
   "PiProviderStatus.buildInitialPiProviderSnapshot",
-)(function* (piSettings: PiSettings): Effect.fn.Return<ServerProviderDraft> {
+)(function* (
+  piSettings: PiSettings,
+  flavor: PiProviderFlavor = PI_PROVIDER_FLAVOR,
+): Effect.fn.Return<ServerProviderDraft> {
   const checkedAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
-  const models = piModelsFromSettings(piSettings.customModels);
+  const models = piModelsFromSettings(piSettings.customModels, flavor);
   if (!piSettings.enabled) {
     return buildServerProvider({
-      presentation: PI_PRESENTATION,
+      presentation: flavor.presentation,
       enabled: false,
       checkedAt,
       models,
@@ -278,12 +289,12 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Pi is disabled in T3 Code settings.",
+        message: `${flavor.label} is disabled in P3 Code settings.`,
       },
     });
   }
   return buildServerProvider({
-    presentation: PI_PRESENTATION,
+    presentation: flavor.presentation,
     enabled: true,
     checkedAt,
     models,
@@ -292,7 +303,7 @@ export const buildInitialPiProviderSnapshot = Effect.fn(
       version: null,
       status: "warning",
       auth: { status: "unknown" },
-      message: "Checking Pi CLI availability...",
+      message: `Checking ${flavor.label} CLI availability...`,
     },
   });
 });

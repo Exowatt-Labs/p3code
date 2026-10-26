@@ -1474,6 +1474,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ]);
   });
 
+  // A held queue waits for the user only until a newer message that started on
+  // the idle thread completes; then the older held messages drain in order.
+  // Returns whether the queue can now start.
+  const releaseOvertakenHeldQueue = Effect.fn("Orchestrator.releaseOvertakenHeldQueue")(function* (
+    threadId: ThreadId,
+    endedRunId: RunId,
+  ) {
+    // Most completions find no held run; skip the full projection read.
+    if (!(yield* projectionStore.hasHeldQueuedRun(threadId))) return false;
+    const projection = yield* readCommandProjection(threadId);
+    if (
+      projection.thread.archivedAt !== null ||
+      projection.thread.deletedAt !== null ||
+      projection.runs.some(isBlockingRun)
+    ) {
+      return false;
+    }
+    const held = heldRunsOvertakenBy(projection, endedRunId);
+    if (held.length === 0) return false;
+    const now = yield* DateTime.now;
+    yield* writeSystemEvents(
+      held.map((run) => ({
+        type: "run.updated" as const,
+        threadId,
+        runId: run.id,
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: { ...run, queueHeld: false },
+      })),
+    );
+    return yield* projectionStore.canStartQueuedRun(threadId);
+  });
+
   const startNextQueuedRun = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -1483,7 +1516,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         readonly queuedRunId?: RunId;
       },
     ) {
-      if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
+      // exowatt: a completed newer user run releases an overtaken held queue.
+      if (
+        !(yield* projectionStore.canStartQueuedRun(threadId)) &&
+        (options?.endedRunId === undefined ||
+          !(yield* releaseOvertakenHeldQueue(threadId, options.endedRunId)))
+      ) {
+        return;
+      }
       const projection = yield* readCommandProjection(threadId);
       if (
         projection.thread.archivedAt !== null ||
@@ -5028,7 +5068,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-  ) {
+  ): Effect.fn.Return<
+    | {
+        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+        readonly reason: string;
+      }
+    | undefined,
+    OrchestratorV2Error
+  > {
     let projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
@@ -5455,6 +5502,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt,
             payload: { ...sourcePlan, status: "completed" },
           });
+
+    // Phi workspace-state hand-backs are passive: any ordinary next message
+    // supersedes the question, even if the provider session was recreated and
+    // its in-memory onTurnStart hook no longer remembers the pending request.
+    if (command.notification === undefined && delegatedCompletion === undefined) {
+      for (const request of projection.runtimeRequests) {
+        if (
+          request.status !== "pending" ||
+          request.kind !== "user_input" ||
+          request.responseCapability.type !== "message" ||
+          request.nativeRequestRef?.driver !== "phi" ||
+          !request.nativeRequestRef.nativeId?.startsWith("workspace-state:")
+        ) {
+          continue;
+        }
+        yield* dispatchRuntimeRequestRespond(
+          {
+            type: "runtime-request.respond",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            requestId: request.id,
+            decision: "cancel",
+          },
+          events,
+          effects,
+        );
+      }
+    }
 
     if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
       yield* dispatchSteerIntoRun({
@@ -5934,6 +6009,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         historyOrigin: projection.thread.historyOrigin,
         hasCompletedRun: latestCompletedRun !== undefined,
         legacyImportItemCount: legacyImportItems.length,
+        hasNativeProviderThread: activeProviderThread?.nativeThreadRef != null, // exowatt
       })
         ? yield* contextHandoffService
             .prepareLegacyImport({
@@ -7907,7 +7983,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
       events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
       effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    ) {
+    ): Effect.fn.Return<
+      | {
+          readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+          readonly reason: string;
+        }
+      | undefined,
+      OrchestratorV2Error
+    > {
       const context = yield* projectionStore
         .getRuntimeResponseContext(command.threadId, command.requestId)
         .pipe(

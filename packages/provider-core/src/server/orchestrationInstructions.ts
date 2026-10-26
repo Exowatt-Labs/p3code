@@ -13,7 +13,7 @@ Ordinary coding tasks need no T3 tools.
 - If you are a subagent or child, do the work yourself. Start no subagents unless your task says to.`,
   `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`; shell worktrees do not bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
 - Given a thread id, \`t3_thread_read\` it before you answer about it.
-- In your reply, a thread's first mention is its \`link\` verbatim. No \`link\`: \`[title](t3-thread://v1/<exact id>)\`. Never a plain title or bare id.
+- In your reply, a thread's first mention is its \`link\` verbatim. No \`link\`: \`[title](p3://thread/<threadId>)\` with the exact ID (including \`thread:project:…\` and \`delegated-task\` IDs), percent-encoded as one URL path segment, including Markdown delimiters such as \`)\` (which \`encodeURIComponent\` leaves bare). Escape backslashes and square brackets in the title. Never a plain title or bare id. Link PRs with their full GitHub URLs, never bare PR numbers.
 - A secret: call \`request_secret\` yourself. Pass its \`secretRef\` to a T3 tool, or use \`delivery: "file"\` for a shell command. Never ask in chat or invent one. When asked only to schedule, \`schedule_task\` without running its prompt.
 - T3 tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview

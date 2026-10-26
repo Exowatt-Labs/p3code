@@ -1,19 +1,6 @@
-/**
- * Exowatt: picks a Font Awesome icon for every thread once it has a title.
- *
- * Listens to the live v2 domain event tail. Every thread event carries the
- * whole thread, so the reactor sees each title as it lands: a user thread's
- * generated title (it waits while `titleRegeneration` is in flight, so the
- * seed title never costs a call), a subagent's spawn title, a rename. When
- * the title differs from the one the stored icon was picked for, it asks the
- * environment's text-generation model to choose from
- * `EXOWATT_THREAD_ICON_NAMES`; when that fails or the provider has no icon
- * op, it stores the keyword fallback so the thread is not retried forever.
- *
- * On start it also backfills the most recently updated active threads that
- * have no icon yet, so an existing sidebar fills in without a call per
- * historical thread.
- */
+// exowatt: picks a thread's Font Awesome icon once it has a real title (live v2 event tail),
+// waiting out title regeneration so a seed title never costs a call; a failed pick stores the
+// keyword fallback so it is not retried forever. Start backfills recent icon-less threads.
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import {
@@ -131,62 +118,62 @@ export const make = Effect.gen(function* () {
     return result.icon;
   });
 
-  const process = (threadId: ThreadId) =>
-    Effect.gen(function* () {
-      const thread = queued.get(threadId);
-      if (thread === undefined) return;
-      queued.delete(threadId);
-      const title = thread.iconTitle;
-      if (pickedFor.get(threadId) === title) return;
-      const generated = yield* pick(thread, title).pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.logWarning("Thread icon generation failed; using the keyword icon", {
-                threadId,
-                cause,
-              }).pipe(Effect.as(null)),
-        ),
-      );
-      // A newer title arrived while this one was being picked; let it win.
-      if (queued.has(threadId)) return;
-      const icon: ExowattThreadIcon = {
-        threadId,
-        icon: generated ?? fallbackExowattThreadIcon(title),
-        title,
-        source: generated === null ? "fallback" : "generated",
-        updatedAt: DateTime.formatIso(yield* DateTime.now),
-      };
-      yield* store.upsert(icon).pipe(
-        Effect.tap(() => Effect.sync(() => pickedFor.set(threadId, title))),
-        Effect.catch((error) => Effect.logWarning("Failed to store thread icon", { error })),
-      );
-    });
+  const process = Effect.fn("ExowattThreadIconReactor.process")(function* (threadId: ThreadId) {
+    const thread = queued.get(threadId);
+    if (thread === undefined) return;
+    queued.delete(threadId);
+    const title = thread.iconTitle;
+    if (pickedFor.get(threadId) === title) return;
+    const generated = yield* pick(thread, title).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("Thread icon generation failed; using the keyword icon", {
+              threadId,
+              cause,
+            }).pipe(Effect.as(null)),
+      ),
+    );
+    // A newer title arrived while this one was being picked; let it win.
+    if (queued.has(threadId)) return;
+    const icon: ExowattThreadIcon = {
+      threadId,
+      icon: generated ?? fallbackExowattThreadIcon(title),
+      title,
+      source: generated === null ? "fallback" : "generated",
+      updatedAt: DateTime.formatIso(yield* DateTime.now),
+    };
+    yield* store.upsert(icon).pipe(
+      Effect.tap(() => Effect.sync(() => pickedFor.set(threadId, title))),
+      Effect.catch((error) => Effect.logWarning("Failed to store thread icon", { error })),
+    );
+  });
 
   const workers = yield* Effect.forEach(Array.from({ length: WORKERS }), () =>
     makeDrainableWorker(process),
   );
   let nextWorker = 0;
 
-  const consider: ExowattThreadIconReactor["Service"]["consider"] = (thread) =>
-    Effect.gen(function* () {
-      yield* loadPicked;
-      if (thread.deletedAt !== null) {
-        queued.delete(thread.id);
-        if (pickedFor.delete(thread.id)) {
-          yield* store.remove(thread.id).pipe(Effect.ignore);
-        }
-        return;
+  const consider: ExowattThreadIconReactor["Service"]["consider"] = Effect.fn(
+    "ExowattThreadIconReactor.consider",
+  )(function* (thread) {
+    yield* loadPicked;
+    if (thread.deletedAt !== null) {
+      queued.delete(thread.id);
+      if (pickedFor.delete(thread.id)) {
+        yield* store.remove(thread.id).pipe(Effect.ignore);
       }
-      const iconTitle = iconTitleOf(thread);
-      if (iconTitle === null || pickedFor.get(thread.id) === iconTitle) return;
-      const alreadyQueued = queued.has(thread.id);
-      queued.set(thread.id, { ...thread, iconTitle });
-      if (alreadyQueued) return;
-      const worker = workers[nextWorker % workers.length]!;
-      nextWorker += 1;
-      yield* worker.enqueue(thread.id);
-    });
+      return;
+    }
+    const iconTitle = iconTitleOf(thread);
+    if (iconTitle === null || pickedFor.get(thread.id) === iconTitle) return;
+    const alreadyQueued = queued.has(thread.id);
+    queued.set(thread.id, { ...thread, iconTitle });
+    if (alreadyQueued) return;
+    const worker = workers[nextWorker % workers.length]!;
+    nextWorker += 1;
+    yield* worker.enqueue(thread.id);
+  });
 
   const backfill = Effect.gen(function* () {
     yield* loadPicked;
@@ -210,30 +197,31 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  const start: ExowattThreadIconReactor["Service"]["start"] = () =>
-    Effect.gen(function* () {
-      yield* forkParked(
-        Stream.runForEach(engine.streamDomainEvents, (event) => {
-          switch (event.type) {
-            // A title lands on creation (subagents), through metadata updates
-            // (generated titles, renames), and an icon goes with its thread.
-            case "thread.created":
-            case "thread.metadata-updated":
-            case "thread.deleted":
-              return consider(event.payload);
-            default:
-              return Effect.void;
-          }
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.interrupt
-              : Effect.logWarning("Thread icon reactor stopped", { cause }),
-          ),
+  const start: ExowattThreadIconReactor["Service"]["start"] = Effect.fn(
+    "ExowattThreadIconReactor.start",
+  )(function* () {
+    yield* forkParked(
+      Stream.runForEach(engine.streamDomainEvents, (event) => {
+        switch (event.type) {
+          // A title lands on creation (subagents), through metadata updates
+          // (generated titles, renames), and an icon goes with its thread.
+          case "thread.created":
+          case "thread.metadata-updated":
+          case "thread.deleted":
+            return consider(event.payload);
+          default:
+            return Effect.void;
+        }
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("Thread icon reactor stopped", { cause }),
         ),
-      );
-      yield* forkParked(backfill);
-    });
+      ),
+    );
+    yield* forkParked(backfill);
+  });
 
   const drain = Effect.forEach(workers, (worker) => worker.drain, { discard: true });
 

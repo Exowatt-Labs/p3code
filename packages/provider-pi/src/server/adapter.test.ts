@@ -22,6 +22,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -31,6 +32,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -1627,6 +1629,31 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("allows a large-session switch past the old 60-second deadline", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      fake.deferNextLifecycle("switch_session");
+      const resumed = yield* runtime.resumeThread({ providerThread }).pipe(Effect.forkChild);
+      const request = yield* fake.takeRequest("switch_session");
+      yield* TestClock.adjust(Duration.seconds(90));
+      yield* fake.emit({
+        type: "response",
+        id: request.id,
+        command: "switch_session",
+        success: true,
+        data: { cancelled: false },
+      });
+      assert.equal((yield* Fiber.join(resumed)).nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
+      assert.isFalse(fake.allRequests().some((record) => record.type === "new_session"));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("creates a distinct native session after a failed resume", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
@@ -1687,6 +1714,173 @@ describe("PiAdapterV2", () => {
         yield* startTurn(runtime, providerThread, "default").pipe(Effect.flip);
         assert.isFalse(fake.allRequests().some((request) => request.type === "prompt"));
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "restarts a timed-out lifecycle process before a late switch can race replacement",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const replacementProcess = yield* makeFakePi;
+        fake.useNextProcess(replacementProcess);
+        fake.deferNextLifecycle("switch_session");
+        const resumed = yield* runtime
+          .resumeThread({ providerThread })
+          .pipe(Effect.flip, Effect.forkChild);
+        const request = yield* fake.takeRequest("switch_session");
+        yield* TestClock.adjust(Duration.seconds(180));
+        const error = yield* Fiber.join(resumed);
+        assert.match(String(error.cause), /timed out after 180000ms/);
+        yield* fake.emit({
+          type: "response",
+          id: request.id,
+          command: "switch_session",
+          success: true,
+          data: { cancelled: false },
+        });
+        const replacement = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+          existingProviderThread: { ...providerThread, nativeThreadRef: null },
+        });
+        assert.equal(replacement.id, providerThread.id);
+        assert.notEqual(
+          replacement.nativeThreadRef?.nativeId,
+          providerThread.nativeThreadRef?.nativeId,
+        );
+        yield* startTurn(runtime, replacement);
+        yield* replacementProcess.takeRequest("prompt");
+        assert.isFalse(
+          fake
+            .allRequests()
+            .some((request) => request.type === "new_session" || request.type === "prompt"),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("gives every spawned Pi its own agent scope and reaps a retired one", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const replacementProcess = yield* makeFakePi;
+      const stopped: Array<string> = [];
+      let spawned = 0;
+      yield* Effect.gen(function* () {
+        const { runtime } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        fake.useNextProcess(replacementProcess);
+        fake.deferNextLifecycle("switch_session");
+        const resumed = yield* runtime
+          .resumeThread({ providerThread })
+          .pipe(Effect.flip, Effect.forkChild);
+        yield* fake.takeRequest("switch_session");
+        yield* TestClock.adjust(Duration.seconds(180));
+        yield* Fiber.join(resumed);
+        assert.deepStrictEqual(stopped, ["t3code-pi-test-1.scope"]);
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+          existingProviderThread: { ...providerThread, nativeThreadRef: null },
+        });
+        assert.equal(spawned, 2);
+        assert.deepStrictEqual(stopped, ["t3code-pi-test-1.scope"]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(AgentScope, {
+          ...AgentScope.defaultValue(),
+          wrap: ({ command, args }) =>
+            Effect.sync(() => ({ command, args, unit: `t3code-pi-test-${++spawned}.scope` })),
+          stop: (unit) => Effect.sync(() => void stopped.push(unit)),
+        }),
+      );
+      assert.deepStrictEqual(stopped, ["t3code-pi-test-1.scope", "t3code-pi-test-2.scope"]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "uses the lifecycle deadline for fresh sessions and drops replaced native metadata",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        fake.deferNextLifecycle("new_session");
+        fake.queueState({ sessionFile: "/fake/fresh-after-delay.jsonl" });
+        const replacing = yield* runtime
+          .ensureThread({
+            threadId: THREAD_ID,
+            modelSelection: modelSelection("default"),
+            runtimePolicy,
+            existingProviderThread: {
+              ...providerThread,
+              nativeThreadRef: null,
+              nativeConversationHeadRef: {
+                driver: PI_PROVIDER,
+                nativeId: "old-leaf",
+                strength: "strong",
+              },
+              contextUsage: { usedTokens: 314_551, maxTokens: 1_000_000 },
+            },
+          })
+          .pipe(Effect.forkChild);
+        const request = yield* fake.takeRequest("new_session");
+        yield* TestClock.adjust(Duration.millis(16_820));
+        yield* fake.emit({
+          type: "response",
+          id: request.id,
+          command: "new_session",
+          success: true,
+          data: { cancelled: false },
+        });
+        const replacement = yield* Fiber.join(replacing);
+        assert.equal(replacement.nativeThreadRef?.nativeId, "/fake/fresh-after-delay.jsonl");
+        assert.isNull(replacement.contextUsage);
+        assert.isNull(replacement.nativeConversationHeadRef);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("replaces a native session when the first resume's state refresh fails", () =>
+    Effect.gen(function* () {
+      const original = yield* makeFakePi;
+      const originalRuntime = yield* openRuntime(original);
+      const providerThread = yield* originalRuntime.runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      fake.failNextState();
+      yield* runtime.resumeThread({ providerThread }).pipe(Effect.flip);
+      const replacement = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+        existingProviderThread: { ...providerThread, nativeThreadRef: null },
+      });
+      assert.notEqual(
+        replacement.nativeThreadRef?.nativeId,
+        providerThread.nativeThreadRef?.nativeId,
+      );
+      yield* startTurn(runtime, replacement, "default");
+      yield* fake.takeRequest("prompt");
+      assert.isTrue(fake.allRequests().some((request) => request.type === "new_session"));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("retires an interrupted switch before accepting further requests", () =>
@@ -3093,6 +3287,455 @@ describe("PiAdapterV2", () => {
       fake.queueEntries(entries);
       yield* rollBackToStart(100);
       assert.deepEqual(forkedEntries(), ["u2", "u2"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("explains an aborted official subagent in its child thread", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "call_sub",
+        toolName: "subagent",
+        isError: true,
+        result: {
+          content: [{ type: "text", text: "aborted" }],
+          details: {
+            mode: "single",
+            results: [
+              {
+                agent: "scout",
+                task: "map the repo",
+                exitCode: 0,
+                stopReason: "aborted",
+                errorMessage: "cancelled by the user",
+                stderr: "",
+                messages: [],
+              },
+            ],
+          },
+        },
+      });
+      const interrupted = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "interrupted",
+      );
+      if (interrupted.type !== "subagent.updated") return;
+      const childThreadId = interrupted.subagent.childThreadId;
+      assert.isNotNull(childThreadId);
+      const childTexts = observed.flatMap((event) =>
+        event.type === "message.updated" &&
+        event.message.threadId === childThreadId &&
+        event.message.role === "assistant"
+          ? [event.message.text]
+          : [],
+      );
+      assert.deepEqual(childTexts, ["Subagent interrupted: cancelled by the user"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "keeps a Phi child's fallback completion time until an explicit endedAt corrects it",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const run = {
+          runId: "phi-run-ended",
+          name: "scout",
+          task: "map the repo",
+          status: "done",
+          startedAt: 1_700_000_000_000,
+          finalText: "first answer",
+        };
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "launch-sub",
+          toolName: "subagent",
+          isError: false,
+          result: { details: { mode: "single", background: true, runs: [run] } },
+        });
+        const first = yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.result === "first answer",
+        );
+        if (first.type !== "subagent.updated") return;
+        yield* TestClock.adjust(Duration.seconds(30));
+        // A later receipt changes the transcript but still carries no endedAt.
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "status-sub",
+          toolName: "subagent",
+          isError: false,
+          result: { details: { mode: "single", runs: [{ ...run, finalText: "second answer" }] } },
+        });
+        yield* takeEvent(
+          (event) => event.type === "subagent.updated" && event.subagent.result === "second answer",
+        );
+        const rootCompletions = observed.flatMap((event) =>
+          event.type === "node.updated" &&
+          event.node.threadId === first.subagent.childThreadId &&
+          event.node.kind === "root_turn" &&
+          event.node.completedAt !== null
+            ? [event.node.completedAt.epochMilliseconds]
+            : [],
+        );
+        assert.isAtLeast(rootCompletions.length, 1);
+        assert.deepEqual(new Set(rootCompletions).size, 1);
+
+        // An explicit endedAt with the same terminal status corrects the child root.
+        const endedAt = 1_700_000_005_000;
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "status-sub-2",
+          toolName: "subagent",
+          isError: false,
+          result: {
+            details: { mode: "single", runs: [{ ...run, finalText: "second answer", endedAt }] },
+          },
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === "subagent.updated" &&
+            event.subagent.completedAt?.epochMilliseconds === endedAt,
+        );
+        const correctedRoot = observed.findLast(
+          (event) =>
+            event.type === "node.updated" &&
+            event.node.threadId === first.subagent.childThreadId &&
+            event.node.kind === "root_turn",
+        );
+        assert.isTrue(
+          correctedRoot?.type === "node.updated" &&
+            correctedRoot.node.status === "completed" &&
+            correctedRoot.node.completedAt?.epochMilliseconds === endedAt,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("tracks Phi background subagents by run id across turns and management calls", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const run = {
+        id: "legacy-run-id",
+        runId: "phi-run-1",
+        name: "scout",
+        task: "map the repo",
+        modelLabel: "luna:medium",
+        status: "running",
+        startedAt: 1_700_000_000_000,
+        inFlightText: "looking at packages",
+      };
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "launch-sub",
+        toolName: "subagent",
+        isError: false,
+        result: { details: { mode: "single", background: true, runs: [run] } },
+      });
+      const launched = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(launched.type === "subagent.updated");
+      if (launched.type !== "subagent.updated") return;
+      assert.equal(launched.subagent.title, "scout");
+      assert.equal(launched.subagent.model, "luna:medium");
+      assert.equal(launched.subagent.prompt, "map the repo");
+      assert.equal(launched.subagent.progress, "looking at packages");
+      assert.equal(launched.subagent.nativeTaskRef?.nativeId, "subagent:phi-run-1");
+      assert.equal(launched.subagent.startedAt?.epochMilliseconds, run.startedAt);
+      const launchingItem = yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "subagent" &&
+          event.turnItem.status === "running",
+      );
+      assert.isTrue(
+        launchingItem.type === "turn_item.updated" &&
+          launchingItem.turnItem.type === "subagent" &&
+          launchingItem.turnItem.runId === launched.subagent.runId,
+      );
+
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      const launchedChildThreadId = launched.subagent.childThreadId;
+      assert.isNotNull(launchedChildThreadId);
+      const finished = {
+        ...run,
+        status: "done",
+        endedAt: 1_700_000_001_000,
+        finalText: "repo has one file",
+        timelineDropped: 0,
+        timeline: [
+          { kind: "tool", name: "bash", detail: "$ ls" },
+          { kind: "text", text: "repo has one file" },
+        ],
+      };
+      // This custom message arrives after the launching turn is already closed.
+      yield* fake.emit({
+        type: "message_start",
+        message: {
+          role: "custom",
+          customType: "subagent-results",
+          details: { mode: "single", runs: [finished] },
+          content: "results",
+        },
+      });
+      const completed = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isTrue(completed.type === "subagent.updated");
+      if (completed.type !== "subagent.updated") return;
+      assert.equal(completed.subagent.id, launched.subagent.id);
+      assert.equal(completed.ingestWithoutRun, true);
+      assert.equal(completed.subagent.parentNodeId, launched.subagent.parentNodeId);
+      assert.equal(completed.subagent.runId, launched.subagent.runId);
+      assert.equal(completed.subagent.result, "repo has one file");
+      assert.equal(completed.subagent.completedAt?.epochMilliseconds, finished.endedAt);
+      assert.equal(completed.subagent.childThreadId, launchedChildThreadId);
+      // Child-thread transcript updates after the launching turn closed bypass
+      // the closed run subscription, like the subagent row itself.
+      const lateChildEvents = observed.filter(
+        (event) =>
+          (event.type === "turn_item.updated" &&
+            event.turnItem.threadId === launchedChildThreadId) ||
+          (event.type === "message.updated" && event.message.threadId === launchedChildThreadId),
+      );
+      const childTool = lateChildEvents.find(
+        (event) => event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool",
+      );
+      assert.isTrue(
+        childTool?.type === "turn_item.updated" &&
+          childTool.ingestWithoutRun === true &&
+          childTool.turnItem.type === "dynamic_tool" &&
+          childTool.turnItem.toolName === "bash" &&
+          childTool.turnItem.title === "$ ls",
+      );
+      const childAnswer = lateChildEvents.find(
+        (event) =>
+          event.type === "message.updated" &&
+          event.message.role === "assistant" &&
+          event.message.text === "repo has one file",
+      );
+      assert.isTrue(
+        childAnswer?.type === "message.updated" && childAnswer.ingestWithoutRun === true,
+      );
+      const childRoot = observed.findLast(
+        (event) =>
+          event.type === "node.updated" &&
+          event.node.threadId === launchedChildThreadId &&
+          event.node.kind === "root_turn",
+      );
+      assert.isTrue(
+        childRoot?.type === "node.updated" &&
+          childRoot.node.status === "completed" &&
+          childRoot.ingestWithoutRun === true,
+      );
+      const completedItem = yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "subagent" &&
+          event.turnItem.status === "completed",
+      );
+      assert.isTrue(
+        completedItem.type === "turn_item.updated" &&
+          completedItem.ingestWithoutRun === true &&
+          completedItem.turnItem.type === "subagent" &&
+          completedItem.turnItem.id ===
+            (launchingItem.type === "turn_item.updated" ? launchingItem.turnItem.id : null),
+      );
+
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "management-status",
+        toolName: "subagent",
+        args: { action: "status" },
+        isError: false,
+        result: {
+          details: {
+            mode: "single",
+            runs: [
+              finished,
+              {
+                ...run,
+                id: "unknown-run",
+                runId: "unknown-run",
+                name: "untracked",
+              },
+            ],
+          },
+        },
+      });
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      assert.deepEqual(
+        observed
+          .filter((event) => event.type === "subagent.updated")
+          .map((event) => event.subagent.id),
+        [launched.subagent.id, launched.subagent.id],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("reads durable Phi board updates without creating unlaunched rows", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const run = { id: "board-run", name: "reader", task: "read files", status: "running" };
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: {
+          type: "custom",
+          customType: "subagents-board",
+          data: { runs: [run] },
+        },
+      });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "launch-board",
+        toolName: "subagent",
+        isError: false,
+        result: { details: { runs: [run] } },
+      });
+      const launched = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(launched.type === "subagent.updated");
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      yield* fake.emit({
+        type: "entry_appended",
+        entry: {
+          type: "custom",
+          customType: "subagents-board",
+          data: {
+            runs: [
+              {
+                ...run,
+                status: "done",
+                finalText: "files read",
+              },
+            ],
+          },
+        },
+      });
+      const completed = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isTrue(completed.type === "subagent.updated" && launched.type === "subagent.updated");
+      if (completed.type !== "subagent.updated" || launched.type !== "subagent.updated") return;
+      assert.equal(completed.subagent.id, launched.subagent.id);
+      assert.equal(completed.subagent.result, "files read");
+      assert.equal(observed.filter((event) => event.type === "subagent.updated").length, 2);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("interrupts lost Phi runs using their launch owner between turns", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "launch",
+        toolName: "subagent",
+        isError: false,
+        result: {
+          details: {
+            runs: [
+              { id: "lost-1", name: "scout", task: "look", status: "pending" },
+              { id: "kept-2", name: "scout", task: "look again", status: "pending" },
+            ],
+          },
+        },
+      });
+      const running = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      assert.isTrue(running.type === "subagent.updated");
+      yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      // Running children are processes of this session: it must not idle-release.
+      assert.isTrue(yield* runtime.hasPendingBackgroundWork!);
+      yield* fake.emit({
+        type: "message_start",
+        message: {
+          role: "custom",
+          customType: "subagent-lost",
+          // Ids are authoritative; the shared name must not take kept-2 down.
+          details: { runIds: ["lost-1"], names: ["scout"] },
+        },
+      });
+      const interrupted = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "interrupted",
+      );
+      assert.isTrue(interrupted.type === "subagent.updated" && running.type === "subagent.updated");
+      if (interrupted.type !== "subagent.updated" || running.type !== "subagent.updated") return;
+      assert.equal(interrupted.subagent.id, running.subagent.id);
+      assert.equal(interrupted.subagent.result, "lost in a phi restart");
+      assert.equal(interrupted.subagent.parentNodeId, running.subagent.parentNodeId);
+      assert.isTrue(yield* runtime.hasPendingBackgroundWork!, "kept-2 is still running");
+      yield* fake.emit({
+        type: "message_start",
+        message: {
+          role: "custom",
+          customType: "subagent-results",
+          details: {
+            runs: [
+              { id: "kept-2", name: "scout", task: "look again", status: "done", finalText: "ok" },
+            ],
+          },
+        },
+      });
+      yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "completed",
+      );
+      assert.isFalse(yield* runtime.hasPendingBackgroundWork!);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

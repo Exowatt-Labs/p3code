@@ -276,6 +276,17 @@ function makeLocalCommandHarness(input: {
     readonly interruptFailure?: boolean;
     readonly interruptCurrentRun?: boolean;
   };
+  readonly switchFailure?: unknown;
+  readonly worktree?: {
+    readonly path: string;
+    readonly branch: string | null;
+    readonly refName: string | null;
+    readonly isRepo?: boolean;
+    readonly hasWorkingTreeChanges?: boolean;
+    readonly branches?: ReadonlyArray<string>;
+    readonly headCommitSha?: string;
+    readonly branchCommitSha?: string;
+  };
 }) {
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
@@ -797,6 +808,11 @@ function makeLocalCommandHarness(input: {
     writeIfRunCurrent,
     startRootRun,
     interruptTurn,
+    localStatus,
+    invalidateLocalStatus,
+    listLocalBranchNames,
+    resolveCommit,
+    reattachDetachedHead,
     tryHandlePromptCommand,
     events,
     oldInstanceId,

@@ -1,5 +1,8 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 
 import {
   T3_MCP_BEARER_ENV,
@@ -7,7 +10,13 @@ import {
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
-import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
+import {
+  buildPiRpcLaunch,
+  PHI_HELPER_MCP_CONFIG_PATH,
+  PHI_MCP_BROWSER_AUTH_ENV,
+  PHI_MCP_CONFIG_ENV,
+  resolvePiLaunchArgs,
+} from "./mcpInjection.ts";
 
 const threadId = ThreadId.make("thread-pi-t3-mcp");
 
@@ -85,6 +94,19 @@ describe("pi T3 MCP injection", () => {
       permissionOnly.env[T3_PI_MCP_EXTENSION_PATH_ENV],
       "/tmp/cache/pi-t3-mcp-extension.ts",
     );
+  });
+
+  it("falls back to auto-accept-edits, never approval-required, for a stray auto mode", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      mcpSession: undefined,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      runtimeMode: "auto",
+    });
+
+    // exowatt: Pi has no "auto" mode; a literal "auto" reaching launch must not prompt on every tool.
+    assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
   });
 
   it("forces tools and user extensions off for unattended text generation", () => {

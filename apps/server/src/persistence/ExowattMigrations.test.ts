@@ -4,7 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import { EXOWATT_MIGRATIONS_TABLE, runExowattMigrations } from "./ExowattMigrations.ts";
-import { migrationEntries, runMigrations } from "./Migrations.ts";
+import { migrationManifest, runMigrations } from "./Migrations.ts";
 
 const tableNames = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -22,7 +22,7 @@ const ledger = (table: string) =>
     `;
   });
 
-const upstreamLatestId = Math.max(...migrationEntries.map(([id]) => id));
+const upstreamLatestId = Math.max(...migrationManifest.map(([id]) => id));
 
 it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))("Exowatt migrations", (it) => {
   it.effect("runs after the upstream chain in their own ledger, leaving upstream's untouched", () =>

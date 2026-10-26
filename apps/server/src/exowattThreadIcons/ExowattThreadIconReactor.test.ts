@@ -3,7 +3,6 @@ import { ProjectId, TextGenerationError, ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
@@ -52,7 +51,7 @@ function makeLayer(
           messages: [{ role: "user", text: "The login page crashes on submit" }],
         } as never),
     }),
-    Layer.mock(ProjectStore.ProjectStoreV2)({ get: () => Effect.succeed(Option.none()) }),
+    Layer.mock(ProjectStore.ProjectStoreV2)({ get: () => Effect.succeedNone }),
     Layer.mock(TextGeneration.TextGeneration)({ generateThreadIcon: generate }),
     ServerSettings.layerTest({}),
   );

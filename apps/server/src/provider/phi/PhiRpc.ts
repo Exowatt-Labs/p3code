@@ -1,11 +1,7 @@
 /**
- * Exowatt: Phi's version policy and distribution endpoints.
- *
- * Phi is a Pi fork that speaks Pi's RPC protocol, so the transport and adapter
- * are upstream's Pi stack (`orchestration-v2/Adapters/PiRpc.ts`,
- * `PiAdapterV2.ts`). This file keeps only what differs: where Phi ships from
- * and which builds P3 accepts. `exowatt/check-phi-floor.mjs` reads the version
- * literals below by name — keep each a plain string literal on its line.
+ * Exowatt: Phi's version policy and distribution endpoints (transport and adapter are upstream's Pi
+ * stack). `exowatt/check-phi-floor.mjs` reads the version literals below by name: keep each a plain
+ * string literal on its own line.
  */
 import { compareSemverVersions } from "@t3tools/shared/semver";
 

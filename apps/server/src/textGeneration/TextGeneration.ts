@@ -99,6 +99,20 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
+    generateThreadIcon: Effect.fn("TextGeneration.generateThreadIcon")(function (input) {
+      return resolveInstance(registry, "generateThreadIcon", input.modelSelection.instanceId).pipe(
+        Effect.flatMap((textGeneration) =>
+          textGeneration.generateThreadIcon
+            ? textGeneration.generateThreadIcon(input)
+            : Effect.fail(
+                new TextGenerationError({
+                  operation: "generateThreadIcon",
+                  detail: `Provider instance '${input.modelSelection.instanceId}' cannot pick thread icons.`,
+                }),
+              ),
+        ),
+      );
+    }),
   });
 });
 

@@ -1693,6 +1693,10 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
+    latestWorkspaceState: latestWorkspaceStateForShell(
+      projection.providerTurns?.at(-1)?.id ?? null,
+      projection.turnItems ?? [],
+    ),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -1807,6 +1811,7 @@ type ShellThreadState = {
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly latestWorkspaceState: OrchestrationV2ThreadShell["latestWorkspaceState"];
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -1964,6 +1969,7 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
+    latestWorkspaceState: input.state.latestWorkspaceState,
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -6388,6 +6394,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               yield* decodeTurnItemPayload(row.pending_secret_request_payload_json),
             ) ?? pendingRuntimeRequest;
         }
+        const workspaceStateItem =
+          row.latest_workspace_state_payload_json === null
+            ? null
+            : yield* decodeTurnItemPayload(row.latest_workspace_state_payload_json);
         let terminalFailureItem =
           row.terminal_failure_payload_json === null
             ? null
@@ -6834,6 +6844,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getCheckpointRollbackContext: readOnReader(getCheckpointRollbackContext),
       getRunMessage: readOnReader(getRunMessage),
       canStartQueuedRun: readOnReader(canStartQueuedRun),
+      hasHeldQueuedRun: readOnReader(hasHeldQueuedRun),
       getPendingNativeUserInputs: readOnReader(getPendingNativeUserInputs),
       hasUnpairedRunInterruptRequest: readOnReader(hasUnpairedRunInterruptRequest),
       isNodeStored: readOnReader(isNodeStored),
@@ -7559,6 +7570,12 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
           )
         );
       }),
+      hasHeldQueuedRun: (threadId) =>
+        Effect.map(Ref.get(replayState), ({ projections }) =>
+          (projections.get(threadId)?.runs ?? []).some(
+            (run) => run.status === "queued" && run.queueHeld === true,
+          ),
+        ),
       getThreadProjection: Effect.fn("ProjectionStore.getThreadProjection")(function* (threadId) {
         const { projections: existing, providerThreadInstanceIds } = yield* Ref.get(replayState);
         const readProjection = (

@@ -4,12 +4,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  // The thread Hub's overlay (`ExowattThreadHubStore`): one row per item the
-  // user pinned, hid or added by hand. `kind` and `item_key` are the client's
-  // item identity. A row with no manual columns and neither flag set is
-  // deleted rather than kept, so the table only holds what the user did.
-  // The manual columns are set together: `manual_title` present means the row
-  // is a hand-added entry.
+  // Hub overlay (`ExowattThreadHubStore`): one row per item the user pinned, hid or added.
+  // `kind` + `item_key` are the client's item identity; a row with no flag and no manual
+  // columns is deleted. The manual columns are set together (`manual_title` = hand-added).
   yield* sql`
     CREATE TABLE IF NOT EXISTS exowatt_thread_hub_entries (
       thread_id TEXT NOT NULL,
