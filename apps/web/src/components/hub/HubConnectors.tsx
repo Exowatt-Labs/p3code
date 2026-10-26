@@ -54,7 +54,7 @@ const STATUS_TONE: Record<HubConnectorRow["status"], string> = {
   failed: "text-destructive",
   "config-error": "text-destructive",
   pending: "text-muted-foreground",
-  connected: "text-info-foreground",
+  connected: "text-secondary-label",
   disabled: "text-muted-foreground",
   "not-added": "text-muted-foreground",
 };

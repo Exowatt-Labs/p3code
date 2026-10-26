@@ -75,8 +75,8 @@ export function hubTaskStack(
 function TaskRow({ task }: { task: HubTask }) {
   if (task.status === "inProgress") {
     return (
-      <div className="flex min-h-9 items-start gap-2.5 rounded-lg bg-primary/8 px-2 py-2 text-xs">
-        <LoaderCircleIcon className="mt-px size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
+      <div className="flex min-h-9 items-start gap-2.5 rounded-lg bg-accent px-2 py-2 text-xs">
+        <LoaderCircleIcon className="mt-px size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
         <span className="line-clamp-2 min-w-0 flex-1 font-medium text-foreground">{task.step}</span>
       </div>
     );
@@ -93,7 +93,7 @@ function TaskRow({ task }: { task: HubTask }) {
             )}
           >
             {completed ? (
-              <CircleCheckIcon className="size-3.5 shrink-0 text-primary/60" />
+              <CircleCheckIcon className="size-3.5 shrink-0 text-muted-foreground/60" />
             ) : (
               <CircleDashedIcon className="size-3.5 shrink-0 text-muted-foreground/50" />
             )}

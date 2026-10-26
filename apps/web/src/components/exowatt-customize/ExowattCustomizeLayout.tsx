@@ -48,7 +48,7 @@ export function ExowattCustomizeLayout({ children }: { readonly children: ReactN
         aria-label="Customize sections"
         className="shrink-0 border-b border-border px-3 py-2 sm:px-4"
       >
-        <div className="mx-auto flex w-fit max-w-full gap-1 overflow-x-auto">
+        <div className="mx-auto flex w-fit max-w-full gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {EXOWATT_CUSTOMIZE_SECTIONS.map((section) => {
             const Icon = section.icon;
             const active = pathname === section.to;

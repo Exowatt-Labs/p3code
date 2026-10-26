@@ -6,7 +6,10 @@ import type {
   ExowattStatusLightBlink,
 } from "@t3tools/contracts/settings";
 
+import type { CSSProperties } from "react";
+
 import { IS_DEV_BUILD } from "../../branding";
+import { useTheme } from "../../hooks/useTheme";
 import {
   useClientSettings,
   updateClientSettings,
@@ -14,6 +17,7 @@ import {
   useUpdatePrimarySettings,
 } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { getThemeDefinition, resolveThemeHalf } from "../../themePalette";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { searchableSetting } from "../settings/settingsSearch";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -55,11 +59,14 @@ function AccentPicker({
   readonly disabled?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-end gap-1.5">
+    <div className="flex flex-col items-start gap-1.5 @min-[32rem]/settings-row:items-end">
       <div
         aria-disabled={disabled || undefined}
         aria-label="Exowatt accent color"
-        className={cn("flex flex-wrap justify-end gap-1.5", disabled && "opacity-50")}
+        className={cn(
+          "flex flex-wrap gap-1.5 @min-[32rem]/settings-row:justify-end",
+          disabled && "opacity-50",
+        )}
         role="radiogroup"
       >
         {EXOWATT_ACCENT_PRESETS.map((preset) => (
@@ -80,8 +87,10 @@ function AccentPicker({
           >
             <span
               aria-hidden="true"
-              className="size-3.5 rounded-full ring-1 ring-black/10 dark:ring-white/15"
-              style={{ background: preset.color }}
+              className="size-3.5 rounded-full bg-(--swatch) ring-1 ring-black/10 dark:bg-(--swatch-dark) dark:ring-white/15"
+              style={
+                { "--swatch": preset.color, "--swatch-dark": preset.darkColor } as CSSProperties
+              }
             />
             {preset.label}
           </button>
@@ -103,6 +112,8 @@ function AccentPicker({
 /** Accent and sunrise, right below upstream's theme library. */
 export function ExowattAccentSection() {
   const settings = useClientSettings(selectExowattCustomization);
+  const { theme, themeHalves, resolvedTheme } = useTheme();
+  const namedTheme = getThemeDefinition(resolveThemeHalf(theme, themeHalves, resolvedTheme));
   return (
     <SettingsSection id="exowatt-accent-section" title="P3 accent">
       <SettingsRow
@@ -110,7 +121,9 @@ export function ExowattAccentSection() {
         description={
           IS_DEV_BUILD
             ? "Locked to blueprint blue so the dev build is never mistaken for production."
-            : "Sunrise orange is the P3 default; choose another signal color when you want it."
+            : namedTheme
+              ? `The ${namedTheme.label} theme uses its own action color. Your accent returns when you switch back to the P3 Code theme.`
+              : "Sunrise orange is the P3 default; choose another signal color when you want it."
         }
         control={
           <AccentPicker
@@ -151,14 +164,19 @@ export function ExowattStatusLightBlinkRow() {
   return (
     <SettingsRow
       {...searchableSetting("exowatt-status-light-blink")}
-      description="Animate active agent and thread status lights at your preferred intensity."
+      description="Pulse the Working lights in the sidebar at your preferred intensity."
       control={
         <div className="flex items-center gap-2">
           <span
             aria-hidden="true"
-            className="size-2.5 animate-status-pulse rounded-full bg-info"
-            data-status-light="running"
-          />
+            className="inline-flex items-center gap-1 text-3xs text-info-foreground"
+          >
+            <span
+              className="size-1.5 rounded-full bg-info motion-safe:animate-status-pulse"
+              data-status-light="running"
+            />
+            Working
+          </span>
           <Switch
             aria-label="Blink status lights"
             checked={blinkEnabled}

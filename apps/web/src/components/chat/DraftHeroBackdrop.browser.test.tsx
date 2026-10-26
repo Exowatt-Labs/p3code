@@ -27,8 +27,7 @@ describe("DraftHeroBackdrop", () => {
     const artwork = backdrop.querySelector("img");
 
     expect(backdrop.getAttribute("aria-hidden")).toBe("true");
-    expect(backdrop.classList).toContain("bg-white");
-    expect(backdrop.classList).toContain("dark:bg-black");
+    expect(backdrop.classList).toContain("bg-background");
     expect(artwork).not.toBeNull();
     for (const className of [
       "object-cover",

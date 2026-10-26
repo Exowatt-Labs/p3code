@@ -14,7 +14,7 @@ export function ExowattSidebarRelationshipChip(props: {
   if (origin === undefined) return null;
   const label = origin.title ?? "another thread";
   const className =
-    "inline-flex max-w-32 shrink-0 items-center gap-1 overflow-hidden rounded-sm px-1 text-2xs text-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+    "inline-flex max-w-32 shrink-0 items-center gap-1 overflow-hidden rounded-sm px-1 text-2xs text-secondary-label outline-none hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
   const content = (
     <>
       <span className="shrink-0">via</span>

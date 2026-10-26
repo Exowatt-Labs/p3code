@@ -423,7 +423,7 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
       </header>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-3 p-3 pb-6">
+        <div className="flex flex-col px-3 pt-2 pb-6">
           <HubAgents
             agents={agents}
             environmentId={threadRef.environmentId}
@@ -436,8 +436,8 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
           <HubTasks latestRunId={latestRunId} plans={projection?.plans ?? EMPTY_ITEMS} />
 
           {empty ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border/80 px-6 py-8 text-center">
-              <HubIconTile size="section" tone="primary">
+            <div className="flex flex-col items-center gap-3 px-6 py-8 text-center not-first:border-t not-first:border-border/60">
+              <HubIconTile size="section">
                 <BoxesIcon />
               </HubIconTile>
               <div className="flex flex-col gap-1">
@@ -558,7 +558,7 @@ export function HubPanel({ threadRef, onOpenFile, onOpenDiff, pathRoots }: HubPa
                               <TooltipTrigger
                                 render={
                                   <button
-                                    className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-3xs text-muted-foreground hover:bg-primary/12 hover:text-primary"
+                                    className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-3xs text-muted-foreground hover:bg-accent hover:text-foreground"
                                     onClick={jumpAction(entry.artifact)}
                                     type="button"
                                   >

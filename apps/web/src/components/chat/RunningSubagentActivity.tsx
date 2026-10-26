@@ -42,7 +42,7 @@ export function RunningSubagentActivity({
     <span
       className={cn(
         "inline-flex min-w-0 shrink items-baseline gap-1 overflow-hidden",
-        activity.idle && "text-warning",
+        activity.idle && "text-warning-foreground",
       )}
     >
       <span aria-hidden="true">·</span>

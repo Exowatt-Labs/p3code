@@ -25,6 +25,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       "P3 Code now runs on T3 Code 0.1.3 and its new design: a true-black dark mode, quieter sidebar rows, simpler composer controls, faster reconnects and ⌘K search that finds the right thread first. Phi, the Hub, sidebar sorting and grouping, and thread links work as before.",
       "Settings now opens as a large window over your thread (⌘, from anywhere), and Customize keeps its place in it. The Orchestrator tab and thread-signal switches moved to Settings › Beta, next to the Working section, which says when grouping by project keeps it off.",
+      "P3 Code's own panels now match the new design: the Hub is flatter, the Session state card after a Phi turn looks like the plan card, and nested subagent rows and the Orchestrator board use the sidebar's status colors and section headers.",
+      "Buttons filled with your P3 accent now use dark text where white was hard to read, and a named or imported theme (Grove, a VS Code theme) keeps its own button color. Customize › Appearance says when a theme is overriding the accent.",
+      "Status-light blink (Customize › Appearance › Motion) works again: it sets how fast the sidebar's Working lights pulse, or stops them.",
     ],
   },
   {

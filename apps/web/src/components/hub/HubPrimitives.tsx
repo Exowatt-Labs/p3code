@@ -1,7 +1,7 @@
 /**
- * Row and section chrome shared by every Hub section: a card with an icon tile, title, count
- * badge and one quiet trailing action; descriptions live in the title's tooltip. Colour is the
- * theme's `primary` at low opacity; status colours are reserved for state that needs attention.
+ * Row and section chrome shared by every Hub section: a flat section with an icon tile, title,
+ * count badge and one quiet trailing action; descriptions live in the title's tooltip. Sections
+ * are split by dividers, tiles stay neutral, and colour is kept for counts and what needs you.
  */
 import { ChevronDownIcon, ChevronRightIcon, CornerUpLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -25,10 +25,9 @@ export function HubPathText({
   return <span className={cn("truncate text-left [direction:rtl]", className)}>{`‎${value}‎`}</span>;
 }
 
-export type HubTone = "primary" | "neutral" | "warning" | "danger";
+export type HubTone = "neutral" | "warning" | "danger";
 
 const TILE_TONE: Record<HubTone, string> = {
-  primary: "bg-primary/12 text-primary",
   neutral: "bg-muted text-muted-foreground",
   warning: "bg-warning/14 text-warning-foreground",
   danger: "bg-destructive/12 text-destructive-foreground",
@@ -86,14 +85,14 @@ export function HubCountBadge({
 }
 
 /**
- * One Hub card. `description` is what lives here in plain words, shown as the
+ * One Hub section. `description` is what lives here in plain words, shown as the
  * title's tooltip. `open`/`onToggle` turn the title into a disclosure for
- * cards that fold (Connectors); a folded card is just its header row.
+ * sections that fold (Connectors); a folded section is just its header row.
  */
 export function HubSection({
   title,
   icon,
-  tone = "primary",
+  tone = "neutral",
   description,
   count,
   countTone = "neutral",
@@ -156,7 +155,7 @@ export function HubSection({
   return (
     <section
       aria-label={title}
-      className={cn("rounded-xl border border-border/70 bg-card p-2", className)}
+      className={cn("py-3 first:pt-1 not-first:border-t not-first:border-border/60", className)}
     >
       <div className="flex h-8 items-center gap-2 pr-0.5 pl-1">
         {description ? (

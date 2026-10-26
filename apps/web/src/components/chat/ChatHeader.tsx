@@ -25,6 +25,7 @@ import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
+import { WorkspaceEndStateLabel } from "./TimelineWorkspaceStateRow";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -415,16 +416,8 @@ export const ChatHeader = memo(function ChatHeader({
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
       {showWorkspaceStateCallouts && latestWorkspaceState ? (
-        <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground @2xl/header-actions:inline-flex">
-          <span className="rounded-full bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
-            {latestWorkspaceState.endState === "complete"
-              ? "Complete"
-              : latestWorkspaceState.endState === "awaiting-human"
-                ? "Awaiting you"
-                : latestWorkspaceState.endState === "mid-work"
-                  ? "Mid-work"
-                  : "Blocked on approval"}
-          </span>
+        <span className="hidden min-w-0 items-center gap-2 text-xs text-secondary-label @2xl/header-actions:inline-flex">
+          <WorkspaceEndStateLabel endState={latestWorkspaceState.endState} />
           <span className="max-w-56 truncate">
             {latestWorkspaceState.question ?? latestWorkspaceState.openItems[0] ?? "Session state"}
           </span>

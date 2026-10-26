@@ -71,8 +71,8 @@ export function ExowattSidebarChildChip(props: { readonly nesting: ExowattSideba
         summary.needsUser > 0
           ? "text-warning-foreground"
           : summary.running > 0
-            ? "text-info"
-            : "text-muted-foreground",
+            ? "text-info-foreground"
+            : "text-secondary-label",
       )}
     >
       <ChevronRightIcon
@@ -108,15 +108,15 @@ function childStatus(thread: SidebarThreadSummary): {
     };
   }
   if (exowattSidebarThreadNeedsUser(thread)) {
-    return { label: "Plan ready", className: "text-violet-600 dark:text-violet-300", icon: null };
+    return { label: "Plan ready", className: "text-warning-foreground", icon: null };
   }
   if (status === "working") {
-    return { label: "Working", className: "text-info", icon: CircleDashedIcon };
+    return { label: "Working", className: "text-info-foreground", icon: CircleDashedIcon };
   }
   if (status === "failed" || status === "limited") {
     return {
       label: status === "limited" ? "Limited" : "Failed",
-      className: status === "limited" ? "text-warning" : "text-error",
+      className: status === "limited" ? "text-warning-foreground" : "text-error-foreground",
       icon: CircleAlertIcon,
     };
   }
@@ -195,7 +195,7 @@ export function ExowattSidebarChildList(props: {
                 threadId={child.id}
                 title={child.title}
                 status={childIconStatus(child)}
-                className="text-muted-foreground"
+                className="text-icon-muted"
               />
               <span className="min-w-0 flex-1 truncate">{child.title}</span>
               <ExowattSidebarRelationshipChip
@@ -213,7 +213,7 @@ export function ExowattSidebarChildList(props: {
                   <span role="status">{status.label}</span>
                 </span>
               ) : (
-                <span className="shrink-0 tabular-nums text-muted-foreground/70">
+                <span className="shrink-0 tabular-nums text-secondary-label">
                   {childTimeLabel(child)}
                 </span>
               )}

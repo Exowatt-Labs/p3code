@@ -4,15 +4,51 @@ import type {
   ExowattStatusLightBlink,
 } from "@t3tools/contracts/settings";
 
-export const EXOWATT_ACCENT_PRESETS: ReadonlyArray<{
+export interface ExowattAccentPreset {
   readonly id: ExowattAccent;
   readonly label: string;
   readonly color: string;
-}> = [
-  { id: "sunrise", label: "Sunrise", color: "oklch(0.67 0.2 45)" },
-  { id: "amber", label: "Amber", color: "oklch(0.59 0.16 75)" },
-  { id: "ocean", label: "Ocean", color: "oklch(0.61 0.18 245)" },
-  { id: "orchid", label: "Orchid", color: "oklch(0.62 0.2 315)" },
+  readonly darkColor: string;
+  /** Text on a solid fill of the accent: at least 4.5:1 at rest and under the 85% hover fill. */
+  readonly foreground: string;
+  readonly darkForeground: string;
+}
+
+// White on these fills is 3.2–4.2:1, so they carry near-black ink tinted to their hue. In dark
+// mode amber, ocean and orchid lift to sunrise's lightness so the ink still passes on hover.
+export const EXOWATT_ACCENT_PRESETS: ReadonlyArray<ExowattAccentPreset> = [
+  {
+    id: "sunrise",
+    label: "Sunrise",
+    color: "oklch(0.67 0.2 45)",
+    darkColor: "oklch(0.67 0.2 45)",
+    foreground: "oklch(0.15 0.02 45)",
+    darkForeground: "oklch(0.15 0.02 45)",
+  },
+  {
+    id: "amber",
+    label: "Amber",
+    color: "oklch(0.59 0.16 75)",
+    darkColor: "oklch(0.68 0.16 75)",
+    foreground: "oklch(0.15 0.02 75)",
+    darkForeground: "oklch(0.15 0.02 75)",
+  },
+  {
+    id: "ocean",
+    label: "Ocean",
+    color: "oklch(0.61 0.18 245)",
+    darkColor: "oklch(0.68 0.18 245)",
+    foreground: "oklch(0.15 0.02 245)",
+    darkForeground: "oklch(0.15 0.02 245)",
+  },
+  {
+    id: "orchid",
+    label: "Orchid",
+    color: "oklch(0.62 0.2 315)",
+    darkColor: "oklch(0.68 0.2 315)",
+    foreground: "oklch(0.15 0.02 315)",
+    darkForeground: "oklch(0.15 0.02 315)",
+  },
 ];
 
 // Blueprint blue sampled from assets/dev/blueprint-macos-1024.png (body
@@ -24,12 +60,16 @@ export const EXOWATT_DEV_ACCENT = {
   label: "Blueprint",
   light: "oklch(0.52 0.15 250)",
   dark: "oklch(0.7 0.13 235)",
+  lightForeground: "oklch(1 0 0)",
+  darkForeground: "oklch(0.15 0.02 235)",
 } as const;
 
 export interface ExowattAccentResolution {
   readonly id: ExowattAccent | typeof EXOWATT_DEV_ACCENT.id;
   readonly color: string;
   readonly darkColor: string;
+  readonly foreground: string;
+  readonly darkForeground: string;
   readonly forced: boolean;
 }
 
@@ -42,13 +82,22 @@ export function resolveExowattAccent(
       id: EXOWATT_DEV_ACCENT.id,
       color: EXOWATT_DEV_ACCENT.light,
       darkColor: EXOWATT_DEV_ACCENT.dark,
+      foreground: EXOWATT_DEV_ACCENT.lightForeground,
+      darkForeground: EXOWATT_DEV_ACCENT.darkForeground,
       forced: true,
     };
   }
   const preset =
     EXOWATT_ACCENT_PRESETS.find((candidate) => candidate.id === settings["exowatt.accent"]) ??
     EXOWATT_ACCENT_PRESETS[0]!;
-  return { id: preset.id, color: preset.color, darkColor: preset.color, forced: false };
+  return {
+    id: preset.id,
+    color: preset.color,
+    darkColor: preset.darkColor,
+    foreground: preset.foreground,
+    darkForeground: preset.darkForeground,
+    forced: false,
+  };
 }
 
 const STATUS_LIGHT_DURATION: Record<ExowattStatusLightBlink, string> = {
@@ -106,20 +155,41 @@ export function applyExowattCustomization(
   root.dataset.exowattStatusLightBlink = blink;
   root.style.setProperty("--exowatt-accent-light", accent.color);
   root.style.setProperty("--exowatt-accent-dark", accent.darkColor);
+  root.style.setProperty("--exowatt-accent-foreground-light", accent.foreground);
+  root.style.setProperty("--exowatt-accent-foreground-dark", accent.darkForeground);
   root.style.setProperty("--exowatt-status-light-duration", STATUS_LIGHT_DURATION[blink]);
 }
 
 export const EXOWATT_CUSTOMIZATION_STYLES = `
 html[data-exowatt-accent] {
   --exowatt-accent: var(--exowatt-accent-light);
-  --primary: var(--exowatt-accent) !important;
-  --ring: var(--exowatt-accent) !important;
-  --message-action: var(--exowatt-accent) !important;
-  --update: var(--exowatt-accent) !important;
+  --exowatt-accent-foreground: var(--exowatt-accent-foreground-light);
 }
 
 html[data-exowatt-accent].dark {
   --exowatt-accent: var(--exowatt-accent-dark);
+  --exowatt-accent-foreground: var(--exowatt-accent-foreground-dark);
+}
+
+/* The accent colours the default look only: a chosen named or imported theme keeps its own
+   action colour. (0,2,1) outranks upstream's :root and its generated dark variant (0,2,0). */
+html[data-exowatt-accent]:not([data-theme-id]) {
+  --primary: var(--exowatt-accent);
+  --primary-foreground: var(--exowatt-accent-foreground);
+  --ring: var(--exowatt-accent);
+  --message-action: var(--exowatt-accent);
+  --message-action-foreground: var(--exowatt-accent-foreground);
+  --update: var(--exowatt-accent);
+}
+
+/* Dev build: blueprint wins over every theme, so dev is never mistaken for production. */
+html[data-exowatt-dev-build="on"] {
+  --primary: var(--exowatt-accent) !important;
+  --primary-foreground: var(--exowatt-accent-foreground) !important;
+  --ring: var(--exowatt-accent) !important;
+  --message-action: var(--exowatt-accent) !important;
+  --message-action-foreground: var(--exowatt-accent-foreground) !important;
+  --update: var(--exowatt-accent) !important;
 }
 
 /* Dev build: sidebar and titlebar surfaces lean a few percent toward the
@@ -144,20 +214,21 @@ html[data-exowatt-new-thread-sunrise="off"] [data-draft-hero-backdrop="true"] {
   }
 }
 
-html[data-exowatt-status-light-blink="off"] [data-status-light="running"] {
+/* Status-light blink drives what shows running state: upstream's pulsing status dots and terminal
+   icons in the sidebar, and P3 thread-icon dots wherever they render. Upstream's pulse is
+   motion-safe:, so with Reduce Motion on there is no animation for these rules to touch. */
+html[data-exowatt-status-light-blink="off"]
+  :is([data-app-sidebar] [class*="animate-status-pulse"], [data-status-light="running"]) {
   animation: none !important;
 }
 
 html[data-exowatt-status-light-blink]:not([data-exowatt-status-light-blink="off"])
-  [data-status-light="running"] {
+  :is([data-app-sidebar] [class*="animate-status-pulse"], [data-status-light="running"]) {
   animation-duration: var(--exowatt-status-light-duration) !important;
 }
 
-html[data-exowatt-status-light-blink="subtle"] [data-status-light="running"] {
-  opacity: 0.82;
-}
-
-html[data-exowatt-status-light-blink="strong"] [data-status-light="running"] {
+html[data-exowatt-status-light-blink="strong"]
+  :is([data-app-sidebar] [class*="animate-status-pulse"], [data-status-light="running"]) {
   filter: saturate(1.2);
 }
 

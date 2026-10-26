@@ -63,17 +63,19 @@ export type ExowattThreadIconStatus =
   | "done"
   | "idle";
 
+// The sidebar status pill's dot palette (Sidebar.logic.ts); a plan waiting on you is amber like
+// every other needs-you state in P3's rows.
 const STATUS_DOTS: Record<ExowattThreadIconStatus, { className: string; label: string }> = {
-  approval: { className: "bg-amber-500", label: "Needs approval" },
-  input: { className: "bg-indigo-500", label: "Needs input" },
-  plan: { className: "bg-violet-500", label: "Plan ready" },
+  approval: { className: "bg-amber-500 dark:bg-amber-300/90", label: "Needs approval" },
+  input: { className: "bg-indigo-500 dark:bg-indigo-300/90", label: "Needs input" },
+  plan: { className: "bg-amber-500 dark:bg-amber-300/90", label: "Plan ready" },
   working: {
-    className: "bg-sky-500 motion-safe:animate-status-pulse",
+    className: "bg-sky-500 motion-safe:animate-status-pulse dark:bg-sky-300/80",
     label: "Working",
   },
-  failed: { className: "bg-red-500", label: "Failed" },
-  limited: { className: "bg-amber-500", label: "Usage limited" },
-  done: { className: "bg-emerald-500", label: "Done" },
+  failed: { className: "bg-red-500 dark:bg-red-300/90", label: "Failed" },
+  limited: { className: "bg-amber-500 dark:bg-amber-300/90", label: "Usage limited" },
+  done: { className: "bg-emerald-500 dark:bg-emerald-300/90", label: "Done" },
   idle: { className: "bg-muted-foreground/45", label: "Idle" },
 };
 
@@ -101,6 +103,7 @@ export function ExowattThreadIcon(props: {
       <span
         role="img"
         aria-label={dot.label}
+        data-status-light={props.status === "working" ? "running" : undefined}
         className={cn(
           "absolute -right-0.5 -bottom-0.5 block size-1.5 rounded-full ring-1 ring-sidebar",
           dot.className,

@@ -10,7 +10,6 @@ import type { ExowattThreadSignal, ScopedThreadRef } from "@t3tools/contracts";
 import { Navigate, useRouter } from "@tanstack/react-router";
 import {
   CheckIcon,
-  ChevronRightIcon,
   ExternalLinkIcon,
   Grid2x2PlusIcon,
   PanelLeftOpenIcon,
@@ -43,6 +42,7 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../../threadRoutes";
 import ChatView from "../../ChatView";
 import { Button } from "../../ui/button";
+import { CollapsibleSectionHeader } from "../../ui/collapsible-section-header";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { Sheet, SheetPopup } from "../../ui/sheet";
 import { SidebarInset, useSidebar } from "../../ui/sidebar";
@@ -455,21 +455,17 @@ function OrchestratorBoard({
                 data-orchestrator-group={group.id}
                 className="flex flex-col gap-0.5"
               >
-                <button
-                  type="button"
-                  aria-expanded={!isCollapsed}
+                <CollapsibleSectionHeader
+                  expanded={!isCollapsed}
                   onClick={() => toggle(group.id)}
-                  className="flex h-7 items-center gap-1.5 rounded-md px-1 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase hover:bg-accent/60 hover:text-foreground"
+                  tone="muted"
+                  accessory={<span className="font-normal tabular-nums">{group.cards.length}</span>}
                 >
-                  <ChevronRightIcon
-                    className={cn("size-3.5 transition-transform", !isCollapsed && "rotate-90")}
-                  />
-                  <span aria-hidden className={cn("h-3 w-1 rounded-full", GROUP_DOT[group.id])} />
-                  {group.id === "quiet" ? "Quiet" : GROUP_LABEL[group.id]}
-                  <span className="rounded-full bg-muted px-1.5 text-2xs leading-4 text-foreground tabular-nums">
-                    {group.cards.length}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span aria-hidden className={cn("h-3 w-1 rounded-full", GROUP_DOT[group.id])} />
+                    {group.id === "quiet" ? "Quiet" : GROUP_LABEL[group.id]}
                   </span>
-                </button>
+                </CollapsibleSectionHeader>
                 {isCollapsed ? null : (
                   <ul className="flex flex-col gap-0.5">
                     {group.cards.map((card) => (
