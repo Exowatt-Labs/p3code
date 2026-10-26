@@ -2861,6 +2861,106 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
 
+    // Pi today: no "auto" mode (bullet 1 of the fix). A deliberately bare list
+    // without "auto-accept-edits" or "full-access" in the last test shows the
+    // resolution is driven purely by `supportedRuntimeModes`, never a provider
+    // name check.
+    const phi = {
+      modelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "phi-model" },
+      supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"] as const,
+    };
+    // A Codex-like provider that does support "auto".
+    const codex = {
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      supportedRuntimeModes: [
+        "approval-required",
+        "auto-accept-edits",
+        "auto",
+        "full-access",
+      ] as const,
+    };
+
+    it.effect(
+      "resolves a requested auto to the parent's full-access mode when the target has no auto mode",
+      () =>
+        Effect.gen(function* () {
+          const resolved = yield* OrchestratorMcpService.resolveRuntimeMode(
+            "full-access",
+            "auto",
+            phi,
+          );
+          assert.equal(resolved, "full-access");
+        }),
+    );
+
+    it.effect(
+      "falls back further to auto-accept-edits when the parent is itself auto and the target has no auto mode",
+      () =>
+        Effect.gen(function* () {
+          const resolved = yield* OrchestratorMcpService.resolveRuntimeMode("auto", "auto", phi);
+          // Must never collapse to "approval-required" -- that is what makes
+          // every tool call prompt for approval instead of running
+          // unattended.
+          assert.equal(resolved, "auto-accept-edits");
+        }),
+    );
+
+    it.effect("resolves an inherited (undefined) auto the same way as an explicit request", () =>
+      Effect.gen(function* () {
+        const resolved = yield* OrchestratorMcpService.resolveRuntimeMode("auto", undefined, phi);
+        assert.equal(resolved, "auto-accept-edits");
+      }),
+    );
+
+    it.effect("keeps auto when the target provider's advertised modes include it", () =>
+      Effect.gen(function* () {
+        const resolved = yield* OrchestratorMcpService.resolveRuntimeMode("auto", "auto", codex);
+        assert.equal(resolved, "auto");
+      }),
+    );
+
+    it.effect("still rejects escalation past the parent's mode", () =>
+      Effect.gen(function* () {
+        const result = yield* OrchestratorMcpService.resolveRuntimeMode(
+          "approval-required",
+          "full-access",
+          phi,
+        ).pipe(Effect.flip);
+        assert.equal(result.code, "runtime_mode_escalation_denied");
+      }),
+    );
+
+    it.effect("is driven by the target's advertised modes, not a special-cased provider name", () =>
+      Effect.gen(function* () {
+        // A hypothetical provider whose advertised modes omit "auto" just
+        // like Pi's, but with a different set otherwise -- the resolution
+        // must behave identically because it only consults the list.
+        const resolved = yield* OrchestratorMcpService.resolveRuntimeMode("full-access", "auto", {
+          modelSelection: { instanceId: ProviderInstanceId.make("other"), model: "other-model" },
+          supportedRuntimeModes: ["approval-required", "full-access"],
+        });
+        assert.equal(resolved, "full-access");
+      }),
+    );
+
+    it.effect("treats an undefined or empty supported-modes list as supporting everything", () =>
+      Effect.gen(function* () {
+        const resolvedUndefined = yield* OrchestratorMcpService.resolveRuntimeMode(
+          "auto",
+          "auto",
+          undefined,
+        );
+        assert.equal(resolvedUndefined, "auto");
+        const resolvedEmpty = yield* OrchestratorMcpService.resolveRuntimeMode("auto", "auto", {
+          ...codex,
+          supportedRuntimeModes: [],
+        });
+        assert.equal(resolvedEmpty, "auto");
+      }),
+    );
+  });
+});
+
 describe("OrchestratorMcpService thread lookup", () => {
   const bareId = ThreadId.make("5d0b4a3e-8c1f-4a52-9d37-2f6c7e1b9a04");
   const launched = liveThreadShell(ThreadId.make(`mcp:${bareId}`));
