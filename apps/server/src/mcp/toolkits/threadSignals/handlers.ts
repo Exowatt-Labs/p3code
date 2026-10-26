@@ -26,43 +26,41 @@ const OFF_DETAIL =
   "thread signals are off on this environment (server setting exowattThreadSignals); end your message with 🟢/🟡/🔴 lines instead";
 
 /** Both capabilities, or the tool's own error. */
-const requireSignals = (tool: ToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`,
-      );
-    }
-    if (!invocation.capabilities.has("thread-signals")) return yield* toolError(tool, OFF_DETAIL);
-    return invocation;
-  });
+const requireSignals = Effect.fn("ThreadSignalsToolkit.requireSignals")(function* (tool: ToolName) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`,
+    );
+  }
+  if (!invocation.capabilities.has("thread-signals")) return yield* toolError(tool, OFF_DETAIL);
+  return invocation;
+});
 
 /** Put one signal on the caller's thread (or `threadId` for an outside caller). */
-const emitOnThread = (
+const emitOnThread = Effect.fn("ThreadSignalsToolkit.emitOnThread")(function* (
   tool: "t3_signal_emit" | "t3_ui_render",
   input: Omit<ExowattThreadSignalStore.EmitSignalInput, "threadId"> & {
     readonly threadId?: ThreadSignalEmitInput["threadId"];
   },
-) =>
-  Effect.gen(function* () {
-    const invocation = yield* requireSignals(tool);
-    const threadId = input.threadId ?? McpInvocationContext.callerThreadId(invocation);
-    if (threadId === null) return yield* toolError(tool, "threadId is required outside a thread");
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    const shell = yield* threads
-      .getThreadShell(threadId)
-      .pipe(Effect.mapError((cause) => toolError(tool, cause.message)));
-    if (shell === null || shell.deletedAt !== null) {
-      return yield* toolError(tool, `thread ${threadId} not found`);
-    }
-    const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
-    const signal = yield* store
-      .emit({ ...input, threadId })
-      .pipe(Effect.mapError((cause) => toolError(tool, cause.message)));
-    return { signal };
-  });
+) {
+  const invocation = yield* requireSignals(tool);
+  const threadId = input.threadId ?? McpInvocationContext.callerThreadId(invocation);
+  if (threadId === null) return yield* toolError(tool, "threadId is required outside a thread");
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const shell = yield* threads
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError((cause) => toolError(tool, cause.message)));
+  if (shell === null || shell.deletedAt !== null) {
+    return yield* toolError(tool, `thread ${threadId} not found`);
+  }
+  const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
+  const signal = yield* store
+    .emit({ ...input, threadId })
+    .pipe(Effect.mapError((cause) => toolError(tool, cause.message)));
+  return { signal };
+});
 
 const signalEmit = Effect.fn("ThreadSignalsToolkit.t3_signal_emit")(function* (
   input: ThreadSignalEmitInput,

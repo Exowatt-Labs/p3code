@@ -37,6 +37,16 @@ import {
   guardHttpResponseWriteErrors,
   rejectRequestsUntilServing,
 } from "./httpResponseErrorGuard.ts";
+// exowatt: harness MCP connector auto-connect.
+import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
+// exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
+import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
+import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
+// exowatt: a Font Awesome icon per thread, picked when its title lands.
+import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIconReactor.ts";
+import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
+import { voiceTranscriptionRouteLayer } from "./voice/ExowattVoiceTranscriptionRoute.ts";
+import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";

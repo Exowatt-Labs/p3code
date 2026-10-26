@@ -1,10 +1,7 @@
-// Exowatt distro: handler for the thread-focus toolkit.
-//
-// The request is one server setting (`exowattThreadFocusRequest`) written
-// through the ordinary settings patch, so it streams to every connected
-// client with the rest of the server config. `requestedAt` is the generation
-// clients key their once-only navigation on, and also lets a client ignore a
-// request it only sees long after it was made.
+// Exowatt distro: handler for the thread-focus toolkit. The request is one server setting
+// (`exowattThreadFocusRequest`) written through the ordinary settings patch, so it streams
+// to every connected client. `requestedAt` is the generation clients key their once-only
+// navigation on, so a client can ignore a request it sees long after it was made.
 import {
   EXOWATT_THREADS_MCP_CAPABILITY,
   type ThreadFocusInput,

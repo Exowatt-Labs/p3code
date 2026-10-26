@@ -1,18 +1,10 @@
 /**
- * The `ServerConfig` payload clients bootstrap from: the environment and auth
- * descriptors, keybindings, provider snapshots, redacted settings, and the
- * capability flags this build advertises.
- *
- * It lives here rather than in `ws.ts` because two transports now serve it —
- * the WebSocket `server.getConfig` RPC (and the config stream's snapshot) and
- * the `server_config_get` MCP tool — and a second copy would be a second set
- * of capability flags to forget to update.
- *
- * Dependencies are passed in rather than read from context so a caller that
- * already holds the services (the WebSocket handler layer) keeps a
- * requirement-free effect.
+ * The `ServerConfig` payload clients bootstrap from, shared by the WebSocket `server.getConfig`
+ * RPC (and the config stream's snapshot) and the `server_config_get` MCP tool, so the capability
+ * flags live in one place. Dependencies are passed in to keep the effect requirement-free.
  */
-import type { EditorId, FileManagerRevealKind } from "@t3tools/contracts";
+import type { EditorId, FileManagerRevealKind, ServerProvider } from "@t3tools/contracts";
+import type * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -23,6 +15,7 @@ import type * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import type * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import type * as Keybindings from "./keybindings.ts";
+import type * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import { withUsageLimitsCommands } from "@t3tools/shared/usageLimits";
 
 import type * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -31,10 +24,7 @@ import type * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import type * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 
-/**
- * Editor and reveal-kind discovery both shell out. A slow probe must not stall
- * the config read, so it degrades to "nothing discovered" instead.
- */
+/** Editor and reveal-kind discovery shell out; a slow probe degrades to "nothing discovered". */
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 
 const resolveDiscoveryForConfig = <A, E, R>(
@@ -54,24 +44,29 @@ export const resolveFileManagerRevealKindForConfig = <E, R>(
   discovery: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
 ) => resolveDiscoveryForConfig(discovery, () => undefined);
 
-export const resolveEditorConfig = <E, R>(
+export const resolveEditorConfig = Effect.fn("ws.resolveEditorConfig")(function* <E, R>(
   availableEditors: ReadonlyArray<EditorId>,
   revealKind: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
-) =>
-  Effect.gen(function* () {
-    const fileManagerRevealKind = availableEditors.includes("file-manager")
-      ? yield* revealKind
-      : undefined;
-    return {
-      availableEditors,
-      ...(fileManagerRevealKind === undefined
-        ? {}
-        : {
-            shellRevealInFileManager: true,
-            shellRevealInFileManagerKind: fileManagerRevealKind,
-          }),
-    };
-  });
+) {
+  const fileManagerRevealKind = availableEditors.includes("file-manager")
+    ? yield* revealKind
+    : undefined;
+  return {
+    availableEditors,
+    ...(fileManagerRevealKind === undefined
+      ? {}
+      : {
+          shellRevealInFileManager: true,
+          shellRevealInFileManagerKind: fileManagerRevealKind,
+        }),
+  };
+});
+
+export function withoutWorkspaceSnapshots(
+  providers: ReadonlyArray<ServerProvider>,
+): ServerProvider[] {
+  return providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
+}
 
 export interface ServerConfigSnapshotServices {
   readonly keybindings: Keybindings.Keybindings["Service"];
@@ -85,16 +80,22 @@ export interface ServerConfigSnapshotServices {
   readonly config: ServerConfig.ServerConfig["Service"];
   readonly managedFolders: ManagedProjectFolders.ManagedProjectFolders["Service"];
   readonly usageLimitSources: UsageLimitSources.UsageLimitSources["Service"];
+  readonly eventLoopMonitor: Context.Service.Shape<typeof EventLoopMonitor.EventLoopMonitor>;
 }
 
 export interface ServerConfigSnapshotOptions {
   /** Attach the usage-limit commands to provider snapshots (`server.getConfig` opt-in). */
   readonly usageLimitsCommand: boolean;
+  /** Strip provider workspace snapshots; the client reads them on demand. */
+  readonly workspaceSnapshotsOnDemand: boolean;
 }
 
 export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(function* (
   services: ServerConfigSnapshotServices,
-  options: ServerConfigSnapshotOptions = { usageLimitsCommand: false },
+  options: ServerConfigSnapshotOptions = {
+    usageLimitsCommand: false,
+    workspaceSnapshotsOnDemand: false,
+  },
 ) {
   const {
     keybindings,
@@ -108,16 +109,21 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
     config,
     managedFolders,
     usageLimitSources,
+    eventLoopMonitor,
   } = services;
   const keybindingsConfig = yield* keybindings.loadConfigState;
   const currentProviders = yield* providerRegistry.getProviders;
-  const providers = options.usageLimitsCommand
+  const commandProviders = options.usageLimitsCommand
     ? withUsageLimitsCommands(currentProviders, yield* usageLimitSources.current)
     : currentProviders;
+  const providers = options.workspaceSnapshotsOnDemand
+    ? withoutWorkspaceSnapshots(commandProviders)
+    : commandProviders;
   const settings = ServerSettings.redactServerSettingsForClient(yield* serverSettings.getSettings);
   const environment = yield* serverEnvironment.getDescriptor;
   const auth = yield* serverAuth.getDescriptor();
   const scratchWorkspaceRoot = yield* managedFolders.scratchRoot;
+  const lastEventLoopStall = yield* eventLoopMonitor.latestNoticeableStall;
   const editorConfig = yield* resolveEditorConfig(
     yield* resolveAvailableEditorsForConfig(externalLauncher.resolveAvailableEditors()),
     resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind()),
@@ -137,15 +143,35 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
     observability: {
       logsDirectoryPath: config.logsDir,
       localTracingEnabled: true,
-      ...(config.otlpTracesUrl !== undefined ? { otlpTracesUrl: config.otlpTracesUrl } : {}),
+      ...(config.otlpTracesUrl !== undefined
+        ? {
+            otlpTracesUrl: config.otlpTracesUrl,
+            otlpTracesSource: config.otlpTracesSource,
+            otlpTracesVariable: config.otlpTracesVariable,
+          }
+        : {}),
       otlpTracesEnabled: config.otlpTracesUrl !== undefined,
-      ...(config.otlpMetricsUrl !== undefined ? { otlpMetricsUrl: config.otlpMetricsUrl } : {}),
+      ...(config.otlpMetricsUrl !== undefined
+        ? {
+            otlpMetricsUrl: config.otlpMetricsUrl,
+            otlpMetricsSource: config.otlpMetricsSource,
+            otlpMetricsVariable: config.otlpMetricsVariable,
+          }
+        : {}),
       otlpMetricsEnabled: config.otlpMetricsUrl !== undefined,
-      ...(config.otlpLogsUrl !== undefined ? { otlpLogsUrl: config.otlpLogsUrl } : {}),
+      ...(config.otlpLogsUrl !== undefined
+        ? {
+            otlpLogsUrl: config.otlpLogsUrl,
+            otlpLogsSource: config.otlpLogsSource,
+            otlpLogsVariable: config.otlpLogsVariable,
+          }
+        : {}),
       otlpLogsEnabled: config.otlpLogsUrl !== undefined,
     },
     settings,
     shellResumeCompletionMarker: true,
+    shellThreadFamilies: true,
+    shellOlderSettled: true,
     threadResumeCompletionMarker: true,
     threadSnapshotPagination: true,
     threadFind: true,
@@ -155,5 +181,6 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
       onSome: (root) => ({ scratchWorkspaceRoot: root }),
     }),
     newProjectsRoot: managedFolders.namedProjectsRoot,
+    ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
   };
 });

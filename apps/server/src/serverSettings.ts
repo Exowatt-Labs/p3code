@@ -255,19 +255,9 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 export const layerTest = (overrides: DeepPartial<ServerSettings> = {}) =>
   Layer.effect(ServerSettingsService, makeTest(overrides));
 
-// Accept retired token delivery only on load so one old value cannot reset all settings.
-const PersistedResponseStreamingMode = Schema.Union([
-  ResponseStreamingMode,
-  Schema.Literal("token"),
-]).pipe(
-  Schema.decodeTo(
-    ResponseStreamingMode,
-    SchemaTransformation.transform({
-      decode: (mode) => (mode === "token" ? "paragraph" : mode),
-      encode: (mode) => mode,
-    }),
-  ),
-);
+// exowatt: upstream retired "token" delivery and migrates it to "paragraph";
+// P3 keeps "token" as a live mode (and its default), so saved values pass through.
+const PersistedResponseStreamingMode = ResponseStreamingMode;
 const ServerSettingsJson = fromLenientJson(
   Schema.Struct({
     ...ServerSettings.fields,

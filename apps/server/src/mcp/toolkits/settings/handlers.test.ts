@@ -19,7 +19,6 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
@@ -235,7 +234,7 @@ const makeHarness = Effect.fn("makeSettingsHarness")(function* (options: Harness
       resolve: () => Effect.succeed([]),
     }),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-      scratchRoot: Effect.succeed(Option.none()),
+      scratchRoot: Effect.succeedNone,
       namedProjectsRoot: "/tmp/t3-projects",
     }),
     Layer.mock(UsageLimitSources.UsageLimitSources)({

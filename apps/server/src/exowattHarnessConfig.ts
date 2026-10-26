@@ -26,12 +26,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ChildProcess } from "effect/process";
-// Import the package root: under plain Node (`node src/bin.ts`, the dev runner)
-// that is the UMD build, which loads through CJS `require`. Its ESM build cannot
-// run unbundled (extensionless `./impl/*` imports) and its UMD build cannot be
-// bundled (the factory-scoped `require("./impl/*")` survives as a runtime
-// require), so the pack config aliases `jsonc-parser` to the ESM entry for the
-// bundle only (apps/server/vite.config.ts).
+// Import the package root: under plain Node (`node src/bin.ts`) that is the UMD build, which
+// loads through CJS `require`. The ESM build cannot run unbundled and the UMD build cannot be
+// bundled, so the pack config aliases `jsonc-parser` to the ESM entry for the bundle only
+// (apps/server/vite.config.ts).
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import * as NodeFSP from "node:fs/promises";
@@ -81,12 +79,10 @@ const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 
 /**
- * Every harness P3 writes to can carry a bearer token on an HTTP server. The
- * JSON harnesses (Phi, Claude Code, Cursor) and OpenCode take a `headers`
- * object beside `url`; Codex spells the same thing `http_headers` and Grok
- * `headers` in their `config.toml` (see `tomlHeaderKey`). Kept as a function
- * because it is the one place the inventory's `supportsHttpHeaders` comes
- * from, and a future format may not have anywhere to put one.
+ * Every harness P3 writes to can carry a bearer token on an HTTP server: the JSON harnesses
+ * and OpenCode take a `headers` object beside `url`; Codex spells it `http_headers` and Grok
+ * `headers` in `config.toml` (see `tomlHeaderKey`). Kept as a function because it is the one
+ * place the inventory's `supportsHttpHeaders` comes from.
  */
 export function formatSupportsHttpHeaders(_format: HarnessFormat): boolean {
   return true;
@@ -472,11 +468,10 @@ export function addMcpServerToContents(
 }
 
 /**
- * Drop `[mcp_servers.<name>]` and the lines belonging to it — everything up to
- * the next table header or the end of the file — so the fresh block can be
- * appended without leaving the old one behind. Comments and settings outside
- * the block are untouched; a comment written *inside* the old block belongs to
- * the entry being replaced and goes with it.
+ * Drop `[mcp_servers.<name>]` and the lines belonging to it (up to the next table header or
+ * the end of the file) so the fresh block can be appended without leaving the old one behind.
+ * Comments and settings outside the block are untouched; a comment inside the old block goes
+ * with it.
  */
 function removeTomlServerBlock(raw: string, name: string): string {
   const sectionPattern = new RegExp(
@@ -803,8 +798,9 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(functi
   const env = yield* HarnessLaunchEnvironment.forChild();
   const location = resolveHarnessLocations(env.HOME || NodeOS.homedir(), env)[input.harness];
   if (!location.supportsToggle) {
-    return yield* Effect.fail(
-      error("toggle", `${location.label} does not expose a stable MCP enable/disable setting.`),
+    return yield* error(
+      "toggle",
+      `${location.label} does not expose a stable MCP enable/disable setting.`,
     );
   }
 
@@ -818,7 +814,7 @@ export const toggleHarnessMcpServer = Effect.fn("toggleHarnessMcpServer")(functi
       const reason =
         (result && (phiMcpError(result.stdout) ?? phiMcpError(result.stderr))) ??
         "Phi MCP enablement did not complete.";
-      return yield* Effect.fail(error("toggle", reason));
+      return yield* error("toggle", reason);
     }
     return { harness: input.harness, name: input.name, enabled: input.enabled, inventory: null };
   }
@@ -883,7 +879,7 @@ const runPhiMcpCommand = Effect.fn("runPhiMcpCommand")(function* (
 
   return yield* attempt.pipe(
     Effect.timeoutOption(timeoutMs),
-    Effect.catchCause(() => Effect.succeed(Option.none())),
+    Effect.catchCause(() => Effect.succeedNone),
     Effect.map(Option.getOrUndefined),
   );
 });
@@ -935,11 +931,9 @@ export const phiBinaryPathFromSettings = (
 ): string | undefined => defaultInstanceConfigString(settings, "phi", "binaryPath");
 
 /**
- * Runtime status and login exist for the three harnesses with a CLI that can
- * answer: Phi (`phi mcp status|login`, its own binary), Claude Code
- * (`claude mcp list|login`, see `exowattClaudeMcp.ts`) and Codex
- * (`codex mcp list --json|login`, see `exowattCodexMcp.ts`). Every other
- * harness reports `available: false` and refuses to connect.
+ * Runtime status and login exist only for harnesses with a CLI that can answer: Phi
+ * (`phi mcp status|login`), Claude Code (`exowattClaudeMcp.ts`) and Codex
+ * (`exowattCodexMcp.ts`). Every other harness reports `available: false` and refuses to connect.
  */
 export const getHarnessMcpRuntimeStatus = Effect.fn("getHarnessMcpRuntimeStatus")(function* (
   input: ExowattHarnessMcpStatusInput,

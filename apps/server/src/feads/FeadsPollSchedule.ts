@@ -1,8 +1,7 @@
 /**
- * When the feads poller runs next. Pure so the cadence is unit-tested:
- * 20 s while things work (matching the dashboard's own Agentwatch refresh),
- * doubling per consecutive failure up to five minutes, always with ±20% jitter
- * so a fleet of P3 servers does not hit feads in lockstep.
+ * When the feads poller runs next. Pure so the cadence is unit-tested: 20 s while things
+ * work, doubling per consecutive failure up to five minutes, always with ±20% jitter so a
+ * fleet of P3 servers does not hit feads in lockstep.
  *
  * @module FeadsPollSchedule
  */

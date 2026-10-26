@@ -35,7 +35,6 @@ import {
   ClientSurface,
   ClientWebDeployment,
   type DiscoveredLocalServerList,
-  ExowattFeadsError,
   type OrchestrationClientOrigin,
   type OrchestrationV2Command,
   type GitActionProgressEvent,
@@ -79,7 +78,6 @@ import {
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
-  type ServerProvider,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
   AssetWorkspaceContextNotFoundError,
@@ -110,12 +108,12 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 // exowatt: the config snapshot is shared with the P3 settings MCP toolkit.
 import * as ServerConfigSnapshot from "./serverConfigSnapshot.ts";
+import { withoutWorkspaceSnapshots } from "./serverConfigSnapshot.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
-import * as FeadsOpenThread from "./feads/FeadsOpenThread.ts"; // exowatt
 import * as FeadsService from "./feads/FeadsService.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
@@ -141,7 +139,6 @@ import {
   WsExowattFeadsMyIssuesRpc,
   WsExowattFeadsInboxRpc,
   WsExowattFeadsAckNotificationsRpc,
-  WsExowattFeadsOpenThreadRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -310,45 +307,10 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 
-const resolveDiscoveryForConfig = <A, E, R>(
-  discovery: Effect.Effect<A, E, R>,
-  onTimeout: () => A,
-) =>
-  discovery.pipe(
-    Effect.timeoutOption(CONFIG_DISCOVERY_TIMEOUT),
-    Effect.map(Option.getOrElse(onTimeout)),
-  );
-
-const resolveAvailableEditorsForConfig = <A, E, R>(
-  discovery: Effect.Effect<ReadonlyArray<A>, E, R>,
-) => resolveDiscoveryForConfig(discovery, () => []);
-
-const resolveFileManagerRevealKindForConfig = <E, R>(
-  discovery: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
-) => resolveDiscoveryForConfig(discovery, () => undefined);
-
 type EditorDiscovery = Pick<
   ExternalLauncher.ExternalLauncher["Service"],
   "resolveAvailableEditors" | "resolveFileManagerRevealKind"
 >;
-
-const resolveEditorConfig = Effect.fn("ws.resolveEditorConfig")(function* <E, R>(
-  availableEditors: ReadonlyArray<EditorId>,
-  revealKind: Effect.Effect<FileManagerRevealKind | undefined, E, R>,
-) {
-  const fileManagerRevealKind = availableEditors.includes("file-manager")
-    ? yield* revealKind
-    : undefined;
-  return {
-    availableEditors,
-    ...(fileManagerRevealKind === undefined
-      ? {}
-      : {
-          shellRevealInFileManager: true,
-          shellRevealInFileManagerKind: fileManagerRevealKind,
-        }),
-  };
-});
 
 export const withLateEditorConfig = <E, R>(
   config: ClientServerConfig,
@@ -402,10 +364,6 @@ export const withLateEditorConfig = <E, R>(
     ),
   );
 };
-
-function withoutWorkspaceSnapshots(providers: ReadonlyArray<ServerProvider>): ServerProvider[] {
-  return providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
-}
 
 function unexpectedCompatibilityError(error: never): never {
   throw new Error(`Unhandled compatibility error: ${String(error)}`);
@@ -597,12 +555,67 @@ const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
 // Middleware added later wraps middleware added earlier, so instrumentation wraps authorization.
 const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation);
+// exowatt: P3's RPCs get their own handler layer. One handler record for the
+// whole group pushes its type past the compiler's instantiation depth.
+const ExowattWsRpcGroup = RpcGroup.make(
+  WsExowattHarnessMcpListRpc,
+  WsExowattHarnessMcpAddRpc,
+  WsExowattHarnessMcpToggleRpc,
+  WsExowattHarnessMcpStatusRpc,
+  WsExowattHarnessMcpConnectRpc,
+  WsExowattHarnessAssetListRpc,
+  WsExowattHarnessAssetToggleRpc,
+  WsExowattConnectorsIssueAgentTokenRpc,
+  WsExowattConnectorsReconcileRpc,
+  WsExowattFeadsStatusRpc,
+  WsExowattFeadsConfigureRpc,
+  WsExowattFeadsClearRpc,
+  WsExowattFeadsTestRpc,
+  WsExowattFeadsAgentwatchRpc,
+  WsExowattFeadsMyIssuesRpc,
+  WsExowattFeadsInboxRpc,
+  WsExowattFeadsAckNotificationsRpc,
+  WsExowattThreadHubGetRpc,
+  WsExowattThreadHubSubscribeRpc,
+  WsExowattThreadHubUpsertRpc,
+  WsExowattThreadHubDeleteRpc,
+  WsExowattThreadIconsSubscribeRpc,
+  WsExowattThreadSignalsSubscribeRpc,
+  WsExowattThreadSignalsAckRpc,
+);
+const ServerExowattWsRpcGroup = ExowattWsRpcGroup.middleware(RpcInstrumentation);
+const ServerWsCoreRpcGroup = WsRpcGroup.omit(
+  WsExowattHarnessMcpListRpc._tag,
+  WsExowattHarnessMcpAddRpc._tag,
+  WsExowattHarnessMcpToggleRpc._tag,
+  WsExowattHarnessMcpStatusRpc._tag,
+  WsExowattHarnessMcpConnectRpc._tag,
+  WsExowattHarnessAssetListRpc._tag,
+  WsExowattHarnessAssetToggleRpc._tag,
+  WsExowattConnectorsIssueAgentTokenRpc._tag,
+  WsExowattConnectorsReconcileRpc._tag,
+  WsExowattFeadsStatusRpc._tag,
+  WsExowattFeadsConfigureRpc._tag,
+  WsExowattFeadsClearRpc._tag,
+  WsExowattFeadsTestRpc._tag,
+  WsExowattFeadsAgentwatchRpc._tag,
+  WsExowattFeadsMyIssuesRpc._tag,
+  WsExowattFeadsInboxRpc._tag,
+  WsExowattFeadsAckNotificationsRpc._tag,
+  WsExowattThreadHubGetRpc._tag,
+  WsExowattThreadHubSubscribeRpc._tag,
+  WsExowattThreadHubUpsertRpc._tag,
+  WsExowattThreadHubDeleteRpc._tag,
+  WsExowattThreadIconsSubscribeRpc._tag,
+  WsExowattThreadSignalsSubscribeRpc._tag,
+  WsExowattThreadSignalsAckRpc._tag,
+).middleware(RpcInstrumentation);
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Near 200 methods that
 // crosses TypeScript's instantiation limit and the layer's requirements degrade to
 // `any`, so the handlers are registered as two disjoint, smaller groups.
-type ServerWsRpc = RpcGroup.Rpcs<typeof ServerWsRpcGroup>;
+type ServerWsRpc = RpcGroup.Rpcs<typeof ServerWsCoreRpcGroup>; // exowatt: without P3's RPCs
 const SPLIT_WS_RPC_PREFIXES = ["server", "pullRequests", "provider", "orchestration"] as const;
 type SplitWsRpc = Extract<
   ServerWsRpc,
@@ -612,7 +625,7 @@ const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
 const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
   !isSplitWsRpc(rpc);
-const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
+const serverWsRpcs = Array.from(ServerWsCoreRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 // Replaying each intervening event costs a shell refetch; past this gap a
@@ -1764,87 +1777,25 @@ export const layerWsRpc = (
           ),
         );
 
-      const loadServerConfig = Effect.fn("ws.loadServerConfig")(function* (options: {
-        readonly usageLimitsCommand: boolean;
-        readonly workspaceSnapshotsOnDemand: boolean;
-      }) {
-        const keybindingsConfig = yield* keybindings.loadConfigState;
-        const currentProviders = yield* providerRegistry.getProviders;
-        const commandProviders = options.usageLimitsCommand
-          ? withUsageLimitsCommands(currentProviders, yield* usageLimitSources.current)
-          : currentProviders;
-        const providers = options.workspaceSnapshotsOnDemand
-          ? withoutWorkspaceSnapshots(commandProviders)
-          : commandProviders;
-        const settings = ServerSettings.redactServerSettingsForClient(
-          yield* serverSettings.getSettings,
-        );
-        const environment = yield* serverEnvironment.getDescriptor;
-        const auth = yield* serverAuth.getDescriptor();
-        const scratchWorkspaceRoot = yield* managedFolders.scratchRoot;
-        const lastEventLoopStall = yield* eventLoopMonitor.latestNoticeableStall;
-        const editorConfig = yield* resolveEditorConfig(
-          yield* resolveAvailableEditorsForConfig(externalLauncher.resolveAvailableEditors()),
-          resolveFileManagerRevealKindForConfig(externalLauncher.resolveFileManagerRevealKind()),
-        );
-
-        return {
-          environment,
-          auth,
-          cwd: config.cwd,
-          keybindingsConfigPath: config.keybindingsConfigPath,
-          keybindings: keybindingsConfig.keybindings,
-          issues: keybindingsConfig.issues,
-          providers,
-          ...editorConfig,
-          remoteOpenTargets: yield* resolveAvailableEditorsForConfig(
-            remoteOpenTargets.resolveTargets(),
-          ),
-          directEndpoints: yield* resolveAvailableEditorsForConfig(directEndpoints.resolve()),
-          observability: {
-            logsDirectoryPath: config.logsDir,
-            localTracingEnabled: true,
-            ...(config.otlpTracesUrl !== undefined
-              ? {
-                  otlpTracesUrl: config.otlpTracesUrl,
-                  otlpTracesSource: config.otlpTracesSource,
-                  otlpTracesVariable: config.otlpTracesVariable,
-                }
-              : {}),
-            otlpTracesEnabled: config.otlpTracesUrl !== undefined,
-            ...(config.otlpMetricsUrl !== undefined
-              ? {
-                  otlpMetricsUrl: config.otlpMetricsUrl,
-                  otlpMetricsSource: config.otlpMetricsSource,
-                  otlpMetricsVariable: config.otlpMetricsVariable,
-                }
-              : {}),
-            otlpMetricsEnabled: config.otlpMetricsUrl !== undefined,
-            ...(config.otlpLogsUrl !== undefined
-              ? {
-                  otlpLogsUrl: config.otlpLogsUrl,
-                  otlpLogsSource: config.otlpLogsSource,
-                  otlpLogsVariable: config.otlpLogsVariable,
-                }
-              : {}),
-            otlpLogsEnabled: config.otlpLogsUrl !== undefined,
+      // exowatt: one config snapshot for `server.getConfig` and the P3 settings MCP toolkit.
+      const loadServerConfig = (options: ServerConfigSnapshot.ServerConfigSnapshotOptions) =>
+        ServerConfigSnapshot.loadServerConfigSnapshot(
+          {
+            keybindings,
+            providerRegistry,
+            serverSettings,
+            serverEnvironment,
+            serverAuth,
+            externalLauncher,
+            remoteOpenTargets,
+            directEndpoints,
+            config,
+            managedFolders,
+            usageLimitSources,
+            eventLoopMonitor,
           },
-          settings,
-          shellResumeCompletionMarker: true,
-          shellThreadFamilies: true,
-          shellOlderSettled: true,
-          threadResumeCompletionMarker: true,
-          threadSnapshotPagination: true,
-          threadFind: true,
-          threadFindProgressive: true,
-          ...Option.match(scratchWorkspaceRoot, {
-            onNone: () => ({}),
-            onSome: (root) => ({ scratchWorkspaceRoot: root }),
-          }),
-          newProjectsRoot: managedFolders.namedProjectsRoot,
-          ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
-        };
-      });
+          options,
+        );
 
       const refreshGitStatus = (cwd: string) =>
         vcsStatusBroadcaster
@@ -3332,6 +3283,104 @@ export const layerWsRpc = (
       );
     }),
   );
+
+// exowatt: handlers for P3's RPCs (harness MCP config, connectors, feads, the
+// thread Hub and thread icons).
+const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const exowattAutoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
+    const feads = yield* FeadsService.FeadsService;
+    const feadsBridge = yield* FeadsBridge.FeadsBridge;
+    const threadHub = makeThreadHubRpcHandlers(yield* ExowattThreadHubStore.ExowattThreadHubStore);
+    const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore;
+    const threadSignals = makeThreadSignalsRpcHandlers(
+      yield* ExowattThreadSignalStore.ExowattThreadSignalStore,
+    );
+    const harnessCliOptions = serverSettings.getSettings.pipe(
+      Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
+      Effect.orElseSucceed(() => ExowattHarnessConfig.harnessCliOptionsFromSettings(undefined)),
+    );
+    return ServerExowattWsRpcGroup.of({
+      [WS_METHODS.exowattHarnessMcpList]: (_input) => ExowattHarnessConfig.listHarnessMcpConfigs(),
+      [WS_METHODS.exowattHarnessMcpAdd]: (input) => ExowattHarnessConfig.addHarnessMcpServer(input),
+      [WS_METHODS.exowattHarnessMcpToggle]: (input) =>
+        serverSettings.getSettings.pipe(
+          Effect.map(ExowattHarnessConfig.phiBinaryPathFromSettings),
+          Effect.orElseSucceed(() => undefined),
+          Effect.flatMap((binaryPath) =>
+            ExowattHarnessConfig.toggleHarnessMcpServer(input, binaryPath),
+          ),
+        ),
+      [WS_METHODS.exowattHarnessMcpStatus]: (input) =>
+        harnessCliOptions.pipe(
+          Effect.flatMap(({ phiBinaryPath, claude, codex }) =>
+            ExowattHarnessConfig.getHarnessMcpRuntimeStatus(input, phiBinaryPath, claude, codex),
+          ),
+        ),
+      [WS_METHODS.exowattHarnessMcpConnect]: (input) =>
+        harnessCliOptions.pipe(
+          Effect.flatMap(({ phiBinaryPath, claude, codex }) =>
+            ExowattHarnessConfig.connectHarnessMcpServer(input, phiBinaryPath, claude, codex),
+          ),
+        ),
+      [WS_METHODS.exowattHarnessAssetList]: (input) =>
+        ExowattHarnessConfig.listHarnessAssets(input),
+      [WS_METHODS.exowattHarnessAssetToggle]: (input) =>
+        ExowattHarnessConfig.toggleHarnessAsset(input),
+      [WS_METHODS.exowattConnectorsIssueAgentToken]: (input) =>
+        ExowattConnectors.issueConnectorAgentToken({
+          payload: input,
+          serverRuntimeStatePath: config.serverRuntimeStatePath,
+        }),
+      [WS_METHODS.exowattConnectorsReconcile]: (_input) => exowattAutoConnect.reconcileNow,
+      [WS_METHODS.exowattFeadsStatus]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feads.subscribeStatus, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsConfigure]: (input) => feads.configure(input),
+      [WS_METHODS.exowattFeadsClear]: (_input) => feads.clear(),
+      [WS_METHODS.exowattFeadsTest]: (_input) => feads.test(),
+      [WS_METHODS.exowattFeadsAgentwatch]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feadsBridge.subscribeAgentwatch, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsMyIssues]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feadsBridge.subscribeMyIssues, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsInbox]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feadsBridge.subscribeInbox, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsAckNotifications]: (input) => feadsBridge.ackNotifications(input),
+      // exowatt: the thread Hub overlay (pin, hide, add by hand).
+      [WS_METHODS.exowattThreadHubGet]: (input) => threadHub[WS_METHODS.exowattThreadHubGet](input),
+      [WS_METHODS.exowattThreadHubSubscribe]: (input) =>
+        threadHub[WS_METHODS.exowattThreadHubSubscribe](input),
+      [WS_METHODS.exowattThreadHubUpsert]: (input) =>
+        threadHub[WS_METHODS.exowattThreadHubUpsert](input),
+      [WS_METHODS.exowattThreadHubDelete]: (input) =>
+        threadHub[WS_METHODS.exowattThreadHubDelete](input),
+      // exowatt: every thread's icon, as a snapshot then changes.
+      [WS_METHODS.exowattThreadIconsSubscribe]: (_input) => threadIcons.subscribe(),
+      // exowatt: green/yellow/red thread signals for the Orchestrator tab.
+      [WS_METHODS.exowattThreadSignalsSubscribe]: (_input) =>
+        threadSignals[WS_METHODS.exowattThreadSignalsSubscribe](),
+      [WS_METHODS.exowattThreadSignalsAck]: (input) =>
+        threadSignals[WS_METHODS.exowattThreadSignalsAck](input),
+    });
+  }),
+);
 
 // Default socket-level Defect frames end every pending client request.
 export const WS_RPC_SERVER_OPTIONS = {

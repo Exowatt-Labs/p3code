@@ -13,8 +13,8 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { resolveRuntimeMode } from "../../OrchestratorMcpService.ts";
+import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { resolveRuntimeMode } from "../../OrchestratorMcpService.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -151,11 +151,29 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             message:
               "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
           });
+        // exowatt: phi has no "auto" mode, so resolve against the chosen model's provider as
+        // delegate_task does; an unsupported "auto" never collapses to "approval-required".
+        const providers = yield* ProviderRegistry.ProviderRegistry.pipe(
+          Effect.flatMap((registry) => registry.getProviders),
+        );
+        const target = {
+          modelSelection,
+          supportedRuntimeModes: providers.find(
+            (provider) => provider.instanceId === modelSelection.instanceId,
+          )?.supportedRuntimeModes,
+        };
+        const runtimeMode = yield* resolveRuntimeMode(
+          context.limits.runtimeMode,
+          input.runtimeMode,
+          target,
+        );
         const startedRuntimeMode =
           projectDefaults !== undefined && input.runtimeMode === undefined
-            ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
-                Effect.orElseSucceed(() => runtimeMode),
-              )
+            ? yield* resolveRuntimeMode(
+                runtimeMode,
+                projectDefaults.defaultRuntimeMode,
+                target,
+              ).pipe(Effect.orElseSucceed(() => runtimeMode))
             : runtimeMode;
         const result = yield* ThreadMessageIntake.launchThread({
           commandId,

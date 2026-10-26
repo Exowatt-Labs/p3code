@@ -1,13 +1,7 @@
 /**
- * "Open as P3 thread": turn a feads bead into a thread whose first message is
- * the brief for it.
- *
- * The brief is built on the server (`FeadsBeadBrief`) from what the poller
- * knows plus the bead's own long-form fields and comments, read over feads' MCP
- * door — so the client never assembles a prompt and the token never leaves here.
- * Thread creation goes through the v2 `ThreadLaunchService`, the same path
- * the composer and the P3 `thread_create` tool use. Writing back to feads is best effort: a bead that
- * cannot be commented on still gets its thread.
+ * "Open as P3 thread": turn a feads bead into a thread whose first message is its brief,
+ * built on the server (`FeadsBeadBrief`) so the token never leaves here. Writing back to
+ * feads is best effort: a bead that cannot be commented on still gets its thread.
  *
  * @module FeadsOpenThread
  */

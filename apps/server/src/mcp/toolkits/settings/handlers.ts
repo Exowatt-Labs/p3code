@@ -1,20 +1,7 @@
-// Exowatt distro: handlers for the Settings MCP toolkit.
-//
-// Each handler wraps the same service call the equivalent WebSocket RPC makes
-// (see `WS_METHODS.serverGetSettings`, `serverUpdateSettings`,
-// `serverGetConfig`, `serverUpsertKeybinding`, `serverRemoveKeybinding`,
-// `serverRefreshProviders`, `serverUpdateProvider` in ws.ts), so the MCP
-// surface and the UI cannot end up doing different things. `theme_set` has no
-// RPC to mirror: `defaultTheme` is deliberately absent from
-// `ServerSettingsPatch`, so it goes through the same settings-file write the
-// `t3 theme set` command uses.
-//
-// Authorization is one rule, applied by every handler: only an
-// `environment-session` principal (a human-minted `t3 agent token` credential)
-// may call these. A provider session is an agent running inside P3; letting it
-// rewrite the server's settings or reinstall a provider CLI would be a
-// privilege escalation, so it is refused here as well as filtered out of
-// `tools/list`.
+// Exowatt distro: handlers for the Settings MCP toolkit. Each wraps the same service call
+// as the matching WebSocket RPC in ws.ts, so the MCP surface and the UI cannot diverge.
+// `theme_set` has no RPC (`defaultTheme` is absent from `ServerSettingsPatch`), so it uses
+// the settings-file write `t3 theme set` uses.
 import {
   isProviderAvailable,
   type McpSettingsProvider,
@@ -50,6 +37,7 @@ import * as Keybindings from "../../../keybindings.ts";
 import * as ExternalLauncher from "../../../process/externalLauncher.ts";
 import * as ProviderMaintenanceRunner from "../../../provider/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as EventLoopMonitor from "../../../observability/EventLoopMonitor.ts";
 import { loadServerConfigSnapshot } from "../../../serverConfigSnapshot.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -75,23 +63,22 @@ const toolError = (tool: McpSettingsToolName, detail: string) =>
   new SettingsToolError({ tool, detail });
 
 /**
- * The one authorization rule of this toolkit. `environment-session` is a
- * credential a human minted with `t3 agent token` / `t3 auth session issue`
- * and can revoke from Authorized Clients; a `provider-session` credential
- * belongs to an agent P3 itself started, which must not be able to change the
- * environment it runs in.
+ * The one authorization rule of this toolkit. `environment-session` is a credential a
+ * human minted with `t3 agent token` / `t3 auth session issue`; a `provider-session`
+ * belongs to an agent P3 itself started, which must not change the environment it runs in.
  */
-export const requireP3Access = (tool: McpSettingsToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; settings tools need it.`,
-      );
-    }
-    return invocation;
-  });
+export const requireP3Access = Effect.fn("SettingsToolkit.requireP3Access")(function* (
+  tool: McpSettingsToolName,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; settings tools need it.`,
+    );
+  }
+  return invocation;
+});
 
 /**
  * The provider snapshot an agent needs to route work: identity, whether the
@@ -161,6 +148,7 @@ const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function*
     config: yield* ServerRuntimeConfig.ServerConfig,
     managedFolders: yield* ManagedProjectFolders.ManagedProjectFolders,
     usageLimitSources: yield* UsageLimitSources.UsageLimitSources,
+    eventLoopMonitor: yield* EventLoopMonitor.EventLoopMonitor,
   }).pipe(Effect.mapError((cause) => toolError("server_config_get", cause.message)));
 });
 

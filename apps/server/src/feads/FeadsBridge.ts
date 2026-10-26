@@ -1,12 +1,7 @@
 /**
- * FeadsBridge - the server-side poller behind the /agents feads panels.
- *
- * While a token is configured it reads Agentwatch, the actor's in-progress
- * beads and the unread inbox from feads on the FeadsPollSchedule cadence, and
- * republishes each as a snapshot stream. Doors feads has not opened yet (404)
- * degrade to `available: false`; transport errors keep the last good rows and
- * back off. The one write is `ackNotifications`, which also refreshes the inbox
- * straight away.
+ * FeadsBridge - the server-side poller behind the /agents feads panels. While a token is
+ * configured it reads Agentwatch, the in-progress beads and the unread inbox. A 404 door
+ * degrades to `available: false`; transport errors keep the last good rows and back off.
  *
  * @module FeadsBridge
  */
@@ -232,119 +227,118 @@ export const make = Effect.fn("FeadsBridge.make")(function* (options: FeadsBridg
     );
 
   /** Log only on transitions: the first failure and the recovery, never per poll. */
-  const noteOutcome = (error: string | null) =>
-    Effect.gen(function* () {
-      const previous = yield* Ref.get(lastLoggedErrorRef);
-      if (error === previous) return;
-      yield* Ref.set(lastLoggedErrorRef, error);
-      if (error === null) {
-        yield* Effect.logInfo("feads: polling recovered.");
-      } else {
-        yield* Effect.logWarning("feads: poll failed; backing off.", { detail: error });
-      }
-    });
+  const noteOutcome = Effect.fn("FeadsBridge.noteOutcome")(function* (error: string | null) {
+    const previous = yield* Ref.get(lastLoggedErrorRef);
+    if (error === previous) return;
+    yield* Ref.set(lastLoggedErrorRef, error);
+    if (error === null) {
+      yield* Effect.logInfo("feads: polling recovered.");
+    } else {
+      yield* Effect.logWarning("feads: poll failed; backing off.", { detail: error });
+    }
+  });
 
-  const pollWith = (config: FeadsResolvedConfig) =>
-    Effect.gen(function* () {
-      if (config.token === null) return;
-      const authed = { ...config, token: config.token };
-      const [agentwatch, issues, inbox] = yield* Effect.all(
-        [
-          fetchFeed(authed, FEADS_AGENTWATCH_PATH, decodeAgentwatch),
-          fetchFeed(authed, FEADS_MY_ISSUES_PATH, decodeIssues),
-          fetchFeed(authed, FEADS_INBOX_PATH, decodeNotifications),
-        ],
-        { concurrency: "unbounded" },
-      );
-      const now = DateTime.formatIso(yield* DateTime.now);
+  const pollWith = Effect.fn("FeadsBridge.pollWith")(function* (config: FeadsResolvedConfig) {
+    if (config.token === null) return;
+    const authed = { ...config, token: config.token };
+    const [agentwatch, issues, inbox] = yield* Effect.all(
+      [
+        fetchFeed(authed, FEADS_AGENTWATCH_PATH, decodeAgentwatch),
+        fetchFeed(authed, FEADS_MY_ISSUES_PATH, decodeIssues),
+        fetchFeed(authed, FEADS_INBOX_PATH, decodeNotifications),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const now = DateTime.formatIso(yield* DateTime.now);
 
-      yield* Ref.update(agentwatchRef, (previous) =>
-        applyFeedOutcome(previous, agentwatch, now, (data) => ({ data }), { data: null }),
-      );
-      yield* Ref.update(myIssuesRef, (previous) =>
-        applyFeedOutcome(previous, issues, now, (data) => ({ issues: data }), { issues: [] }),
-      );
-      yield* Ref.update(inboxRef, (previous) =>
-        applyFeedOutcome(
-          previous,
-          inbox,
-          now,
-          (data) => ({ notifications: data.notifications, unreadCount: data.unreadCount }),
-          { notifications: [], unreadCount: 0 },
-        ),
-      );
-      yield* publishAll;
+    yield* Ref.update(agentwatchRef, (previous) =>
+      applyFeedOutcome(previous, agentwatch, now, (data) => ({ data }), { data: null }),
+    );
+    yield* Ref.update(myIssuesRef, (previous) =>
+      applyFeedOutcome(previous, issues, now, (data) => ({ issues: data }), { issues: [] }),
+    );
+    yield* Ref.update(inboxRef, (previous) =>
+      applyFeedOutcome(
+        previous,
+        inbox,
+        now,
+        (data) => ({ notifications: data.notifications, unreadCount: data.unreadCount }),
+        { notifications: [], unreadCount: 0 },
+      ),
+    );
+    yield* publishAll;
 
-      const outcomes: ReadonlyArray<FeedOutcome<unknown>> = [agentwatch, issues, inbox];
-      let actor: string | null = null;
-      let error: string | null = null;
-      for (const outcome of outcomes) {
-        if (outcome.kind === "ok" && actor === null) actor = outcome.actor;
-        if (isFeedFailure(outcome) && error === null) error = outcome.error;
-      }
-      yield* error === null ? Ref.set(failuresRef, 0) : Ref.update(failuresRef, (n) => n + 1);
-      yield* feads.recordPoll({ ...(actor === null ? {} : { actor }), error });
-      yield* noteOutcome(error);
-    });
+    const outcomes: ReadonlyArray<FeedOutcome<unknown>> = [agentwatch, issues, inbox];
+    let actor: string | null = null;
+    let error: string | null = null;
+    for (const outcome of outcomes) {
+      if (outcome.kind === "ok" && actor === null) actor = outcome.actor;
+      if (isFeedFailure(outcome) && error === null) error = outcome.error;
+    }
+    yield* error === null ? Ref.set(failuresRef, 0) : Ref.update(failuresRef, (n) => n + 1);
+    yield* feads.recordPoll({ ...(actor === null ? {} : { actor }), error });
+    yield* noteOutcome(error);
+  });
 
   const pollOnce = feads.resolvedConfig.pipe(Effect.flatMap(pollWith));
 
   const pollNow = Queue.offer(wake, undefined).pipe(Effect.asVoid);
 
-  const ackNotifications: FeadsBridge["Service"]["ackNotifications"] = (input) =>
-    Effect.gen(function* () {
-      const config = yield* feads.resolvedConfig;
-      if (config.token === null) {
-        return yield* new ExowattFeadsError({ operation: "ack", reason: "not_configured" });
-      }
-      const ids = input.ids ?? [];
-      const all = input.all === true;
-      if (!all && ids.length === 0) {
-        return yield* new ExowattFeadsError({ operation: "ack", reason: "nothing_to_ack" });
-      }
-      const body = all ? { all: true } : { ids };
-      const outcome = yield* http
-        .request({
-          method: "POST",
-          url: `${config.baseUrl}${FEADS_ACK_PATH}`,
-          token: config.token,
-          body,
-        })
-        .pipe(
-          Effect.map((response) => decodeAck(response.status, response.json)),
-          Effect.mapError(
-            (error) =>
-              new ExowattFeadsError({
-                operation: "ack",
-                reason: redactFeadsSecrets(`${error.reason}: ${error.detail}`),
-              }),
-          ),
-        );
-      switch (outcome.kind) {
-        case "missing":
-          return yield* new ExowattFeadsError({ operation: "ack", reason: "http_404" });
-        case "unauthorized":
-        case "error":
-          return yield* new ExowattFeadsError({ operation: "ack", reason: outcome.error });
-        case "ok":
-          break;
-      }
-      // Optimistic: drop the rows now, then let the next poll confirm.
-      yield* Ref.update(inboxRef, (previous) => {
-        const remaining = all
-          ? []
-          : previous.notifications.filter((notification) => !ids.includes(notification.id));
-        const removed = previous.notifications.length - remaining.length;
-        return {
-          ...previous,
-          notifications: remaining,
-          unreadCount: Math.max(0, previous.unreadCount - removed),
-        };
-      });
-      yield* publishAll;
-      yield* pollNow;
-      return outcome.data;
+  const ackNotifications: FeadsBridge["Service"]["ackNotifications"] = Effect.fn(
+    "FeadsBridge.ackNotifications",
+  )(function* (input) {
+    const config = yield* feads.resolvedConfig;
+    if (config.token === null) {
+      return yield* new ExowattFeadsError({ operation: "ack", reason: "not_configured" });
+    }
+    const ids = input.ids ?? [];
+    const all = input.all === true;
+    if (!all && ids.length === 0) {
+      return yield* new ExowattFeadsError({ operation: "ack", reason: "nothing_to_ack" });
+    }
+    const body = all ? { all: true } : { ids };
+    const outcome = yield* http
+      .request({
+        method: "POST",
+        url: `${config.baseUrl}${FEADS_ACK_PATH}`,
+        token: config.token,
+        body,
+      })
+      .pipe(
+        Effect.map((response) => decodeAck(response.status, response.json)),
+        Effect.mapError(
+          (error) =>
+            new ExowattFeadsError({
+              operation: "ack",
+              reason: redactFeadsSecrets(`${error.reason}: ${error.detail}`),
+            }),
+        ),
+      );
+    switch (outcome.kind) {
+      case "missing":
+        return yield* new ExowattFeadsError({ operation: "ack", reason: "http_404" });
+      case "unauthorized":
+      case "error":
+        return yield* new ExowattFeadsError({ operation: "ack", reason: outcome.error });
+      case "ok":
+        break;
+    }
+    // Optimistic: drop the rows now, then let the next poll confirm.
+    yield* Ref.update(inboxRef, (previous) => {
+      const remaining = all
+        ? []
+        : previous.notifications.filter((notification) => !ids.includes(notification.id));
+      const removed = previous.notifications.length - remaining.length;
+      return {
+        ...previous,
+        notifications: remaining,
+        unreadCount: Math.max(0, previous.unreadCount - removed),
+      };
     });
+    yield* publishAll;
+    yield* pollNow;
+    return outcome.data;
+  });
 
   /** The MCP door, with this bridge's HTTP client already supplied. */
   const callMcp = (
@@ -360,29 +354,28 @@ export const make = Effect.fn("FeadsBridge.make")(function* (options: FeadsBridg
    * its MCP door, in one session. Forgiven anything — an unreachable door must
    * not stop a thread from opening with the listing-only brief.
    */
-  const readBeadOverMcp = (
+  const readBeadOverMcp = Effect.fn("FeadsBridge.readBeadOverMcp")(function* (
     issueId: string,
     token: string,
     baseUrl: string,
-  ): Effect.Effect<{
+  ): Effect.fn.Return<{
     readonly issue: ExowattFeadsIssue | null;
     readonly detail: FeadsBeadDetail | null;
-  }> =>
-    Effect.gen(function* () {
-      const [shown, listed] = yield* callMcp({ baseUrl, token }, [
-        { name: "show", arguments: { issue_id: issueId } },
-        { name: "comments", arguments: { issue_id: issueId } },
-      ]);
-      const bead = shown?.kind === "ok" ? decodeBeadShow(shown.json) : null;
-      const comments = listed?.kind === "ok" ? decodeBeadComments(listed.json) : [];
-      if (bead === null) {
-        return { issue: null, detail: comments.length === 0 ? null : { comments } };
-      }
-      return { issue: bead.issue, detail: { ...bead.detail, comments } };
-    });
+  }> {
+    const [shown, listed] = yield* callMcp({ baseUrl, token }, [
+      { name: "show", arguments: { issue_id: issueId } },
+      { name: "comments", arguments: { issue_id: issueId } },
+    ]);
+    const bead = shown?.kind === "ok" ? decodeBeadShow(shown.json) : null;
+    const comments = listed?.kind === "ok" ? decodeBeadComments(listed.json) : [];
+    if (bead === null) {
+      return { issue: null, detail: comments.length === 0 ? null : { comments } };
+    }
+    return { issue: bead.issue, detail: { ...bead.detail, comments } };
+  });
 
-  const readBead: FeadsBridge["Service"]["readBead"] = (issueId) =>
-    Effect.gen(function* () {
+  const readBead: FeadsBridge["Service"]["readBead"] = Effect.fn("FeadsBridge.readBead")(
+    function* (issueId) {
       const config = yield* feads.resolvedConfig;
       const issues = yield* Ref.get(myIssuesRef);
       const inbox = yield* Ref.get(inboxRef);
@@ -405,19 +398,21 @@ export const make = Effect.fn("FeadsBridge.make")(function* (options: FeadsBridg
         notification,
         detail: fromFeads.detail,
       };
-    });
+    },
+  );
 
-  const commentOnBead: FeadsBridge["Service"]["commentOnBead"] = ({ issueId, text }) =>
-    Effect.gen(function* () {
-      const config = yield* feads.resolvedConfig;
-      if (config.token === null) return { kind: "failed", error: "not_configured" } as const;
-      const [outcome] = yield* callMcp({ baseUrl: config.baseUrl, token: config.token }, [
-        { name: "comment", arguments: { issue_id: issueId, text } },
-      ]);
-      return outcome?.kind === "ok"
-        ? ({ kind: "posted" } as const)
-        : ({ kind: "failed", error: outcome?.error ?? "no_response" } as const);
-    });
+  const commentOnBead: FeadsBridge["Service"]["commentOnBead"] = Effect.fn(
+    "FeadsBridge.commentOnBead",
+  )(function* ({ issueId, text }) {
+    const config = yield* feads.resolvedConfig;
+    if (config.token === null) return { kind: "failed", error: "not_configured" } as const;
+    const [outcome] = yield* callMcp({ baseUrl: config.baseUrl, token: config.token }, [
+      { name: "comment", arguments: { issue_id: issueId, text } },
+    ]);
+    return outcome?.kind === "ok"
+      ? ({ kind: "posted" } as const)
+      : ({ kind: "failed", error: outcome?.error ?? "no_response" } as const);
+  });
 
   // Configuration changes reset everything and wake the loop; the loop itself
   // idles on the wake queue while no token is configured.

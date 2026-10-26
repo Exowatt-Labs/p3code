@@ -379,7 +379,11 @@ const publishThemeFile = Effect.fn(function* (input: {
 });
 
 /** Web and desktop cannot resolve the mobile default, and mobile does not follow this setting. */
-const resolvableThemeIds = Effect.fn(function* (themesDir: string) {
+export const resolvableThemeIdsFrom = (
+  publishedThemeIds: Iterable<string>,
+): ReadonlyArray<string> => [...BUILT_IN_THEME_IDS, ...publishedThemeIds].toSorted();
+
+const resolvableThemeIds = Effect.fn("resolvableThemeIds")(function* (themesDir: string) {
   const published = yield* readPublishedThemes(themesDir);
   return resolvableThemeIdsFrom(published.map((theme) => theme.id));
 });

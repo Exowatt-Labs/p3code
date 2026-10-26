@@ -1,11 +1,7 @@
-// Exowatt distro: handlers for the harness / connector / feads toolkit.
-//
-// Each one is the body of the matching WebSocket RPC in `ws.ts`, minus the
-// stream: where the UI subscribes (feads status and the three feeds), a tool
-// takes the poller's latest snapshot and returns. The one piece of logic that
-// is not a passthrough is `connector_add`, which reproduces what the
-// Customize › MCP "Add to" button does — mint a token for our own `/mcp`, work
-// out the url, then write one http entry with an Authorization header.
+// Exowatt distro: handlers for the harness / connector / feads toolkit. Each is the body of
+// the matching WebSocket RPC in `ws.ts` minus the stream: a tool takes the poller's latest
+// snapshot and returns. `connector_add` is the one non-passthrough: it does what Customize
+// › MCP "Add to" does (mint a token for our own `/mcp`, write one http entry).
 import {
   EXOWATT_CONNECTOR_CATALOG,
   EXOWATT_P3_MCP_PATH,
@@ -77,24 +73,24 @@ const toolError = (tool: HarnessToolName, harness: ExowattHarnessId | null, deta
   new HarnessToolError({ tool, harness, detail });
 
 /**
- * These tools reconfigure the harnesses on the machine and mint credentials
- * for them, so only a human-minted bearer session (`t3 agent token`) may call
- * them. An in-app provider session must not rewrite its own harness config or
- * issue itself a token, so it gets a refusal even though the tools are listed
- * for it.
+ * These tools reconfigure the harnesses on the machine and mint credentials for them, so
+ * only a human-minted bearer session (`t3 agent token`) may call them. An in-app provider
+ * session must not rewrite its own harness config or issue itself a token, so it gets a
+ * refusal even though the tools are listed for it.
  */
-export const requireP3Access = (tool: HarnessToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        null,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; harness tools need it.`,
-      );
-    }
-    return invocation;
-  });
+export const requireP3Access = Effect.fn("HarnessToolkit.requireP3Access")(function* (
+  tool: HarnessToolName,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      null,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability; harness tools need it.`,
+    );
+  }
+  return invocation;
+});
 
 /** Phi is driven through its own binary, whose path the user can override. */
 const phiBinaryPath = Effect.gen(function* () {
@@ -263,7 +259,7 @@ export function connectorAddPayload(input: {
 const recordedServerOrigin = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const state = yield* readPersistedServerRuntimeState(config.serverRuntimeStatePath).pipe(
-    Effect.catchCause(() => Effect.succeed(Option.none())),
+    Effect.catchCause(() => Effect.succeedNone),
   );
   return Option.isSome(state) ? state.value.origin : null;
 });

@@ -1,13 +1,8 @@
 /**
  * Exowatt: green/yellow/red thread signals for the experimental Orchestrator.
- *
- * Agents raise signals on their own thread through MCP; the Orchestrator tab
- * subscribes to every open signal in the environment and the orchestrator
- * agent lists and acks them. `subscribe` emits the open set now and again
- * after every change, so one push replaces any polling.
- *
- * Deliberately outside the orchestration v2 event log, like the thread Hub:
- * nothing in a thread's run history depends on it.
+ * Agents raise signals on their own thread through MCP; `subscribe` emits the open
+ * set now and after every change, so one push replaces any polling.
+ * Deliberately outside the orchestration v2 event log: no run history depends on it.
  */
 import {
   type ExowattThreadSignal,
@@ -169,8 +164,10 @@ const make = Effect.gen(function* () {
     Effect.catch(storeError("subscribe")),
   );
 
-  const emit: ExowattThreadSignalStore["Service"]["emit"] = (input) =>
-    Effect.gen(function* () {
+  const emit: ExowattThreadSignalStore["Service"]["emit"] = Effect.fn(
+    "ExowattThreadSignalStore.emit",
+  )(
+    function* (input) {
       const signal: ExowattThreadSignal = {
         id: yield* crypto.randomUUIDv4(),
         threadId: input.threadId,
@@ -183,17 +180,19 @@ const make = Effect.gen(function* () {
         ackedAt: null,
       };
       yield* sql`
-        INSERT INTO exowatt_thread_signals (
-          signal_id, thread_id, lane, title, detail, links, ui, created_at, acked_at
-        ) VALUES (
-          ${signal.id}, ${signal.threadId}, ${signal.lane}, ${signal.title},
-          ${signal.detail}, ${encodeLinks(signal.links)},
-          ${signal.ui === null ? null : encodeUiJson(signal.ui)}, ${signal.createdAt}, NULL
-        )
-      `;
+      INSERT INTO exowatt_thread_signals (
+        signal_id, thread_id, lane, title, detail, links, ui, created_at, acked_at
+      ) VALUES (
+        ${signal.id}, ${signal.threadId}, ${signal.lane}, ${signal.title},
+        ${signal.detail}, ${encodeLinks(signal.links)},
+        ${signal.ui === null ? null : encodeUiJson(signal.ui)}, ${signal.createdAt}, NULL
+      )
+    `;
       yield* PubSub.publish(changes, undefined);
       return signal;
-    }).pipe(Effect.catch(storeError("emit")));
+    },
+    Effect.catch(storeError("emit")),
+  );
 
   const list: ExowattThreadSignalStore["Service"]["list"] = (input) =>
     (input.includeAcked === true ? listAllRows({}) : listOpenRows({})).pipe(
@@ -209,22 +208,24 @@ const make = Effect.gen(function* () {
       Effect.catch(storeError("list")),
     );
 
-  const ack: ExowattThreadSignalStore["Service"]["ack"] = (input) =>
-    Effect.gen(function* () {
+  const ack: ExowattThreadSignalStore["Service"]["ack"] = Effect.fn("ExowattThreadSignalStore.ack")(
+    function* (input) {
       const ids = input.ids ?? [];
       if (ids.length === 0 && input.threadId === undefined) return { acked: 0 };
       const now = DateTime.formatIso(yield* DateTime.now);
       const rows = yield* sql<{ readonly id: string }>`
-        UPDATE exowatt_thread_signals SET acked_at = ${now}
-        WHERE acked_at IS NULL AND (
-          thread_id = ${input.threadId ?? null}
-          OR signal_id IN (SELECT value FROM json_each(${encodeLinks(ids)}))
-        )
-        RETURNING signal_id AS "id"
-      `;
+      UPDATE exowatt_thread_signals SET acked_at = ${now}
+      WHERE acked_at IS NULL AND (
+        thread_id = ${input.threadId ?? null}
+        OR signal_id IN (SELECT value FROM json_each(${encodeLinks(ids)}))
+      )
+      RETURNING signal_id AS "id"
+    `;
       if (rows.length > 0) yield* PubSub.publish(changes, undefined);
       return { acked: rows.length };
-    }).pipe(Effect.catch(storeError("ack")));
+    },
+    Effect.catch(storeError("ack")),
+  );
 
   const subscribe: ExowattThreadSignalStore["Service"]["subscribe"] = () =>
     Stream.unwrap(

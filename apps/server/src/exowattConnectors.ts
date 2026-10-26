@@ -1,11 +1,7 @@
 // Exowatt distro: the server half of the Customize › MCP connector catalog.
-//
-// `issueConnectorAgentToken` is `t3 agent token` without the CLI: the same
-// environment-auth session issuance with the standard client scopes and a
-// label the Authorized Clients page can show, plus the origin of the running
-// server read from `server-runtime.json`. The client turns the two into a
-// `p3` entry in a harness config. Revocation is unchanged — `t3 auth session
-// revoke <id>` or Settings › Authorized Clients.
+// `issueConnectorAgentToken` is `t3 agent token` without the CLI: the same environment-auth
+// session issuance with standard client scopes and a label for Authorized Clients, plus the
+// origin of the running server read from `server-runtime.json`. Revocation is unchanged.
 import {
   AuthStandardClientScopes,
   ExowattConnectorError,
@@ -30,9 +26,7 @@ export const issueConnectorAgentToken = Effect.fn("issueConnectorAgentToken")(fu
   const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
   // A stale or unreadable runtime file should not stop token issuance; the
   // client falls back to the origin it is already connected to.
-  const runtimeState = yield* readPersistedServerRuntimeState(input.serverRuntimeStatePath).pipe(
-    Effect.catch(() => Effect.succeed(Option.none())),
-  );
+  const runtimeState = yield* readPersistedServerRuntimeState(input.serverRuntimeStatePath);
   const issued = yield* serverAuth
     .issueSession({
       scopes: AuthStandardClientScopes,

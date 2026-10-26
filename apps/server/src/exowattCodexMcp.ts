@@ -1,13 +1,7 @@
-// Exowatt distro: Codex's own view of its MCP servers, through its CLI.
-//
-// `codex mcp list --json` prints every server in `~/.codex/config.toml` with
-// an `auth_status` per server — `unsupported` (no auth), `bearer_token` (a
-// static header), `oauth` (a live OAuth credential) or `not_logged_in` (OAuth
-// configured, no credential) — read from Codex's credential store, so it
-// answers in well under a second and health-checks nothing. `codex mcp login
-// <name>` runs the OAuth flow for one server: it opens the browser on this
-// machine and waits for the callback, which is how P3 connects a Codex server
-// for the person from Customize › MCP or the composer's Connect button.
+// Exowatt distro: Codex's own view of its MCP servers, through its CLI. `codex mcp list
+// --json` prints every server in `~/.codex/config.toml` with an `auth_status` (`unsupported`,
+// `bearer_token`, `oauth`, `not_logged_in`) read from Codex's credential store, so it is fast
+// and health-checks nothing. `codex mcp login <name>` runs the OAuth flow for one server.
 import type {
   ExowattHarnessMcpConnectResult,
   ExowattHarnessMcpStatusResult,

@@ -42,6 +42,7 @@ function writeSmokePackageJson(installRoot: string): void {
   );
 }
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- Real `npm install` from the registry; a cold cache can exceed the 60s project ceiling.
 it.effect(
   "loads the npm-installed Exowatt remote bundle",
   () =>

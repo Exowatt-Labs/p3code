@@ -1,15 +1,7 @@
-// Exowatt distro: keep every coding harness on this machine pointed at this
-// P3 server's `/mcp`, without anyone clicking "Add to" in Customize › MCP.
-//
-// The reconciler is the automatic half of `exowattConnectors.ts`: for each
-// harness the person actually has installed, it makes sure the `p3` entry
-// exists, names the origin this server is listening on, and carries a bearer
-// token that is still valid. It writes only when one of those is wrong, so a
-// steady machine sees no file churn and no new rows in Authorized Clients.
-//
-// Two things it must never do: write into a harness the user does not have
-// (that would conjure a config directory for a tool they never installed), and
-// write a dev server's random port into the machine's global harness configs.
+// Exowatt distro: keep every installed coding harness pointed at this P3 server's
+// `/mcp` without anyone clicking "Add to" in Customize › MCP. It writes only when the
+// `p3` entry is wrong, never into a harness the user does not have, and never writes
+// a dev server's random port into the machine's global harness configs.
 import {
   AuthSessionId,
   AuthStandardClientScopes,

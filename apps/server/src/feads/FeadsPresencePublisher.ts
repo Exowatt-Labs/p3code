@@ -1,21 +1,7 @@
 /**
- * FeadsPresencePublisher - feads Agentwatch presence for P3 threads on every
- * engine except Phi.
- *
- * Agentwatch counts a person's live agent sessions only from runtime-presence
- * rows. Phi publishes its own (P3 hands it the token, see PhiFeadsEnvironment),
- * so the `phi` driver is skipped outright: double counting is the failure this
- * module must never cause. Every other live provider session gets one `main`
- * row: `working` while its thread has a run in flight, `idle` while the session
- * is open, and a DELETE once it stops, the thread loses it, or the token
- * changes. Rows are re-sent every 30 s because feads counts a row live for
- * 45 s and prunes it after 90 s without a heartbeat.
- *
- * State comes from the v2 domain event tail, followed from layer build so a
- * session opened right at activation is not missed. Network work waits for
- * activation, re-reads the token every cycle, and fails open: it never touches
- * a turn, backs off with jitter (honouring Retry-After), and logs a failure
- * category once. `P3_FEADS_PRESENCE=0` turns all of it off.
+ * FeadsPresencePublisher - feads Agentwatch presence for P3 threads on every engine except
+ * Phi, which publishes its own rows (double counting must never happen). Each live session's
+ * `main` row is re-sent every 30 s (feads counts a row live for 45 s) and the module fails open.
  *
  * @module FeadsPresencePublisher
  */
@@ -71,9 +57,8 @@ const P3_CLIENT = "p3";
 const MAX_ID_BYTES = 128;
 const MAX_LABEL_BYTES = 80;
 const SAFE_TOOL_NAME = /^[A-Za-z0-9_.:-]{1,128}$/u;
-// eslint-disable-next-line no-control-regex -- feads 400s a row whose text holds one.
+// feads 400s a row whose text holds a control character.
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
-// eslint-disable-next-line no-control-regex -- see CONTROL_CHARACTER.
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;
 const ACTIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "preparing",
@@ -237,13 +222,15 @@ const run = Effect.fn("FeadsPresencePublisher.run")(function* (
    * thread or a second P3 server on the same token never reuses one (feads 409s
    * a runtime id that changes its session). The session id is the thread id.
    */
-  const identify = (threadId: ThreadId, providerSessionId: ProviderSessionId) =>
-    Effect.gen(function* () {
-      const runtimeId = `p3-${yield* digest(`${environmentId}\u0000${sessionKey(threadId, providerSessionId)}`)}`;
-      const usable = byteLength(threadId) <= MAX_ID_BYTES && !CONTROL_CHARACTER.test(threadId);
-      const sessionId = usable ? threadId : `p3-thread-${yield* digest(threadId)}`;
-      return { runtimeId, sessionId };
-    });
+  const identify = Effect.fn("FeadsPresencePublisher.identify")(function* (
+    threadId: ThreadId,
+    providerSessionId: ProviderSessionId,
+  ) {
+    const runtimeId = `p3-${yield* digest(`${environmentId}\u0000${sessionKey(threadId, providerSessionId)}`)}`;
+    const usable = byteLength(threadId) <= MAX_ID_BYTES && !CONTROL_CHARACTER.test(threadId);
+    const sessionId = usable ? threadId : `p3-thread-${yield* digest(threadId)}`;
+    return { runtimeId, sessionId };
+  });
 
   // Tracked from the event tail, sessions by `sessionKey`. Plain maps: one
   // fiber writes, the loop reads.
@@ -268,16 +255,15 @@ const run = Effect.fn("FeadsPresencePublisher.run")(function* (
     yield* Queue.offer(wake, undefined);
   });
 
-  const dropSession = (key: string) =>
-    Effect.gen(function* () {
-      const session = sessions.get(key);
-      if (session === undefined) return;
-      sessions.delete(key);
-      if (![...sessions.values()].some((other) => other.threadId === session.threadId)) {
-        threads.delete(session.threadId);
-      }
-      yield* markDirty;
-    });
+  const dropSession = Effect.fn("FeadsPresencePublisher.dropSession")(function* (key: string) {
+    const session = sessions.get(key);
+    if (session === undefined) return;
+    sessions.delete(key);
+    if (![...sessions.values()].some((other) => other.threadId === session.threadId)) {
+      threads.delete(session.threadId);
+    }
+    yield* markDirty;
+  });
 
   const dropThread = (threadId: ThreadId) =>
     Effect.forEach(
@@ -286,92 +272,97 @@ const run = Effect.fn("FeadsPresencePublisher.run")(function* (
       { discard: true },
     );
 
-  const onSession = (threadId: ThreadId, session: OrchestrationV2ProviderSession) =>
-    Effect.gen(function* () {
-      if (session.driver === PHI_DRIVER) return;
-      const key = sessionKey(threadId, session.id);
-      if (session.status === "stopped" || session.status === "error") {
-        return yield* dropSession(key);
+  const onSession = Effect.fn("FeadsPresencePublisher.onSession")(function* (
+    threadId: ThreadId,
+    session: OrchestrationV2ProviderSession,
+  ) {
+    if (session.driver === PHI_DRIVER) return;
+    const key = sessionKey(threadId, session.id);
+    if (session.status === "stopped" || session.status === "error") {
+      return yield* dropSession(key);
+    }
+    const existing = sessions.get(key);
+    if (existing === undefined) {
+      // A failed digest only costs this session its row; it never reaches the turn.
+      const ids = yield* identify(threadId, session.id).pipe(Effect.option);
+      if (Option.isNone(ids)) return;
+      if (!threads.has(threadId)) {
+        threads.set(threadId, { model: null, tool: null, contextPercent: 0 });
       }
-      const existing = sessions.get(key);
-      if (existing === undefined) {
-        // A failed digest only costs this session its row; it never reaches the turn.
-        const ids = yield* identify(threadId, session.id).pipe(Effect.option);
-        if (Option.isNone(ids)) return;
-        if (!threads.has(threadId)) {
-          threads.set(threadId, { model: null, tool: null, contextPercent: 0 });
-        }
-        sessions.set(key, {
-          threadId,
-          ...ids.value,
-          startedAt: DateTime.toEpochMillis(session.createdAt),
-          engine: boundedText(
-            PROVIDER_DISPLAY_NAMES[session.driver] ?? session.driver,
-            MAX_LABEL_BYTES,
-          ),
-          model: session.model,
-          starting: session.status === "starting",
-        });
-      } else {
-        existing.model = session.model;
-        existing.starting = session.status === "starting";
-      }
-      yield* markDirty;
-    });
+      sessions.set(key, {
+        threadId,
+        ...ids.value,
+        startedAt: DateTime.toEpochMillis(session.createdAt),
+        engine: boundedText(
+          PROVIDER_DISPLAY_NAMES[session.driver] ?? session.driver,
+          MAX_LABEL_BYTES,
+        ),
+        model: session.model,
+        starting: session.status === "starting",
+      });
+    } else {
+      existing.model = session.model;
+      existing.starting = session.status === "starting";
+    }
+    yield* markDirty;
+  });
 
-  const onRun = (run: OrchestrationV2Run) =>
-    Effect.gen(function* () {
-      const active = ACTIVE_RUN_STATUSES.has(run.status);
-      const runs = activeRuns.get(run.threadId);
-      if (active) {
-        if (runs === undefined) activeRuns.set(run.threadId, new Set([run.id]));
-        else runs.add(run.id);
-      } else if (runs !== undefined) {
-        runs.delete(run.id);
-        if (runs.size === 0) activeRuns.delete(run.threadId);
-      }
-      const thread = threads.get(run.threadId);
-      if (thread === undefined) return;
-      thread.model = run.modelSelection.model;
-      if (!activeRuns.has(run.threadId)) thread.tool = null;
-      yield* markDirty;
-    });
+  const onRun = Effect.fn("FeadsPresencePublisher.onRun")(function* (run: OrchestrationV2Run) {
+    const active = ACTIVE_RUN_STATUSES.has(run.status);
+    const runs = activeRuns.get(run.threadId);
+    if (active) {
+      if (runs === undefined) activeRuns.set(run.threadId, new Set([run.id]));
+      else runs.add(run.id);
+    } else if (runs !== undefined) {
+      runs.delete(run.id);
+      if (runs.size === 0) activeRuns.delete(run.threadId);
+    }
+    const thread = threads.get(run.threadId);
+    if (thread === undefined) return;
+    thread.model = run.modelSelection.model;
+    if (!activeRuns.has(run.threadId)) thread.tool = null;
+    yield* markDirty;
+  });
 
-  const onTurnItem = (item: OrchestrationV2TurnItem) =>
-    Effect.gen(function* () {
-      const thread = threads.get(item.threadId);
-      const name = thread === undefined ? null : itemActivity(item);
-      if (thread === undefined || name === null) return;
-      if (ACTIVE_ITEM_STATUSES.has(item.status)) {
-        if (thread.tool?.itemId === item.id && thread.tool.name === name) return;
-        thread.tool = { itemId: item.id, name };
-      } else if (thread.tool?.itemId === item.id) {
-        thread.tool = null;
-      } else {
-        return;
-      }
-      yield* markDirty;
-    });
+  const onTurnItem = Effect.fn("FeadsPresencePublisher.onTurnItem")(function* (
+    item: OrchestrationV2TurnItem,
+  ) {
+    const thread = threads.get(item.threadId);
+    const name = thread === undefined ? null : itemActivity(item);
+    if (thread === undefined || name === null) return;
+    if (ACTIVE_ITEM_STATUSES.has(item.status)) {
+      if (thread.tool?.itemId === item.id && thread.tool.name === name) return;
+      thread.tool = { itemId: item.id, name };
+    } else if (thread.tool?.itemId === item.id) {
+      thread.tool = null;
+    } else {
+      return;
+    }
+    yield* markDirty;
+  });
 
-  const onProviderTurn = (threadId: ThreadId, turn: OrchestrationV2ProviderTurn) =>
-    Effect.gen(function* () {
-      const thread = threads.get(threadId);
-      const usage = turn.tokenUsage;
-      const maxTokens = usage?.maxTokens ?? 0;
-      if (thread === undefined || usage === undefined || maxTokens <= 0) return;
-      const percent = Math.round(Math.min(100, Math.max(0, (usage.usedTokens / maxTokens) * 100)));
-      if (percent === thread.contextPercent) return;
-      thread.contextPercent = percent;
-      yield* markDirty;
-    });
+  const onProviderTurn = Effect.fn("FeadsPresencePublisher.onProviderTurn")(function* (
+    threadId: ThreadId,
+    turn: OrchestrationV2ProviderTurn,
+  ) {
+    const thread = threads.get(threadId);
+    const usage = turn.tokenUsage;
+    const maxTokens = usage?.maxTokens ?? 0;
+    if (thread === undefined || usage === undefined || maxTokens <= 0) return;
+    const percent = Math.round(Math.min(100, Math.max(0, (usage.usedTokens / maxTokens) * 100)));
+    if (percent === thread.contextPercent) return;
+    thread.contextPercent = percent;
+    yield* markDirty;
+  });
 
-  const onModelSelection = (payload: OrchestrationV2AppThread) =>
-    Effect.gen(function* () {
-      const thread = threads.get(payload.id);
-      if (thread === undefined || thread.model === payload.modelSelection.model) return;
-      thread.model = payload.modelSelection.model;
-      yield* markDirty;
-    });
+  const onModelSelection = Effect.fn("FeadsPresencePublisher.onModelSelection")(function* (
+    payload: OrchestrationV2AppThread,
+  ) {
+    const thread = threads.get(payload.id);
+    if (thread === undefined || thread.model === payload.modelSelection.model) return;
+    thread.model = payload.modelSelection.model;
+    yield* markDirty;
+  });
 
   const onEvent = (event: OrchestrationV2DomainEvent): Effect.Effect<void> => {
     switch (event.type) {
@@ -448,18 +439,20 @@ const run = Effect.fn("FeadsPresencePublisher.run")(function* (
       );
 
   /** Best effort, one attempt each: a row that survives fades out of feads within 90 s. */
-  const retractAll = (credential: Credential, now: number) =>
-    Effect.gen(function* () {
-      const runtimeIds = [...published.keys()];
-      published.clear();
-      publishedWith = null;
-      heartbeatAt = null;
-      yield* Effect.forEach(
-        runtimeIds,
-        (runtimeId) => send(credential, "DELETE", { runtime_id: runtimeId }, now),
-        { concurrency: 4, discard: true },
-      );
-    });
+  const retractAll = Effect.fn("FeadsPresencePublisher.retractAll")(function* (
+    credential: Credential,
+    now: number,
+  ) {
+    const runtimeIds = [...published.keys()];
+    published.clear();
+    publishedWith = null;
+    heartbeatAt = null;
+    yield* Effect.forEach(
+      runtimeIds,
+      (runtimeId) => send(credential, "DELETE", { runtime_id: runtimeId }, now),
+      { concurrency: 4, discard: true },
+    );
+  });
 
   const report = (configured: boolean) =>
     feads.recordPresence({

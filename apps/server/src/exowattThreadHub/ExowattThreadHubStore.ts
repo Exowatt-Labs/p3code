@@ -1,15 +1,8 @@
 /**
- * Exowatt: the thread Hub's per-thread overlay store.
- *
- * The Hub derives a thread's outputs and sources on the client; this store
- * keeps what the user did to them (pin, hide) and what they added by hand
- * (a link, a file path, a note), so the Hub reads the same on every client of
- * the environment and after a restart. Changes are published per thread, and
- * `subscribe` re-reads and emits that thread's entries after each one, so a
- * pin on one client shows up live on the others.
- *
- * Deliberately not part of the orchestration v2 event log: nothing in the
- * thread's run history depends on it, and it is P3-only presentation state.
+ * Exowatt: the thread Hub's per-thread overlay store. The Hub derives outputs and sources on
+ * the client; this store keeps what the user did to them (pin, hide) and added by hand (a link,
+ * file path, note), so every client reads the same after a restart.
+ * Deliberately not part of the orchestration v2 event log: no run history depends on it.
  */
 import {
   ExowattThreadHubError,
@@ -176,8 +169,10 @@ const make = Effect.gen(function* () {
       Effect.catch(storeError("get")),
     );
 
-  const upsert: ExowattThreadHubStore["Service"]["upsert"] = (input) =>
-    Effect.gen(function* () {
+  const upsert: ExowattThreadHubStore["Service"]["upsert"] = Effect.fn(
+    "ExowattThreadHubStore.upsert",
+  )(
+    function* (input) {
       const now = DateTime.formatIso(yield* DateTime.now);
       const result = yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -197,33 +192,35 @@ const make = Effect.gen(function* () {
             return { entry: null, changed: existing !== undefined };
           }
           yield* sql`
-            INSERT INTO exowatt_thread_hub_entries (
-              thread_id, kind, item_key, pinned, hidden,
-              manual_title, manual_url, manual_path, manual_note,
-              created_at, updated_at
-            )
-            VALUES (
-              ${next.threadId}, ${next.kind}, ${next.key},
-              ${next.pinned ? 1 : 0}, ${next.hidden ? 1 : 0},
-              ${next.manual?.title ?? null}, ${next.manual?.url ?? null},
-              ${next.manual?.path ?? null}, ${next.manual?.note ?? null},
-              ${next.createdAt}, ${next.updatedAt}
-            )
-            ON CONFLICT (thread_id, kind, item_key) DO UPDATE SET
-              pinned = excluded.pinned,
-              hidden = excluded.hidden,
-              manual_title = excluded.manual_title,
-              manual_url = excluded.manual_url,
-              manual_path = excluded.manual_path,
-              manual_note = excluded.manual_note,
-              updated_at = excluded.updated_at
-          `;
+          INSERT INTO exowatt_thread_hub_entries (
+            thread_id, kind, item_key, pinned, hidden,
+            manual_title, manual_url, manual_path, manual_note,
+            created_at, updated_at
+          )
+          VALUES (
+            ${next.threadId}, ${next.kind}, ${next.key},
+            ${next.pinned ? 1 : 0}, ${next.hidden ? 1 : 0},
+            ${next.manual?.title ?? null}, ${next.manual?.url ?? null},
+            ${next.manual?.path ?? null}, ${next.manual?.note ?? null},
+            ${next.createdAt}, ${next.updatedAt}
+          )
+          ON CONFLICT (thread_id, kind, item_key) DO UPDATE SET
+            pinned = excluded.pinned,
+            hidden = excluded.hidden,
+            manual_title = excluded.manual_title,
+            manual_url = excluded.manual_url,
+            manual_path = excluded.manual_path,
+            manual_note = excluded.manual_note,
+            updated_at = excluded.updated_at
+        `;
           return { entry: next, changed: true };
         }),
       );
       if (result.changed) yield* PubSub.publish(changes, input.threadId);
       return { entry: result.entry };
-    }).pipe(Effect.catch(storeError("upsert")));
+    },
+    Effect.catch(storeError("upsert")),
+  );
 
   const remove: ExowattThreadHubStore["Service"]["delete"] = (input) =>
     deleteRow({ threadId: input.threadId, kind: input.kind, key: input.key }).pipe(

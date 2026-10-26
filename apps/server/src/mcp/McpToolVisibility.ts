@@ -1,15 +1,7 @@
-// Exowatt: the environment-session MCP principal and per-principal tool
-// visibility on `/mcp`.
-//
-// Upstream `/mcp` accepts provider-session bearers minted for a running
-// thread and OAuth MCP-client sessions. P3 also accepts an ordinary
-// environment auth session (`t3 agent token`), so an outside coding agent
-// (Claude Code, Cursor, a script) can drive the P3 Threads / settings /
-// harness toolkits. Such a caller has no
-// thread, so it holds only the "command-center" capability and every upstream
-// `t3_*`/`preview_*`/`device_*` tool refuses it by capability. In-app provider
-// sessions get "command-center" too while the user's agent-tool settings allow
-// it, which is how the P3 toolkits reach agents running inside P3.
+// Exowatt: the environment-session MCP principal and per-principal tool visibility on `/mcp`.
+// An environment session (`t3 agent token`) has no thread, so it holds only the
+// "command-center" capability and every upstream `t3_*`/`preview_*`/`device_*` tool refuses it.
+// In-app provider sessions get "command-center" too while agent-tool settings allow it.
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -107,11 +99,9 @@ export const withThreadSignals = (
     : { ...scope, capabilities: new Set([...scope.capabilities, "thread-signals"]) };
 
 /**
- * Which tools a scope sees in `tools/list`. An environment session sees only
- * the P3 toolkits, since every upstream tool needs a calling thread. A
- * provider session sees the upstream tools plus the P3 toolkits when it holds
- * "command-center". Handlers re-check capabilities on call, so this is
- * presentation, not the security boundary.
+ * Which tools a scope sees in `tools/list`. An environment session sees only the P3
+ * toolkits; a provider session sees the upstream tools plus the P3 toolkits when it holds
+ * "command-center". Handlers re-check capabilities on call, so this is presentation only.
  */
 export const isMcpToolVisibleToScope = (
   scope: McpInvocationContext.McpInvocationScope,

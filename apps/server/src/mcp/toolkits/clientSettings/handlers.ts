@@ -1,9 +1,7 @@
-// Exowatt distro: handlers for the client-settings push toolkit.
-//
-// The push is one server setting (`exowattClientSettingsPush`) written through
-// the ordinary settings patch, so it persists, streams to every connected
-// client with the rest of the server config, and is redacted like everything
-// else. `setAt` is the generation clients key their once-only apply on.
+// Exowatt distro: handlers for the client-settings push toolkit. The push is one server
+// setting (`exowattClientSettingsPush`) written through the ordinary settings patch, so it
+// persists, streams to every connected client, and is redacted like everything else.
+// `setAt` is the generation clients key their once-only apply on.
 import {
   type ClientSettingsApplyInput,
   type ClientSettingsApplyResult,
@@ -26,17 +24,18 @@ const toolError = (tool: ClientSettingsToolName, detail: string) =>
   new ClientSettingsToolError({ tool, detail });
 
 /** Any P3-issued credential carrying the command-center capability may push preferences. */
-const requireP3Access = (tool: ClientSettingsToolName) =>
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
-      return yield* toolError(
-        tool,
-        `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`,
-      );
-    }
-    return invocation;
-  });
+const requireP3Access = Effect.fn("ClientSettingsToolkit.requireP3Access")(function* (
+  tool: ClientSettingsToolName,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  if (!invocation.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)) {
+    return yield* toolError(
+      tool,
+      `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability`,
+    );
+  }
+  return invocation;
+});
 
 const clientSettingsApply = Effect.fn("ClientSettingsToolkit.client_settings_apply")(function* (
   input: ClientSettingsApplyInput,

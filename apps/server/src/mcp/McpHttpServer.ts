@@ -35,6 +35,25 @@ import {
   MAX_REPORTED_DEPTH,
   toolOutcome,
 } from "../telemetry/ProviderDimensions.ts";
+// exowatt: environment-session principal and the P3 toolkits.
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ExowattMcpPrincipal from "./McpToolVisibility.ts";
+import { ClientSettingsToolkitHandlersLive } from "./toolkits/clientSettings/handlers.ts";
+import { ClientSettingsToolkit } from "./toolkits/clientSettings/tools.ts";
+import { HarnessToolkitHandlersLive } from "./toolkits/harness/handlers.ts";
+import { HarnessToolkit } from "./toolkits/harness/tools.ts";
+import { SettingsToolkitHandlersLive } from "./toolkits/settings/handlers.ts";
+import { SettingsToolkit } from "./toolkits/settings/tools.ts";
+import { ThreadFocusToolkitHandlersLive } from "./toolkits/threadFocus/handlers.ts";
+import { ThreadFocusToolkit } from "./toolkits/threadFocus/tools.ts";
+import { ThreadHubToolkitHandlersLive } from "./toolkits/threadHub/handlers.ts"; // exowatt
+import { ThreadHubToolkit } from "./toolkits/threadHub/tools.ts"; // exowatt
+import { ThreadSignalsToolkitHandlersLive } from "./toolkits/threadSignals/handlers.ts"; // exowatt
+import { ThreadSignalsToolkit } from "./toolkits/threadSignals/tools.ts"; // exowatt
+import { ThreadsToolkitHandlersLive } from "./toolkits/threads/handlers.ts";
+import { ThreadsToolkit } from "./toolkits/threads/tools.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
@@ -178,33 +197,34 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   // exowatt: a bearer that is neither a provider-session credential nor an
   // OAuth MCP-client session may be an environment auth session minted by
   // `t3 agent token`.
-  const resolveEnvironmentSession = (request: HttpServerRequest.HttpServerRequest) =>
-    Effect.gen(function* () {
-      if (Option.isNone(environmentAuth) || Option.isNone(serverEnvironment)) {
-        return undefined;
-      }
-      const session = yield* environmentAuth.value
-        .authenticateHttpRequest(request)
-        .pipe(Effect.option);
-      if (Option.isNone(session)) return undefined;
-      const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
-        environmentId: yield* serverEnvironment.value.getEnvironmentId,
-        session: session.value,
-        issuedAt: yield* Clock.currentTimeMillis,
-      });
-      if (scope === "insufficient_scope") {
-        yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
-          sessionId: session.value.sessionId,
-          subject: session.value.subject,
-        });
-        return scope;
-      }
-      if (Option.isNone(serverSettings)) return scope;
-      return yield* serverSettings.value.getSettings.pipe(
-        Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
-        Effect.orElseSucceed(() => scope),
-      );
+  const resolveEnvironmentSession = Effect.fn("McpHttpServer.resolveEnvironmentSession")(function* (
+    request: HttpServerRequest.HttpServerRequest,
+  ) {
+    if (Option.isNone(environmentAuth) || Option.isNone(serverEnvironment)) {
+      return undefined;
+    }
+    const session = yield* environmentAuth.value
+      .authenticateHttpRequest(request)
+      .pipe(Effect.option);
+    if (Option.isNone(session)) return undefined;
+    const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
+      environmentId: yield* serverEnvironment.value.getEnvironmentId,
+      session: session.value,
+      issuedAt: yield* Clock.currentTimeMillis,
     });
+    if (scope === "insufficient_scope") {
+      yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
+        sessionId: session.value.sessionId,
+        subject: session.value.subject,
+      });
+      return scope;
+    }
+    if (Option.isNone(serverSettings)) return scope;
+    return yield* serverSettings.value.getSettings.pipe(
+      Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
+      Effect.orElseSucceed(() => scope),
+    );
+  });
 
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
