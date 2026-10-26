@@ -10,17 +10,48 @@
   - [#25324](https://github.com/pingdotgg/t3code/pull/25324): on by default.
 - **Rule:** the same as 0.1.1. Every [delta-ledger](exowatt-delta.md) row survives. Where upstream overlaps a P3 feature, P3's behaviour is kept and upstream's mechanism is used only when the behaviour is identical. Every such decision gets recorded.
 
-## Decisions for Collin
+## Decisions (Collin, 2026-10-26)
 
-Phase 2 proceeds on these defaults. Any of them can be reworked later.
+All five recommended defaults are confirmed. D2 was left to us, and we kept the default.
 
-| #   | Question                                                                                                    | Default (recommended)                                                                                                                                                                                                                      | Alternative                                                                                               |
-| --- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| D1  | Keep upstream's "New design" on/off switch (Settings › Beta)?                                               | **Hide it.** P3 ships one look: the new one. The setting still works through `settings.json`/MCP.                                                                                                                                          | Keep the switch and call "classic" unsupported for P3 surfaces.                                           |
-| D2  | The P3 accent under the new design.                                                                         | **The accent sits on top of the new design but yields to a chosen named or imported theme.** Accent fills get readable text, since white-on-accent is 2.6–4.2:1 today. Dev builds stay forced to blueprint.                                | Keep overriding every theme's action colour, as today.                                                    |
-| D3  | Thread links. Upstream now tells agents to write `t3-thread://v1/<id>`, and its tools return that `link`.   | **Keep P3's `p3://thread/<id>`.** The tool `link` is made to emit it too, so instructions and tools agree, and the client renders both forms. No ledger change.                                                                            | Adopt upstream's `t3-thread://` and drop a P3 delta. Cross-environment resolution now works upstream too. |
-| D4  | Upstream adds more telemetry to `ingest.t3.codes` (on by default) and guest-share links through T3 Connect. | **Telemetry off by default in P3. Guest links hidden.**                                                                                                                                                                                    | Keep upstream's defaults.                                                                                 |
-| D5  | Sidebar footer: "only the update/refresh thing".                                                            | **Update controls only.** Plus the contextual Back on utility pages, and a phone-only **More** button, because a phone has no other way to open the palette. Everything removed lives in a "P3 Code" palette menu and in Settings › About. | Strictly the update pill, nothing else.                                                                   |
+| #   | Question                                                                                                                  | Decided                                                                                                                                                                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Keep upstream's "New design" on/off switch (Settings › Beta)?                                                             | **Hidden.** P3 ships one look, the new one. The setting still works through `settings.json` and MCP.                                                                                                           |
+| D2  | How does the P3 accent work under the new design?                                                                         | **The accent sits on top of the new design.** A chosen named or imported theme wins over it. Accent fills get readable text (before this, white on accent was 2.6–4.2:1). Dev builds stay forced to blueprint. |
+| D3  | Upstream now tells agents to write `t3-thread://v1/<id>` thread links, and its tools return that `link`. Which form wins? | **Keep P3's `p3://thread/<id>`.** The tool `link` emits it too, so instructions and tools agree. The client renders both forms.                                                                                |
+| D4  | Upstream sends more telemetry to `ingest.t3.codes` (on by default) and adds guest-share links through T3 Connect.         | **Telemetry off by default, and guest links hidden.**                                                                                                                                                          |
+| D5  | Sidebar footer: "only the update/refresh thing".                                                                          | **Update/refresh control only.** It keeps the contextual Back on utility pages and adds a phone-only **More** button. Everything else moves to the "P3 Code" palette menu and Settings › General › About.      |
+
+**Guiding principle (Collin):** T3 Code's direction is good. When unsure, take upstream's version. Keep a P3 delta only where losing it would regress something Collin or Tim built.
+
+Applying the principle to the inventory's open calls:
+
+- **Taken from upstream:**
+  - `system_notice` for Phi fallback notices.
+  - The `t3 thread` CLI, with P3's flags on top.
+  - The v2 message queue (the stale P3 queue docs are dropped).
+  - Exact pins for patched dependencies.
+  - Markdown list continuation (P3's in-editor version is removed).
+  - The section-header look for P3's project sections.
+  - Upstream's shorter orchestration instructions, with only the `p3://` line kept.
+- **Dead P3 code dropped:**
+  - status-light component;
+  - footer Logs/What's new buttons;
+  - `subagentIcons`;
+  - unused capability keys;
+  - the Feads `openThread` RPC.
+- **Kept, because Collin or Tim built it and removing it would regress their work:**
+  - sidebar sort and filters (incl. #267 direction), with the Working shelf pinned off so the saved sort applies;
+  - nesting, which needs idle subagents kept on cold connect;
+  - the Phi hand-back;
+  - the Hub;
+  - the live Phi model switch;
+  - the #253 held-queue release (covers MCP sends that upstream's release misses);
+  - #244/#250 delegation rules;
+  - Feads;
+  - P3 remote server and updater;
+  - the Customize tab and its top-nav entry;
+  - the status-light blink setting, now driven by upstream's row pulse.
 
 ## Contents
 
