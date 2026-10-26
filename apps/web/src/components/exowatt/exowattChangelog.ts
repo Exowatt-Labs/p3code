@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.183",
+    date: "2026-10-26",
+    upstream: "0.1.1",
     items: [
       "Customize now lives in Settings as one tab. Its Appearance page holds every look-and-feel choice in one place: themes, contrast and fonts sit next to the P3 accent, new-thread sunrise, status-light blink, sidebar and chat options, and each of those is now findable from the settings search. Pets, MCP, Skills, Plugins and Extensions are tabs along the top of the same page. The Customize button in the sidebar opens it, and old Appearance and Customize links still land there.",
     ],
