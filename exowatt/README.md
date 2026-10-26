@@ -167,6 +167,9 @@ one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
   Actions UI — leave it disabled after every rebase. `ci.yml` is also on disk,
   trimmed to GitHub-hosted runners (no Blacksmith) for non-gate checks; `PR Check`
   remains the sole required status.
+- The `dmg-check` label runs [`DMG Check`](../.github/workflows/exowatt-dmg-check.yml)
+  on that PR: an unsigned arm64 DMG built on `macos-15` and uploaded as a run artifact,
+  never published. Use it for base moves and packaging changes; it is not a gate.
 - Copilot code review and CodeQL are org-level rules, not repo workflows; they
   do not block merge.
 
