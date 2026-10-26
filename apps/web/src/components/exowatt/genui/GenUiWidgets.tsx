@@ -154,7 +154,13 @@ export function MetricTile({
           </span>
         ) : null}
       </div>
-      <WidgetLabel>{tidyEmoji(label, false)}</WidgetLabel>
+      {/* The dot is the only place a metric's lane shows when it has no delta or sparkline. */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        {tone !== "neutral" ? (
+          <span aria-hidden className="gu-tone-bg size-1.5 shrink-0 rounded-full" />
+        ) : null}
+        <WidgetLabel>{tidyEmoji(label, false)}</WidgetLabel>
+      </div>
       {spark && spark.length > 1 ? (
         <div data-tone={tone !== "neutral" ? tone : "info"}>
           <Sparkline values={spark} />
