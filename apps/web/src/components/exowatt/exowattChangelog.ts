@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.180",
+    date: "2026-10-26",
+    upstream: "0.1.1",
     items: [
       "The Agents tab is gone from the sidebar. Its feads Agentwatch and My board feeds are still there for agents through the feads_agentwatch, feads_my_issues and feads_inbox tools.",
     ],
