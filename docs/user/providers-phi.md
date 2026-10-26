@@ -36,7 +36,7 @@ When a project has no default, pass both `--instance` and `--model`. The command
 explicit model and thinking level against the running installation's provider catalog before it
 creates the thread.
 
-Use `--worktree <path>` to bind the thread to an existing checkout. The path must already exist;
+Use `--existing-worktree <path>` to bind the thread to an existing checkout of the project. The path must already exist;
 the command does not create a Git worktree.
 
 The macOS desktop bundle does not currently install `t3` on `PATH`. Invoke its bundled CLI as:

@@ -582,6 +582,24 @@ export default defineConfig({
         rules: { "shadcn/no-arbitrary-values": "off" },
       },
       {
+        // exowatt: the pets panel and sprite are vendored from upstream pets and
+        // keep their own pixel-art styling; restyling them would fork the vendor copy.
+        files: ["apps/web/src/components/exowatt-pets/vendor/**"],
+        rules: {
+          "shadcn/no-arbitrary-values": "off",
+          "shadcn/no-raw-colors": "off",
+          "shadcn/no-restyle": "off",
+          "shadcn/no-unknown-classes": "off",
+          "shadcn/require-static-classes": "off",
+          // The vendored hooks keep their own memoization and animation refs; the
+          // React Compiler skips what it cannot compile, as it did before.
+          "react/exhaustive-effect-dependencies": "off",
+          "react/refs": "off",
+          "react/set-state-in-effect": "off",
+          "t3code/no-manual-memo": "off",
+        },
+      },
+      {
         // ESNext types allow APIs absent from Hermes; restrict shared client code, exempting Node tests.
         files: [
           "apps/mobile/src/**",
@@ -600,6 +618,14 @@ export default defineConfig({
       {
         files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
         rules: { "t3code/react-effect-budget": "error" },
+      },
+      {
+        // exowatt: vendored pets stay an unforked copy; this sits after the budget so it wins.
+        files: ["apps/web/src/components/exowatt-pets/vendor/**"],
+        rules: {
+          "t3code/react-effect-budget": "off",
+          "t3code/no-test-timeout-or-unreasoned-skip": "off",
+        },
       },
       {
         // React Compiler caches use* functions only if they call a hook.

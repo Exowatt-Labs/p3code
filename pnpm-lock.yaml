@@ -314,7 +314,6 @@ overrides:
   '@effect/vitest': 4.0.5
   '@effect/vitest>vitest': '-'
   '@expo/dom-webview': 58.0.2
-  '@expo/fingerprint': 0.21.5
   '@expo/metro-config': 58.0.14
   expo-constants: 58.0.12
   expo-router: 58.0.20
@@ -923,6 +922,9 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
+      smol-toml:
+        specifier: ^1.8.0
+        version: 1.8.0
       stream-chain:
         specifier: ^4.2.5
         version: 4.2.5
@@ -1209,6 +1211,9 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
+      simple-icons:
+        specifier: 16.31.0
+        version: 16.31.0
       sql.js:
         specifier: 1.15.0
         version: 1.15.0
@@ -1227,6 +1232,9 @@ importers:
       use-sync-external-store:
         specifier: ^1.6.0
         version: 1.6.0(react@19.3.0)
+      zod:
+        specifier: 4.1.12
+        version: 4.1.12
       zustand:
         specifier: ^5.0.11
         version: 5.0.14(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.6.0(react@19.3.0))
@@ -1276,6 +1284,9 @@ importers:
       compression:
         specifier: ^1.8.2
         version: 1.8.2(supports-color@8.1.1)
+      fake-indexeddb:
+        specifier: 6.2.5
+        version: 6.2.5
       oxc-transform-react:
         specifier: ~0.152.0
         version: 0.152.0
@@ -12285,6 +12296,9 @@ packages:
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
+  zod@4.1.12:
+    resolution: {integrity: sha512-JInaHOamG8pt5+Ey8kGmdcAcg3OL9reK8ltczgHTAwNhMys/6ThXHityHxVV2p3fkw/c+MAvBHFVYHFZDmjMCQ==}
+
   zod@4.5.4:
     resolution: {integrity: sha512-sC95tT5iHHH9gtpj6A81kh+NEaRAUFN+qlUPDUbRfOMvNf5QCBqsb3WgvnpVtK5Y+4UfA6KqufotuTvMGiTlsA==}
 
@@ -19267,8 +19281,7 @@ snapshots:
 
   graphql@16.11.0: {}
 
-  graphql@16.14.1:
-    optional: true
+  graphql@16.14.1: {}
 
   h3@1.15.11:
     dependencies:
@@ -23060,6 +23073,8 @@ snapshots:
       zod: 4.6.5
 
   zod@3.25.76: {}
+
+  zod@4.1.12: {}
 
   zod@4.5.4: {}
 

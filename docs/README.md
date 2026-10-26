@@ -21,6 +21,7 @@
 - [Remote access](./user/remote-access.md)
 - [Guest links](./user/guest-links.md)
 - [T3 Connect troubleshooting](./user/t3-connect-troubleshooting.md)
+- [Agent access (MCP)](./user/agent-access.md)
 - [Outside agents (MCP)](./user/outside-agents.md)
 - [Keeping app and server in sync](./user/updating.md)
 - [Background service (Linux)](./user/background-service.md)

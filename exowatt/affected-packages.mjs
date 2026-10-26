@@ -1,19 +1,21 @@
 #!/usr/bin/env node
-// Maps a list of changed files (one per line on stdin) to the workspace
-// packages the fast PR check must typecheck/test: the packages that own the
-// files plus every package that depends on them. Prints GitHub Actions
-// outputs (key=value) to stdout.
-//
-// Used by .github/workflows/exowatt-pr-check.yml. Exowatt-owned; kept out of
-// scripts/ so upstream rebases never touch it.
+// Maps changed files (one per line on stdin) to the workspace packages the fast PR check must
+// typecheck/test: the owning packages plus every dependent. Prints GitHub Actions outputs
+// (key=value). Used by exowatt-pr-check.yml; kept out of scripts/ so rebases never touch it.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 const root = process.cwd();
 const workspaceGlobs = ["apps/*", "infra/*", "packages/*", "oxlint-plugin-t3code", "scripts"];
 
-// Not part of the P3 Code desktop distro; never checked in CI.
-const excluded = new Set(["@t3tools/mobile", "@t3tools/marketing", "t3code-relay"]);
+// Not part of the P3 Code desktop distro; never checked in CI. The task cache only talks to
+// upstream's credentialed Axiom store.
+const excluded = new Set([
+  "@t3tools/mobile",
+  "@t3tools/marketing",
+  "t3code-relay",
+  "@t3tools/task-cache",
+]);
 // The two big suites get their own sharded jobs: apps/server runs 200+ test
 // files strictly serially, apps/web has ~290 files dominated by import time.
 const serverPackage = "t3";

@@ -46,10 +46,12 @@ in Settings.
 
 ## Copy a thread link
 
-With a PR open in the right panel or on the Pull requests page, use `mod+shift+c`
-to copy its URL and `mod+shift+k` to copy its number with a `#` prefix.
-Both shortcuts can be changed in Settings. Search for “Copy Link or Thread ID”
-or “Copy Number”. They copy the selected PR and leave terminal input alone.
+Use `mod+shift+c` to copy the active thread as a Markdown link in the form
+`[<title>](p3://thread/<id>)`. The link opens the thread in P3, including when it
+is pasted into another local P3 web client. The shortcut can be changed in Settings.
+Search for “Copy Thread Link”. It leaves terminal input alone.
+
+Pull request pages still provide their own controls for copying a PR URL or number.
 
 ## Find in a diff
 
