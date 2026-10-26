@@ -6,7 +6,12 @@
  * without leaving the tab.
  */
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ExowattThreadSignal, GenUiAction, GenUiRowItem } from "@t3tools/contracts";
+import {
+  type ExowattThreadSignal,
+  fallbackExowattThreadIcon,
+  type GenUiAction,
+  type GenUiRowItem,
+} from "@t3tools/contracts";
 import { Option } from "effect";
 import {
   BellOffIcon,
@@ -88,7 +93,7 @@ export function ThreadRow({
   readonly signal: ExowattThreadSignal | null;
   readonly onPeek: (threadId: string, reply: boolean) => void;
 }) {
-  const { emoji, rest } = splitLeadingEmoji(item.title);
+  const { rest } = splitLeadingEmoji(item.title);
   const threadId = item.threadId;
   const actions = item.actions ?? [];
   const main = actions.find((action) => action.primary) ?? actions[0] ?? null;
@@ -115,29 +120,19 @@ export function ThreadRow({
   return (
     <li
       className={cn(
-        "gu-hover group flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5",
+        "gu-hover group flex min-w-0 items-center gap-3 px-1 py-2",
         thread && "cursor-pointer",
       )}
       data-thread-row={thread ? thread.id : undefined}
       onClick={thread ? () => onPeek(thread.id, false) : undefined}
     >
-      <span
-        aria-hidden
-        // The chip carries the row's lane; quiet rows get a plain chip.
-        data-tone={item.lane ?? "neutral"}
-        className={cn(
-          "grid size-7 shrink-0 place-items-center rounded-lg text-sm leading-none",
-          item.lane && item.lane !== "neutral"
-            ? "gu-tone-soft gu-tone-text"
-            : "gu-raised text-muted-foreground",
+      {/* One quiet icon from P3's own set; the section header carries the status. */}
+      <span aria-hidden className="grid size-5 shrink-0 place-items-center text-muted-foreground">
+        {thread ? (
+          <ThreadGlyph thread={thread} />
+        ) : (
+          <ExowattFontAwesomeGlyph icon={fallbackExowattThreadIcon(rest)} className="size-3.5" />
         )}
-      >
-        {emoji ??
-          (thread ? (
-            <ThreadGlyph thread={thread} />
-          ) : (
-            <span className="text-xs font-semibold">{rest.slice(0, 1).toUpperCase()}</span>
-          ))}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2">
@@ -164,7 +159,7 @@ export function ThreadRow({
         {main ? (
           <Button
             size="xs"
-            variant={main.primary ? "default" : "outline"}
+            variant={main.primary ? "outline" : "ghost"}
             className="min-w-14"
             onClick={() => run(main)}
           >

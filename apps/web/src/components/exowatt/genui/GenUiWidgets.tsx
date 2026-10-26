@@ -32,12 +32,34 @@ import { LatestReplySnippet } from "./GenUiThreadRow";
 type Props<T extends GenUiElement["type"]> = Extract<GenUiElement, { type: T }>["props"];
 export type GenUiRun = (action: GenUiAction) => void;
 
-/** Small uppercase label used for widget titles. */
+/** Quiet sentence-case label used for widget titles. */
 export function WidgetLabel({ children }: { readonly children: ReactNode }) {
+  return <div className="truncate text-xs leading-4 text-muted-foreground">{children}</div>;
+}
+
+/**
+ * A section's heading: its status as one small dot, the title, a muted
+ * count, and a hairline under it. No band, no box: spacing groups the rows.
+ */
+export function SectionHeader({
+  tone,
+  title,
+  count,
+}: {
+  readonly tone: string;
+  readonly title: ReactNode;
+  readonly count?: number | undefined;
+}) {
   return (
-    <div className="truncate text-2xs leading-4 font-semibold tracking-wider text-muted-foreground uppercase">
-      {children}
-    </div>
+    <header data-tone={tone} className="gu-line flex h-8 shrink-0 items-center gap-2 border-b">
+      {tone !== "neutral" ? (
+        <span aria-hidden className="gu-tone-bg size-2 shrink-0 rounded-full" />
+      ) : null}
+      <h4 className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">{title}</h4>
+      {count !== undefined && count > 0 ? (
+        <span className="text-sm leading-5 text-muted-foreground tabular-nums">{count}</span>
+      ) : null}
+    </header>
   );
 }
 
@@ -116,16 +138,8 @@ export function MetricTile({
   const tone = value === "0" ? "neutral" : (lane ?? "neutral");
   const deltaTone = lane ?? (trend === "up" ? "green" : trend === "down" ? "red" : "neutral");
   return (
-    <div
-      data-tone={tone}
-      className="gu-card flex h-full min-w-0 flex-col gap-0.5 overflow-hidden rounded-xl px-3.5 pt-2.5 pb-2"
-    >
-      <div className="flex min-w-0 items-center gap-1.5">
-        {tone !== "neutral" ? (
-          <span aria-hidden className="gu-tone-bg size-1.5 shrink-0 rounded-full" />
-        ) : null}
-        <WidgetLabel>{tidyEmoji(label, false)}</WidgetLabel>
-      </div>
+    // A plain stat: the number, then its label. No box; the strip lays them out.
+    <div data-tone={tone} className="flex min-w-0 flex-col">
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="truncate text-2xl leading-8 font-semibold tracking-tight tabular-nums">
           {value}
@@ -140,6 +154,7 @@ export function MetricTile({
           </span>
         ) : null}
       </div>
+      <WidgetLabel>{tidyEmoji(label, false)}</WidgetLabel>
       {spark && spark.length > 1 ? (
         <div data-tone={tone !== "neutral" ? tone : "info"}>
           <Sparkline values={spark} />
@@ -476,20 +491,13 @@ export function KanbanView({
       style={{ gridTemplateColumns: `repeat(${lanes.length}, minmax(13rem, 1fr))` }}
     >
       {lanes.map((lane) => (
-        <section
-          key={lane.title}
-          data-tone={lane.lane ?? "neutral"}
-          className="gu-card flex min-w-0 flex-col overflow-hidden rounded-xl"
-        >
-          <header className="gu-band flex h-9 shrink-0 items-center gap-2 px-3">
-            <h4 className="gu-tone-text min-w-0 flex-1 truncate text-xs font-semibold tracking-wide uppercase">
-              {tidyEmoji(lane.title, false)}
-            </h4>
-            <span className="text-xs font-semibold text-muted-foreground tabular-nums">
-              {lane.items.length}
-            </span>
-          </header>
-          <ul className="flex min-w-0 flex-col gap-1.5 p-1.5">
+        <section key={lane.title} className="flex min-w-0 flex-col">
+          <SectionHeader
+            tone={lane.lane ?? "neutral"}
+            title={tidyEmoji(lane.title, false)}
+            count={lane.items.length}
+          />
+          <ul className="flex min-w-0 flex-col gap-1.5 pt-2">
             {lane.items.length === 0 ? (
               <li className="px-2 py-3 text-center text-xs text-muted-foreground">Empty</li>
             ) : null}
