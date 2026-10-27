@@ -450,6 +450,7 @@ export const ClientSettingsFields = Schema.Struct({
   "exowatt.accent": ExowattAccent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_ACCENT)),
   ),
+  // Retired with the new-thread clouds; kept so older synced settings still decode.
   "exowatt.newThreadSunrise": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   "exowatt.sidebarDensity": ExowattSidebarDensity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_SIDEBAR_DENSITY)),

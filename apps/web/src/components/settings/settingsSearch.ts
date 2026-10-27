@@ -334,12 +334,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["color sunrise orange signal brand blueprint"],
   },
   {
-    id: "exowatt-new-thread-sunrise",
-    title: "New-thread sunrise",
-    to: "/settings/customize",
-    searchTerms: ["background visual hero empty thread"],
-  },
-  {
     id: "exowatt-status-light-blink",
     title: "Status-light blink",
     to: "/settings/customize",

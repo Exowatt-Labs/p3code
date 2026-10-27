@@ -110,7 +110,6 @@ const STATUS_LIGHT_DURATION: Record<ExowattStatusLightBlink, string> = {
 export type ExowattCustomizationSettings = Pick<
   ClientSettings,
   | "exowatt.accent"
-  | "exowatt.newThreadSunrise"
   | "exowatt.sidebarDensity"
   | "exowatt.sidebarGroupByProject"
   | "exowatt.sidebarProjectSort"
@@ -127,7 +126,6 @@ export type ExowattCustomizationSettings = Pick<
 export function selectExowattCustomization(settings: ClientSettings): ExowattCustomizationSettings {
   return {
     "exowatt.accent": settings["exowatt.accent"],
-    "exowatt.newThreadSunrise": settings["exowatt.newThreadSunrise"],
     "exowatt.sidebarDensity": settings["exowatt.sidebarDensity"],
     "exowatt.sidebarGroupByProject": settings["exowatt.sidebarGroupByProject"],
     "exowatt.sidebarProjectSort": settings["exowatt.sidebarProjectSort"],
@@ -149,7 +147,6 @@ export function applyExowattCustomization(
 
   root.dataset.exowattAccent = accent.id;
   root.dataset.exowattDevBuild = accent.forced ? "on" : "off";
-  root.dataset.exowattNewThreadSunrise = settings["exowatt.newThreadSunrise"] ? "on" : "off";
   root.dataset.exowattSidebarDensity = settings["exowatt.sidebarDensity"];
   root.dataset.exowattSidebarSort = settings["exowatt.sidebarSort"];
   root.dataset.exowattStatusLightBlink = blink;
@@ -202,16 +199,6 @@ html[data-exowatt-dev-build="on"] [data-app-sidebar] [data-slot="sidebar-inner"]
 
 html[data-exowatt-dev-build="on"] [data-app-sidebar] [data-slot="sidebar-header"] {
   background-color: color-mix(in oklab, var(--sidebar) 91%, var(--exowatt-accent));
-}
-
-html[data-exowatt-new-thread-sunrise="off"] [data-draft-hero-backdrop="true"] {
-  display: none !important;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  [data-draft-hero-artwork="true"] {
-    opacity: 0 !important;
-  }
 }
 
 /* Status-light blink drives what shows running state: upstream's pulsing status dots and terminal

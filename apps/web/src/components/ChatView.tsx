@@ -248,8 +248,6 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
-// exowatt: sunrise artwork behind the empty new-thread hero.
-import { DraftHeroBackdrop } from "./chat/DraftHeroBackdrop";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import {
@@ -3233,8 +3231,6 @@ export default function ChatView(props: ChatViewProps) {
           >
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            {/* exowatt: sunrise artwork behind the empty new-thread hero. */}
-            <DraftHeroBackdrop visible={isDraftHeroState} />
             <ChatBannerLane
               providerStatus={visibleProviderStatus}
               providerStatusBannerKey={providerStatusBannerKey}

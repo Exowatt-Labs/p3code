@@ -109,7 +109,7 @@ function AccentPicker({
   );
 }
 
-/** Accent and sunrise, right below upstream's theme library. */
+/** The P3 accent, right below upstream's theme library. */
 export function ExowattAccentSection() {
   const settings = useClientSettings(selectExowattCustomization);
   const { theme, themeHalves, resolvedTheme } = useTheme();
@@ -130,19 +130,6 @@ export function ExowattAccentSection() {
             disabled={IS_DEV_BUILD}
             value={settings["exowatt.accent"]}
             onChange={(value) => updateClientSettings({ "exowatt.accent": value })}
-          />
-        }
-      />
-      <SettingsRow
-        {...searchableSetting("exowatt-new-thread-sunrise")}
-        description="Show the warm sunrise visual behind a fresh thread."
-        control={
-          <Switch
-            aria-label="Show new-thread sunrise"
-            checked={settings["exowatt.newThreadSunrise"]}
-            onCheckedChange={(checked) =>
-              updateClientSettings({ "exowatt.newThreadSunrise": checked })
-            }
           />
         }
       />
