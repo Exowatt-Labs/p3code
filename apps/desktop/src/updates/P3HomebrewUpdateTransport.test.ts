@@ -488,6 +488,10 @@ describe("P3HomebrewUpdateTransport helper execution", () => {
     assert.include(P3_HOMEBREW_UPDATE_HELPER, "export HOMEBREW_NO_INSTALL_CLEANUP");
     assert.include(P3_HOMEBREW_UPDATE_HELPER, '"$BREW" upgrade --cask "p3-code"');
     assert.notInclude(P3_HOMEBREW_UPDATE_HELPER, '"$BREW" update');
+    // A P3 reopened mid-upgrade is stopped before the relaunch, or the old build keeps running.
+    const stopStale = P3_HOMEBREW_UPDATE_HELPER.indexOf('pkill -TERM -P 1 -f "$STALE_APP"');
+    assert.isAbove(stopStale, P3_HOMEBREW_UPDATE_HELPER.indexOf('"$BREW" upgrade --cask'));
+    assert.isBelow(stopStale, P3_HOMEBREW_UPDATE_HELPER.indexOf("write_result succeeded"));
   });
 
   it.effect("launches a detached helper with the resolved updater prerequisites", () => {
