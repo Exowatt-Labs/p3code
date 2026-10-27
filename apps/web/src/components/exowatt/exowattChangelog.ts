@@ -31,6 +31,13 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
       "Buttons filled with your P3 accent now use dark text where white was hard to read, and a named or imported theme (Grove, a VS Code theme) keeps its own button color. Customize › Appearance says when a theme is overriding the accent.",
       "Status-light blink (Customize › Appearance › Motion) works again: it sets how fast the sidebar's Working lights pulse, or stops them.",
       "The bottom of the sidebar now shows only the update button. Settings, Usage, Pull requests, What's new and the version moved to a P3 Code menu in the command palette (⌘K, or ⋯ More on a phone) and to Settings › General › About.",
+    ],
+  },
+  {
+    version: "0.1.1-exowatt.191",
+    date: "2026-10-27",
+    upstream: "0.1.1",
+    items: [
       "A new thread opens on your theme's own background. The Exowatt clouds artwork is gone, and with it the black (or white) backdrop it painted over themes like Ember; the New-thread sunrise switch left Settings › Customize with it.",
     ],
   },
