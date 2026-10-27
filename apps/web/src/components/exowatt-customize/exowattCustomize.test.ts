@@ -30,7 +30,6 @@ describe("applyExowattCustomization", () => {
     applyExowattCustomization(root, DEFAULT_CLIENT_SETTINGS);
 
     expect(root.dataset.exowattAccent).toBe("sunrise");
-    expect(root.dataset.exowattNewThreadSunrise).toBe("on");
     expect(root.dataset.exowattSidebarDensity).toBe("compact");
     expect(root.dataset.exowattSidebarSort).toBe("activity");
     expect(root.dataset.exowattStatusLightBlink).toBe("standard");
@@ -43,18 +42,13 @@ describe("applyExowattCustomization", () => {
 
     applyExowattCustomization(root, {
       ...DEFAULT_CLIENT_SETTINGS,
-      "exowatt.newThreadSunrise": false,
       "exowatt.sidebarDensity": "compact",
       "exowatt.statusLightBlink": "off",
     });
 
-    expect(root.dataset.exowattNewThreadSunrise).toBe("off");
     expect(root.dataset.exowattSidebarDensity).toBe("compact");
     expect(root.dataset.exowattStatusLightBlink).toBe("off");
     expect(EXOWATT_CUSTOMIZATION_STYLES).toContain('[data-status-light="running"]');
-    expect(EXOWATT_CUSTOMIZATION_STYLES).toContain('[data-draft-hero-backdrop="true"]');
-    expect(EXOWATT_CUSTOMIZATION_STYLES).toContain("@media (prefers-reduced-transparency: reduce)");
-    expect(EXOWATT_CUSTOMIZATION_STYLES).toContain('[data-draft-hero-artwork="true"]');
   });
 
   // Regression: a parallel `exowatt.theme` client setting used to override the
