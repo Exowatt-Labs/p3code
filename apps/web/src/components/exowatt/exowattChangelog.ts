@@ -23,7 +23,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.1.1",
+    upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.193",
+    date: "2026-10-27",
+    upstream: "0.1.3",
     items: [
       "P3 Code now runs on T3 Code 0.1.3 and its new design: a true-black dark mode, quieter sidebar rows, simpler composer controls, faster reconnects and ⌘K search that finds the right thread first. Phi, the Hub, sidebar sorting and grouping, and thread links work as before.",
       "Settings now opens as a large window over your thread (⌘, from anywhere), and Customize keeps its place in it. The Orchestrator tab and thread-signal switches moved to Settings › Beta, next to the Working section, which says when grouping by project keeps it off.",
