@@ -285,6 +285,19 @@ else
   }
 fi
 
+# exowatt: a P3 reopened while brew swapped the bundle keeps running the old build, and
+# \`open -n\` only adds a second instance that exits. Stop it so the new build starts.
+EXECUTABLE="$APP_BUNDLE/Contents/MacOS/$(/usr/bin/basename "$APP_BUNDLE" .app)"
+# Only the launchd-started main process; its backend child shuts down with it.
+STALE_APP="^$EXECUTABLE( |$)"
+if /usr/bin/pkill -TERM -P 1 -f "$STALE_APP"; then
+  wait_count=0
+  while /usr/bin/pgrep -P 1 -f "$STALE_APP" >/dev/null && [ "$wait_count" -lt 150 ]; do
+    sleep 0.2
+    wait_count=$((wait_count + 1))
+  done
+fi
+
 write_result succeeded updated "P3 Code was updated successfully."
 finish 0
 `;
