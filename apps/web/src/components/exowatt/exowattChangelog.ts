@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.195",
+    date: "2026-10-27",
+    upstream: "0.1.3",
     items: [
       "Updating P3 Code now always restarts into the new version, even if you reopen the app while the update is still installing.",
       "The update button no longer offers provider updates on a machine whose connection can't run them (paired before permissions changed), so it stops failing and goes back to updating P3. Re-pair that machine in Settings › Connections to update its providers from here.",
