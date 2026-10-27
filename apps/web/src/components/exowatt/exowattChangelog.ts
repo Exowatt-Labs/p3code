@@ -26,6 +26,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.1",
+    items: [],
+  },
+  {
+    version: "0.1.1-exowatt.191",
+    date: "2026-10-27",
+    upstream: "0.1.1",
     items: [
       "A new thread opens on your theme's own background. The Exowatt clouds artwork is gone, and with it the black (or white) backdrop it painted over themes like Ember; the New-thread sunrise switch left Settings › Customize with it.",
     ],
