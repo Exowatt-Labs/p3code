@@ -413,3 +413,247 @@ it("reports denied microphone permission without starting capture", async () => 
     canAskAgain: false,
   });
 });
+
+function loudChunk(length: number): Float32Array {
+  const chunk = new Float32Array(length);
+  for (let index = 0; index < length; index++) chunk[index] = index % 2 === 0 ? 0.5 : -0.5;
+  return chunk;
+}
+
+function loudThenQuietChunk(length: number, quietTailLength: number): Float32Array {
+  const chunk = loudChunk(length);
+  chunk.fill(0, length - quietTailLength);
+  return chunk;
+}
+
+function silentChunk(length: number): Float32Array {
+  return new Float32Array(length);
+}
+
+it("ignores a stale scheduler's late partial once a second recording has started", async () => {
+  // A prior scheduler left running (abandoned, never `.stop()`ed) still has
+  // `stopped: false`; only the platform's own active-instance check catches this.
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  const { promise: firstPassPromise, resolve: resolveFirstPass } = Promise.withResolvers<string>();
+  vi.spyOn(localTranscriptionClient, "transcribe")
+    .mockImplementationOnce(() => firstPassPromise)
+    .mockResolvedValue("second recording's own partial");
+
+  installAudioMocks();
+  const partials: Array<string | null> = [];
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: (text) => partials.push(text),
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    await platform.transcriber.prepare({ signal: new AbortController().signal });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+    activePort.onmessage?.({ data: loudChunk(16_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000); // dispatches the first recording's pass; left pending
+
+    // A second recording starts without the first scheduler ever being
+    // stopped (the abandoned-recording case).
+    await platform.transcriber.prepare({ signal: new AbortController().signal });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+    activePort.onmessage?.({ data: loudChunk(16_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(partials).toEqual(["second recording's own partial"]);
+
+    // The first recording's pass finally resolves, late; it must not surface.
+    resolveFirstPass("first recording's stale partial");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(partials).toEqual(["second recording's own partial"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("always does one full-audio final pass for a recording at or under the model's practical window, even with a committed live-preview prefix", async () => {
+  // Finding 2 / design rule: the final transcript is always a single
+  // full-audio pass for a short recording; prefix+tail composition is
+  // reserved for recordings longer than the model's practical window
+  // (moonshine-base's `streamingWindowSeconds` is 20s).
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  const transcribeSpy = vi
+    .spyOn(localTranscriptionClient, "transcribe")
+    .mockImplementation(async (_modelId, _sampleRate, samples) => `len:${samples.length}`);
+
+  installAudioMocks();
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: () => undefined,
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    const transcriber = await platform.transcriber.prepare({
+      signal: new AbortController().signal,
+    });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    // A pass that trails into its own brief pause (so it can commit), then a
+    // real pause that commits it, all well within the 20s window.
+    activePort.onmessage?.({ data: loudThenQuietChunk(16_000, 4_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    activePort.onmessage?.({ data: silentChunk(16_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await platform.recorder.stop();
+    const result = await transcriber.transcribe(platform.recorder.uri!, {
+      signal: new AbortController().signal,
+    });
+
+    // One full pass over everything pushed (32,000 samples), not a join of
+    // the committed prefix with a separate tail-only pass.
+    expect(result).toBe("len:32000");
+    expect(transcribeSpy).toHaveBeenCalledTimes(2); // the one live-preview pass, then the final pass
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("skips the tail pass and returns just the committed text when a long recording's tail is silent", async () => {
+  // Finding 2: for a recording longer than the practical window, if the
+  // audio after the committed prefix never resumed (tail RMS under the
+  // silence gate), the final pass should not re-transcribe silence.
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  const transcribeSpy = vi
+    .spyOn(localTranscriptionClient, "transcribe")
+    .mockResolvedValueOnce("the purple hedgehog");
+
+  installAudioMocks();
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: () => undefined,
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    const transcriber = await platform.transcriber.prepare({
+      signal: new AbortController().signal,
+    });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    activePort.onmessage?.({ data: loudThenQuietChunk(16_000, 4_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    activePort.onmessage?.({ data: silentChunk(16_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // Silence for the rest of the recording, well past the 20s window.
+    activePort.onmessage?.({ data: silentChunk(300_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(19_000);
+
+    await platform.recorder.stop();
+    const result = await transcriber.transcribe(platform.recorder.uri!, {
+      signal: new AbortController().signal,
+    });
+
+    expect(result).toBe("the purple hedgehog");
+    // Only the one live-preview pass ran; no tail pass re-transcribed silence.
+    expect(transcribeSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("joins the committed prefix with a transcribed tail for a long recording that resumed speaking", async () => {
+  // Finding 9: prefix+tail composition, exercised end to end for a
+  // recording longer than the practical window.
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  const transcribeSpy = vi
+    .spyOn(localTranscriptionClient, "transcribe")
+    .mockResolvedValueOnce("the purple hedgehog")
+    .mockResolvedValueOnce("ordered forty seven umbrellas");
+
+  installAudioMocks();
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: () => undefined,
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    const transcriber = await platform.transcriber.prepare({
+      signal: new AbortController().signal,
+    });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    activePort.onmessage?.({ data: loudThenQuietChunk(16_000, 4_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    activePort.onmessage?.({ data: silentChunk(16_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // Quiet for the rest of the recording (so the live preview takes no
+    // further passes), then speech resumes right at the very end, crossing
+    // well past the 20s window in total; stop before another scheduler tick
+    // can see the final loud chunk, so only the real final pass transcribes it.
+    activePort.onmessage?.({ data: silentChunk(292_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(18_000);
+    activePort.onmessage?.({ data: loudChunk(16_000) } as MessageEvent);
+
+    await platform.recorder.stop();
+    const result = await transcriber.transcribe(platform.recorder.uri!, {
+      signal: new AbortController().signal,
+    });
+
+    // Single space at the boundary, no duplicated word, and the prefix comes first.
+    expect(result).toBe("the purple hedgehog ordered forty seven umbrellas");
+    expect(transcribeSpy).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -60,6 +60,35 @@ describe("ComposerSpeechRecordingPill", () => {
       .toHaveTextContent("the purple hedgehog ordered forty seven");
   });
 
+  it("shows the tail of a long preview, not the start, so the newest words stay visible", async () => {
+    const longText =
+      "the purple hedgehog ordered forty seven umbrellas before the storm arrived unexpectedly this afternoon";
+    const recordingWithLongPartial: VoiceInputState = {
+      phase: "recording",
+      error: null,
+      errorAction: null,
+      partialText: longText,
+    };
+    await using screen = await render(
+      <ComposerSpeechRecordingPill
+        state={recordingWithLongPartial}
+        progress={null}
+        level={0}
+        onStop={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const tail = longText.slice(-60);
+    await expect
+      .element(screen.getByTestId("voice-partial-text"))
+      .toHaveTextContent(`\u2026${tail}`);
+    // The oldest words are gone from the pill's own text, even though the
+    // full text is still available on hover via the tooltip.
+    expect(screen.getByTestId("voice-partial-text").element().textContent).not.toContain(
+      "the purple hedgehog",
+    );
+  });
+
   it("shows the waveform, not provisional text, while recording without a partial yet", async () => {
     const recordingWithoutPartial: VoiceInputState = {
       phase: "recording",

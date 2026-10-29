@@ -19,6 +19,8 @@ export type LocalVoiceModelDefinition = {
   };
   /** Whether the webgpu dtype needs the `shader-f16` adapter feature. */
   readonly requiresShaderF16ForWebgpu: boolean;
+  /** Practical single-pass length in seconds (docs/internals/voice-input.md "Streaming"): the final transcript is one full-audio pass at or under this, prefix+tail only above it. */
+  readonly streamingWindowSeconds: number;
 };
 
 export const LOCAL_VOICE_MODELS: Readonly<
@@ -36,6 +38,7 @@ export const LOCAL_VOICE_MODELS: Readonly<
       wasm: { encoder_model: "fp32", decoder_model_merged: "q4" },
     },
     requiresShaderF16ForWebgpu: false,
+    streamingWindowSeconds: 20,
   },
   "whisper-large-v3-turbo": {
     id: "whisper-large-v3-turbo",
@@ -51,6 +54,7 @@ export const LOCAL_VOICE_MODELS: Readonly<
       wasm: { encoder_model: "q8", decoder_model_merged: "q8" },
     },
     requiresShaderF16ForWebgpu: true,
+    streamingWindowSeconds: 20,
   },
 };
 

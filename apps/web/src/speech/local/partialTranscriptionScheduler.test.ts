@@ -14,7 +14,14 @@ function loudChunk(length: number): Float32Array {
   return chunk;
 }
 
-/** A manually-advanced fake clock: no wall-clock waits, no polling. */
+/** A loud chunk whose last `quietTailLength` samples are silence, so a pass sent while it's still "loud overall" can end inside a real pause. */
+function loudThenQuietChunk(length: number, quietTailLength: number): Float32Array {
+  const chunk = loudChunk(length);
+  chunk.fill(0, length - quietTailLength);
+  return chunk;
+}
+
+/** A manually-advanced fake clock: no wall-clock waits, no polling. `advance` awaits the scheduler's own per-pass deferred (bracket-accessed, like other private-state test reads) after each timer, instead of guessing a microtask-hop count. */
 function createFakeClock() {
   let time = 0;
   let nextId = 1;
@@ -32,8 +39,21 @@ function createFakeClock() {
     },
   };
 
+  /** Resolves immediately once a few microtasks have flushed, so racing it against the scheduler's own per-pass deferred never deadlocks a test that deliberately leaves a pass pending. */
+  async function microtaskFlush(): Promise<void> {
+    for (let hop = 0; hop < 5; hop++) await Promise.resolve();
+  }
+
+  async function inFlightSettled(scheduler: PartialTranscriptionScheduler): Promise<void> {
+    const settled = (scheduler as unknown as Record<string, Promise<void>>)["inFlightSettled"];
+    await Promise.race([settled, microtaskFlush()]);
+  }
+
   /** Recursively runs every timer due at or before `target`, in order, re-checking after each (a run may schedule another), then settles at `target`. */
-  async function drainDueTimers(target: number): Promise<void> {
+  async function drainDueTimers(
+    target: number,
+    scheduler: PartialTranscriptionScheduler,
+  ): Promise<void> {
     const due = [...timers.entries()]
       .filter(([, entry]) => entry.due <= target)
       .sort((a, b) => a[1].due - b[1].due)[0];
@@ -45,16 +65,13 @@ function createFakeClock() {
     timers.delete(id);
     time = entry.due;
     entry.callback();
-    // Let any microtasks (promise handlers) queued by the callback settle
-    // before looking for the next due timer.
-    await Promise.resolve();
-    await Promise.resolve();
-    await drainDueTimers(target);
+    await inFlightSettled(scheduler);
+    await drainDueTimers(target, scheduler);
   }
 
-  /** Advances time, running every timer due at or before the new time. */
-  async function advance(ms: number): Promise<void> {
-    await drainDueTimers(time + ms);
+  /** Advances time, running every timer due at or before the new time, and waiting for any pass it kicks off to fully settle. */
+  async function advance(ms: number, scheduler: PartialTranscriptionScheduler): Promise<void> {
+    await drainDueTimers(time + ms, scheduler);
   }
 
   /** Bumps `now()` without firing any timer, to simulate work taking wall time inside a pass. */
@@ -94,13 +111,13 @@ it("transcribes on a steady interval and reports each partial", async () => {
 
   scheduler.start();
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
 
   expect(calls).toHaveLength(1);
   expect(partials).toEqual(["hello"]);
 
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
 
   expect(calls).toHaveLength(2);
   expect(partials).toEqual(["hello", "hello"]);
@@ -126,7 +143,7 @@ it("skips a pass when the new audio since the last pass is near-silent", async (
 
   scheduler.start();
   scheduler.push(silentChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
 
   expect(calls).toHaveLength(0);
 
@@ -152,14 +169,14 @@ it("keeps at most one inference in flight and drops a tick that fires while one 
 
   scheduler.start();
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
   expect(calls).toHaveLength(1);
 
   // A second tick (and a third) fire while the first pass is still pending.
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
   expect(calls).toHaveLength(1);
 
   pending.resolve("done");
@@ -189,13 +206,13 @@ it("backs off the interval after a slow pass, up to the max, then resets once fa
   scheduler.push(loudChunk(16_000));
 
   // First pass: fires at 1s, takes 1.5s (> 1s base) -> backs off to 2s.
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
   scheduler.push(loudChunk(16_000));
   // Second pass fires 2s after the first resolved and takes 3s (> 2s) -> backs off to 4s (capped).
-  await clock.advance(2_000);
+  await clock.advance(2_000, scheduler);
   scheduler.push(loudChunk(16_000));
   // Third pass fires 4s later and is fast (200ms < 4s) -> resets to the 1s base.
-  await clock.advance(4_000);
+  await clock.advance(4_000, scheduler);
 
   expect(callIndex).toBe(3);
   await scheduler.stop();
@@ -225,20 +242,79 @@ it("gives up on partials after consecutive passes exceed the max interval", asyn
 
   scheduler.start();
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
   expect(callCount).toBe(1);
 
   scheduler.push(loudChunk(16_000));
-  await clock.advance(4_000);
+  await clock.advance(4_000, scheduler);
   expect(callCount).toBe(2);
 
   // Having given up, no further ticks fire even though more audio and time pass.
   scheduler.push(loudChunk(16_000));
-  await clock.advance(10_000);
+  await clock.advance(10_000, scheduler);
   expect(callCount).toBe(2);
   expect(clock.pendingTimerCount()).toBe(0);
 
   await scheduler.stop();
+});
+
+it("gives up after consecutive failed passes too, not only slow ones, and clears the preview", async () => {
+  const clock = createFakeClock();
+  let callCount = 0;
+  const partials: string[] = [];
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: {
+        transcribe: async () => {
+          callCount++;
+          throw new Error("engine crashed");
+        },
+      },
+    },
+    {
+      onPartial: (text) => partials.push(text),
+      baseIntervalMs: 1_000,
+      giveUpAfterConsecutiveSlowPasses: 2,
+    },
+  );
+
+  scheduler.start();
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  expect(callCount).toBe(1);
+
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  expect(callCount).toBe(2);
+  // The waveform returns once partials are given up on.
+  expect(partials).toEqual([""]);
+
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(10_000, scheduler);
+  expect(callCount).toBe(2);
+
+  await scheduler.stop();
+});
+
+it("drops a pass's partial if the scheduler was stopped before it resolved", async () => {
+  const clock = createFakeClock();
+  const pending = deferred<string>();
+  const partials: string[] = [];
+  const scheduler = new PartialTranscriptionScheduler(
+    { ...clock.deps, engine: { transcribe: async () => pending.promise } },
+    { onPartial: (text) => partials.push(text) },
+  );
+
+  scheduler.start();
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+
+  const stopPromise = scheduler.stop();
+  pending.resolve("late result, after the recording already ended");
+  await stopPromise;
+
+  expect(partials).toEqual([]);
 });
 
 it("commits the stable prefix on a pause and continues the window from there", async () => {
@@ -255,22 +331,136 @@ it("commits the stable prefix on a pause and continues the window from there", a
   );
 
   scheduler.start();
-  scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  // Loud, but trailing into a brief real pause of its own (the last 250ms),
+  // so this pass's end is a genuine pause boundary, not an arbitrary cut.
+  scheduler.push(loudThenQuietChunk(16_000, 4_000));
+  await clock.advance(1_000, scheduler);
   expect(partials).toEqual(["the purple hedgehog"]);
   expect(scheduler.getAccumulated()).toEqual({ committedText: "", committedOffsetSamples: 0 });
 
   // A pause: no new loud audio since the last pass.
   scheduler.push(silentChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
   expect(partials).toEqual(["the purple hedgehog", "the purple hedgehog"]);
   expect(scheduler.getAccumulated().committedText).toBe("the purple hedgehog");
   expect(scheduler.getAccumulated().committedOffsetSamples).toBe(16_000);
 
   // Speech resumes; the next pass's result is appended to the committed prefix.
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000);
+  await clock.advance(1_000, scheduler);
   expect(partials.at(-1)).toBe("the purple hedgehog ordered forty seven umbrellas");
 
+  await scheduler.stop();
+});
+
+it("never commits text for audio a rolling-window pass did not fully cover (long utterance crossing the window)", async () => {
+  const clock = createFakeClock();
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: { transcribe: async (samples) => `len:${samples.length}` },
+    },
+    { onPartial: () => undefined, windowSeconds: 20, sampleRate: 16_000 },
+  );
+
+  scheduler.start();
+  // 25s of continuous loud audio: once the uncommitted span exceeds the 20s
+  // window, a pass only covers the rolling tail, not everything back to the
+  // committed offset.
+  for (let second = 0; second < 25; second++) {
+    scheduler.push(loudChunk(16_000));
+    await clock.advance(1_000, scheduler);
+  }
+  scheduler.push(silentChunk(16_000));
+  await clock.advance(1_000, scheduler);
+
+  // The last completed pass before the silence started at 5s in (lossy), so
+  // committing it would drop that first 5s of speech forever. Nothing is
+  // committed instead: what *is* accumulated (nothing) truthfully covers all
+  // the audio it claims to.
+  expect(scheduler.getAccumulated()).toEqual({ committedText: "", committedOffsetSamples: 0 });
+
+  await scheduler.stop();
+});
+
+it("does not commit when the committed pass's own trailing audio was not actually silent", async () => {
+  const clock = createFakeClock();
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: { transcribe: async () => "the purple hedgehog" },
+    },
+    { onPartial: () => undefined },
+  );
+
+  scheduler.start();
+  // Loud all the way to its own end: whatever pause follows started only
+  // *after* this pass's content, not inside it.
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  scheduler.push(silentChunk(16_000));
+  await clock.advance(1_000, scheduler);
+
+  // Committing here would lock in a transcript that was cut off mid-speech.
+  expect(scheduler.getAccumulated()).toEqual({ committedText: "", committedOffsetSamples: 0 });
+
+  await scheduler.stop();
+});
+
+it("gates on just the newest tail of audio, not the mean since a (possibly long) last pass", async () => {
+  const clock = createFakeClock();
+  const calls: Float32Array[] = [];
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: {
+        transcribe: async (samples) => {
+          calls.push(samples);
+          return "text";
+        },
+      },
+    },
+    { onPartial: () => undefined, silenceRms: 0.3 },
+  );
+
+  scheduler.start();
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  expect(calls).toHaveLength(1);
+
+  // A long quiet stretch followed by a loud burst right before the tick
+  // fires: the *mean* since the last pass reads as near-silent (mostly
+  // quiet), but the newest ~400ms is clearly still speech.
+  scheduler.push(silentChunk(64_000));
+  scheduler.push(loudChunk(6_400));
+  await clock.advance(1_000, scheduler);
+
+  expect(calls).toHaveLength(2);
+  await scheduler.stop();
+});
+
+it("extracts the correct tail audio even when the recording is made of many tiny chunks", async () => {
+  const clock = createFakeClock();
+  const calls: number[] = [];
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: {
+        transcribe: async (samples) => {
+          calls.push(samples.length);
+          return "x";
+        },
+      },
+    },
+    { onPartial: () => undefined },
+  );
+
+  scheduler.start();
+  // 16,000 single-sample pushes (as a worklet emitting tiny frames would),
+  // all loud so no chunk is silent on its own.
+  for (let index = 0; index < 16_000; index++) scheduler.push(loudChunk(1));
+  await clock.advance(1_000, scheduler);
+
+  expect(calls).toEqual([16_000]);
   await scheduler.stop();
 });

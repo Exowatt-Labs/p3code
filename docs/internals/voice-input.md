@@ -67,28 +67,49 @@ client, so it works with no gateway, on remote environments and offline.
   [scheduler](../../apps/web/src/speech/local/partialTranscriptionScheduler.ts)
   re-transcribes the tail of the captured PCM roughly every second (default
   `baseIntervalMs`) and reports the newest result through `onPartial`, shown
-  as provisional text in the composer's recording pill. The draft is never
-  touched; a pause or stop still runs the existing commit path unchanged.
+  as provisional text (its _tail_, so the newest words stay visible as the
+  text grows) in the composer's recording pill. **Partials are a preview
+  only** — the draft is never touched; a pause or stop still runs the final
+  commit path below, which does not depend on anything the preview showed.
+  - **Final transcript rule.** The final transcript is always one full-audio
+    pass for a recording at or under the engine's practical single-pass
+    length (`LocalVoiceModelDefinition.streamingWindowSeconds`, 20s for both
+    shipped models — per-engine so a future engine can differ). Prefix+tail
+    composition from the scheduler's committed prefix is used **only** for
+    recordings longer than that, and only if a prefix was actually committed;
+    a longer recording that never paused still falls back to one full-audio
+    pass. If the audio after the committed prefix is itself silent (checked
+    with the same RMS gate, no VAD model), the tail pass is skipped entirely
+    and the committed text is returned as-is. On stop, `recorder.stop()`
+    awaits the scheduler before the final pass, so only one local inference
+    is ever in flight end to end.
   - **Window and commit.** The window starts at a committed offset (0 until a
-    pause) and runs to "now". Once that span would exceed `windowSeconds`
-    (default 20s), passes send only the most recent `windowSeconds` of audio
-    (a rolling window) so each pass stays within Moonshine's practical
-    per-call length. A pause (a near-silent gap since the last pass, via a
-    plain RMS energy gate, no VAD model) folds the most recent pass's result
-    into a committed prefix and restarts the window from there, so a long
-    utterance accumulates stable text instead of resending it forever.
-  - **Final transcript.** On stop, `recorder.stop()` awaits the scheduler
-    before the final pass, so only one local inference is ever in flight end
-    to end. If a prefix was committed, the final transcript is that prefix
-    plus one more pass over just the uncommitted tail (not a second
-    full-recording pass); otherwise it is the existing single full-audio
-    `transcribe()` call, unchanged from the non-streaming path.
+    pause) and runs to "now". Once that span would exceed `windowSeconds`,
+    passes send only the most recent `windowSeconds` of audio (a rolling
+    window) so each pass stays within the engine's practical per-call length.
+    A pause folds the most recent pass's result into a committed prefix and
+    restarts the window from there — but only when that pass actually covered
+    every sample back to the current committed offset; a pass that only saw
+    the rolling window's tail (because the uncommitted span had already grown
+    past `windowSeconds`) is never committed, since doing so would silently
+    drop the audio between the committed offset and that pass's own start.
+    A "pause" itself is two separate RMS checks, no VAD model: the newest
+    ~400ms of audio (not the mean since the last, possibly backed-off, pass —
+    a long gap can mix real silence with speech elsewhere in it) must read as
+    quiet, and separately the committed pass's own last ~250ms of audio must
+    also have been quiet, so the commit boundary lands inside a real pause
+    rather than an arbitrary rolling-window cut mid-utterance.
   - **Concurrency and backoff.** At most one partial inference is ever in
     flight; a tick that fires mid-pass is dropped outright rather than
     queued. A pass slower than the current interval doubles it, capped at
-    `maxIntervalMs` (default 4s); two consecutive passes slower than that cap
-    give up partials for the rest of that recording (the final pass still
-    runs as normal).
+    `maxIntervalMs` (default 4s); two consecutive passes slower than that cap,
+    _or that fail outright_, give up partials for the rest of that recording
+    (the final pass still runs as normal). Giving up reports an empty partial
+    so the pill's waveform returns instead of freezing on stale text. A pass
+    whose result arrives after the scheduler was stopped, or after a newer
+    recording's scheduler has become the active one, never reaches `onPartial`
+    — checked both inside the scheduler and again by the platform, which only
+    ever forwards the currently-active recording's scheduler output.
   - **Engine-agnostic seam.** The scheduler depends only on
     `PartialTranscriptionEngine` (`transcribe(pcm): Promise<string>`, plus an
     optional latency hint) and a small clock interface, not on the

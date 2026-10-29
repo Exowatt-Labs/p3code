@@ -11,6 +11,14 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 const WAVEFORM_BAR_COUNT = 28;
 const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) => String(index));
 
+/** How much of the preview's *tail* the narrow pill shows, so the newest words (where the text keeps growing) stay visible instead of the oldest. */
+const PARTIAL_PREVIEW_TAIL_CHARS = 60;
+
+function partialTextPreview(text: string): string {
+  if (text.length <= PARTIAL_PREVIEW_TAIL_CHARS) return text;
+  return `\u2026${text.slice(-PARTIAL_PREVIEW_TAIL_CHARS)}`;
+}
+
 type SpeechPresentation = {
   status: string | null;
   /** The pill mounts and the plain mic button hides: a busy state or an error to show/dismiss. */
@@ -132,7 +140,7 @@ function RecordingStatus(props: { level: number; partialText: string | null }) {
                 data-testid="voice-partial-text"
                 className="min-w-0 flex-1 truncate text-left text-xs text-secondary-label italic"
               >
-                {props.partialText}
+                {partialTextPreview(props.partialText)}
               </span>
             }
           />

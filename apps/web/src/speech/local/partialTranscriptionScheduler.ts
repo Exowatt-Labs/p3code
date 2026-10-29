@@ -1,9 +1,10 @@
 /**
- * Pseudo-streaming for local dictation (see docs/internals/voice-input.md
- * "Streaming"): periodically re-transcribes the tail of the recorded PCM and
- * reports the newest result as a provisional preview, engine-agnostic behind
- * `PartialTranscriptionEngine`. At most one inference is ever in flight.
+ * Pseudo-streaming preview for local dictation (docs/internals/voice-input.md
+ * "Streaming"): a preview only. The caller (`browserVoiceInput.ts`) decides
+ * the final transcript from `getAccumulated()`, independently of this.
  */
+
+import { DEFAULT_SILENCE_RMS, rms } from "./audioEnergy";
 
 export type PartialTranscriptionEngine = {
   /** One inference pass over 16 kHz mono PCM. */
@@ -31,11 +32,12 @@ export type PartialTranscriptionSchedulerOptions = {
   readonly onPartial: (text: string) => void;
   readonly baseIntervalMs?: number;
   readonly maxIntervalMs?: number;
+  /** Per-engine practical single-pass length; see `LocalVoiceModelDefinition.streamingWindowSeconds`. */
   readonly windowSeconds?: number;
   readonly sampleRate?: number;
   /** RMS below this is treated as silence. Plain energy gate, no VAD model. */
   readonly silenceRms?: number;
-  /** Consecutive passes slower than `maxIntervalMs` before partials stop entirely. */
+  /** Consecutive passes slower than `maxIntervalMs`, or that fail outright, before partials stop entirely. */
   readonly giveUpAfterConsecutiveSlowPasses?: number;
 };
 
@@ -44,8 +46,12 @@ const DEFAULTS = {
   maxIntervalMs: 4_000,
   windowSeconds: 20,
   sampleRate: 16_000,
-  silenceRms: 0.01,
+  silenceRms: DEFAULT_SILENCE_RMS,
   giveUpAfterConsecutiveSlowPasses: 2,
+  /** How far back "now" the silence gate looks, so it reacts to the newest audio, not the mean since a (possibly backed-off) last pass. */
+  gateWindowMs: 400,
+  /** How much of a committed pass's own tail must already be quiet for its end to count as a real pause boundary. */
+  commitBoundaryMs: 250,
 };
 
 function joinText(prefix: string, next: string): string {
@@ -53,13 +59,6 @@ function joinText(prefix: string, next: string): string {
   if (!prefix) return trimmedNext;
   if (!trimmedNext) return prefix;
   return `${prefix} ${trimmedNext}`;
-}
-
-function rms(samples: Float32Array): number {
-  if (samples.length === 0) return 0;
-  let sumSquares = 0;
-  for (const sample of samples) sumSquares += sample * sample;
-  return Math.sqrt(sumSquares / samples.length);
 }
 
 export type PartialTranscriptionAccumulated = {
@@ -78,11 +77,15 @@ export class PartialTranscriptionScheduler {
   private readonly sampleRate: number;
   private readonly silenceRms: number;
   private readonly giveUpAfterConsecutiveSlowPasses: number;
+  private readonly gateWindowSamples: number;
+  private readonly commitBoundarySamples: number;
 
   private chunks: Float32Array[] = [];
   private totalSamples = 0;
   private committedOffset = 0;
   private committedText = "";
+  /** Start offset of the most recently completed pass; a pause only commits when this equals `committedOffset` (no uncommitted audio was skipped by the rolling window). */
+  private lastPassStartOffset = 0;
   private lastPassEndOffset = 0;
   private lastPassText = "";
   private inFlight = false;
@@ -101,14 +104,15 @@ export class PartialTranscriptionScheduler {
     this.onPartial = options.onPartial;
     this.baseIntervalMs = options.baseIntervalMs ?? DEFAULTS.baseIntervalMs;
     this.maxIntervalMs = options.maxIntervalMs ?? DEFAULTS.maxIntervalMs;
-    this.windowSamples = Math.round(
-      (options.windowSeconds ?? DEFAULTS.windowSeconds) *
-        (options.sampleRate ?? DEFAULTS.sampleRate),
-    );
     this.sampleRate = options.sampleRate ?? DEFAULTS.sampleRate;
+    this.windowSamples = Math.round(
+      (options.windowSeconds ?? DEFAULTS.windowSeconds) * this.sampleRate,
+    );
     this.silenceRms = options.silenceRms ?? DEFAULTS.silenceRms;
     this.giveUpAfterConsecutiveSlowPasses =
       options.giveUpAfterConsecutiveSlowPasses ?? DEFAULTS.giveUpAfterConsecutiveSlowPasses;
+    this.gateWindowSamples = Math.round((DEFAULTS.gateWindowMs / 1_000) * this.sampleRate);
+    this.commitBoundarySamples = Math.round((DEFAULTS.commitBoundaryMs / 1_000) * this.sampleRate);
     this.currentIntervalMs = this.baseIntervalMs;
   }
 
@@ -118,6 +122,7 @@ export class PartialTranscriptionScheduler {
     this.totalSamples = 0;
     this.committedOffset = 0;
     this.committedText = "";
+    this.lastPassStartOffset = 0;
     this.lastPassEndOffset = 0;
     this.lastPassText = "";
     this.inFlight = false;
@@ -155,28 +160,46 @@ export class PartialTranscriptionScheduler {
     this.timer = this.deps.setTimeout(() => this.tick(), this.currentIntervalMs);
   }
 
+  /** The `[start, end)` samples, clamped to pushed audio. Walks `chunks` from the tail so cost scales with the requested range, not the total recording length (ticks read small near-tail ranges). */
   private extractRange(start: number, end: number): Float32Array {
-    const clampedStart = Math.max(0, start);
-    const clampedEnd = Math.max(clampedStart, end);
-    const result = new Float32Array(clampedEnd - clampedStart);
-    let cursor = 0;
-    let offset = 0;
-    for (const chunk of this.chunks) {
-      const chunkStart = offset;
-      const chunkEnd = offset + chunk.length;
-      offset = chunkEnd;
+    const clampedEnd = Math.max(0, Math.min(end, this.totalSamples));
+    const clampedStart = Math.max(0, Math.min(start, clampedEnd));
+    const length = clampedEnd - clampedStart;
+    const result = new Float32Array(length);
+    if (length === 0) return result;
+
+    let chunkEnd = this.totalSamples;
+    for (let index = this.chunks.length - 1; index >= 0; index--) {
+      if (chunkEnd <= clampedStart) break;
+      const chunk = this.chunks[index]!;
+      const chunkStart = chunkEnd - chunk.length;
       const sliceStart = Math.max(clampedStart, chunkStart);
       const sliceEnd = Math.min(clampedEnd, chunkEnd);
-      if (sliceEnd <= sliceStart) continue;
-      result.set(chunk.subarray(sliceStart - chunkStart, sliceEnd - chunkStart), cursor);
-      cursor += sliceEnd - sliceStart;
-      if (offset >= clampedEnd) break;
+      if (sliceEnd > sliceStart) {
+        result.set(
+          chunk.subarray(sliceStart - chunkStart, sliceEnd - chunkStart),
+          sliceStart - clampedStart,
+        );
+      }
+      chunkEnd = chunkStart;
+      if (chunkStart <= clampedStart) break;
     }
     return result;
   }
 
   private commitPendingPassOnPause(): void {
     if (!this.lastPassText.trim()) return;
+    // A rolling-window pass that starts after `committedOffset` skipped some
+    // uncommitted audio; committing it would drop that audio silently.
+    if (this.lastPassStartOffset !== this.committedOffset) return;
+    // The pass's own trailing audio must already be quiet, so the commit
+    // boundary is a real pause, not an arbitrary rolling-window cut.
+    const boundaryTail = this.extractRange(
+      this.lastPassEndOffset - this.commitBoundarySamples,
+      this.lastPassEndOffset,
+    );
+    if (rms(boundaryTail) >= this.silenceRms) return;
+
     this.committedText = joinText(this.committedText, this.lastPassText);
     this.committedOffset = this.lastPassEndOffset;
     this.lastPassText = "";
@@ -189,10 +212,14 @@ export class PartialTranscriptionScheduler {
     if (this.inFlight) return;
 
     const windowEnd = this.totalSamples;
-    const newAudio = this.extractRange(this.lastPassEndOffset, windowEnd);
-    if (newAudio.length === 0) return;
+    // Gate on the newest ~400ms, not the mean over a (possibly backed-off,
+    // long) gap: a long gap can mix a real pause with speech elsewhere in it.
+    // Also doubles as the "anything new" check, bounded instead of O(gap).
+    const gateStart = Math.max(this.lastPassEndOffset, windowEnd - this.gateWindowSamples);
+    const recentTail = this.extractRange(gateStart, windowEnd);
+    if (recentTail.length === 0) return;
 
-    if (rms(newAudio) < this.silenceRms) {
+    if (rms(recentTail) < this.silenceRms) {
       this.commitPendingPassOnPause();
       return;
     }
@@ -201,6 +228,7 @@ export class PartialTranscriptionScheduler {
     const samples = this.extractRange(sendStart, windowEnd);
 
     this.inFlight = true;
+    this.lastPassStartOffset = sendStart;
     const startedAt = this.deps.now();
     const { promise, resolve } = Promise.withResolvers<void>();
     this.inFlightSettled = promise;
@@ -208,6 +236,9 @@ export class PartialTranscriptionScheduler {
       .transcribe(samples)
       .then(
         (text) => {
+          // A stopped scheduler's result could resurrect stale text for a
+          // recording that already ended.
+          if (this.stopped) return;
           this.lastPassEndOffset = windowEnd;
           this.lastPassText = text;
           this.onPartial(joinText(this.committedText, text));
@@ -216,6 +247,9 @@ export class PartialTranscriptionScheduler {
         () => {
           // A failed partial pass is silently dropped: the final full-audio
           // transcription is the one that must succeed, not every preview.
+          // It still counts toward giving up, the same as a too-slow pass.
+          if (this.stopped) return;
+          this.handlePassFailure();
         },
       )
       .finally(() => {
@@ -224,15 +258,26 @@ export class PartialTranscriptionScheduler {
       });
   }
 
+  private giveUp(): void {
+    this.gaveUp = true;
+    if (this.timer !== null) {
+      this.deps.clearTimeout(this.timer);
+      this.timer = null;
+    }
+    // Lets the waveform return instead of leaving a frozen, no-longer-updating preview.
+    this.onPartial("");
+  }
+
+  private handlePassFailure(): void {
+    this.consecutiveSlowPasses += 1;
+    if (this.consecutiveSlowPasses >= this.giveUpAfterConsecutiveSlowPasses) this.giveUp();
+  }
+
   private handlePassLatency(elapsedMs: number): void {
     if (elapsedMs > this.maxIntervalMs) {
       this.consecutiveSlowPasses += 1;
       if (this.consecutiveSlowPasses >= this.giveUpAfterConsecutiveSlowPasses) {
-        this.gaveUp = true;
-        if (this.timer !== null) {
-          this.deps.clearTimeout(this.timer);
-          this.timer = null;
-        }
+        this.giveUp();
         return;
       }
     } else {
