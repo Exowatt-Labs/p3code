@@ -13,7 +13,10 @@ const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) =
 
 type SpeechPresentation = {
   status: string | null;
+  /** The pill mounts and the plain mic button hides: a busy state or an error to show/dismiss. */
   showsConfirm: boolean;
+  /** The pill's stop/check button renders. False in "error", where there is nothing to confirm. */
+  showsConfirmButton: boolean;
   confirmEnabled: boolean;
 };
 
@@ -26,12 +29,14 @@ export function resolveSpeechPresentation(
       return {
         status: null,
         showsConfirm: false,
+        showsConfirmButton: false,
         confirmEnabled: false,
       };
     case "error":
       return {
         status: state.error ?? "Voice input failed",
-        showsConfirm: false,
+        showsConfirm: true,
+        showsConfirmButton: false,
         confirmEnabled: false,
       };
     case "preparing":
@@ -40,18 +45,21 @@ export function resolveSpeechPresentation(
           ? `Downloading speech model ${Math.round((progress.downloaded / Math.max(1, progress.total)) * 100)}%`
           : "Preparing",
         showsConfirm: true,
+        showsConfirmButton: true,
         confirmEnabled: false,
       };
     case "recording":
       return {
         status: "Recording",
         showsConfirm: true,
+        showsConfirmButton: true,
         confirmEnabled: true,
       };
     case "transcribing":
       return {
         status: "Transcribing",
         showsConfirm: true,
+        showsConfirmButton: true,
         confirmEnabled: false,
       };
   }
@@ -247,24 +255,26 @@ export function ComposerSpeechRecordingPill(props: {
     <div className="flex h-10 w-48 min-w-0 items-center gap-2 rounded-full border [--control-radius:9999px] border-border/50 bg-background/80 p-1 sm:h-9 sm:w-64">
       <ComposerSpeechCancelButton state={props.state} onCancel={props.onCancel} />
       <ComposerSpeechStatus state={props.state} progress={props.progress} level={props.level} />
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              size="icon-sm"
-              aria-label={label}
-              disabled={!presentation.confirmEnabled}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={props.onStop}
-              className="shrink-0"
-            >
-              {presentation.confirmEnabled ? <CheckIcon /> : <Spinner aria-hidden />}
-            </Button>
-          }
-        />
-        <TooltipPopup side="top">{label}</TooltipPopup>
-      </Tooltip>
+      {presentation.showsConfirmButton ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-sm"
+                aria-label={label}
+                disabled={!presentation.confirmEnabled}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={props.onStop}
+                className="shrink-0"
+              >
+                {presentation.confirmEnabled ? <CheckIcon /> : <Spinner aria-hidden />}
+              </Button>
+            }
+          />
+          <TooltipPopup side="top">{label}</TooltipPopup>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }

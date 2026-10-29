@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import { VoiceTranscriptionHttpError } from "@t3tools/client-runtime/state/exowatt-voice-transcription";
 
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { setVoiceTranscriptionHttpForTests } from "./voiceTranscriptionAdapter";
@@ -85,6 +86,39 @@ it("captures PCM and sends a real mono WAV to the transcription boundary", async
   expect(new TextDecoder().decode(submitted?.subarray(8, 12))).toBe("WAVE");
   expect(new DataView(submitted!.buffer).getUint16(22, true)).toBe(1);
   expect(new DataView(submitted!.buffer).getUint16(34, true)).toBe(16);
+});
+
+it("surfaces the server's response text as the transcribe error's message", async () => {
+  installAudioMocks();
+  setVoiceTranscriptionHttpForTests(async () => {
+    throw new VoiceTranscriptionHttpError({
+      status: 503,
+      message: "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio.",
+    });
+  });
+  const platform = createBrowserVoiceInputPlatform({
+    prepared,
+    getMicrophoneId: () => undefined,
+    onLevel: () => undefined,
+    onDurationLimit: () => undefined,
+    onError: vi.fn(),
+  });
+
+  await platform.requestPermission();
+  await platform.transcriber.prepare({ signal: new AbortController().signal });
+  await platform.recorder.prepareToRecordAsync();
+  platform.recorder.record({ forDuration: 300 });
+  activePort.onmessage?.({ data: new Float32Array([-1, 0, 1]) } as MessageEvent);
+  await platform.recorder.stop();
+
+  const transcriber = await platform.transcriber.prepare({ signal: new AbortController().signal });
+  const attempt = transcriber.transcribe(platform.recorder.uri!, {
+    signal: new AbortController().signal,
+  });
+  await expect(attempt).rejects.toMatchObject({
+    message: "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio.",
+    code: "voice-transcription-http",
+  });
 });
 
 it("stops a microphone stream that resolves after capture was cancelled", async () => {

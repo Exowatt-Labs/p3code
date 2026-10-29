@@ -174,6 +174,13 @@ function transcriptionErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message === "voice-operation-busy") {
     return "Voice transcription is still finishing. Try again shortly.";
   }
+  if (
+    errorCode(error) === "voice-transcription-http" &&
+    error instanceof Error &&
+    error.message.length > 0
+  ) {
+    return error.message;
+  }
   return "Could not transcribe this recording.";
 }
 

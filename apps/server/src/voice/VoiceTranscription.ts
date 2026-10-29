@@ -4,7 +4,7 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { HttpBody, HttpClient, HttpClientResponse } from "effect/http";
+import { HttpBody, HttpClient } from "effect/http";
 
 export const VOICE_TRANSCRIPTION_GATEWAY_URL = "https://llm.dev.exowatt.com/v1/chat/completions";
 export const VOICE_TRANSCRIPTION_MODEL = "voxtral";
@@ -22,8 +22,14 @@ export class VoiceInvalidAudioError extends Data.TaggedError("VoiceInvalidAudioE
 export class VoiceCredentialError extends Data.TaggedError("VoiceCredentialError")<{}> {}
 
 export class VoiceGatewayError extends Data.TaggedError("VoiceGatewayError")<{
-  readonly reason: "request_failed" | "invalid_response";
+  readonly reason: "request_failed" | "invalid_response" | "audio_unsupported";
 }> {}
+
+const AUDIO_UNSUPPORTED_MARKER = "does not support audio modality";
+
+/** Collapses whitespace and bounds the length; the upstream body otherwise never leaves the process. */
+const sanitizeGatewaySnippet = (text: string): string =>
+  text.replaceAll(/\s+/g, " ").trim().slice(0, 300);
 
 export const isWavContentType = (contentType: string | undefined): boolean => {
   if (contentType === undefined) return false;
@@ -142,10 +148,20 @@ export const transcribeWav = Effect.fn("voice.transcribeWav")(function* (
       },
       body: HttpBody.jsonUnsafe(gatewayRequestBody(wav)),
     })
-    .pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.mapError(() => new VoiceGatewayError({ reason: "request_failed" })),
-    );
+    .pipe(Effect.mapError(() => new VoiceGatewayError({ reason: "request_failed" })));
+
+  if (!(response.status >= 200 && response.status < 300)) {
+    const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+    if (bodyText.toLowerCase().includes(AUDIO_UNSUPPORTED_MARKER)) {
+      return yield* new VoiceGatewayError({ reason: "audio_unsupported" });
+    }
+    yield* Effect.logWarning("voice.transcribeWav: gateway request failed", {
+      status: response.status,
+      body: sanitizeGatewaySnippet(bodyText),
+    });
+    return yield* new VoiceGatewayError({ reason: "request_failed" });
+  }
+
   const body = yield* response.json.pipe(
     Effect.mapError(() => new VoiceGatewayError({ reason: "invalid_response" })),
   );

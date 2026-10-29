@@ -10,7 +10,7 @@ import {
 } from "../connection/model.ts";
 import { ManagedRelayDpopSigner } from "../relay/managedRelay.ts";
 import { layerRemoteHttpClient } from "../rpc/http.ts";
-import { transcribeEnvironmentWav } from "./voiceTranscriptionHttp.ts";
+import { transcribeEnvironmentWav, VoiceTranscriptionHttpError } from "./voiceTranscriptionHttp.ts";
 
 const environmentId = EnvironmentId.make("voice-environment");
 const wav = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0x57, 0x41, 0x56, 0x45]);
@@ -32,6 +32,29 @@ const primary = (
 });
 
 describe("environment voice HTTP", () => {
+  it.effect("fails with the server's response text when the request is not 2xx", () => {
+    const signal = new AbortController().signal;
+    const fetch = async () =>
+      new Response(
+        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or enable local transcription in Settings.",
+        { status: 503 },
+      );
+    return transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
+      Effect.provide(layerRemoteHttpClient(fetch)),
+      Effect.result,
+      Effect.map((result) => {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: new VoiceTranscriptionHttpError({
+            status: 503,
+            message:
+              "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or enable local transcription in Settings.",
+          }),
+        });
+      }),
+    );
+  });
+
   it.effect("uses cookies for local environments and forwards the abort signal", () => {
     const signal = new AbortController().signal;
     const calls: Array<{ readonly init: RequestInit; readonly body: Uint8Array }> = [];

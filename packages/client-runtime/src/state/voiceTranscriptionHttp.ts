@@ -1,5 +1,6 @@
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
-import { HttpBody, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpBody, HttpClientRequest } from "effect/http";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
 import type { PreparedConnection } from "../connection/model.ts";
@@ -9,6 +10,12 @@ import { executeAuthenticatedEnvironmentRawRequest } from "./environmentHttpAuth
 
 export const VOICE_TRANSCRIPTION_PATH = "/api/voice/transcribe";
 export const VOICE_TRANSCRIPTION_TIMEOUT_MS = 30 * 60_000;
+
+/** Carries the server's own response text, which is already the user-facing explanation. */
+export class VoiceTranscriptionHttpError extends Data.TaggedError("VoiceTranscriptionHttpError")<{
+  readonly status: number;
+  readonly message: string;
+}> {}
 
 const isSecureEnvironmentUrl = (baseUrl: string): boolean => {
   const url = new URL(baseUrl);
@@ -50,9 +57,16 @@ export const transcribeEnvironmentWav = Effect.fn("clientRuntime.state.transcrib
         ),
       isUnauthorizedResponse: (candidate) => candidate.status === 401,
     });
-    return yield* HttpClientResponse.filterStatusOk(response).pipe(
-      Effect.flatMap((successfulResponse) => successfulResponse.text),
-    );
+    if (response.status >= 200 && response.status < 300) {
+      return yield* response.text;
+    }
+    const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+    const message = bodyText.trim();
+    return yield* new VoiceTranscriptionHttpError({
+      status: response.status,
+      message:
+        message.length > 0 ? message : `Voice transcription failed (HTTP ${response.status}).`,
+    });
   },
 );
 
