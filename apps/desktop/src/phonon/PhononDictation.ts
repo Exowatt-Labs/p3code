@@ -146,7 +146,9 @@ export class PhononDictation {
       case "corrupt":
         // The marker says preparation finished, but the compiled model is
         // gone and the source package was already deleted once prepared:
-        // unrecoverable without a fresh download.
+        // unrecoverable without a fresh download. A resident helper still
+        // serves the deleted model; stop it so the next download prepares anew.
+        this.stopHelper();
         await downloader.deleteAll();
         return { state: "not-downloaded", totalBytes: downloader.totalBytes };
       case "ready":

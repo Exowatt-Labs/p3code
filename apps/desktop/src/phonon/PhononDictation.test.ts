@@ -296,7 +296,7 @@ it("deletes the Core ML Neural Engine cache (keyed by the helper's name) too", a
 });
 
 it("treats a prepared marker without the compiled model as corrupt and re-offers the download", async () => {
-  const { dictation, downloader, helperStarted } = await setup();
+  const { dictation, downloader, helperStarted, nthHelper } = await setup();
   await dictation.download();
   const helper = await helperStarted;
   helper.ready.resolve({});
@@ -314,6 +314,16 @@ it("treats a prepared marker without the compiled model as corrupt and re-offers
     totalBytes: downloader.totalBytes,
   });
   expect(await downloader.isComplete()).toBe(false);
+  // The resident helper served the deleted model, so recovery must stop it.
+  expect(helper.handle.stop).toHaveBeenCalled();
+
+  // A fresh download prepares again with a new helper and ends ready.
+  const nextStarted = nthHelper(1);
+  await dictation.download();
+  const next = await nextStarted;
+  next.ready.resolve({});
+  await dictation.settled();
+  expect((await dictation.getStatus()).state).toBe("ready");
 });
 
 it("refuses a PCM clip over the 10-minute cap without starting the helper", async () => {
