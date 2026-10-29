@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.205",
+    date: "2026-10-29",
+    upstream: "0.1.3",
     items: [
       "Local dictation on Apple silicon Macs now uses Phonon-2 by default: a more accurate English model that runs on the Neural Engine and transcribes in a few hundredths of a second. Download it once (about 330 MB) in Settings \u203a General \u203a Dictation; the first time, the Mac also takes about a minute to prepare it.",
     ],
