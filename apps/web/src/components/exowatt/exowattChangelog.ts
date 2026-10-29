@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
-    items: [],
+    items: [
+      "Local dictation on Apple silicon Macs now uses Phonon-2 by default: a more accurate English model that runs on the Neural Engine and transcribes in a few hundredths of a second. Download it once (about 330 MB) in Settings \u203a General \u203a Dictation; the first time, the Mac also takes about a minute to prepare it.",
+    ],
   },
   {
     version: "0.1.3-exowatt.203",
@@ -32,7 +34,6 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.3",
     items: [
       "On-device dictation can now show what it heard while you're still talking: a provisional preview appears in the recording pill, and your final transcript still replaces it once you stop. Turn it off with \u201cShow text while speaking\u201d in Settings \u203a General \u203a Dictation.",
-      "Local dictation on Apple silicon Macs now uses Phonon-2 by default: a more accurate English model that runs on the Neural Engine and transcribes in a few hundredths of a second. Download it once (about 330 MB) in Settings \u203a General \u203a Dictation; the first time, the Mac also takes about a minute to prepare it.",
     ],
   },
   {
