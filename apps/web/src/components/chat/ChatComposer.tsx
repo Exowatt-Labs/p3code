@@ -3815,6 +3815,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isPathQueryActive={isPathQueryActiveStable}
                     value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
                     cursor={composerCursor}
+                    speechPreview={
+                      speechInput.state.phase === "recording"
+                        ? (speechInput.state.preview ?? null)
+                        : null
+                    }
                     contextRecords={composerContextRecords}
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}

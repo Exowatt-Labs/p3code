@@ -1,3 +1,4 @@
+import type { SpeechPreview } from "@t3tools/client-runtime/voice-input";
 import { documentIconColorForFileName } from "~/pierre-icons";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
@@ -166,6 +167,13 @@ export interface ComposerPromptEditorProps {
   containerClassName?: string;
   className?: string;
   placeholderClassName?: string;
+  /**
+   * The frozen draft with a live dictation partial merged in at its insertion
+   * point (see `VoiceInputState.preview`): shown read-only in place of the
+   * editor's own text while recording, never written into `value`. `null`/
+   * `undefined` renders the editor normally.
+   */
+  speechPreview?: SpeechPreview | null | undefined;
   onChange: (
     nextValue: string,
     nextCursor: number,
@@ -232,6 +240,10 @@ const SURROUND_CLOSE: Record<string, string> = {
 function resolvedThemeFromDocument(): "light" | "dark" {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
 }
+
+/** Shared with the speech-preview overlay (`ComposerSpeechPreviewOverlay`) so it matches the editor's box model exactly. */
+const COMPOSER_EDITOR_BOX_CLASS_NAME =
+  "composer-tiptap -m-1 block max-h-52 min-h-19.5 redesign:min-h-12 overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none";
 
 const CHIP_NODE_SELECTION_CLASS_NAME =
   "relative inline-flex select-none items-center align-middle leading-none data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-sm data-[composer-chip-selected]:after:bg-[Highlight] data-[composer-chip-selected]:after:opacity-30 data-[composer-chip-selected]:after:content-['']";
@@ -779,6 +791,53 @@ function replaceSkillChips(
   editor.view.dispatch(transaction);
 }
 
+/**
+ * Read-only mirror shown in place of the frozen editor while `speechPreview`
+ * is active: plain text, not the rich doc, since the editor stays disabled
+ * for the whole recording. `aria-hidden` — `ComposerSpeechStatus`'s live
+ * region already carries the full text to assistive tech.
+ */
+function ComposerSpeechPreviewOverlay(props: { preview: SpeechPreview; className?: string }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const markerRef = useRef<HTMLSpanElement>(null);
+  const { text, highlightStart, highlightEnd } = props.preview;
+  const before = text.slice(0, highlightStart);
+  const provisional = text.slice(highlightStart, highlightEnd);
+  const after = text.slice(highlightEnd);
+
+  // oxlint-disable-next-line t3code/react-effect-budget -- scrolls the preview to the newest dictated words on every render, since the marker's own position already reflects the latest text
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    const marker = markerRef.current;
+    if (!container || !marker) return;
+    const markerBottom = marker.offsetTop + marker.offsetHeight;
+    if (markerBottom > container.scrollTop + container.clientHeight) {
+      container.scrollTop = markerBottom - container.clientHeight;
+    } else if (marker.offsetTop < container.scrollTop) {
+      container.scrollTop = marker.offsetTop;
+    }
+  });
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="composer-speech-preview"
+      aria-hidden="true"
+      className={props.className}
+    >
+      {before}
+      <span
+        data-testid="composer-speech-preview-provisional"
+        className="text-secondary-label italic underline decoration-dotted decoration-1 underline-offset-4"
+      >
+        {provisional}
+      </span>
+      <span ref={markerRef} />
+      {after}
+    </div>
+  );
+}
+
 export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
   const restoreFocusRef = useRef(false);
   const { onChange: onPromptChange } = props;
@@ -958,6 +1017,7 @@ function ComposerPromptEditorTiptapInner(
     containerClassName,
     className,
     placeholderClassName,
+    speechPreview,
     onChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
@@ -1090,10 +1150,7 @@ function ComposerPromptEditorTiptapInner(
   };
 
   const editorAttributes = {
-    class: cn(
-      "composer-tiptap -m-1 block max-h-52 min-h-19.5 redesign:min-h-12 overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none",
-      className,
-    ),
+    class: cn(COMPOSER_EDITOR_BOX_CLASS_NAME, className),
     "data-testid": "composer-editor",
     "data-composer-rich-text": richText ? "true" : "false",
     role: "textbox",
@@ -1782,8 +1839,17 @@ function ComposerPromptEditorTiptapInner(
               containerClassName,
             )}
           >
+            {speechPreview ? (
+              <ComposerSpeechPreviewOverlay
+                preview={speechPreview}
+                className={cn(COMPOSER_EDITOR_BOX_CLASS_NAME, className)}
+              />
+            ) : null}
             <EditorContent
               editor={editor}
+              className={
+                speechPreview ? "pointer-events-none invisible absolute inset-0" : undefined
+              }
               onKeyDown={(event) => {
                 if (
                   event.key === "Control" ||
@@ -1825,7 +1891,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
+            {!speechPreview && isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 className={cn(
                   "pointer-events-none absolute inset-0 leading-relaxed text-placeholder",

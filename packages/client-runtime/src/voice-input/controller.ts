@@ -18,6 +18,19 @@ export type VoiceInputState = {
    * (`toEqual`) are unaffected; mobile never sets it.
    */
   readonly partialText?: string | undefined;
+  /**
+   * The captured draft with `partialText` merged in at the exact spot the
+   * final commit would insert it, for a composer to show in place of the
+   * frozen draft while recording. Derived alongside `partialText` (see
+   * `resolveSpeechPreview`); undefined whenever `partialText` is.
+   */
+  readonly preview?: SpeechPreview | undefined;
+};
+
+export type SpeechPreview = {
+  readonly text: string;
+  readonly highlightStart: number;
+  readonly highlightEnd: number;
 };
 
 export function voiceInputBlocksSubmission(state: VoiceInputState): boolean {
@@ -74,6 +87,51 @@ type TranscriptCommitResult =
   | { readonly kind: "stale" }
   | { readonly kind: "empty" };
 
+type SpeechReplacement = {
+  readonly text: string;
+  readonly insertionStart: number;
+  readonly insertionEnd: number;
+};
+
+/**
+ * The spacing-aware insertion shared by the final commit (`resolveTranscriptCommit`)
+ * and the live preview (`resolveSpeechPreview`): where `replacementText` lands in
+ * `captured.text`, padded with a boundary space either side only for an empty,
+ * English-locale selection landing beside existing word/punctuation characters.
+ */
+function computeSpeechReplacement(
+  captured: VoiceDraftSnapshot,
+  replacementText: string,
+  locale: string,
+): SpeechReplacement {
+  const isEmptySelection = captured.selection.start === captured.selection.end;
+  const normalizedLocale = locale.replaceAll("_", "-").toLowerCase();
+  const usesEnglishSpacing = normalizedLocale === "en" || normalizedLocale.startsWith("en-");
+  let insertion = replacementText;
+  if (isEmptySelection && usesEnglishSpacing) {
+    const left = captured.text[captured.selection.start - 1];
+    const right = captured.text[captured.selection.start];
+    const leftNeedsBoundary =
+      left !== undefined &&
+      /[A-Za-z0-9.!?,:;)\]}'"]/.test(left) &&
+      (right === undefined || /\s/.test(right));
+    const rightNeedsBoundary =
+      right !== undefined &&
+      /[A-Za-z0-9([{'"]/.test(right) &&
+      (left === undefined || /\s/.test(left));
+    insertion = `${leftNeedsBoundary ? " " : ""}${replacementText}${rightNeedsBoundary ? " " : ""}`;
+  }
+
+  const result = replaceTextRange(
+    captured.text,
+    captured.selection.start,
+    captured.selection.end,
+    insertion,
+  );
+  const insertionStart = Math.max(0, Math.min(captured.text.length, captured.selection.start));
+  return { text: result.text, insertionStart, insertionEnd: result.cursor };
+}
+
 export function resolveTranscriptCommit(
   captured: VoiceDraftSnapshot,
   current: VoiceDraftSnapshot | null,
@@ -94,35 +152,31 @@ export function resolveTranscriptCommit(
     return { kind: "empty" };
   }
 
-  const isEmptySelection = captured.selection.start === captured.selection.end;
-  const normalizedLocale = locale.replaceAll("_", "-").toLowerCase();
-  const usesEnglishSpacing = normalizedLocale === "en" || normalizedLocale.startsWith("en-");
-  let insertion = replacement;
-  if (isEmptySelection && usesEnglishSpacing) {
-    const left = captured.text[captured.selection.start - 1];
-    const right = captured.text[captured.selection.start];
-    const leftNeedsBoundary =
-      left !== undefined &&
-      /[A-Za-z0-9.!?,:;)\]}'"]/.test(left) &&
-      (right === undefined || /\s/.test(right));
-    const rightNeedsBoundary =
-      right !== undefined &&
-      /[A-Za-z0-9([{'"]/.test(right) &&
-      (left === undefined || /\s/.test(left));
-    insertion = `${leftNeedsBoundary ? " " : ""}${replacement}${rightNeedsBoundary ? " " : ""}`;
-  }
-
-  const result = replaceTextRange(
-    captured.text,
-    captured.selection.start,
-    captured.selection.end,
-    insertion,
-  );
+  const { text, insertionEnd } = computeSpeechReplacement(captured, replacement, locale);
   return {
     kind: "commit",
-    text: result.text,
-    selection: { start: result.cursor, end: result.cursor },
+    text,
+    selection: { start: insertionEnd, end: insertionEnd },
   };
+}
+
+/**
+ * The live, provisional counterpart to `resolveTranscriptCommit`: merges
+ * `partialText` at the same insertion spot, for display only. Returns `null`
+ * for an empty-after-trim partial, so the caller just shows the frozen draft.
+ */
+export function resolveSpeechPreview(
+  captured: VoiceDraftSnapshot,
+  partialText: string,
+  locale: string,
+): SpeechPreview | null {
+  if (partialText.trim().length === 0) return null;
+  const { text, insertionStart, insertionEnd } = computeSpeechReplacement(
+    captured,
+    partialText,
+    locale,
+  );
+  return { text, highlightStart: insertionStart, highlightEnd: insertionEnd };
 }
 
 type VoiceInputSession = {
@@ -314,13 +368,17 @@ export class VoiceInputController {
   }
 
   /**
-   * Updates the pseudo-streaming preview text (see `VoiceInputState.partialText`).
-   * A no-op outside `"recording"`, so a late scheduler tick racing the end of
-   * a recording can never resurrect a stale preview on the next phase.
+   * Updates `partialText` and the merged `preview` built from it. A no-op
+   * outside `"recording"`, so a late tick can never resurrect a stale preview
+   * on the next phase.
    */
   setPartialText(text: string | null): void {
     if (this.state.phase !== "recording") return;
-    this.setState({ ...this.state, partialText: text ?? undefined });
+    const preview =
+      text && this.capturedDraft && this.transcription
+        ? (resolveSpeechPreview(this.capturedDraft, text, this.transcription.locale) ?? undefined)
+        : undefined;
+    this.setState({ ...this.state, partialText: text ?? undefined, preview });
   }
 
   cancel(): void {

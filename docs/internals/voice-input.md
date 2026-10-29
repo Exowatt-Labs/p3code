@@ -77,10 +77,12 @@ client, so it works with no gateway, on remote environments and offline.
   [scheduler](../../apps/web/src/speech/local/partialTranscriptionScheduler.ts)
   re-transcribes the tail of the captured PCM roughly every second (default
   `baseIntervalMs`) and reports the newest result through `onPartial`, shown
-  as provisional text (its _tail_, so the newest words stay visible as the
-  text grows) in the composer's recording pill. **Partials are a preview
-  only** — the draft is never touched; a pause or stop still runs the final
-  commit path below, which does not depend on anything the preview showed.
+  as a provisional insertion in the composer itself, at the exact spot the
+  final transcript will land (`resolveSpeechPreview`, the same spacing logic
+  as the final commit's `resolveTranscriptCommit`), auto-scrolled so the
+  newest words stay visible. **Partials are a preview only** — the draft is
+  never touched; a pause or stop still runs the final commit path below,
+  which does not depend on anything the preview showed.
   - **Final transcript rule.** The final transcript is always one full-audio
     pass for a recording at or under the engine's practical single-pass
     length (`LocalVoiceModelDefinition.streamingWindowSeconds`: 20s for
@@ -150,7 +152,24 @@ client, so it works with no gateway, on remote environments and offline.
     settable only while `phase` is `"recording"` via
     `VoiceInputController.setPartialText()`. Left `undefined` everywhere
     else, so every existing state comparison (`toEqual`) and mobile (which
-    never calls it) are unaffected.
+    never calls it) are unaffected. Alongside it, `VoiceInputState.preview`
+    carries the captured draft with `partialText` already merged in
+    (`resolveSpeechPreview`), for a composer to render in place of its own
+    frozen content; it is computed, not stored input, so it is undefined
+    whenever `partialText` is.
+  - **Composer rendering.** `ComposerPromptEditorTiptap`'s `speechPreview`
+    prop swaps the frozen, disabled editor for a read-only text mirror
+    (`ComposerSpeechPreviewOverlay`) sharing its exact box model (padding,
+    font, `max-h-52`/`overflow-y-auto` growth) so the composer's
+    grow-then-scroll behavior is unchanged; the editor itself becomes an
+    absolutely positioned, invisible sibling rather than unmounting, so it
+    keeps its ProseMirror state intact for when the preview clears. The
+    merged text is plain text, not the rich doc — the editor is disabled for
+    the whole recording, so this is a preview, not a second renderer for
+    marks or chips. The recording pill (`ExowattComposerSpeechButton.tsx`)
+    keeps only the waveform, timer, and controls; its accessible live
+    region still carries the full `partialText` as `aria-label` for
+    assistive tech, since the visual preview is `aria-hidden`.
 - **Settings location.** Lives in Settings › General › Dictation (not a
   dedicated top-level page), next to the other composer rows, since it is one
   more composer behavior rather than a new settings surface.
