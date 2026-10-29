@@ -11,6 +11,13 @@ export type VoiceInputState = {
   readonly phase: VoiceInputPhase;
   readonly error: string | null;
   readonly errorAction: "retry" | "settings" | null;
+  /**
+   * Pseudo-streaming preview text while `phase` is `"recording"` (local
+   * dictation only; see docs/internals/voice-input.md "Streaming"). Optional
+   * and left `undefined` everywhere else so existing state comparisons
+   * (`toEqual`) are unaffected; mobile never sets it.
+   */
+  readonly partialText?: string | undefined;
 };
 
 export function voiceInputBlocksSubmission(state: VoiceInputState): boolean {
@@ -304,6 +311,16 @@ export class VoiceInputController {
   stop(): Promise<void> {
     if (this.state.phase !== "recording") return Promise.resolve();
     return this.finishRecording(false, null);
+  }
+
+  /**
+   * Updates the pseudo-streaming preview text (see `VoiceInputState.partialText`).
+   * A no-op outside `"recording"`, so a late scheduler tick racing the end of
+   * a recording can never resurrect a stale preview on the next phase.
+   */
+  setPartialText(text: string | null): void {
+    if (this.state.phase !== "recording") return;
+    this.setState({ ...this.state, partialText: text ?? undefined });
   }
 
   cancel(): void {

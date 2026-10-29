@@ -118,6 +118,10 @@ export const ExowattLocalVoiceModel = Schema.Literals(["moonshine-base", "whispe
 export type ExowattLocalVoiceModel = typeof ExowattLocalVoiceModel.Type;
 export const DEFAULT_EXOWATT_LOCAL_VOICE_MODEL: ExowattLocalVoiceModel = "moonshine-base";
 
+// Live-while-speaking preview, local dictation only (see docs/internals/voice-input.md
+// "Streaming"). Per-device like the other dictation settings.
+export const DEFAULT_EXOWATT_VOICE_LIVE_PREVIEW = true;
+
 export const ExowattSidebarDensity = Schema.Literals(["comfortable", "compact"]);
 export type ExowattSidebarDensity = typeof ExowattSidebarDensity.Type;
 // Compact is the P3 default: single-line thread rows in the default sidebar.
@@ -484,6 +488,9 @@ export const ClientSettingsFields = Schema.Struct({
   "exowatt.localVoiceModel": ExowattLocalVoiceModel.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_LOCAL_VOICE_MODEL)),
   ),
+  "exowatt.voiceLivePreview": Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_VOICE_LIVE_PREVIEW)),
+  ),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
@@ -722,6 +729,7 @@ export const ClientSettingsPatch = Schema.Struct({
   "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),
   "exowatt.voiceTranscriptionEngine": Schema.optionalKey(ExowattVoiceTranscriptionEngine),
   "exowatt.localVoiceModel": Schema.optionalKey(ExowattLocalVoiceModel),
+  "exowatt.voiceLivePreview": Schema.optionalKey(Schema.Boolean),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),
