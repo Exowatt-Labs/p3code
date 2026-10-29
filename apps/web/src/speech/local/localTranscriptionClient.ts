@@ -70,6 +70,12 @@ export class LocalTranscriptionClient {
     });
     worker.addEventListener("error", () => {
       this.failAllPending("The local transcription worker crashed.");
+      // Drop the crashed worker: the next call spawns a fresh one instead of
+      // posting into a worker that already failed.
+      if (this.worker === worker) {
+        worker.terminate();
+        this.worker = null;
+      }
     });
     this.worker = worker;
     return worker;

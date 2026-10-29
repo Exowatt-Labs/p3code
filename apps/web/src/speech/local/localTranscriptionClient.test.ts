@@ -123,6 +123,25 @@ it("deletes a model and reports freed bytes", async () => {
   await expect(deletePromise).resolves.toEqual({ freedBytes: 2_048 });
 });
 
+it("terminates and drops the worker on an error event, so the next call spawns a fresh one", async () => {
+  const fakeOne = createFakeWorker();
+  const fakeTwo = createFakeWorker();
+  let createCount = 0;
+  const client = new LocalTranscriptionClient({
+    createWorker: () => (++createCount === 1 ? fakeOne.worker : fakeTwo.worker),
+  });
+
+  const pending = client.status("moonshine-base");
+  fakeOne.emitError();
+  await expect(pending).rejects.toThrow(/crashed/);
+  expect(fakeOne.isTerminated()).toBe(true);
+
+  const second = client.status("whisper-large-v3-turbo");
+  expect(createCount).toBe(2);
+  fakeTwo.emit({ id: 2, type: "status-result", result: { cached: false, sizeBytes: 0 } });
+  await expect(second).resolves.toEqual({ cached: false, sizeBytes: 0 });
+});
+
 it("terminates the worker and fails pending calls on resetForTests", async () => {
   const fake = createFakeWorker();
   const client = new LocalTranscriptionClient({ createWorker: () => fake.worker });

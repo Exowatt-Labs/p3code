@@ -22,10 +22,20 @@ type TransformersModule = typeof import("@huggingface/transformers");
 // union too large for `tsc` to represent (TS2590); narrow to the one call
 // shape this worker uses instead of threading transformers.js' full types
 // through a module that must stay outside the eagerly-typechecked surface.
-type AsrPipeline = (audio: Float32Array) => Promise<{ text: string } | { text: string }[]>;
+// `dispose` is transformers.js' own pipeline teardown (frees the ORT session).
+type AsrPipeline = ((audio: Float32Array) => Promise<{ text: string } | { text: string }[]>) & {
+  dispose?: () => Promise<void>;
+};
 
 let transformersModulePromise: Promise<TransformersModule> | null = null;
 const loadedPipelines = new Map<ExowattLocalVoiceModel, AsrPipeline>();
+// Shared by concurrent `download`/`transcribe` requests for the same model so
+// a pipeline is only ever built once; resolves to the same object that ends
+// up in `loadedPipelines`.
+const pipelineLoadPromises = new Map<ExowattLocalVoiceModel, Promise<AsrPipeline>>();
+// In-flight `transcribe()` inference calls per model, so `handleDelete` can
+// wait for them to settle instead of disposing a pipeline mid-inference.
+const inflightTranscribes = new Map<ExowattLocalVoiceModel, Set<Promise<unknown>>>();
 
 async function loadTransformers(): Promise<TransformersModule> {
   transformersModulePromise ??= import("@huggingface/transformers").then((transformers) => {
@@ -77,14 +87,29 @@ function toProgressEvent(data: unknown): TransformersProgressEvent | null {
   return null;
 }
 
-async function ensurePipeline(
+/** Only the current model's pipeline stays resident; an in-flight load for `model.id` is never disposed. */
+async function disposeOtherPipelines(keep: ExowattLocalVoiceModel): Promise<void> {
+  const others = [...loadedPipelines.entries()].filter(([id]) => id !== keep);
+  for (const [id, pipeline] of others) {
+    loadedPipelines.delete(id);
+    pipelineLoadPromises.delete(id);
+    const pendingInference = inflightTranscribes.get(id);
+    if (pendingInference && pendingInference.size > 0) {
+      await Promise.allSettled([...pendingInference]);
+    }
+    try {
+      await pipeline.dispose?.();
+    } catch {
+      // Best-effort: a pipeline that fails to dispose is still dropped from the map.
+    }
+  }
+}
+
+async function buildPipeline(
   requestId: number,
   model: LocalVoiceModelDefinition,
   reportProgress: boolean,
 ): Promise<AsrPipeline> {
-  const existing = loadedPipelines.get(model.id);
-  if (existing) return existing;
-
   const transformers = await loadTransformers();
   const capabilities = await detectLocalVoiceDeviceCapabilities();
   const { device, dtype } = resolveLocalVoiceBackend(model, capabilities);
@@ -95,13 +120,41 @@ async function ensurePipeline(
     if (!event) return;
     post({ id: requestId, type: "download-progress", progress: aggregator.update(event) });
   };
-  const asrPipeline = (await transformers.pipeline("automatic-speech-recognition", model.repo, {
+  return (await transformers.pipeline("automatic-speech-recognition", model.repo, {
     device,
     dtype: dtype as never,
     ...(reportProgress ? { progress_callback: progressCallback } : {}),
   })) as unknown as AsrPipeline;
-  loadedPipelines.set(model.id, asrPipeline);
-  return asrPipeline;
+}
+
+/**
+ * One pipeline load per model, shared by every concurrent `download`/
+ * `transcribe` request for it (finding 6: two concurrent callers must not
+ * each build their own ORT session). A failed load is evicted so the next
+ * request can retry.
+ */
+async function ensurePipeline(
+  requestId: number,
+  model: LocalVoiceModelDefinition,
+  reportProgress: boolean,
+): Promise<AsrPipeline> {
+  const existing = loadedPipelines.get(model.id);
+  if (existing) return existing;
+
+  const existingLoad = pipelineLoadPromises.get(model.id);
+  if (existingLoad) return existingLoad;
+
+  const load = buildPipeline(requestId, model, reportProgress);
+  pipelineLoadPromises.set(model.id, load);
+  try {
+    const asrPipeline = await load;
+    loadedPipelines.set(model.id, asrPipeline);
+    await disposeOtherPipelines(model.id);
+    return asrPipeline;
+  } catch (error) {
+    pipelineLoadPromises.delete(model.id);
+    throw error;
+  }
 }
 
 async function repoCacheEntries(
@@ -148,14 +201,42 @@ async function handleTranscribe(
     throw new Error(`Local transcription expects 16 kHz audio, received ${String(sampleRate)} Hz.`);
   }
   const asrPipeline = await ensurePipeline(requestId, model, false);
-  const output = await asrPipeline(audio);
-  const result = Array.isArray(output) ? output[0] : output;
-  const text = result && typeof result === "object" && "text" in result ? result.text : "";
-  return typeof text === "string" ? text : "";
+  const inflight = inflightTranscribes.get(model.id) ?? new Set();
+  inflightTranscribes.set(model.id, inflight);
+  const inference = asrPipeline(audio);
+  inflight.add(inference);
+  try {
+    const output = await inference;
+    const result = Array.isArray(output) ? output[0] : output;
+    const text = result && typeof result === "object" && "text" in result ? result.text : "";
+    return typeof text === "string" ? text : "";
+  } finally {
+    inflight.delete(inference);
+  }
 }
 
 async function handleDelete(model: LocalVoiceModelDefinition): Promise<LocalVoiceDeleteResult> {
+  // A transcribe (or download) for this exact model may be in flight. Let it
+  // finish loading rather than deleting out from under it; the pipeline is
+  // disposed right after instead of racing its construction.
+  const pendingLoad = pipelineLoadPromises.get(model.id);
+  if (pendingLoad) {
+    await pendingLoad.catch(() => undefined);
+  }
+  const pendingInference = inflightTranscribes.get(model.id);
+  if (pendingInference && pendingInference.size > 0) {
+    await Promise.allSettled([...pendingInference]);
+  }
+  const pipeline = loadedPipelines.get(model.id);
   loadedPipelines.delete(model.id);
+  pipelineLoadPromises.delete(model.id);
+  if (pipeline) {
+    try {
+      await pipeline.dispose?.();
+    } catch {
+      // Best-effort: deletion proceeds even if the in-memory session failed to tear down cleanly.
+    }
+  }
   if (typeof caches === "undefined") return { freedBytes: 0 };
   const entries = await repoCacheEntries(model.repo);
   const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
