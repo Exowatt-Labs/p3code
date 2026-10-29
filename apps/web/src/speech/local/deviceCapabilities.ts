@@ -29,6 +29,18 @@ export function resolveLocalVoiceBackend(
   return { device: "wasm", dtype: model.dtype.wasm };
 }
 
+/**
+ * Identifies which weights a resolved backend actually needs (e.g. Whisper's
+ * `q4f16` webgpu dtype vs its `q8` wasm dtype), so a completion marker
+ * recorded for one backend is never mistaken for another's readiness.
+ */
+export function backendVariantKey(resolved: ResolvedLocalVoiceBackend): string {
+  const dtypeKey = Object.entries(resolved.dtype)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(",");
+  return `${resolved.device}:${dtypeKey}`;
+}
+
 type NavigatorWithGpu = {
   readonly gpu?: {
     requestAdapter(): Promise<{

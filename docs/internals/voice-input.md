@@ -44,7 +44,7 @@ client, so it works with no gateway, on remote environments and offline.
   pipeline and are CC-BY-4.0 with ~0.7 GB downloads; Kyutai STT and Moonshine
   Streaming have no verified browser runtime yet. Revisit when they do.
 - **Nothing ships in the release.** Model weights download on demand from
-  Hugging Face when the user turns local transcription on, with size and
+  Hugging Face when the user clicks the model row's Download button, with size and
   progress shown, and are cached in the app's own browser storage (Cache Storage
   under the Electron user-data directory). Settings can delete them. The ONNX
   Runtime WASM files are bundled as lazily loaded assets (no CDN at runtime);

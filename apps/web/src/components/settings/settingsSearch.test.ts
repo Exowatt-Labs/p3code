@@ -167,6 +167,14 @@ describe("searchSettings", () => {
       to: "/settings/beta",
     });
   });
+
+  // exowatt: `ExowattDictationSection`'s model row only mounts with engine
+  // "local", the non-default choice. Searching for it must still land
+  // somewhere real: the always-mounted engine row, not an unmounted anchor.
+  it("points a local dictation model search result at the always-mounted engine row", () => {
+    const result = searchSettings("whisper model").find((item) => item.id === "dictation-model")!;
+    expect(result).toMatchObject({ to: "/settings/general", targetId: "dictation-engine" });
+  });
 });
 
 describe("settings search targets", () => {

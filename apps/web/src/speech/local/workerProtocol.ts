@@ -28,10 +28,19 @@ export type LocalVoiceWorkerRequestWithoutId = LocalVoiceWorkerRequest extends i
 export type LocalVoiceModelStatusResult = {
   readonly cached: boolean;
   readonly sizeBytes: number;
+  /**
+   * Which device/dtype combination this check resolved to (e.g.
+   * `webgpu:encoder_model=q4f16,...` vs `wasm:encoder_model=q8,...`).
+   * Optional only so older fakes/tests that predate backend-aware
+   * completion markers keep compiling; a real worker response always sets it.
+   */
+  readonly backendVariant?: string;
 };
 
 export type LocalVoiceDownloadResult = {
   readonly sizeBytes: number;
+  /** The backend/dtype variant actually downloaded; see `LocalVoiceModelStatusResult`. */
+  readonly backendVariant?: string;
 };
 
 export type LocalVoiceDeleteResult = {

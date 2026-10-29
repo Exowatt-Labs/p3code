@@ -1,9 +1,11 @@
 import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
 import { useSyncExternalStore } from "react";
+import { backendVariantKey } from "./deviceCapabilities";
 import {
   localTranscriptionClient,
   type LocalTranscriptionClientLike,
 } from "./localTranscriptionClient";
+import { localVoiceModelDefinition } from "./models";
 import type { AggregatedDownloadProgress } from "./progressAggregator";
 
 export type LocalVoiceModelStatus =
@@ -17,6 +19,10 @@ export type LocalVoiceModelStatus =
 
 const UNKNOWN_STATUS: LocalVoiceModelStatus = { kind: "unknown" };
 
+// Used only for a result that predates backend-aware completion markers (or
+// a test fake that omits `backendVariant`); never written by the real worker.
+const UNSPECIFIED_BACKEND_VARIANT = "unspecified";
+
 /** The subset of the `Storage` interface the completion marker needs; satisfied by `localStorage` or a test fake. */
 export type LocalVoiceReadyMarkerStore = {
   getItem(key: string): string | null;
@@ -24,8 +30,22 @@ export type LocalVoiceReadyMarkerStore = {
   removeItem(key: string): void;
 };
 
-function readyMarkerKey(modelId: ExowattLocalVoiceModel): string {
-  return `p3.localVoiceModel.ready.${modelId}`;
+/**
+ * Keyed by model id *and* resolved backend variant (Whisper's weights differ
+ * by backend). A pre-existing variant-less marker simply never matches here.
+ */
+function readyMarkerKey(modelId: ExowattLocalVoiceModel, backendVariant: string): string {
+  return `p3.localVoiceModel.ready.${modelId}.${backendVariant}`;
+}
+
+/** Every backend variant this model could ever be downloaded under, for clearing markers on delete. */
+function allBackendVariantsFor(modelId: ExowattLocalVoiceModel): readonly string[] {
+  const model = localVoiceModelDefinition(modelId);
+  return [
+    backendVariantKey({ device: "webgpu", dtype: model.dtype.webgpu }),
+    backendVariantKey({ device: "wasm", dtype: model.dtype.wasm }),
+    UNSPECIFIED_BACKEND_VARIANT,
+  ];
 }
 
 /** In a non-browser test environment (no `localStorage`), falls back to an in-memory map for the session. */
@@ -50,6 +70,11 @@ export class LocalModelStatusStore {
   private readonly readyMarkers: LocalVoiceReadyMarkerStore;
   private readonly statuses = new Map<ExowattLocalVoiceModel, LocalVoiceModelStatus>();
   private readonly listeners = new Set<() => void>();
+  // Shared by concurrent `refresh()` callers for the same model (including a
+  // caller that only discovers the check already in flight, e.g. a recording
+  // starting while an eager status check from mount is still running) so
+  // they all wait for the one real check instead of racing or no-op'ing.
+  private readonly inFlightRefreshes = new Map<ExowattLocalVoiceModel, Promise<void>>();
 
   constructor(
     client: LocalTranscriptionClientLike,
@@ -81,25 +106,37 @@ export class LocalModelStatusStore {
     return this.getSnapshot(modelId).kind === "ready";
   }
 
+  /**
+   * Shares its in-flight promise: a second `refresh()` for a model already
+   * `"checking"` awaits that same check instead of starting another or
+   * returning immediately with a stale answer.
+   */
   async refresh(modelId: ExowattLocalVoiceModel): Promise<void> {
     const current = this.getSnapshot(modelId);
-    if (
-      current.kind === "checking" ||
-      current.kind === "downloading" ||
-      current.kind === "deleting"
-    ) {
-      return;
+    if (current.kind === "downloading" || current.kind === "deleting") return;
+    const existing = this.inFlightRefreshes.get(modelId);
+    if (existing) return existing;
+    const run = this.performRefresh(modelId);
+    this.inFlightRefreshes.set(modelId, run);
+    try {
+      await run;
+    } finally {
+      this.inFlightRefreshes.delete(modelId);
     }
+  }
+
+  private async performRefresh(modelId: ExowattLocalVoiceModel): Promise<void> {
     this.set(modelId, { kind: "checking" });
     try {
       const result = await this.transcriptionClient.status(modelId);
+      const key = readyMarkerKey(modelId, result.backendVariant ?? UNSPECIFIED_BACKEND_VARIANT);
       // `result.cached` is true once a download starts, not once it
       // finishes; require the marker `download()` only writes on success too.
-      const hasReadyMarker = this.readyMarkers.getItem(readyMarkerKey(modelId)) !== null;
+      const hasReadyMarker = this.readyMarkers.getItem(key) !== null;
       if (result.cached && hasReadyMarker) {
         this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
       } else {
-        if (hasReadyMarker) this.readyMarkers.removeItem(readyMarkerKey(modelId));
+        if (hasReadyMarker) this.readyMarkers.removeItem(key);
         this.set(modelId, { kind: "not-downloaded" });
       }
     } catch (error) {
@@ -118,7 +155,8 @@ export class LocalModelStatusStore {
       const result = await this.transcriptionClient.download(modelId, (progress) => {
         this.set(modelId, { kind: "downloading", progress });
       });
-      this.readyMarkers.setItem(readyMarkerKey(modelId), "1");
+      const key = readyMarkerKey(modelId, result.backendVariant ?? UNSPECIFIED_BACKEND_VARIANT);
+      this.readyMarkers.setItem(key, "1");
       this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
     } catch (error) {
       this.set(modelId, {
@@ -134,7 +172,12 @@ export class LocalModelStatusStore {
     this.set(modelId, { kind: "deleting" });
     try {
       await this.transcriptionClient.deleteModel(modelId);
-      this.readyMarkers.removeItem(readyMarkerKey(modelId));
+      // The deleted model may have been marked ready under any backend
+      // variant across past sessions; clear every possible key, not just the
+      // currently-known one.
+      for (const backendVariant of allBackendVariantsFor(modelId)) {
+        this.readyMarkers.removeItem(readyMarkerKey(modelId, backendVariant));
+      }
       this.set(modelId, { kind: "not-downloaded" });
     } catch (error) {
       this.set(modelId, {

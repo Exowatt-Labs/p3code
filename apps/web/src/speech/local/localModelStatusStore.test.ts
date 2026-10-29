@@ -1,7 +1,13 @@
 import { expect, it } from "vite-plus/test";
+import { backendVariantKey } from "./deviceCapabilities";
 import { LocalModelStatusStore, type LocalVoiceReadyMarkerStore } from "./localModelStatusStore";
 import type { LocalTranscriptionClientLike } from "./localTranscriptionClient";
+import { LOCAL_VOICE_MODELS } from "./models";
 import type { AggregatedDownloadProgress } from "./progressAggregator";
+
+const whisper = LOCAL_VOICE_MODELS["whisper-large-v3-turbo"];
+const webgpuVariant = backendVariantKey({ device: "webgpu", dtype: whisper.dtype.webgpu });
+const wasmVariant = backendVariantKey({ device: "wasm", dtype: whisper.dtype.wasm });
 
 function createFakeClient(overrides: Partial<LocalTranscriptionClientLike> = {}) {
   const fake: LocalTranscriptionClientLike = {
@@ -35,7 +41,7 @@ it("starts unknown and resolves to not-downloaded after a refresh finds nothing 
 it("resolves to ready with the cached size when a refresh finds the model cached and completion-marked", async () => {
   const store = new LocalModelStatusStore(
     createFakeClient({ status: async () => ({ cached: true, sizeBytes: 161_061_273 }) }),
-    createFakeMarkerStore(["p3.localVoiceModel.ready.moonshine-base"]),
+    createFakeMarkerStore(["p3.localVoiceModel.ready.moonshine-base.unspecified"]),
   );
 
   await store.refresh("moonshine-base");
@@ -58,7 +64,7 @@ it("treats a cached-but-unmarked (partial) download as not-downloaded and clears
 });
 
 it("clears a stale completion marker when the cache no longer has the model", async () => {
-  const markers = createFakeMarkerStore(["p3.localVoiceModel.ready.moonshine-base"]);
+  const markers = createFakeMarkerStore(["p3.localVoiceModel.ready.moonshine-base.unspecified"]);
   const store = new LocalModelStatusStore(
     createFakeClient({ status: async () => ({ cached: false, sizeBytes: 0 }) }),
     markers,
@@ -66,7 +72,7 @@ it("clears a stale completion marker when the cache no longer has the model", as
 
   await store.refresh("moonshine-base");
   expect(store.getSnapshot("moonshine-base")).toEqual({ kind: "not-downloaded" });
-  expect(markers.getItem("p3.localVoiceModel.ready.moonshine-base")).toBeNull();
+  expect(markers.getItem("p3.localVoiceModel.ready.moonshine-base.unspecified")).toBeNull();
 });
 
 it("writes the completion marker only once a download fully resolves, and it survives a fresh store instance", async () => {
@@ -78,7 +84,7 @@ it("writes the completion marker only once a download fully resolves, and it sur
   const firstSessionStore = new LocalModelStatusStore(client, markers);
 
   await firstSessionStore.download("moonshine-base");
-  expect(markers.getItem("p3.localVoiceModel.ready.moonshine-base")).toBe("1");
+  expect(markers.getItem("p3.localVoiceModel.ready.moonshine-base.unspecified")).toBe("1");
 
   // A fresh store instance (simulating a restart) sharing the same persisted
   // marker store must recognize the model as ready without re-downloading.
@@ -155,7 +161,7 @@ it("does not start a second download while one is already in flight", async () =
 
 it("deletes a ready model back to not-downloaded and clears its completion marker", async () => {
   let deleteCalls = 0;
-  const markers = createFakeMarkerStore(["p3.localVoiceModel.ready.moonshine-base"]);
+  const markers = createFakeMarkerStore(["p3.localVoiceModel.ready.moonshine-base.unspecified"]);
   const store = new LocalModelStatusStore(
     createFakeClient({
       status: async () => ({ cached: true, sizeBytes: 500 }),
@@ -171,7 +177,7 @@ it("deletes a ready model back to not-downloaded and clears its completion marke
   await store.delete("moonshine-base");
   expect(store.getSnapshot("moonshine-base")).toEqual({ kind: "not-downloaded" });
   expect(deleteCalls).toBe(1);
-  expect(markers.getItem("p3.localVoiceModel.ready.moonshine-base")).toBeNull();
+  expect(markers.getItem("p3.localVoiceModel.ready.moonshine-base.unspecified")).toBeNull();
 });
 
 it("tracks models independently", async () => {
@@ -182,11 +188,116 @@ it("tracks models independently", async () => {
           ? { cached: true, sizeBytes: 100 }
           : { cached: false, sizeBytes: 0 },
     }),
-    createFakeMarkerStore(["p3.localVoiceModel.ready.whisper-large-v3-turbo"]),
+    createFakeMarkerStore(["p3.localVoiceModel.ready.whisper-large-v3-turbo.unspecified"]),
   );
 
   await Promise.all([store.refresh("moonshine-base"), store.refresh("whisper-large-v3-turbo")]);
 
   expect(store.getSnapshot("moonshine-base")).toEqual({ kind: "not-downloaded" });
   expect(store.getSnapshot("whisper-large-v3-turbo")).toEqual({ kind: "ready", sizeBytes: 100 });
+});
+
+it("keys the completion marker by backend variant, not just model id, so a different backend's marker never counts", async () => {
+  // Finding: Whisper's cache weights differ by backend (q4f16 webgpu vs q8
+  // wasm). A marker written for webgpu must not make a wasm-resolved status
+  // report ready, and vice versa.
+  const markers = createFakeMarkerStore([
+    `p3.localVoiceModel.ready.whisper-large-v3-turbo.${webgpuVariant}`,
+  ]);
+  const store = new LocalModelStatusStore(
+    createFakeClient({
+      status: async () => ({ cached: true, sizeBytes: 500, backendVariant: wasmVariant }),
+    }),
+    markers,
+  );
+
+  await store.refresh("whisper-large-v3-turbo");
+  expect(store.getSnapshot("whisper-large-v3-turbo")).toEqual({ kind: "not-downloaded" });
+  expect(store.isReady("whisper-large-v3-turbo")).toBe(false);
+});
+
+it("reports ready once refresh resolves to the same backend variant that was downloaded", async () => {
+  const markers = createFakeMarkerStore();
+  const store = new LocalModelStatusStore(
+    createFakeClient({
+      download: async () => ({ sizeBytes: 500, backendVariant: wasmVariant }),
+    }),
+    markers,
+  );
+
+  await store.download("whisper-large-v3-turbo");
+  expect(markers.getItem(`p3.localVoiceModel.ready.whisper-large-v3-turbo.${wasmVariant}`)).toBe(
+    "1",
+  );
+
+  const freshStore = new LocalModelStatusStore(
+    createFakeClient({
+      status: async () => ({ cached: true, sizeBytes: 500, backendVariant: wasmVariant }),
+    }),
+    markers,
+  );
+  await freshStore.refresh("whisper-large-v3-turbo");
+  expect(freshStore.getSnapshot("whisper-large-v3-turbo")).toEqual({
+    kind: "ready",
+    sizeBytes: 500,
+  });
+});
+
+it("ignores a marker written under the old variant-less key format rather than migrating it", async () => {
+  const markers = createFakeMarkerStore(["p3.localVoiceModel.ready.whisper-large-v3-turbo"]);
+  const store = new LocalModelStatusStore(
+    createFakeClient({
+      status: async () => ({ cached: true, sizeBytes: 500, backendVariant: wasmVariant }),
+    }),
+    markers,
+  );
+
+  await store.refresh("whisper-large-v3-turbo");
+  expect(store.getSnapshot("whisper-large-v3-turbo")).toEqual({ kind: "not-downloaded" });
+});
+
+it("clears every backend variant's marker on delete, even one downloaded under a different variant than currently resolved", async () => {
+  const markers = createFakeMarkerStore([
+    `p3.localVoiceModel.ready.whisper-large-v3-turbo.${webgpuVariant}`,
+  ]);
+  const store = new LocalModelStatusStore(
+    createFakeClient({
+      status: async () => ({ cached: true, sizeBytes: 500, backendVariant: webgpuVariant }),
+      deleteModel: async () => ({ freedBytes: 500 }),
+    }),
+    markers,
+  );
+  await store.refresh("whisper-large-v3-turbo");
+  expect(store.isReady("whisper-large-v3-turbo")).toBe(true);
+
+  await store.delete("whisper-large-v3-turbo");
+  expect(
+    markers.getItem(`p3.localVoiceModel.ready.whisper-large-v3-turbo.${webgpuVariant}`),
+  ).toBeNull();
+  expect(
+    markers.getItem(`p3.localVoiceModel.ready.whisper-large-v3-turbo.${wasmVariant}`),
+  ).toBeNull();
+});
+
+it("shares one in-flight status check across concurrent refresh() calls for the same model", async () => {
+  let statusCalls = 0;
+  const { promise, resolve } = Promise.withResolvers<{ cached: boolean; sizeBytes: number }>();
+  const store = new LocalModelStatusStore(
+    createFakeClient({
+      status: async () => {
+        statusCalls++;
+        return promise;
+      },
+    }),
+  );
+
+  const first = store.refresh("moonshine-base");
+  expect(store.getSnapshot("moonshine-base")).toEqual({ kind: "checking" });
+  const second = store.refresh("moonshine-base");
+
+  resolve({ cached: false, sizeBytes: 0 });
+  await Promise.all([first, second]);
+
+  expect(statusCalls).toBe(1);
+  expect(store.getSnapshot("moonshine-base")).toEqual({ kind: "not-downloaded" });
 });

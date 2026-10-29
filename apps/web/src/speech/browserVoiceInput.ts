@@ -213,13 +213,11 @@ export function createBrowserVoiceInputPlatform(input: {
       const localModelId = input.getLocalVoiceModelId();
       const engine = input.getVoiceTranscriptionEngine();
       // After a page reload the status store starts "unknown" until Settings
-      // is opened; without this, engine "local" would silently fall back to
-      // cloud forever even with a fully cached model. One cheap Cache Storage
-      // check before recording starts is enough to catch up.
-      if (
-        engine === "local" &&
-        localModelStatusStore.getSnapshot(localModelId).kind === "unknown"
-      ) {
+      // is opened; catch up with one cheap status check. Also await a check
+      // already in flight ("checking", e.g. the eager refresh on mount) via
+      // `refresh()`'s shared promise, so `useLocal` never decides early.
+      const statusKind = localModelStatusStore.getSnapshot(localModelId).kind;
+      if (engine === "local" && (statusKind === "unknown" || statusKind === "checking")) {
         await localModelStatusStore.refresh(localModelId);
       }
       const useLocal = engine === "local" && isLocalVoiceModelReady(localModelId);

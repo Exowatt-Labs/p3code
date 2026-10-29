@@ -540,6 +540,10 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Local dictation model",
     to: "/settings/general",
     searchTerms: ["voice input speech transcription moonshine whisper download delete model size"],
+    // exowatt: the model row only mounts once the cloud-only-by-default engine
+    // is switched to "local" (ExowattDictationSection); fall back to the
+    // always-mounted engine row, same pattern as "interface-font" below.
+    targetId: "dictation-engine",
   },
   {
     id: "composer-collapse",
