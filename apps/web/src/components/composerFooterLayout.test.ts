@@ -5,7 +5,17 @@ import {
   resolveComposerTimelineInset,
   resolveRestingComposerControlsLayout,
   resolveRestingComposerControlsNaturalWidth,
+  shouldUseRestingComposerLayout,
 } from "./composerFooterLayout";
+
+const RESTING_ELIGIBLE_INPUT = {
+  isExistingThread: true,
+  isMobileViewport: false,
+  isScrollCollapsed: true,
+  hasExpandedChrome: false,
+  hasMultilinePrompt: false,
+  timelineOverflows: true,
+};
 
 describe("resolveComposerTimelineInset", () => {
   it("keeps timeline padding stable when the model-only strip appears on collapse", () => {
@@ -57,6 +67,21 @@ describe("resolveComposerTimelineInset", () => {
         isResting: true,
       }),
     ).toBe(collapsed);
+  });
+});
+
+describe("shouldUseRestingComposerLayout", () => {
+  it("rests an existing, scroll-collapsed, single-line thread with no expanded chrome", () => {
+    expect(shouldUseRestingComposerLayout(RESTING_ELIGIBLE_INPUT)).toBe(true);
+  });
+
+  it("stays expanded while voice input is active, even scroll-collapsed", () => {
+    // Active voice input (recording/transcribing) is folded into the caller's
+    // `hasExpandedChrome`, so the resting layout never clips the speech preview
+    // to its one-line `max-h-8` chrome.
+    expect(
+      shouldUseRestingComposerLayout({ ...RESTING_ELIGIBLE_INPUT, hasExpandedChrome: true }),
+    ).toBe(false);
   });
 });
 

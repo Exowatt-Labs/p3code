@@ -60,7 +60,11 @@ import {
   pastedPathQueryLength,
 } from "~/composer-logic";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { caretLineDirection, ComposerTextDirectionExtension } from "~/composer-text-direction";
+import {
+  caretLineDirection,
+  ComposerTextDirectionExtension,
+  resolveParagraphDirections,
+} from "~/composer-text-direction";
 import {
   collectComposerPromptInlineTokens,
   selectionTouchesMentionBoundary,
@@ -791,19 +795,43 @@ function replaceSkillChips(
   editor.view.dispatch(transaction);
 }
 
+type SpeechPreviewParagraph = {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+};
+
+/** Lines the overlay mirrors as paragraphs, matching the literal-mode editor's own `value.split("\n")`. */
+function speechPreviewParagraphs(text: string): SpeechPreviewParagraph[] {
+  let offset = 0;
+  return text.split("\n").map((line) => {
+    const start = offset;
+    offset += line.length + 1;
+    return { text: line, start, end: start + line.length };
+  });
+}
+
+function clampToParagraph(position: number, paragraph: SpeechPreviewParagraph): number {
+  return Math.max(0, Math.min(paragraph.text.length, position - paragraph.start));
+}
+
 /**
  * Read-only mirror shown in place of the frozen editor while `speechPreview`
- * is active: plain text, not the rich doc, since the editor stays disabled
- * for the whole recording. `aria-hidden` — `ComposerSpeechStatus`'s live
- * region already carries the full text to assistive tech.
+ * is active. It is the accessible draft while recording — the caller marks
+ * the hidden editor `aria-hidden` so assistive tech sees one copy, not two.
  */
 function ComposerSpeechPreviewOverlay(props: { preview: SpeechPreview; className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<HTMLSpanElement>(null);
   const { text, highlightStart, highlightEnd } = props.preview;
-  const before = text.slice(0, highlightStart);
-  const provisional = text.slice(highlightStart, highlightEnd);
-  const after = text.slice(highlightEnd);
+  const paragraphs = speechPreviewParagraphs(text);
+  const directions = resolveParagraphDirections(paragraphs.map((paragraph) => paragraph.text));
+  // The provisional run can straddle a paragraph break; mark the one actually
+  // holding `highlightEnd` so the auto-scroll effect tracks the right node.
+  const markerParagraphIndex = Math.max(
+    0,
+    paragraphs.findIndex((paragraph) => highlightEnd <= paragraph.end),
+  );
 
   // oxlint-disable-next-line t3code/react-effect-budget -- scrolls the preview to the newest dictated words on every render, since the marker's own position already reflects the latest text
   useLayoutEffect(() => {
@@ -822,18 +850,35 @@ function ComposerSpeechPreviewOverlay(props: { preview: SpeechPreview; className
     <div
       ref={containerRef}
       data-testid="composer-speech-preview"
-      aria-hidden="true"
+      role="textbox"
+      aria-readonly="true"
+      aria-multiline="true"
+      aria-label="Message draft with dictation in progress"
       className={props.className}
     >
-      {before}
-      <span
-        data-testid="composer-speech-preview-provisional"
-        className="text-secondary-label italic underline decoration-dotted decoration-1 underline-offset-4"
-      >
-        {provisional}
-      </span>
-      <span ref={markerRef} />
-      {after}
+      {paragraphs.map((paragraph, index) => {
+        const localStart = clampToParagraph(highlightStart, paragraph);
+        const localEnd = Math.max(localStart, clampToParagraph(highlightEnd, paragraph));
+        const before = paragraph.text.slice(0, localStart);
+        const provisional = paragraph.text.slice(localStart, localEnd);
+        const after = paragraph.text.slice(localEnd);
+        const isEmptyLine = before.length === 0 && provisional.length === 0 && after.length === 0;
+        return (
+          // oxlint-disable-next-line react/no-array-index-key -- paragraphs are positional lines of one text snapshot, not a reorderable list
+          <div key={index} dir={directions[index] ?? undefined}>
+            {before}
+            <span
+              data-testid="composer-speech-preview-provisional"
+              className="text-secondary-label italic underline decoration-dotted decoration-1 underline-offset-4"
+            >
+              {provisional}
+            </span>
+            {index === markerParagraphIndex ? <span ref={markerRef} /> : null}
+            {after}
+            {isEmptyLine ? <br /> : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1847,6 +1892,7 @@ function ComposerPromptEditorTiptapInner(
             ) : null}
             <EditorContent
               editor={editor}
+              aria-hidden={speechPreview ? "true" : undefined}
               className={
                 speechPreview ? "pointer-events-none invisible absolute inset-0" : undefined
               }

@@ -50,6 +50,28 @@ it("shows the provisional transcript merged into the draft at the final commit's
   expect(editor.element().textContent).toBe("Hello world");
 });
 
+it("exposes the overlay as the accessible read-only draft and hides the frozen editor from assistive tech", async () => {
+  await using screen = await render(
+    <Composer value="Hello world" speechPreview={helloWorldPreview} />,
+  );
+
+  const overlay = screen.getByRole("textbox", {
+    name: "Message draft with dictation in progress",
+  });
+  await expect.element(overlay).toHaveAttribute("aria-readonly", "true");
+  await expect.element(overlay).toHaveAttribute("aria-multiline", "true");
+  await expect.element(overlay).toHaveTextContent("Hello the purple hedgehog world");
+
+  // The frozen editor stays mounted (so recording can end mid-render without a
+  // remount) but must not also be visible to a screen reader while the overlay
+  // speaks for it.
+  const editor = screen.getByTestId("composer-editor");
+  expect(editor.element().closest('[aria-hidden="true"]')).not.toBeNull();
+
+  await screen.rerender(<Composer value="Hello world" speechPreview={null} />);
+  expect(editor.element().closest('[aria-hidden="true"]')).toBeNull();
+});
+
 it("leaves the draft untouched when the preview is cleared, as on cancel", async () => {
   await using screen = await render(
     <Composer value="Hello world" speechPreview={helloWorldPreview} />,
@@ -60,6 +82,23 @@ it("leaves the draft untouched when the preview is cleared, as on cancel", async
   await expect.element(screen.getByTestId("composer-speech-preview")).not.toBeInTheDocument();
   const editor = screen.getByTestId("composer-editor");
   expect(editor.element().textContent).toBe("Hello world");
+});
+
+it("preserves each paragraph's own text direction, matching the editor's per-block resolver", async () => {
+  // A Hebrew paragraph between two English ones: each line keeps its own
+  // direction instead of the whole merged draft going one way.
+  const preview: Preview = {
+    text: "Fix the bug\nתקן את הבאג\nDone",
+    highlightStart: 0,
+    highlightEnd: 0,
+  };
+  await using screen = await render(<Composer value={preview.text} speechPreview={preview} />);
+
+  const overlay = screen.getByTestId("composer-speech-preview").element();
+  const paragraphDirs = Array.from(overlay.children).map(
+    (paragraph) => (paragraph as HTMLElement).dir,
+  );
+  expect(paragraphDirs).toEqual(["ltr", "rtl", "ltr"]);
 });
 
 it("renders the editor normally when there is no live preview", async () => {
