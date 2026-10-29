@@ -17,6 +17,28 @@ export type LocalVoiceModelStatus =
 
 const UNKNOWN_STATUS: LocalVoiceModelStatus = { kind: "unknown" };
 
+/** The subset of the `Storage` interface the completion marker needs; satisfied by `localStorage` or a test fake. */
+export type LocalVoiceReadyMarkerStore = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+};
+
+function readyMarkerKey(modelId: ExowattLocalVoiceModel): string {
+  return `p3.localVoiceModel.ready.${modelId}`;
+}
+
+/** In a non-browser test environment (no `localStorage`), falls back to an in-memory map for the session. */
+function createDefaultReadyMarkerStore(): LocalVoiceReadyMarkerStore {
+  if (typeof localStorage !== "undefined") return localStorage;
+  const memory = new Map<string, string>();
+  return {
+    getItem: (key) => memory.get(key) ?? null,
+    setItem: (key, value) => void memory.set(key, value),
+    removeItem: (key) => void memory.delete(key),
+  };
+}
+
 /**
  * One reactive status per model, shared by the Settings UI (download/delete
  * buttons and progress bar) and the composer (which only uses local
@@ -25,11 +47,16 @@ const UNKNOWN_STATUS: LocalVoiceModelStatus = { kind: "unknown" };
  */
 export class LocalModelStatusStore {
   private readonly transcriptionClient: LocalTranscriptionClientLike;
+  private readonly readyMarkers: LocalVoiceReadyMarkerStore;
   private readonly statuses = new Map<ExowattLocalVoiceModel, LocalVoiceModelStatus>();
   private readonly listeners = new Set<() => void>();
 
-  constructor(client: LocalTranscriptionClientLike) {
+  constructor(
+    client: LocalTranscriptionClientLike,
+    readyMarkers: LocalVoiceReadyMarkerStore = createDefaultReadyMarkerStore(),
+  ) {
     this.transcriptionClient = client;
+    this.readyMarkers = readyMarkers;
   }
 
   private emit(): void {
@@ -66,10 +93,19 @@ export class LocalModelStatusStore {
     this.set(modelId, { kind: "checking" });
     try {
       const result = await this.transcriptionClient.status(modelId);
-      this.set(
-        modelId,
-        result.cached ? { kind: "ready", sizeBytes: result.sizeBytes } : { kind: "not-downloaded" },
-      );
+      // Cache Storage having *some* entries for the repo (`result.cached`)
+      // only means a download started, not that it finished - a page refresh
+      // mid-download otherwise reads as "ready". The completion marker is
+      // only ever written after `download()` resolves successfully, so
+      // require both; a stale marker with no matching cache entries (e.g. the
+      // browser evicted the cache) is cleared rather than reported ready.
+      const hasReadyMarker = this.readyMarkers.getItem(readyMarkerKey(modelId)) !== null;
+      if (result.cached && hasReadyMarker) {
+        this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
+      } else {
+        if (hasReadyMarker) this.readyMarkers.removeItem(readyMarkerKey(modelId));
+        this.set(modelId, { kind: "not-downloaded" });
+      }
     } catch (error) {
       this.set(modelId, {
         kind: "error",
@@ -86,6 +122,7 @@ export class LocalModelStatusStore {
       const result = await this.transcriptionClient.download(modelId, (progress) => {
         this.set(modelId, { kind: "downloading", progress });
       });
+      this.readyMarkers.setItem(readyMarkerKey(modelId), "1");
       this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
     } catch (error) {
       this.set(modelId, {
@@ -101,6 +138,7 @@ export class LocalModelStatusStore {
     this.set(modelId, { kind: "deleting" });
     try {
       await this.transcriptionClient.deleteModel(modelId);
+      this.readyMarkers.removeItem(readyMarkerKey(modelId));
       this.set(modelId, { kind: "not-downloaded" });
     } catch (error) {
       this.set(modelId, {

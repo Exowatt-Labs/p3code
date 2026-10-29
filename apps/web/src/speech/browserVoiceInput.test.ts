@@ -163,6 +163,12 @@ it("refreshes an unknown local model status at recording start, then uses the lo
   // opened, which must not silently fall back to cloud forever.
   const modelId = "whisper-large-v3-turbo";
   expect(localModelStatusStore.getSnapshot(modelId)).toEqual({ kind: "unknown" });
+  // Simulate a model that finished downloading and was marked ready in an
+  // earlier session; this test only cares that an "unknown" store catches up.
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 161_061_273 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+
   const statusSpy = vi
     .spyOn(localTranscriptionClient, "status")
     .mockResolvedValue({ cached: true, sizeBytes: 161_061_273 });
