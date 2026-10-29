@@ -27,9 +27,9 @@ describe("ComposerSpeechRecordingPill", () => {
     await expect
       .element(screen.getByRole("button", { name: "Dismiss voice input error" }))
       .toBeInTheDocument();
-    await expect
-      .element(screen.getByRole("button", { name: "Finish voice input" }))
-      .not.toBeInTheDocument();
+    // The confirm control would be labelled with the error text, so assert the dismiss button
+    // is the only control rather than looking for a specific confirm label.
+    expect(screen.getByRole("button").elements()).toHaveLength(1);
   });
 
   it("keeps the plain mic button hidden while the error pill would be shown", async () => {
