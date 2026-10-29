@@ -22,9 +22,6 @@ allowBuilds:
   node-pty: true
   # Ships N-API prebuilds; its install script only rebuilds from source.
   objc-js: false
-  # transformers.js (local dictation) peer-optional native backend; unused here, the
-  # worker runs onnxruntime-web only. Its install script downloads an ~80 MB native addon.
-  onnxruntime-node: false
   # transformers.js dependency; postinstall only prints a deprecation notice.
   protobufjs: false
   "react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.16-558767d9.tgz": true
@@ -230,6 +227,10 @@ minimumReleaseAgeExclude:
   - "@pierre/theming@1.0.2"
 
 overrides:
+  # transformers.js (local dictation) only runs in the browser here; drop its Node-only
+  # native backends so they are neither installed nor counted as shipped dependencies.
+  "@huggingface/transformers>onnxruntime-node": "-"
+  "@huggingface/transformers>sharp": "-"
   # Pin every patched package, including transitive dependencies, so lockfile-free
   # release installs cannot drift past the patch. Update these with patchedDependencies.
   react-native-image-viewing: 0.2.2

@@ -310,6 +310,41 @@ describe("third-party license generation", () => {
     ).rejects.toThrow("does not include a license or notice file");
   });
 
+  it("skips a dependency edge the package manager removes", async () => {
+    const fixture = await createFixture();
+    const nativeRoot = NodePath.join(fixture.root, "node_modules", "native-only");
+    await writeJson(NodePath.join(fixture.dependencyRoot, "package.json"), {
+      name: "demo-dependency",
+      version: "1.2.3",
+      license: "MIT",
+      main: "index.js",
+      repository: "example/demo-dependency",
+      dependencies: { "native-only": "1.0.0" },
+    });
+    // Hoisted copy with no notice: collecting it would fail the build.
+    await writeJson(NodePath.join(nativeRoot, "package.json"), {
+      name: "native-only",
+      version: "1.0.0",
+      license: "LGPL-3.0-or-later",
+      main: "index.js",
+    });
+    await NodeFSP.writeFile(NodePath.join(nativeRoot, "index.js"), "export {};\n", "utf8");
+    const config = JSON.parse(await NodeFSP.readFile(fixture.configFile, "utf8")) as object;
+    await writeJson(fixture.configFile, {
+      ...config,
+      excludedDependencies: [
+        { parent: "demo-dependency", dependency: "native-only", reason: "pnpm override" },
+      ],
+    });
+
+    const manifest = await generateThirdPartyLicenseManifest({
+      configFile: fixture.configFile,
+      packageManifests: [{ bundle: "web", path: fixture.appManifest }],
+    });
+
+    expect(manifest.entries.map((entry) => entry.name)).toEqual(["demo-asset", "demo-dependency"]);
+  });
+
   it("collects nested notices even when a package also has a root license", async () => {
     const fixture = await createFixture();
     await NodeFSP.mkdir(NodePath.join(fixture.dependencyRoot, "dist", "third-party"), {
