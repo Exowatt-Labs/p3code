@@ -8,6 +8,7 @@ import {
   type VoiceDraftSnapshot,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
+import { useClientSettings } from "../hooks/useSettings";
 import { usePreparedConnection } from "../state/session";
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 
@@ -31,6 +32,10 @@ type HookInput = {
 
 export function useEnvironmentSpeechInput(input: HookInput) {
   const prepared = Option.getOrNull(usePreparedConnection(input.environmentId));
+  const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
+  const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
+  const latestVoiceSettingsRef = useRef({ engine, localModelId });
+  latestVoiceSettingsRef.current = { engine, localModelId };
   const [controllerState, setControllerState] = useState({
     prepared,
     value: INITIAL_STATE,
@@ -67,6 +72,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const platform = createBrowserVoiceInputPlatform({
       prepared,
       getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => latestVoiceSettingsRef.current.engine,
+      getLocalVoiceModelId: () => latestVoiceSettingsRef.current.localModelId,
       onLevel: setLevel,
       onDurationLimit: () => void controller.stop(),
       onError: (message) => {

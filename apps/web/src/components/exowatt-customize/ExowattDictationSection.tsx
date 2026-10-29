@@ -1,0 +1,181 @@
+import type {
+  ExowattLocalVoiceModel,
+  ExowattVoiceTranscriptionEngine,
+} from "@t3tools/contracts/settings";
+
+import { useEffect } from "react";
+
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
+import { LOCAL_VOICE_MODELS, localVoiceModelDefinition } from "../../speech/local/models";
+import {
+  localModelStatusStore,
+  useLocalVoiceModelStatus,
+} from "../../speech/local/localModelStatusStore";
+import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
+import { searchableSetting } from "../settings/settingsSearch";
+import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+
+/*
+ * Exowatt: Settings › General › Dictation. See docs/internals/voice-input.md
+ * ("Desktop and web: cloud or local transcription (P3)") for the design this
+ * implements. Engine and model are per-device client settings: dictation runs
+ * entirely in this browser/desktop install, so there is nothing to sync.
+ */
+
+const ENGINE_LABELS: Record<ExowattVoiceTranscriptionEngine, string> = {
+  cloud: "Cloud (Exowatt gateway)",
+  local: "Local (on this device)",
+};
+
+function formatBytes(bytes: number): string {
+  if (bytes <= 0) return "0 MB";
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${Math.round(mb)} MB`;
+}
+
+function modelStatusLabel(
+  modelId: ExowattLocalVoiceModel,
+  status: ReturnType<typeof useLocalVoiceModelStatus>,
+): string {
+  const definition = localVoiceModelDefinition(modelId);
+  switch (status.kind) {
+    case "ready":
+      return `Ready (${formatBytes(status.sizeBytes)})`;
+    case "downloading": {
+      const total = status.progress.total > 0 ? status.progress.total : definition.approxSizeBytes;
+      const percent = total > 0 ? Math.round((status.progress.downloaded / total) * 100) : 0;
+      return `Downloading ${percent}%`;
+    }
+    case "deleting":
+      return "Deleting\u2026";
+    case "checking":
+      return "Checking\u2026";
+    case "error":
+      return status.message;
+    case "not-downloaded":
+    case "unknown":
+    default:
+      return "Not downloaded";
+  }
+}
+
+function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }) {
+  const definition = localVoiceModelDefinition(modelId);
+  const status = useLocalVoiceModelStatus(modelId);
+
+  useEffect(() => {
+    if (status.kind === "unknown") void localModelStatusStore.refresh(modelId);
+  }, [modelId, status.kind]);
+
+  const isBusy =
+    status.kind === "downloading" || status.kind === "deleting" || status.kind === "checking";
+  const isReady = status.kind === "ready";
+
+  return (
+    <SettingsRow
+      {...searchableSetting("dictation-model")}
+      title={definition.label}
+      description={`${definition.language} \u00b7 ${definition.license} \u00b7 ~${formatBytes(
+        definition.approxSizeBytes,
+      )} \u00b7 ${modelStatusLabel(modelId, status)}`}
+      control={
+        isReady ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void localModelStatusStore.delete(modelId)}
+            disabled={isBusy}
+          >
+            Delete
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void localModelStatusStore.download(modelId)}
+            disabled={isBusy}
+          >
+            {status.kind === "downloading" ? "Downloading\u2026" : "Download"}
+          </Button>
+        )
+      }
+    />
+  );
+}
+
+export function ExowattDictationSection() {
+  const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
+  const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
+
+  return (
+    <SettingsSection id="dictation" title="Dictation">
+      <SettingsRow
+        {...searchableSetting("dictation-engine")}
+        title="Dictation"
+        description="Choose where voice recordings are transcribed. Local transcription needs a one-time model download and keeps working offline."
+        control={
+          <Select
+            value={engine}
+            onValueChange={(value) => {
+              if (value === "cloud" || value === "local") {
+                updateClientSettings({ "exowatt.voiceTranscriptionEngine": value });
+                if (value === "local") void localModelStatusStore.download(localModelId);
+              }
+            }}
+          >
+            <SelectTrigger size="sm" className="w-full sm:w-64" aria-label="Dictation engine">
+              <SelectValue>{ENGINE_LABELS[engine]}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem hideIndicator value="cloud">
+                {ENGINE_LABELS.cloud}
+              </SelectItem>
+              <SelectItem hideIndicator value="local">
+                {ENGINE_LABELS.local}
+              </SelectItem>
+            </SelectPopup>
+          </Select>
+        }
+      />
+
+      {engine === "local" ? (
+        <SettingsRow
+          title="Local model"
+          description="Switch which on-device model local dictation uses."
+          control={
+            <Select
+              value={localModelId}
+              onValueChange={(value) => {
+                if (value in LOCAL_VOICE_MODELS) {
+                  updateClientSettings({
+                    "exowatt.localVoiceModel": value as ExowattLocalVoiceModel,
+                  });
+                  void localModelStatusStore.download(value as ExowattLocalVoiceModel);
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-64"
+                aria-label="Local dictation model"
+              >
+                <SelectValue>{localVoiceModelDefinition(localModelId).label}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {Object.values(LOCAL_VOICE_MODELS).map((model) => (
+                  <SelectItem hideIndicator key={model.id} value={model.id}>
+                    {model.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+      ) : null}
+
+      {engine === "local" ? <LocalModelRow modelId={localModelId} /> : null}
+    </SettingsSection>
+  );
+}
