@@ -11,6 +11,25 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 const WAVEFORM_BAR_COUNT = 28;
 const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) => String(index));
 
+/** How much of the preview's *tail* the narrow pill shows, so the newest words (where the text keeps growing) stay visible instead of the oldest. */
+const PARTIAL_PREVIEW_TAIL_CHARS = 60;
+
+function partialTextPreview(text: string): string {
+  // `Array.from` splits by code point, not UTF-16 code unit, so a tail slice
+  // never cuts a surrogate pair in half.
+  const characters = Array.from(text);
+  if (characters.length <= PARTIAL_PREVIEW_TAIL_CHARS) return text;
+  const tailCharacters = characters.slice(-PARTIAL_PREVIEW_TAIL_CHARS);
+  // Prefer starting the tail at a word boundary over mid-word, dropping the
+  // leading partial word; keep the raw tail if it has no space to break on.
+  const firstSpaceIndex = tailCharacters.indexOf(" ");
+  const trimmed =
+    firstSpaceIndex >= 0 && firstSpaceIndex < tailCharacters.length - 1
+      ? tailCharacters.slice(firstSpaceIndex + 1)
+      : tailCharacters;
+  return `\u2026${trimmed.join("")}`;
+}
+
 type SpeechPresentation = {
   status: string | null;
   /** The pill mounts and the plain mic button hides: a busy state or an error to show/dismiss. */
@@ -106,7 +125,7 @@ const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
   );
 });
 
-function RecordingStatus(props: { level: number }) {
+function RecordingStatus(props: { level: number; partialText: string | null }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   // oxlint-disable-next-line t3code/react-effect-budget -- ticks the recording clock while mounted
@@ -121,7 +140,31 @@ function RecordingStatus(props: { level: number }) {
 
   return (
     <>
-      <VoiceWaveform level={props.level} />
+      {props.partialText ? (
+        // Provisional preview only: never written into the composer draft (see
+        // docs/internals/voice-input.md "Streaming"). Replaces the waveform so
+        // the narrow pill has room for a few words of live text.
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              // `dir="rtl"` on the container (not `truncate`'s LTR ellipsis)
+              // clips a too-wide preview's *start*, keeping the newest words
+              // (already the tail, from `partialTextPreview`) visible instead
+              // of hidden off the right edge; `bdi` keeps the text itself LTR.
+              <span
+                data-testid="voice-partial-text"
+                dir="rtl"
+                className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-left text-xs text-secondary-label italic"
+              >
+                <bdi dir="ltr">{partialTextPreview(props.partialText)}</bdi>
+              </span>
+            }
+          />
+          <TooltipPopup side="top">{props.partialText}</TooltipPopup>
+        </Tooltip>
+      ) : (
+        <VoiceWaveform level={props.level} />
+      )}
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
       <span className="shrink-0 text-secondary-label text-xs tabular-nums">
         {formatElapsed(elapsedSeconds)}
@@ -140,16 +183,17 @@ export function ComposerSpeechStatus(props: {
   if (!presentation.status) return null;
   const isRecording = props.state.phase === "recording";
   const isError = props.state.phase === "error";
+  const partialText = props.state.phase === "recording" ? (props.state.partialText ?? null) : null;
 
   return (
     <div
       className="flex h-7 min-w-0 flex-1 items-center gap-2"
       role="status"
       aria-live={isRecording ? "off" : "polite"}
-      aria-label={presentation.status}
+      aria-label={partialText ?? presentation.status}
     >
       {isRecording ? (
-        <RecordingStatus level={props.level} />
+        <RecordingStatus level={props.level} partialText={partialText} />
       ) : (
         <Tooltip>
           <TooltipTrigger

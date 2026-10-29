@@ -16,6 +16,7 @@ import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { searchableSetting } from "../settings/settingsSearch";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 
 /*
  * Exowatt: Settings › General › Dictation. See docs/internals/voice-input.md
@@ -134,6 +135,7 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
 export function ExowattDictationSection() {
   const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
   const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
+  const livePreviewEnabled = useClientSettings((settings) => settings["exowatt.voiceLivePreview"]);
 
   return (
     <SettingsSection id="dictation" title="Dictation">
@@ -200,6 +202,23 @@ export function ExowattDictationSection() {
       ) : null}
 
       {engine === "local" ? <LocalModelRow modelId={localModelId} /> : null}
+
+      {engine === "local" ? (
+        <SettingsRow
+          {...searchableSetting("dictation-live-preview")}
+          title="Show text while speaking"
+          description="Preview a provisional transcript in the recording pill while you talk. The final transcript always replaces it on stop; the draft is never touched until then."
+          control={
+            <Switch
+              checked={livePreviewEnabled}
+              onCheckedChange={(checked) =>
+                updateClientSettings({ "exowatt.voiceLivePreview": Boolean(checked) })
+              }
+              aria-label="Show text while speaking during local dictation"
+            />
+          }
+        />
+      ) : null}
     </SettingsSection>
   );
 }

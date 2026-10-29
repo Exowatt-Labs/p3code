@@ -304,6 +304,49 @@ describe("VoiceInputController", () => {
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
 
+  it("sets partial text only while recording and the final commit ignores it", async () => {
+    const harness = createHarness();
+    expect(harness.controller.currentState.partialText).toBeUndefined();
+
+    harness.controller.setPartialText("the purple");
+    expect(harness.controller.currentState.partialText).toBeUndefined();
+
+    await harness.controller.start();
+    expect(harness.controller.currentState.partialText).toBeUndefined();
+
+    harness.controller.setPartialText("the purple hedgehog");
+    expect(harness.controller.currentState).toEqual({
+      phase: "recording",
+      error: null,
+      errorAction: null,
+      partialText: "the purple hedgehog",
+    });
+
+    harness.controller.setPartialText(null);
+    expect(harness.controller.currentState).toEqual({
+      phase: "recording",
+      error: null,
+      errorAction: null,
+    });
+
+    harness.controller.setPartialText("the purple hedgehog ordered");
+    const stopping = harness.controller.stop();
+    harness.controller.handleRecorderStatus({
+      isFinished: true,
+      hasError: false,
+      error: null,
+      url: "file:///voice.m4a",
+    });
+    await stopping;
+
+    expect(harness.controller.currentState.partialText).toBeUndefined();
+    expect(harness.commits).toEqual([
+      { text: "hello new text", selection: { start: 14, end: 14 } },
+    ]);
+    harness.controller.setPartialText("late update after stop");
+    expect(harness.controller.currentState.partialText).toBeUndefined();
+  });
+
   it.each(["cancel", "dispose", "ownerChanged"] as const)(
     "queues the next recording after %s until transcription and audio cleanup settle",
     async (action) => {

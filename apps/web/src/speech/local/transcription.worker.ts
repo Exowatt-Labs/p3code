@@ -11,7 +11,11 @@ import {
   LocalVoiceModelUnavailableError,
   LocalVoicePipelineManager,
 } from "./localVoicePipelineManager";
-import { localVoiceModelDefinition, type LocalVoiceModelDefinition } from "./models";
+import {
+  asrPipelineOptions,
+  localVoiceModelDefinition,
+  type LocalVoiceModelDefinition,
+} from "./models";
 import { buildPipelineWithFallback, type LoadedLocalVoicePipeline } from "./pipelineFallback";
 import { DownloadProgressAggregator, type TransformersProgressEvent } from "./progressAggregator";
 import { ONNX_WASM_PATHS } from "./wasmAssets";
@@ -29,7 +33,10 @@ type TransformersModule = typeof import("@huggingface/transformers");
 // The real return type of `pipeline(...)` is a union too large for `tsc`
 // (TS2590); narrow to this worker's one call shape. `dispose` is
 // transformers.js' own pipeline teardown (frees the ORT session).
-type AsrPipeline = ((audio: Float32Array) => Promise<{ text: string } | { text: string }[]>) & {
+type AsrPipeline = ((
+  audio: Float32Array,
+  options?: Record<string, unknown>,
+) => Promise<{ text: string } | { text: string }[]>) & {
   dispose?: () => Promise<void>;
 };
 
@@ -176,7 +183,7 @@ async function handleTranscribe(
     throw new Error(`Local transcription expects 16 kHz audio, received ${String(sampleRate)} Hz.`);
   }
   return pipelineManager.transcribe(model, requestId, async (pipeline) => {
-    const output = await pipeline(audio);
+    const output = await pipeline(audio, asrPipelineOptions(model));
     const result = Array.isArray(output) ? output[0] : output;
     const text = result && typeof result === "object" && "text" in result ? result.text : "";
     return typeof text === "string" ? text : "";

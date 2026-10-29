@@ -546,6 +546,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "dictation-engine",
   },
   {
+    id: "dictation-live-preview",
+    title: "Show text while speaking",
+    to: "/settings/general",
+    searchTerms: [
+      "voice input speech live preview streaming provisional partial text while speaking",
+    ],
+    targetId: "dictation-engine",
+  },
+  {
     id: "composer-collapse",
     title: "Collapse composer on scroll",
     to: "/settings/general",

@@ -10,6 +10,29 @@ import { localTranscriptionClient } from "./localTranscriptionClient";
 // Checks cancellation before starting and before resolving (the inference
 // call itself cannot be interrupted once started), mirroring the Apple
 // binding, so a late cancellation never hands back a stale transcript.
+export async function transcribeSamplesLocally(
+  modelId: ExowattLocalVoiceModel,
+  sampleRate: number,
+  samples: Float32Array,
+  signal: AbortSignal,
+): Promise<string> {
+  throwIfVoiceTranscriptionAborted(signal);
+  try {
+    const text = await localTranscriptionClient.transcribe(modelId, sampleRate, samples);
+    throwIfVoiceTranscriptionAborted(signal);
+    return text;
+  } catch (error) {
+    throwIfVoiceTranscriptionAborted(signal);
+    if (error instanceof VoiceTranscriptionError) throw error;
+    throw new VoiceTranscriptionError(
+      "transcription-failed",
+      "Local transcription failed. Try again, or switch back to cloud dictation in Settings \u203a General \u203a Dictation.",
+      { cause: error },
+    );
+  }
+}
+
+/** Decodes the WAV, then delegates to {@link transcribeSamplesLocally}. The whole-recording path used by the final (non-streaming) transcription. */
 export async function transcribeWavLocally(
   modelId: ExowattLocalVoiceModel,
   wav: Uint8Array,
@@ -30,19 +53,5 @@ export async function transcribeWavLocally(
       },
     );
   }
-  throwIfVoiceTranscriptionAborted(signal);
-
-  try {
-    const text = await localTranscriptionClient.transcribe(modelId, sampleRate, samples);
-    throwIfVoiceTranscriptionAborted(signal);
-    return text;
-  } catch (error) {
-    throwIfVoiceTranscriptionAborted(signal);
-    if (error instanceof VoiceTranscriptionError) throw error;
-    throw new VoiceTranscriptionError(
-      "transcription-failed",
-      "Local transcription failed. Try again, or switch back to cloud dictation in Settings \u203a General \u203a Dictation.",
-      { cause: error },
-    );
-  }
+  return transcribeSamplesLocally(modelId, sampleRate, samples, signal);
 }

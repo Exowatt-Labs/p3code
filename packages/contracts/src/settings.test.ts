@@ -308,6 +308,7 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.sidebarProjectSort"]).toBe("activity");
     expect(settings["exowatt.voiceTranscriptionEngine"]).toBe("cloud");
     expect(settings["exowatt.localVoiceModel"]).toBe("moonshine-base");
+    expect(settings["exowatt.voiceLivePreview"]).toBe(true);
   });
 
   it("accepts every section order for the grouped default sidebar", () => {
@@ -373,6 +374,14 @@ describe("ClientSettings Exowatt customization", () => {
       decodeClientSettingsPatch({ "exowatt.voiceTranscriptionEngine": "on-device" }),
     ).toThrow();
     expect(() => decodeClientSettingsPatch({ "exowatt.localVoiceModel": "tiny" })).toThrow();
+  });
+
+  it("decodes the dictation live-preview toggle, defaulting on", () => {
+    expect(decodeClientSettings({})["exowatt.voiceLivePreview"]).toBe(true);
+    expect(
+      decodeClientSettingsPatch({ "exowatt.voiceLivePreview": false })["exowatt.voiceLivePreview"],
+    ).toBe(false);
+    expect(() => decodeClientSettingsPatch({ "exowatt.voiceLivePreview": "yes" })).toThrow();
   });
 
   it("carries the retired sidebar header sort key over to exowatt.sidebarSort once", () => {

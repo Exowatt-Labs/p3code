@@ -35,6 +35,11 @@ export class LocalVoicePipelineManager<Pipeline> {
   // The whole `transcribe()` operation (including its own `ensure()` call),
   // registered before any await, so a concurrent `delete()` always sees it.
   private readonly activeTranscribes = new Map<ExowattLocalVoiceModel, Set<Promise<unknown>>>();
+  // Serializes the actual `run(pipeline)` call per model: a shared ONNX
+  // session must not run two inferences at once (e.g. a cancelled recording
+  // whose cleanup raced ahead of draining its own pending pass), so each
+  // call's pipeline invocation waits for the previous one to settle first.
+  private readonly runQueues = new Map<ExowattLocalVoiceModel, Promise<unknown>>();
 
   constructor(deps: LocalVoicePipelineManagerDeps<Pipeline>) {
     this.deps = deps;
@@ -46,6 +51,7 @@ export class LocalVoicePipelineManager<Pipeline> {
     for (const [id, loaded] of others) {
       this.loaded.delete(id);
       this.loading.delete(id);
+      this.runQueues.delete(id);
       const pending = this.activeTranscribes.get(id);
       if (pending && pending.size > 0) {
         await Promise.allSettled(pending);
@@ -99,7 +105,13 @@ export class LocalVoicePipelineManager<Pipeline> {
         throw new LocalVoiceModelUnavailableError(LOCAL_VOICE_MODEL_DELETED_MESSAGE);
       }
       const loaded = await this.ensure(model, false, requestId);
-      return run(loaded.pipeline);
+      const previousRun = this.runQueues.get(model.id) ?? Promise.resolve();
+      const thisRun = previousRun.catch(() => undefined).then(() => run(loaded.pipeline));
+      this.runQueues.set(
+        model.id,
+        thisRun.catch(() => undefined),
+      );
+      return thisRun;
     })();
 
     const set = this.activeTranscribes.get(model.id) ?? new Set<Promise<unknown>>();
@@ -129,6 +141,7 @@ export class LocalVoicePipelineManager<Pipeline> {
     const loaded = this.loaded.get(model.id);
     this.loaded.delete(model.id);
     this.loading.delete(model.id);
+    this.runQueues.delete(model.id);
     if (loaded) {
       await this.deps.disposePipeline(loaded.pipeline).catch(() => undefined);
     }
