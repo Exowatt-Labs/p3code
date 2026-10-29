@@ -12,7 +12,7 @@ import type {
 } from "@t3tools/contracts/settings";
 
 import workletUrl from "./pcmWorklet.ts?worker&url";
-import { DEFAULT_SILENCE_RMS, rms } from "./local/audioEnergy";
+import { DEFAULT_SILENCE_RMS, maxFrameRms } from "./local/audioEnergy";
 import { isLocalVoiceModelReady, localModelStatusStore } from "./local/localModelStatusStore";
 import { transcribeSamplesLocally } from "./local/localVoiceTranscriber";
 import { localVoiceModelDefinition } from "./local/models";
@@ -58,6 +58,9 @@ const toTranscribeError = (error: unknown): Error => {
 
 const MAX_RECORDING_SECONDS = 5 * 60;
 
+/** Frame size for the tail-silence check: a tail is only skipped if every ~200ms frame in it is quiet, so a short final word deep in a long silence is never washed out by the mean (see audioEnergy.maxFrameRms). */
+const TAIL_SILENCE_FRAME_MS = 200;
+
 type StopWaiter = { readonly resolve: () => void; readonly reject: (error: Error) => void };
 
 export function createBrowserVoiceInputPlatform(input: {
@@ -78,7 +81,7 @@ export function createBrowserVoiceInputPlatform(input: {
     readonly granted: boolean;
     readonly canAskAgain: boolean;
   }>;
-  readonly cancelRecording: () => void;
+  readonly cancelRecording: () => Promise<void>;
   readonly deleteRecording: (uri: string) => void;
 } {
   let stream: MediaStream | undefined;
@@ -97,6 +100,10 @@ export function createBrowserVoiceInputPlatform(input: {
   // scheduler's accumulated prefix so `transcriber.transcribe()` can use it for the final pass.
   let livePreviewModelId: ExowattLocalVoiceModel | null = null;
   let scheduler: PartialTranscriptionScheduler | null = null;
+  // Outlives `scheduler` being nulled, so a caller that didn't itself trigger
+  // the drain (e.g. a second `cleanupCapture()` in the same cancel) can still
+  // await the real one - see `cancelRecording`.
+  let schedulerDrain: Promise<void> = Promise.resolve();
   // Keyed by recording uri (not a single most-recent slot) so a stale entry
   // can never be read for the wrong recording, and is cleared together with
   // the recording it belongs to.
@@ -119,9 +126,11 @@ export function createBrowserVoiceInputPlatform(input: {
     stopped?.resolve();
     stopped = undefined;
     input.onLevel(0);
-    // Fire-and-forget on a path with no final transcription to protect (cancel/interrupt);
-    // the happy path in `recorder.stop()` already awaits `scheduler.stop()` before this runs.
-    void scheduler?.stop();
+    // Synchronous on purpose (also called from `recorder.stop()`'s own path,
+    // which already awaits the scheduler directly); the promise is retained
+    // in `schedulerDrain` so `cancelRecording` can still await the drain
+    // before the voice session is actually released.
+    if (scheduler) schedulerDrain = scheduler.stop();
     scheduler = null;
     input.onPartial(null);
   };
@@ -173,6 +182,9 @@ export function createBrowserVoiceInputPlatform(input: {
       }
       recordingUri = null;
       chunks = [];
+      // Fire-and-forget: this is the start of a new recording, so there is no
+      // final transcription left to protect from the previous scheduler.
+      void scheduler?.stop();
       scheduler = null;
       try {
         const context = new AudioContext();
@@ -338,9 +350,11 @@ export function createBrowserVoiceInputPlatform(input: {
                   Math.min(accumulated.committedOffsetSamples, samples.length),
                 );
                 // The tail may be nothing but the trailing silence the live
-                // preview already paused on: skip transcribing it again and
-                // return just the committed text.
-                if (rms(tail) < DEFAULT_SILENCE_RMS) {
+                // preview already paused on: skip re-transcribing it. Gate on
+                // the loudest ~200ms frame, not the tail's mean RMS, so a
+                // short quiet final word isn't averaged away by a long pause.
+                const tailFrameLength = Math.round((TAIL_SILENCE_FRAME_MS / 1_000) * sampleRate);
+                if (maxFrameRms(tail, tailFrameLength) < DEFAULT_SILENCE_RMS) {
                   return accumulated.committedText;
                 }
                 const tailText = await transcribeSamplesLocally(
@@ -372,9 +386,14 @@ export function createBrowserVoiceInputPlatform(input: {
     recorder,
     transcriber,
     requestPermission,
-    cancelRecording: () => {
+    cancelRecording: async () => {
       permissionGeneration += 1;
       cleanupCapture();
+      // Retains and awaits the drain even if this call's own `cleanupCapture`
+      // found `scheduler` already null (e.g. a second release in the same
+      // cancel): the voice session is only released once inference has
+      // actually stopped, never while a cancelled pass is still in flight.
+      await schedulerDrain;
     },
     deleteRecording: (uri) => {
       recordings.delete(uri);

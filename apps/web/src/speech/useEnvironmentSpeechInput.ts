@@ -124,7 +124,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         if (!disposed) {
           setControllerState({ prepared, value: next });
           if (next.phase !== "recording") setLevel(0);
-          if (next.phase === "idle" || next.phase === "error") platform.cancelRecording();
+          if (next.phase === "idle" || next.phase === "error") void platform.cancelRecording();
         }
       },
     });
@@ -133,7 +133,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       disposed = true;
       controller.dispose();
       if (controllerRef.current === controller) controllerRef.current = null;
-      platform.cancelRecording();
+      void platform.cancelRecording();
     };
   }, [prepared]);
 

@@ -21,7 +21,7 @@ function loudThenQuietChunk(length: number, quietTailLength: number): Float32Arr
   return chunk;
 }
 
-/** A manually-advanced fake clock: no wall-clock waits, no polling. `advance` awaits the scheduler's own per-pass deferred (bracket-accessed, like other private-state test reads) after each timer, instead of guessing a microtask-hop count. */
+/** A manually-advanced fake clock: no wall-clock waits, no polling. `advance` awaits the scheduler's own per-pass deferred directly (bracket-accessed, like other private-state test reads) after each timer. Pass `{ awaitPass: false }` for a timer a test deliberately leaves pending forever (the engine's own promise never resolves within that `advance` call); awaiting it for real would hang instead of racing a guessed microtask-hop count. */
 function createFakeClock() {
   let time = 0;
   let nextId = 1;
@@ -39,20 +39,15 @@ function createFakeClock() {
     },
   };
 
-  /** Resolves immediately once a few microtasks have flushed, so racing it against the scheduler's own per-pass deferred never deadlocks a test that deliberately leaves a pass pending. */
-  async function microtaskFlush(): Promise<void> {
-    for (let hop = 0; hop < 5; hop++) await Promise.resolve();
-  }
-
-  async function inFlightSettled(scheduler: PartialTranscriptionScheduler): Promise<void> {
-    const settled = (scheduler as unknown as Record<string, Promise<void>>)["inFlightSettled"];
-    await Promise.race([settled, microtaskFlush()]);
+  function inFlightSettled(scheduler: PartialTranscriptionScheduler): Promise<void> {
+    return (scheduler as unknown as { readonly inFlightSettled: Promise<void> }).inFlightSettled;
   }
 
   /** Recursively runs every timer due at or before `target`, in order, re-checking after each (a run may schedule another), then settles at `target`. */
   async function drainDueTimers(
     target: number,
     scheduler: PartialTranscriptionScheduler,
+    awaitPass: boolean,
   ): Promise<void> {
     const due = [...timers.entries()]
       .filter(([, entry]) => entry.due <= target)
@@ -65,13 +60,17 @@ function createFakeClock() {
     timers.delete(id);
     time = entry.due;
     entry.callback();
-    await inFlightSettled(scheduler);
-    await drainDueTimers(target, scheduler);
+    if (awaitPass) await inFlightSettled(scheduler);
+    await drainDueTimers(target, scheduler, awaitPass);
   }
 
-  /** Advances time, running every timer due at or before the new time, and waiting for any pass it kicks off to fully settle. */
-  async function advance(ms: number, scheduler: PartialTranscriptionScheduler): Promise<void> {
-    await drainDueTimers(time + ms, scheduler);
+  /** Advances time, running every timer due at or before the new time. By default also waits for any pass a timer kicks off to fully settle; pass `{ awaitPass: false }` when the test knows that pass will stay pending past this call. */
+  async function advance(
+    ms: number,
+    scheduler: PartialTranscriptionScheduler,
+    options?: { readonly awaitPass?: boolean },
+  ): Promise<void> {
+    await drainDueTimers(time + ms, scheduler, options?.awaitPass ?? true);
   }
 
   /** Bumps `now()` without firing any timer, to simulate work taking wall time inside a pass. */
@@ -169,14 +168,14 @@ it("keeps at most one inference in flight and drops a tick that fires while one 
 
   scheduler.start();
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000, scheduler);
+  await clock.advance(1_000, scheduler, { awaitPass: false });
   expect(calls).toHaveLength(1);
 
   // A second tick (and a third) fire while the first pass is still pending.
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000, scheduler);
+  await clock.advance(1_000, scheduler, { awaitPass: false });
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000, scheduler);
+  await clock.advance(1_000, scheduler, { awaitPass: false });
   expect(calls).toHaveLength(1);
 
   pending.resolve("done");
@@ -308,7 +307,7 @@ it("drops a pass's partial if the scheduler was stopped before it resolved", asy
 
   scheduler.start();
   scheduler.push(loudChunk(16_000));
-  await clock.advance(1_000, scheduler);
+  await clock.advance(1_000, scheduler, { awaitPass: false });
 
   const stopPromise = scheduler.stop();
   pending.resolve("late result, after the recording already ended");
@@ -462,5 +461,92 @@ it("extracts the correct tail audio even when the recording is made of many tiny
   await clock.advance(1_000, scheduler);
 
   expect(calls).toEqual([16_000]);
+  await scheduler.stop();
+});
+
+it("commits once speech stops even though no ordinary pass's own tail ever lands in the pause (realistic speech-then-pause, ticks not aligned to the speech end)", async () => {
+  // Finding 3: an ordinary pass always ends exactly where the gate just read
+  // loud, so it can never itself satisfy the quiet-boundary check a commit
+  // needs. Speech stops partway between two 1s ticks here (not at a pass
+  // boundary), so without a closing pass nothing would ever commit.
+  const clock = createFakeClock();
+  const calls: number[] = [];
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: {
+        transcribe: async (samples) => {
+          calls.push(samples.length);
+          return `pass-${calls.length}`;
+        },
+      },
+    },
+    { onPartial: () => undefined },
+  );
+
+  scheduler.start();
+  // Two full seconds of continuous speech.
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  expect(calls).toEqual([16_000, 32_000]);
+  expect(scheduler.getAccumulated()).toEqual({ committedText: "", committedOffsetSamples: 0 });
+
+  // Speech actually stopped right after the second pass's own window ended,
+  // but the gate only sees that on this tick, a full second later: the
+  // closing pass bridges the gap so the *next* tick can commit.
+  scheduler.push(silentChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  expect(calls).toEqual([16_000, 32_000, 48_000]);
+  expect(scheduler.getAccumulated()).toEqual({ committedText: "", committedOffsetSamples: 0 });
+
+  // Still silent: the closing pass's own end is now a verified pause
+  // boundary, so this tick commits it.
+  scheduler.push(silentChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  expect(calls).toEqual([16_000, 32_000, 48_000]); // no further inference once committed
+  expect(scheduler.getAccumulated()).toEqual({
+    committedText: "pass-3",
+    committedOffsetSamples: 48_000,
+  });
+
+  await scheduler.stop();
+});
+
+it("never issues more than one closing pass through a long silence once it finds nothing new to commit", async () => {
+  // Companion to the commit test above: once a closing pass's own result is
+  // empty (there was nothing left to transcribe), later quiet ticks must not
+  // keep re-invoking the engine over ever-growing silence.
+  const clock = createFakeClock();
+  let callCount = 0;
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: {
+        transcribe: async () => {
+          callCount++;
+          return "";
+        },
+      },
+    },
+    { onPartial: () => undefined },
+  );
+
+  scheduler.start();
+  scheduler.push(loudChunk(16_000));
+  await clock.advance(1_000, scheduler);
+  expect(callCount).toBe(1); // the ordinary pass, result empty (e.g. breath noise)
+
+  // Many quiet ticks in a row.
+  for (let tick = 0; tick < 10; tick++) {
+    scheduler.push(silentChunk(16_000));
+    await clock.advance(1_000, scheduler);
+  }
+
+  // One closing pass tried once the gate first went quiet, then none after.
+  expect(callCount).toBe(2);
+  expect(scheduler.getAccumulated()).toEqual({ committedText: "", committedOffsetSamples: 0 });
+
   await scheduler.stop();
 });

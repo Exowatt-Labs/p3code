@@ -61,7 +61,13 @@ client, so it works with no gateway, on remote environments and offline.
   worker's result when it eventually settles, it never aborts the in-flight
   `transcribe()` call or terminates the worker mid-inference. The worker is
   reused across recordings, with one pipeline per model kept resident (loading
-  a different model disposes the previous one).
+  a different model disposes the previous one). `LocalVoicePipelineManager`
+  also serializes a model's actual pipeline calls into a per-model queue, so a
+  cancellation racing ahead of its own scheduler drain can never overlap two
+  inferences on the same shared session. Whisper only processes ~30s per call;
+  its model definition carries `chunk_length_s`/`stride_length_s` pipeline
+  options so a longer recording's single full-audio pass isn't silently
+  truncated (Moonshine has no such limit and gets no extra options).
 - **Streaming.** Implemented as pseudo-streaming, not true token streaming:
   while recording with the local engine and the chosen model ready, the
   [scheduler](../../apps/web/src/speech/local/partialTranscriptionScheduler.ts)
@@ -78,11 +84,12 @@ client, so it works with no gateway, on remote environments and offline.
     composition from the scheduler's committed prefix is used **only** for
     recordings longer than that, and only if a prefix was actually committed;
     a longer recording that never paused still falls back to one full-audio
-    pass. If the audio after the committed prefix is itself silent (checked
-    with the same RMS gate, no VAD model), the tail pass is skipped entirely
-    and the committed text is returned as-is. On stop, `recorder.stop()`
-    awaits the scheduler before the final pass, so only one local inference
-    is ever in flight end to end.
+    pass. If the audio after the committed prefix is itself silent, the tail
+    pass is skipped and the committed text is returned as-is — gated on the
+    loudest ~200ms frame in the tail, not its mean RMS, so a short quiet final
+    word deep in a long pause is never averaged away and dropped. On stop,
+    `recorder.stop()` awaits the scheduler before the final pass, so only one
+    local inference is ever in flight end to end.
   - **Window and commit.** The window starts at a committed offset (0 until a
     pause) and runs to "now". Once that span would exceed `windowSeconds`,
     passes send only the most recent `windowSeconds` of audio (a rolling
@@ -99,6 +106,18 @@ client, so it works with no gateway, on remote environments and offline.
     quiet, and separately the committed pass's own last ~250ms of audio must
     also have been quiet, so the commit boundary lands inside a real pause
     rather than an arbitrary rolling-window cut mid-utterance.
+  - **Closing pass.** An ordinary pass is only ever dispatched because the
+    newest-tail gate just read loud, so its own content always ends exactly
+    at that loud instant and can never by itself satisfy the pause-boundary
+    check above — left alone, a pause would never commit. Once the gate turns
+    quiet with nothing committable, the scheduler runs one pass from the
+    committed offset to now (a span the gate just confirmed quiet), so its
+    end is a real pause boundary and the _next_ quiet tick commits it
+    normally. Issued at most once per committed offset so a long silence
+    doesn't keep re-triggering inference, and skipped once the uncommitted
+    span already exceeds the window — that recording falls back to the final
+    pass's single full-audio pass instead, same as it does when a pause never
+    arrives at all.
   - **Concurrency and backoff.** At most one partial inference is ever in
     flight; a tick that fires mid-pass is dropped outright rather than
     queued. A pass slower than the current interval doubles it, capped at

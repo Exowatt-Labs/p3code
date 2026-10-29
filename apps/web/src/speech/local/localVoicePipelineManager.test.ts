@@ -168,6 +168,55 @@ it("transcribe() uses an already-loaded pipeline without re-checking the cache",
   expect(cacheChecks).toBe(0);
 });
 
+it("serializes two concurrent transcribe() calls for the same model so their pipeline calls never overlap", async () => {
+  // Re-review finding: a cancelled recording's cleanup can race ahead of
+  // draining its own pending pass, letting a second recording start a new
+  // transcribe() while the first's is still running. The pipeline itself
+  // (e.g. a shared ONNX session) must never see two calls at once regardless.
+  const events: string[] = [];
+  const manager = new LocalVoicePipelineManager<string>(createDeps());
+  const { promise: firstRunPromise, resolve: resolveFirstRun } = Promise.withResolvers<string>();
+
+  const first = manager.transcribe(moonshine, 1, async (pipeline) => {
+    events.push(`first-start:${pipeline}`);
+    const result = await firstRunPromise;
+    events.push("first-end");
+    return result;
+  });
+  const second = manager.transcribe(moonshine, 2, async (pipeline) => {
+    events.push(`second-start:${pipeline}`);
+    return "second result";
+  });
+
+  // Resolving both up front (as in the delete() test above): the order the
+  // fix's own queue enforces, not this test, is what proves serialization -
+  // the second call's pipeline invocation can only start once the first's
+  // own `run()` has settled, never while it's still pending.
+  resolveFirstRun("first result");
+  await expect(first).resolves.toBe("first result");
+  await expect(second).resolves.toBe("second result");
+
+  expect(events).toEqual(["first-start:pipeline", "first-end", "second-start:pipeline"]);
+});
+
+it("keeps serializing a model's later transcribe() calls even after an earlier one fails", async () => {
+  const events: string[] = [];
+  const manager = new LocalVoicePipelineManager<string>(createDeps());
+
+  const failing = manager.transcribe(moonshine, 1, async () => {
+    events.push("first");
+    throw new Error("pipeline crashed");
+  });
+  const second = manager.transcribe(moonshine, 2, async () => {
+    events.push("second");
+    return "ok";
+  });
+
+  await expect(failing).rejects.toThrow("pipeline crashed");
+  await expect(second).resolves.toBe("ok");
+  expect(events).toEqual(["first", "second"]);
+});
+
 it("delete() disposes immediately when nothing is in flight", async () => {
   const disposed: string[] = [];
   const manager = new LocalVoicePipelineManager<string>(

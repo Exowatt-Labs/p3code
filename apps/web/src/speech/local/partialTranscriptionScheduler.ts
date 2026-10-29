@@ -93,6 +93,8 @@ export class PartialTranscriptionScheduler {
   private consecutiveSlowPasses = 0;
   private stopped = true;
   private gaveUp = false;
+  /** A closing pass (see `maybeRunClosingPass`) has been issued since the last commit or ordinary loud-path pass; guards against re-issuing one every tick through a long silence. */
+  private closingPassIssued = false;
   private timer: unknown = null;
   private inFlightSettled: Promise<void> = Promise.resolve();
 
@@ -129,6 +131,7 @@ export class PartialTranscriptionScheduler {
     this.currentIntervalMs = this.baseIntervalMs;
     this.consecutiveSlowPasses = 0;
     this.gaveUp = false;
+    this.closingPassIssued = false;
     this.stopped = false;
     this.scheduleNext();
   }
@@ -187,23 +190,44 @@ export class PartialTranscriptionScheduler {
     return result;
   }
 
-  private commitPendingPassOnPause(): void {
-    if (!this.lastPassText.trim()) return;
+  /** Returns whether it actually committed the pending pass. */
+  private commitPendingPassOnPause(): boolean {
+    if (!this.lastPassText.trim()) return false;
     // A rolling-window pass that starts after `committedOffset` skipped some
     // uncommitted audio; committing it would drop that audio silently.
-    if (this.lastPassStartOffset !== this.committedOffset) return;
+    if (this.lastPassStartOffset !== this.committedOffset) return false;
     // The pass's own trailing audio must already be quiet, so the commit
     // boundary is a real pause, not an arbitrary rolling-window cut.
     const boundaryTail = this.extractRange(
       this.lastPassEndOffset - this.commitBoundarySamples,
       this.lastPassEndOffset,
     );
-    if (rms(boundaryTail) >= this.silenceRms) return;
+    if (rms(boundaryTail) >= this.silenceRms) return false;
 
     this.committedText = joinText(this.committedText, this.lastPassText);
     this.committedOffset = this.lastPassEndOffset;
     this.lastPassText = "";
+    this.closingPassIssued = false;
     this.onPartial(this.committedText);
+    return true;
+  }
+
+  /**
+   * An ordinary pass always ends right where the gate just read loud, so it
+   * can never itself satisfy the quiet-boundary check; without this, a pause
+   * never commits. Runs one pass to "now" (already quiet) so the next tick
+   * can commit it - once per committed offset, and only within the window.
+   */
+  private maybeRunClosingPass(windowEnd: number): void {
+    if (this.closingPassIssued) return;
+    // Nothing has ever been transcribed past the committed offset (e.g. the
+    // recording is silent from the start): there is no pending pass whose
+    // non-quiet tail a closing pass needs to bridge past.
+    if (this.lastPassEndOffset <= this.committedOffset) return;
+    const uncommittedSpan = windowEnd - this.committedOffset;
+    if (uncommittedSpan <= 0 || uncommittedSpan > this.windowSamples) return;
+    this.closingPassIssued = true;
+    this.runPass(this.committedOffset, windowEnd);
   }
 
   private tick(): void {
@@ -220,11 +244,17 @@ export class PartialTranscriptionScheduler {
     if (recentTail.length === 0) return;
 
     if (rms(recentTail) < this.silenceRms) {
-      this.commitPendingPassOnPause();
+      if (this.commitPendingPassOnPause()) return;
+      this.maybeRunClosingPass(windowEnd);
       return;
     }
 
+    this.closingPassIssued = false;
     const sendStart = Math.max(this.committedOffset, windowEnd - this.windowSamples);
+    this.runPass(sendStart, windowEnd);
+  }
+
+  private runPass(sendStart: number, windowEnd: number): void {
     const samples = this.extractRange(sendStart, windowEnd);
 
     this.inFlight = true;

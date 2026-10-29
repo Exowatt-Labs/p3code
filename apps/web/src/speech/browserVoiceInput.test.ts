@@ -157,7 +157,7 @@ it("stops a microphone stream that resolves after capture was cancelled", async 
   });
 
   const pending = platform.requestPermission();
-  platform.cancelRecording();
+  void platform.cancelRecording();
   resolvePermission({ getTracks: () => [track] } as unknown as MediaStream);
 
   await expect(pending).resolves.toEqual({ granted: false, canAskAgain: true });
@@ -430,6 +430,14 @@ function silentChunk(length: number): Float32Array {
   return new Float32Array(length);
 }
 
+/** A chunk at a fixed RMS, quiet but above the silence gate - e.g. a short final word spoken softly after a long pause. */
+function chunkAtRms(length: number, amplitude: number): Float32Array {
+  const chunk = new Float32Array(length);
+  for (let index = 0; index < length; index++)
+    chunk[index] = index % 2 === 0 ? amplitude : -amplitude;
+  return chunk;
+}
+
 it("ignores a stale scheduler's late partial once a second recording has started", async () => {
   // A prior scheduler left running (abandoned, never `.stop()`ed) still has
   // `stopped: false`; only the platform's own active-instance check catches this.
@@ -652,6 +660,118 @@ it("joins the committed prefix with a transcribed tail for a long recording that
 
     // Single space at the boundary, no duplicated word, and the prefix comes first.
     expect(result).toBe("the purple hedgehog ordered forty seven umbrellas");
+    expect(transcribeSpy).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("cancelRecording() waits for the scheduler's own in-flight pass to settle before resolving", async () => {
+  // Re-review finding: cancelling during a partial pass used to discard the
+  // scheduler reference with a fire-and-forget stop(), so the voice session
+  // could release and a second recording could start inference while the
+  // cancelled recording's own pass was still running on the shared worker.
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  const { promise: pendingPass, resolve: resolvePendingPass } = Promise.withResolvers<string>();
+  vi.spyOn(localTranscriptionClient, "transcribe").mockImplementation(() => pendingPass);
+
+  installAudioMocks();
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: () => undefined,
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    await platform.transcriber.prepare({ signal: new AbortController().signal });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+    activePort.onmessage?.({ data: loudChunk(16_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000); // dispatches a pass; left pending
+
+    let settled = false;
+    const cancelling = platform.cancelRecording().then(() => {
+      settled = true;
+    });
+
+    // However much (fake) time passes, cancelling must stay pending: nothing
+    // but the pending pass itself settling may let it resolve.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
+
+    resolvePendingPass("stale, must never overlap the next recording's inference");
+    await cancelling;
+    expect(settled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("transcribes a short, quiet final word after a long silent tail instead of dropping it", async () => {
+  // Finding 1 (re-review): the tail-silence skip used to gate on the tail's
+  // *mean* RMS, diluted by a long silence even when one short final word in
+  // it is clearly speech. A quiet word (RMS ~0.03, above the 0.01 gate) after
+  // a long pause must still be transcribed, not dropped as if-all-silence.
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  const transcribeSpy = vi
+    .spyOn(localTranscriptionClient, "transcribe")
+    .mockResolvedValueOnce("the purple hedgehog")
+    .mockResolvedValueOnce("friday");
+
+  installAudioMocks();
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: () => undefined,
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    const transcriber = await platform.transcriber.prepare({
+      signal: new AbortController().signal,
+    });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    activePort.onmessage?.({ data: loudThenQuietChunk(16_000, 4_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    activePort.onmessage?.({ data: silentChunk(16_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // ~19s of silence, well past the 20s window once combined with the first
+    // 2s, then one quiet second-long word right before stopping.
+    activePort.onmessage?.({ data: silentChunk(304_000) } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(19_000);
+    activePort.onmessage?.({ data: chunkAtRms(16_000, 0.03) } as MessageEvent);
+
+    await platform.recorder.stop();
+    const result = await transcriber.transcribe(platform.recorder.uri!, {
+      signal: new AbortController().signal,
+    });
+
+    expect(result).toBe("the purple hedgehog friday");
     expect(transcribeSpy).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();

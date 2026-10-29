@@ -15,8 +15,19 @@ const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) =
 const PARTIAL_PREVIEW_TAIL_CHARS = 60;
 
 function partialTextPreview(text: string): string {
-  if (text.length <= PARTIAL_PREVIEW_TAIL_CHARS) return text;
-  return `\u2026${text.slice(-PARTIAL_PREVIEW_TAIL_CHARS)}`;
+  // `Array.from` splits by code point, not UTF-16 code unit, so a tail slice
+  // never cuts a surrogate pair in half.
+  const characters = Array.from(text);
+  if (characters.length <= PARTIAL_PREVIEW_TAIL_CHARS) return text;
+  const tailCharacters = characters.slice(-PARTIAL_PREVIEW_TAIL_CHARS);
+  // Prefer starting the tail at a word boundary over mid-word, dropping the
+  // leading partial word; keep the raw tail if it has no space to break on.
+  const firstSpaceIndex = tailCharacters.indexOf(" ");
+  const trimmed =
+    firstSpaceIndex >= 0 && firstSpaceIndex < tailCharacters.length - 1
+      ? tailCharacters.slice(firstSpaceIndex + 1)
+      : tailCharacters;
+  return `\u2026${trimmed.join("")}`;
 }
 
 type SpeechPresentation = {
@@ -136,11 +147,16 @@ function RecordingStatus(props: { level: number; partialText: string | null }) {
         <Tooltip>
           <TooltipTrigger
             render={
+              // `dir="rtl"` on the container (not `truncate`'s LTR ellipsis)
+              // clips a too-wide preview's *start*, keeping the newest words
+              // (already the tail, from `partialTextPreview`) visible instead
+              // of hidden off the right edge; `bdi` keeps the text itself LTR.
               <span
                 data-testid="voice-partial-text"
-                className="min-w-0 flex-1 truncate text-left text-xs text-secondary-label italic"
+                dir="rtl"
+                className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-left text-xs text-secondary-label italic"
               >
-                {partialTextPreview(props.partialText)}
+                <bdi dir="ltr">{partialTextPreview(props.partialText)}</bdi>
               </span>
             }
           />
