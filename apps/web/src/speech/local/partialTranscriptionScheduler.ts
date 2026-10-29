@@ -16,14 +16,34 @@
  * Concurrency: at most one inference is ever in flight. A tick that fires
  * while a pass is still running is dropped outright (not queued) so partials
  * never pile up behind a slow device.
+ *
+ * Engine-agnostic by design: the scheduler only knows `PartialTranscriptionEngine`
+ * (one inference call over 16 kHz mono PCM), not the transformers.js worker
+ * client. Today's only implementation routes through the existing local-dictation
+ * worker (see `browserVoiceInput.ts`); a future native engine (e.g. an Apple
+ * Neural Engine helper) plugs in behind the same seam with no scheduler changes.
  */
 
-export type PartialTranscriptionSchedulerDeps = {
+export type PartialTranscriptionEngine = {
+  /** One inference pass over 16 kHz mono PCM. */
+  readonly transcribe: (pcm: Float32Array) => Promise<string>;
+  /**
+   * Optional hint for this engine's typical pass latency, so a future tuning
+   * could pick a tighter starting interval for a fast native engine. Unused
+   * today: the scheduler always starts at `baseIntervalMs` and adapts from
+   * measured latency.
+   */
+  readonly expectedPassLatencyMs?: number;
+};
+
+export type PartialTranscriptionClock = {
   readonly now: () => number;
   readonly setTimeout: (callback: () => void, ms: number) => unknown;
   readonly clearTimeout: (handle: unknown) => void;
-  /** One inference pass over 16 kHz mono PCM. Mirrors the real worker's `transcribe` call. */
-  readonly transcribe: (samples: Float32Array) => Promise<string>;
+};
+
+export type PartialTranscriptionSchedulerDeps = PartialTranscriptionClock & {
+  readonly engine: PartialTranscriptionEngine;
 };
 
 export type PartialTranscriptionSchedulerOptions = {
@@ -203,7 +223,7 @@ export class PartialTranscriptionScheduler {
     const startedAt = this.deps.now();
     const { promise, resolve } = Promise.withResolvers<void>();
     this.inFlightSettled = promise;
-    this.deps
+    this.deps.engine
       .transcribe(samples)
       .then(
         (text) => {

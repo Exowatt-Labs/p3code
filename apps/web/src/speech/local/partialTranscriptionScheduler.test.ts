@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import {
   PartialTranscriptionScheduler,
-  type PartialTranscriptionSchedulerDeps,
+  type PartialTranscriptionClock,
 } from "./partialTranscriptionScheduler";
 
 function silentChunk(length: number): Float32Array {
@@ -20,7 +20,7 @@ function createFakeClock() {
   let nextId = 1;
   const timers = new Map<number, { readonly due: number; readonly callback: () => void }>();
 
-  const deps: Pick<PartialTranscriptionSchedulerDeps, "now" | "setTimeout" | "clearTimeout"> = {
+  const deps: PartialTranscriptionClock = {
     now: () => time,
     setTimeout: (callback, ms) => {
       const id = nextId++;
@@ -77,9 +77,11 @@ it("transcribes on a steady interval and reports each partial", async () => {
   const scheduler = new PartialTranscriptionScheduler(
     {
       ...clock.deps,
-      transcribe: async (samples) => {
-        calls.push(samples);
-        return "hello";
+      engine: {
+        transcribe: async (samples) => {
+          calls.push(samples);
+          return "hello";
+        },
       },
     },
     { onPartial: (text) => partials.push(text) },
@@ -107,9 +109,11 @@ it("skips a pass when the new audio since the last pass is near-silent", async (
   const scheduler = new PartialTranscriptionScheduler(
     {
       ...clock.deps,
-      transcribe: async (samples) => {
-        calls.push(samples);
-        return "text";
+      engine: {
+        transcribe: async (samples) => {
+          calls.push(samples);
+          return "text";
+        },
       },
     },
     { onPartial: () => undefined },
@@ -131,9 +135,11 @@ it("keeps at most one inference in flight and drops a tick that fires while one 
   const scheduler = new PartialTranscriptionScheduler(
     {
       ...clock.deps,
-      transcribe: async (samples) => {
-        calls.push(samples);
-        return pending.promise;
+      engine: {
+        transcribe: async (samples) => {
+          calls.push(samples);
+          return pending.promise;
+        },
       },
     },
     { onPartial: () => undefined },
@@ -162,11 +168,13 @@ it("backs off the interval after a slow pass, up to the max, then resets once fa
   const scheduler = new PartialTranscriptionScheduler(
     {
       ...clock.deps,
-      transcribe: async (samples) => {
-        void samples;
-        const duration = durations[callIndex++] ?? 200;
-        clock.fastForwardNow(duration);
-        return "text";
+      engine: {
+        transcribe: async (samples) => {
+          void samples;
+          const duration = durations[callIndex++] ?? 200;
+          clock.fastForwardNow(duration);
+          return "text";
+        },
       },
     },
     { onPartial: () => undefined, baseIntervalMs: 1_000, maxIntervalMs: 4_000 },
@@ -194,10 +202,12 @@ it("gives up on partials after consecutive passes exceed the max interval", asyn
   const scheduler = new PartialTranscriptionScheduler(
     {
       ...clock.deps,
-      transcribe: async () => {
-        callCount++;
-        clock.fastForwardNow(5_000); // always slower than the 4s cap
-        return "text";
+      engine: {
+        transcribe: async () => {
+          callCount++;
+          clock.fastForwardNow(5_000); // always slower than the 4s cap
+          return "text";
+        },
       },
     },
     {
@@ -232,7 +242,10 @@ it("commits the stable prefix on a pause and continues the window from there", a
   let callIndex = 0;
   const partials: string[] = [];
   const scheduler = new PartialTranscriptionScheduler(
-    { ...clock.deps, transcribe: async () => results[callIndex++] ?? "" },
+    {
+      ...clock.deps,
+      engine: { transcribe: async () => results[callIndex++] ?? "" },
+    },
     { onPartial: (text) => partials.push(text) },
   );
 

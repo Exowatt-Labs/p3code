@@ -202,7 +202,13 @@ export function createBrowserVoiceInputPlatform(input: {
             now: () => Date.now(),
             setTimeout: (callback, ms) => setTimeout(callback, ms),
             clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-            transcribe: (samples) => localTranscriptionClient.transcribe(modelId, 16_000, samples),
+            // The transformers.js worker client is today's only local-dictation
+            // engine; a future native engine (e.g. an Apple Neural Engine helper)
+            // implements this same `PartialTranscriptionEngine` shape instead.
+            engine: {
+              transcribe: (samples) =>
+                localTranscriptionClient.transcribe(modelId, 16_000, samples),
+            },
           },
           { onPartial: (text) => input.onPartial(text.length > 0 ? text : null) },
         );
