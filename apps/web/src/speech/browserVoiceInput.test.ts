@@ -3,6 +3,8 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { VoiceTranscriptionHttpError } from "@t3tools/client-runtime/state/exowatt-voice-transcription";
 
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { localModelStatusStore } from "./local/localModelStatusStore";
+import { localTranscriptionClient } from "./local/localTranscriptionClient";
 import { setVoiceTranscriptionHttpForTests } from "./voiceTranscriptionAdapter";
 
 const prepared = { httpBaseUrl: "https://environment.test" } as PreparedConnection;
@@ -154,6 +156,48 @@ it("stops a microphone stream that resolves after capture was cancelled", async 
 
   await expect(pending).resolves.toEqual({ granted: false, canAskAgain: true });
   expect(track.stop).toHaveBeenCalledOnce();
+});
+
+it("refreshes an unknown local model status at recording start, then uses the local transcriber once cached", async () => {
+  // Finding 1: after a restart the status store is "unknown" until Settings is
+  // opened, which must not silently fall back to cloud forever.
+  const modelId = "whisper-large-v3-turbo";
+  expect(localModelStatusStore.getSnapshot(modelId)).toEqual({ kind: "unknown" });
+  const statusSpy = vi
+    .spyOn(localTranscriptionClient, "status")
+    .mockResolvedValue({ cached: true, sizeBytes: 161_061_273 });
+  const transcribeSpy = vi
+    .spyOn(localTranscriptionClient, "transcribe")
+    .mockResolvedValue("local result");
+
+  installAudioMocks();
+  const platform = createBrowserVoiceInputPlatform({
+    prepared,
+    getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "local",
+    getLocalVoiceModelId: () => modelId,
+    onLevel: () => undefined,
+    onDurationLimit: () => undefined,
+    onError: vi.fn(),
+  });
+
+  const transcriber = await platform.transcriber.prepare({ signal: new AbortController().signal });
+  expect(statusSpy).toHaveBeenCalledWith(modelId);
+  expect(localModelStatusStore.getSnapshot(modelId)).toEqual({
+    kind: "ready",
+    sizeBytes: 161_061_273,
+  });
+
+  await platform.recorder.prepareToRecordAsync();
+  platform.recorder.record({ forDuration: 300 });
+  activePort.onmessage?.({ data: new Float32Array([-1, 0, 1]) } as MessageEvent);
+  await platform.recorder.stop();
+
+  const result = await transcriber.transcribe(platform.recorder.uri!, {
+    signal: new AbortController().signal,
+  });
+  expect(result).toBe("local result");
+  expect(transcribeSpy).toHaveBeenCalled();
 });
 
 it("reports denied microphone permission without starting capture", async () => {

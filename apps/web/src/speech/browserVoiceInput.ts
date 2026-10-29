@@ -8,7 +8,7 @@ import type {
 } from "@t3tools/contracts/settings";
 
 import workletUrl from "./pcmWorklet.ts?worker&url";
-import { isLocalVoiceModelReady } from "./local/localModelStatusStore";
+import { isLocalVoiceModelReady, localModelStatusStore } from "./local/localModelStatusStore";
 import { transcribeWavLocally } from "./local/localVoiceTranscriber";
 import { encodeMonoPcmWav } from "./pcmWav";
 import { transcribeVoiceWav } from "./voiceTranscriptionAdapter";
@@ -211,8 +211,18 @@ export function createBrowserVoiceInputPlatform(input: {
       // next "start", never mid-flight. Until the chosen model is ready, keep
       // using cloud rather than failing a recording outright.
       const localModelId = input.getLocalVoiceModelId();
-      const useLocal =
-        input.getVoiceTranscriptionEngine() === "local" && isLocalVoiceModelReady(localModelId);
+      const engine = input.getVoiceTranscriptionEngine();
+      // After a page reload the status store starts "unknown" until Settings
+      // is opened; without this, engine "local" would silently fall back to
+      // cloud forever even with a fully cached model. One cheap Cache Storage
+      // check before recording starts is enough to catch up.
+      if (
+        engine === "local" &&
+        localModelStatusStore.getSnapshot(localModelId).kind === "unknown"
+      ) {
+        await localModelStatusStore.refresh(localModelId);
+      }
+      const useLocal = engine === "local" && isLocalVoiceModelReady(localModelId);
       return {
         locale: "en-US",
         transcribe: async (uri, options) => {

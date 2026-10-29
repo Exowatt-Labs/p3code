@@ -11,6 +11,7 @@ import {
 import { useClientSettings } from "../hooks/useSettings";
 import { usePreparedConnection } from "../state/session";
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { localModelStatusStore } from "./local/localModelStatusStore";
 
 const INITIAL_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
@@ -63,6 +64,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       };
     }
   }, [input, engine, localModelId]);
+
+  // oxlint-disable-next-line t3code/react-effect-budget -- syncs the local-model status store (outside React) with the local-engine setting
+  useEffect(() => {
+    if (engine === "local") void localModelStatusStore.refresh(localModelId);
+  }, [engine, localModelId]);
 
   // oxlint-disable-next-line t3code/react-effect-budget -- owns the microphone controller for the connection
   useEffect(() => {
