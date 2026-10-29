@@ -163,7 +163,12 @@ async function repoCacheEntries(
   if (typeof caches === "undefined") return [];
   const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
   const keys = await cache.keys();
-  const matching = keys.filter((request) => request.url.includes(repo));
+  // A plain `url.includes(repo)` also matches an unrelated repo whose name is
+  // a substring of this one (e.g. "whisper-large-v3" inside
+  // "whisper-large-v3-turbo"); Hugging Face Hub URLs always put the repo id
+  // right before `/resolve/`, so anchor on that instead.
+  const resolvePathSegment = `/${repo}/resolve/`;
+  const matching = keys.filter((request) => request.url.includes(resolvePathSegment));
   const entries = await Promise.all(
     matching.map(async (request) => {
       const response = await cache.match(request);

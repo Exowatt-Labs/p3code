@@ -51,10 +51,17 @@ client, so it works with no gateway, on remote environments and offline.
   they load only when local transcription is used.
 - **Settings.** Client (per-device) settings `exowatt.voiceTranscriptionEngine`
   (`cloud` default, `local`) and `exowatt.localVoiceModel`. Choosing `local`
-  starts the download; until the model is ready, dictation keeps using cloud.
+  does **not** start a download by itself; the model row's own Download button
+  (labelled with its approximate size) does, and dictation keeps using cloud
+  until that model reports `ready`.
 - **Integration.** The engine is just another `VoiceTranscriber` behind the
   shared controller, so draft ownership, cancellation and error surfacing are
-  unchanged. Cancellation discards the worker result; the worker is reused.
+  unchanged. Local inference cannot be interrupted once started (same
+  constraint as the Apple binding above): cancellation only discards the
+  worker's result when it eventually settles, it never aborts the in-flight
+  `transcribe()` call or terminates the worker mid-inference. The worker is
+  reused across recordings, with one pipeline per model kept resident (loading
+  a different model disposes the previous one).
 - **Streaming (follow-up).** Live text uses pseudo-streaming: every ~1 s the
   worker re-transcribes the last few seconds (VAD-trimmed), shows the newest
   result as provisional, and commits it at a pause or on stop. The current
@@ -66,5 +73,10 @@ client, so it works with no gateway, on remote environments and offline.
   more composer behavior rather than a new settings surface.
 - **Status storage.** Model readiness is tracked in a small in-memory
   `LocalModelStatusStore` (one entry per model id, `useSyncExternalStore` for
-  React), backed by Cache Storage as the actual source of truth for what is
-  downloaded; the store just reflects it reactively instead of polling.
+  React), backed by Cache Storage for what is downloaded. Cache Storage having
+  _some_ entries for a model only means a download started, not that it
+  finished, so the store also requires a `p3.localVoiceModel.ready.<modelId>`
+  `localStorage` marker - written only once `download()` fully resolves,
+  cleared on delete - before reporting a model `ready`; a fresh session
+  re-checks both on the status store's first refresh (recording start, or
+  Settings opening the model row) rather than trusting Cache Storage alone.
