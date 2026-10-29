@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.207",
+    date: "2026-10-29",
+    upstream: "0.1.3",
     items: [
       "The live dictation preview now appears right in the composer, at the spot your words will land, instead of in the small recording pill.",
     ],
