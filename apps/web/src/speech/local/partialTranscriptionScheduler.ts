@@ -1,27 +1,8 @@
 /**
- * Pseudo-streaming for local dictation: while recording, periodically
- * re-transcribe the tail of the PCM captured so far and report the newest
- * result as a provisional preview. See docs/internals/voice-input.md
- * ("Streaming") for the design this implements.
- *
- * Windowing: the window starts at the committed offset (0 until a pause is
- * detected) and runs to "now". Once that window would exceed `windowSeconds`
- * worth of audio, passes send only the most recent `windowSeconds` of audio
- * (a rolling window) instead of ever-growing audio, so each pass stays within
- * Moonshine's practical per-call length. When a pause (near-silence) is
- * detected after at least one pass has completed, that pass's result is
- * folded into a committed prefix and the window restarts from the pause, so
- * a long utterance accumulates stable text instead of re-sending it forever.
- *
- * Concurrency: at most one inference is ever in flight. A tick that fires
- * while a pass is still running is dropped outright (not queued) so partials
- * never pile up behind a slow device.
- *
- * Engine-agnostic by design: the scheduler only knows `PartialTranscriptionEngine`
- * (one inference call over 16 kHz mono PCM), not the transformers.js worker
- * client. Today's only implementation routes through the existing local-dictation
- * worker (see `browserVoiceInput.ts`); a future native engine (e.g. an Apple
- * Neural Engine helper) plugs in behind the same seam with no scheduler changes.
+ * Pseudo-streaming for local dictation (see docs/internals/voice-input.md
+ * "Streaming"): periodically re-transcribes the tail of the recorded PCM and
+ * reports the newest result as a provisional preview, engine-agnostic behind
+ * `PartialTranscriptionEngine`. At most one inference is ever in flight.
  */
 
 export type PartialTranscriptionEngine = {

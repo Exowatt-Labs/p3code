@@ -125,13 +125,19 @@ function RecordingStatus(props: { level: number; partialText: string | null }) {
         // Provisional preview only: never written into the composer draft (see
         // docs/internals/voice-input.md "Streaming"). Replaces the waveform so
         // the narrow pill has room for a few words of live text.
-        <span
-          data-testid="voice-partial-text"
-          title={props.partialText}
-          className="min-w-0 flex-1 truncate text-left text-xs text-secondary-label italic"
-        >
-          {props.partialText}
-        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                data-testid="voice-partial-text"
+                className="min-w-0 flex-1 truncate text-left text-xs text-secondary-label italic"
+              >
+                {props.partialText}
+              </span>
+            }
+          />
+          <TooltipPopup side="top">{props.partialText}</TooltipPopup>
+        </Tooltip>
       ) : (
         <VoiceWaveform level={props.level} />
       )}

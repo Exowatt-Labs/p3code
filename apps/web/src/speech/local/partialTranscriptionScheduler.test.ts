@@ -32,24 +32,29 @@ function createFakeClock() {
     },
   };
 
-  /** Advances time, running every timer due at or before the new time, in order, re-checking after each (a run may schedule another). */
-  async function advance(ms: number): Promise<void> {
-    const target = time + ms;
-    for (;;) {
-      const due = [...timers.entries()]
-        .filter(([, entry]) => entry.due <= target)
-        .sort((a, b) => a[1].due - b[1].due)[0];
-      if (!due) break;
-      const [id, entry] = due;
-      timers.delete(id);
-      time = entry.due;
-      entry.callback();
-      // Let any microtasks (promise handlers) queued by the callback settle
-      // before looking for the next due timer.
-      await Promise.resolve();
-      await Promise.resolve();
+  /** Recursively runs every timer due at or before `target`, in order, re-checking after each (a run may schedule another), then settles at `target`. */
+  async function drainDueTimers(target: number): Promise<void> {
+    const due = [...timers.entries()]
+      .filter(([, entry]) => entry.due <= target)
+      .sort((a, b) => a[1].due - b[1].due)[0];
+    if (!due) {
+      time = target;
+      return;
     }
-    time = target;
+    const [id, entry] = due;
+    timers.delete(id);
+    time = entry.due;
+    entry.callback();
+    // Let any microtasks (promise handlers) queued by the callback settle
+    // before looking for the next due timer.
+    await Promise.resolve();
+    await Promise.resolve();
+    await drainDueTimers(target);
+  }
+
+  /** Advances time, running every timer due at or before the new time. */
+  async function advance(ms: number): Promise<void> {
+    await drainDueTimers(time + ms);
   }
 
   /** Bumps `now()` without firing any timer, to simulate work taking wall time inside a pass. */
