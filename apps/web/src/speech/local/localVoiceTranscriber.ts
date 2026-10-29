@@ -41,7 +41,7 @@ export async function transcribeWavLocally(
     if (error instanceof VoiceTranscriptionError) throw error;
     throw new VoiceTranscriptionError(
       "transcription-failed",
-      "Local transcription failed. Try again, or switch back to cloud dictation in Settings \u203a Dictation.",
+      "Local transcription failed. Try again, or switch back to cloud dictation in Settings \u203a General \u203a Dictation.",
       { cause: error },
     );
   }

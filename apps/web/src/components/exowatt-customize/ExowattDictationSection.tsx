@@ -11,6 +11,7 @@ import {
   localModelStatusStore,
   useLocalVoiceModelStatus,
 } from "../../speech/local/localModelStatusStore";
+import { progressPercent } from "../../speech/local/progressAggregator";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { searchableSetting } from "../settings/settingsSearch";
 import { Button } from "../ui/button";
@@ -73,6 +74,12 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
   const isBusy =
     status.kind === "downloading" || status.kind === "deleting" || status.kind === "checking";
   const isReady = status.kind === "ready";
+  const isDownloading = status.kind === "downloading";
+  // No cancel action: transformers.js' `pipeline()` load has no abort signal
+  // to hook into, so cancelling mid-download would mean either leaking the
+  // in-flight fetch/parse work or tearing down the worker and losing whatever
+  // bytes already landed in Cache Storage. Not cheap enough to add here.
+  const percent = isDownloading ? progressPercent(status.progress) : 0;
 
   return (
     <SettingsRow
@@ -98,11 +105,29 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
             onClick={() => void localModelStatusStore.download(modelId)}
             disabled={isBusy}
           >
-            {status.kind === "downloading" ? "Downloading\u2026" : "Download"}
+            {isDownloading
+              ? "Downloading\u2026"
+              : `Download (\u2248${formatBytes(definition.approxSizeBytes)})`}
           </Button>
         )
       }
-    />
+    >
+      {isDownloading ? (
+        <div
+          role="progressbar"
+          aria-label={`Downloading ${definition.label}`}
+          aria-valuenow={percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-[width]"
+            style={{ width: `${String(percent)}%` }}
+          />
+        </div>
+      ) : null}
+    </SettingsRow>
   );
 }
 
@@ -115,14 +140,13 @@ export function ExowattDictationSection() {
       <SettingsRow
         {...searchableSetting("dictation-engine")}
         title="Dictation"
-        description="Choose where voice recordings are transcribed. Local transcription needs a one-time model download and keeps working offline."
+        description="Choose where voice recordings are transcribed. Local transcription needs a one-time model download (started from the model row below) and keeps working offline; dictation keeps using cloud until that download finishes."
         control={
           <Select
             value={engine}
             onValueChange={(value) => {
               if (value === "cloud" || value === "local") {
                 updateClientSettings({ "exowatt.voiceTranscriptionEngine": value });
-                if (value === "local") void localModelStatusStore.download(localModelId);
               }
             }}
           >
@@ -153,7 +177,6 @@ export function ExowattDictationSection() {
                   updateClientSettings({
                     "exowatt.localVoiceModel": value as ExowattLocalVoiceModel,
                   });
-                  void localModelStatusStore.download(value as ExowattLocalVoiceModel);
                 }
               }}
             >
