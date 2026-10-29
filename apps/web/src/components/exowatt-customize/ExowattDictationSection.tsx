@@ -121,7 +121,9 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
             disabled={isBusy}
           >
             {isDownloading
-              ? "Downloading\u2026"
+              ? status.progress.phase === "preparing"
+                ? "Preparing\u2026"
+                : "Downloading\u2026"
               : `Download (\u2248${formatBytes(definition.approxSizeBytes)})`}
           </Button>
         )

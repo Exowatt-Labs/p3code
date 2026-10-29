@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { VoiceTranscriptionError } from "@t3tools/client-runtime/voice-input";
 import { localTranscriptionClient } from "./localTranscriptionClient";
 import { transcribeWavLocally } from "./localVoiceTranscriber";
+import { resetPhononAvailabilityForTests } from "./phononTranscription";
 import { encodeMonoPcmWav } from "../pcmWav";
 
 const wav = encodeMonoPcmWav([new Float32Array([0, 0.5, -0.5])], 16_000);
@@ -76,4 +77,28 @@ it("rejects audio that cannot be decoded as a 16-bit mono WAV", async () => {
     transcribeWavLocally("moonshine-base", new Uint8Array([1, 2, 3]), new AbortController().signal),
   ).rejects.toMatchObject({ code: "transcription-failed" });
   expect(transcribe).not.toHaveBeenCalled();
+});
+
+it("sends Phonon-2 recordings to the desktop bridge instead of the worker", async () => {
+  const worker = vi.spyOn(localTranscriptionClient, "transcribe");
+  const bridgeTranscribe = vi.fn(async (_pcm: Float32Array) => ({
+    text: "from the neural engine",
+    ms: 30,
+  }));
+  vi.stubGlobal("window", {
+    desktopBridge: {
+      exowattPhonon: { isAvailable: () => true, transcribe: bridgeTranscribe },
+    },
+  });
+  resetPhononAvailabilityForTests();
+  try {
+    const text = await transcribeWavLocally("phonon-2", wav, new AbortController().signal);
+
+    expect(text).toBe("from the neural engine");
+    expect(worker).not.toHaveBeenCalled();
+    expect(bridgeTranscribe.mock.calls[0]![0]).toHaveLength(3);
+  } finally {
+    vi.unstubAllGlobals();
+    resetPhononAvailabilityForTests();
+  }
 });
