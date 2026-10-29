@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { PhononDictation, resolvePhononAvailability } from "./PhononDictation.ts";
@@ -21,6 +22,15 @@ import {
 } from "./phononModelFiles.ts";
 
 const PHONON_HELPER_EXECUTABLE = "p3-phonon-helper";
+
+/**
+ * Per `userData` profile, so two profiles (e.g. Dev alongside production,
+ * both explicitly supported per `exowatt/README.md`) never share a temp dir
+ * one can wipe out from under the other's in-flight PCM file.
+ */
+export function resolvePhononTempDir(userDataPath: string): string {
+  return NodePath.join(userDataPath, "phonon-tmp");
+}
 
 export class DesktopPhononTranscribeError extends Schema.TaggedError<DesktopPhononTranscribeError>()(
   "DesktopPhononTranscribeError",
@@ -75,7 +85,7 @@ const make = Effect.gen(function* () {
   const get = () => {
     dictation ??= new PhononDictation({
       availability,
-      tempDir: path.join(NodeOS.tmpdir(), "p3-phonon"),
+      tempDir: resolvePhononTempDir(Electron.app.getPath("userData")),
       sourcePackage: PHONON_MODEL_PACKAGE,
       helperCacheDir: path.join(NodeOS.homedir(), "Library", "Caches", PHONON_HELPER_EXECUTABLE),
       downloader: new PhononModelDownloader({

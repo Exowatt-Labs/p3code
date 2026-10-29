@@ -177,6 +177,18 @@ export class LocalModelStatusStore {
         void this.download(modelId);
         return;
       }
+      // The desktop bridge already verifies download + preparation; trust
+      // `cached` directly rather than also requiring the renderer-only
+      // completion marker (see `LocalVoiceModelStatusResult.authoritative`).
+      if (result.authoritative) {
+        this.set(
+          modelId,
+          result.cached
+            ? { kind: "ready", sizeBytes: result.sizeBytes }
+            : { kind: "not-downloaded" },
+        );
+        return;
+      }
       const predictedVariant = result.backendVariant ?? UNSPECIFIED_BACKEND_VARIANT;
       const { variant, hasReadyMarker } = this.resolveReadyVariant(modelId, predictedVariant);
       // `result.cached` is true once a download starts, not once it

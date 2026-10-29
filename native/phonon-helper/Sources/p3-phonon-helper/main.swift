@@ -70,9 +70,14 @@ do {
     var options = Transcriber.Options()
     // One encoder function: each one costs about a minute of Neural Engine
     // preparation per Mac and model path, and 15 s windows cover any dictation
-    // length (longer audio is cut at pauses), so the others buy little.
+    // length (longer audio is cut at pauses), so the others buy little. With
+    // only the 15 s function available, the single-shot limit must match its
+    // capacity (Windower.windowSamples' 400-sample headroom) rather than the
+    // manifest's 35 s default, or audio near/at 15 s overflows that function
+    // instead of entering the windowed path.
     options.functions = [15]
     options.eagerFunctions = [15]
+    options.singleShotMaxSeconds = options.windowSeconds - 400.0 / 16_000.0
     options.progress = { phase, t in emit(["event": "progress", "phase": phase, "t": t]) }
     transcriber = try Transcriber(bundle: bundleURL, options: options)
     emit(["event": "ready", "loadMs": ms(since: startedAt), "compileMs": compileMs])

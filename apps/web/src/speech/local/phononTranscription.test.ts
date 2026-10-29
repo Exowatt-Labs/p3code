@@ -137,6 +137,49 @@ describe("desktop download client", () => {
     expect(worker.status).not.toHaveBeenCalled();
   });
 
+  it("surfaces an error status from getStatus as an error, not an uncached model", async () => {
+    const bridge = fakeBridge({ statuses: [{ state: "error", message: "helper crashed" }] });
+    const store = new LocalModelStatusStore(
+      routeLocalTranscriptionClient(() => createPhononTranscriptionClient(() => bridge, noWait)),
+    );
+
+    await store.refresh("phonon-2");
+
+    expect(store.getSnapshot("phonon-2")).toEqual({ kind: "error", message: "helper crashed" });
+  });
+
+  it("surfaces a failed deletion as an error rather than clearing readiness silently", async () => {
+    const bridge = fakeBridge({
+      statuses: [{ state: "ready", sizeBytes: 100 }],
+    });
+    bridge.deleteModel.mockResolvedValueOnce({ state: "error", message: "could not remove files" });
+    const store = new LocalModelStatusStore(
+      routeLocalTranscriptionClient(() => createPhononTranscriptionClient(() => bridge, noWait)),
+    );
+    await store.refresh("phonon-2");
+    expect(store.getSnapshot("phonon-2").kind).toBe("ready");
+
+    await store.delete("phonon-2");
+
+    expect(store.getSnapshot("phonon-2")).toEqual({
+      kind: "error",
+      message: "could not remove files",
+    });
+  });
+
+  it("trusts the desktop's own readiness without a renderer completion marker", async () => {
+    // e.g. after a reload or on a brand new profile: preparation finished
+    // natively, but this renderer never wrote the worker-only marker.
+    const bridge = fakeBridge({ statuses: [{ state: "ready", sizeBytes: 100 }] });
+    const store = new LocalModelStatusStore(
+      routeLocalTranscriptionClient(() => createPhononTranscriptionClient(() => bridge, noWait)),
+    );
+
+    await store.refresh("phonon-2");
+
+    expect(store.getSnapshot("phonon-2")).toEqual({ kind: "ready", sizeBytes: 100 });
+  });
+
   it("returns the status store to not-downloaded when the user cancels", async () => {
     const bridge = fakeBridge({
       statuses: [

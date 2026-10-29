@@ -63,6 +63,12 @@ function progressFor(status: ExowattPhononStatus): AggregatedDownloadProgress | 
 type Sleep = (ms: number) => Promise<void>;
 const sleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** `error`/`unavailable` are failures, not a successful status/deletion result; throw instead of flattening them. */
+function throwIfFailed(status: ExowattPhononStatus): void {
+  if (status.state === "error") throw new Error(status.message);
+  if (status.state === "unavailable") throw new Error(status.reason);
+}
+
 /** `LocalTranscriptionClientLike` over the desktop bridge, for `LocalModelStatusStore`. */
 export function createPhononTranscriptionClient(
   getBridge: () => ExowattPhononBridge | undefined = phononBridge,
@@ -78,10 +84,13 @@ export function createPhononTranscriptionClient(
   return {
     async status() {
       const status = await bridgeOrThrow().getStatus();
+      throwIfFailed(status);
       return {
         cached: status.state === "ready",
         sizeBytes: status.state === "ready" ? status.sizeBytes : 0,
         inProgress: status.state === "downloading" || status.state === "preparing",
+        // The desktop already verifies download + preparation; no renderer marker needed.
+        authoritative: true,
       };
     },
     // The desktop owns the download; follow its status until it settles.
@@ -109,7 +118,7 @@ export function createPhononTranscriptionClient(
       }
     },
     async deleteModel() {
-      await bridgeOrThrow().deleteModel();
+      throwIfFailed(await bridgeOrThrow().deleteModel());
       return { freedBytes: 0 };
     },
     async cancelDownload() {
