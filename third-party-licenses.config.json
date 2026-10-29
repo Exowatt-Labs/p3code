@@ -268,7 +268,7 @@
     {
       "name": "guid-typescript",
       "version": "1.0.9",
-      "sourceUrl": "https://github.com/NicoBrinkkemper/guid-typescript",
+      "sourceUrl": "https://github.com/NicolasDeveloper/guid-typescript",
       "generatedNotice": {
         "licenseId": "ISC",
         "copyrights": ["Copyright (c) guid-typescript contributors"]
