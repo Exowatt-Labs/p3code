@@ -148,7 +148,7 @@ export function ExowattDictationSection() {
             <Select
               value={localModelId}
               onValueChange={(value) => {
-                if (value in LOCAL_VOICE_MODELS) {
+                if (value && value in LOCAL_VOICE_MODELS) {
                   updateClientSettings({
                     "exowatt.localVoiceModel": value as ExowattLocalVoiceModel,
                   });

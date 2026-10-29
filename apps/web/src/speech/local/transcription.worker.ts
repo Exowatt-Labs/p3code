@@ -20,7 +20,11 @@ import type {
 const TRANSFORMERS_CACHE_NAME = "transformers-cache";
 
 type TransformersModule = typeof import("@huggingface/transformers");
-type AsrPipeline = Awaited<ReturnType<TransformersModule["pipeline"]>>;
+// The real return type of `pipeline("automatic-speech-recognition", ...)` is a
+// union too large for `tsc` to represent (TS2590); narrow to the one call
+// shape this worker uses instead of threading transformers.js' full types
+// through a module that must stay outside the eagerly-typechecked surface.
+type AsrPipeline = (audio: Float32Array) => Promise<{ text: string } | { text: string }[]>;
 
 let transformersModulePromise: Promise<TransformersModule> | null = null;
 const loadedPipelines = new Map<ExowattLocalVoiceModel, AsrPipeline>();
@@ -87,22 +91,24 @@ async function ensurePipeline(
   const { device, dtype } = resolveLocalVoiceBackend(model, capabilities);
   const aggregator = new DownloadProgressAggregator();
 
-  const asrPipeline = await transformers.pipeline("automatic-speech-recognition", model.repo, {
+  const progressCallback = (data: unknown) => {
+    const event = toProgressEvent(data);
+    if (!event) return;
+    post({ id: requestId, type: "download-progress", progress: aggregator.update(event) });
+  };
+  const asrPipeline = (await transformers.pipeline("automatic-speech-recognition", model.repo, {
     device,
-    dtype,
-    progress_callback: reportProgress
-      ? (data: unknown) => {
-          const event = toProgressEvent(data);
-          if (!event) return;
-          post({ id: requestId, type: "download-progress", progress: aggregator.update(event) });
-        }
-      : undefined,
-  });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see AsrPipeline's note above
+    dtype: dtype as any,
+    ...(reportProgress ? { progress_callback: progressCallback } : {}),
+  })) as unknown as AsrPipeline;
   loadedPipelines.set(model.id, asrPipeline);
   return asrPipeline;
 }
 
-async function repoCacheEntries(repo: string): Promise<readonly { request: Request; size: number }[]> {
+async function repoCacheEntries(
+  repo: string,
+): Promise<readonly { request: Request; size: number }[]> {
   if (typeof caches === "undefined") return [];
   const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
   const keys = await cache.keys();
@@ -117,7 +123,9 @@ async function repoCacheEntries(repo: string): Promise<readonly { request: Reque
   return entries;
 }
 
-async function handleStatus(model: LocalVoiceModelDefinition): Promise<LocalVoiceModelStatusResult> {
+async function handleStatus(
+  model: LocalVoiceModelDefinition,
+): Promise<LocalVoiceModelStatusResult> {
   const entries = await repoCacheEntries(model.repo);
   const sizeBytes = entries.reduce((total, entry) => total + entry.size, 0);
   return { cached: entries.length > 0, sizeBytes };

@@ -5,6 +5,7 @@ import type {
   LocalVoiceDownloadResult,
   LocalVoiceModelStatusResult,
   LocalVoiceWorkerRequest,
+  LocalVoiceWorkerRequestWithoutId,
   LocalVoiceWorkerResponse,
 } from "./workerProtocol";
 
@@ -55,7 +56,9 @@ export class LocalTranscriptionClient {
     }
   >();
 
-  constructor(dependencies: LocalTranscriptionClientDependencies = { createWorker: createRealWorker }) {
+  constructor(
+    dependencies: LocalTranscriptionClientDependencies = { createWorker: createRealWorker },
+  ) {
     this.createWorker = dependencies.createWorker;
   }
 
@@ -94,7 +97,7 @@ export class LocalTranscriptionClient {
   }
 
   private send<R extends LocalVoiceWorkerResponse["type"]>(
-    request: Omit<LocalVoiceWorkerRequest, "id">,
+    request: LocalVoiceWorkerRequestWithoutId,
     expected: R,
     onProgress?: (progress: AggregatedDownloadProgress) => void,
   ): Promise<Extract<LocalVoiceWorkerResponse, { type: R }>> {
@@ -110,7 +113,7 @@ export class LocalTranscriptionClient {
           resolve(response as Extract<LocalVoiceWorkerResponse, { type: R }>);
         },
         reject,
-        onProgress,
+        ...(onProgress ? { onProgress } : {}),
       });
       worker.postMessage({ ...request, id } as LocalVoiceWorkerRequest);
     });
@@ -134,7 +137,13 @@ export class LocalTranscriptionClient {
     sampleRate: number,
     audio: Float32Array,
   ): Promise<string> {
-    const response = await this.send({ type: "transcribe", modelId, sampleRate, audio }, "transcribe-result");
+    const request: LocalVoiceWorkerRequestWithoutId = {
+      type: "transcribe",
+      modelId,
+      sampleRate,
+      audio,
+    };
+    const response = await this.send(request, "transcribe-result");
     return response.text;
   }
 

@@ -14,6 +14,17 @@ export type LocalVoiceWorkerRequest =
     }
   | { readonly id: number; readonly type: "delete"; readonly modelId: ExowattLocalVoiceModel };
 
+/**
+ * Distributive version of `Omit<LocalVoiceWorkerRequest, "id">`: plain `Omit`
+ * is not distributive over a union, so it collapses to only the properties
+ * every variant shares (dropping `sampleRate`/`audio`, unique to `transcribe`).
+ */
+export type LocalVoiceWorkerRequestWithoutId = LocalVoiceWorkerRequest extends infer Request
+  ? Request extends { readonly id: number }
+    ? Omit<Request, "id">
+    : never
+  : never;
+
 export type LocalVoiceModelStatusResult = {
   readonly cached: boolean;
   readonly sizeBytes: number;
@@ -29,13 +40,21 @@ export type LocalVoiceDeleteResult = {
 
 /** Everything the worker sends back. `progress` messages are not request responses: no `id` reply is expected for them. */
 export type LocalVoiceWorkerResponse =
-  | { readonly id: number; readonly type: "status-result"; readonly result: LocalVoiceModelStatusResult }
+  | {
+      readonly id: number;
+      readonly type: "status-result";
+      readonly result: LocalVoiceModelStatusResult;
+    }
   | {
       readonly id: number;
       readonly type: "download-progress";
       readonly progress: AggregatedDownloadProgress;
     }
-  | { readonly id: number; readonly type: "download-result"; readonly result: LocalVoiceDownloadResult }
+  | {
+      readonly id: number;
+      readonly type: "download-result";
+      readonly result: LocalVoiceDownloadResult;
+    }
   | { readonly id: number; readonly type: "transcribe-result"; readonly text: string }
   | { readonly id: number; readonly type: "delete-result"; readonly result: LocalVoiceDeleteResult }
   | { readonly id: number; readonly type: "error"; readonly message: string };
