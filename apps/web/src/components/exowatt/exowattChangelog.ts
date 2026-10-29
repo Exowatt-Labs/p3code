@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.203",
+    date: "2026-10-29",
+    upstream: "0.1.3",
     items: [
       "On-device dictation can now show what it heard while you're still talking: a provisional preview appears in the recording pill, and your final transcript still replaces it once you stop. Turn it off with \u201cShow text while speaking\u201d in Settings \u203a General \u203a Dictation.",
     ],
