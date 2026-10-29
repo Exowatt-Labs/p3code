@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
 import {
@@ -75,6 +77,31 @@ describe("environment voice HTTP", () => {
         });
       }),
     );
+  });
+
+  it.effect("does not hang when an error response's body stalls", () => {
+    const signal = new AbortController().signal;
+    return Effect.gen(function* () {
+      const fetch = async () =>
+        new Response(new ReadableStream({ start() {} }), {
+          status: 502,
+          headers: { "content-type": "text/plain" },
+        });
+      const fiber = yield* transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
+        Effect.provide(layerRemoteHttpClient(fetch)),
+        Effect.result,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("31 seconds");
+      const result = yield* Fiber.join(fiber);
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: new VoiceTranscriptionHttpError({
+          status: 502,
+          message: "Voice transcription failed (HTTP 502).",
+        }),
+      });
+    });
   });
 
   it.effect("uses cookies for local environments and forwards the abort signal", () => {

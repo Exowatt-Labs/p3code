@@ -180,7 +180,7 @@ describe("gateway transcription", () => {
         const authPath = `${path}/auth.json`;
         const secret = "gateway-secret-that-must-not-be-logged";
         const base64Blob = "A".repeat(80);
-        const longBody = `upstream  failure\nkey=${secret}\nblob=${base64Blob}\n${"x".repeat(400)}`;
+        const longBody = `upstream  failure\nkey=${secret}\nblob=${base64Blob}\n${"lorem ipsum ".repeat(40)}`;
         yield* fs.writeFileString(authPath, JSON.stringify({ exowatt: { key: secret } }));
         const fetch = Object.assign(async () => new Response(longBody, { status: 503 }), {
           preconnect: () => {},

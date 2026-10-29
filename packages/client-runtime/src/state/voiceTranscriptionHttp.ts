@@ -1,4 +1,5 @@
 import * as Data from "effect/Data";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { HttpBody, HttpClientRequest } from "effect/http";
 
@@ -10,6 +11,8 @@ import { executeAuthenticatedEnvironmentRawRequest } from "./environmentHttpAuth
 
 export const VOICE_TRANSCRIPTION_PATH = "/api/voice/transcribe";
 export const VOICE_TRANSCRIPTION_TIMEOUT_MS = 3 * 60_000;
+/** Headers can arrive and the body then stall (relay, proxy); bound every body read. */
+export const VOICE_TRANSCRIPTION_BODY_TIMEOUT_MS = 30_000;
 
 /** Carries the server's own response text, which is already the user-facing explanation. */
 export class VoiceTranscriptionHttpError extends Data.TaggedError("VoiceTranscriptionHttpError")<{
@@ -58,9 +61,24 @@ export const transcribeEnvironmentWav = Effect.fn("clientRuntime.state.transcrib
       isUnauthorizedResponse: (candidate) => candidate.status === 401,
     });
     if (response.status >= 200 && response.status < 300) {
-      return yield* response.text;
+      return yield* response.text.pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(VOICE_TRANSCRIPTION_BODY_TIMEOUT_MS),
+          orElse: () =>
+            Effect.fail(
+              new VoiceTranscriptionHttpError({
+                status: response.status,
+                message: "Voice transcription timed out while reading the response.",
+              }),
+            ),
+        }),
+      );
     }
-    const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+    const bodyText = yield* response.text.pipe(
+      Effect.timeoutOption(Duration.millis(VOICE_TRANSCRIPTION_BODY_TIMEOUT_MS)),
+      Effect.map((text) => (text._tag === "Some" ? text.value : "")),
+      Effect.orElseSucceed(() => ""),
+    );
     const contentType = response.headers["content-type"] ?? "";
     const trimmed = bodyText.trim();
     const genericMessage = `Voice transcription failed (HTTP ${response.status}).`;
