@@ -4210,9 +4210,10 @@ describe("shouldCollapseUserMessage", () => {
 // exowatt: Phi workspace-state hand-back card (docs/internals/exowatt-delta.md).
 describe("workspace-state rows", () => {
   const runId = RunId.make("turn-ws");
-  const rowIds = (
+  const rows = (
     workspaceState: Partial<WorkspaceState>,
     options: { readonly showWorkspaceStateCallouts?: boolean } = {},
+    replyText = "Done for now.",
   ) =>
     deriveMessagesTimelineRows({
       timelineEntries: [
@@ -4235,7 +4236,7 @@ describe("workspace-state rows", () => {
           message: {
             id: MessageId.make("assistant-ws"),
             role: "assistant",
-            text: "Done for now.",
+            text: replyText,
             runId,
             createdAt: "2026-01-01T00:00:05Z",
             updatedAt: "2026-01-01T00:00:06Z",
@@ -4270,7 +4271,14 @@ describe("workspace-state rows", () => {
       turnDiffSummaries: [],
       supportsConversationRollback: false,
       ...options,
-    }).map((row) => row.id);
+    });
+  const rowIds = (...args: Parameters<typeof rows>) => rows(...args).map((row) => row.id);
+  const showsQuestion = (replyText: string) => {
+    const row = rows({ feadsEpic: "p3-123" }, {}, replyText).find(
+      (candidate) => candidate.kind === "workspace-state",
+    );
+    return row?.kind === "workspace-state" ? row.showQuestion : undefined;
+  };
 
   it("shows the card after the folded turn when it has open items or an epic", () => {
     const expected = ["turn-fold:turn-ws", "assistant-entry", "workspace-state-entry"];
@@ -4283,5 +4291,11 @@ describe("workspace-state rows", () => {
     expect(
       rowIds({ openItems: ["Review the PR"] }, { showWorkspaceStateCallouts: false }),
     ).not.toContain("workspace-state-entry");
+  });
+
+  it("drops a question the reply above already asks, ignoring markdown", () => {
+    expect(showsQuestion("Done for now.")).toBe(true);
+    expect(showsQuestion("👉 **Merge   the PR?**\n\nDetails follow.")).toBe(false);
+    expect(showsQuestion("Shipped it. Merge the [PR](https://example.com/pr/1)?")).toBe(false);
   });
 });

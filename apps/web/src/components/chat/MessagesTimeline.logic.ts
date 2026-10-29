@@ -629,6 +629,8 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       workspaceState: Extract<TimelineEntry, { kind: "workspace-state" }>["workspaceState"];
+      /** False when the question repeats the reply right above it. */
+      showQuestion: boolean;
     }
   | {
       kind: "proposed-plan";
@@ -1385,6 +1387,16 @@ function deriveTimelineTurnFolds(
   });
 }
 
+// exowatt: loose markdown-free text, so a hand-back question copied from the reply matches it.
+function plainText(markdown: string): string {
+  return markdown
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`~#>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 export function deriveMessagesTimelineRows(input: {
   timelineEntries: ReadonlyArray<TimelineEntry>;
   latestRun?: TimelineLatestRun | null;
@@ -1763,11 +1775,19 @@ export function deriveMessagesTimelineRows(input: {
       if (input.showWorkspaceStateCallouts === false) continue;
       const { workspaceState } = timelineEntry;
       if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
+      const reply = timelineEntries.slice(0, index).findLast((entry) => entry.kind === "message");
       nextRows.push({
         kind: "workspace-state",
         id: timelineEntry.id,
         createdAt: timelineEntry.createdAt,
         workspaceState,
+        showQuestion:
+          workspaceState.question !== null &&
+          !(
+            reply?.kind === "message" &&
+            reply.message.role === "assistant" &&
+            plainText(reply.message.text).includes(plainText(workspaceState.question))
+          ),
       });
       continue;
     }
@@ -2421,7 +2441,10 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
     case "workspace-state":
-      return a.workspaceState === (b as typeof a).workspaceState;
+      return (
+        a.workspaceState === (b as typeof a).workspaceState &&
+        a.showQuestion === (b as typeof a).showQuestion
+      );
 
     case "event":
       return (

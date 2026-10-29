@@ -25,6 +25,7 @@ import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
+import ChatMarkdown from "../ChatMarkdown";
 import { WorkspaceEndStateLabel } from "./TimelineWorkspaceStateRow";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -419,7 +420,16 @@ export const ChatHeader = memo(function ChatHeader({
         <span className="hidden min-w-0 items-center gap-2 text-xs text-secondary-label @2xl/header-actions:inline-flex">
           <WorkspaceEndStateLabel endState={latestWorkspaceState.endState} />
           <span className="max-w-56 truncate">
-            {latestWorkspaceState.question ?? latestWorkspaceState.openItems[0] ?? "Session state"}
+            <ChatMarkdown
+              inline
+              text={
+                latestWorkspaceState.question ??
+                latestWorkspaceState.openItems[0] ??
+                "Session state"
+              }
+              cwd={undefined}
+              parseRawHtml={false}
+            />
           </span>
         </span>
       ) : null}
