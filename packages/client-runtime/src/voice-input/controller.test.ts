@@ -166,7 +166,7 @@ describe("VoiceInputController", () => {
           preparedTranscription(async () => {
             throw Object.assign(
               new Error(
-                "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or enable local transcription in Settings.",
+                "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
               ),
               { code: "voice-transcription-http" },
             );
@@ -178,7 +178,7 @@ describe("VoiceInputController", () => {
     expect(harness.controller.currentState).toEqual({
       phase: "error",
       error:
-        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or enable local transcription in Settings.",
+        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
       errorAction: "retry",
     });
   });

@@ -103,7 +103,7 @@ describe("Exowatt voice transcription route", () => {
     expect(response.status).toBe(503);
     const body = await response.text();
     expect(body).toContain("Cloud dictation is unavailable");
-    expect(body).toContain("local transcription in Settings");
+    expect(body).toContain("rejecting audio (provider-side)");
   });
 
   it("keeps other gateway failures a 502 without upstream detail", async () => {
