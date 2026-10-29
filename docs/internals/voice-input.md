@@ -57,4 +57,14 @@ client, so it works with no gateway, on remote environments and offline.
   unchanged. Cancellation discards the worker result; the worker is reused.
 - **Streaming (follow-up).** Live text uses pseudo-streaming: every ~1 s the
   worker re-transcribes the last few seconds (VAD-trimmed), shows the newest
-  result as provisional, and commits it at a pause or on stop.
+  result as provisional, and commits it at a pause or on stop. The current
+  implementation is non-streaming only (one `transcribe` request per
+  recording); the worker protocol's `transcribe` message and one-pipeline-per-model
+  reuse are the seam a streaming mode would extend, not replace.
+- **Settings location.** Lives in Settings › General › Dictation (not a
+  dedicated top-level page), next to the other composer rows, since it is one
+  more composer behavior rather than a new settings surface.
+- **Status storage.** Model readiness is tracked in a small in-memory
+  `LocalModelStatusStore` (one entry per model id, `useSyncExternalStore` for
+  React), backed by Cache Storage as the actual source of truth for what is
+  downloaded; the store just reflects it reactively instead of polling.
