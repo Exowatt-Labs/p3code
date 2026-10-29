@@ -1921,6 +1921,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(cursor));
     },
   });
+  const lastSpeechErrorToastRef = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/react-effect-budget -- a transcription failure must stay visible even if the inline pill scrolls out of view
+  useEffect(() => {
+    if (speechInput.state.phase !== "error") {
+      lastSpeechErrorToastRef.current = null;
+      return;
+    }
+    const message = speechInput.state.error ?? "Voice input failed.";
+    if (lastSpeechErrorToastRef.current === message) return;
+    lastSpeechErrorToastRef.current = message;
+    toastManager.add({ type: "error", title: "Voice input failed", description: message });
+  }, [speechInput.state]);
   const voiceSendDisabledReason = speechInput.blocksSubmission
     ? "Finish or discard voice input before sending"
     : sendDisabledReason;
@@ -3940,7 +3952,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           : undefined
                     }
                     onStart={speechInput.start}
-                    onCancel={speechInput.cancel}
                   />
                   {composerAttachButton}
                   <ComposerFooterPrimaryActions

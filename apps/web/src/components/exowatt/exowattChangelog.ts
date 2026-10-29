@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
-    items: [],
+    items: [
+      "Voice dictation now tells you when transcription fails instead of sitting on \"Transcribing\" and silently going nowhere. Cloud dictation is currently unavailable because the LLM gateway's speech model is rejecting audio on the provider side; you'll see that message rather than a blank composer.",
+    ],
   },
   {
     version: "0.1.3-exowatt.195",

@@ -1,5 +1,7 @@
+import * as Data from "effect/Data";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import { HttpBody, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpBody, HttpClientRequest } from "effect/http";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
 import type { PreparedConnection } from "../connection/model.ts";
@@ -8,7 +10,15 @@ import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 import { executeAuthenticatedEnvironmentRawRequest } from "./environmentHttpAuth.ts";
 
 export const VOICE_TRANSCRIPTION_PATH = "/api/voice/transcribe";
-export const VOICE_TRANSCRIPTION_TIMEOUT_MS = 30 * 60_000;
+export const VOICE_TRANSCRIPTION_TIMEOUT_MS = 3 * 60_000;
+/** Headers can arrive and the body then stall (relay, proxy); bound every body read. */
+export const VOICE_TRANSCRIPTION_BODY_TIMEOUT_MS = 30_000;
+
+/** Carries the server's own response text, which is already the user-facing explanation. */
+export class VoiceTranscriptionHttpError extends Data.TaggedError("VoiceTranscriptionHttpError")<{
+  readonly status: number;
+  readonly message: string;
+}> {}
 
 const isSecureEnvironmentUrl = (baseUrl: string): boolean => {
   const url = new URL(baseUrl);
@@ -50,9 +60,38 @@ export const transcribeEnvironmentWav = Effect.fn("clientRuntime.state.transcrib
         ),
       isUnauthorizedResponse: (candidate) => candidate.status === 401,
     });
-    return yield* HttpClientResponse.filterStatusOk(response).pipe(
-      Effect.flatMap((successfulResponse) => successfulResponse.text),
+    if (response.status >= 200 && response.status < 300) {
+      return yield* response.text.pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.millis(VOICE_TRANSCRIPTION_BODY_TIMEOUT_MS),
+          orElse: () =>
+            Effect.fail(
+              new VoiceTranscriptionHttpError({
+                status: response.status,
+                message: "Voice transcription timed out while reading the response.",
+              }),
+            ),
+        }),
+      );
+    }
+    const bodyText = yield* response.text.pipe(
+      Effect.timeoutOption(Duration.millis(VOICE_TRANSCRIPTION_BODY_TIMEOUT_MS)),
+      Effect.map((text) => (text._tag === "Some" ? text.value : "")),
+      Effect.orElseSucceed(() => ""),
     );
+    const contentType = response.headers["content-type"] ?? "";
+    const trimmed = bodyText.trim();
+    const genericMessage = `Voice transcription failed (HTTP ${response.status}).`;
+    const message =
+      contentType.toLowerCase().startsWith("text/plain") &&
+      trimmed.length > 0 &&
+      trimmed.length <= 300
+        ? trimmed
+        : genericMessage;
+    return yield* new VoiceTranscriptionHttpError({
+      status: response.status,
+      message,
+    });
   },
 );
 

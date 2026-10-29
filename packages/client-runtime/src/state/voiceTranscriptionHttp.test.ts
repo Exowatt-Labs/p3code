@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 
 import { RemoteEnvironmentAuthorization } from "../authorization/service.ts";
 import {
@@ -10,7 +12,7 @@ import {
 } from "../connection/model.ts";
 import { ManagedRelayDpopSigner } from "../relay/managedRelay.ts";
 import { layerRemoteHttpClient } from "../rpc/http.ts";
-import { transcribeEnvironmentWav } from "./voiceTranscriptionHttp.ts";
+import { transcribeEnvironmentWav, VoiceTranscriptionHttpError } from "./voiceTranscriptionHttp.ts";
 
 const environmentId = EnvironmentId.make("voice-environment");
 const wav = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0x57, 0x41, 0x56, 0x45]);
@@ -32,6 +34,76 @@ const primary = (
 });
 
 describe("environment voice HTTP", () => {
+  it.effect("fails with the server's response text when the request is not 2xx", () => {
+    const signal = new AbortController().signal;
+    const fetch = async () =>
+      new Response(
+        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+        { status: 503 },
+      );
+    return transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
+      Effect.provide(layerRemoteHttpClient(fetch)),
+      Effect.result,
+      Effect.map((result) => {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: new VoiceTranscriptionHttpError({
+            status: 503,
+            message:
+              "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+          }),
+        });
+      }),
+    );
+  });
+
+  it.effect("falls back to a generic message for a non text/plain error body", () => {
+    const signal = new AbortController().signal;
+    const fetch = async () =>
+      new Response("<html><body><h1>502 Bad Gateway</h1></body></html>", {
+        status: 502,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    return transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
+      Effect.provide(layerRemoteHttpClient(fetch)),
+      Effect.result,
+      Effect.map((result) => {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: new VoiceTranscriptionHttpError({
+            status: 502,
+            message: "Voice transcription failed (HTTP 502).",
+          }),
+        });
+      }),
+    );
+  });
+
+  it.effect("does not hang when an error response's body stalls", () => {
+    const signal = new AbortController().signal;
+    return Effect.gen(function* () {
+      const fetch = async () =>
+        new Response(new ReadableStream({ start() {} }), {
+          status: 502,
+          headers: { "content-type": "text/plain" },
+        });
+      const fiber = yield* transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
+        Effect.provide(layerRemoteHttpClient(fetch)),
+        Effect.result,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("31 seconds");
+      const result = yield* Fiber.join(fiber);
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: new VoiceTranscriptionHttpError({
+          status: 502,
+          message: "Voice transcription failed (HTTP 502).",
+        }),
+      });
+    });
+  });
+
   it.effect("uses cookies for local environments and forwards the abort signal", () => {
     const signal = new AbortController().signal;
     const calls: Array<{ readonly init: RequestInit; readonly body: Uint8Array }> = [];

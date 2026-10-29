@@ -22,7 +22,10 @@ it("keeps the microphone control small and switches to a stop/cancel presentatio
 });
 
 it("surfaces unsupported/permission errors without hiding the composer", () => {
-  expect(resolveSpeechPresentation(state("error"), null).status).toBe(
-    "Microphone access is required",
-  );
+  const presentation = resolveSpeechPresentation(state("error"), null);
+  expect(presentation.status).toBe("Microphone access is required");
+  // The error must keep the pill mounted (showsConfirm) so ComposerSpeechStatus
+  // renders the message; there is nothing to confirm, so no stop/check button.
+  expect(presentation.showsConfirm).toBe(true);
+  expect(presentation.showsConfirmButton).toBe(false);
 });

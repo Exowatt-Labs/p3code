@@ -1,10 +1,21 @@
 /* eslint-disable unicorn/require-post-message-target-origin -- AudioWorklet MessagePort APIs are not Window messaging APIs. */
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import { VoiceTranscriptionHttpError } from "@t3tools/client-runtime/state/exowatt-voice-transcription";
 import type { VoiceRecorder, VoiceTranscriber } from "@t3tools/client-runtime/voice-input";
 
 import workletUrl from "./pcmWorklet.ts?worker&url";
 import { encodeMonoPcmWav } from "./pcmWav";
 import { transcribeVoiceWav } from "./voiceTranscriptionAdapter";
+
+/** Marks an Error's message as the server's own text, safe to show the user as-is. */
+const VOICE_TRANSCRIPTION_HTTP_CODE = "voice-transcription-http";
+
+const toTranscribeError = (error: unknown): Error => {
+  if (error instanceof VoiceTranscriptionHttpError) {
+    return Object.assign(new Error(error.message), { code: VOICE_TRANSCRIPTION_HTTP_CODE });
+  }
+  return error instanceof Error ? error : new Error(String(error));
+};
 
 const MAX_RECORDING_SECONDS = 5 * 60;
 
@@ -192,8 +203,12 @@ export function createBrowserVoiceInputPlatform(input: {
         transcribe: async (uri, options) => {
           const wav = recordings.get(uri);
           if (!wav) throw new Error("Voice recording is no longer available.");
-          const result = await transcribeVoiceWav(input.prepared, wav, options.signal);
-          return result.text;
+          try {
+            const result = await transcribeVoiceWav(input.prepared, wav, options.signal);
+            return result.text;
+          } catch (error) {
+            throw toTranscribeError(error);
+          }
         },
       };
     },

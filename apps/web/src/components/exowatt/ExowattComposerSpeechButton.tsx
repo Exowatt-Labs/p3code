@@ -13,7 +13,10 @@ const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) =
 
 type SpeechPresentation = {
   status: string | null;
+  /** The pill mounts and the plain mic button hides: a busy state or an error to show/dismiss. */
   showsConfirm: boolean;
+  /** The pill's stop/check button renders. False in "error", where there is nothing to confirm. */
+  showsConfirmButton: boolean;
   confirmEnabled: boolean;
 };
 
@@ -26,12 +29,14 @@ export function resolveSpeechPresentation(
       return {
         status: null,
         showsConfirm: false,
+        showsConfirmButton: false,
         confirmEnabled: false,
       };
     case "error":
       return {
         status: state.error ?? "Voice input failed",
-        showsConfirm: false,
+        showsConfirm: true,
+        showsConfirmButton: false,
         confirmEnabled: false,
       };
     case "preparing":
@@ -40,18 +45,21 @@ export function resolveSpeechPresentation(
           ? `Downloading speech model ${Math.round((progress.downloaded / Math.max(1, progress.total)) * 100)}%`
           : "Preparing",
         showsConfirm: true,
+        showsConfirmButton: true,
         confirmEnabled: false,
       };
     case "recording":
       return {
         status: "Recording",
         showsConfirm: true,
+        showsConfirmButton: true,
         confirmEnabled: true,
       };
     case "transcribing":
       return {
         status: "Transcribing",
         showsConfirm: true,
+        showsConfirmButton: true,
         confirmEnabled: false,
       };
   }
@@ -143,14 +151,21 @@ export function ComposerSpeechStatus(props: {
       {isRecording ? (
         <RecordingStatus level={props.level} />
       ) : (
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate text-right text-sm text-secondary-label",
-            isError && "text-destructive",
-          )}
-        >
-          {presentation.status}
-        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-right text-sm text-secondary-label",
+                  isError && "text-destructive",
+                )}
+              >
+                {presentation.status}
+              </span>
+            }
+          />
+          <TooltipPopup side="top">{presentation.status}</TooltipPopup>
+        </Tooltip>
       )}
     </div>
   );
@@ -158,7 +173,12 @@ export function ComposerSpeechStatus(props: {
 
 export function ComposerSpeechCancelButton(props: { state: VoiceInputState; onCancel(): void }) {
   if (props.state.phase === "idle") return null;
-  const label = props.state.phase === "error" ? "Dismiss voice input error" : "Cancel voice input";
+  const label =
+    props.state.phase === "error"
+      ? props.state.errorAction === "settings"
+        ? "Microphone permission is blocked: dismiss and open browser settings"
+        : "Dismiss voice input error"
+      : "Cancel voice input";
 
   return (
     <Tooltip>
@@ -188,14 +208,12 @@ export function ComposerSpeechButton(props: {
   disabled?: boolean;
   disabledReason?: string | undefined;
   onStart(): void;
-  onCancel(): void;
 }) {
   const presentation = resolveSpeechPresentation(props.state, props.progress);
-  const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
-  const label = openSettings
-    ? "Microphone permission is blocked"
-    : (props.disabledReason ?? "Start voice input");
+  const label = props.disabledReason ?? "Start voice input";
 
+  // `showsConfirm` is true for every non-idle phase, including "error" (the pill renders
+  // instead and owns the settings-blocked affordance via ComposerSpeechCancelButton).
   if (presentation.showsConfirm) return null;
 
   return (
@@ -211,10 +229,6 @@ export function ComposerSpeechButton(props: {
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
               if (props.disabled) return;
-              if (openSettings) {
-                props.onCancel();
-                return;
-              }
               props.onStart();
             }}
             className="relative shrink-0"
@@ -247,24 +261,26 @@ export function ComposerSpeechRecordingPill(props: {
     <div className="flex h-10 w-48 min-w-0 items-center gap-2 rounded-full border [--control-radius:9999px] border-border/50 bg-background/80 p-1 sm:h-9 sm:w-64">
       <ComposerSpeechCancelButton state={props.state} onCancel={props.onCancel} />
       <ComposerSpeechStatus state={props.state} progress={props.progress} level={props.level} />
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              size="icon-sm"
-              aria-label={label}
-              disabled={!presentation.confirmEnabled}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={props.onStop}
-              className="shrink-0"
-            >
-              {presentation.confirmEnabled ? <CheckIcon /> : <Spinner aria-hidden />}
-            </Button>
-          }
-        />
-        <TooltipPopup side="top">{label}</TooltipPopup>
-      </Tooltip>
+      {presentation.showsConfirmButton ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-sm"
+                aria-label={label}
+                disabled={!presentation.confirmEnabled}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={props.onStop}
+                className="shrink-0"
+              >
+                {presentation.confirmEnabled ? <CheckIcon /> : <Spinner aria-hidden />}
+              </Button>
+            }
+          />
+          <TooltipPopup side="top">{label}</TooltipPopup>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }

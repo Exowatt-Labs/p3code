@@ -159,6 +159,48 @@ describe("VoiceInputController", () => {
     },
   );
 
+  it("surfaces the gateway's own response text for an HTTP transcription failure", async () => {
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async () =>
+          preparedTranscription(async () => {
+            throw Object.assign(
+              new Error(
+                "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+              ),
+              { code: "voice-transcription-http" },
+            );
+          }),
+      }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    expect(harness.controller.currentState).toEqual({
+      phase: "error",
+      error:
+        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+      errorAction: "retry",
+    });
+  });
+
+  it("falls back to a generic message for a transcription failure without the HTTP marker", async () => {
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async () =>
+          preparedTranscription(async () => {
+            throw new Error("ECONNRESET");
+          }),
+      }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    expect(harness.controller.currentState).toEqual({
+      phase: "error",
+      error: "Could not transcribe this recording.",
+      errorAction: "retry",
+    });
+  });
+
   it.each(["permission", "preparation", "recording"] as const)(
     "keeps the selected transcriber when preferences change during %s",
     async (changeDuring) => {
