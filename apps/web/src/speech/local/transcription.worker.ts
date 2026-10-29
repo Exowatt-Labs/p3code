@@ -18,11 +18,9 @@ import type {
 const TRANSFORMERS_CACHE_NAME = "transformers-cache";
 
 type TransformersModule = typeof import("@huggingface/transformers");
-// The real return type of `pipeline("automatic-speech-recognition", ...)` is a
-// union too large for `tsc` to represent (TS2590); narrow to the one call
-// shape this worker uses instead of threading transformers.js' full types
-// through a module that must stay outside the eagerly-typechecked surface.
-// `dispose` is transformers.js' own pipeline teardown (frees the ORT session).
+// The real return type of `pipeline(...)` is a union too large for `tsc`
+// (TS2590); narrow to this worker's one call shape. `dispose` is
+// transformers.js' own pipeline teardown (frees the ORT session).
 type AsrPipeline = ((audio: Float32Array) => Promise<{ text: string } | { text: string }[]>) & {
   dispose?: () => Promise<void>;
 };
@@ -95,7 +93,7 @@ async function disposeOtherPipelines(keep: ExowattLocalVoiceModel): Promise<void
     pipelineLoadPromises.delete(id);
     const pendingInference = inflightTranscribes.get(id);
     if (pendingInference && pendingInference.size > 0) {
-      await Promise.allSettled([...pendingInference]);
+      await Promise.allSettled(pendingInference);
     }
     try {
       await pipeline.dispose?.();
@@ -230,7 +228,7 @@ async function handleDelete(model: LocalVoiceModelDefinition): Promise<LocalVoic
   }
   const pendingInference = inflightTranscribes.get(model.id);
   if (pendingInference && pendingInference.size > 0) {
-    await Promise.allSettled([...pendingInference]);
+    await Promise.allSettled(pendingInference);
   }
   const pipeline = loadedPipelines.get(model.id);
   loadedPipelines.delete(model.id);

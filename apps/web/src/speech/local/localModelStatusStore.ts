@@ -93,12 +93,8 @@ export class LocalModelStatusStore {
     this.set(modelId, { kind: "checking" });
     try {
       const result = await this.transcriptionClient.status(modelId);
-      // Cache Storage having *some* entries for the repo (`result.cached`)
-      // only means a download started, not that it finished - a page refresh
-      // mid-download otherwise reads as "ready". The completion marker is
-      // only ever written after `download()` resolves successfully, so
-      // require both; a stale marker with no matching cache entries (e.g. the
-      // browser evicted the cache) is cleared rather than reported ready.
+      // `result.cached` is true once a download starts, not once it
+      // finishes; require the marker `download()` only writes on success too.
       const hasReadyMarker = this.readyMarkers.getItem(readyMarkerKey(modelId)) !== null;
       if (result.cached && hasReadyMarker) {
         this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
