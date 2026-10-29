@@ -9,6 +9,7 @@ import { HttpBody, HttpClient } from "effect/http";
 export const VOICE_TRANSCRIPTION_GATEWAY_URL = "https://llm.dev.exowatt.com/v1/chat/completions";
 export const VOICE_TRANSCRIPTION_MODEL = "voxtral";
 export const MAX_VOICE_WAV_BYTES = 16 * 1024 * 1024;
+export const VOICE_TRANSCRIPTION_GATEWAY_TIMEOUT = "2 minutes";
 
 // This prompt deliberately asks for no interpretation. The gateway response is still
 // schema-checked below, so an upstream answer cannot become an arbitrary API response.
@@ -22,14 +23,26 @@ export class VoiceInvalidAudioError extends Data.TaggedError("VoiceInvalidAudioE
 export class VoiceCredentialError extends Data.TaggedError("VoiceCredentialError")<{}> {}
 
 export class VoiceGatewayError extends Data.TaggedError("VoiceGatewayError")<{
-  readonly reason: "request_failed" | "invalid_response" | "audio_unsupported";
+  readonly reason: "request_failed" | "invalid_response" | "audio_unsupported" | "timeout";
 }> {}
 
 const AUDIO_UNSUPPORTED_MARKER = "does not support audio modality";
 
-/** Collapses whitespace and bounds the length; the upstream body otherwise never leaves the process. */
-const sanitizeGatewaySnippet = (text: string): string =>
-  text.replaceAll(/\s+/g, " ").trim().slice(0, 300);
+const BEARER_OR_API_KEY_PATTERN = /\b(sk-|Bearer\s+)[\w.-]+/gi;
+const LONG_BASE64_RUN_PATTERN = /[A-Za-z0-9+/=]{64,}/g;
+
+/**
+ * Collapses whitespace, redacts the gateway key and anything key-shaped, and bounds the
+ * length; the upstream body otherwise never leaves the process.
+ */
+const sanitizeGatewaySnippet = (text: string, key: string): string =>
+  text
+    .replaceAll(key, "[redacted]")
+    .replaceAll(BEARER_OR_API_KEY_PATTERN, "$1[redacted]")
+    .replaceAll(LONG_BASE64_RUN_PATTERN, "[blob]")
+    .replaceAll(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
 
 export const isWavContentType = (contentType: string | undefined): boolean => {
   if (contentType === undefined) return false;
@@ -139,35 +152,52 @@ export const transcribeWav = Effect.fn("voice.transcribeWav")(function* (
 ) {
   const key = yield* readExowattGatewayKey(overrideAuthFilePath);
   const client = yield* HttpClient.HttpClient;
-  const response = yield* client
-    .post(VOICE_TRANSCRIPTION_GATEWAY_URL, {
-      headers: {
-        authorization: `Bearer ${key}`,
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-      body: HttpBody.jsonUnsafe(gatewayRequestBody(wav)),
-    })
-    .pipe(Effect.mapError(() => new VoiceGatewayError({ reason: "request_failed" })));
+  return yield* Effect.gen(function* () {
+    const response = yield* client
+      .post(VOICE_TRANSCRIPTION_GATEWAY_URL, {
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: HttpBody.jsonUnsafe(gatewayRequestBody(wav)),
+      })
+      .pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("voice.transcribeWav: gateway request failed (transport)", {
+            reason: error.reason._tag,
+          }),
+        ),
+        Effect.mapError(() => new VoiceGatewayError({ reason: "request_failed" })),
+      );
 
-  if (!(response.status >= 200 && response.status < 300)) {
-    const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
-    if (bodyText.toLowerCase().includes(AUDIO_UNSUPPORTED_MARKER)) {
-      return yield* new VoiceGatewayError({ reason: "audio_unsupported" });
+    if (!(response.status >= 200 && response.status < 300)) {
+      const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+      if (bodyText.toLowerCase().includes(AUDIO_UNSUPPORTED_MARKER)) {
+        yield* Effect.logWarning("voice.transcribeWav: gateway rejected audio modality", {
+          status: response.status,
+        });
+        return yield* new VoiceGatewayError({ reason: "audio_unsupported" });
+      }
+      yield* Effect.logWarning("voice.transcribeWav: gateway request failed", {
+        status: response.status,
+        body: sanitizeGatewaySnippet(bodyText, key),
+      });
+      return yield* new VoiceGatewayError({ reason: "request_failed" });
     }
-    yield* Effect.logWarning("voice.transcribeWav: gateway request failed", {
-      status: response.status,
-      body: sanitizeGatewaySnippet(bodyText),
-    });
-    return yield* new VoiceGatewayError({ reason: "request_failed" });
-  }
 
-  const body = yield* response.json.pipe(
-    Effect.mapError(() => new VoiceGatewayError({ reason: "invalid_response" })),
+    const body = yield* response.json.pipe(
+      Effect.mapError(() => new VoiceGatewayError({ reason: "invalid_response" })),
+    );
+    const transcript = decodeTranscript(body);
+    if (transcript === null) {
+      return yield* new VoiceGatewayError({ reason: "invalid_response" });
+    }
+    return transcript;
+  }).pipe(
+    Effect.timeout(VOICE_TRANSCRIPTION_GATEWAY_TIMEOUT),
+    Effect.catchTags({
+      TimeoutError: () => new VoiceGatewayError({ reason: "timeout" }),
+    }),
   );
-  const transcript = decodeTranscript(body);
-  if (transcript === null) {
-    return yield* new VoiceGatewayError({ reason: "invalid_response" });
-  }
-  return transcript;
 });

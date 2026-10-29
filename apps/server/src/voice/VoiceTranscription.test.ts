@@ -2,11 +2,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
-import { FetchHttpClient } from "effect/http";
+import * as TestClock from "effect/testing/TestClock";
+import { FetchHttpClient, HttpClient } from "effect/http";
 
 import {
   EXACT_TRANSCRIPTION_PROMPT,
@@ -176,8 +179,9 @@ describe("gateway transcription", () => {
         const path = yield* fs.makeTempDirectoryScoped({ prefix: "t3-voice-" });
         const authPath = `${path}/auth.json`;
         const secret = "gateway-secret-that-must-not-be-logged";
+        const base64Blob = "A".repeat(80);
+        const longBody = `upstream  failure\nkey=${secret}\nblob=${base64Blob}\n${"x".repeat(400)}`;
         yield* fs.writeFileString(authPath, JSON.stringify({ exowatt: { key: secret } }));
-        const longBody = `upstream  failure\n${"x".repeat(400)}`;
         const fetch = Object.assign(async () => new Response(longBody, { status: 503 }), {
           preconnect: () => {},
         }) as typeof globalThis.fetch;
@@ -208,6 +212,40 @@ describe("gateway transcription", () => {
         expect(annotations.body.length).toBeLessThanOrEqual(300);
         expect(annotations.body).toContain("upstream failure");
         expect(annotations.body).not.toContain(secret);
+        expect(annotations.body).not.toContain(base64Blob);
+        expect(annotations.body).toContain("[redacted]");
+        expect(annotations.body).toContain("[blob]");
       }).pipe(Effect.provide(platformLayer)),
+  );
+
+  it.effect("fails with a timeout reason if the gateway never responds", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* fs.makeTempDirectoryScoped({ prefix: "t3-voice-" });
+      const authPath = `${path}/auth.json`;
+      yield* fs.writeFileString(authPath, JSON.stringify({ exowatt: { key: "secret" } }));
+      const requestStarted = yield* Deferred.make<void>();
+      const hangingHttpClient = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(requestStarted, undefined);
+            return yield* Effect.never;
+          }),
+        ),
+      );
+      const fiber = yield* transcribeWav(wav, authPath).pipe(
+        Effect.result,
+        Effect.provide(Layer.merge(platformLayer, hangingHttpClient)),
+        Effect.forkChild(),
+      );
+      yield* Deferred.await(requestStarted);
+      yield* TestClock.adjust("2 minutes");
+      const result = yield* Fiber.join(fiber);
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: new VoiceGatewayError({ reason: "timeout" }),
+      });
+    }).pipe(Effect.provide(platformLayer)),
   );
 });

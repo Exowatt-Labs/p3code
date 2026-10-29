@@ -3952,7 +3952,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           : undefined
                     }
                     onStart={speechInput.start}
-                    onCancel={speechInput.cancel}
                   />
                   {composerAttachButton}
                   <ComposerFooterPrimaryActions

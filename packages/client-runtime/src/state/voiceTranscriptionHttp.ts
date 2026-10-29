@@ -9,7 +9,7 @@ import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 import { executeAuthenticatedEnvironmentRawRequest } from "./environmentHttpAuth.ts";
 
 export const VOICE_TRANSCRIPTION_PATH = "/api/voice/transcribe";
-export const VOICE_TRANSCRIPTION_TIMEOUT_MS = 30 * 60_000;
+export const VOICE_TRANSCRIPTION_TIMEOUT_MS = 3 * 60_000;
 
 /** Carries the server's own response text, which is already the user-facing explanation. */
 export class VoiceTranscriptionHttpError extends Data.TaggedError("VoiceTranscriptionHttpError")<{
@@ -61,11 +61,18 @@ export const transcribeEnvironmentWav = Effect.fn("clientRuntime.state.transcrib
       return yield* response.text;
     }
     const bodyText = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
-    const message = bodyText.trim();
+    const contentType = response.headers["content-type"] ?? "";
+    const trimmed = bodyText.trim();
+    const genericMessage = `Voice transcription failed (HTTP ${response.status}).`;
+    const message =
+      contentType.toLowerCase().startsWith("text/plain") &&
+      trimmed.length > 0 &&
+      trimmed.length <= 300
+        ? trimmed
+        : genericMessage;
     return yield* new VoiceTranscriptionHttpError({
       status: response.status,
-      message:
-        message.length > 0 ? message : `Voice transcription failed (HTTP ${response.status}).`,
+      message,
     });
   },
 );

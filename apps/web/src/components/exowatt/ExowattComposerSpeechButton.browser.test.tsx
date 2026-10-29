@@ -27,18 +27,15 @@ describe("ComposerSpeechRecordingPill", () => {
     await expect
       .element(screen.getByRole("button", { name: "Dismiss voice input error" }))
       .toBeInTheDocument();
-    expect(screen.container.querySelector('button[aria-label="Finish voice input"]')).toBeNull();
+    await expect
+      .element(screen.getByRole("button", { name: "Finish voice input" }))
+      .not.toBeInTheDocument();
   });
 
   it("keeps the plain mic button hidden while the error pill would be shown", async () => {
     await using screen = await render(
-      <ComposerSpeechButton
-        state={errorState}
-        progress={null}
-        onStart={vi.fn()}
-        onCancel={vi.fn()}
-      />,
+      <ComposerSpeechButton state={errorState} progress={null} onStart={vi.fn()} />,
     );
-    expect(screen.container.querySelector("button")).toBeNull();
+    await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
   });
 });

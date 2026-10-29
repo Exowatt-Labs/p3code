@@ -151,14 +151,21 @@ export function ComposerSpeechStatus(props: {
       {isRecording ? (
         <RecordingStatus level={props.level} />
       ) : (
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate text-right text-sm text-secondary-label",
-            isError && "text-destructive",
-          )}
-        >
-          {presentation.status}
-        </span>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-right text-sm text-secondary-label",
+                  isError && "text-destructive",
+                )}
+              >
+                {presentation.status}
+              </span>
+            }
+          />
+          <TooltipPopup side="top">{presentation.status}</TooltipPopup>
+        </Tooltip>
       )}
     </div>
   );
@@ -166,7 +173,12 @@ export function ComposerSpeechStatus(props: {
 
 export function ComposerSpeechCancelButton(props: { state: VoiceInputState; onCancel(): void }) {
   if (props.state.phase === "idle") return null;
-  const label = props.state.phase === "error" ? "Dismiss voice input error" : "Cancel voice input";
+  const label =
+    props.state.phase === "error"
+      ? props.state.errorAction === "settings"
+        ? "Microphone permission is blocked: dismiss and open browser settings"
+        : "Dismiss voice input error"
+      : "Cancel voice input";
 
   return (
     <Tooltip>
@@ -196,14 +208,12 @@ export function ComposerSpeechButton(props: {
   disabled?: boolean;
   disabledReason?: string | undefined;
   onStart(): void;
-  onCancel(): void;
 }) {
   const presentation = resolveSpeechPresentation(props.state, props.progress);
-  const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
-  const label = openSettings
-    ? "Microphone permission is blocked"
-    : (props.disabledReason ?? "Start voice input");
+  const label = props.disabledReason ?? "Start voice input";
 
+  // `showsConfirm` is true for every non-idle phase, including "error" (the pill renders
+  // instead and owns the settings-blocked affordance via ComposerSpeechCancelButton).
   if (presentation.showsConfirm) return null;
 
   return (
@@ -219,10 +229,6 @@ export function ComposerSpeechButton(props: {
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
               if (props.disabled) return;
-              if (openSettings) {
-                props.onCancel();
-                return;
-              }
               props.onStart();
             }}
             className="relative shrink-0"

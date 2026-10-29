@@ -55,6 +55,28 @@ describe("environment voice HTTP", () => {
     );
   });
 
+  it.effect("falls back to a generic message for a non text/plain error body", () => {
+    const signal = new AbortController().signal;
+    const fetch = async () =>
+      new Response("<html><body><h1>502 Bad Gateway</h1></body></html>", {
+        status: 502,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    return transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
+      Effect.provide(layerRemoteHttpClient(fetch)),
+      Effect.result,
+      Effect.map((result) => {
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: new VoiceTranscriptionHttpError({
+            status: 502,
+            message: "Voice transcription failed (HTTP 502).",
+          }),
+        });
+      }),
+    );
+  });
+
   it.effect("uses cookies for local environments and forwards the abort signal", () => {
     const signal = new AbortController().signal;
     const calls: Array<{ readonly init: RequestInit; readonly body: Uint8Array }> = [];

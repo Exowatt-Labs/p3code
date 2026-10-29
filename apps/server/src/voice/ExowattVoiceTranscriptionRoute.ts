@@ -72,9 +72,11 @@ export const voiceTranscriptionRouteLayer = HttpRouter.add(
                 "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
                 { status: 503 },
               )
-            : HttpServerResponse.text("Voice transcription gateway request failed.", {
-                status: 502,
-              }),
+            : error.reason === "timeout"
+              ? HttpServerResponse.text("Voice transcription timed out.", { status: 504 })
+              : HttpServerResponse.text("Voice transcription gateway request failed.", {
+                  status: 502,
+                }),
         ),
     }),
   ),
