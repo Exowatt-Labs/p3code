@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Test fixtures: in-memory model files and temp dirs.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -73,6 +74,12 @@ export function fakeFetch(
     return { status: start > 0 ? 206 : 200, ok: true, body };
   };
   return { fetch, requests };
+}
+
+/** Simulates the helper compiling `sourcePackage` beside the model folder. */
+export function touchCompiledModel(modelDir: string, sourcePackage: string): void {
+  const compiledName = `${sourcePackage.replace(/\.mlpackage$/, "")}.mlmodelc`;
+  NodeFS.mkdirSync(NodePath.join(modelDir, compiledName), { recursive: true });
 }
 
 export async function makeTempDir(): Promise<string> {

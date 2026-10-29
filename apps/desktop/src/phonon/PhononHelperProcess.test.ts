@@ -82,6 +82,36 @@ it("rejects loading when the helper reports a fatal error", async () => {
   await expect(helper.ready).rejects.toThrow("decoder.bin was exported from a different container");
 });
 
+it("treats a stdin error (e.g. EPIPE) as the helper going away, without throwing unhandled", async () => {
+  const { helper, child, send, nextRequest } = startFakeHelper();
+  send({ event: "ready", loadMs: 1, compileMs: 0 });
+  const exits: Error[] = [];
+  helper.onExit((error) => exits.push(error));
+
+  const transcription = helper.transcribePcmFile("/tmp/a.f32");
+  await nextRequest();
+  child.stdin.emit("error", new Error("EPIPE"));
+
+  await expect(transcription).rejects.toThrow(PhononHelperError);
+  expect(helper.isRunning).toBe(false);
+  expect(exits).toHaveLength(1);
+});
+
+it("treats a stdout error as the helper going away", async () => {
+  const { helper, child, send, nextRequest } = startFakeHelper();
+  send({ event: "ready", loadMs: 1, compileMs: 0 });
+  const exits: Error[] = [];
+  helper.onExit((error) => exits.push(error));
+
+  const transcription = helper.transcribePcmFile("/tmp/a.f32");
+  await nextRequest();
+  child.stdout.emit("error", new Error("stream error"));
+
+  await expect(transcription).rejects.toThrow(PhononHelperError);
+  expect(helper.isRunning).toBe(false);
+  expect(exits).toHaveLength(1);
+});
+
 it("fails pending work and reports the exit when the helper dies", async () => {
   const { helper, child, send, nextRequest } = startFakeHelper();
   send({ event: "ready", loadMs: 1, compileMs: 0 });

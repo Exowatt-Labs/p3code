@@ -10,7 +10,13 @@ import {
   resolvePhononAvailability,
 } from "./PhononDictation.ts";
 import { PhononModelDownloader } from "./PhononModelDownloader.ts";
-import { deferred, fakeFetch, fakeModel, makeTempDir } from "./phononTestFixtures.ts";
+import {
+  deferred,
+  fakeFetch,
+  fakeModel,
+  makeTempDir,
+  touchCompiledModel,
+} from "./phononTestFixtures.ts";
 
 const model = fakeModel({
   "manifest.json": "{}",
@@ -54,6 +60,7 @@ async function setup(
   input: {
     readonly availability?: PhononAvailability;
     readonly gate?: Promise<void>;
+    readonly idleMs?: number;
   } = {},
 ) {
   const rootDir = await makeTempDir();
@@ -75,7 +82,9 @@ async function setup(
     downloader,
     tempDir: NodePath.join(rootDir, "tmp"),
     sourcePackage: "model.mlpackage",
+    idleMs: input.idleMs,
     startHelper: () => {
+      touchCompiledModel(downloader.modelDir, "model.mlpackage");
       const helper = fakeHelper();
       helpers.push(helper);
       helperStarts[helpers.length - 1]!.resolve(helper);
@@ -156,6 +165,7 @@ it("resumes Neural Engine preparation that an app quit interrupted", async () =>
     tempDir: NodePath.join(first.rootDir, "tmp"),
     sourcePackage: "model.mlpackage",
     startHelper: () => {
+      touchCompiledModel(first.downloader.modelDir, "model.mlpackage");
       const helper = fakeHelper();
       helper.ready.resolve({});
       return helper.handle;
@@ -229,4 +239,126 @@ it("deletes the model, stops the helper, and can download again", async () => {
   expect((await dictation.deleteModel()).state).toBe("not-downloaded");
   expect(helper.handle.stop).toHaveBeenCalled();
   await expect(NodeFSP.stat(downloader.modelDir)).rejects.toThrow();
+});
+
+it("treats a prepared marker without the compiled model as corrupt and re-offers the download", async () => {
+  const { dictation, downloader, helperStarted } = await setup();
+  await dictation.download();
+  const helper = await helperStarted;
+  helper.ready.resolve({});
+  await dictation.settled();
+  expect((await dictation.getStatus()).state).toBe("ready");
+
+  // Something removed the compiled model but left the marker behind.
+  await NodeFSP.rm(NodePath.join(downloader.modelDir, "model.mlmodelc"), {
+    recursive: true,
+    force: true,
+  });
+
+  expect(await dictation.getStatus()).toEqual({
+    state: "not-downloaded",
+    totalBytes: downloader.totalBytes,
+  });
+  expect(await downloader.isComplete()).toBe(false);
+});
+
+it("refuses a PCM clip over the 10-minute cap without starting the helper", async () => {
+  const { dictation, helperStarted } = await setup();
+  await dictation.download();
+  const helper = await helperStarted;
+  helper.ready.resolve({});
+  await dictation.settled();
+
+  const tooLong = new Uint8Array(10 * 60 * 16_000 * 4 + 4);
+  await expect(dictation.transcribe(tooLong)).rejects.toThrow(/too long/);
+  expect(helper.handle.transcribePcmFile).not.toHaveBeenCalled();
+});
+
+it("clears the idle timer before transcribing so an in-flight request is never SIGTERM'd", async () => {
+  vi.useFakeTimers();
+  try {
+    const { dictation, helperStarted } = await setup({ idleMs: 1_000 });
+    await dictation.download();
+    const helper = await helperStarted;
+    helper.ready.resolve({});
+    await dictation.settled();
+    // Idle timer armed after preparation; advance almost to its deadline.
+    await vi.advanceTimersByTimeAsync(900);
+    expect(helper.handle.stop).not.toHaveBeenCalled();
+
+    const pending = deferred<{ text: string; ms: number }>();
+    helper.handle.transcribePcmFile.mockImplementationOnce(() => pending.promise);
+    const transcribing = dictation.transcribe(new Uint8Array(4));
+    // Well past the old idle deadline, but a transcribe is in flight.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(helper.handle.stop).not.toHaveBeenCalled();
+
+    pending.resolve({ text: "ok", ms: 1 });
+    await transcribing;
+    // Idle again: the timer re-arms from here and eventually fires.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(helper.handle.stop).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("times out a stuck transcribe at the 30s floor and stops the helper", async () => {
+  vi.useFakeTimers();
+  try {
+    const { dictation, helperStarted } = await setup();
+    await dictation.download();
+    const helper = await helperStarted;
+    helper.ready.resolve({});
+    await dictation.settled();
+
+    const stuck = deferred<{ text: string; ms: number }>();
+    const called = deferred<void>();
+    helper.handle.transcribePcmFile.mockImplementationOnce(() => {
+      called.resolve();
+      return stuck.promise;
+    });
+    // ~0 s of audio: the 30 s floor applies.
+    const transcribing = dictation.transcribe(new Uint8Array(4));
+    transcribing.catch(() => undefined);
+    // A real await, so the fs-backed readiness checks actually run and the
+    // timeout's setTimeout is scheduled before the fake clock advances.
+    await called.promise;
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(transcribing).rejects.toThrow(/timed out/);
+    expect(helper.handle.stop).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("scales the transcribe timeout to 3x audio duration once that exceeds the 30s floor", async () => {
+  vi.useFakeTimers();
+  try {
+    const { dictation, helperStarted } = await setup();
+    await dictation.download();
+    const helper = await helperStarted;
+    helper.ready.resolve({});
+    await dictation.settled();
+
+    const stuck = deferred<{ text: string; ms: number }>();
+    const called = deferred<void>();
+    helper.handle.transcribePcmFile.mockImplementationOnce(() => {
+      called.resolve();
+      return stuck.promise;
+    });
+    const twentySecondsOfAudio = new Uint8Array(20 * 16_000 * 4);
+    const transcribing = dictation.transcribe(twentySecondsOfAudio);
+    transcribing.catch(() => undefined);
+    await called.promise;
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(helper.handle.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(transcribing).rejects.toThrow(/timed out/);
+    expect(helper.handle.stop).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

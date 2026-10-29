@@ -66,6 +66,10 @@ export class PhononHelperProcess {
       this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-2_000);
     });
     const lines = NodeReadline.createInterface({ input: this.child.stdout! });
+    // readline forwards its input's "error" to itself; the stdout listener
+    // below already turns it into onGone, so this just avoids an unhandled
+    // "error" event on the Interface (EventEmitter throws with no listener).
+    lines.on("error", () => undefined);
     lines.on("line", (line) => {
       let message: Record<string, unknown>;
       try {
@@ -101,6 +105,8 @@ export class PhononHelperProcess {
       this.pending.clear();
       for (const listener of this.exitListeners) listener(error);
     };
+    this.child.stdin?.on("error", (error) => onGone(new PhononHelperError(error.message)));
+    this.child.stdout?.on("error", (error) => onGone(new PhononHelperError(error.message)));
     this.child.on("error", (error) => onGone(new PhononHelperError(error.message)));
     this.child.on("exit", (code, signal) => {
       const detail = this.stderrTail.trim().split("\n").at(-1);

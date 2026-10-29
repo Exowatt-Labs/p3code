@@ -36,6 +36,9 @@ type Phase =
 
 const PREPARED_MARKER = ".p3-neural-engine-prepared";
 const DEFAULT_IDLE_MS = 10 * 60 * 1000;
+/** 10 minutes of 16 kHz mono float32: 10 * 60 * 16_000 * 4 bytes. */
+const MAX_PCM_BYTES = 10 * 60 * 16_000 * 4;
+const MIN_TRANSCRIBE_TIMEOUT_MS = 30_000;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -88,6 +91,7 @@ export class PhononDictation {
   private helper: PhononHelperHandle | null = null;
   private work: Promise<void> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private inFlight = 0;
 
   private readonly input: PhononDictationInput;
 
@@ -121,12 +125,20 @@ export class PhononDictation {
     if (!(await downloader.isComplete())) {
       return { state: "not-downloaded", totalBytes: downloader.totalBytes };
     }
-    if (!(await this.isPrepared())) {
-      // Downloaded, but the app quit before preparation finished: resume it.
-      this.start({ downloaded: true });
-      return { state: "preparing" };
+    switch (await this.preparedState()) {
+      case "resume":
+        // Downloaded, but the app quit before preparation finished: resume it.
+        this.start({ downloaded: true });
+        return { state: "preparing" };
+      case "corrupt":
+        // The marker says preparation finished, but the compiled model is
+        // gone and the source package was already deleted once prepared:
+        // unrecoverable without a fresh download.
+        await downloader.deleteAll();
+        return { state: "not-downloaded", totalBytes: downloader.totalBytes };
+      case "ready":
+        return { state: "ready", sizeBytes: await directorySize(downloader.modelDir) };
     }
-    return { state: "ready", sizeBytes: await directorySize(downloader.modelDir) };
   }
 
   /** Starts the download and preparation, or joins the one in flight. */
@@ -151,22 +163,56 @@ export class PhononDictation {
   }
 
   async transcribe(pcm: Uint8Array): Promise<ExowattPhononTranscription> {
-    const ready =
-      this.isAvailable &&
-      this.phase.kind === "idle" &&
-      (await this.input.downloader.isComplete()) &&
-      (await this.isPrepared());
-    if (!ready) throw new Error("Phonon-2 is not ready on this Mac yet.");
-    if (pcm.byteLength % 4 !== 0) throw new Error("Expected float32 PCM.");
-    const helper = this.ensureHelper();
-    await NodeFSP.mkdir(this.input.tempDir, { recursive: true });
-    const pcmPath = NodePath.join(this.input.tempDir, `${NodeCrypto.randomUUID()}.f32`);
-    await NodeFSP.writeFile(pcmPath, pcm);
+    // Clearing synchronously, before any await, keeps a timer armed by an
+    // earlier transcribe from ever firing while this one is getting set up
+    // (or, via the in-flight count below, while it is running).
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    this.inFlight++;
     try {
-      return await helper.transcribePcmFile(pcmPath);
+      const ready =
+        this.isAvailable &&
+        this.phase.kind === "idle" &&
+        (await this.input.downloader.isComplete()) &&
+        (await this.isPrepared());
+      if (!ready) throw new Error("Phonon-2 is not ready on this Mac yet.");
+      if (pcm.byteLength % 4 !== 0) throw new Error("Expected float32 PCM.");
+      if (pcm.byteLength > MAX_PCM_BYTES) {
+        throw new Error(
+          `Dictation clip is too long (${String(pcm.byteLength)} bytes; the limit is ${String(MAX_PCM_BYTES)} bytes, about 10 minutes).`,
+        );
+      }
+      const helper = this.ensureHelper();
+      await NodeFSP.mkdir(this.input.tempDir, { recursive: true });
+      const pcmPath = NodePath.join(this.input.tempDir, `${NodeCrypto.randomUUID()}.f32`);
+      await NodeFSP.writeFile(pcmPath, pcm);
+      const audioMs = (pcm.byteLength / 4 / 16_000) * 1000;
+      const timeoutMs = Math.max(MIN_TRANSCRIBE_TIMEOUT_MS, 3 * audioMs);
+      try {
+        return await this.withTranscribeTimeout(helper.transcribePcmFile(pcmPath), timeoutMs);
+      } finally {
+        await NodeFSP.rm(pcmPath, { force: true });
+      }
     } finally {
-      await NodeFSP.rm(pcmPath, { force: true });
-      this.armIdleTimer();
+      this.inFlight--;
+      if (this.inFlight === 0) this.armIdleTimer();
+    }
+  }
+
+  /** A stuck transcribe would otherwise hold the helper (and the caller) forever. */
+  private async withTranscribeTimeout<T>(pending: Promise<T>, ms: number): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        this.stopHelper();
+        reject(new Error(`Phonon-2 transcription timed out after ${String(Math.round(ms))}ms.`));
+      }, ms);
+      timer.unref?.();
+    });
+    try {
+      return await Promise.race([pending, timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -228,8 +274,25 @@ export class PhononDictation {
     }
   }
 
-  private isPrepared(): Promise<boolean> {
-    return NodeFSP.stat(NodePath.join(this.input.downloader.modelDir, PREPARED_MARKER)).then(
+  private async isPrepared(): Promise<boolean> {
+    return (await this.preparedState()) === "ready";
+  }
+
+  /** `resume`: never finished. `corrupt`: marker without the compiled model it should guard. */
+  private async preparedState(): Promise<"ready" | "resume" | "corrupt"> {
+    const hasMarker = await NodeFSP.stat(
+      NodePath.join(this.input.downloader.modelDir, PREPARED_MARKER),
+    ).then(
+      () => true,
+      () => false,
+    );
+    if (!hasMarker) return "resume";
+    return (await this.hasCompiledModel()) ? "ready" : "corrupt";
+  }
+
+  private hasCompiledModel(): Promise<boolean> {
+    const compiledName = `${this.input.sourcePackage.replace(/\.mlpackage$/, "")}.mlmodelc`;
+    return NodeFSP.stat(NodePath.join(this.input.downloader.modelDir, compiledName)).then(
       () => true,
       () => false,
     );
