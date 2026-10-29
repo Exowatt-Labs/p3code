@@ -4,7 +4,7 @@
  * the final transcript from `getAccumulated()`, independently of this.
  */
 
-import { DEFAULT_SILENCE_RMS, rms } from "./audioEnergy";
+import { DEFAULT_SILENCE_RMS, maxFrameRms, rms } from "./audioEnergy";
 
 export type PartialTranscriptionEngine = {
   /** One inference pass over 16 kHz mono PCM. */
@@ -52,6 +52,8 @@ const DEFAULTS = {
   gateWindowMs: 400,
   /** How much of a committed pass's own tail must already be quiet for its end to count as a real pause boundary. */
   commitBoundaryMs: 250,
+  /** Frame size for detecting a brief loud burst inside a single `push()` chunk; see `hasUntranscribedSpeech` (mirrors the tail-silence check's own frame sizing - audioEnergy.maxFrameRms). */
+  untranscribedSpeechFrameMs: 200,
 };
 
 function joinText(prefix: string, next: string): string {
@@ -79,6 +81,7 @@ export class PartialTranscriptionScheduler {
   private readonly giveUpAfterConsecutiveSlowPasses: number;
   private readonly gateWindowSamples: number;
   private readonly commitBoundarySamples: number;
+  private readonly untranscribedSpeechFrameSamples: number;
 
   private chunks: Float32Array[] = [];
   private totalSamples = 0;
@@ -95,6 +98,8 @@ export class PartialTranscriptionScheduler {
   private gaveUp = false;
   /** A closing pass (see `maybeRunClosingPass`) has been issued since the last commit or ordinary loud-path pass; guards against re-issuing one every tick through a long silence. */
   private closingPassIssued = false;
+  /** A loud frame arrived (via `push`) since the last pass started, even if the gate's current 400ms tail has since gone quiet - e.g. a reply as brief as "yes" landing entirely between two ticks. Lets `maybeRunClosingPass` bridge that speech into a pass even before any ordinary pass has ever run. Cleared when a pass starts (its range covers everything pushed so far). */
+  private hasUntranscribedSpeech = false;
   private timer: unknown = null;
   private inFlightSettled: Promise<void> = Promise.resolve();
 
@@ -115,6 +120,9 @@ export class PartialTranscriptionScheduler {
       options.giveUpAfterConsecutiveSlowPasses ?? DEFAULTS.giveUpAfterConsecutiveSlowPasses;
     this.gateWindowSamples = Math.round((DEFAULTS.gateWindowMs / 1_000) * this.sampleRate);
     this.commitBoundarySamples = Math.round((DEFAULTS.commitBoundaryMs / 1_000) * this.sampleRate);
+    this.untranscribedSpeechFrameSamples = Math.round(
+      (DEFAULTS.untranscribedSpeechFrameMs / 1_000) * this.sampleRate,
+    );
     this.currentIntervalMs = this.baseIntervalMs;
   }
 
@@ -132,6 +140,7 @@ export class PartialTranscriptionScheduler {
     this.consecutiveSlowPasses = 0;
     this.gaveUp = false;
     this.closingPassIssued = false;
+    this.hasUntranscribedSpeech = false;
     this.stopped = false;
     this.scheduleNext();
   }
@@ -141,6 +150,14 @@ export class PartialTranscriptionScheduler {
     if (chunk.length === 0) return;
     this.chunks.push(chunk);
     this.totalSamples += chunk.length;
+    // Cost scales with this chunk, not the total recording: a running flag
+    // updated incrementally, not a rescan of everything pushed so far.
+    if (
+      !this.hasUntranscribedSpeech &&
+      maxFrameRms(chunk, this.untranscribedSpeechFrameSamples) >= this.silenceRms
+    ) {
+      this.hasUntranscribedSpeech = true;
+    }
   }
 
   /** Stops scheduling and resolves once any in-flight pass has settled, so a caller can safely start the final full-audio pass. */
@@ -220,10 +237,11 @@ export class PartialTranscriptionScheduler {
    */
   private maybeRunClosingPass(windowEnd: number): void {
     if (this.closingPassIssued) return;
+    const hasPendingPass = this.lastPassEndOffset > this.committedOffset;
     // Nothing has ever been transcribed past the committed offset (e.g. the
-    // recording is silent from the start): there is no pending pass whose
-    // non-quiet tail a closing pass needs to bridge past.
-    if (this.lastPassEndOffset <= this.committedOffset) return;
+    // recording is silent from the start) and nothing loud was ever pushed
+    // since: there is no speech a closing pass needs to bridge into one.
+    if (!hasPendingPass && !this.hasUntranscribedSpeech) return;
     const uncommittedSpan = windowEnd - this.committedOffset;
     if (uncommittedSpan <= 0 || uncommittedSpan > this.windowSamples) return;
     this.closingPassIssued = true;
@@ -258,6 +276,7 @@ export class PartialTranscriptionScheduler {
     const samples = this.extractRange(sendStart, windowEnd);
 
     this.inFlight = true;
+    this.hasUntranscribedSpeech = false;
     this.lastPassStartOffset = sendStart;
     const startedAt = this.deps.now();
     const { promise, resolve } = Promise.withResolvers<void>();

@@ -493,6 +493,73 @@ it("ignores a stale scheduler's late partial once a second recording has started
   }
 });
 
+it("ignores a late partial from a stale scheduler even when the scheduler's own stopped-guard fails", async () => {
+  // The companion test above stops via the real `.stop()`, which already
+  // short-circuits its own late result - never exercising the platform's
+  // own `scheduler !== instance` guard. This scheduler's `stop()` is a
+  // no-op, so only that platform guard can drop the late partial.
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+
+  installAudioMocks();
+  const partials: Array<string | null> = [];
+  vi.useFakeTimers();
+  try {
+    let instanceCount = 0;
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: (text) => partials.push(text),
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+      createPartialTranscriptionScheduler: (_deps, options) => {
+        const ownInstanceNumber = ++instanceCount;
+        return {
+          start: () => {
+            // Fires well after a second recording would have started, no
+            // matter what `stop()` is told - simulating a scheduler whose
+            // own stopped-guard was removed or never applied in time.
+            setTimeout(
+              () => options.onPartial(`late partial from scheduler ${ownInstanceNumber}`),
+              1_000,
+            );
+          },
+          push: () => undefined,
+          stop: async () => undefined,
+          getAccumulated: () => ({ committedText: "", committedOffsetSamples: 0 }),
+        };
+      },
+    });
+
+    await platform.transcriber.prepare({ signal: new AbortController().signal });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    // A second recording starts well before the first scheduler's late
+    // partial fires, without ever calling the first scheduler's own stop().
+    await vi.advanceTimersByTimeAsync(100);
+    await platform.transcriber.prepare({ signal: new AbortController().signal });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    // Exactly the first scheduler's due time (t=1000, started at t=0), but
+    // short of the second's (t=1100, started at t=100): only the stale one
+    // fires, and the platform's guard alone must drop it.
+    await vi.advanceTimersByTimeAsync(900);
+    expect(partials).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("always does one full-audio final pass for a recording at or under the model's practical window, even with a committed live-preview prefix", async () => {
   // Finding 2 / design rule: the final transcript is always a single
   // full-audio pass for a short recording; prefix+tail composition is

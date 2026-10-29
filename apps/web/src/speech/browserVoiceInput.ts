@@ -19,6 +19,8 @@ import { localVoiceModelDefinition } from "./local/models";
 import {
   PartialTranscriptionScheduler,
   type PartialTranscriptionAccumulated,
+  type PartialTranscriptionSchedulerDeps,
+  type PartialTranscriptionSchedulerOptions,
 } from "./local/partialTranscriptionScheduler";
 import { localTranscriptionClient } from "./local/localTranscriptionClient";
 import { decodeMonoPcmWav, encodeMonoPcmWav } from "./pcmWav";
@@ -63,6 +65,17 @@ const TAIL_SILENCE_FRAME_MS = 200;
 
 type StopWaiter = { readonly resolve: () => void; readonly reject: (error: Error) => void };
 
+/** The scheduler surface this platform actually drives - narrowed from the concrete class so a test can inject a fake instance (see `createPartialTranscriptionScheduler` and browserVoiceInput.test.ts's stale-scheduler-guard test). */
+type PartialTranscriptionSchedulerInstance = Pick<
+  PartialTranscriptionScheduler,
+  "start" | "stop" | "push" | "getAccumulated"
+>;
+
+type PartialTranscriptionSchedulerFactory = (
+  deps: PartialTranscriptionSchedulerDeps,
+  options: PartialTranscriptionSchedulerOptions,
+) => PartialTranscriptionSchedulerInstance;
+
 export function createBrowserVoiceInputPlatform(input: {
   readonly prepared: PreparedConnection;
   readonly getMicrophoneId: () => string | undefined;
@@ -74,6 +87,8 @@ export function createBrowserVoiceInputPlatform(input: {
   readonly onPartial: (text: string | null) => void;
   readonly onDurationLimit: () => void;
   readonly onError: (message: string) => void;
+  /** Test-only seam: production always omits this and gets the real scheduler. */
+  readonly createPartialTranscriptionScheduler?: PartialTranscriptionSchedulerFactory;
 }): {
   readonly recorder: VoiceRecorder;
   readonly transcriber: VoiceTranscriber;
@@ -99,7 +114,10 @@ export function createBrowserVoiceInputPlatform(input: {
   // whether to run the partial-transcription scheduler; `recorder.stop()` captures the
   // scheduler's accumulated prefix so `transcriber.transcribe()` can use it for the final pass.
   let livePreviewModelId: ExowattLocalVoiceModel | null = null;
-  let scheduler: PartialTranscriptionScheduler | null = null;
+  const createScheduler: PartialTranscriptionSchedulerFactory =
+    input.createPartialTranscriptionScheduler ??
+    ((deps, options) => new PartialTranscriptionScheduler(deps, options));
+  let scheduler: PartialTranscriptionSchedulerInstance | null = null;
   // Outlives `scheduler` being nulled, so a caller that didn't itself trigger
   // the drain (e.g. a second `cleanupCapture()` in the same cancel) can still
   // await the real one - see `cancelRecording`.
@@ -235,7 +253,7 @@ export function createBrowserVoiceInputPlatform(input: {
       worklet?.port.postMessage("start");
       if (livePreviewModelId && input.getVoiceLivePreviewEnabled()) {
         const modelId = livePreviewModelId;
-        const instance: PartialTranscriptionScheduler = new PartialTranscriptionScheduler(
+        const instance: PartialTranscriptionSchedulerInstance = createScheduler(
           {
             now: () => Date.now(),
             setTimeout: (callback, ms) => setTimeout(callback, ms),

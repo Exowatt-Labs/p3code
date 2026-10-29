@@ -550,3 +550,37 @@ it("never issues more than one closing pass through a long silence once it finds
 
   await scheduler.stop();
 });
+
+it("runs a closing pass for a brief reply that lands entirely between ticks, even before any ordinary pass has run", async () => {
+  // The gate's 400ms tail can already be quiet by the next tick even though
+  // a brief reply landed earlier in it; without tracking that, there is no
+  // earlier pass for `maybeRunClosingPass` to bridge past, so no preview.
+  const clock = createFakeClock();
+  const calls: Float32Array[] = [];
+  const partials: string[] = [];
+  const scheduler = new PartialTranscriptionScheduler(
+    {
+      ...clock.deps,
+      engine: {
+        transcribe: async (samples) => {
+          calls.push(samples);
+          return "yes";
+        },
+      },
+    },
+    { onPartial: (text) => partials.push(text) },
+  );
+
+  scheduler.start();
+  // A ~300ms loud burst (the reply), then silence for the rest of the 1s
+  // tick interval - by the time the tick fires, the newest 400ms is already
+  // quiet, so the ordinary gate alone would never catch this speech.
+  scheduler.push(loudChunk(4_800));
+  scheduler.push(silentChunk(11_200));
+  await clock.advance(1_000, scheduler);
+
+  expect(calls).toHaveLength(1);
+  expect(partials).toEqual(["yes"]);
+
+  await scheduler.stop();
+});
