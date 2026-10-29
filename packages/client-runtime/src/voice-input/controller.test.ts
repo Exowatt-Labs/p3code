@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   resetVoiceInputGlobalsForTests,
+  resolveSpeechPreview,
   resolveTranscriptCommit,
   VoiceInputController,
   VOICE_RECORDING_LIMIT_SECONDS,
@@ -105,6 +106,38 @@ describe("resolveTranscriptCommit", () => {
     expect(resolveTranscriptCommit(captured, draft({ revision: 2 }), "text", "en-US")).toEqual({
       kind: "stale",
     });
+  });
+});
+
+describe("resolveSpeechPreview", () => {
+  it("merges the partial at the same spot, and with the same spacing, the final commit would use", () => {
+    const captured = draft();
+    expect(resolveSpeechPreview(captured, "the purple hedgehog", "en-US")).toEqual({
+      text: "hello the purple hedgehog",
+      highlightStart: 6,
+      highlightEnd: 25,
+    });
+  });
+
+  it("inserts a boundary space for an empty, mid-text selection, matching resolveTranscriptCommit", () => {
+    const captured = draft({ text: "Hello world", selection: { start: 6, end: 6 } });
+    expect(resolveSpeechPreview(captured, "the purple hedgehog", "en-US")).toEqual({
+      text: "Hello the purple hedgehog world",
+      highlightStart: 6,
+      highlightEnd: 26,
+    });
+  });
+
+  it("returns null for an empty or whitespace-only partial, so the frozen draft shows as-is", () => {
+    const captured = draft();
+    expect(resolveSpeechPreview(captured, "", "en-US")).toBeNull();
+    expect(resolveSpeechPreview(captured, "   ", "en-US")).toBeNull();
+  });
+
+  it("does not trim the partial itself, only the emptiness check, so trailing words are not clipped", () => {
+    const captured = draft({ text: "Hello world", selection: { start: 6, end: 6 } });
+    const preview = resolveSpeechPreview(captured, "the purple ", "en-US");
+    expect(preview?.text).toBe("Hello the purple  world");
   });
 });
 
@@ -320,6 +353,11 @@ describe("VoiceInputController", () => {
       error: null,
       errorAction: null,
       partialText: "the purple hedgehog",
+      preview: {
+        text: "hello the purple hedgehog",
+        highlightStart: 6,
+        highlightEnd: 25,
+      },
     });
 
     harness.controller.setPartialText(null);

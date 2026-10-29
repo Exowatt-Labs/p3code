@@ -39,7 +39,10 @@ describe("ComposerSpeechRecordingPill", () => {
     await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
   });
 
-  it("shows the live dictation preview as provisional text, not the waveform", async () => {
+  it("keeps the waveform during recording, whether or not a partial transcript is available", async () => {
+    // The live transcript now appears in the composer draft itself
+    // (ComposerPromptEditorTiptap's `speechPreview`), not the pill: the pill
+    // keeps only the waveform, timer, and controls.
     const recordingWithPartial: VoiceInputState = {
       phase: "recording",
       error: null,
@@ -55,97 +58,28 @@ describe("ComposerSpeechRecordingPill", () => {
         onCancel={vi.fn()}
       />,
     );
-    await expect
-      .element(screen.getByTestId("voice-partial-text"))
-      .toHaveTextContent("the purple hedgehog ordered forty seven");
+    await expect.element(screen.getByTestId("voice-partial-text")).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("status")).toBeInTheDocument();
   });
 
-  it("shows the tail of a long preview, not the start, so the newest words stay visible", async () => {
-    const longText =
-      "the purple hedgehog ordered forty seven umbrellas before the storm arrived unexpectedly this afternoon";
-    const recordingWithLongPartial: VoiceInputState = {
+  it("still exposes the live partial transcript to assistive tech through the status region's label", async () => {
+    const recordingWithPartial: VoiceInputState = {
       phase: "recording",
       error: null,
       errorAction: null,
-      partialText: longText,
+      partialText: "the purple hedgehog ordered forty seven",
     };
     await using screen = await render(
       <ComposerSpeechRecordingPill
-        state={recordingWithLongPartial}
+        state={recordingWithPartial}
         progress={null}
         level={0}
         onStop={vi.fn()}
         onCancel={vi.fn()}
       />,
     );
-    // The raw 60-char tail starts mid-word ("brellas before..."); the pill
-    // breaks at the next word boundary instead of showing a cut-off word.
-    const tail = "before the storm arrived unexpectedly this afternoon";
-    await expect
-      .element(screen.getByTestId("voice-partial-text"))
-      .toHaveTextContent(`\u2026${tail}`);
-    // The oldest words are gone from the pill's own text, even though the
-    // full text is still available on hover via the tooltip.
-    expect(screen.getByTestId("voice-partial-text").element().textContent).not.toContain(
-      "the purple hedgehog",
-    );
-  });
-
-  it("clips an overflowing preview from its start, not its end, so the newest words stay visible even when it overflows the pill", async () => {
-    // Re-review finding: `truncate`'s plain LTR ellipsis clips the *right*
-    // end, hiding the newest words again even though `partialTextPreview`
-    // already selected the tail. No Tailwind CSS is loaded in this component
-    // test, so this asserts the overflow-direction mechanism itself instead.
-    const longText =
-      "the purple hedgehog ordered forty seven umbrellas before the storm arrived unexpectedly this afternoon";
-    const recordingWithLongPartial: VoiceInputState = {
-      phase: "recording",
-      error: null,
-      errorAction: null,
-      partialText: longText,
-    };
-    await using screen = await render(
-      <ComposerSpeechRecordingPill
-        state={recordingWithLongPartial}
-        progress={null}
-        level={0}
-        onStop={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
-    const element = screen.getByTestId("voice-partial-text").element() as HTMLElement;
-    expect(element.getAttribute("dir")).toBe("rtl");
-    expect(element.className).toMatch(/\boverflow-hidden\b/);
-    expect(element.className).toMatch(/\btext-ellipsis\b/);
-    expect(element.className).toMatch(/\bwhitespace-nowrap\b/);
-    expect(element.className).not.toMatch(/\btruncate\b/);
-    const inner = element.querySelector("bdi");
-    expect(inner?.getAttribute("dir")).toBe("ltr");
-    expect(inner?.textContent).toBe(`\u2026before the storm arrived unexpectedly this afternoon`);
-  });
-
-  it("slices the preview tail by code point, not UTF-16 unit, so a surrogate pair stays intact", async () => {
-    // Each emoji below is one code point but two UTF-16 code units; a naive
-    // `string.slice` on units can split the pair and render \uFFFD.
-    const prefix = "word ".repeat(20);
-    const longText = `${prefix}\u{1F600}\u{1F601}\u{1F602}`;
-    const recordingWithEmoji: VoiceInputState = {
-      phase: "recording",
-      error: null,
-      errorAction: null,
-      partialText: longText,
-    };
-    await using screen = await render(
-      <ComposerSpeechRecordingPill
-        state={recordingWithEmoji}
-        progress={null}
-        level={0}
-        onStop={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
-    const text = screen.getByTestId("voice-partial-text").element().textContent ?? "";
-    expect(text.endsWith("\u{1F600}\u{1F601}\u{1F602}")).toBe(true);
+    const status = screen.getByRole("status").element();
+    expect(status.getAttribute("aria-label")).toBe("the purple hedgehog ordered forty seven");
   });
 
   it("shows the waveform, not provisional text, while recording without a partial yet", async () => {

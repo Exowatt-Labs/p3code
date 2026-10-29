@@ -221,12 +221,13 @@ Engine once, which takes about a minute; dictation keeps using the gateway until
 the model row says **Ready**. Phonon-2's weights are licensed CC-BY-4.0 (see
 [Open source licenses](open-source-licenses.md)).
 
-With local transcription, the recording pill can also show a provisional
-preview of what it's hearing while you keep talking, so you can see dictation
-working in real time; your final transcript always replaces the preview once
-you stop, and the preview is never added to your draft on its own. Turn this
-off with **Show text while speaking** in the same Dictation settings if you'd
-rather not see it.
+With local transcription, the composer can also show a provisional preview
+of what it's hearing while you keep talking — right where the final text will
+land, in a lighter, underlined style — so you can see dictation working in
+real time. Your final transcript always replaces the preview once you stop,
+and the preview is never added to your draft on its own: cancel and your
+draft is exactly as you left it. Turn this off with **Show text while
+speaking** in the same Dictation settings if you'd rather not see it.
 
 Either way, T3 Code deletes the temporary audio after transcription or
 cancellation; only the message text is sent when you submit.

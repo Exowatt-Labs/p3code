@@ -227,7 +227,7 @@ export function ExowattDictationSection() {
         <SettingsRow
           {...searchableSetting("dictation-live-preview")}
           title="Show text while speaking"
-          description="Preview a provisional transcript in the recording pill while you talk. The final transcript always replaces it on stop; the draft is never touched until then."
+          description="Preview a provisional transcript in the composer while you talk. The final transcript always replaces it on stop; the draft is never touched until then."
           control={
             <Switch
               checked={livePreviewEnabled}

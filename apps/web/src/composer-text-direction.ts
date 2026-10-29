@@ -69,6 +69,24 @@ export function caretLineDirection(state: EditorState): TextDirection | null {
   return composerTextDirections(state.doc).blocks[state.selection.$head.index(0)] ?? null;
 }
 
+/**
+ * Per-paragraph direction for plain text (the speech-preview overlay mirrors the
+ * merged draft as text, not a ProseMirror doc), with the same carry-forward rule
+ * as `composerTextDirections`: a paragraph without letters continues the one above it.
+ */
+export function resolveParagraphDirections(
+  paragraphs: ReadonlyArray<string>,
+): ReadonlyArray<TextDirection | null> {
+  const directions: Array<TextDirection | null> = [];
+  let previous: TextDirection | null = null;
+  for (const paragraph of paragraphs) {
+    const dir: TextDirection | null = textDirection(paragraph) ?? previous;
+    directions.push(dir);
+    previous = dir;
+  }
+  return directions;
+}
+
 export const ComposerTextDirectionExtension = Extension.create({
   name: "composer-text-direction",
   addProseMirrorPlugins() {

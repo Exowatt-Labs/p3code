@@ -2406,7 +2406,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerSubmissionError !== null ||
     providerInputSubmissionError !== null ||
     hasImageAttachmentAttention ||
-    preparingComposerImages.length > 0;
+    preparingComposerImages.length > 0 ||
+    // A resting or scroll-collapsed composer clips the speech preview to one line
+    // (max-h-8 overflow-hidden whitespace-pre!); keep it expanded for the whole frozen
+    // window, not just while the overlay is visible, so it does not flash collapsed first.
+    speechInput.freezesEditor;
   const isComposerResting = shouldUseRestingComposerLayout({
     isExistingThread: routeKind === "server" && activeThreadId !== null,
     isMobileViewport,
@@ -3815,6 +3819,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isPathQueryActive={isPathQueryActiveStable}
                     value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
                     cursor={composerCursor}
+                    speechPreview={
+                      speechInput.state.phase === "recording"
+                        ? (speechInput.state.preview ?? null)
+                        : null
+                    }
                     contextRecords={composerContextRecords}
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
