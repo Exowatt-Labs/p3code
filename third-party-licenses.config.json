@@ -226,6 +226,28 @@
           ]
         }
       ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "Apache-2.0",
+      "name": "phonon-coreml (Phonon-2 dictation helper)",
+      "version": "1.1.2",
+      "noticeFiles": ["native/phonon-helper/LICENSE", "native/phonon-helper/NOTICE"],
+      "sourceUrl": "https://github.com/fermionresearch/phonon-coreml"
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "CC-BY-4.0",
+      "name": "Phonon-2 Core ML model",
+      "sourceUrl": "https://huggingface.co/FermionResearch/Phonon-2-CoreML",
+      "generatedNotices": [
+        {
+          "licenseId": "CC-BY-4.0",
+          "preamble": [
+            "Phonon-2 Core ML, Copyright 2026 Fermion Research, is downloaded on demand from https://huggingface.co/FermionResearch/Phonon-2-CoreML when you choose it for local dictation; it is not part of this app's download.\n\nIt is derived from NVIDIA's Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), (c) NVIDIA Corporation, licensed under CC-BY-4.0. Changes by Fermion Research: the encoder's linear weights were re-trained and quantised to a five-value alphabet, the remaining parameters were quantised to 6-bit tables, and the weights were converted to Core ML. P3 Code compiles the Core ML package for this Mac and does not otherwise modify the weights.\n\nPer upstream's NOTICE, training audio includes CHiME-6 (https://chimechallenge.github.io/chime6/), distributed under the Creative Commons Attribution-ShareAlike 4.0 International licence (CC-BY-SA-4.0, https://creativecommons.org/licenses/by-sa/4.0/), and SPGISpeech, used under Kensho's public terms (https://datasets.kensho.com/datasets/spgispeech)."
+          ]
+        }
+      ]
     }
   ],
   "excludedDependencies": [
@@ -369,7 +391,9 @@
       "version": "0.4.0",
       "license": "Apache-2.0 AND OFL-1.1",
       "generatedNotices": [
-        { "licenseId": "Apache-2.0" },
+        {
+          "licenseId": "Apache-2.0"
+        },
         {
           "licenseId": "OFL-1.1",
           "copyrights": [

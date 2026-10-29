@@ -21,6 +21,14 @@ import {
 } from "./methods/serverExposure.ts";
 import { exowattOpenLogsDirectory } from "./methods/exowattLogs.ts";
 import {
+  exowattPhononCancelDownload,
+  exowattPhononDeleteModel,
+  exowattPhononDownload,
+  exowattPhononGetStatus,
+  exowattPhononIsAvailable,
+  exowattPhononTranscribe,
+} from "./methods/exowattPhonon.ts";
+import {
   exowattPushDevServer,
   exowattStopRemoteStockServer,
 } from "./methods/exowattRemoteServer.ts";
@@ -138,6 +146,12 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(issueSshWebSocketTicket);
   yield* ipc.handle(exowattStopRemoteStockServer);
   yield* ipc.handle(exowattOpenLogsDirectory);
+  yield* ipc.handleSync(exowattPhononIsAvailable);
+  yield* ipc.handle(exowattPhononGetStatus);
+  yield* ipc.handle(exowattPhononDownload);
+  yield* ipc.handle(exowattPhononCancelDownload);
+  yield* ipc.handle(exowattPhononDeleteModel);
+  yield* ipc.handle(exowattPhononTranscribe);
   yield* ipc.handle(exowattPushDevServer);
   yield* ipc.handle(resolveSshPasswordPrompt);
 

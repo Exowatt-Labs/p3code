@@ -41,8 +41,9 @@ client, so it works with no gateway, on remote environments and offline.
   ≈10%). Optional higher-quality, multilingual
   `onnx-community/whisper-large-v3-turbo` (809M, MIT, ~560 MB q4f16, WER ≈7.8%).
   Parakeet TDT and Canary score better but have no verified transformers.js
-  pipeline and are CC-BY-4.0 with ~0.7 GB downloads; Kyutai STT and Moonshine
-  Streaming have no verified browser runtime yet. Revisit when they do.
+  pipeline; on Apple silicon Macs the desktop runs a Parakeet derivative
+  natively instead (Phonon-2, below). Kyutai STT and Moonshine Streaming have
+  no verified browser runtime yet. Revisit when they do.
 - **Nothing ships in the release.** Model weights download on demand from
   Hugging Face when the user clicks the model row's Download button, with size and
   progress shown, and are cached in the app's own browser storage (Cache Storage
@@ -50,7 +51,10 @@ client, so it works with no gateway, on remote environments and offline.
   Runtime WASM files are bundled as lazily loaded assets (no CDN at runtime);
   they load only when local transcription is used.
 - **Settings.** Client (per-device) settings `exowatt.voiceTranscriptionEngine`
-  (`cloud` default, `local`) and `exowatt.localVoiceModel`. Choosing `local`
+  (`cloud` default, `local`) and `exowatt.localVoiceModel` (default
+  `phonon-2`, which clients that cannot run it resolve to `moonshine-base`
+  through `resolveLocalVoiceModel`, so the stored value never needs a
+  platform-specific default). Choosing `local`
   does **not** start a download by itself; the model row's own Download button
   (labelled with its approximate size) does, and dictation keeps using cloud
   until that model reports `ready`.
@@ -79,8 +83,9 @@ client, so it works with no gateway, on remote environments and offline.
   commit path below, which does not depend on anything the preview showed.
   - **Final transcript rule.** The final transcript is always one full-audio
     pass for a recording at or under the engine's practical single-pass
-    length (`LocalVoiceModelDefinition.streamingWindowSeconds`, 20s for both
-    shipped models — per-engine so a future engine can differ). Prefix+tail
+    length (`LocalVoiceModelDefinition.streamingWindowSeconds`: 20s for
+    Moonshine and Whisper; 60s for Phonon-2, whose helper windows long audio
+    itself, so its limit is per-pass cost rather than correctness). Prefix+tail
     composition from the scheduler's committed prefix is used **only** for
     recordings longer than that, and only if a prefix was actually committed;
     a longer recording that never paused still falls back to one full-audio
@@ -132,10 +137,11 @@ client, so it works with no gateway, on remote environments and offline.
   - **Engine-agnostic seam.** The scheduler depends only on
     `PartialTranscriptionEngine` (`transcribe(pcm): Promise<string>`, plus an
     optional latency hint) and a small clock interface, not on the
-    transformers.js worker client directly. Today's only implementation
-    routes through the existing local-dictation worker; a future native
-    engine (e.g. an Apple Neural Engine helper) plugs in behind the same seam
-    with no scheduler changes.
+    transformers.js worker client directly. `partialTranscriptionEngineFor`
+    (`apps/web/src/speech/local/localVoiceTranscriber.ts`) picks the engine
+    per model: the local-dictation worker for Moonshine and Whisper, the
+    desktop `exowattPhonon` bridge for Phonon-2 (below), so preview passes and
+    the final pass always run on the same engine.
   - **Setting.** `exowatt.voiceLivePreview` (Settings › General › Dictation,
     "Show text while speaking", default on, visible only when Local is
     selected) gates the whole scheduler; off, local dictation behaves exactly
@@ -157,3 +163,55 @@ client, so it works with no gateway, on remote environments and offline.
   cleared on delete - before reporting a model `ready`; a fresh session
   re-checks both on the status store's first refresh (recording start, or
   Settings opening the model row) rather than trusting Cache Storage alone.
+
+### Phonon-2 on Apple silicon (desktop only)
+
+[Phonon-2](https://huggingface.co/FermionResearch/Phonon-2-CoreML) is a
+Parakeet TDT 0.6B v3 derivative compiled for the Apple Neural Engine (Open ASR
+English WER ~5.2% against Moonshine's ~10%, tens of milliseconds per
+utterance). It is the default local model where it can run: the desktop app on
+darwin-arm64 with macOS 15 or later. Browsers, Linux, Windows and Intel Macs
+never see it.
+
+- **Why native, not the worker.** The model is a Core ML multifunction package
+  that only Core ML can run, so the renderer cannot load it. The desktop main
+  process owns it instead: `apps/desktop/src/phonon/` downloads it and drives
+  `native/phonon-helper`, a small Swift executable (upstream's PhononCoreML
+  library, vendored, plus a stdio JSON server) bundled under
+  `Contents/Resources/phonon-helper/`. The renderer reaches it through the
+  `exowattPhonon` desktop bridge (`apps/web/src/speech/local/phononTranscription.ts`),
+  which plugs into the same `LocalModelStatusStore` and `VoiceTranscriber`
+  contract as the worker models. Its `transcribePcmWithPhonon(pcm, signal)`
+  takes 16 kHz mono PCM directly and serves both the final pass and the live
+  preview's `PartialTranscriptionEngine`; preview passes are tens of
+  milliseconds, so the scheduler rarely backs off.
+- **Resident helper.** One helper process keeps the model loaded and answers
+  requests in order; PCM crosses as a temp file, never base64. It exits after
+  ten idle minutes and reloads in under two seconds on the next request.
+- **Download and cache.** The main process downloads the pinned revision's
+  runtime files (Core ML package, `decoder.bin`, `manifest.json`, NOTICE and
+  licence; not the tarball, Python or CI clips) into
+  `<userData>/models/phonon-2/<revision>.partial/`, verifies each against the
+  SHA-256 pinned in `phononModelFiles.ts` (from upstream's `SHA256SUMS`), and
+  renames the folder to `<revision>/` only when all of them check out, then
+  prunes every other entry under `<userData>/models/phonon-2/` (an older
+  revision, a stale `.partial`) so only the published one remains. Cancelled
+  or interrupted downloads resume with HTTP range requests.
+- **Neural Engine preparation.** The first load of an encoder function at a
+  given path takes about a minute while macOS compiles it for the Neural
+  Engine (cached by the OS, keyed on path), so the download is followed by a
+  background `preparing` step that starts the helper and waits for it. The
+  helper enables only the 15 s encoder function: every function costs that
+  minute again, and 15 s windows cover any dictation length (longer audio is
+  cut at pauses). The helper compiles the package to `Phonon-2.mlmodelc`
+  beside it rather than the `phonon-coreml` cache Core ML's own library would
+  otherwise use, and the service deletes the source `.mlpackage` once
+  prepared (a second copy of the weights, ~330 MB total between the two).
+  Core ML still keeps its own Neural Engine compiler (E5RT) cache outside the
+  model folder, at `~/Library/Caches/p3-phonon-helper` (keyed by the helper
+  executable's name); deleting the model also clears that cache, so nothing
+  Phonon-2 wrote survives a delete.
+- **Licences.** The vendored Swift code is Apache-2.0; `PhononTDT.xcframework`
+  is upstream's prebuilt static decoder library. The weights are CC-BY-4.0 and
+  carry attribution in the open-source licence notices even though they are
+  downloaded, not bundled.

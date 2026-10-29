@@ -69,6 +69,7 @@ export * from "./worktreeSetup.ts";
 export * from "./secretRequest.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./exowatt.ts";
+export * from "./exowattPhonon.ts";
 export * from "./exowattConnectorCatalog.ts";
 export * from "./exowattHarnessConfig.ts";
 export * from "./exowattFeads.ts";

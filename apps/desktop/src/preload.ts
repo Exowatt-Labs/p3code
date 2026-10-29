@@ -179,6 +179,20 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.EXOWATT_STOP_REMOTE_STOCK_SERVER_CHANNEL, target),
   exowattOpenLogsDirectory: () =>
     ipcRenderer.invoke(IpcChannels.EXOWATT_OPEN_LOGS_DIRECTORY_CHANNEL, undefined),
+  exowattPhonon: {
+    isAvailable: () =>
+      ipcRenderer.sendSync(IpcChannels.EXOWATT_PHONON_IS_AVAILABLE_CHANNEL) === true,
+    getStatus: () => ipcRenderer.invoke(IpcChannels.EXOWATT_PHONON_GET_STATUS_CHANNEL, undefined),
+    download: () => ipcRenderer.invoke(IpcChannels.EXOWATT_PHONON_DOWNLOAD_CHANNEL, undefined),
+    cancelDownload: () =>
+      ipcRenderer.invoke(IpcChannels.EXOWATT_PHONON_CANCEL_DOWNLOAD_CHANNEL, undefined),
+    deleteModel: () =>
+      ipcRenderer.invoke(IpcChannels.EXOWATT_PHONON_DELETE_MODEL_CHANNEL, undefined),
+    transcribe: (pcm16kMono) =>
+      ipcRenderer.invoke(IpcChannels.EXOWATT_PHONON_TRANSCRIBE_CHANNEL, {
+        pcm: new Uint8Array(pcm16kMono.buffer, pcm16kMono.byteOffset, pcm16kMono.byteLength),
+      }),
+  },
   onExowattRemoteServerEvent: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
       if (typeof event !== "object" || event === null) return;

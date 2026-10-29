@@ -6,6 +6,26 @@ import {
 
 import { decodeMonoPcmWav } from "../pcmWav";
 import { localTranscriptionClient } from "./localTranscriptionClient";
+import { localVoiceModelDefinition } from "./models";
+import type { PartialTranscriptionEngine } from "./partialTranscriptionScheduler";
+import {
+  createPhononPartialTranscriptionEngine,
+  PHONON_MODEL_ID,
+  transcribePcmWithPhonon,
+} from "./phononTranscription";
+
+/** The live-preview engine for a local model: the desktop helper for Phonon-2, the transformers.js worker otherwise. */
+export function partialTranscriptionEngineFor(
+  modelId: ExowattLocalVoiceModel,
+): PartialTranscriptionEngine {
+  const { expectedPassLatencyMs } = localVoiceModelDefinition(modelId);
+  if (modelId === PHONON_MODEL_ID) {
+    return createPhononPartialTranscriptionEngine(expectedPassLatencyMs);
+  }
+  return {
+    transcribe: (samples) => localTranscriptionClient.transcribe(modelId, 16_000, samples),
+  };
+}
 
 // Checks cancellation before starting and before resolving (the inference
 // call itself cannot be interrupted once started), mirroring the Apple
@@ -17,6 +37,13 @@ export async function transcribeSamplesLocally(
   signal: AbortSignal,
 ): Promise<string> {
   throwIfVoiceTranscriptionAborted(signal);
+  if (modelId === PHONON_MODEL_ID) {
+    // The recorder always writes 16 kHz mono, which is what Phonon-2 takes.
+    if (sampleRate !== 16_000) {
+      throw new VoiceTranscriptionError("transcription-failed", "Phonon-2 needs 16 kHz audio.");
+    }
+    return transcribePcmWithPhonon(samples, signal);
+  }
   try {
     const text = await localTranscriptionClient.transcribe(modelId, sampleRate, samples);
     throwIfVoiceTranscriptionAborted(signal);

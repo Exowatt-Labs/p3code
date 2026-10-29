@@ -114,9 +114,15 @@ export const DEFAULT_EXOWATT_VOICE_TRANSCRIPTION_ENGINE: ExowattVoiceTranscripti
 
 // The on-device model local dictation downloads and runs. See
 // apps/web/src/speech/local/models.ts for the registry these ids resolve to.
-export const ExowattLocalVoiceModel = Schema.Literals(["moonshine-base", "whisper-large-v3-turbo"]);
+// "phonon-2" runs only in the Apple silicon desktop app; elsewhere the client
+// resolves it to Moonshine (resolveLocalVoiceModel).
+export const ExowattLocalVoiceModel = Schema.Literals([
+  "moonshine-base",
+  "whisper-large-v3-turbo",
+  "phonon-2",
+]);
 export type ExowattLocalVoiceModel = typeof ExowattLocalVoiceModel.Type;
-export const DEFAULT_EXOWATT_LOCAL_VOICE_MODEL: ExowattLocalVoiceModel = "moonshine-base";
+export const DEFAULT_EXOWATT_LOCAL_VOICE_MODEL: ExowattLocalVoiceModel = "phonon-2";
 
 // Live-while-speaking preview, local dictation only (see docs/internals/voice-input.md
 // "Streaming"). Per-device like the other dictation settings.

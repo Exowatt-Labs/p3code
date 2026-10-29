@@ -405,6 +405,11 @@ const MAC_DESKTOP_BUILD_PREREQUISITES = [
   { id: "sips", description: "macOS image tool (sips)" },
   { id: "iconutil", description: "macOS icon tool (iconutil)" },
   { id: "lipo", description: "Xcode universal-binary tool (lipo)" },
+  // Exowatt: native/phonon-helper (Phonon-2 dictation) for Apple silicon builds.
+  {
+    id: "swift",
+    description: "Swift 6 toolchain (Xcode 16 or later) for the Phonon dictation helper",
+  },
 ] as const;
 
 export class MacDesktopBuildPrerequisitesMissingError extends Schema.TaggedError<MacDesktopBuildPrerequisitesMissingError>()(
@@ -468,6 +473,15 @@ export class WindowsDesktopBuildPrerequisitesMissingError extends Schema.TaggedE
       "",
       "Then rerun the desktop artifact command.",
     ].join("\n");
+  }
+}
+
+export class PhononHelperBuildOutputMissingError extends Schema.TaggedError<PhononHelperBuildOutputMissingError>()(
+  "PhononHelperBuildOutputMissingError",
+  { binaryPath: Schema.String },
+) {
+  override get message(): string {
+    return `swift build for native/phonon-helper did not produce ${this.binaryPath}.`;
   }
 }
 
@@ -1121,6 +1135,23 @@ export const LINUX_CAPTURE_EXTRA_RESOURCES = [
 export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/browser-secret", to: "browser-secret" },
 ] as const;
+// Exowatt: Phonon-2 dictation helper (Apple Neural Engine). The model itself is
+// downloaded on demand at runtime and never bundled.
+export const MAC_PHONON_HELPER_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/phonon-helper", to: "phonon-helper" },
+] as const;
+const PHONON_HELPER_EXECUTABLE = "p3-phonon-helper";
+
+/** Phonon-2 needs Apple silicon; Intel-only builds skip the helper. */
+export function macBundlesPhononHelper(
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type | undefined,
+): boolean {
+  // Not "universal": that package also ships for Intel Macs, where Phonon-2
+  // is unavailable (resolvePhononAvailability needs arm64), so the arm64-only
+  // helper binary would just be dead weight in it.
+  return platform === "mac" && arch === "arm64";
+}
 
 export interface MacPasskeySigningConfiguration {
   readonly appId: string;
@@ -1991,6 +2022,9 @@ export const preflightMacDesktopBuild = Effect.fn("preflightMacDesktopBuild")(fu
         arch === "universal"
           ? desktopBuildProbeSucceeds(ChildProcess.make("lipo", ["-version"]), "lipo")
           : Effect.succeed(true),
+      swift: macBundlesPhononHelper("mac", arch)
+        ? desktopBuildProbeSucceeds(ChildProcess.make("swift", ["--version"]), "swift")
+        : Effect.succeed(true),
     },
     { concurrency: "unbounded" },
   );
@@ -2434,6 +2468,35 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   }
 });
 
+/** Exowatt: builds native/phonon-helper for arm64 and stages it for extraResources. */
+export const stagePhononHelper = Effect.fn("stagePhononHelper")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly verbose: boolean;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const packagePath = path.join(input.repoRoot, "native/phonon-helper");
+  const swiftArgs = ["build", "-c", "release", "--arch", "arm64", "--package-path", packagePath];
+  yield* runCommand(ChildProcess.make("swift", swiftArgs, { cwd: input.repoRoot }), {
+    label: "swift build Phonon dictation helper (arm64)",
+    verbose: input.verbose,
+  });
+  const binPath = yield* spawnAndCollectOutput(
+    ChildProcess.make("swift", [...swiftArgs, "--show-bin-path"], { cwd: input.repoRoot }),
+  );
+  const binaryPath = path.join(binPath.stdout.trim(), PHONON_HELPER_EXECUTABLE);
+  if (!(yield* fs.exists(binaryPath))) {
+    return yield* new PhononHelperBuildOutputMissingError({ binaryPath });
+  }
+  const destinationDirectory = path.join(input.stageResourcesDir, "phonon-helper");
+  yield* fs.remove(destinationDirectory, { recursive: true, force: true }).pipe(Effect.ignore);
+  yield* fs.makeDirectory(destinationDirectory, { recursive: true });
+  const destinationPath = path.join(destinationDirectory, PHONON_HELPER_EXECUTABLE);
+  yield* fs.copyFile(binaryPath, destinationPath);
+  yield* fs.chmod(destinationPath, 0o755);
+});
+
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -2810,6 +2873,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...DESKTOP_EXTRA_RESOURCES,
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
+      ...(macBundlesPhononHelper(platform, arch) ? MAC_PHONON_HELPER_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
@@ -3757,6 +3821,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     arch: options.arch,
     verbose: options.verbose,
   });
+  if (macBundlesPhononHelper(options.platform, options.arch)) {
+    yield* stagePhononHelper({ repoRoot, stageResourcesDir, verbose: options.verbose });
+  }
   // Exowatt distro: SSH remotes install this exact server build instead of
   // upstream `t3@<version>` so Phi is available there too.
   {

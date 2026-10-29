@@ -72,6 +72,13 @@ export const RESOLVE_SSH_PASSWORD_PROMPT_CHANNEL = "desktop:resolve-ssh-password
 export const EXOWATT_STOP_REMOTE_STOCK_SERVER_CHANNEL = "desktop:exowatt-stop-remote-stock-server";
 // Exowatt: reveal the local app log directory in the OS file manager.
 export const EXOWATT_OPEN_LOGS_DIRECTORY_CHANNEL = "desktop:exowatt-open-logs-directory";
+// Exowatt: on-device Phonon-2 dictation (Apple silicon Macs).
+export const EXOWATT_PHONON_IS_AVAILABLE_CHANNEL = "desktop:exowatt-phonon-is-available";
+export const EXOWATT_PHONON_GET_STATUS_CHANNEL = "desktop:exowatt-phonon-get-status";
+export const EXOWATT_PHONON_DOWNLOAD_CHANNEL = "desktop:exowatt-phonon-download";
+export const EXOWATT_PHONON_CANCEL_DOWNLOAD_CHANNEL = "desktop:exowatt-phonon-cancel-download";
+export const EXOWATT_PHONON_DELETE_MODEL_CHANNEL = "desktop:exowatt-phonon-delete-model";
+export const EXOWATT_PHONON_TRANSCRIBE_CHANNEL = "desktop:exowatt-phonon-transcribe";
 // Exowatt: main -> renderer, background remote server upgrade finished/failed.
 export const EXOWATT_REMOTE_SERVER_EVENT_CHANNEL = "desktop:exowatt-remote-server-event";
 // Exowatt (dev builds): install the worktree's packed server on an SSH remote.

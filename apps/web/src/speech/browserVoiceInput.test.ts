@@ -1,10 +1,12 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import type { ExowattPhononBridge } from "@t3tools/contracts";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { VoiceTranscriptionHttpError } from "@t3tools/client-runtime/state/exowatt-voice-transcription";
 
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { localModelStatusStore } from "./local/localModelStatusStore";
 import { localTranscriptionClient } from "./local/localTranscriptionClient";
+import { resetPhononAvailabilityForTests } from "./local/phononTranscription";
 import { setVoiceTranscriptionHttpForTests } from "./voiceTranscriptionAdapter";
 
 const prepared = { httpBaseUrl: "https://environment.test" } as PreparedConnection;
@@ -338,6 +340,71 @@ it("streams provisional partial text while recording local dictation, then stops
     expect(partials.at(-1)).toBeNull();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("drives Phonon-2's live preview and final pass through the desktop helper, not the worker", async () => {
+  const modelId = "phonon-2";
+  resetPhononAvailabilityForTests();
+  const phononTranscribe = vi
+    .fn<ExowattPhononBridge["transcribe"]>()
+    .mockResolvedValueOnce({ text: "the purple", ms: 40 })
+    .mockResolvedValueOnce({ text: "the purple hedgehog", ms: 45 })
+    .mockResolvedValueOnce({ text: "the purple hedgehog sings", ms: 60 });
+  const bridge: ExowattPhononBridge = {
+    isAvailable: () => true,
+    getStatus: async () => ({ state: "ready", sizeBytes: 1 }),
+    download: async () => ({ state: "ready", sizeBytes: 1 }),
+    cancelDownload: async () => ({ state: "ready", sizeBytes: 1 }),
+    deleteModel: async () => ({ state: "not-downloaded", totalBytes: 1 }),
+    transcribe: phononTranscribe,
+  };
+  vi.stubGlobal("window", { desktopBridge: { exowattPhonon: bridge } });
+  const workerTranscribe = vi.spyOn(localTranscriptionClient, "transcribe");
+  localModelStatusStore["statuses"].delete(modelId);
+
+  installAudioMocks();
+  const partials: Array<string | null> = [];
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: (text) => partials.push(text),
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    const session = await platform.transcriber.prepare({ signal: new AbortController().signal });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    const loud = new Float32Array(16_000);
+    for (let index = 0; index < loud.length; index++) loud[index] = index % 2 === 0 ? 0.5 : -0.5;
+    activePort.onmessage?.({ data: loud } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    activePort.onmessage?.({ data: loud } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(partials).toEqual(["the purple", "the purple hedgehog"]);
+    // Each pass sends the whole (sub-window) recording so far as 16 kHz PCM.
+    expect(phononTranscribe.mock.calls.map(([pcm]) => pcm.length)).toEqual([16_000, 32_000]);
+
+    await platform.recorder.stop();
+    const uri = platform.recorder.uri;
+    expect(uri).not.toBeNull();
+    await expect(session.transcribe(uri!, { signal: new AbortController().signal })).resolves.toBe(
+      "the purple hedgehog sings",
+    );
+    expect(phononTranscribe).toHaveBeenCalledTimes(3);
+    expect(workerTranscribe).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    resetPhononAvailabilityForTests();
   }
 });
 
