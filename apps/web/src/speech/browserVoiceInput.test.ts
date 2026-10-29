@@ -294,6 +294,101 @@ it("awaits an in-flight status check from an eager refresh before deciding to us
   expect(transcribeSpy).toHaveBeenCalled();
 });
 
+it("streams provisional partial text while recording local dictation, then stops before the final pass", async () => {
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  vi.spyOn(localTranscriptionClient, "transcribe")
+    .mockResolvedValueOnce("the purple hedgehog")
+    .mockResolvedValueOnce("final transcript");
+
+  installAudioMocks();
+  const partials: Array<string | null> = [];
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => true,
+      onLevel: () => undefined,
+      onPartial: (text) => partials.push(text),
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    await platform.transcriber.prepare({ signal: new AbortController().signal });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    const loud = new Float32Array(16_000);
+    for (let index = 0; index < loud.length; index++) loud[index] = index % 2 === 0 ? 0.5 : -0.5;
+    activePort.onmessage?.({ data: loud } as MessageEvent);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(partials).toEqual(["the purple hedgehog"]);
+
+    await platform.recorder.stop();
+    // `onPartial(null)` from cleanup clears the preview once recording ends.
+    expect(partials.at(-1)).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never starts the scheduler when live preview is disabled", async () => {
+  const modelId = "moonshine-base";
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 1 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  vi.spyOn(localTranscriptionClient, "status").mockResolvedValue({ cached: true, sizeBytes: 1 });
+  const transcribeSpy = vi.spyOn(localTranscriptionClient, "transcribe").mockResolvedValue("final");
+
+  installAudioMocks();
+  vi.useFakeTimers();
+  try {
+    const platform = createBrowserVoiceInputPlatform({
+      prepared,
+      getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => "local",
+      getLocalVoiceModelId: () => modelId,
+      getVoiceLivePreviewEnabled: () => false,
+      onLevel: () => undefined,
+      onPartial: vi.fn(),
+      onDurationLimit: () => undefined,
+      onError: vi.fn(),
+    });
+
+    const transcriber = await platform.transcriber.prepare({
+      signal: new AbortController().signal,
+    });
+    await platform.recorder.prepareToRecordAsync();
+    platform.recorder.record({ forDuration: 300 });
+
+    const loud = new Float32Array(16_000);
+    for (let index = 0; index < loud.length; index++) loud[index] = index % 2 === 0 ? 0.5 : -0.5;
+    activePort.onmessage?.({ data: loud } as MessageEvent);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(transcribeSpy).not.toHaveBeenCalled();
+
+    await platform.recorder.stop();
+    const result = await transcriber.transcribe(platform.recorder.uri!, {
+      signal: new AbortController().signal,
+    });
+    expect(result).toBe("final");
+    expect(transcribeSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("reports denied microphone permission without starting capture", async () => {
   vi.stubGlobal("navigator", {
     mediaDevices: {
