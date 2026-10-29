@@ -201,6 +201,21 @@ microphone.
 Transcription runs on your device. T3 Code deletes the temporary audio after
 transcription or cancellation; only the message text is sent when you submit.
 
+## Voice input on desktop and web
+
+The composer's microphone records 16 kHz audio. By default it sends that
+recording to your thread's environment, which forwards it to the Exowatt
+gateway for transcription. If you'd rather not depend on the gateway, or want
+dictation to keep working offline, turn on **Local transcription** in
+**Settings › General › Dictation**: choose a model (a small English-only model
+by default, or a larger multilingual one), download it once, and transcription
+runs entirely on your device from then on — the recording never leaves it. You
+can delete a downloaded model from the same settings row to free its disk
+space.
+
+Either way, T3 Code deletes the temporary audio after transcription or
+cancellation; only the message text is sent when you submit.
+
 ## Queued messages
 
 On web and desktop, the composer shows **Interrupt** while the agent is working and the draft is

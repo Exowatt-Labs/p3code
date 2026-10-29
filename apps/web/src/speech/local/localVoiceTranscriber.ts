@@ -1,0 +1,48 @@
+import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
+import {
+  throwIfVoiceTranscriptionAborted,
+  VoiceTranscriptionError,
+} from "@t3tools/client-runtime/voice-input";
+
+import { decodeMonoPcmWav } from "../pcmWav";
+import { localTranscriptionClient } from "./localTranscriptionClient";
+
+// Checks cancellation before starting and before resolving (the inference
+// call itself cannot be interrupted once started), mirroring the Apple
+// binding, so a late cancellation never hands back a stale transcript.
+export async function transcribeWavLocally(
+  modelId: ExowattLocalVoiceModel,
+  wav: Uint8Array,
+  signal: AbortSignal,
+): Promise<string> {
+  throwIfVoiceTranscriptionAborted(signal);
+
+  let sampleRate: number;
+  let samples: Float32Array;
+  try {
+    ({ sampleRate, samples } = decodeMonoPcmWav(wav));
+  } catch (error) {
+    throw new VoiceTranscriptionError(
+      "transcription-failed",
+      "Could not read the recorded audio.",
+      {
+        cause: error,
+      },
+    );
+  }
+  throwIfVoiceTranscriptionAborted(signal);
+
+  try {
+    const text = await localTranscriptionClient.transcribe(modelId, sampleRate, samples);
+    throwIfVoiceTranscriptionAborted(signal);
+    return text;
+  } catch (error) {
+    throwIfVoiceTranscriptionAborted(signal);
+    if (error instanceof VoiceTranscriptionError) throw error;
+    throw new VoiceTranscriptionError(
+      "transcription-failed",
+      "Local transcription failed. Try again, or switch back to cloud dictation in Settings \u203a General \u203a Dictation.",
+      { cause: error },
+    );
+  }
+}

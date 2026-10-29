@@ -69,6 +69,7 @@ import { ensureLocalApi, readLocalApi } from "../../localApi";
 import { isMacPlatform } from "../../lib/utils";
 import { useEnvironmentProviders } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { ExowattDictationSection } from "../exowatt-customize/ExowattDictationSection";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { DraftInput } from "../ui/draft-input";
@@ -1514,6 +1515,8 @@ export function GeneralSettingsPanel() {
 
         <BackgroundActivitySettingsRow />
       </SettingsSection>
+
+      <ExowattDictationSection />
 
       <SettingsSection id="projects-and-threads" title="Projects & threads">
         <SettingsRow

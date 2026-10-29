@@ -86,9 +86,17 @@ interface PackageNoticeOverrideConfigEntry {
   readonly version?: string;
 }
 
+/** A dependency edge the package manager removes (a pnpm `parent>dependency: "-"` override). */
+interface ExcludedDependencyConfigEntry {
+  readonly parent: string;
+  readonly dependency: string;
+  readonly reason: string;
+}
+
 interface ThirdPartyLicensesConfig {
   readonly customNotices: ReadonlyArray<CustomNoticeConfigEntry>;
   readonly packageOverrides: ReadonlyArray<PackageNoticeOverrideConfigEntry>;
+  readonly excludedDependencies: ReadonlyArray<ExcludedDependencyConfigEntry>;
 }
 
 interface SpdxLicenseDetails {
@@ -109,6 +117,7 @@ interface PackageCollection {
 const EMPTY_CONFIG: ThirdPartyLicensesConfig = {
   customNotices: [],
   packageOverrides: [],
+  excludedDependencies: [],
 };
 
 const NOTICE_FILE_PATTERN = /^(?:licen[cs]e|copying|notice)(?:[._-].*)?$/i;
@@ -292,6 +301,24 @@ function decodePackageOverrides(value: unknown): ReadonlyArray<PackageNoticeOver
   });
 }
 
+function decodeExcludedDependencies(value: unknown): ReadonlyArray<ExcludedDependencyConfigEntry> {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new Error('Third-party license config field "excludedDependencies" must be an array.');
+  }
+  return value.map((entry, index) => {
+    const context = `Third-party excluded dependency at index ${String(index)}`;
+    if (!isRecord(entry)) throw new Error(`${context} must be an object.`);
+    const parent = readOptionalString(entry, "parent", context);
+    const dependency = readOptionalString(entry, "dependency", context);
+    const reason = readOptionalString(entry, "reason", context);
+    if (parent === undefined || dependency === undefined || reason === undefined) {
+      throw new Error(`${context} must define "parent", "dependency" and "reason".`);
+    }
+    return { parent, dependency, reason };
+  });
+}
+
 async function readConfig(configFile: string | URL | undefined): Promise<{
   readonly config: ThirdPartyLicensesConfig;
   readonly directory: string;
@@ -307,6 +334,7 @@ async function readConfig(configFile: string | URL | undefined): Promise<{
     config: {
       customNotices: decodeCustomNotices(decoded.customNotices),
       packageOverrides: decodePackageOverrides(decoded.packageOverrides),
+      excludedDependencies: decodeExcludedDependencies(decoded.excludedDependencies),
     },
     directory: NodePath.dirname(configPath),
   };
@@ -587,6 +615,7 @@ async function isTypeOnlyPackage(packageJson: PackageJson, packageRoot: string):
 
 async function collectProductionDependencyPackages(
   packageManifests: ReadonlyArray<ThirdPartyLicensePackageManifest>,
+  excludedDependencies: ReadonlyArray<ExcludedDependencyConfigEntry> = [],
 ): Promise<PackageCollection> {
   const collection: PackageCollection = {
     byIdentity: new Map(),
@@ -596,6 +625,14 @@ async function collectProductionDependencyPackages(
   const visitManifest = async (packageJsonPath: string, bundle: string): Promise<void> => {
     const packageJson = await readPackageJson(packageJsonPath);
     for (const dependencyName of dependencyNames(packageJson)) {
+      if (
+        excludedDependencies.some(
+          (excluded) =>
+            excluded.parent === packageJson.name && excluded.dependency === dependencyName,
+        )
+      ) {
+        continue;
+      }
       const resolved = await resolveDependencyPackage(dependencyName, packageJsonPath);
       if (!resolved) continue;
       const visitKey = `${bundle}:${resolved.packageRoot}`;
@@ -992,10 +1029,11 @@ export async function generateThirdPartyLicenseManifest(input: {
   readonly bundleName?: string;
   readonly allowMissingGeneratedNotices?: boolean;
 }): Promise<ThirdPartyLicenseManifest> {
-  const [{ config, directory }, collection] = await Promise.all([
-    readConfig(input.configFile),
-    collectProductionDependencyPackages(input.packageManifests),
-  ]);
+  const { config, directory } = await readConfig(input.configFile);
+  const collection = await collectProductionDependencyPackages(
+    input.packageManifests,
+    config.excludedDependencies,
+  );
   if (!(input.allowMissingGeneratedNotices ?? false)) {
     await syncConfiguredGeneratedNotices(config, directory);
   }

@@ -106,6 +106,18 @@ export const ExowattStatusLightBlink = Schema.Literals(["off", "subtle", "standa
 export type ExowattStatusLightBlink = typeof ExowattStatusLightBlink.Type;
 export const DEFAULT_EXOWATT_STATUS_LIGHT_BLINK: ExowattStatusLightBlink = "standard";
 
+// Dictation transcription engine. "local" runs entirely client-side (see
+// docs/internals/voice-input.md); "cloud" is the existing Exowatt gateway route.
+export const ExowattVoiceTranscriptionEngine = Schema.Literals(["cloud", "local"]);
+export type ExowattVoiceTranscriptionEngine = typeof ExowattVoiceTranscriptionEngine.Type;
+export const DEFAULT_EXOWATT_VOICE_TRANSCRIPTION_ENGINE: ExowattVoiceTranscriptionEngine = "cloud";
+
+// The on-device model local dictation downloads and runs. See
+// apps/web/src/speech/local/models.ts for the registry these ids resolve to.
+export const ExowattLocalVoiceModel = Schema.Literals(["moonshine-base", "whisper-large-v3-turbo"]);
+export type ExowattLocalVoiceModel = typeof ExowattLocalVoiceModel.Type;
+export const DEFAULT_EXOWATT_LOCAL_VOICE_MODEL: ExowattLocalVoiceModel = "moonshine-base";
+
 export const ExowattSidebarDensity = Schema.Literals(["comfortable", "compact"]);
 export type ExowattSidebarDensity = typeof ExowattSidebarDensity.Type;
 // Compact is the P3 default: single-line thread rows in the default sidebar.
@@ -465,6 +477,13 @@ export const ClientSettingsFields = Schema.Struct({
   "exowatt.statusLightBlink": ExowattStatusLightBlink.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_STATUS_LIGHT_BLINK)),
   ),
+  // Per-device: dictation runs client-side, so cloud vs. local is not something to sync.
+  "exowatt.voiceTranscriptionEngine": ExowattVoiceTranscriptionEngine.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_VOICE_TRANSCRIPTION_ENGINE)),
+  ),
+  "exowatt.localVoiceModel": ExowattLocalVoiceModel.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_EXOWATT_LOCAL_VOICE_MODEL)),
+  ),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
@@ -701,6 +720,8 @@ export const ClientSettingsPatch = Schema.Struct({
   "exowatt.sidebarSort": Schema.optionalKey(ExowattSidebarThreadSortMode),
   "exowatt.sidebarSortReversed": Schema.optionalKey(Schema.Boolean),
   "exowatt.statusLightBlink": Schema.optionalKey(ExowattStatusLightBlink),
+  "exowatt.voiceTranscriptionEngine": Schema.optionalKey(ExowattVoiceTranscriptionEngine),
+  "exowatt.localVoiceModel": Schema.optionalKey(ExowattLocalVoiceModel),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),

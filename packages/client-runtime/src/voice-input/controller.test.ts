@@ -9,6 +9,7 @@ import {
   type VoiceInputControllerDependencies,
   type VoiceRecorder,
 } from "./controller.ts";
+import { VoiceTranscriptionError } from "./transcription.ts";
 import type { PreparedVoiceTranscription, VoiceTranscriber } from "./transcription.ts";
 
 function deferred<T>() {
@@ -166,7 +167,7 @@ describe("VoiceInputController", () => {
           preparedTranscription(async () => {
             throw Object.assign(
               new Error(
-                "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+                "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or turn on local transcription in Settings \u203a General \u203a Dictation.",
               ),
               { code: "voice-transcription-http" },
             );
@@ -178,7 +179,7 @@ describe("VoiceInputController", () => {
     expect(harness.controller.currentState).toEqual({
       phase: "error",
       error:
-        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or turn on local transcription in Settings \u203a General \u203a Dictation.",
       errorAction: "retry",
     });
   });
@@ -197,6 +198,27 @@ describe("VoiceInputController", () => {
     expect(harness.controller.currentState).toEqual({
       phase: "error",
       error: "Could not transcribe this recording.",
+      errorAction: "retry",
+    });
+  });
+
+  it("surfaces a VoiceTranscriptionError's own message directly, not the generic fallback", async () => {
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async () =>
+          preparedTranscription(async () => {
+            throw new VoiceTranscriptionError(
+              "transcription-failed",
+              "The local dictation model is not ready yet.",
+            );
+          }),
+      }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    expect(harness.controller.currentState).toEqual({
+      phase: "error",
+      error: "The local dictation model is not ready yet.",
       errorAction: "retry",
     });
   });

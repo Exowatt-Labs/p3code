@@ -8,8 +8,10 @@ import {
   type VoiceDraftSnapshot,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
+import { useClientSettings } from "../hooks/useSettings";
 import { usePreparedConnection } from "../state/session";
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { localModelStatusStore } from "./local/localModelStatusStore";
 
 const INITIAL_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
@@ -31,6 +33,9 @@ type HookInput = {
 
 export function useEnvironmentSpeechInput(input: HookInput) {
   const prepared = Option.getOrNull(usePreparedConnection(input.environmentId));
+  const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
+  const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
+  const latestVoiceSettingsRef = useRef({ engine, localModelId });
   const [controllerState, setControllerState] = useState({
     prepared,
     value: INITIAL_STATE,
@@ -49,6 +54,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   // oxlint-disable-next-line t3code/react-effect-budget -- the recorder's callbacks read the latest draft
   useLayoutEffect(() => {
     latestInputRef.current = input;
+    latestVoiceSettingsRef.current = { engine, localModelId };
     const revision = revisionRef.current;
     if (revision.ownerKey !== input.ownerKey || revision.text !== input.draftText) {
       revisionRef.current = {
@@ -57,7 +63,12 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         revision: revision.revision + 1,
       };
     }
-  }, [input]);
+  }, [input, engine, localModelId]);
+
+  // oxlint-disable-next-line t3code/react-effect-budget -- syncs the local-model status store (outside React) with the local-engine setting
+  useEffect(() => {
+    if (engine === "local") void localModelStatusStore.refresh(localModelId);
+  }, [engine, localModelId]);
 
   // oxlint-disable-next-line t3code/react-effect-budget -- owns the microphone controller for the connection
   useEffect(() => {
@@ -67,6 +78,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const platform = createBrowserVoiceInputPlatform({
       prepared,
       getMicrophoneId: () => undefined,
+      getVoiceTranscriptionEngine: () => latestVoiceSettingsRef.current.engine,
+      getLocalVoiceModelId: () => latestVoiceSettingsRef.current.localModelId,
       onLevel: setLevel,
       onDurationLimit: () => void controller.stop(),
       onError: (message) => {

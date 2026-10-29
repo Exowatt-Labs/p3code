@@ -3,6 +3,8 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { VoiceTranscriptionHttpError } from "@t3tools/client-runtime/state/exowatt-voice-transcription";
 
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { localModelStatusStore } from "./local/localModelStatusStore";
+import { localTranscriptionClient } from "./local/localTranscriptionClient";
 import { setVoiceTranscriptionHttpForTests } from "./voiceTranscriptionAdapter";
 
 const prepared = { httpBaseUrl: "https://environment.test" } as PreparedConnection;
@@ -65,6 +67,8 @@ it("captures PCM and sends a real mono WAV to the transcription boundary", async
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
@@ -99,6 +103,8 @@ it("surfaces the server's response text as the transcribe error's message", asyn
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
@@ -137,6 +143,8 @@ it("stops a microphone stream that resolves after capture was cancelled", async 
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
@@ -150,6 +158,132 @@ it("stops a microphone stream that resolves after capture was cancelled", async 
   expect(track.stop).toHaveBeenCalledOnce();
 });
 
+it("refreshes an unknown local model status at recording start, then uses the local transcriber once cached", async () => {
+  // Finding 1: after a restart the status store is "unknown" until Settings is
+  // opened, which must not silently fall back to cloud forever.
+  const modelId = "whisper-large-v3-turbo";
+  expect(localModelStatusStore.getSnapshot(modelId)).toEqual({ kind: "unknown" });
+  // Simulate a model that finished downloading and was marked ready in an
+  // earlier session; this test only cares that an "unknown" store catches up.
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({ sizeBytes: 161_061_273 });
+  await localModelStatusStore.download(modelId);
+  localModelStatusStore["statuses"].delete(modelId);
+
+  const statusSpy = vi
+    .spyOn(localTranscriptionClient, "status")
+    .mockResolvedValue({ cached: true, sizeBytes: 161_061_273 });
+  const transcribeSpy = vi
+    .spyOn(localTranscriptionClient, "transcribe")
+    .mockResolvedValue("local result");
+
+  installAudioMocks();
+  const platform = createBrowserVoiceInputPlatform({
+    prepared,
+    getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "local",
+    getLocalVoiceModelId: () => modelId,
+    onLevel: () => undefined,
+    onDurationLimit: () => undefined,
+    onError: vi.fn(),
+  });
+
+  const transcriber = await platform.transcriber.prepare({ signal: new AbortController().signal });
+  expect(statusSpy).toHaveBeenCalledWith(modelId);
+  expect(localModelStatusStore.getSnapshot(modelId)).toEqual({
+    kind: "ready",
+    sizeBytes: 161_061_273,
+  });
+
+  await platform.recorder.prepareToRecordAsync();
+  platform.recorder.record({ forDuration: 300 });
+  activePort.onmessage?.({ data: new Float32Array([-1, 0, 1]) } as MessageEvent);
+  await platform.recorder.stop();
+
+  const result = await transcriber.transcribe(platform.recorder.uri!, {
+    signal: new AbortController().signal,
+  });
+  expect(result).toBe("local result");
+  expect(transcribeSpy).toHaveBeenCalled();
+});
+
+it("awaits an in-flight status check from an eager refresh before deciding to use cloud", async () => {
+  // Finding 2: `useEnvironmentSpeechInput`'s mount effect starts a
+  // fire-and-forget `refresh()` that sets "checking"; `prepare()` must await
+  // that same in-flight check (not just an "unknown" status) before deciding
+  // `useLocal`, or a recording started mid-check always commits to cloud.
+  const modelId = "whisper-large-v3-turbo";
+  // Force this shared singleton back to a clean "unknown" state regardless
+  // of what earlier tests in this file left it at, then download for real
+  // (through the store, so the completion marker lands in its own in-memory
+  // fallback map; there is no real `localStorage` in this unit-test environment).
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.spyOn(localTranscriptionClient, "download").mockResolvedValue({
+    sizeBytes: 500,
+    backendVariant: "variant-x",
+  });
+  await localModelStatusStore.download(modelId);
+  // Simulate a reload: the in-memory status is gone, only the persisted
+  // completion marker (written above) survives.
+  localModelStatusStore["statuses"].delete(modelId);
+  vi.restoreAllMocks();
+  const { promise: statusPromise, resolve: resolveStatus } = Promise.withResolvers<{
+    cached: boolean;
+    sizeBytes: number;
+    backendVariant: string;
+  }>();
+  vi.spyOn(localTranscriptionClient, "status").mockImplementation(() => statusPromise);
+  const transcribeSpy = vi
+    .spyOn(localTranscriptionClient, "transcribe")
+    .mockResolvedValue("local eager result");
+
+  // The eager refresh from the hook's mount effect: fire-and-forget, same as
+  // production code (`void localModelStatusStore.refresh(...)`).
+  const eagerRefresh = localModelStatusStore.refresh(modelId);
+  expect(localModelStatusStore.getSnapshot(modelId)).toEqual({ kind: "checking" });
+
+  installAudioMocks();
+  const platform = createBrowserVoiceInputPlatform({
+    prepared,
+    getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "local",
+    getLocalVoiceModelId: () => modelId,
+    onLevel: () => undefined,
+    onDurationLimit: () => undefined,
+    onError: vi.fn(),
+  });
+
+  let prepareSettled = false;
+  const preparePromise = platform.transcriber
+    .prepare({ signal: new AbortController().signal })
+    .then((transcriber) => {
+      prepareSettled = true;
+      return transcriber;
+    });
+
+  // Flush pending microtasks without advancing wall-clock time: `prepare()`
+  // must still be waiting on the unresolved status check.
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(prepareSettled).toBe(false);
+
+  resolveStatus({ cached: true, sizeBytes: 500, backendVariant: "variant-x" });
+  await eagerRefresh;
+  const transcriber = await preparePromise;
+  expect(localModelStatusStore.getSnapshot(modelId)).toEqual({ kind: "ready", sizeBytes: 500 });
+
+  await platform.recorder.prepareToRecordAsync();
+  platform.recorder.record({ forDuration: 300 });
+  activePort.onmessage?.({ data: new Float32Array([-1, 0, 1]) } as MessageEvent);
+  await platform.recorder.stop();
+
+  const result = await transcriber.transcribe(platform.recorder.uri!, {
+    signal: new AbortController().signal,
+  });
+  expect(result).toBe("local eager result");
+  expect(transcribeSpy).toHaveBeenCalled();
+});
+
 it("reports denied microphone permission without starting capture", async () => {
   vi.stubGlobal("navigator", {
     mediaDevices: {
@@ -161,6 +295,8 @@ it("reports denied microphone permission without starting capture", async () => 
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),

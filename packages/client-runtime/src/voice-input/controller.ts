@@ -1,5 +1,6 @@
 import { replaceTextRange } from "@t3tools/shared/composerTrigger";
 
+import { VoiceTranscriptionError } from "./transcription.ts";
 import type { PreparedVoiceTranscription, VoiceTranscriber } from "./transcription.ts";
 
 export const VOICE_RECORDING_LIMIT_SECONDS = 5 * 60;
@@ -167,6 +168,11 @@ function preparationErrorMessage(error: unknown): string {
   if (errorCode(error) === "unsupported-locale") {
     return "Voice transcription is not available for this language.";
   }
+  // The transcriber contract carries its own clear message for this purpose
+  // (e.g. a local-dictation download or worker failure); surface it as-is.
+  if (error instanceof VoiceTranscriptionError && error.message.length > 0) {
+    return error.message;
+  }
   return "Could not prepare voice transcription.";
 }
 
@@ -179,6 +185,9 @@ function transcriptionErrorMessage(error: unknown): string {
     error instanceof Error &&
     error.message.length > 0
   ) {
+    return error.message;
+  }
+  if (error instanceof VoiceTranscriptionError && error.message.length > 0) {
     return error.message;
   }
   return "Could not transcribe this recording.";

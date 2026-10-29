@@ -38,7 +38,7 @@ describe("environment voice HTTP", () => {
     const signal = new AbortController().signal;
     const fetch = async () =>
       new Response(
-        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+        "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or turn on local transcription in Settings \u203a General \u203a Dictation.",
         { status: 503 },
       );
     return transcribeEnvironmentWav({ prepared: primary(null), wav, signal }).pipe(
@@ -50,7 +50,7 @@ describe("environment voice HTTP", () => {
           failure: new VoiceTranscriptionHttpError({
             status: 503,
             message:
-              "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later.",
+              "Cloud dictation is unavailable: the LLM gateway is currently rejecting audio (provider-side). Try again later or turn on local transcription in Settings \u203a General \u203a Dictation.",
           }),
         });
       }),
