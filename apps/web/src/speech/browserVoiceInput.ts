@@ -2,8 +2,11 @@
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { VoiceTranscriptionHttpError } from "@t3tools/client-runtime/state/exowatt-voice-transcription";
 import type { VoiceRecorder, VoiceTranscriber } from "@t3tools/client-runtime/voice-input";
+import type { ExowattLocalVoiceModel, ExowattVoiceTranscriptionEngine } from "@t3tools/contracts/settings";
 
 import workletUrl from "./pcmWorklet.ts?worker&url";
+import { isLocalVoiceModelReady } from "./local/localModelStatusStore";
+import { transcribeWavLocally } from "./local/localVoiceTranscriber";
 import { encodeMonoPcmWav } from "./pcmWav";
 import { transcribeVoiceWav } from "./voiceTranscriptionAdapter";
 
@@ -24,6 +27,8 @@ type StopWaiter = { readonly resolve: () => void; readonly reject: (error: Error
 export function createBrowserVoiceInputPlatform(input: {
   readonly prepared: PreparedConnection;
   readonly getMicrophoneId: () => string | undefined;
+  readonly getVoiceTranscriptionEngine: () => ExowattVoiceTranscriptionEngine;
+  readonly getLocalVoiceModelId: () => ExowattLocalVoiceModel;
   readonly onLevel: (level: number) => void;
   readonly onDurationLimit: () => void;
   readonly onError: (message: string) => void;
@@ -198,12 +203,20 @@ export function createBrowserVoiceInputPlatform(input: {
   const transcriber: VoiceTranscriber = {
     prepare: async ({ signal }) => {
       transcriptionSignal = signal;
+      // Re-read the engine and readiness at the start of every recording: a
+      // setting or a download that finished mid-session takes effect on the
+      // next "start", never mid-flight. Until the chosen model is ready, keep
+      // using cloud rather than failing a recording outright.
+      const localModelId = input.getLocalVoiceModelId();
+      const useLocal =
+        input.getVoiceTranscriptionEngine() === "local" && isLocalVoiceModelReady(localModelId);
       return {
         locale: "en-US",
         transcribe: async (uri, options) => {
           const wav = recordings.get(uri);
           if (!wav) throw new Error("Voice recording is no longer available.");
           try {
+            if (useLocal) return await transcribeWavLocally(localModelId, wav, options.signal);
             const result = await transcribeVoiceWav(input.prepared, wav, options.signal);
             return result.text;
           } catch (error) {

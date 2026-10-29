@@ -65,6 +65,8 @@ it("captures PCM and sends a real mono WAV to the transcription boundary", async
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
@@ -99,6 +101,8 @@ it("surfaces the server's response text as the transcribe error's message", asyn
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
@@ -137,6 +141,8 @@ it("stops a microphone stream that resolves after capture was cancelled", async 
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
@@ -161,6 +167,8 @@ it("reports denied microphone permission without starting capture", async () => 
   const platform = createBrowserVoiceInputPlatform({
     prepared,
     getMicrophoneId: () => undefined,
+    getVoiceTranscriptionEngine: () => "cloud",
+    getLocalVoiceModelId: () => "moonshine-base",
     onLevel: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),

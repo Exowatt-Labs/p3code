@@ -530,6 +530,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["composer rich text tiptap bold italic markdown styled wysiwyg"],
   },
   {
+    id: "dictation-engine",
+    title: "Dictation",
+    to: "/settings/general",
+    searchTerms: ["voice input speech transcription microphone cloud local on-device offline"],
+  },
+  {
+    id: "dictation-model",
+    title: "Local dictation model",
+    to: "/settings/general",
+    searchTerms: [
+      "voice input speech transcription moonshine whisper download delete model size",
+    ],
+  },
+  {
     id: "composer-collapse",
     title: "Collapse composer on scroll",
     to: "/settings/general",

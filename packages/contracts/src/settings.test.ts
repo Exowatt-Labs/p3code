@@ -306,6 +306,8 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.workspaceStateCallouts"]).toBe(true);
     expect(settings["exowatt.sidebarNestDispatched"]).toBe(false);
     expect(settings["exowatt.sidebarProjectSort"]).toBe("activity");
+    expect(settings["exowatt.voiceTranscriptionEngine"]).toBe("cloud");
+    expect(settings["exowatt.localVoiceModel"]).toBe("moonshine-base");
   });
 
   it("accepts every section order for the grouped default sidebar", () => {
@@ -355,6 +357,22 @@ describe("ClientSettings Exowatt customization", () => {
   it("rejects unsupported Exowatt customization values", () => {
     expect(() => decodeClientSettingsPatch({ "exowatt.statusLightBlink": "maximum" })).toThrow();
     expect(() => decodeClientSettingsPatch({ "exowatt.sidebarSort": "alphabetical" })).toThrow();
+  });
+
+  it("decodes the dictation engine and local model choice", () => {
+    const patch = decodeClientSettingsPatch({
+      "exowatt.voiceTranscriptionEngine": "local",
+      "exowatt.localVoiceModel": "whisper-large-v3-turbo",
+    });
+
+    expect(patch).toEqual({
+      "exowatt.voiceTranscriptionEngine": "local",
+      "exowatt.localVoiceModel": "whisper-large-v3-turbo",
+    });
+    expect(() =>
+      decodeClientSettingsPatch({ "exowatt.voiceTranscriptionEngine": "on-device" }),
+    ).toThrow();
+    expect(() => decodeClientSettingsPatch({ "exowatt.localVoiceModel": "tiny" })).toThrow();
   });
 
   it("carries the retired sidebar header sort key over to exowatt.sidebarSort once", () => {

@@ -1,0 +1,41 @@
+import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
+import type { AggregatedDownloadProgress } from "./progressAggregator";
+
+/** Everything the main thread sends the worker. Every request carries a unique `id`. */
+export type LocalVoiceWorkerRequest =
+  | { readonly id: number; readonly type: "status"; readonly modelId: ExowattLocalVoiceModel }
+  | { readonly id: number; readonly type: "download"; readonly modelId: ExowattLocalVoiceModel }
+  | {
+      readonly id: number;
+      readonly type: "transcribe";
+      readonly modelId: ExowattLocalVoiceModel;
+      readonly sampleRate: number;
+      readonly audio: Float32Array;
+    }
+  | { readonly id: number; readonly type: "delete"; readonly modelId: ExowattLocalVoiceModel };
+
+export type LocalVoiceModelStatusResult = {
+  readonly cached: boolean;
+  readonly sizeBytes: number;
+};
+
+export type LocalVoiceDownloadResult = {
+  readonly sizeBytes: number;
+};
+
+export type LocalVoiceDeleteResult = {
+  readonly freedBytes: number;
+};
+
+/** Everything the worker sends back. `progress` messages are not request responses: no `id` reply is expected for them. */
+export type LocalVoiceWorkerResponse =
+  | { readonly id: number; readonly type: "status-result"; readonly result: LocalVoiceModelStatusResult }
+  | {
+      readonly id: number;
+      readonly type: "download-progress";
+      readonly progress: AggregatedDownloadProgress;
+    }
+  | { readonly id: number; readonly type: "download-result"; readonly result: LocalVoiceDownloadResult }
+  | { readonly id: number; readonly type: "transcribe-result"; readonly text: string }
+  | { readonly id: number; readonly type: "delete-result"; readonly result: LocalVoiceDeleteResult }
+  | { readonly id: number; readonly type: "error"; readonly message: string };

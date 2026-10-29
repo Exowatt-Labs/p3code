@@ -22,6 +22,11 @@ allowBuilds:
   node-pty: true
   # Ships N-API prebuilds; its install script only rebuilds from source.
   objc-js: false
+  # transformers.js (local dictation) peer-optional native backend; unused here, the
+  # worker runs onnxruntime-web only. Its install script downloads an ~80 MB native addon.
+  onnxruntime-node: false
+  # transformers.js dependency; postinstall only prints a deprecation notice.
+  protobufjs: false
   "react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.16-558767d9.tgz": true
   sharp: true
   "@tsc-rs/typescript": true
