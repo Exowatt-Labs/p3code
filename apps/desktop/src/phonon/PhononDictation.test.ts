@@ -82,7 +82,8 @@ async function setup(
     downloader,
     tempDir: NodePath.join(rootDir, "tmp"),
     sourcePackage: "model.mlpackage",
-    idleMs: input.idleMs,
+    helperCacheDir: NodePath.join(rootDir, "helper-cache"),
+    ...(input.idleMs === undefined ? {} : { idleMs: input.idleMs }),
     startHelper: () => {
       touchCompiledModel(downloader.modelDir, "model.mlpackage");
       const helper = fakeHelper();
@@ -164,6 +165,7 @@ it("resumes Neural Engine preparation that an app quit interrupted", async () =>
     downloader: first.downloader,
     tempDir: NodePath.join(first.rootDir, "tmp"),
     sourcePackage: "model.mlpackage",
+    helperCacheDir: NodePath.join(first.rootDir, "helper-cache"),
     startHelper: () => {
       touchCompiledModel(first.downloader.modelDir, "model.mlpackage");
       const helper = fakeHelper();
@@ -239,6 +241,22 @@ it("deletes the model, stops the helper, and can download again", async () => {
   expect((await dictation.deleteModel()).state).toBe("not-downloaded");
   expect(helper.handle.stop).toHaveBeenCalled();
   await expect(NodeFSP.stat(downloader.modelDir)).rejects.toThrow();
+});
+
+it("deletes the Core ML Neural Engine cache (keyed by the helper's name) too", async () => {
+  const { dictation, rootDir, helperStarted } = await setup();
+  await dictation.download();
+  const helper = await helperStarted;
+  helper.ready.resolve({});
+  await dictation.settled();
+  const helperCacheDir = NodePath.join(rootDir, "helper-cache");
+  await NodeFSP.mkdir(NodePath.join(helperCacheDir, "com.apple.e5rt.e5bundlecache"), {
+    recursive: true,
+  });
+
+  await dictation.deleteModel();
+
+  await expect(NodeFSP.stat(helperCacheDir)).rejects.toThrow();
 });
 
 it("treats a prepared marker without the compiled model as corrupt and re-offers the download", async () => {

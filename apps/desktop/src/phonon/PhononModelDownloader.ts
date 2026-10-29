@@ -152,6 +152,25 @@ export class PhononModelDownloader {
     );
     await NodeFSP.rm(this.modelDir, { recursive: true, force: true });
     await NodeFSP.rename(this.partialDir, this.modelDir);
+    await this.pruneOtherRevisions();
+  }
+
+  /** Removes every sibling of the current revision: old revisions and stale `.partial` folders. */
+  private async pruneOtherRevisions(): Promise<void> {
+    const currentName = NodePath.basename(this.modelDir);
+    const entries = await NodeFSP.readdir(this.input.rootDir, { withFileTypes: true }).catch(
+      () => [],
+    );
+    await Promise.all(
+      entries
+        .filter((entry) => entry.name !== currentName)
+        .map((entry) =>
+          NodeFSP.rm(NodePath.join(this.input.rootDir, entry.name), {
+            recursive: true,
+            force: true,
+          }),
+        ),
+    );
   }
 
   /** Streams one file into `partPath`, resuming at `offset` when the server honours the range. */

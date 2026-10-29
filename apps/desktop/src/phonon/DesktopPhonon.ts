@@ -77,6 +77,7 @@ const make = Effect.gen(function* () {
       availability,
       tempDir: path.join(NodeOS.tmpdir(), "p3-phonon"),
       sourcePackage: PHONON_MODEL_PACKAGE,
+      helperCacheDir: path.join(NodeOS.homedir(), "Library", "Caches", PHONON_HELPER_EXECUTABLE),
       downloader: new PhononModelDownloader({
         rootDir: path.join(Electron.app.getPath("userData"), "models", "phonon-2"),
         revision: PHONON_MODEL_REVISION,

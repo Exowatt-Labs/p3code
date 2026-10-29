@@ -189,8 +189,10 @@ never see it.
   licence; not the tarball, Python or CI clips) into
   `<userData>/models/phonon-2/<revision>.partial/`, verifies each against the
   SHA-256 pinned in `phononModelFiles.ts` (from upstream's `SHA256SUMS`), and
-  renames the folder to `<revision>/` only when all of them check out.
-  Cancelled or interrupted downloads resume with HTTP range requests.
+  renames the folder to `<revision>/` only when all of them check out, then
+  prunes every other entry under `<userData>/models/phonon-2/` (an older
+  revision, a stale `.partial`) so only the published one remains. Cancelled
+  or interrupted downloads resume with HTTP range requests.
 - **Neural Engine preparation.** The first load of an encoder function at a
   given path takes about a minute while macOS compiles it for the Neural
   Engine (cached by the OS, keyed on path), so the download is followed by a
@@ -198,9 +200,13 @@ never see it.
   helper enables only the 15 s encoder function: every function costs that
   minute again, and 15 s windows cover any dictation length (longer audio is
   cut at pauses). The helper compiles the package to `Phonon-2.mlmodelc`
-  beside it rather than in `~/Library/Caches`, and the service deletes the
-  source `.mlpackage` once prepared (a second copy of the weights), so
-  deleting the model folder removes everything P3 wrote (~330 MB).
+  beside it rather than the `phonon-coreml` cache Core ML's own library would
+  otherwise use, and the service deletes the source `.mlpackage` once
+  prepared (a second copy of the weights, ~330 MB total between the two).
+  Core ML still keeps its own Neural Engine compiler (E5RT) cache outside the
+  model folder, at `~/Library/Caches/p3-phonon-helper` (keyed by the helper
+  executable's name); deleting the model also clears that cache, so nothing
+  Phonon-2 wrote survives a delete.
 - **Licences.** The vendored Swift code is Apache-2.0; `PhononTDT.xcframework`
   is upstream's prebuilt static decoder library. The weights are CC-BY-4.0 and
   carry attribution in the open-source licence notices even though they are

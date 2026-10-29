@@ -83,6 +83,13 @@ export interface PhononDictationInput {
   readonly tempDir: string;
   /** Folder inside the model removed once the compiled copy is ready. */
   readonly sourcePackage: string;
+  /**
+   * `~/Library/Caches/p3-phonon-helper`: Core ML's own Neural Engine (E5RT)
+   * compiler cache, keyed by the helper executable's name, not written
+   * beside the model. `deleteModel` must clear it too, or a stale compiled
+   * artifact survives a "delete and re-download".
+   */
+  readonly helperCacheDir: string;
   readonly idleMs?: number;
 }
 
@@ -158,6 +165,7 @@ export class PhononDictation {
     this.stopHelper();
     await this.work?.catch(() => undefined);
     await this.input.downloader.deleteAll();
+    await NodeFSP.rm(this.input.helperCacheDir, { recursive: true, force: true });
     this.phase = { kind: "idle" };
     return this.getStatus();
   }

@@ -183,6 +183,23 @@ describe("transcribePcmWithPhonon", () => {
     expect((error as VoiceTranscriptionError).code).toBe("cancelled");
   });
 
+  it("settles on cancellation immediately, without waiting for the helper to reply", async () => {
+    const controller = new AbortController();
+    let resolveHelper!: (value: { text: string; ms: number }) => void;
+    const bridge = fakeBridge({
+      transcribe: () => new Promise((resolve) => (resolveHelper = resolve)),
+    });
+
+    const result = transcribePcmWithPhonon(new Float32Array(1), controller.signal, bridge);
+    controller.abort();
+    const error = await result.catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(VoiceTranscriptionError);
+    expect((error as VoiceTranscriptionError).code).toBe("cancelled");
+    // The helper call is still outstanding; its eventual reply is discarded.
+    resolveHelper({ text: "late", ms: 1 });
+  });
+
   it("wraps helper failures in the dictation error contract", async () => {
     const bridge = fakeBridge({
       transcribe: async () => {

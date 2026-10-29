@@ -120,11 +120,22 @@ export function createPhononTranscriptionClient(
 
 export const phononTranscriptionClient = createPhononTranscriptionClient();
 
+function abortError(): VoiceTranscriptionError {
+  return new VoiceTranscriptionError("cancelled", "Voice transcription was cancelled.");
+}
+
+/** Rejects the moment `signal` aborts; never resolves otherwise. */
+function whenAborted(signal: AbortSignal): Promise<never> {
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(abortError()), { once: true });
+  });
+}
+
 /**
- * 16 kHz mono PCM -> text through the desktop helper. Same contract as the
- * worker transcriber: the helper call cannot be interrupted once sent, so
- * cancellation is checked before starting and before resolving. Matches the
- * engine-agnostic `transcribe(pcm, signal)` shape live partials schedule against.
+ * 16 kHz mono PCM -> text through the desktop helper, raced against `signal`
+ * so cancellation settles immediately; the helper's eventual reply is
+ * discarded. Matches the `transcribe(pcm, signal)` shape live partials use.
  */
 export async function transcribePcmWithPhonon(
   pcm16kMono: Float32Array,
@@ -138,19 +149,20 @@ export async function transcribePcmWithPhonon(
       "Phonon-2 needs the P3 Code desktop app on an Apple silicon Mac.",
     );
   }
-  try {
-    const { text } = await bridge.transcribe(pcm16kMono);
-    throwIfVoiceTranscriptionAborted(signal);
-    return text;
-  } catch (error) {
-    throwIfVoiceTranscriptionAborted(signal);
-    if (error instanceof VoiceTranscriptionError) throw error;
-    throw new VoiceTranscriptionError(
-      "transcription-failed",
-      "Phonon-2 transcription failed. Try again, or pick another model in Settings \u203a General \u203a Dictation.",
-      { cause: error },
-    );
-  }
+  const pending = bridge.transcribe(pcm16kMono).then(
+    ({ text }) => text,
+    (error: unknown) => {
+      throw new VoiceTranscriptionError(
+        "transcription-failed",
+        "Phonon-2 transcription failed. Try again, or pick another model in Settings \u203a General \u203a Dictation.",
+        { cause: error },
+      );
+    },
+  );
+  // Once the race settles (by cancellation), this result is discarded: avoid
+  // an unhandled rejection from the helper call still running in the background.
+  pending.catch(() => undefined);
+  return Promise.race([pending, whenAborted(signal)]);
 }
 
 /** For tests: forget the cached availability. */

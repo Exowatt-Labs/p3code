@@ -124,6 +124,26 @@ it("cancels mid-file and resumes from the bytes already on disk", async () => {
   expect(await downloader.isComplete()).toBe(true);
 });
 
+it("prunes every other entry under the root once a revision publishes", async () => {
+  const rootDir = await makeTempDir();
+  tempDirs.push(rootDir);
+  const downloader = new PhononModelDownloader({
+    rootDir,
+    revision: "rev2",
+    files: model.files,
+    fileUrl: (file) => `fake://${encodeURIComponent(file.path)}`,
+    fetch: fakeFetch(model.bytes).fetch,
+  });
+  // A stale older revision and a stale interrupted-download leftover.
+  await NodeFSP.mkdir(NodePath.join(rootDir, "rev1"), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(rootDir, "rev1", "marker"), "old");
+  await NodeFSP.mkdir(NodePath.join(rootDir, "rev2.partial.stale"), { recursive: true });
+
+  await downloader.download(new AbortController().signal, () => {});
+
+  expect(await NodeFSP.readdir(rootDir)).toEqual(["rev2"]);
+});
+
 it("deletes every revision and partial download", async () => {
   const downloader = await makeDownloader(fakeFetch(model.bytes).fetch);
   await downloader.download(new AbortController().signal, () => {});
