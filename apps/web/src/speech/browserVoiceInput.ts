@@ -9,9 +9,21 @@ import type {
 
 import workletUrl from "./pcmWorklet.ts?worker&url";
 import { isLocalVoiceModelReady, localModelStatusStore } from "./local/localModelStatusStore";
-import { transcribeWavLocally } from "./local/localVoiceTranscriber";
-import { encodeMonoPcmWav } from "./pcmWav";
+import { transcribeSamplesLocally, transcribeWavLocally } from "./local/localVoiceTranscriber";
+import {
+  PartialTranscriptionScheduler,
+  type PartialTranscriptionAccumulated,
+} from "./local/partialTranscriptionScheduler";
+import { localTranscriptionClient } from "./local/localTranscriptionClient";
+import { decodeMonoPcmWav, encodeMonoPcmWav } from "./pcmWav";
 import { transcribeVoiceWav } from "./voiceTranscriptionAdapter";
+
+function joinCommittedText(prefix: string, next: string): string {
+  const trimmedNext = next.trim();
+  if (!prefix) return trimmedNext;
+  if (!trimmedNext) return prefix;
+  return `${prefix} ${trimmedNext}`;
+}
 
 /** Marks an Error's message as the server's own text, safe to show the user as-is. */
 const VOICE_TRANSCRIPTION_HTTP_CODE = "voice-transcription-http";
@@ -32,7 +44,10 @@ export function createBrowserVoiceInputPlatform(input: {
   readonly getMicrophoneId: () => string | undefined;
   readonly getVoiceTranscriptionEngine: () => ExowattVoiceTranscriptionEngine;
   readonly getLocalVoiceModelId: () => ExowattLocalVoiceModel;
+  /** Live-while-speaking preview, local dictation only. See docs/internals/voice-input.md "Streaming". */
+  readonly getVoiceLivePreviewEnabled: () => boolean;
   readonly onLevel: (level: number) => void;
+  readonly onPartial: (text: string | null) => void;
   readonly onDurationLimit: () => void;
   readonly onError: (message: string) => void;
 }): {
@@ -56,6 +71,12 @@ export function createBrowserVoiceInputPlatform(input: {
   let transcriptionSignal: AbortSignal | undefined;
   let stopped: StopWaiter | undefined;
   let permissionGeneration = 0;
+  // Set once per recording by `transcriber.prepare()`, read by `recorder.record()` to decide
+  // whether to run the partial-transcription scheduler; `recorder.stop()` captures the
+  // scheduler's accumulated prefix so `transcriber.transcribe()` can use it for the final pass.
+  let livePreviewModelId: ExowattLocalVoiceModel | null = null;
+  let scheduler: PartialTranscriptionScheduler | null = null;
+  let accumulatedAtStop: PartialTranscriptionAccumulated | null = null;
 
   const stopTracks = () => {
     stream?.getTracks().forEach((track) => track.stop());
@@ -74,6 +95,11 @@ export function createBrowserVoiceInputPlatform(input: {
     stopped?.resolve();
     stopped = undefined;
     input.onLevel(0);
+    // Fire-and-forget on a path with no final transcription to protect (cancel/interrupt);
+    // the happy path in `recorder.stop()` already awaits `scheduler.stop()` before this runs.
+    void scheduler?.stop();
+    scheduler = null;
+    input.onPartial(null);
   };
 
   const requestPermission = async () => {
@@ -120,6 +146,8 @@ export function createBrowserVoiceInputPlatform(input: {
       if (recordingUri) recordings.delete(recordingUri);
       recordingUri = null;
       chunks = [];
+      scheduler = null;
+      accumulatedAtStop = null;
       try {
         const context = new AudioContext();
         audioContext = context;
@@ -143,6 +171,7 @@ export function createBrowserVoiceInputPlatform(input: {
           for (const value of data) energy += value * value;
           input.onLevel(Math.min(1, Math.sqrt(energy / Math.max(1, data.length)) * 4));
           chunks.push(data);
+          scheduler?.push(data);
         };
         node.onprocessorerror = () => {
           stopped?.reject(new Error("Microphone processing failed."));
@@ -166,6 +195,19 @@ export function createBrowserVoiceInputPlatform(input: {
     },
     record: ({ forDuration }) => {
       worklet?.port.postMessage("start");
+      if (livePreviewModelId && input.getVoiceLivePreviewEnabled()) {
+        const modelId = livePreviewModelId;
+        scheduler = new PartialTranscriptionScheduler(
+          {
+            now: () => Date.now(),
+            setTimeout: (callback, ms) => setTimeout(callback, ms),
+            clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+            transcribe: (samples) => localTranscriptionClient.transcribe(modelId, 16_000, samples),
+          },
+          { onPartial: (text) => input.onPartial(text.length > 0 ? text : null) },
+        );
+        scheduler.start();
+      }
       durationTimer = setTimeout(
         input.onDurationLimit,
         Math.min(forDuration, MAX_RECORDING_SECONDS) * 1_000,
@@ -190,6 +232,12 @@ export function createBrowserVoiceInputPlatform(input: {
       worklet.port.postMessage("stop");
       try {
         await pending;
+        if (scheduler) {
+          // Stopped before the final pass: no inference overlaps the one
+          // `transcriber.transcribe` is about to start.
+          await scheduler.stop();
+          accumulatedAtStop = scheduler.getAccumulated();
+        }
         if (chunks.length > 0) {
           const wav = encodeMonoPcmWav(chunks, 16_000);
           recordingUri = `memory:voice-recording-${++recordingSequence}`;
@@ -221,13 +269,32 @@ export function createBrowserVoiceInputPlatform(input: {
         await localModelStatusStore.refresh(localModelId);
       }
       const useLocal = engine === "local" && isLocalVoiceModelReady(localModelId);
+      livePreviewModelId = useLocal ? localModelId : null;
       return {
         locale: "en-US",
         transcribe: async (uri, options) => {
           const wav = recordings.get(uri);
           if (!wav) throw new Error("Voice recording is no longer available.");
           try {
-            if (useLocal) return await transcribeWavLocally(localModelId, wav, options.signal);
+            if (useLocal) {
+              // A prior pause already committed a stable prefix: the final pass only
+              // needs to cover the tail after it, not the whole (possibly long)
+              // recording. See docs/internals/voice-input.md "Streaming".
+              if (accumulatedAtStop && accumulatedAtStop.committedText.length > 0) {
+                const { sampleRate, samples } = decodeMonoPcmWav(wav);
+                const tail = samples.subarray(
+                  Math.min(accumulatedAtStop.committedOffsetSamples, samples.length),
+                );
+                const tailText = await transcribeSamplesLocally(
+                  localModelId,
+                  sampleRate,
+                  tail,
+                  options.signal,
+                );
+                return joinCommittedText(accumulatedAtStop.committedText, tailText);
+              }
+              return await transcribeWavLocally(localModelId, wav, options.signal);
+            }
             const result = await transcribeVoiceWav(input.prepared, wav, options.signal);
             return result.text;
           } catch (error) {

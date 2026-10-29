@@ -35,7 +35,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const prepared = Option.getOrNull(usePreparedConnection(input.environmentId));
   const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
   const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
-  const latestVoiceSettingsRef = useRef({ engine, localModelId });
+  const livePreviewEnabled = useClientSettings((settings) => settings["exowatt.voiceLivePreview"]);
+  const latestVoiceSettingsRef = useRef({ engine, localModelId, livePreviewEnabled });
   const [controllerState, setControllerState] = useState({
     prepared,
     value: INITIAL_STATE,
@@ -54,7 +55,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   // oxlint-disable-next-line t3code/react-effect-budget -- the recorder's callbacks read the latest draft
   useLayoutEffect(() => {
     latestInputRef.current = input;
-    latestVoiceSettingsRef.current = { engine, localModelId };
+    latestVoiceSettingsRef.current = { engine, localModelId, livePreviewEnabled };
     const revision = revisionRef.current;
     if (revision.ownerKey !== input.ownerKey || revision.text !== input.draftText) {
       revisionRef.current = {
@@ -63,7 +64,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         revision: revision.revision + 1,
       };
     }
-  }, [input, engine, localModelId]);
+  }, [input, engine, localModelId, livePreviewEnabled]);
 
   // oxlint-disable-next-line t3code/react-effect-budget -- syncs the local-model status store (outside React) with the local-engine setting
   useEffect(() => {
@@ -80,7 +81,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       getMicrophoneId: () => undefined,
       getVoiceTranscriptionEngine: () => latestVoiceSettingsRef.current.engine,
       getLocalVoiceModelId: () => latestVoiceSettingsRef.current.localModelId,
+      getVoiceLivePreviewEnabled: () => latestVoiceSettingsRef.current.livePreviewEnabled,
       onLevel: setLevel,
+      onPartial: (text) => controller.setPartialText(text),
       onDurationLimit: () => void controller.stop(),
       onError: (message) => {
         if (!disposed) void controller.interruptRecording(message);

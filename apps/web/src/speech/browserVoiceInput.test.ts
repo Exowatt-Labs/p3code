@@ -69,7 +69,9 @@ it("captures PCM and sends a real mono WAV to the transcription boundary", async
     getMicrophoneId: () => undefined,
     getVoiceTranscriptionEngine: () => "cloud",
     getLocalVoiceModelId: () => "moonshine-base",
+    getVoiceLivePreviewEnabled: () => true,
     onLevel: () => undefined,
+    onPartial: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
   });
@@ -105,7 +107,9 @@ it("surfaces the server's response text as the transcribe error's message", asyn
     getMicrophoneId: () => undefined,
     getVoiceTranscriptionEngine: () => "cloud",
     getLocalVoiceModelId: () => "moonshine-base",
+    getVoiceLivePreviewEnabled: () => true,
     onLevel: () => undefined,
+    onPartial: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
   });
@@ -145,7 +149,9 @@ it("stops a microphone stream that resolves after capture was cancelled", async 
     getMicrophoneId: () => undefined,
     getVoiceTranscriptionEngine: () => "cloud",
     getLocalVoiceModelId: () => "moonshine-base",
+    getVoiceLivePreviewEnabled: () => true,
     onLevel: () => undefined,
+    onPartial: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
   });
@@ -182,7 +188,9 @@ it("refreshes an unknown local model status at recording start, then uses the lo
     getMicrophoneId: () => undefined,
     getVoiceTranscriptionEngine: () => "local",
     getLocalVoiceModelId: () => modelId,
+    getVoiceLivePreviewEnabled: () => true,
     onLevel: () => undefined,
+    onPartial: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
   });
@@ -247,7 +255,9 @@ it("awaits an in-flight status check from an eager refresh before deciding to us
     getMicrophoneId: () => undefined,
     getVoiceTranscriptionEngine: () => "local",
     getLocalVoiceModelId: () => modelId,
+    getVoiceLivePreviewEnabled: () => true,
     onLevel: () => undefined,
+    onPartial: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
   });
@@ -297,7 +307,9 @@ it("reports denied microphone permission without starting capture", async () => 
     getMicrophoneId: () => undefined,
     getVoiceTranscriptionEngine: () => "cloud",
     getLocalVoiceModelId: () => "moonshine-base",
+    getVoiceLivePreviewEnabled: () => true,
     onLevel: () => undefined,
+    onPartial: () => undefined,
     onDurationLimit: () => undefined,
     onError: vi.fn(),
   });
