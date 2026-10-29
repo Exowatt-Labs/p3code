@@ -62,12 +62,49 @@ client, so it works with no gateway, on remote environments and offline.
   `transcribe()` call or terminates the worker mid-inference. The worker is
   reused across recordings, with one pipeline per model kept resident (loading
   a different model disposes the previous one).
-- **Streaming (follow-up).** Live text uses pseudo-streaming: every ~1 s the
-  worker re-transcribes the last few seconds (VAD-trimmed), shows the newest
-  result as provisional, and commits it at a pause or on stop. The current
-  implementation is non-streaming only (one `transcribe` request per
-  recording); the worker protocol's `transcribe` message and one-pipeline-per-model
-  reuse are the seam a streaming mode would extend, not replace.
+- **Streaming.** Implemented as pseudo-streaming, not true token streaming:
+  while recording with the local engine and the chosen model ready, the
+  [scheduler](../../apps/web/src/speech/local/partialTranscriptionScheduler.ts)
+  re-transcribes the tail of the captured PCM roughly every second (default
+  `baseIntervalMs`) and reports the newest result through `onPartial`, shown
+  as provisional text in the composer's recording pill. The draft is never
+  touched; a pause or stop still runs the existing commit path unchanged.
+  - **Window and commit.** The window starts at a committed offset (0 until a
+    pause) and runs to "now". Once that span would exceed `windowSeconds`
+    (default 20s), passes send only the most recent `windowSeconds` of audio
+    (a rolling window) so each pass stays within Moonshine's practical
+    per-call length. A pause (a near-silent gap since the last pass, via a
+    plain RMS energy gate, no VAD model) folds the most recent pass's result
+    into a committed prefix and restarts the window from there, so a long
+    utterance accumulates stable text instead of resending it forever.
+  - **Final transcript.** On stop, `recorder.stop()` awaits the scheduler
+    before the final pass, so only one local inference is ever in flight end
+    to end. If a prefix was committed, the final transcript is that prefix
+    plus one more pass over just the uncommitted tail (not a second
+    full-recording pass); otherwise it is the existing single full-audio
+    `transcribe()` call, unchanged from the non-streaming path.
+  - **Concurrency and backoff.** At most one partial inference is ever in
+    flight; a tick that fires mid-pass is dropped outright rather than
+    queued. A pass slower than the current interval doubles it, capped at
+    `maxIntervalMs` (default 4s); two consecutive passes slower than that cap
+    give up partials for the rest of that recording (the final pass still
+    runs as normal).
+  - **Engine-agnostic seam.** The scheduler depends only on
+    `PartialTranscriptionEngine` (`transcribe(pcm): Promise<string>`, plus an
+    optional latency hint) and a small clock interface, not on the
+    transformers.js worker client directly. Today's only implementation
+    routes through the existing local-dictation worker; a future native
+    engine (e.g. an Apple Neural Engine helper) plugs in behind the same seam
+    with no scheduler changes.
+  - **Setting.** `exowatt.voiceLivePreview` (Settings › General › Dictation,
+    "Show text while speaking", default on, visible only when Local is
+    selected) gates the whole scheduler; off, local dictation behaves exactly
+    like the non-streaming path above. Cloud dictation is unaffected.
+  - **Controller.** `VoiceInputState` carries an optional `partialText`,
+    settable only while `phase` is `"recording"` via
+    `VoiceInputController.setPartialText()`. Left `undefined` everywhere
+    else, so every existing state comparison (`toEqual`) and mobile (which
+    never calls it) are unaffected.
 - **Settings location.** Lives in Settings › General › Dictation (not a
   dedicated top-level page), next to the other composer rows, since it is one
   more composer behavior rather than a new settings surface.

@@ -40,6 +40,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.3",
     items: [
       "Dictation can now run entirely on your own device: turn it on in Settings \u203a General \u203a Dictation, choose a model (Moonshine Base by default, or multilingual Whisper Large v3 Turbo), and it downloads once and works offline, with no server involved.",
+      "On-device dictation can now show what it heard while you're still talking: a provisional preview appears in the recording pill, and your final transcript still replaces it once you stop. Turn it off with \u201cShow text while speaking\u201d in Settings \u203a General \u203a Dictation.",
     ],
   },
   {
