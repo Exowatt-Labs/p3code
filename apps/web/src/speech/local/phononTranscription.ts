@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/voice-input";
 
 import type { LocalTranscriptionClientLike } from "./localTranscriptionClient";
+import type { PartialTranscriptionEngine } from "./partialTranscriptionScheduler";
 import type { AggregatedDownloadProgress } from "./progressAggregator";
 
 /*
@@ -172,6 +173,21 @@ export async function transcribePcmWithPhonon(
   // an unhandled rejection from the helper call still running in the background.
   pending.catch(() => undefined);
   return Promise.race([pending, whenAborted(signal)]);
+}
+
+/**
+ * Live-preview passes through the desktop helper. The scheduler never aborts a
+ * pass (it awaits the in-flight one before the final), so none is passed on.
+ */
+export function createPhononPartialTranscriptionEngine(
+  expectedPassLatencyMs: number | undefined,
+  getBridge: () => ExowattPhononBridge | undefined = phononBridge,
+): PartialTranscriptionEngine {
+  const neverAborted = new AbortController().signal;
+  return {
+    transcribe: (pcm) => transcribePcmWithPhonon(pcm, neverAborted, getBridge()),
+    ...(expectedPassLatencyMs === undefined ? {} : { expectedPassLatencyMs }),
+  };
 }
 
 /** For tests: forget the cached availability. */

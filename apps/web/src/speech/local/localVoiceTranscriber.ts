@@ -6,7 +6,26 @@ import {
 
 import { decodeMonoPcmWav } from "../pcmWav";
 import { localTranscriptionClient } from "./localTranscriptionClient";
-import { PHONON_MODEL_ID, transcribePcmWithPhonon } from "./phononTranscription";
+import { localVoiceModelDefinition } from "./models";
+import type { PartialTranscriptionEngine } from "./partialTranscriptionScheduler";
+import {
+  createPhononPartialTranscriptionEngine,
+  PHONON_MODEL_ID,
+  transcribePcmWithPhonon,
+} from "./phononTranscription";
+
+/** The live-preview engine for a local model: the desktop helper for Phonon-2, the transformers.js worker otherwise. */
+export function partialTranscriptionEngineFor(
+  modelId: ExowattLocalVoiceModel,
+): PartialTranscriptionEngine {
+  const { expectedPassLatencyMs } = localVoiceModelDefinition(modelId);
+  if (modelId === PHONON_MODEL_ID) {
+    return createPhononPartialTranscriptionEngine(expectedPassLatencyMs);
+  }
+  return {
+    transcribe: (samples) => localTranscriptionClient.transcribe(modelId, 16_000, samples),
+  };
+}
 
 // Checks cancellation before starting and before resolving (the inference
 // call itself cannot be interrupted once started), mirroring the Apple

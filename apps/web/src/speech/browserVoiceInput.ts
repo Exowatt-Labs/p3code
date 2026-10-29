@@ -14,7 +14,10 @@ import type {
 import workletUrl from "./pcmWorklet.ts?worker&url";
 import { DEFAULT_SILENCE_RMS, maxFrameRms } from "./local/audioEnergy";
 import { isLocalVoiceModelReady, localModelStatusStore } from "./local/localModelStatusStore";
-import { transcribeSamplesLocally } from "./local/localVoiceTranscriber";
+import {
+  partialTranscriptionEngineFor,
+  transcribeSamplesLocally,
+} from "./local/localVoiceTranscriber";
 import { localVoiceModelDefinition } from "./local/models";
 import {
   PartialTranscriptionScheduler,
@@ -22,7 +25,6 @@ import {
   type PartialTranscriptionSchedulerDeps,
   type PartialTranscriptionSchedulerOptions,
 } from "./local/partialTranscriptionScheduler";
-import { localTranscriptionClient } from "./local/localTranscriptionClient";
 import { decodeMonoPcmWav, encodeMonoPcmWav } from "./pcmWav";
 import { transcribeVoiceWav } from "./voiceTranscriptionAdapter";
 
@@ -258,13 +260,7 @@ export function createBrowserVoiceInputPlatform(input: {
             now: () => Date.now(),
             setTimeout: (callback, ms) => setTimeout(callback, ms),
             clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-            // The transformers.js worker client is today's only local-dictation
-            // engine; a future native engine (e.g. an Apple Neural Engine helper)
-            // implements this same `PartialTranscriptionEngine` shape instead.
-            engine: {
-              transcribe: (samples) =>
-                localTranscriptionClient.transcribe(modelId, 16_000, samples),
-            },
+            engine: partialTranscriptionEngineFor(modelId),
           },
           {
             windowSeconds: localVoiceModelDefinition(modelId).streamingWindowSeconds,

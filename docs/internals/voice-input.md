@@ -83,8 +83,9 @@ client, so it works with no gateway, on remote environments and offline.
   commit path below, which does not depend on anything the preview showed.
   - **Final transcript rule.** The final transcript is always one full-audio
     pass for a recording at or under the engine's practical single-pass
-    length (`LocalVoiceModelDefinition.streamingWindowSeconds`, 20s for both
-    shipped models — per-engine so a future engine can differ). Prefix+tail
+    length (`LocalVoiceModelDefinition.streamingWindowSeconds`: 20s for
+    Moonshine and Whisper; 60s for Phonon-2, whose helper windows long audio
+    itself, so its limit is per-pass cost rather than correctness). Prefix+tail
     composition from the scheduler's committed prefix is used **only** for
     recordings longer than that, and only if a prefix was actually committed;
     a longer recording that never paused still falls back to one full-audio
@@ -136,10 +137,11 @@ client, so it works with no gateway, on remote environments and offline.
   - **Engine-agnostic seam.** The scheduler depends only on
     `PartialTranscriptionEngine` (`transcribe(pcm): Promise<string>`, plus an
     optional latency hint) and a small clock interface, not on the
-    transformers.js worker client directly. Today's only implementation
-    routes through the existing local-dictation worker; a future native
-    engine (e.g. an Apple Neural Engine helper) plugs in behind the same seam
-    with no scheduler changes.
+    transformers.js worker client directly. `partialTranscriptionEngineFor`
+    (`apps/web/src/speech/local/localVoiceTranscriber.ts`) picks the engine
+    per model: the local-dictation worker for Moonshine and Whisper, the
+    desktop `exowattPhonon` bridge for Phonon-2 (below), so preview passes and
+    the final pass always run on the same engine.
   - **Setting.** `exowatt.voiceLivePreview` (Settings › General › Dictation,
     "Show text while speaking", default on, visible only when Local is
     selected) gates the whole scheduler; off, local dictation behaves exactly
@@ -180,7 +182,9 @@ never see it.
   `exowattPhonon` desktop bridge (`apps/web/src/speech/local/phononTranscription.ts`),
   which plugs into the same `LocalModelStatusStore` and `VoiceTranscriber`
   contract as the worker models. Its `transcribePcmWithPhonon(pcm, signal)`
-  takes 16 kHz mono PCM directly, the shape live partials schedule against.
+  takes 16 kHz mono PCM directly and serves both the final pass and the live
+  preview's `PartialTranscriptionEngine`; preview passes are tens of
+  milliseconds, so the scheduler rarely backs off.
 - **Resident helper.** One helper process keeps the model loaded and answers
   requests in order; PCM crosses as a temp file, never base64. It exits after
   ten idle minutes and reloads in under two seconds on the next request.

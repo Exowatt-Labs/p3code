@@ -31,6 +31,8 @@ export type LocalVoiceModelDefinition = {
   readonly requiresShaderF16ForWebgpu: boolean;
   /** Practical single-pass length in seconds (docs/internals/voice-input.md "Streaming"): the final transcript is one full-audio pass at or under this, prefix+tail only above it. */
   readonly streamingWindowSeconds: number;
+  /** Typical single live-preview pass latency, passed to the scheduler as `PartialTranscriptionEngine.expectedPassLatencyMs`. */
+  readonly expectedPassLatencyMs?: number;
   /**
    * transformers.js pipeline options for audio longer than this model's own
    * per-call limit, or `null` if it has none. Whisper only processes ~30s per
@@ -91,6 +93,13 @@ export const LOCAL_VOICE_MODELS: Readonly<
     approxSizeBytes: 345_012_107,
     dtype: { webgpu: {}, wasm: {} },
     requiresShaderF16ForWebgpu: false,
+    // The helper windows long audio itself, so this bounds per-pass cost, not
+    // correctness: a preview pass over a minute of audio is still a few
+    // hundred ms on the Neural Engine, and most dictations get one full final
+    // pass with no prefix+tail seam.
+    streamingWindowSeconds: 60,
+    expectedPassLatencyMs: 50,
+    longFormChunking: null,
   },
 };
 
