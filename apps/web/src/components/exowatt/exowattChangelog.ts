@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.201",
+    date: "2026-10-29",
+    upstream: "0.1.3",
     items: [
       "Phi's session-state hand-back no longer repeats the reply above it or shows raw markdown: a question the reply already asks is dropped, and with nothing else to add it shrinks to a one-line status.",
     ],
