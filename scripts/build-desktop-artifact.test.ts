@@ -616,34 +616,40 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.include(DESKTOP_FILE_EXCLUSIONS, "!apps/desktop/prod-resources/p3-server/**/*");
   });
 
-  // exowatt: the Phonon-2 helper ships only in Apple silicon mac builds; the model never ships.
-  it.effect("bundles the Phonon dictation helper only in Apple silicon mac builds", () =>
-    Effect.gen(function* () {
-      const extraResourcesFor = (platform: "mac" | "linux", arch: "arm64" | "x64" | "universal") =>
-        createBuildConfig(
-          platform,
-          "dmg",
-          "1.2.3",
-          false,
-          false,
-          undefined,
-          undefined,
-          false,
-          arch,
-        ).pipe(Effect.map((config) => config.extraResources as readonly unknown[]));
-      for (const arch of ["arm64", "universal"] as const) {
+  // exowatt: the Phonon-2 helper ships only in Apple silicon (arm64) mac builds; the model never ships.
+  it.effect(
+    "bundles the Phonon dictation helper only in Apple silicon mac builds, not universal",
+    () =>
+      Effect.gen(function* () {
+        const extraResourcesFor = (
+          platform: "mac" | "linux",
+          arch: "arm64" | "x64" | "universal",
+        ) =>
+          createBuildConfig(
+            platform,
+            "dmg",
+            "1.2.3",
+            false,
+            false,
+            undefined,
+            undefined,
+            false,
+            arch,
+          ).pipe(Effect.map((config) => config.extraResources as readonly unknown[]));
         assert.includeDeepMembers(
-          [...(yield* extraResourcesFor("mac", arch))],
+          [...(yield* extraResourcesFor("mac", "arm64"))],
           [...MAC_PHONON_HELPER_EXTRA_RESOURCES],
         );
-      }
-      assert.notDeepInclude(
-        [...(yield* extraResourcesFor("mac", "x64"))],
-        MAC_PHONON_HELPER_EXTRA_RESOURCES[0],
-      );
-      assert.isFalse(macBundlesPhononHelper("linux", "arm64"));
-      assert.isFalse(macBundlesPhononHelper("win", "arm64"));
-    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+        for (const arch of ["x64", "universal"] as const) {
+          assert.notDeepInclude(
+            [...(yield* extraResourcesFor("mac", arch))],
+            MAC_PHONON_HELPER_EXTRA_RESOURCES[0],
+          );
+        }
+        assert.isFalse(macBundlesPhononHelper("linux", "arm64"));
+        assert.isFalse(macBundlesPhononHelper("win", "arm64"));
+        assert.isFalse(macBundlesPhononHelper("mac", "universal"));
+      }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
   it("stages only the externals of both bundles in merged packages", () => {

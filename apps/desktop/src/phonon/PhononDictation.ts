@@ -44,11 +44,16 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A `.compiling-<pid>.mlmodelc` staging dir the helper didn't get to clean up yet. */
+function isStagingEntry(path: string): boolean {
+  return path.split(NodePath.sep).some((segment) => segment.startsWith(".compiling-"));
+}
+
 async function directorySize(target: string): Promise<number> {
   let total = 0;
   const entries = await NodeFSP.readdir(target, { withFileTypes: true, recursive: true });
   for (const entry of entries) {
-    if (entry.isFile()) {
+    if (entry.isFile() && !isStagingEntry(entry.parentPath)) {
       total += (await NodeFSP.stat(NodePath.join(entry.parentPath, entry.name))).size;
     }
   }
@@ -99,6 +104,7 @@ export class PhononDictation {
   private work: Promise<void> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlight = 0;
+  private tempDirReady: Promise<void> | null = null;
 
   private readonly input: PhononDictationInput;
 
@@ -191,7 +197,7 @@ export class PhononDictation {
         );
       }
       const helper = this.ensureHelper();
-      await NodeFSP.mkdir(this.input.tempDir, { recursive: true });
+      await this.ensureTempDir();
       const pcmPath = NodePath.join(this.input.tempDir, `${NodeCrypto.randomUUID()}.f32`);
       await NodeFSP.writeFile(pcmPath, pcm);
       const audioMs = (pcm.byteLength / 4 / 16_000) * 1000;
@@ -280,6 +286,16 @@ export class PhononDictation {
           ? { kind: "idle" }
           : { kind: "error", message: errorMessage(error) };
     }
+  }
+
+  /** Wipes any PCM files a crashed prior run left behind, once per process. */
+  private ensureTempDir(): Promise<void> {
+    this.tempDirReady ??= NodeFSP.rm(this.input.tempDir, { recursive: true, force: true }).then(
+      async () => {
+        await NodeFSP.mkdir(this.input.tempDir, { recursive: true });
+      },
+    );
+    return this.tempDirReady;
   }
 
   private async isPrepared(): Promise<boolean> {

@@ -1147,7 +1147,10 @@ export function macBundlesPhononHelper(
   platform: typeof BuildPlatform.Type,
   arch: typeof BuildArch.Type | undefined,
 ): boolean {
-  return platform === "mac" && (arch === "arm64" || arch === "universal");
+  // Not "universal": that package also ships for Intel Macs, where Phonon-2
+  // is unavailable (resolvePhononAvailability needs arm64), so the arm64-only
+  // helper binary would just be dead weight in it.
+  return platform === "mac" && arch === "arm64";
 }
 
 export interface MacPasskeySigningConfiguration {

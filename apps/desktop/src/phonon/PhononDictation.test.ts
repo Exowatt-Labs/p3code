@@ -243,6 +243,42 @@ it("deletes the model, stops the helper, and can download again", async () => {
   await expect(NodeFSP.stat(downloader.modelDir)).rejects.toThrow();
 });
 
+it("excludes a stale .compiling-* staging dir from the reported model size", async () => {
+  const { dictation, downloader, helperStarted } = await setup();
+  await dictation.download();
+  const helper = await helperStarted;
+  helper.ready.resolve({});
+  await dictation.settled();
+  const before = await dictation.getStatus();
+  expect(before).toMatchObject({ state: "ready" });
+
+  await NodeFSP.mkdir(NodePath.join(downloader.modelDir, ".compiling-1234.mlmodelc"), {
+    recursive: true,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(downloader.modelDir, ".compiling-1234.mlmodelc", "stray.bin"),
+    "x".repeat(1_000),
+  );
+
+  expect(await dictation.getStatus()).toEqual(before);
+});
+
+it("wipes stray temp-dir leftovers from a crashed prior run on first use", async () => {
+  const { dictation, rootDir, helperStarted } = await setup();
+  const tempDir = NodePath.join(rootDir, "tmp");
+  await NodeFSP.mkdir(tempDir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(tempDir, "orphan.f32"), "stale");
+
+  await dictation.download();
+  const helper = await helperStarted;
+  helper.ready.resolve({});
+  await dictation.settled();
+
+  await dictation.transcribe(new Uint8Array(4));
+
+  expect(await NodeFSP.readdir(tempDir)).toEqual([]);
+});
+
 it("deletes the Core ML Neural Engine cache (keyed by the helper's name) too", async () => {
   const { dictation, rootDir, helperStarted } = await setup();
   await dictation.download();

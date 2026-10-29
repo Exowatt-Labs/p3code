@@ -8,14 +8,14 @@
 //             {"event":"ready","loadMs":n,"compileMs":n}
 //             {"event":"fatal","error":"..."}            (then exit 1)
 //   requests  {"id":"1","op":"transcribe","pcmPath":"/tmp/x.f32"}  16 kHz mono float32 LE
-//             {"id":"2","op":"transcribe","pcmBase64":"..."}
-//             {"id":"3","op":"warmup"}                    prepare every encoder function
 //             {"id":"4","op":"status"}
 //   replies   {"id":"1","text":"...","ms":n,"audioS":n}
-//             {"id":"3","ok":true,"ms":n,"functions":[5,10,15,35]}
 //             {"id":"4","ready":true,"functions":[15]}
 //             {"id":"x","error":"..."}
-// Requests are served one at a time, in order. EOF on stdin exits.
+// Requests are served one at a time, in order. EOF on stdin exits. A line
+// over maxLineBytes is rejected rather than read in full: pcmPath requests
+// are short, so an oversized line is either corrupt input or an attempt to
+// make the helper buffer unbounded memory.
 import CoreML
 import Foundation
 import PhononCoreML
@@ -46,6 +46,13 @@ func compileBesideModel() throws -> Int {
     }
     let compiled = bundleURL.appendingPathComponent((packageName as NSString).deletingPathExtension).appendingPathExtension("mlmodelc")
     if FileManager.default.fileExists(atPath: compiled.path) { return 0 }
+    // A crashed or SIGKILL'd prior run can leave its staging dir behind; a
+    // stale one would otherwise count toward the model's reported size forever.
+    if let entries = try? FileManager.default.contentsOfDirectory(at: bundleURL, includingPropertiesForKeys: nil) {
+        for entry in entries where entry.lastPathComponent.hasPrefix(".compiling-") {
+            try? FileManager.default.removeItem(at: entry)
+        }
+    }
     let start = Date()
     emit(["event": "progress", "phase": "compiling", "t": 0])
     let temporary = try MLModel.compileModel(at: bundleURL.appendingPathComponent(packageName))
@@ -75,14 +82,10 @@ do {
 }
 
 func readPcm(_ request: [String: Any]) throws -> [Float] {
-    let data: Data
-    if let path = request["pcmPath"] as? String {
-        data = try Data(contentsOf: URL(fileURLWithPath: path))
-    } else if let base64 = request["pcmBase64"] as? String, let decoded = Data(base64Encoded: base64) {
-        data = decoded
-    } else {
-        throw NSError(domain: "p3-phonon-helper", code: 2, userInfo: [NSLocalizedDescriptionKey: "transcribe needs pcmPath or pcmBase64"])
+    guard let path = request["pcmPath"] as? String else {
+        throw NSError(domain: "p3-phonon-helper", code: 2, userInfo: [NSLocalizedDescriptionKey: "transcribe needs pcmPath"])
     }
+    let data = try Data(contentsOf: URL(fileURLWithPath: path))
     guard data.count % 4 == 0 else {
         throw NSError(domain: "p3-phonon-helper", code: 3, userInfo: [NSLocalizedDescriptionKey: "PCM byte length is not a multiple of 4"])
     }
@@ -100,10 +103,6 @@ func readPcm(_ request: [String: Any]) throws -> [Float] {
             let start = Date()
             let text = samples.isEmpty ? "" : try transcriber.transcribe(samples).text
             return ["id": id, "text": text, "ms": ms(since: start), "audioS": Double(samples.count) / 16000]
-        case "warmup":
-            let start = Date()
-            try transcriber.preloadAllFunctions()
-            return ["id": id, "ok": true, "ms": ms(since: start), "functions": transcriber.loadedFunctions]
         case "status":
             return ["id": id, "ready": true, "functions": transcriber.loadedFunctions]
         case let op:
@@ -114,7 +113,50 @@ func readPcm(_ request: [String: Any]) throws -> [Float] {
     }
 }
 
-while let line = readLine(strippingNewline: true) {
+// `readLine()`/`getline()` grow a single buffer unboundedly for input with no
+// newline; this reads stdin in chunks and caps the line itself instead.
+let maxLineBytes = 1 << 20
+var stdinBuffer = Data()
+var stdinAtEOF = false
+var skippingOversizedLine = false
+
+@MainActor func nextLine() -> String? {
+    while true {
+        if skippingOversizedLine {
+            if let newline = stdinBuffer.firstIndex(of: 0x0A) {
+                stdinBuffer.removeSubrange(stdinBuffer.startIndex...newline)
+                skippingOversizedLine = false
+                continue
+            }
+            stdinBuffer.removeAll()
+            if stdinAtEOF { return nil }
+            let chunk = FileHandle.standardInput.availableData
+            if chunk.isEmpty { stdinAtEOF = true } else { stdinBuffer.append(chunk) }
+            continue
+        }
+        if let newline = stdinBuffer.firstIndex(of: 0x0A) {
+            let lineData = stdinBuffer.subdata(in: stdinBuffer.startIndex..<newline)
+            stdinBuffer.removeSubrange(stdinBuffer.startIndex...newline)
+            return String(data: lineData, encoding: .utf8) ?? ""
+        }
+        if stdinAtEOF {
+            if stdinBuffer.isEmpty { return nil }
+            let rest = stdinBuffer
+            stdinBuffer.removeAll()
+            return String(data: rest, encoding: .utf8) ?? ""
+        }
+        if stdinBuffer.count > maxLineBytes {
+            emit(["id": NSNull(), "error": "request line exceeds \(maxLineBytes) bytes; dropping it"])
+            skippingOversizedLine = true
+            stdinBuffer.removeAll()
+            continue
+        }
+        let chunk = FileHandle.standardInput.availableData
+        if chunk.isEmpty { stdinAtEOF = true } else { stdinBuffer.append(chunk) }
+    }
+}
+
+while let line = nextLine() {
     if line.isEmpty { continue }
     guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
         emit(["id": NSNull(), "error": "request is not a JSON object"])
