@@ -78,6 +78,8 @@ export interface PhononDictationInput {
   readonly downloader: PhononModelDownloader;
   readonly startHelper: (modelDir: string) => PhononHelperHandle;
   readonly tempDir: string;
+  /** Folder inside the model removed once the compiled copy is ready. */
+  readonly sourcePackage: string;
   readonly idleMs?: number;
 }
 
@@ -121,7 +123,7 @@ export class PhononDictation {
     }
     if (!(await this.isPrepared())) {
       // Downloaded, but the app quit before preparation finished: resume it.
-      this.start();
+      this.start({ downloaded: true });
       return { state: "preparing" };
     }
     return { state: "ready", sizeBytes: await directorySize(downloader.modelDir) };
@@ -129,7 +131,7 @@ export class PhononDictation {
 
   /** Starts the download and preparation, or joins the one in flight. */
   async download(): Promise<ExowattPhononStatus> {
-    if (this.isAvailable) this.start();
+    if (this.isAvailable) this.start({ downloaded: false });
     return this.getStatus();
   }
 
@@ -178,14 +180,14 @@ export class PhononDictation {
     this.stopHelper();
   }
 
-  private start(): void {
+  private start(hint: { readonly downloaded: boolean }): void {
     if (this.work) return;
-    this.work = this.run().finally(() => {
+    this.work = this.run(hint).finally(() => {
       this.work = null;
     });
   }
 
-  private async run(): Promise<void> {
+  private async run(hint: { readonly downloaded: boolean }): Promise<void> {
     const { downloader } = this.input;
     // Set before the first await so callers see the work as started.
     const controller = new AbortController();
@@ -195,18 +197,25 @@ export class PhononDictation {
       downloadedBytes: 0,
       totalBytes: downloader.totalBytes,
     };
-    this.phase = phase;
+    this.phase = hint.downloaded ? { kind: "preparing" } : phase;
     try {
       if (!(await downloader.isComplete())) {
+        this.phase = phase;
         await downloader.download(controller.signal, (progress) => {
           phase.downloadedBytes = progress.downloadedBytes;
         });
       }
       this.phase = { kind: "preparing" };
-      // The first load at this path compiles every encoder function for the
-      // Neural Engine; the helper stays resident for the first dictation.
+      // The first load at this path prepares the encoder for the Neural Engine
+      // (about a minute); the helper stays resident for the first dictation.
       const helper = this.ensureHelper();
       await helper.ready;
+      // The helper loads the compiled .mlmodelc beside it from now on; the
+      // source package is a second ~320 MB copy of the weights.
+      await NodeFSP.rm(NodePath.join(downloader.modelDir, this.input.sourcePackage), {
+        recursive: true,
+        force: true,
+      });
       await NodeFSP.writeFile(NodePath.join(downloader.modelDir, PREPARED_MARKER), "");
       this.phase = { kind: "idle" };
       this.armIdleTimer();

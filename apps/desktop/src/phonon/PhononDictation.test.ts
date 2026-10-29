@@ -15,6 +15,7 @@ import { deferred, fakeFetch, fakeModel, makeTempDir } from "./phononTestFixture
 const model = fakeModel({
   "manifest.json": "{}",
   "decoder.bin": "decoder-bytes",
+  "model.mlpackage/weights.bin": "package-weights",
 });
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -73,6 +74,7 @@ async function setup(
     availability: input.availability ?? { available: true },
     downloader,
     tempDir: NodePath.join(rootDir, "tmp"),
+    sourcePackage: "model.mlpackage",
     startHelper: () => {
       const helper = fakeHelper();
       helpers.push(helper);
@@ -119,7 +121,7 @@ it("reports unavailable and never downloads off capable Macs", async () => {
 
 it("moves from not-downloaded through downloading and preparing to ready", async () => {
   const gate = deferred();
-  const { dictation, helperStarted } = await setup({ gate: gate.promise });
+  const { dictation, downloader, helperStarted } = await setup({ gate: gate.promise });
 
   expect(await dictation.getStatus()).toEqual({
     state: "not-downloaded",
@@ -134,6 +136,10 @@ it("moves from not-downloaded through downloading and preparing to ready", async
   helper.ready.resolve({ loadMs: 60_000 });
   await dictation.settled();
   expect(await dictation.getStatus()).toMatchObject({ state: "ready" });
+  // The compiled copy replaces the source package once preparation succeeds.
+  await expect(
+    NodeFSP.stat(NodePath.join(downloader.modelDir, "model.mlpackage")),
+  ).rejects.toThrow();
 });
 
 it("resumes Neural Engine preparation that an app quit interrupted", async () => {
@@ -148,6 +154,7 @@ it("resumes Neural Engine preparation that an app quit interrupted", async () =>
     availability: { available: true },
     downloader: first.downloader,
     tempDir: NodePath.join(first.rootDir, "tmp"),
+    sourcePackage: "model.mlpackage",
     startHelper: () => {
       const helper = fakeHelper();
       helper.ready.resolve({});

@@ -15,6 +15,7 @@ import { PhononHelperProcess } from "./PhononHelperProcess.ts";
 import { type PhononFetch, PhononModelDownloader } from "./PhononModelDownloader.ts";
 import {
   PHONON_MODEL_FILES,
+  PHONON_MODEL_PACKAGE,
   PHONON_MODEL_REVISION,
   phononModelFileUrl,
 } from "./phononModelFiles.ts";
@@ -75,6 +76,7 @@ const make = Effect.gen(function* () {
     dictation ??= new PhononDictation({
       availability,
       tempDir: path.join(NodeOS.tmpdir(), "p3-phonon"),
+      sourcePackage: PHONON_MODEL_PACKAGE,
       downloader: new PhononModelDownloader({
         rootDir: path.join(Electron.app.getPath("userData"), "models", "phonon-2"),
         revision: PHONON_MODEL_REVISION,

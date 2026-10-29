@@ -6,6 +6,9 @@
 export const PHONON_MODEL_REPO = "FermionResearch/Phonon-2-CoreML";
 export const PHONON_MODEL_REVISION = "48af304c8db8bcc25307c206c199612f48479954";
 
+/** The Core ML package; the helper compiles it to Phonon-2.mlmodelc beside it. */
+export const PHONON_MODEL_PACKAGE = "Phonon-2.mlpackage";
+
 export interface PhononModelFile {
   readonly path: string;
   readonly sha256: string;
