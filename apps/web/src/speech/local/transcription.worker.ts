@@ -1,13 +1,16 @@
 /// <reference lib="webworker" />
 // `@huggingface/transformers` is only imported inside `loadTransformers()` so
 // it (and onnxruntime-web) stay a lazy chunk, not part of the initial bundle.
-import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
-
 import {
   backendVariantKey,
   detectLocalVoiceDeviceCapabilities,
   resolveLocalVoiceBackend,
 } from "./deviceCapabilities";
+import { createLazyLoader } from "./lazyModuleLoader";
+import {
+  LocalVoiceModelUnavailableError,
+  LocalVoicePipelineManager,
+} from "./localVoicePipelineManager";
 import { localVoiceModelDefinition, type LocalVoiceModelDefinition } from "./models";
 import { buildPipelineWithFallback, type LoadedLocalVoicePipeline } from "./pipelineFallback";
 import { DownloadProgressAggregator, type TransformersProgressEvent } from "./progressAggregator";
@@ -30,34 +33,36 @@ type AsrPipeline = ((audio: Float32Array) => Promise<{ text: string } | { text: 
   dispose?: () => Promise<void>;
 };
 
-let transformersModulePromise: Promise<TransformersModule> | null = null;
 type LoadedPipeline = LoadedLocalVoicePipeline<AsrPipeline>;
-const loadedPipelines = new Map<ExowattLocalVoiceModel, LoadedPipeline>();
-// Shared by concurrent `download`/`transcribe` requests for the same model so
-// a pipeline is only ever built once; resolves to the same object that ends
-// up in `loadedPipelines`.
-const pipelineLoadPromises = new Map<ExowattLocalVoiceModel, Promise<LoadedPipeline>>();
-// In-flight `transcribe()` inference calls per model, so `handleDelete` can
-// wait for them to settle instead of disposing a pipeline mid-inference.
-const inflightTranscribes = new Map<ExowattLocalVoiceModel, Set<Promise<unknown>>>();
 
-async function loadTransformers(): Promise<TransformersModule> {
-  transformersModulePromise ??= import("@huggingface/transformers").then((transformers) => {
-    const { env } = transformers;
-    // Never read local files (there are none in a worker) and never let
-    // onnxruntime-web reach for its jsDelivr CDN default: every wasm byte it
-    // needs is one of our own bundled, same-origin assets.
-    env.allowLocalModels = false;
-    env.useBrowserCache = true;
-    env.useCustomCache = false;
-    env.useFSCache = false;
-    if (env.backends.onnx.wasm) {
-      env.backends.onnx.wasm.wasmPaths = { ...ONNX_WASM_PATHS };
+const loadTransformers = createLazyLoader<TransformersModule>(async () => {
+  const transformers = await import("@huggingface/transformers");
+  const { env } = transformers;
+  // Never read local files (there are none in a worker) and never let
+  // onnxruntime-web reach for its jsDelivr CDN default: every wasm byte it
+  // needs is one of our own bundled, same-origin assets.
+  env.allowLocalModels = false;
+  env.useBrowserCache = true;
+  env.useCustomCache = false;
+  env.useFSCache = false;
+  if (env.backends.onnx.wasm) {
+    env.backends.onnx.wasm.wasmPaths = { ...ONNX_WASM_PATHS };
+  }
+  return transformers;
+});
+
+const pipelineManager = new LocalVoicePipelineManager<AsrPipeline>({
+  buildPipeline: (model, reportProgress, requestId) =>
+    buildPipeline(requestId, model, reportProgress),
+  hasCachedWeights: async (model) => (await repoCacheEntries(model.repo)).length > 0,
+  disposePipeline: async (pipeline) => {
+    try {
+      await pipeline.dispose?.();
+    } catch {
+      // Best-effort: a pipeline that fails to dispose is still dropped from the map.
     }
-    return transformers;
-  });
-  return transformersModulePromise;
-}
+  },
+});
 
 function post(message: LocalVoiceWorkerResponse): void {
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Worker.postMessage has no targetOrigin param; that's window.postMessage only
@@ -91,24 +96,6 @@ function toProgressEvent(data: unknown): TransformersProgressEvent | null {
   return null;
 }
 
-/** Only the current model's pipeline stays resident; an in-flight load for `model.id` is never disposed. */
-async function disposeOtherPipelines(keep: ExowattLocalVoiceModel): Promise<void> {
-  const others = [...loadedPipelines.entries()].filter(([id]) => id !== keep);
-  for (const [id, loaded] of others) {
-    loadedPipelines.delete(id);
-    pipelineLoadPromises.delete(id);
-    const pendingInference = inflightTranscribes.get(id);
-    if (pendingInference && pendingInference.size > 0) {
-      await Promise.allSettled(pendingInference);
-    }
-    try {
-      await loaded.pipeline.dispose?.();
-    } catch {
-      // Best-effort: a pipeline that fails to dispose is still dropped from the map.
-    }
-  }
-}
-
 async function buildPipeline(
   requestId: number,
   model: LocalVoiceModelDefinition,
@@ -130,36 +117,6 @@ async function buildPipeline(
       ...(reportProgress ? { progress_callback: progressCallback } : {}),
     })) as unknown as AsrPipeline;
   });
-}
-
-/**
- * One pipeline load per model, shared by every concurrent `download`/
- * `transcribe` request for it (finding 6: two concurrent callers must not
- * each build their own ORT session). A failed load is evicted so the next
- * request can retry.
- */
-async function ensurePipeline(
-  requestId: number,
-  model: LocalVoiceModelDefinition,
-  reportProgress: boolean,
-): Promise<LoadedPipeline> {
-  const existing = loadedPipelines.get(model.id);
-  if (existing) return existing;
-
-  const existingLoad = pipelineLoadPromises.get(model.id);
-  if (existingLoad) return existingLoad;
-
-  const load = buildPipeline(requestId, model, reportProgress);
-  pipelineLoadPromises.set(model.id, load);
-  try {
-    const loaded = await load;
-    loadedPipelines.set(model.id, loaded);
-    await disposeOtherPipelines(model.id);
-    return loaded;
-  } catch (error) {
-    pipelineLoadPromises.delete(model.id);
-    throw error;
-  }
 }
 
 async function repoCacheEntries(
@@ -189,9 +146,9 @@ async function handleStatus(
 ): Promise<LocalVoiceModelStatusResult> {
   const entries = await repoCacheEntries(model.repo);
   const sizeBytes = entries.reduce((total, entry) => total + entry.size, 0);
-  // Predicted from capability detection alone (no pipeline is built here), so
-  // it can't see a webgpu-init failure that only surfaces once a pipeline is
-  // actually constructed; `handleDownload` reports the real resolved variant.
+  // Predicted from capability detection alone, so a past webgpu-init
+  // failure that fell back to wasm goes unseen here; `LocalModelStatusStore`
+  // also checks the wasm variant's marker to cover that.
   const capabilities = await detectLocalVoiceDeviceCapabilities();
   const backendVariant = backendVariantKey(resolveLocalVoiceBackend(model, capabilities));
   return { cached: entries.length > 0, sizeBytes, backendVariant };
@@ -201,7 +158,7 @@ async function handleDownload(
   requestId: number,
   model: LocalVoiceModelDefinition,
 ): Promise<LocalVoiceDownloadResult> {
-  const loaded = await ensurePipeline(requestId, model, true);
+  const loaded = await pipelineManager.ensure(model, true, requestId);
   const entries = await repoCacheEntries(model.repo);
   return {
     sizeBytes: entries.reduce((total, entry) => total + entry.size, 0),
@@ -218,43 +175,19 @@ async function handleTranscribe(
   if (sampleRate !== 16_000) {
     throw new Error(`Local transcription expects 16 kHz audio, received ${String(sampleRate)} Hz.`);
   }
-  const loaded = await ensurePipeline(requestId, model, false);
-  const inflight = inflightTranscribes.get(model.id) ?? new Set();
-  inflightTranscribes.set(model.id, inflight);
-  const inference = loaded.pipeline(audio);
-  inflight.add(inference);
-  try {
-    const output = await inference;
+  return pipelineManager.transcribe(model, requestId, async (pipeline) => {
+    const output = await pipeline(audio);
     const result = Array.isArray(output) ? output[0] : output;
     const text = result && typeof result === "object" && "text" in result ? result.text : "";
     return typeof text === "string" ? text : "";
-  } finally {
-    inflight.delete(inference);
-  }
+  });
 }
 
 async function handleDelete(model: LocalVoiceModelDefinition): Promise<LocalVoiceDeleteResult> {
   // A transcribe (or download) for this exact model may be in flight. Let it
-  // finish loading rather than deleting out from under it; the pipeline is
-  // disposed right after instead of racing its construction.
-  const pendingLoad = pipelineLoadPromises.get(model.id);
-  if (pendingLoad) {
-    await pendingLoad.catch(() => undefined);
-  }
-  const pendingInference = inflightTranscribes.get(model.id);
-  if (pendingInference && pendingInference.size > 0) {
-    await Promise.allSettled(pendingInference);
-  }
-  const loaded = loadedPipelines.get(model.id);
-  loadedPipelines.delete(model.id);
-  pipelineLoadPromises.delete(model.id);
-  if (loaded) {
-    try {
-      await loaded.pipeline.dispose?.();
-    } catch {
-      // Best-effort: deletion proceeds even if the in-memory session failed to tear down cleanly.
-    }
-  }
+  // finish (loading and running) rather than deleting out from under it; the
+  // pipeline is disposed right after instead of racing its construction.
+  await pipelineManager.delete(model);
   if (typeof caches === "undefined") return { freedBytes: 0 };
   const entries = await repoCacheEntries(model.repo);
   const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
@@ -294,6 +227,9 @@ self.addEventListener("message", (event: MessageEvent<LocalVoiceWorkerRequest>) 
         id: request.id,
         type: "error",
         message: error instanceof Error ? error.message : String(error),
+        ...(error instanceof LocalVoiceModelUnavailableError
+          ? { code: "model-unavailable" as const }
+          : {}),
       });
     }
   })();

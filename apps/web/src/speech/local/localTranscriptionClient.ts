@@ -1,4 +1,5 @@
 import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
+import { VoiceTranscriptionError } from "@t3tools/client-runtime/voice-input";
 import type { AggregatedDownloadProgress } from "./progressAggregator";
 import type {
   LocalVoiceDeleteResult,
@@ -90,7 +91,11 @@ export class LocalTranscriptionClient {
     }
     this.pending.delete(response.id);
     if (response.type === "error") {
-      entry.reject(new Error(response.message));
+      entry.reject(
+        response.code === "model-unavailable"
+          ? new VoiceTranscriptionError("unavailable", response.message)
+          : new Error(response.message),
+      );
       return;
     }
     entry.resolve(response);

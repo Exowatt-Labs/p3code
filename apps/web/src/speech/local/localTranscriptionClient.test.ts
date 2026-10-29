@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { VoiceTranscriptionError } from "@t3tools/client-runtime/voice-input";
 import { LocalTranscriptionClient, type LocalVoiceWorkerLike } from "./localTranscriptionClient";
 import type { LocalVoiceWorkerRequest, LocalVoiceWorkerResponse } from "./workerProtocol";
 
@@ -98,6 +99,27 @@ it("rejects the pending call when the worker reports an error", async () => {
   fake.emit({ id: 1, type: "error", message: "model failed to load" });
 
   await expect(transcribePromise).rejects.toThrow("model failed to load");
+});
+
+it("rejects with a VoiceTranscriptionError when the worker reports a model-unavailable error, so transcribeWavLocally never re-downloads it", async () => {
+  // Finding: a transcribe for a model deleted mid-recording must surface a
+  // specific, actionable error rather than the generic transcription-failed one.
+  const fake = createFakeWorker();
+  const client = new LocalTranscriptionClient({ createWorker: () => fake.worker });
+
+  const transcribePromise = client.transcribe("moonshine-base", 16_000, new Float32Array([0]));
+  fake.emit({
+    id: 1,
+    type: "error",
+    message:
+      "The local dictation model was deleted. Download it again in Settings \u203a General \u203a Dictation.",
+    code: "model-unavailable",
+  });
+
+  const error = await transcribePromise.catch((caught: unknown) => caught);
+  expect(error).toBeInstanceOf(VoiceTranscriptionError);
+  expect((error as VoiceTranscriptionError).code).toBe("unavailable");
+  expect((error as Error).message).toContain("The local dictation model was deleted");
 });
 
 it("fails every pending call when the worker itself errors", async () => {

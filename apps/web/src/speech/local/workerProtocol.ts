@@ -66,4 +66,10 @@ export type LocalVoiceWorkerResponse =
     }
   | { readonly id: number; readonly type: "transcribe-result"; readonly text: string }
   | { readonly id: number; readonly type: "delete-result"; readonly result: LocalVoiceDeleteResult }
-  | { readonly id: number; readonly type: "error"; readonly message: string };
+  | {
+      readonly id: number;
+      readonly type: "error";
+      readonly message: string;
+      /** Set only for errors the client must re-surface as a specific `VoiceTranscriptionError`, e.g. `"model-unavailable"`. */
+      readonly code?: string;
+    };

@@ -279,6 +279,28 @@ it("clears every backend variant's marker on delete, even one downloaded under a
   ).toBeNull();
 });
 
+it("reports ready using the wasm variant's marker when status() predicts webgpu but the completed download fell back to wasm", async () => {
+  // Finding: a webgpu-init failure in a prior session fell back to wasm,
+  // but status() still predicts webgpu since the adapter is still present.
+  const markers = createFakeMarkerStore([
+    `p3.localVoiceModel.ready.whisper-large-v3-turbo.${wasmVariant}`,
+  ]);
+  const store = new LocalModelStatusStore(
+    createFakeClient({
+      status: async () => ({ cached: true, sizeBytes: 500, backendVariant: webgpuVariant }),
+    }),
+    markers,
+  );
+
+  await store.refresh("whisper-large-v3-turbo");
+  expect(store.getSnapshot("whisper-large-v3-turbo")).toEqual({ kind: "ready", sizeBytes: 500 });
+  expect(store.isReady("whisper-large-v3-turbo")).toBe(true);
+  // The still-valid wasm marker is left alone, not cleared as "stale".
+  expect(markers.getItem(`p3.localVoiceModel.ready.whisper-large-v3-turbo.${wasmVariant}`)).toBe(
+    "1",
+  );
+});
+
 it("shares one in-flight status check across concurrent refresh() calls for the same model", async () => {
   let statusCalls = 0;
   const { promise, resolve } = Promise.withResolvers<{ cached: boolean; sizeBytes: number }>();

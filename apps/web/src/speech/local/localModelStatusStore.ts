@@ -125,18 +125,44 @@ export class LocalModelStatusStore {
     }
   }
 
+  /**
+   * `status()` still predicts webgpu whenever an adapter exists, even after
+   * a past download's pipeline fell back to wasm (device-capability
+   * detection alone can't see that). Fallback only ever goes webgpu -> wasm,
+   * so the wasm variant's marker is the only other one that can count.
+   */
+  private resolveReadyVariant(
+    modelId: ExowattLocalVoiceModel,
+    predictedVariant: string,
+  ): { readonly variant: string; readonly hasReadyMarker: boolean } {
+    if (this.readyMarkers.getItem(readyMarkerKey(modelId, predictedVariant)) !== null) {
+      return { variant: predictedVariant, hasReadyMarker: true };
+    }
+    const wasmVariant = backendVariantKey({
+      device: "wasm",
+      dtype: localVoiceModelDefinition(modelId).dtype.wasm,
+    });
+    if (
+      predictedVariant !== wasmVariant &&
+      this.readyMarkers.getItem(readyMarkerKey(modelId, wasmVariant)) !== null
+    ) {
+      return { variant: wasmVariant, hasReadyMarker: true };
+    }
+    return { variant: predictedVariant, hasReadyMarker: false };
+  }
+
   private async performRefresh(modelId: ExowattLocalVoiceModel): Promise<void> {
     this.set(modelId, { kind: "checking" });
     try {
       const result = await this.transcriptionClient.status(modelId);
-      const key = readyMarkerKey(modelId, result.backendVariant ?? UNSPECIFIED_BACKEND_VARIANT);
+      const predictedVariant = result.backendVariant ?? UNSPECIFIED_BACKEND_VARIANT;
+      const { variant, hasReadyMarker } = this.resolveReadyVariant(modelId, predictedVariant);
       // `result.cached` is true once a download starts, not once it
       // finishes; require the marker `download()` only writes on success too.
-      const hasReadyMarker = this.readyMarkers.getItem(key) !== null;
       if (result.cached && hasReadyMarker) {
         this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
       } else {
-        if (hasReadyMarker) this.readyMarkers.removeItem(key);
+        if (hasReadyMarker) this.readyMarkers.removeItem(readyMarkerKey(modelId, variant));
         this.set(modelId, { kind: "not-downloaded" });
       }
     } catch (error) {
