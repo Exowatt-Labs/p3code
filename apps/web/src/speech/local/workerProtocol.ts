@@ -35,6 +35,8 @@ export type LocalVoiceModelStatusResult = {
    * completion markers keep compiling; a real worker response always sets it.
    */
   readonly backendVariant?: string;
+  /** A download or preparation is already running elsewhere (Phonon-2's desktop download). */
+  readonly inProgress?: boolean;
 };
 
 export type LocalVoiceDownloadResult = {

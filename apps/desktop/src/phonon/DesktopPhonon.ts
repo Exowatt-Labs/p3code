@@ -20,7 +20,7 @@ import {
   phononModelFileUrl,
 } from "./phononModelFiles.ts";
 
-export const PHONON_HELPER_EXECUTABLE = "p3-phonon-helper";
+const PHONON_HELPER_EXECUTABLE = "p3-phonon-helper";
 
 export class DesktopPhononTranscribeError extends Schema.TaggedError<DesktopPhononTranscribeError>()(
   "DesktopPhononTranscribeError",

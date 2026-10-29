@@ -12,6 +12,7 @@ import { useClientSettings } from "../hooks/useSettings";
 import { usePreparedConnection } from "../state/session";
 import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { localModelStatusStore } from "./local/localModelStatusStore";
+import { resolveLocalVoiceModel } from "./local/phononTranscription";
 
 const INITIAL_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
@@ -34,7 +35,9 @@ type HookInput = {
 export function useEnvironmentSpeechInput(input: HookInput) {
   const prepared = Option.getOrNull(usePreparedConnection(input.environmentId));
   const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
-  const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
+  const localModelId = useClientSettings((settings) =>
+    resolveLocalVoiceModel(settings["exowatt.localVoiceModel"]),
+  );
   const livePreviewEnabled = useClientSettings((settings) => settings["exowatt.voiceLivePreview"]);
   const latestVoiceSettingsRef = useRef({ engine, localModelId, livePreviewEnabled });
   const [controllerState, setControllerState] = useState({

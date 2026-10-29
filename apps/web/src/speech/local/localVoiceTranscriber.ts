@@ -6,6 +6,7 @@ import {
 
 import { decodeMonoPcmWav } from "../pcmWav";
 import { localTranscriptionClient } from "./localTranscriptionClient";
+import { PHONON_MODEL_ID, transcribePcmWithPhonon } from "./phononTranscription";
 
 // Checks cancellation before starting and before resolving (the inference
 // call itself cannot be interrupted once started), mirroring the Apple
@@ -17,6 +18,13 @@ export async function transcribeSamplesLocally(
   signal: AbortSignal,
 ): Promise<string> {
   throwIfVoiceTranscriptionAborted(signal);
+  if (modelId === PHONON_MODEL_ID) {
+    // The recorder always writes 16 kHz mono, which is what Phonon-2 takes.
+    if (sampleRate !== 16_000) {
+      throw new VoiceTranscriptionError("transcription-failed", "Phonon-2 needs 16 kHz audio.");
+    }
+    return transcribePcmWithPhonon(samples, signal);
+  }
   try {
     const text = await localTranscriptionClient.transcribe(modelId, sampleRate, samples);
     throwIfVoiceTranscriptionAborted(signal);

@@ -18,6 +18,8 @@ export type TransformersProgressEvent =
 export type AggregatedDownloadProgress = {
   readonly downloaded: number;
   readonly total: number;
+  /** Set once the bytes are in and the model is being prepared (Phonon-2's one-time Neural Engine step). */
+  readonly phase?: "preparing";
 };
 
 const EMPTY_PROGRESS: AggregatedDownloadProgress = { downloaded: 0, total: 0 };

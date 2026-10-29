@@ -1,0 +1,159 @@
+import type { ExowattPhononBridge, ExowattPhononStatus } from "@t3tools/contracts";
+import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
+import {
+  throwIfVoiceTranscriptionAborted,
+  VoiceTranscriptionError,
+} from "@t3tools/client-runtime/voice-input";
+
+import type { LocalTranscriptionClientLike } from "./localTranscriptionClient";
+import type { AggregatedDownloadProgress } from "./progressAggregator";
+
+/*
+ * Exowatt: Phonon-2 runs in the desktop main process (native helper on the
+ * Apple Neural Engine), not in the transformers.js worker. This adapts the
+ * desktop bridge to the same client/transcriber shapes the worker models use.
+ * See docs/internals/voice-input.md.
+ */
+
+export const PHONON_MODEL_ID = "phonon-2" satisfies ExowattLocalVoiceModel;
+const FALLBACK_LOCAL_VOICE_MODEL: ExowattLocalVoiceModel = "moonshine-base";
+const STATUS_POLL_MS = 500;
+
+function phononBridge(): ExowattPhononBridge | undefined {
+  return typeof window === "undefined" ? undefined : window.desktopBridge?.exowattPhonon;
+}
+
+let cachedAvailability: boolean | undefined;
+
+/** Only the Apple silicon desktop app (macOS 15+) with the bundled helper offers Phonon-2. */
+export function isPhononAvailable(
+  bridge: ExowattPhononBridge | undefined = phononBridge(),
+): boolean {
+  if (!bridge) return false;
+  cachedAvailability ??= bridge.isAvailable();
+  return cachedAvailability;
+}
+
+/**
+ * Phonon-2 is the default local model; on clients that cannot run it
+ * (browsers, Linux, Windows, Intel Macs) the setting resolves to Moonshine.
+ */
+export function resolveLocalVoiceModel(
+  setting: ExowattLocalVoiceModel,
+  phononAvailable: boolean = isPhononAvailable(),
+): ExowattLocalVoiceModel {
+  return setting === PHONON_MODEL_ID && !phononAvailable ? FALLBACK_LOCAL_VOICE_MODEL : setting;
+}
+
+export class PhononDownloadCancelledError extends Error {
+  override readonly name = "PhononDownloadCancelledError";
+  constructor() {
+    super("Download cancelled.");
+  }
+}
+
+function progressFor(status: ExowattPhononStatus): AggregatedDownloadProgress | undefined {
+  if (status.state === "downloading") {
+    return { downloaded: status.downloadedBytes, total: status.totalBytes };
+  }
+  if (status.state === "preparing") return { downloaded: 1, total: 1, phase: "preparing" };
+  return undefined;
+}
+
+type Sleep = (ms: number) => Promise<void>;
+const sleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** `LocalTranscriptionClientLike` over the desktop bridge, for `LocalModelStatusStore`. */
+export function createPhononTranscriptionClient(
+  getBridge: () => ExowattPhononBridge | undefined = phononBridge,
+  wait: Sleep = sleep,
+): LocalTranscriptionClientLike & { cancelDownload(): Promise<void> } {
+  const bridgeOrThrow = () => {
+    const bridge = getBridge();
+    if (!bridge || !isPhononAvailable(bridge)) {
+      throw new Error("Phonon-2 needs the P3 Code desktop app on an Apple silicon Mac.");
+    }
+    return bridge;
+  };
+  return {
+    async status() {
+      const status = await bridgeOrThrow().getStatus();
+      return {
+        cached: status.state === "ready",
+        sizeBytes: status.state === "ready" ? status.sizeBytes : 0,
+        inProgress: status.state === "downloading" || status.state === "preparing",
+      };
+    },
+    // The desktop owns the download; follow its status until it settles.
+    async download(_modelId, onProgress) {
+      const bridge = bridgeOrThrow();
+      let status = await bridge.download();
+      for (;;) {
+        switch (status.state) {
+          case "ready":
+            return { sizeBytes: status.sizeBytes };
+          case "error":
+            throw new Error(status.message);
+          case "unavailable":
+            throw new Error(status.reason);
+          case "not-downloaded":
+            throw new PhononDownloadCancelledError();
+          case "downloading":
+          case "preparing": {
+            const progress = progressFor(status);
+            if (progress) onProgress?.(progress);
+            await wait(STATUS_POLL_MS);
+            status = await bridge.getStatus();
+          }
+        }
+      }
+    },
+    async deleteModel() {
+      await bridgeOrThrow().deleteModel();
+      return { freedBytes: 0 };
+    },
+    async cancelDownload() {
+      await bridgeOrThrow().cancelDownload();
+    },
+  };
+}
+
+export const phononTranscriptionClient = createPhononTranscriptionClient();
+
+/**
+ * 16 kHz mono PCM -> text through the desktop helper. Same contract as the
+ * worker transcriber: the helper call cannot be interrupted once sent, so
+ * cancellation is checked before starting and before resolving. Matches the
+ * engine-agnostic `transcribe(pcm, signal)` shape live partials schedule against.
+ */
+export async function transcribePcmWithPhonon(
+  pcm16kMono: Float32Array,
+  signal: AbortSignal,
+  bridge: ExowattPhononBridge | undefined = phononBridge(),
+): Promise<string> {
+  throwIfVoiceTranscriptionAborted(signal);
+  if (!bridge || !isPhononAvailable(bridge)) {
+    throw new VoiceTranscriptionError(
+      "transcription-failed",
+      "Phonon-2 needs the P3 Code desktop app on an Apple silicon Mac.",
+    );
+  }
+  try {
+    const { text } = await bridge.transcribe(pcm16kMono);
+    throwIfVoiceTranscriptionAborted(signal);
+    return text;
+  } catch (error) {
+    throwIfVoiceTranscriptionAborted(signal);
+    if (error instanceof VoiceTranscriptionError) throw error;
+    throw new VoiceTranscriptionError(
+      "transcription-failed",
+      "Phonon-2 transcription failed. Try again, or pick another model in Settings \u203a General \u203a Dictation.",
+      { cause: error },
+    );
+  }
+}
+
+/** For tests: forget the cached availability. */
+export function resetPhononAvailabilityForTests(): void {
+  cachedAvailability = undefined;
+}

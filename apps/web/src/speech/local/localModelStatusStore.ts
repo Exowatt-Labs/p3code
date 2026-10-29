@@ -6,6 +6,7 @@ import {
   type LocalTranscriptionClientLike,
 } from "./localTranscriptionClient";
 import { localVoiceModelDefinition } from "./models";
+import { PhononDownloadCancelledError, phononTranscriptionClient } from "./phononTranscription";
 import type { AggregatedDownloadProgress } from "./progressAggregator";
 
 export type LocalVoiceModelStatus =
@@ -65,8 +66,24 @@ function createDefaultReadyMarkerStore(): LocalVoiceReadyMarkerStore {
  * transcription once a model's status here is `"ready"`; otherwise it keeps
  * using cloud, per the design note).
  */
+type StatusStoreClient = LocalTranscriptionClientLike & {
+  readonly cancelDownload?: (modelId: ExowattLocalVoiceModel) => Promise<void>;
+};
+
+/** Sends each model to the client that runs it: Phonon-2 to the desktop, the rest to the worker. */
+export function routeLocalTranscriptionClient(
+  route: (modelId: ExowattLocalVoiceModel) => StatusStoreClient,
+): StatusStoreClient {
+  return {
+    status: (modelId) => route(modelId).status(modelId),
+    download: (modelId, onProgress) => route(modelId).download(modelId, onProgress),
+    deleteModel: (modelId) => route(modelId).deleteModel(modelId),
+    cancelDownload: async (modelId) => route(modelId).cancelDownload?.(modelId),
+  };
+}
+
 export class LocalModelStatusStore {
-  private readonly transcriptionClient: LocalTranscriptionClientLike;
+  private readonly transcriptionClient: StatusStoreClient;
   private readonly readyMarkers: LocalVoiceReadyMarkerStore;
   private readonly statuses = new Map<ExowattLocalVoiceModel, LocalVoiceModelStatus>();
   private readonly listeners = new Set<() => void>();
@@ -77,7 +94,7 @@ export class LocalModelStatusStore {
   private readonly inFlightRefreshes = new Map<ExowattLocalVoiceModel, Promise<void>>();
 
   constructor(
-    client: LocalTranscriptionClientLike,
+    client: StatusStoreClient,
     readyMarkers: LocalVoiceReadyMarkerStore = createDefaultReadyMarkerStore(),
   ) {
     this.transcriptionClient = client;
@@ -155,6 +172,11 @@ export class LocalModelStatusStore {
     this.set(modelId, { kind: "checking" });
     try {
       const result = await this.transcriptionClient.status(modelId);
+      if (result.inProgress) {
+        // Re-attach to a download that outlived a reload (Phonon-2's runs in the desktop).
+        void this.download(modelId);
+        return;
+      }
       const predictedVariant = result.backendVariant ?? UNSPECIFIED_BACKEND_VARIANT;
       const { variant, hasReadyMarker } = this.resolveReadyVariant(modelId, predictedVariant);
       // `result.cached` is true once a download starts, not once it
@@ -185,11 +207,21 @@ export class LocalModelStatusStore {
       this.readyMarkers.setItem(key, "1");
       this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
     } catch (error) {
+      if (error instanceof PhononDownloadCancelledError) {
+        this.set(modelId, { kind: "not-downloaded" });
+        return;
+      }
       this.set(modelId, {
         kind: "error",
         message: error instanceof Error ? error.message : "Could not download the local model.",
       });
     }
+  }
+
+  /** Only Phonon-2's desktop download can be cancelled; worker downloads cannot (see the Settings row). */
+  async cancelDownload(modelId: ExowattLocalVoiceModel): Promise<void> {
+    if (this.getSnapshot(modelId).kind !== "downloading") return;
+    await this.transcriptionClient.cancelDownload?.(modelId);
   }
 
   async delete(modelId: ExowattLocalVoiceModel): Promise<void> {
@@ -214,7 +246,13 @@ export class LocalModelStatusStore {
   }
 }
 
-export const localModelStatusStore = new LocalModelStatusStore(localTranscriptionClient);
+export const localModelStatusStore = new LocalModelStatusStore(
+  routeLocalTranscriptionClient((modelId) =>
+    localVoiceModelDefinition(modelId).runtime === "desktop-ane"
+      ? phononTranscriptionClient
+      : localTranscriptionClient,
+  ),
+);
 
 export function useLocalVoiceModelStatus(modelId: ExowattLocalVoiceModel): LocalVoiceModelStatus {
   return useSyncExternalStore(localModelStatusStore.subscribe, () =>

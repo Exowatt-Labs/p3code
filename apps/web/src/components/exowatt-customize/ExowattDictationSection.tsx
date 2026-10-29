@@ -11,6 +11,7 @@ import {
   localModelStatusStore,
   useLocalVoiceModelStatus,
 } from "../../speech/local/localModelStatusStore";
+import { isPhononAvailable, resolveLocalVoiceModel } from "../../speech/local/phononTranscription";
 import { progressPercent } from "../../speech/local/progressAggregator";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { searchableSetting } from "../settings/settingsSearch";
@@ -46,6 +47,9 @@ function modelStatusLabel(
     case "ready":
       return `Ready (${formatBytes(status.sizeBytes)})`;
     case "downloading": {
+      if (status.progress.phase === "preparing") {
+        return "Preparing for the Neural Engine (one time, about a minute)";
+      }
       const total = status.progress.total > 0 ? status.progress.total : definition.approxSizeBytes;
       const percent = total > 0 ? Math.round((status.progress.downloaded / total) * 100) : 0;
       return `Downloading ${percent}%`;
@@ -76,6 +80,8 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
     status.kind === "downloading" || status.kind === "deleting" || status.kind === "checking";
   const isReady = status.kind === "ready";
   const isDownloading = status.kind === "downloading";
+  const canCancel =
+    isDownloading && definition.runtime === "desktop-ane" && status.progress.phase !== "preparing";
   // No cancel action: transformers.js' `pipeline()` load has no abort signal
   // to hook into, so cancelling mid-download would mean either leaking the
   // in-flight fetch/parse work or tearing down the worker and losing whatever
@@ -86,7 +92,7 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
     <SettingsRow
       {...searchableSetting("dictation-model")}
       title={definition.label}
-      description={`${definition.language} \u00b7 ${definition.license} \u00b7 ~${formatBytes(
+      description={`${definition.runsOn ? `${definition.runsOn} \u00b7 ` : ""}${definition.language} \u00b7 ${definition.license} \u00b7 ~${formatBytes(
         definition.approxSizeBytes,
       )} \u00b7 ${modelStatusLabel(modelId, status)}`}
       control={
@@ -98,6 +104,14 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
             disabled={isBusy}
           >
             Delete
+          </Button>
+        ) : canCancel ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void localModelStatusStore.cancelDownload(modelId)}
+          >
+            Cancel
           </Button>
         ) : (
           <Button
@@ -134,7 +148,9 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
 
 export function ExowattDictationSection() {
   const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
-  const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
+  const localModelId = useClientSettings((settings) =>
+    resolveLocalVoiceModel(settings["exowatt.localVoiceModel"]),
+  );
   const livePreviewEnabled = useClientSettings((settings) => settings["exowatt.voiceLivePreview"]);
 
   return (
@@ -190,11 +206,13 @@ export function ExowattDictationSection() {
                 <SelectValue>{localVoiceModelDefinition(localModelId).label}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
-                {Object.values(LOCAL_VOICE_MODELS).map((model) => (
-                  <SelectItem hideIndicator key={model.id} value={model.id}>
-                    {model.label}
-                  </SelectItem>
-                ))}
+                {Object.values(LOCAL_VOICE_MODELS)
+                  .filter((model) => model.runtime !== "desktop-ane" || isPhononAvailable())
+                  .map((model) => (
+                    <SelectItem hideIndicator key={model.id} value={model.id}>
+                      {model.label}
+                    </SelectItem>
+                  ))}
               </SelectPopup>
             </Select>
           }

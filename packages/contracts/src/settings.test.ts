@@ -307,7 +307,8 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.sidebarNestDispatched"]).toBe(false);
     expect(settings["exowatt.sidebarProjectSort"]).toBe("activity");
     expect(settings["exowatt.voiceTranscriptionEngine"]).toBe("cloud");
-    expect(settings["exowatt.localVoiceModel"]).toBe("moonshine-base");
+    // Clients without Phonon-2 resolve this to Moonshine (resolveLocalVoiceModel).
+    expect(settings["exowatt.localVoiceModel"]).toBe("phonon-2");
     expect(settings["exowatt.voiceLivePreview"]).toBe(true);
   });
 
