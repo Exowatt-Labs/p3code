@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
-    items: [],
+    items: [
+      "Dictation can now run entirely on your own device: turn it on in Settings \u203a General \u203a Dictation, choose a model (Moonshine Base by default, or multilingual Whisper Large v3 Turbo), and it downloads once and works offline, with no server involved.",
+    ],
   },
   {
     version: "0.1.3-exowatt.197",
@@ -32,7 +34,6 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.3",
     items: [
       "Voice dictation now tells you when transcription fails instead of sitting on \"Transcribing\" and silently going nowhere. Cloud dictation is currently unavailable because the LLM gateway's speech model is rejecting audio on the provider side; you'll see that message rather than a blank composer.",
-      "Dictation can now run entirely on your own device: turn it on in Settings \u203a General \u203a Dictation, choose a model (Moonshine Base by default, or multilingual Whisper Large v3 Turbo), and it downloads once and works offline, with no server involved.",
     ],
   },
   {
