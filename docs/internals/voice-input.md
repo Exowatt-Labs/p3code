@@ -167,9 +167,9 @@ client, so it works with no gateway, on remote environments and offline.
     merged text is plain text, not the rich doc — the editor is disabled for
     the whole recording, so this is a preview, not a second renderer for
     marks or chips. The recording pill (`ExowattComposerSpeechButton.tsx`)
-    keeps only the waveform, timer, and controls; its accessible live
-    region still carries the full `partialText` as `aria-label` for
-    assistive tech, since the visual preview is `aria-hidden`.
+    keeps only the waveform, timer, and controls; its status region still
+    carries the full `partialText` as `aria-label`. The preview is exposed as
+    the read-only draft to assistive tech, and the frozen editor is `aria-hidden`.
 - **Settings location.** Lives in Settings › General › Dictation (not a
   dedicated top-level page), next to the other composer rows, since it is one
   more composer behavior rather than a new settings surface.
