@@ -25,6 +25,7 @@ import type {
   ExowattRemoteServerEvent,
   ExowattRemoteStockServerStopResult,
 } from "./exowatt.ts";
+import type { ExowattPhononBridge } from "./exowattPhonon.ts";
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -1079,6 +1080,8 @@ export interface DesktopBridge {
   ) => Promise<ExowattRemoteStockServerStopResult>;
   // Exowatt: reveals the desktop app's local log directory in the OS file manager.
   exowattOpenLogsDirectory?: () => Promise<boolean>;
+  // Exowatt: on-device Phonon-2 dictation (Apple silicon Macs).
+  exowattPhonon?: ExowattPhononBridge;
   // Exowatt: background remote server upgrades report here (toast).
   onExowattRemoteServerEvent?: (listener: (event: ExowattRemoteServerEvent) => void) => () => void;
   // Exowatt (dev builds only): install the worktree's packed server on a remote.

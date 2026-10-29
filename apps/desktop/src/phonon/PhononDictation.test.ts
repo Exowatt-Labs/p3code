@@ -1,0 +1,225 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Isolated temp dirs and a fake helper; no model or helper runs.
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  type PhononAvailability,
+  PhononDictation,
+  type PhononHelperHandle,
+  resolvePhononAvailability,
+} from "./PhononDictation.ts";
+import { PhononModelDownloader } from "./PhononModelDownloader.ts";
+import { deferred, fakeFetch, fakeModel, makeTempDir } from "./phononTestFixtures.ts";
+
+const model = fakeModel({
+  "manifest.json": "{}",
+  "decoder.bin": "decoder-bytes",
+});
+const tempDirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0).map((dir) => NodeFSP.rm(dir, { recursive: true, force: true })),
+  );
+});
+
+function fakeHelper() {
+  const ready = deferred<unknown>();
+  const exitListeners = new Set<(error: Error) => void>();
+  const transcribedPcm: number[][] = [];
+  const handle = {
+    ready: ready.promise,
+    isRunning: true as boolean,
+    transcribePcmFile: vi.fn(async (pcmPath: string) => {
+      const bytes = await NodeFSP.readFile(pcmPath);
+      transcribedPcm.push(
+        Array.from(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)),
+      );
+      return { text: "the purple hedgehog", ms: 11 };
+    }),
+    onExit: (listener: (error: Error) => void) => {
+      exitListeners.add(listener);
+      return () => exitListeners.delete(listener);
+    },
+    stop: vi.fn(() => {
+      handle.isRunning = false;
+      ready.reject(new Error("The Phonon helper exited (SIGTERM)"));
+    }),
+  } satisfies PhononHelperHandle;
+  return { handle, ready, transcribedPcm };
+}
+
+async function setup(
+  input: {
+    readonly availability?: PhononAvailability;
+    readonly gate?: Promise<void>;
+  } = {},
+) {
+  const rootDir = await makeTempDir();
+  tempDirs.push(rootDir);
+  const helpers: ReturnType<typeof fakeHelper>[] = [];
+  const helperStarts = Array.from({ length: 3 }, () => deferred<ReturnType<typeof fakeHelper>>());
+  const { fetch } = fakeFetch(model.bytes, (filePath) =>
+    filePath === "decoder.bin" && input.gate ? { gate: input.gate } : {},
+  );
+  const downloader = new PhononModelDownloader({
+    rootDir: NodePath.join(rootDir, "models"),
+    revision: "rev1",
+    files: model.files,
+    fileUrl: (file) => `fake://${encodeURIComponent(file.path)}`,
+    fetch,
+  });
+  const dictation = new PhononDictation({
+    availability: input.availability ?? { available: true },
+    downloader,
+    tempDir: NodePath.join(rootDir, "tmp"),
+    startHelper: () => {
+      const helper = fakeHelper();
+      helpers.push(helper);
+      helperStarts[helpers.length - 1]!.resolve(helper);
+      return helper.handle;
+    },
+  });
+  /** The n-th helper the service starts (0-based). */
+  const nthHelper = (n: number) => helperStarts[n]!.promise;
+  return { dictation, downloader, helpers, helperStarted: nthHelper(0), nthHelper, rootDir };
+}
+
+describe("resolvePhononAvailability", () => {
+  const capable = {
+    platform: "darwin",
+    arch: "arm64",
+    darwinRelease: "24.1.0",
+    helperPath: "/app/p3-phonon-helper",
+  } as const;
+
+  it("is available only on Apple silicon Macs with macOS 15 and the helper", () => {
+    expect(resolvePhononAvailability(capable)).toEqual({ available: true });
+    expect(resolvePhononAvailability({ ...capable, platform: "linux" }).available).toBe(false);
+    expect(resolvePhononAvailability({ ...capable, platform: "win32" }).available).toBe(false);
+    expect(resolvePhononAvailability({ ...capable, arch: "x64" }).available).toBe(false);
+    expect(resolvePhononAvailability({ ...capable, darwinRelease: "23.6.0" }).available).toBe(
+      false,
+    );
+    expect(resolvePhononAvailability({ ...capable, helperPath: null }).available).toBe(false);
+  });
+});
+
+it("reports unavailable and never downloads off capable Macs", async () => {
+  const { dictation, downloader } = await setup({
+    availability: { available: false, reason: "Phonon-2 needs macOS." },
+  });
+
+  expect(await dictation.download()).toEqual({
+    state: "unavailable",
+    reason: "Phonon-2 needs macOS.",
+  });
+  expect(await downloader.isComplete()).toBe(false);
+});
+
+it("moves from not-downloaded through downloading and preparing to ready", async () => {
+  const gate = deferred();
+  const { dictation, helperStarted } = await setup({ gate: gate.promise });
+
+  expect(await dictation.getStatus()).toEqual({
+    state: "not-downloaded",
+    totalBytes: model.files.reduce((total, file) => total + file.sizeBytes, 0),
+  });
+  expect((await dictation.download()).state).toBe("downloading");
+
+  gate.resolve();
+  const helper = await helperStarted;
+  expect(await dictation.getStatus()).toEqual({ state: "preparing" });
+
+  helper.ready.resolve({ loadMs: 60_000 });
+  await dictation.settled();
+  expect(await dictation.getStatus()).toMatchObject({ state: "ready" });
+});
+
+it("resumes Neural Engine preparation that an app quit interrupted", async () => {
+  const first = await setup();
+  await first.dictation.download();
+  await first.helperStarted;
+  first.dictation.dispose();
+  await first.dictation.settled();
+
+  // A fresh service over the same folder: downloaded, never prepared.
+  const restarted = new PhononDictation({
+    availability: { available: true },
+    downloader: first.downloader,
+    tempDir: NodePath.join(first.rootDir, "tmp"),
+    startHelper: () => {
+      const helper = fakeHelper();
+      helper.ready.resolve({});
+      return helper.handle;
+    },
+  });
+  expect(await restarted.getStatus()).toEqual({ state: "preparing" });
+  await restarted.settled();
+  expect((await restarted.getStatus()).state).toBe("ready");
+});
+
+it("surfaces a failed preparation and retries it with a fresh helper", async () => {
+  const { dictation, nthHelper } = await setup();
+  await dictation.download();
+  const first = await nthHelper(0);
+  first.ready.reject(new Error("Neural Engine compile failed"));
+  await dictation.settled();
+
+  expect(await dictation.getStatus()).toEqual({
+    state: "error",
+    message: "Neural Engine compile failed",
+  });
+  expect(first.handle.stop).toHaveBeenCalled();
+
+  await dictation.download();
+  (await nthHelper(1)).ready.resolve({});
+  await dictation.settled();
+  expect((await dictation.getStatus()).state).toBe("ready");
+});
+
+it("transcribes PCM through the helper via a temp file it removes afterwards", async () => {
+  const { dictation, helperStarted, rootDir } = await setup();
+  await dictation.download();
+  const helper = await helperStarted;
+  helper.ready.resolve({});
+  await dictation.settled();
+
+  const pcm = new Float32Array([0.25, -0.5, 1]);
+  const result = await dictation.transcribe(new Uint8Array(pcm.buffer));
+
+  expect(result).toEqual({ text: "the purple hedgehog", ms: 11 });
+  expect(helper.transcribedPcm).toEqual([[0.25, -0.5, 1]]);
+  expect(await NodeFSP.readdir(NodePath.join(rootDir, "tmp"))).toEqual([]);
+});
+
+it("refuses to transcribe before the model is ready", async () => {
+  const { dictation } = await setup();
+
+  await expect(dictation.transcribe(new Uint8Array(4))).rejects.toThrow(
+    "Phonon-2 is not ready on this Mac yet.",
+  );
+});
+
+it("cancels a download back to not-downloaded", async () => {
+  const gate = deferred();
+  const { dictation } = await setup({ gate: gate.promise });
+  await dictation.download();
+
+  const cancelled = dictation.cancelDownload();
+  gate.resolve();
+
+  expect((await cancelled).state).toBe("not-downloaded");
+});
+
+it("deletes the model, stops the helper, and can download again", async () => {
+  const { dictation, downloader, helperStarted } = await setup();
+  await dictation.download();
+  const helper = await helperStarted;
+  helper.ready.resolve({});
+  await dictation.settled();
+
+  expect((await dictation.deleteModel()).state).toBe("not-downloaded");
+  expect(helper.handle.stop).toHaveBeenCalled();
+  await expect(NodeFSP.stat(downloader.modelDir)).rejects.toThrow();
+});
