@@ -213,6 +213,14 @@ runs entirely on your device from then on — the recording never leaves it. You
 can delete a downloaded model from the same settings row to free its disk
 space.
 
+In the desktop app on a Mac with Apple silicon (macOS 15 or later), the default
+model is **Phonon-2**, an English model that runs on the Mac's Neural Engine and
+is more accurate and much faster than the others. After its download (about
+330 MB, which you can cancel and resume), the Mac prepares it for the Neural
+Engine once, which takes about a minute; dictation keeps using the gateway until
+the model row says **Ready**. Phonon-2's weights are licensed CC-BY-4.0 (see
+[Open source licenses](open-source-licenses.md)).
+
 With local transcription, the recording pill can also show a provisional
 preview of what it's hearing while you keep talking, so you can see dictation
 working in real time; your final transcript always replaces the preview once

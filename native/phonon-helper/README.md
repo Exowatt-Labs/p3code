@@ -5,7 +5,7 @@ P3 Code's on-device dictation helper for macOS 15+ on Apple silicon. It loads
 TDT 0.6B v3 derivative for the Apple Neural Engine) once and serves
 line-delimited JSON over stdio; the protocol is documented at the top of
 `Sources/p3-phonon-helper/main.swift`. The desktop main process owns it
-(`apps/desktop/src/exowatt/phonon/`), and the model itself is downloaded on
+(`apps/desktop/src/phonon/`), and the model itself is downloaded on
 demand, never bundled. See `docs/internals/voice-input.md`.
 
 Build: `swift build -c release --arch arm64` (the desktop artifact build does
@@ -42,4 +42,4 @@ package. It is linked statically into the helper.
 Download the new `phonon-coreml-src.tgz` from the model repository, check its
 SHA-256 against that revision's `SHA256SUMS`, replace the vendored files, and
 update the revision and file hashes pinned in
-`apps/desktop/src/exowatt/phonon/phononModelFiles.ts` together.
+`apps/desktop/src/phonon/phononModelFiles.ts` together.
