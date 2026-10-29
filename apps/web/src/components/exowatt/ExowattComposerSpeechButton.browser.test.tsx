@@ -38,4 +38,43 @@ describe("ComposerSpeechRecordingPill", () => {
     );
     await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
   });
+
+  it("shows the live dictation preview as provisional text, not the waveform", async () => {
+    const recordingWithPartial: VoiceInputState = {
+      phase: "recording",
+      error: null,
+      errorAction: null,
+      partialText: "the purple hedgehog ordered forty seven",
+    };
+    await using screen = await render(
+      <ComposerSpeechRecordingPill
+        state={recordingWithPartial}
+        progress={null}
+        level={0}
+        onStop={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await expect
+      .element(screen.getByTestId("voice-partial-text"))
+      .toHaveTextContent("the purple hedgehog ordered forty seven");
+  });
+
+  it("shows the waveform, not provisional text, while recording without a partial yet", async () => {
+    const recordingWithoutPartial: VoiceInputState = {
+      phase: "recording",
+      error: null,
+      errorAction: null,
+    };
+    await using screen = await render(
+      <ComposerSpeechRecordingPill
+        state={recordingWithoutPartial}
+        progress={null}
+        level={0}
+        onStop={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await expect.element(screen.getByTestId("voice-partial-text")).not.toBeInTheDocument();
+  });
 });

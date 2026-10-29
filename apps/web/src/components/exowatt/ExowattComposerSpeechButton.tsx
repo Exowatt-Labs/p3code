@@ -106,7 +106,7 @@ const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
   );
 });
 
-function RecordingStatus(props: { level: number }) {
+function RecordingStatus(props: { level: number; partialText: string | null }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   // oxlint-disable-next-line t3code/react-effect-budget -- ticks the recording clock while mounted
@@ -121,7 +121,20 @@ function RecordingStatus(props: { level: number }) {
 
   return (
     <>
-      <VoiceWaveform level={props.level} />
+      {props.partialText ? (
+        // Provisional preview only: never written into the composer draft (see
+        // docs/internals/voice-input.md "Streaming"). Replaces the waveform so
+        // the narrow pill has room for a few words of live text.
+        <span
+          data-testid="voice-partial-text"
+          title={props.partialText}
+          className="min-w-0 flex-1 truncate text-left text-xs text-secondary-label italic"
+        >
+          {props.partialText}
+        </span>
+      ) : (
+        <VoiceWaveform level={props.level} />
+      )}
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
       <span className="shrink-0 text-secondary-label text-xs tabular-nums">
         {formatElapsed(elapsedSeconds)}
@@ -140,16 +153,17 @@ export function ComposerSpeechStatus(props: {
   if (!presentation.status) return null;
   const isRecording = props.state.phase === "recording";
   const isError = props.state.phase === "error";
+  const partialText = props.state.phase === "recording" ? (props.state.partialText ?? null) : null;
 
   return (
     <div
       className="flex h-7 min-w-0 flex-1 items-center gap-2"
       role="status"
       aria-live={isRecording ? "off" : "polite"}
-      aria-label={presentation.status}
+      aria-label={partialText ?? presentation.status}
     >
       {isRecording ? (
-        <RecordingStatus level={props.level} />
+        <RecordingStatus level={props.level} partialText={partialText} />
       ) : (
         <Tooltip>
           <TooltipTrigger
