@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.199",
+    date: "2026-10-29",
+    upstream: "0.1.3",
     items: [
       "Dictation can now run entirely on your own device: turn it on in Settings \u203a General \u203a Dictation, choose a model (Moonshine Base by default, or multilingual Whisper Large v3 Turbo), and it downloads once and works offline, with no server involved.",
     ],
