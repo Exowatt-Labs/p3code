@@ -2,7 +2,10 @@
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { VoiceTranscriptionHttpError } from "@t3tools/client-runtime/state/exowatt-voice-transcription";
 import type { VoiceRecorder, VoiceTranscriber } from "@t3tools/client-runtime/voice-input";
-import type { ExowattLocalVoiceModel, ExowattVoiceTranscriptionEngine } from "@t3tools/contracts/settings";
+import type {
+  ExowattLocalVoiceModel,
+  ExowattVoiceTranscriptionEngine,
+} from "@t3tools/contracts/settings";
 
 import workletUrl from "./pcmWorklet.ts?worker&url";
 import { isLocalVoiceModelReady } from "./local/localModelStatusStore";

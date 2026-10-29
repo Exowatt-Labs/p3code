@@ -31,9 +31,9 @@ it("throws cancelled without calling the worker when already aborted", async () 
   const controller = new AbortController();
   controller.abort();
 
-  await expect(transcribeWavLocally("moonshine-base", wav, controller.signal)).rejects.toMatchObject(
-    { code: "cancelled" },
-  );
+  await expect(
+    transcribeWavLocally("moonshine-base", wav, controller.signal),
+  ).rejects.toMatchObject({ code: "cancelled" });
   expect(transcribe).not.toHaveBeenCalled();
 });
 
@@ -54,7 +54,10 @@ it("wraps a worker failure as a transcription-failed VoiceTranscriptionError", a
 
   await expect(
     transcribeWavLocally("moonshine-base", wav, new AbortController().signal),
-  ).rejects.toMatchObject({ code: "transcription-failed", message: expect.stringContaining("Local transcription failed") });
+  ).rejects.toMatchObject({
+    code: "transcription-failed",
+    message: expect.stringContaining("Local transcription failed"),
+  });
 });
 
 it("passes a VoiceTranscriptionError from the worker straight through", async () => {

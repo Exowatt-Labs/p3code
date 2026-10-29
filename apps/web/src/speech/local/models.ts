@@ -1,12 +1,7 @@
 import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
 
-/**
- * Per-module-file dtype selection transformers.js' `pipeline()` accepts
- * directly. Kept as a plain `Record<string, string>` here (rather than
- * importing transformers.js' own `DataType` union) so this module stays
- * loadable outside the lazy `@huggingface/transformers` chunk; the worker
- * casts it at the one call site that needs the narrower type.
- */
+// Plain string record, not transformers.js' own `DataType` union, so this
+// module stays loadable outside the lazy `@huggingface/transformers` chunk.
 export type LocalVoiceModelDtypeConfig = Record<string, string>;
 
 export type LocalVoiceModelDefinition = {

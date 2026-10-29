@@ -114,10 +114,7 @@ export const DEFAULT_EXOWATT_VOICE_TRANSCRIPTION_ENGINE: ExowattVoiceTranscripti
 
 // The on-device model local dictation downloads and runs. See
 // apps/web/src/speech/local/models.ts for the registry these ids resolve to.
-export const ExowattLocalVoiceModel = Schema.Literals([
-  "moonshine-base",
-  "whisper-large-v3-turbo",
-]);
+export const ExowattLocalVoiceModel = Schema.Literals(["moonshine-base", "whisper-large-v3-turbo"]);
 export type ExowattLocalVoiceModel = typeof ExowattLocalVoiceModel.Type;
 export const DEFAULT_EXOWATT_LOCAL_VOICE_MODEL: ExowattLocalVoiceModel = "moonshine-base";
 

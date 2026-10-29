@@ -1,8 +1,6 @@
 /// <reference lib="webworker" />
-// This file is the Web Worker entry point (see `localTranscriptionClient.ts`).
-// `@huggingface/transformers` is only imported inside `loadTransformers()`, so
-// it - and onnxruntime-web - become a chunk Vite only loads once a user
-// actually turns local transcription on, never on first page load.
+// `@huggingface/transformers` is only imported inside `loadTransformers()` so
+// it (and onnxruntime-web) stay a lazy chunk, not part of the initial bundle.
 import type { ExowattLocalVoiceModel } from "@t3tools/contracts/settings";
 
 import { detectLocalVoiceDeviceCapabilities, resolveLocalVoiceBackend } from "./deviceCapabilities";
@@ -48,6 +46,7 @@ async function loadTransformers(): Promise<TransformersModule> {
 }
 
 function post(message: LocalVoiceWorkerResponse): void {
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Worker.postMessage has no targetOrigin param; that's window.postMessage only
   self.postMessage(message);
 }
 
@@ -98,8 +97,7 @@ async function ensurePipeline(
   };
   const asrPipeline = (await transformers.pipeline("automatic-speech-recognition", model.repo, {
     device,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see AsrPipeline's note above
-    dtype: dtype as any,
+    dtype: dtype as never,
     ...(reportProgress ? { progress_callback: progressCallback } : {}),
   })) as unknown as AsrPipeline;
   loadedPipelines.set(model.id, asrPipeline);

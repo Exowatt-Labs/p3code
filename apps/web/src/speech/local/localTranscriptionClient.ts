@@ -115,6 +115,7 @@ export class LocalTranscriptionClient {
         reject,
         ...(onProgress ? { onProgress } : {}),
       });
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Worker.postMessage has no targetOrigin param; that's window.postMessage only
       worker.postMessage({ ...request, id } as LocalVoiceWorkerRequest);
     });
   }

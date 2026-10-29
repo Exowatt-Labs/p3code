@@ -539,9 +539,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "dictation-model",
     title: "Local dictation model",
     to: "/settings/general",
-    searchTerms: [
-      "voice input speech transcription moonshine whisper download delete model size",
-    ],
+    searchTerms: ["voice input speech transcription moonshine whisper download delete model size"],
   },
   {
     id: "composer-collapse",

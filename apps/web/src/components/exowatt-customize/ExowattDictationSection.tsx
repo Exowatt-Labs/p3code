@@ -65,6 +65,7 @@ function LocalModelRow({ modelId }: { readonly modelId: ExowattLocalVoiceModel }
   const definition = localVoiceModelDefinition(modelId);
   const status = useLocalVoiceModelStatus(modelId);
 
+  // oxlint-disable-next-line t3code/react-effect-budget -- synchronizes with Cache Storage, outside React
   useEffect(() => {
     if (status.kind === "unknown") void localModelStatusStore.refresh(modelId);
   }, [modelId, status.kind]);

@@ -7,13 +7,9 @@ import {
 import { decodeMonoPcmWav } from "../pcmWav";
 import { localTranscriptionClient } from "./localTranscriptionClient";
 
-/**
- * Decodes the already-recorded WAV and runs it through the local worker.
- * Mirrors the Apple binding's cancellation shape: check before starting (the
- * inference call itself cannot be interrupted once started), then again
- * before resolving, so a cancellation that lands mid-transcription still
- * settles as `"cancelled"` instead of handing back a stale transcript.
- */
+// Checks cancellation before starting and before resolving (the inference
+// call itself cannot be interrupted once started), mirroring the Apple
+// binding, so a late cancellation never hands back a stale transcript.
 export async function transcribeWavLocally(
   modelId: ExowattLocalVoiceModel,
   wav: Uint8Array,
@@ -26,9 +22,13 @@ export async function transcribeWavLocally(
   try {
     ({ sampleRate, samples } = decodeMonoPcmWav(wav));
   } catch (error) {
-    throw new VoiceTranscriptionError("transcription-failed", "Could not read the recorded audio.", {
-      cause: error,
-    });
+    throw new VoiceTranscriptionError(
+      "transcription-failed",
+      "Could not read the recorded audio.",
+      {
+        cause: error,
+      },
+    );
   }
   throwIfVoiceTranscriptionAborted(signal);
 

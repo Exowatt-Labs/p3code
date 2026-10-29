@@ -35,7 +35,6 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const engine = useClientSettings((settings) => settings["exowatt.voiceTranscriptionEngine"]);
   const localModelId = useClientSettings((settings) => settings["exowatt.localVoiceModel"]);
   const latestVoiceSettingsRef = useRef({ engine, localModelId });
-  latestVoiceSettingsRef.current = { engine, localModelId };
   const [controllerState, setControllerState] = useState({
     prepared,
     value: INITIAL_STATE,
@@ -54,6 +53,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   // oxlint-disable-next-line t3code/react-effect-budget -- the recorder's callbacks read the latest draft
   useLayoutEffect(() => {
     latestInputRef.current = input;
+    latestVoiceSettingsRef.current = { engine, localModelId };
     const revision = revisionRef.current;
     if (revision.ownerKey !== input.ownerKey || revision.text !== input.draftText) {
       revisionRef.current = {
@@ -62,7 +62,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         revision: revision.revision + 1,
       };
     }
-  }, [input]);
+  }, [input, engine, localModelId]);
 
   // oxlint-disable-next-line t3code/react-effect-budget -- owns the microphone controller for the connection
   useEffect(() => {

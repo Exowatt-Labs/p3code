@@ -24,12 +24,12 @@ const UNKNOWN_STATUS: LocalVoiceModelStatus = { kind: "unknown" };
  * using cloud, per the design note).
  */
 export class LocalModelStatusStore {
-  private readonly client: LocalTranscriptionClientLike;
+  private readonly transcriptionClient: LocalTranscriptionClientLike;
   private readonly statuses = new Map<ExowattLocalVoiceModel, LocalVoiceModelStatus>();
   private readonly listeners = new Set<() => void>();
 
   constructor(client: LocalTranscriptionClientLike) {
-    this.client = client;
+    this.transcriptionClient = client;
   }
 
   private emit(): void {
@@ -56,12 +56,16 @@ export class LocalModelStatusStore {
 
   async refresh(modelId: ExowattLocalVoiceModel): Promise<void> {
     const current = this.getSnapshot(modelId);
-    if (current.kind === "checking" || current.kind === "downloading" || current.kind === "deleting") {
+    if (
+      current.kind === "checking" ||
+      current.kind === "downloading" ||
+      current.kind === "deleting"
+    ) {
       return;
     }
     this.set(modelId, { kind: "checking" });
     try {
-      const result = await this.client.status(modelId);
+      const result = await this.transcriptionClient.status(modelId);
       this.set(
         modelId,
         result.cached ? { kind: "ready", sizeBytes: result.sizeBytes } : { kind: "not-downloaded" },
@@ -79,7 +83,7 @@ export class LocalModelStatusStore {
     if (current.kind === "downloading" || current.kind === "ready") return;
     this.set(modelId, { kind: "downloading", progress: { downloaded: 0, total: 0 } });
     try {
-      const result = await this.client.download(modelId, (progress) => {
+      const result = await this.transcriptionClient.download(modelId, (progress) => {
         this.set(modelId, { kind: "downloading", progress });
       });
       this.set(modelId, { kind: "ready", sizeBytes: result.sizeBytes });
@@ -96,7 +100,7 @@ export class LocalModelStatusStore {
     if (current.kind === "deleting" || current.kind === "not-downloaded") return;
     this.set(modelId, { kind: "deleting" });
     try {
-      await this.client.deleteModel(modelId);
+      await this.transcriptionClient.deleteModel(modelId);
       this.set(modelId, { kind: "not-downloaded" });
     } catch (error) {
       this.set(modelId, {
