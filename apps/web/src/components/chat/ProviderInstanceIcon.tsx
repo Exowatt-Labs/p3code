@@ -10,7 +10,7 @@ import { ProviderDriverKind } from "@t3tools/contracts";
 import { AntigravityIcon, ClaudeAI, Icon, OpenAI } from "../Icons";
 
 import { cn } from "~/lib/utils";
-import { piClient } from "@t3tools/provider-pi/client";
+import { phiIcon } from "@t3tools/provider-pi/client";
 import { providerClients } from "../settings/providerDriverMeta";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
 import {
@@ -31,13 +31,12 @@ const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string
   [ProviderDriverKind.make("antigravity")]: "text-[#5b87bf]",
 };
 
-// exowatt: Phi is built on the Pi adapter and shares Pi's icon and colors.
+// exowatt: Phi is built on the Pi adapter but draws its own φ icon in Pi's colors.
 const PHI_DRIVER_KIND = ProviderDriverKind.make("phi");
 
 function providerPackageIcon(driverKind: ProviderDriverKind) {
   return (
-    providerClients.get(driverKind)?.icon ??
-    (driverKind === PHI_DRIVER_KIND ? piClient.icon : undefined)
+    providerClients.get(driverKind)?.icon ?? (driverKind === PHI_DRIVER_KIND ? phiIcon : undefined)
   );
 }
 
