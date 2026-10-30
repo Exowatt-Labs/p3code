@@ -1,5 +1,6 @@
 import {
   CommandId,
+  EXOWATT_THREADS_FORWARDABLE_TOOLS,
   EnvironmentId,
   MessageId,
   type OrchestrationV2ConversationMessage,
@@ -24,8 +25,11 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import { Tool } from "effect/ai";
 
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as PeerEnvironments from "../../../exowattPeerEnvironments/PeerEnvironments.ts";
 import {
   OrchestratorCommandRejectedError,
   OrchestratorDispatchError,
@@ -49,6 +53,7 @@ import {
   threadsThreadStatus,
   threadsTranscriptPage,
 } from "./handlers.ts";
+import { ThreadsToolkit } from "./tools.ts";
 
 const NOW = DateTime.makeUnsafe("2026-09-15T12:00:00.000Z");
 const LATER = DateTime.makeUnsafe("2026-09-15T12:05:00.000Z");
@@ -59,6 +64,14 @@ const RUN = RunId.make("run-1");
 const CODEX = ProviderInstanceId.make("codex");
 const MODEL = { instanceId: CODEX, model: "gpt-5.4" };
 const environmentId = EnvironmentId.make("environment-threads-test");
+const PEER = EnvironmentId.make("environment-peer");
+
+interface PeerCall {
+  readonly environmentId: EnvironmentId;
+  readonly tool: string;
+  readonly args: Readonly<Record<string, unknown>>;
+  readonly timeoutMs: number;
+}
 
 const makeShell = (
   id: ThreadId,
@@ -165,6 +178,8 @@ interface HarnessOptions {
   readonly projectDefaultModel?: typeof MODEL | null;
   /** When set, every orchestrator write (dispatch, send, interrupt, launch) fails with it. */
   readonly writeFailure?: unknown;
+  /** What the linked peer `PEER` answers to a forwarded call, in wire form. */
+  readonly peerAnswer?: (tool: string) => unknown;
 }
 
 const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessOptions = {}) {
@@ -177,6 +192,7 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
   const sends = yield* Ref.make<ReadonlyArray<Record<string, unknown>>>([]);
   const launches = yield* Ref.make<ReadonlyArray<ThreadLaunch.ThreadLaunchInput>>([]);
   const recordReads = yield* Ref.make(0);
+  const peerCalls = yield* Ref.make<ReadonlyArray<PeerCall>>([]);
   const events = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
 
   const records = {
@@ -256,8 +272,49 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
     }),
     Layer.mock(ThreadSearch.ThreadSearch)({}),
     Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({
+      getEnvironmentId: Effect.succeed(environmentId),
+      getDescriptor: Effect.succeed({
+        environmentId,
+        label: "Mac",
+        serverVersion: "1.0.0",
+      } as never),
+    }),
+    Layer.mock(PeerEnvironments.PeerEnvironments)({
+      list: Effect.succeed({
+        enabled: true,
+        links: [
+          {
+            environmentId: PEER,
+            label: "devbox",
+            httpBaseUrl: "http://127.0.0.1:4000",
+            linkedAt: "2026-09-15T12:00:00.000Z",
+            expiresAt: "2026-10-15T12:00:00.000Z",
+            lastError: "environment devbox is unreachable (connection failed)",
+          },
+        ],
+      }),
+      callTool: (target, tool, args, callOptions) =>
+        Effect.gen(function* () {
+          yield* Ref.update(peerCalls, (calls) => [
+            ...calls,
+            { environmentId: target, tool, args, timeoutMs: callOptions.timeoutMs },
+          ]);
+          if (target !== PEER) {
+            return yield* new PeerEnvironments.PeerEnvironmentNotLinkedError({
+              environmentId: target,
+              linkedIds: [PEER],
+            });
+          }
+          return {
+            value: options.peerAnswer?.(tool) ?? null,
+            label: "devbox",
+            serverVersion: "0.9.0",
+          };
+        }),
+    }),
   );
-  return { layer, shells, commands, sends, launches, recordReads, events };
+  return { layer, shells, commands, sends, launches, recordReads, events, peerCalls };
 });
 
 // Pure projections.
@@ -516,6 +573,8 @@ const run = <A, E>(
     | ThreadSearch.ThreadSearch
     | ProjectService.ProjectService
     | CheckpointDiffQuery.CheckpointDiffQuery
+    | ServerEnvironment.ServerEnvironment
+    | PeerEnvironments.PeerEnvironments
   >,
 ) =>
   effect.pipe(
@@ -950,4 +1009,180 @@ describe("Threads toolkit handlers", () => {
       assert.strictEqual(result.summary, `failed: "Thread ${WORKER}": boom`);
     }),
   );
+});
+
+describe("Threads toolkit forwarding to linked environments", () => {
+  const remoteStatus = threadsThreadStatus(makeShell(WORKER, { title: "On the devbox" }));
+
+  it.effect("forwards to a linked peer with environmentId stripped and decodes its answer", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ peerAnswer: () => remoteStatus });
+      const status = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_status({ threadId: WORKER, environmentId: PEER }),
+      );
+      assert.strictEqual(status.title, "On the devbox");
+      const calls = yield* Ref.get(harness.peerCalls);
+      assert.deepStrictEqual(
+        calls.map(({ environmentId: target, tool, args, timeoutMs }) => ({
+          target,
+          tool,
+          args,
+          timeoutMs,
+        })),
+        [{ target: PEER, tool: "thread_status", args: { threadId: WORKER }, timeoutMs: 60_000 }],
+      );
+    }),
+  );
+
+  it.effect("runs locally without environmentId or with this environment's own id", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ peerAnswer: () => remoteStatus });
+      const omitted = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_status({ threadId: WORKER }),
+      );
+      const own = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_status({ threadId: WORKER, environmentId }),
+      );
+      assert.strictEqual(omitted.title, `Thread ${WORKER}`);
+      assert.strictEqual(own.title, `Thread ${WORKER}`);
+      assert.deepStrictEqual(yield* Ref.get(harness.peerCalls), []);
+    }),
+  );
+
+  it.effect("names the linked environments when the id is not one of them", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const error = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_list({ environmentId: EnvironmentId.make("environment-gone") }),
+      ).pipe(Effect.flip);
+      assert.strictEqual(error.tool, "thread_list");
+      assert.include(error.detail, "environment-gone is not linked");
+      assert.include(error.detail, PEER);
+    }),
+  );
+
+  it.effect("reports version skew instead of returning a mistyped answer", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ peerAnswer: () => ({ threads: "not a list" }) });
+      const error = yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_list({ environmentId: PEER }),
+      ).pipe(Effect.flip);
+      assert.include(error.detail, "does not understand");
+      assert.include(error.detail, "1.0.0");
+      assert.include(error.detail, "0.9.0");
+    }),
+  );
+
+  it.effect("refuses to forward without the command-center capability", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ peerAnswer: () => remoteStatus });
+      const error = yield* run(
+        harness,
+        providerScope([]),
+        threadsHandlers.thread_status({ threadId: WORKER, environmentId: PEER }),
+      ).pipe(Effect.flip);
+      assert.include(error.detail, "command-center");
+      assert.deepStrictEqual(yield* Ref.get(harness.peerCalls), []);
+    }),
+  );
+
+  it.effect("caps a forwarded thread_create at the calling thread's runtime mode", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        shells: [makeShell(RELAY, { runtimeMode: "approval-required" }), makeShell(WORKER)],
+        peerAnswer: () => ({ threadId: WORKER, title: "Remote", messageId: "m-1", runId: null }),
+      });
+      yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_create({
+          text: "Do the thing",
+          projectId: PROJECT_ID,
+          runtimeMode: "full-access",
+          environmentId: PEER,
+        }),
+      );
+      yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_create({
+          text: "And this",
+          projectId: PROJECT_ID,
+          environmentId: PEER,
+        }),
+      );
+      yield* run(
+        harness,
+        environmentScope(),
+        threadsHandlers.thread_create({
+          text: "From outside",
+          projectId: PROJECT_ID,
+          runtimeMode: "auto",
+          environmentId: PEER,
+        }),
+      );
+      const modes = (yield* Ref.get(harness.peerCalls)).map((call) => call.args.runtimeMode);
+      assert.deepStrictEqual(modes, ["approval-required", "approval-required", "auto"]);
+      assert.deepStrictEqual(yield* Ref.get(harness.launches), []);
+    }),
+  );
+
+  it.effect("gives a forwarded thread_listen its own wait plus headroom", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        peerAnswer: () => ({
+          threadId: WORKER,
+          milestone: "finished",
+          summary: "finished",
+          status: remoteStatus,
+          waitedMs: 5,
+        }),
+      });
+      yield* run(
+        harness,
+        providerScope(),
+        threadsHandlers.thread_listen({ threadId: WORKER, timeoutMs: 1_000, environmentId: PEER }),
+      );
+      assert.deepStrictEqual(
+        (yield* Ref.get(harness.peerCalls)).map((call) => call.timeoutMs),
+        [31_000],
+      );
+    }),
+  );
+
+  it.effect("environment_list shows this environment and its peers without tokens", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const listed = yield* run(harness, environmentScope(), threadsHandlers.environment_list({}));
+      assert.deepStrictEqual(listed.local, { environmentId, label: "Mac" });
+      assert.strictEqual(listed.linkingEnabled, true);
+      assert.deepStrictEqual(
+        listed.peers.map((peer) => [peer.environmentId, peer.label, peer.lastError]),
+        [[PEER, "devbox", "environment devbox is unreachable (connection failed)"]],
+      );
+      assert.notProperty(listed.peers[0], "token");
+    }),
+  );
+
+  it("only the forwardable tools accept environmentId", () => {
+    const forwardable = new Set<string>(EXOWATT_THREADS_FORWARDABLE_TOOLS);
+    for (const [name, tool] of Object.entries(ThreadsToolkit.tools)) {
+      const schema = Tool.getJsonSchema(tool) as { properties?: Record<string, unknown> };
+      assert.strictEqual(
+        Object.hasOwn(schema.properties ?? {}, "environmentId"),
+        forwardable.has(name),
+        name,
+      );
+    }
+  });
 });

@@ -57,6 +57,13 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
+import {
+  ExowattPeerEnvironmentLink,
+  ExowattPeerEnvironmentLinkInput,
+  ExowattPeerEnvironmentList,
+  ExowattPeerEnvironmentParams,
+  ExowattPeerEnvironmentRemoveResult,
+} from "./exowattPeerEnvironments.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
   PullRequestDiffInput,
@@ -126,6 +133,8 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "orchestration_thread_snapshot_failed",
   "orchestration_thread_bounded_snapshot_failed",
   "orchestration_thread_history_failed",
+  // exowatt: the peer-environment link store.
+  "peer_environments_failed",
   "internal_error",
 ]);
 export type EnvironmentInternalErrorReason = typeof EnvironmentInternalErrorReason.Type;
@@ -856,6 +865,40 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.patch("webhookPatch", WEBHOOK_PATH, webhookEndpoint))
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint)) {}
 
+// exowatt: links to the user's other environments for the Threads MCP tools. Every endpoint
+// needs `access:write`; `PUT` answers 409 while `exowattCrossEnvironmentAgentTools` is off.
+const ExowattPeerEnvironmentsErrors = [
+  EnvironmentHttpBadRequestError,
+  EnvironmentHttpConflictError,
+  EnvironmentScopeRequiredError,
+  EnvironmentInternalError,
+] as const;
+
+class ExowattPeerEnvironmentsHttpApi extends HttpApiGroup.make("exowattPeerEnvironments")
+  .add(
+    HttpApiEndpoint.get("list", "/api/exowatt/peer-environments", {
+      headers: OptionalBearerHeaders,
+      success: ExowattPeerEnvironmentList,
+      error: ExowattPeerEnvironmentsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.put("upsert", "/api/exowatt/peer-environments", {
+      headers: OptionalBearerHeaders,
+      payload: ExowattPeerEnvironmentLinkInput,
+      success: ExowattPeerEnvironmentLink,
+      error: ExowattPeerEnvironmentsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/api/exowatt/peer-environments/:environmentId", {
+      headers: OptionalBearerHeaders,
+      params: ExowattPeerEnvironmentParams,
+      success: ExowattPeerEnvironmentRemoveResult,
+      error: ExowattPeerEnvironmentsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -864,4 +907,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentConnectHttpApi)
-  .add(EnvironmentWebhooksHttpApi) {}
+  .add(EnvironmentWebhooksHttpApi)
+  .add(ExowattPeerEnvironmentsHttpApi) {}
