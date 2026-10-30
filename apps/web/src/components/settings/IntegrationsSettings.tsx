@@ -1143,6 +1143,28 @@ function AgentP3ToolsSetting() {
   );
 }
 
+function CrossEnvironmentAgentToolsSetting() {
+  const enabled = usePrimarySettings((settings) => settings.exowattCrossEnvironmentAgentTools);
+  const updateSettings = useUpdatePrimarySettings();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("cross-environment-agent-tools")}
+      title="Agents reach my other environments"
+      description="Agents on this machine can list, read, message and start threads on your other connected P3 environments; each environment shows the link under Authorized Clients."
+      control={
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ exowattCrossEnvironmentAgentTools: Boolean(checked) })
+          }
+          aria-label="Agents reach my other environments"
+        />
+      }
+    />
+  );
+}
+
 function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled: boolean }) {
   const autoShow = useClientSettings((settings) => settings.browserAutoShowFloatingPreview);
   const updateSettings = useUpdatePrimarySettings();
@@ -1659,6 +1681,7 @@ export function IntegrationsSettingsPanel() {
       {/* Exowatt: server-authoritative like agent browser access. */}
       <SettingsSection id="agent-tools" title="Agent tools">
         <AgentP3ToolsSetting />
+        {isElectron ? <CrossEnvironmentAgentToolsSetting /> : null}
       </SettingsSection>
       <SettingsSection id="browser" title="Browser">
         <AgentBrowserAccessSetting />

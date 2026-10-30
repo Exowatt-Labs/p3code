@@ -832,6 +832,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "cross-environment-agent-tools",
+    title: "Agents reach my other environments",
+    to: "/settings/integrations",
+    desktopOnly: true,
+    searchTerms: ["mcp agents remote connected threads link other environment ssh bearer"],
+  },
+  {
     id: "agent-browser-access",
     title: "Agent browser access",
     to: "/settings/integrations",

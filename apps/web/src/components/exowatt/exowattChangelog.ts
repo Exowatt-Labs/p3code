@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
-    items: [],
+    items: [
+      "Desktop agents can now reach threads on your other connected P3 environments. Turn on Settings › Integrations › Agents reach my other environments to let them list, read, message and start threads there; linked sessions appear under Authorized Clients on each environment.",
+    ],
   },
   {
     version: "0.1.3-exowatt.207",
