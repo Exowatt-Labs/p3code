@@ -141,6 +141,26 @@ Typical flow for an agent: `project_list` → `thread_create` → `thread_listen
 
 The tables above are exactly what `tools/list` returns to an agent token, and what P3's own in-app agent sessions get as well. The browser-preview tools (`preview_*`) that in-app sessions use need a provider session bound to a browser tab, so they are the one group an agent token does not get.
 
+## Reach your other environments
+
+If the desktop app connects to more than one P3 server — your laptop and a devbox, say — agents on this machine can work with threads on the others too. Turn on Settings › Integrations › **Agents reach my other environments** (off by default, desktop app only).
+
+While it is on, the desktop app links each environment it is connected to over SSH or a paired bearer session. For each one it creates a session on that environment that can only read and operate threads, labelled `p3-peer:<this environment>` in that environment's Settings › Authorized Clients. Revoke it there to cut the link; turning the switch off drops every link at once. Agents never see the credential.
+
+Agents then:
+
+1. Call `environment_list` to see this environment and the linked ones.
+2. Pass `environmentId` to `project_list`, `thread_list`, `thread_search`, `thread_status`, `thread_detail`, `thread_transcript`, `thread_summaries`, `thread_listen`, `thread_forward` or `thread_create`.
+
+Every other tool works only on the environment the agent runs on. A thread an agent starts elsewhere runs at no higher permission level than that agent's own thread. `thread_create` on another environment needs that environment's `projectId`, so call `project_list` with the same `environmentId` first.
+
+Good to know:
+
+- An SSH-connected environment is reachable only while the desktop app holds its connection open; otherwise the tool says the environment is unreachable.
+- Links renew automatically while the desktop app runs. If a tool says a link expired or was revoked, reopen the desktop app.
+- The other environment must run a P3 build that has these tools; an older one is reported by name rather than failing silently.
+- Relay-connected environments are not linked yet.
+
 ## 5. Revoke
 
 ```bash
