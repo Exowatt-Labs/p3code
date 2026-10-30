@@ -645,6 +645,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const showWorkspaceStateCallouts = useClientSettings(
     (settings) => settings["exowatt.workspaceStateCallouts"],
   );
+  const showPhiMcpNotices = useClientSettings((settings) => settings["exowatt.phiMcpNotices"]);
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
     latestRun,
@@ -660,6 +661,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     threadStartCheckpointReady,
     availableRevertTurnCounts,
     showWorkspaceStateCallouts,
+    showPhiMcpNotices,
     worktreeSetup,
   });
   const rows = useStableRows(rawRows, listIdentityKey);

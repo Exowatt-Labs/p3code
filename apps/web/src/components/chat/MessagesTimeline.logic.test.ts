@@ -4293,6 +4293,35 @@ describe("workspace-state rows", () => {
     ).not.toContain("workspace-state-entry");
   });
 
+  it("hides Phi MCP notices when turned off, keeping other notices", () => {
+    const notice = (id: string, label: string) => ({
+      id,
+      kind: "work" as const,
+      createdAt: "2026-01-01T00:00:01Z",
+      entry: {
+        id,
+        createdAt: "2026-01-01T00:00:01Z",
+        label,
+        tone: "info" as const,
+        itemType: "system_notice" as const,
+      },
+    });
+    const ids = (showPhiMcpNotices?: boolean) =>
+      deriveMessagesTimelineRows({
+        timelineEntries: [
+          notice("mcp", "\u2713 MCP connected \u2014 1 server, 62 tools ready"),
+          notice("fallback", "Phi rerouted to anthropic/x"),
+        ],
+        isWorking: false,
+        activeTurnStartedAt: null,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        ...(showPhiMcpNotices === undefined ? {} : { showPhiMcpNotices }),
+      }).map((row) => row.id);
+    expect(ids()).toEqual(["mcp", "fallback"]);
+    expect(ids(false)).toEqual(["fallback"]);
+  });
+
   it("drops a question the reply above already asks, ignoring markdown", () => {
     expect(showsQuestion("Done for now.")).toBe(true);
     expect(showsQuestion("👉 **Merge   the PR?**\n\nDetails follow.")).toBe(false);

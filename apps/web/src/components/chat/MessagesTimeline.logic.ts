@@ -1414,6 +1414,8 @@ export function deriveMessagesTimelineRows(input: {
   availableRevertTurnCounts?: ReadonlySet<number> | undefined;
   /** Client-local display preference; turn items remain available when turned back on. */
   showWorkspaceStateCallouts?: boolean;
+  /** Client-local display preference for Phi's MCP connection notices. */
+  showPhiMcpNotices?: boolean;
   /** Task ids of subagents still working, used by the active tool indicator. */
   liveAgentTaskIds?: ReadonlySet<string> | undefined;
   worktreeSetup?: WorktreeSetupSnapshot | null;
@@ -1793,6 +1795,13 @@ export function deriveMessagesTimelineRows(input: {
     }
 
     if (timelineEntry.kind === "work") {
+      if (
+        input.showPhiMcpNotices === false &&
+        timelineEntry.entry.itemType === "system_notice" &&
+        /\bmcp\b/i.test(timelineEntry.entry.label)
+      ) {
+        continue;
+      }
       if (
         (timelineEntry.entry.runId != null && failedRunIds.has(timelineEntry.entry.runId)) ||
         (timelineEntry.entry.itemType === "error" &&
