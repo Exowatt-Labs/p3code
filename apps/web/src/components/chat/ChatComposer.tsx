@@ -333,6 +333,7 @@ export interface ChatComposerHandle {
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
+  toggleVoiceInput: () => void;
   openControl: (command: KeybindingCommand) => void;
   isModelPickerOpen: () => boolean;
   isCaretAtStart: () => boolean;
@@ -1933,6 +1934,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     lastSpeechErrorToastRef.current = message;
     toastManager.add({ type: "error", title: "Voice input failed", description: message });
   }, [speechInput.state]);
+  const toggleVoiceInputStable = useStableCallback(() => {
+    if (speechInput.state.phase === "recording") {
+      void speechInput.stop();
+      return;
+    }
+    if (isConnecting || activePendingProgress !== null) return;
+    speechInput.start();
+  });
   const voiceSendDisabledReason = speechInput.blocksSubmission
     ? "Finish or discard voice input before sending"
     : sendDisabledReason;
@@ -3207,6 +3216,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           openModelPickerStable();
         }
       },
+      toggleVoiceInput: toggleVoiceInputStable,
       openControl: (command) => {
         if (composerBlurFrameRef.current !== null) {
           window.cancelAnimationFrame(composerBlurFrameRef.current);
@@ -3369,6 +3379,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       applyPromptReplacementStable,
       isComposerModelPickerOpen,
       openModelPickerStable,
+      toggleVoiceInputStable,
       readComposerSnapshotStable,
       resetComposerTrigger,
       setComposerTrigger,
@@ -3961,6 +3972,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           : undefined
                     }
                     onStart={speechInput.start}
+                    shortcutLabel={shortcutLabelForCommand(keybindings, "composer.voiceInput")}
                   />
                   {composerAttachButton}
                   <ComposerFooterPrimaryActions

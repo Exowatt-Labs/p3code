@@ -214,10 +214,13 @@ export function ComposerSpeechButton(props: {
   progress: { downloaded: number; total: number } | null;
   disabled?: boolean;
   disabledReason?: string | undefined;
+  shortcutLabel?: string | null;
   onStart(): void;
 }) {
   const presentation = resolveSpeechPresentation(props.state, props.progress);
-  const label = props.disabledReason ?? "Start voice input";
+  const label =
+    props.disabledReason ??
+    (props.shortcutLabel ? `Start voice input (${props.shortcutLabel})` : "Start voice input");
 
   // `showsConfirm` is true for every non-idle phase, including "error" (the pill renders
   // instead and owns the settings-blocked affordance via ComposerSpeechCancelButton).

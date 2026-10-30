@@ -244,6 +244,25 @@ describe("thread undo shortcut", () => {
   });
 });
 
+describe("voice input shortcut", () => {
+  it("toggles from anywhere but the terminal, including while typing", () => {
+    const chord = event({ key: " ", metaKey: true, shiftKey: true });
+    assert.strictEqual(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { editableFocus: true },
+      }),
+      "composer.voiceInput",
+    );
+    assert.isNull(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { terminalFocus: true },
+      }),
+    );
+  });
+});
+
 describe("split/new/close terminal shortcuts", () => {
   it("supports when expressions", () => {
     const keybindings = compile([
