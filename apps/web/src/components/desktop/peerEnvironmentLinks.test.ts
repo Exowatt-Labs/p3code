@@ -1,7 +1,11 @@
 import type { EnvironmentId, ExowattPeerEnvironmentLink } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { planPeerEnvironmentLinks, type PeerLinkCandidate } from "./peerEnvironmentLinks";
+import {
+  peerSessionsToRevoke,
+  planPeerEnvironmentLinks,
+  type PeerLinkCandidate,
+} from "./peerEnvironmentLinks";
 
 const primary = "primary" as EnvironmentId;
 const ssh = "ssh" as EnvironmentId;
@@ -15,10 +19,10 @@ const candidate = (
 ): PeerLinkCandidate => ({
   environmentId,
   label: environmentId,
+  eligible: true,
   connected: true,
   httpBaseUrl: "http://127.0.0.1:4000",
   bearer: true,
-  remote: true,
   ...overrides,
 });
 const link = (
@@ -49,7 +53,7 @@ describe("desktop peer environment link planning", () => {
           candidate(primary),
           candidate(ssh),
           candidate(paired),
-          candidate(relay, { bearer: false, remote: false }),
+          candidate(relay, { eligible: false }),
           candidate("cookie" as EnvironmentId, { bearer: false }),
           candidate("offline" as EnvironmentId, { connected: false }),
         ],
@@ -71,10 +75,41 @@ describe("desktop peer environment link planning", () => {
     });
   });
 
-  it("removes deleted or no-longer-bearer environments, but not during catalog hydration", () => {
-    const candidates = [candidate(ssh), candidate(relay, { bearer: false, remote: false })];
-    const links = [link(ssh), link(relay), link(paired)];
-    expect(plan(candidates, links)).toEqual({ upsert: [], remove: [relay, paired] });
-    expect(plan([], links, false)).toEqual({ upsert: [], remove: [] });
+  it("keeps a link while its environment is disconnected or not yet prepared", () => {
+    const disconnected = candidate(ssh, { connected: false, bearer: false, httpBaseUrl: null });
+    expect(plan([disconnected], [link(ssh)])).toEqual({ upsert: [], remove: [] });
+  });
+
+  it("removes a link when its saved environment is deleted", () => {
+    expect(plan([candidate(paired)], [link(ssh), link(paired)])).toEqual({
+      upsert: [],
+      remove: [ssh],
+    });
+  });
+
+  it("removes a link when the saved target type stops being SSH or bearer", () => {
+    expect(plan([candidate(ssh, { eligible: false })], [link(ssh)])).toEqual({
+      upsert: [],
+      remove: [ssh],
+    });
+  });
+
+  it("does nothing during catalog hydration", () => {
+    expect(plan([], [link(ssh), link(paired)], false)).toEqual({ upsert: [], remove: [] });
+  });
+
+  it("revokes only this primary's earlier peer sessions", () => {
+    const label = "p3-peer:Mac (primary)";
+    expect(
+      peerSessionsToRevoke(
+        [
+          { sessionId: "old", current: false, client: { label } },
+          { sessionId: "desktop", current: true, client: { label } },
+          { sessionId: "other-mac", current: false, client: { label: "p3-peer:Mac (other)" } },
+          { sessionId: "browser", current: false, client: {} },
+        ],
+        label,
+      ),
+    ).toEqual(["old"]);
   });
 });

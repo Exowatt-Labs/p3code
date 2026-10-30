@@ -3,7 +3,9 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Context from "effect/Context";
 import * as Ref from "effect/Ref";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -28,6 +30,7 @@ interface SeenRequest {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly url: string;
+  readonly redirect: globalThis.RequestInit["redirect"];
 }
 
 type Responder = (rpc: {
@@ -66,14 +69,19 @@ const makeHarness = Effect.fn("makePeerHarness")(function* (
   const requests = yield* Ref.make<ReadonlyArray<SeenRequest>>([]);
   const respond = options.respond ?? peer(() => toolAnswer({}));
 
-  const http = HttpClient.make((request) =>
+  const http = HttpClient.make((request, _url, _signal, fiber) =>
     Effect.gen(function* () {
       const body =
         request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}";
       const rpc = JSON.parse(body) as { method: string };
       yield* Ref.update(requests, (seen) => [
         ...seen,
-        { method: rpc.method, headers: request.headers, url: request.url },
+        {
+          method: rpc.method,
+          headers: request.headers,
+          url: request.url,
+          redirect: Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect,
+        },
       ]);
       const answer = respond({ method: rpc.method, sessionId: request.headers["mcp-session-id"] });
       if (answer === "network-failure") {
@@ -160,6 +168,9 @@ describe("PeerEnvironments store", () => {
           { ...LINK, httpBaseUrl: "file:///etc/passwd" },
           { ...LINK, httpBaseUrl: "http://user:pw@127.0.0.1:4100" },
           { ...LINK, httpBaseUrl: "not a url" },
+          { ...LINK, httpBaseUrl: "http://127.0.0.1:4100/prefix" },
+          { ...LINK, httpBaseUrl: "http://127.0.0.1:4100/?next=evil" },
+          { ...LINK, httpBaseUrl: "http://127.0.0.1:4100/#fragment" },
           { ...LINK, environmentId: LOCAL },
         ]) {
           const error = yield* peers.upsert(input).pipe(Effect.flip);
@@ -171,6 +182,9 @@ describe("PeerEnvironments store", () => {
           "unsupported_scheme",
           "credentials_in_url",
           "invalid_url",
+          "not_an_origin",
+          "not_an_origin",
+          "not_an_origin",
           "local_environment",
         ]);
       }).pipe(Effect.provide(harness.layer));
@@ -220,6 +234,28 @@ describe("PeerEnvironments MCP client", () => {
       assert.strictEqual(toolCall.headers["mcp-session-id"], "session-1");
       assert.strictEqual(toolCall.headers["mcp-protocol-version"], "2025-06-18");
       assert.include(toolCall.headers.accept ?? "", "text/event-stream");
+      assert.deepStrictEqual(
+        requests.map((request) => request.redirect),
+        ["manual", "manual", "manual"],
+      );
+    }),
+  );
+
+  it.effect("treats a redirect as unreachable instead of following it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        respond: () =>
+          new Response(null, { status: 307, headers: { location: "https://elsewhere.example/" } }),
+      });
+      const error = yield* Effect.gen(function* () {
+        yield* upsertLink;
+        return yield* call().pipe(Effect.flip);
+      }).pipe(Effect.provide(harness.layer));
+      assert.strictEqual(error.message, "environment devbox is unreachable (redirected)");
+      assert.deepStrictEqual(
+        (yield* Ref.get(harness.requests)).map((request) => request.url),
+        ["http://127.0.0.1:4100/mcp"],
+      );
     }),
   );
 

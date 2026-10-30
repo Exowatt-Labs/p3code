@@ -61,6 +61,8 @@ export interface McpInvocationScope {
   readonly environmentSession?: {
     readonly sessionId: AuthSessionId;
     readonly subject: string;
+    /** A linked environment's session (`p3-peer:` label): cross-environment Threads tools only. */
+    readonly peer?: boolean;
   };
 }
 

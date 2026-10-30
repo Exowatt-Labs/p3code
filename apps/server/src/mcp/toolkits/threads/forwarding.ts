@@ -72,6 +72,12 @@ export const forwardable = <I extends ForwardableInput, A, E, R, R2 = never>(
         `MCP credential does not grant the ${EXOWATT_THREADS_MCP_CAPABILITY} capability.`,
       );
     }
+    // A forwarded call arrives here with `environmentId` stripped; never forward it onward.
+    if (invocation.environmentSession?.peer === true) {
+      return yield* fail(
+        "this credential is a link from another environment; it cannot reach environments linked here",
+      );
+    }
     const prepared = spec.prepare === undefined ? input : yield* spec.prepare(input);
     const args = yield* encodeArgs(prepared).pipe(
       Effect.mapError(() => fail("the arguments could not be encoded for the linked environment")),

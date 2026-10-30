@@ -101,6 +101,8 @@ export interface AuthenticatedSession {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
+  /** exowatt: the client label fixed at issue (`p3-peer:` marks a linked-environment session). */
+  readonly clientLabel?: string;
 }
 
 const serverAuthInternalErrorContext = {
@@ -746,6 +748,7 @@ export const make = Effect.gen(function* () {
         scopes: session.scopes,
         ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
         ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
+        ...(session.client.label ? { clientLabel: session.client.label } : {}),
       })),
     );
 

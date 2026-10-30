@@ -125,6 +125,20 @@ function environmentSessionScope(): McpInvocationScope {
   };
 }
 
+/** A linked environment's session, minted by another P3 desktop. */
+function peerSessionScope(): McpInvocationScope {
+  return {
+    ...makeEnvironmentSessionScope({
+      environmentId: ENVIRONMENT_DESCRIPTOR.environmentId,
+      sessionId: AuthSessionId.make("session-peer"),
+      subject: "p3-peer",
+      issuedAt: 0,
+      peer: true,
+    }),
+    capabilities: new Set(["command-center"]),
+  };
+}
+
 /** An agent P3 started itself, running inside a thread. */
 function providerSessionScope(): McpInvocationScope {
   return {
@@ -334,6 +348,23 @@ describe("settingsHandlers authorization", () => {
       assert.deepStrictEqual(yield* Ref.get(harness.patches), [
         { enableAgentBrowserAccess: false },
       ]);
+    }),
+  );
+
+  it.effect("lets only a human-minted agent token turn on reaching other environments", () =>
+    Effect.gen(function* () {
+      const patch = { exowattCrossEnvironmentAgentTools: true };
+      for (const invocation of [providerSessionScope(), peerSessionScope()]) {
+        const harness = yield* makeHarness({ invocation });
+        const error = yield* settingsHandlers
+          .settings_update({ patch })
+          .pipe(Effect.provide(harness.layer), Effect.flip);
+        assert.include(error.detail, "Settings › Integrations");
+        assert.deepStrictEqual(yield* Ref.get(harness.patches), []);
+      }
+      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+      yield* settingsHandlers.settings_update({ patch }).pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(yield* Ref.get(harness.patches), [patch]);
     }),
   );
 });

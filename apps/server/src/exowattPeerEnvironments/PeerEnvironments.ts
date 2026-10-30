@@ -50,6 +50,7 @@ export class PeerEnvironmentInvalidLinkError extends Schema.TaggedError<PeerEnvi
       "invalid_url",
       "unsupported_scheme",
       "credentials_in_url",
+      "not_an_origin",
       "local_environment",
       "invalid_expiry",
     ]),
@@ -63,6 +64,8 @@ export class PeerEnvironmentInvalidLinkError extends Schema.TaggedError<PeerEnvi
         return "httpBaseUrl must use http or https.";
       case "credentials_in_url":
         return "httpBaseUrl must not carry a username or password.";
+      case "not_an_origin":
+        return "httpBaseUrl must be a bare origin: no path, query or fragment.";
       case "local_environment":
         return "A link cannot point at this environment itself.";
       case "invalid_expiry":
@@ -185,7 +188,7 @@ const encodeStoredLinks = Schema.encodeSync(StoredLinks);
 
 const withoutToken = ({ token: _token, ...link }: StoredLink): ExowattPeerEnvironmentLink => link;
 
-/** Validate and normalize a peer origin: http(s), no userinfo, no trailing slash. */
+/** Validate a peer origin (http(s), no userinfo, path, query or fragment) and store only the origin. */
 function normalizePeerBaseUrl(
   raw: string,
 ): { readonly ok: true; readonly url: string } | PeerEnvironmentInvalidLinkError {
@@ -201,7 +204,10 @@ function normalizePeerBaseUrl(
   if (parsed.username !== "" || parsed.password !== "") {
     return new PeerEnvironmentInvalidLinkError({ reason: "credentials_in_url" });
   }
-  return { ok: true, url: parsed.toString().replace(/\/+$/, "") };
+  if (parsed.pathname !== "/" || parsed.search !== "" || parsed.hash !== "" || raw.includes("#")) {
+    return new PeerEnvironmentInvalidLinkError({ reason: "not_an_origin" });
+  }
+  return { ok: true, url: parsed.origin };
 }
 
 const record = (value: unknown): Readonly<Record<string, unknown>> | null =>
@@ -433,7 +439,7 @@ const make = Effect.gen(function* () {
   > =>
     httpClient
       .execute(
-        HttpClientRequest.post(`${link.httpBaseUrl}/mcp`).pipe(
+        HttpClientRequest.post(new URL("/mcp", link.httpBaseUrl).toString()).pipe(
           HttpClientRequest.bearerToken(link.token),
           HttpClientRequest.bodyJsonUnsafe(body),
           HttpClientRequest.setHeaders({
@@ -448,6 +454,8 @@ const make = Effect.gen(function* () {
         ),
       )
       .pipe(
+        // A redirect could carry the bearer to another origin; never follow one.
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         Effect.flatMap((response) =>
           response.text.pipe(
             Effect.map((text) => ({
@@ -472,6 +480,10 @@ const make = Effect.gen(function* () {
     if (status >= 200 && status < 300) return null;
     if (status === 401) return new PeerEnvironmentLinkExpiredError({ label: link.label });
     if (status === 403) return new PeerEnvironmentForbiddenError({ label: link.label, tool });
+    // `redirect: "manual"` answers a 3xx as-is in Node and as an opaque status 0 in browsers.
+    if (status === 0 || (status >= 300 && status < 400)) {
+      return new PeerEnvironmentUnreachableError({ label: link.label, reason: "redirected" });
+    }
     return new PeerEnvironmentUnreachableError({ label: link.label, reason: `HTTP ${status}` });
   };
 

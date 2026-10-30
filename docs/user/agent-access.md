@@ -145,20 +145,21 @@ The tables above are exactly what `tools/list` returns to an agent token, and wh
 
 If the desktop app connects to more than one P3 server — your laptop and a devbox, say — agents on this machine can work with threads on the others too. Turn on Settings › Integrations › **Agents reach my other environments** (off by default, desktop app only).
 
-While it is on, the desktop app links each environment it is connected to over SSH or a paired bearer session. For each one it creates a session on that environment that can only read and operate threads, labelled `p3-peer:<this environment>` in that environment's Settings › Authorized Clients. Revoke it there to cut the link; turning the switch off drops every link at once. Agents never see the credential.
+While it is on, the desktop app links each environment it is connected to over SSH or a paired bearer session. For each one it creates a session on that environment that can only read and operate threads, labelled `p3-peer:<this environment> (<its id>)` in that environment's Settings › Authorized Clients, and replaces the one it created before. Revoke it there to cut the link; turning the switch off drops every link at once. Agents never see the credential. Only you can turn the switch on: an agent cannot change it through the settings tools.
 
 Agents then:
 
 1. Call `environment_list` to see this environment and the linked ones.
 2. Pass `environmentId` to `project_list`, `thread_list`, `thread_search`, `thread_status`, `thread_detail`, `thread_transcript`, `thread_summaries`, `thread_listen`, `thread_forward` or `thread_create`.
 
-Every other tool works only on the environment the agent runs on. A thread an agent starts elsewhere runs at no higher permission level than that agent's own thread. `thread_create` on another environment needs that environment's `projectId`, so call `project_list` with the same `environmentId` first.
+Every other tool works only on the environment the agent runs on. A thread an agent starts elsewhere runs at no higher permission level than that agent's own thread, and a message to an existing thread there runs at that thread's own permission level. `thread_create` on another environment needs that environment's `projectId`, so call `project_list` with the same `environmentId` first.
 
 Good to know:
 
 - An SSH-connected environment is reachable only while the desktop app holds its connection open; otherwise the tool says the environment is unreachable.
 - Links renew automatically while the desktop app runs. If a tool says a link expired or was revoked, reopen the desktop app.
 - The other environment must run a P3 build that has these tools; an older one is reported by name rather than failing silently.
+- The other environment limits the link's session to these tools only on builds that include that limit; on an older build the session can call every tool a `t3 agent token` can.
 - Relay-connected environments are not linked yet.
 
 ## 5. Revoke

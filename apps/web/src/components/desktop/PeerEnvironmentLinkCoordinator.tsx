@@ -5,11 +5,12 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type EnvironmentId,
+  exowattPeerSessionLabel,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { PrimaryEnvironmentHttpClient } from "../../environments/primary/httpClient";
@@ -19,7 +20,12 @@ import { environmentPresentations } from "../../state/presentation";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { primaryServerSettingsAtom } from "../../state/server";
 import { environmentSession, readPreparedConnection } from "../../state/session";
-import { planPeerEnvironmentLinks, type PeerLinkCandidate } from "./peerEnvironmentLinks";
+import {
+  canLinkNow,
+  peerSessionsToRevoke,
+  planPeerEnvironmentLinks,
+  type PeerLinkCandidate,
+} from "./peerEnvironmentLinks";
 
 const PEER_SCOPES = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] as const;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000;
@@ -33,15 +39,14 @@ const candidatesAtom = Atom.make((get) => {
     return {
       environmentId,
       label: entry.target.label,
+      eligible:
+        entry.target._tag === "SshConnectionTarget" ||
+        entry.target._tag === "BearerConnectionTarget",
       connected:
         get(environmentPresentations.presentationAtom(environmentId))?.connection.phase ===
         "connected",
       httpBaseUrl: prepared?.httpBaseUrl ?? null,
       bearer: prepared?.httpAuthorization?._tag === "Bearer",
-      remote:
-        entry.target._tag !== "PrimaryConnectionTarget" &&
-        (prepared?.target._tag === "SshConnectionTarget" ||
-          prepared?.target._tag === "BearerConnectionTarget"),
     };
   });
   return { isReady: catalog.isReady, candidates };
@@ -81,14 +86,51 @@ function upsertPrimaryPeer(input: {
   );
 }
 
-async function mintPeerSession(candidate: PeerLinkCandidate, primaryLabel: string) {
-  const prepared = readPreparedConnection(candidate.environmentId);
-  if (
-    !prepared ||
-    prepared.httpAuthorization?._tag !== "Bearer" ||
-    prepared.httpBaseUrl !== candidate.httpBaseUrl
-  )
-    return null;
+function bearerConnection(environmentId: EnvironmentId) {
+  const prepared = readPreparedConnection(environmentId);
+  return prepared?.httpAuthorization?._tag === "Bearer" ? prepared : null;
+}
+
+/** Best effort: revoke this primary's peer sessions on B, so at most one stays live. */
+async function revokePeerSessions(environmentId: EnvironmentId, label: string) {
+  const prepared = bearerConnection(environmentId);
+  if (!prepared) return;
+  try {
+    const clients = await runtime.runPromise(
+      executeAuthenticatedEnvironmentHttpRequest({
+        prepared,
+        signer: Option.none(),
+        group: "auth",
+        method: "GET",
+        url: (urls) => urls.clients(),
+        timeoutMs: 8_000,
+        request: ({ client, headers }) => client.clients({ headers }),
+      }),
+    );
+    for (const sessionId of peerSessionsToRevoke(clients, label)) {
+      await runtime.runPromise(
+        executeAuthenticatedEnvironmentHttpRequest({
+          prepared,
+          signer: Option.none(),
+          group: "auth",
+          method: "POST",
+          url: (urls) => urls.revokeClient(),
+          timeoutMs: 8_000,
+          request: ({ client, headers }) =>
+            client.revokeClient({ headers, payload: { sessionId } }),
+        }),
+      );
+    }
+  } catch {
+    // Typed API errors may contain request details. Never log a bearer.
+    console.debug("Peer environment session revocation skipped", environmentId);
+  }
+}
+
+async function mintPeerSession(candidate: PeerLinkCandidate, peerLabel: string) {
+  const prepared = bearerConnection(candidate.environmentId);
+  if (!prepared || prepared.httpBaseUrl !== candidate.httpBaseUrl) return null;
+  await revokePeerSessions(candidate.environmentId, peerLabel);
   const pairing = await runtime.runPromise(
     executeAuthenticatedEnvironmentHttpRequest({
       prepared,
@@ -100,7 +142,7 @@ async function mintPeerSession(candidate: PeerLinkCandidate, primaryLabel: strin
       request: ({ client, headers }) =>
         client.pairingCredential({
           headers,
-          payload: { label: `p3-peer:${primaryLabel}`, scopes: [...PEER_SCOPES] },
+          payload: { label: peerLabel, scopes: [...PEER_SCOPES] },
         }),
     }),
   );
@@ -132,9 +174,28 @@ export function PeerEnvironmentLinkCoordinator() {
   const enabled = useAtomValue(primaryServerSettingsAtom).exowattCrossEnvironmentAgentTools;
   const catalog = useAtomValue(candidatesAtom);
 
+  const wasEnabled = useRef(false);
+  const primaryLabel =
+    catalog.candidates.find((candidate) => candidate.environmentId === primaryId)?.label ??
+    "P3 Code";
+
   // oxlint-disable-next-line t3code/react-effect-budget -- Sync the primary's peer links with live desktop connections and periodic expiry.
   useEffect(() => {
-    if (!enabled || !primaryId || !catalog.isReady) return;
+    if (!primaryId || !catalog.isReady) return;
+    const peerLabel = exowattPeerSessionLabel({ label: primaryLabel, environmentId: primaryId });
+    if (!enabled) {
+      // Turning the setting off: the primary drops its links; retire the sessions on B too.
+      if (wasEnabled.current) {
+        for (const candidate of catalog.candidates) {
+          if (candidate.environmentId !== primaryId && canLinkNow(candidate)) {
+            void revokePeerSessions(candidate.environmentId, peerLabel);
+          }
+        }
+      }
+      wasEnabled.current = false;
+      return;
+    }
+    wasEnabled.current = true;
     let cancelled = false;
     let running = false;
     const reconcile = async () => {
@@ -157,21 +218,27 @@ export function PeerEnvironmentLinkCoordinator() {
           } catch {
             console.debug("Peer environment link removal skipped", environmentId);
           }
+          await revokePeerSessions(environmentId, peerLabel);
         }
-        const primaryLabel =
-          catalog.candidates.find((candidate) => candidate.environmentId === primaryId)?.label ??
-          "P3 Code";
         for (const candidate of plan.upsert) {
           if (cancelled) return;
           try {
-            const link = await mintPeerSession(candidate, primaryLabel);
+            const link = await mintPeerSession(candidate, peerLabel);
             if (!link) continue;
             if (
               cancelled ||
               !appAtomRegistry.get(primaryServerSettingsAtom).exowattCrossEnvironmentAgentTools
-            )
+            ) {
+              await revokePeerSessions(candidate.environmentId, peerLabel);
               return;
-            await upsertPrimaryPeer(link);
+            }
+            try {
+              await upsertPrimaryPeer(link);
+            } catch (error) {
+              // Don't orphan the session just minted on B.
+              await revokePeerSessions(candidate.environmentId, peerLabel);
+              throw error;
+            }
           } catch {
             // Typed API errors may contain request details. Never log a pairing credential or bearer.
             console.debug("Peer environment link skipped", candidate.environmentId);
@@ -189,6 +256,6 @@ export function PeerEnvironmentLinkCoordinator() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [enabled, primaryId, catalog]);
+  }, [enabled, primaryId, primaryLabel, catalog]);
   return null;
 }

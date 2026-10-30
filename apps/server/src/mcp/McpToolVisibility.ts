@@ -5,6 +5,8 @@
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  EXOWATT_PEER_SESSION_LABEL_PREFIX,
+  EXOWATT_THREADS_FORWARDABLE_TOOLS,
   EXOWATT_THREADS_MCP_CAPABILITY,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -38,11 +40,26 @@ export const EXOWATT_THREAD_SIGNAL_TOOL_NAMES: ReadonlySet<string> = new Set(
   Object.keys(ThreadSignalsToolkit.tools),
 );
 
+/** The only tools a linked environment's session may list or call. */
+export const EXOWATT_PEER_SESSION_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...EXOWATT_THREADS_FORWARDABLE_TOOLS,
+  "environment_list",
+]);
+
+const FORWARDABLE_TOOL_NAMES: ReadonlySet<string> = new Set(EXOWATT_THREADS_FORWARDABLE_TOOLS);
+const THREADS_LOCAL_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set(
+  Object.keys(ThreadsToolkit.tools).filter((name) => !FORWARDABLE_TOOL_NAMES.has(name)),
+);
+
+const isPeerScope = (scope: McpInvocationContext.McpInvocationScope) =>
+  scope.environmentSession?.peer === true;
+
 export const makeEnvironmentSessionScope = (input: {
   readonly environmentId: EnvironmentId;
   readonly sessionId: EnvironmentAuth.AuthenticatedSession["sessionId"];
   readonly subject: string;
   readonly issuedAt: number;
+  readonly peer?: boolean;
 }): McpInvocationContext.McpInvocationScope => ({
   environmentId: input.environmentId,
   requestNamespace: `environment-session:${input.sessionId}`,
@@ -50,14 +67,17 @@ export const makeEnvironmentSessionScope = (input: {
   client: undefined,
   capabilities: new Set<McpInvocationContext.McpCapability>([EXOWATT_THREADS_MCP_CAPABILITY]),
   issuedAt: input.issuedAt,
-  environmentSession: { sessionId: input.sessionId, subject: input.subject },
+  environmentSession: {
+    sessionId: input.sessionId,
+    subject: input.subject,
+    ...(input.peer === true ? { peer: true } : {}),
+  },
 });
 
 /**
- * Resolve an environment auth session into an MCP scope. `orchestration:operate`
- * is the bar: it is what the WebSocket requires to dispatch the same commands
- * these tools wrap. The session stays listed and revocable under Authorized
- * Clients like any other.
+ * `orchestration:operate` is the bar: the WebSocket needs it to dispatch the same commands.
+ * A `p3-peer:` label (fixed when the pairing credential was minted) restricts the session to
+ * the cross-environment Threads tools; a client can only lower its own reach with it.
  */
 export const environmentSessionMcpScope = (input: {
   readonly environmentId: EnvironmentId;
@@ -70,6 +90,7 @@ export const environmentSessionMcpScope = (input: {
         sessionId: input.session.sessionId,
         subject: input.session.subject,
         issuedAt: input.issuedAt,
+        peer: input.session.clientLabel?.startsWith(EXOWATT_PEER_SESSION_LABEL_PREFIX) === true,
       })
     : "insufficient_scope";
 
@@ -107,15 +128,40 @@ export const isMcpToolVisibleToScope = (
   scope: McpInvocationContext.McpInvocationScope,
   toolName: string,
 ): boolean =>
-  EXOWATT_THREAD_SIGNAL_TOOL_NAMES.has(toolName)
-    ? scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY) &&
-      scope.capabilities.has("thread-signals")
-    : EXOWATT_MCP_TOOL_NAMES.has(toolName)
-      ? scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)
-      : scope.environmentSession === undefined;
+  isPeerScope(scope)
+    ? EXOWATT_PEER_SESSION_TOOL_NAMES.has(toolName) &&
+      scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)
+    : EXOWATT_THREAD_SIGNAL_TOOL_NAMES.has(toolName)
+      ? scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY) &&
+        scope.capabilities.has("thread-signals")
+      : EXOWATT_MCP_TOOL_NAMES.has(toolName)
+        ? scope.capabilities.has(EXOWATT_THREADS_MCP_CAPABILITY)
+        : scope.environmentSession === undefined;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Why `/mcp` refuses this call before any handler runs, or null. Handlers can't see an
+ * argument their schema drops, so `environmentId` on a local-only Threads tool is caught here.
+ */
+export const mcpToolCallRefusal = (
+  scope: McpInvocationContext.McpInvocationScope | undefined,
+  toolName: string,
+  args: unknown,
+): string | null => {
+  if (scope !== undefined && isPeerScope(scope) && !EXOWATT_PEER_SESSION_TOOL_NAMES.has(toolName)) {
+    return `${toolName} is not available to a linked environment; this credential may only call ${[...EXOWATT_PEER_SESSION_TOOL_NAMES].join(", ")}.`;
+  }
+  if (
+    THREADS_LOCAL_ONLY_TOOL_NAMES.has(toolName) &&
+    isRecord(args) &&
+    args.environmentId !== undefined
+  ) {
+    return `${toolName} only acts on this environment and does not take environmentId; only ${EXOWATT_THREADS_FORWARDABLE_TOOLS.join(", ")} reach a linked environment.`;
+  }
+  return null;
+};
 
 /**
  * Rewrite the JSON text of a JSON-RPC `tools/list` result so it lists only

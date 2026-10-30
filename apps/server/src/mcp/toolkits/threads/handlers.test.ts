@@ -1055,6 +1055,32 @@ describe("Threads toolkit forwarding to linked environments", () => {
     }),
   );
 
+  it.effect("never forwards onward for a linked environment's own session", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ peerAnswer: () => remoteStatus });
+      const peerSession = makeEnvironmentSessionScope({
+        environmentId,
+        sessionId: "session-peer" as never,
+        subject: "p3-peer",
+        issuedAt: 0,
+        peer: true,
+      });
+      const error = yield* run(
+        harness,
+        peerSession,
+        threadsHandlers.thread_status({ threadId: WORKER, environmentId: PEER }),
+      ).pipe(Effect.flip);
+      assert.include(error.detail, "cannot reach environments linked here");
+      assert.deepStrictEqual(yield* Ref.get(harness.peerCalls), []);
+      const local = yield* run(
+        harness,
+        peerSession,
+        threadsHandlers.thread_status({ threadId: WORKER }),
+      );
+      assert.strictEqual(local.title, `Thread ${WORKER}`);
+    }),
+  );
+
   it.effect("names the linked environments when the id is not one of them", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();

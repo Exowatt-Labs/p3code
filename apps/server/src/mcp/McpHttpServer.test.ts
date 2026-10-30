@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AuthSessionId,
   EnvironmentId,
   OrchestratorMcpFailure,
   PreviewTabId,
@@ -354,6 +355,83 @@ it.effect("refuses preview tools to a client outside a thread before they run", 
       { type: "text", text: expect.stringContaining("needs an agent running inside T3 Code") },
     ]);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "refuses a linked environment's session outside its allowlist before handlers run",
+  () => {
+    const ran: Array<string> = [];
+    const probe = (name: string) =>
+      Tool.make(name, {
+        description: "Records that it ran.",
+        parameters: Schema.Struct({ threadId: Schema.optional(Schema.String) }),
+        success: Schema.Struct({ ok: Schema.Boolean }),
+        failure: OrchestratorMcpFailure,
+        failureMode: "return",
+      });
+    const GateToolkit = Toolkit.make(
+      probe("settings_update"),
+      probe("thread_delete"),
+      probe("thread_status"),
+    );
+    const record = (name: string) =>
+      McpToolAccess.reads(() => Effect.sync(() => ran.push(name)).pipe(Effect.as({ ok: true })));
+    const layer = McpHttpServer.toolkitRegistration(
+      GateToolkit,
+      McpToolAccess.toLayer(GateToolkit, {
+        settings_update: record("settings_update"),
+        thread_delete: record("thread_delete"),
+        thread_status: record("thread_status"),
+      }),
+    ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
+    const peer: McpInvocationContext.McpInvocationScope = {
+      environmentId,
+      requestNamespace: "environment-session:session-peer",
+      thread: undefined,
+      client: undefined,
+      capabilities: new Set(["command-center"]),
+      issuedAt: 1,
+      environmentSession: {
+        sessionId: AuthSessionId.make("session-peer"),
+        subject: "p3-peer",
+        peer: true,
+      },
+    };
+    const agent: McpInvocationContext.McpInvocationScope = {
+      ...peer,
+      environmentSession: { sessionId: AuthSessionId.make("session-agent"), subject: "agent" },
+    };
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (
+        scope: McpInvocationContext.McpInvocationScope,
+        name: string,
+        args: Record<string, unknown> = {},
+      ) =>
+        server
+          .callTool({ name, arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      for (const name of ["settings_update", "thread_delete"]) {
+        const refused = yield* call(peer, name);
+        expect(refused.isError).toBe(true);
+        expect(refused.content).toEqual([
+          { type: "text", text: expect.stringContaining("not available to a linked environment") },
+        ]);
+      }
+      expect((yield* call(peer, "thread_status")).isError).toBe(false);
+      const misdirected = yield* call(agent, "thread_delete", {
+        threadId: "thread-1",
+        environmentId: "environment-devbox",
+      });
+      expect(misdirected.content).toEqual([
+        { type: "text", text: expect.stringContaining("does not take environmentId") },
+      ]);
+      expect(ran).toEqual(["thread_status"]);
+    }).pipe(Effect.provide(layer));
+  },
 );
 
 it.effect("decodes null optional arguments the way it decodes omitted ones", () => {
