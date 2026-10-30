@@ -145,7 +145,9 @@ The tables above are exactly what `tools/list` returns to an agent token, and wh
 
 If the desktop app connects to more than one P3 server — your laptop and a devbox, say — agents on this machine can work with threads on the others too. Turn on Settings › Integrations › **Agents reach my other environments** (off by default, desktop app only).
 
-While it is on, the desktop app links each environment it is connected to over SSH or a paired bearer session. For each one it creates a session on that environment that can only read and operate threads, labelled `p3-peer:<this environment> (<its id>)` in that environment's Settings › Authorized Clients, and replaces the one it created before. Revoke it there to cut the link; turning the switch off drops every link at once. Agents never see the credential. Only you can turn the switch on: an agent cannot change it through the settings tools.
+While it is on, the desktop app links each environment it is connected to over SSH or a paired bearer session. For each one it creates a session on that environment, labelled `p3-peer:<this environment> (<its id>)` in that environment's Settings › Authorized Clients, and replaces the one it created before. Revoke it there to cut the link; turning the switch off drops every link at once. Agents never see the credential. Only you can turn the switch on: an agent cannot change it through the settings tools.
+
+The link lets agents here start and message threads there, and those threads run agent turns on that machine at the permission level they are given, capped at the calling agent's own level. Treat turning it on like giving this machine's agents a login on the other one.
 
 Agents then:
 

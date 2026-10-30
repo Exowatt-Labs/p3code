@@ -204,7 +204,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       return undefined;
     }
     const session = yield* environmentAuth.value
-      .authenticateHttpRequest(request)
+      .authenticateMcpHttpRequest(request)
       .pipe(Effect.option);
     if (Option.isNone(session)) return undefined;
     const scope = ExowattMcpPrincipal.environmentSessionMcpScope({

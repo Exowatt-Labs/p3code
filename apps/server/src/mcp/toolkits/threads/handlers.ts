@@ -1485,10 +1485,13 @@ const environmentList = Effect.fn("ThreadsToolkit.environment_list")(function* (
   const descriptor = yield* environment.getDescriptor;
   const peers = yield* PeerEnvironments.PeerEnvironments;
   const listed = yield* peers.list.pipe(Effect.mapError(failWith("environment_list", null)));
+  // A linked environment's session cannot reach this environment's links, so it never sees them.
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const isPeerSession = invocation.environmentSession?.peer === true;
   return {
     local: { environmentId: descriptor.environmentId, label: descriptor.label },
     linkingEnabled: listed.enabled,
-    peers: listed.links.map((link) => ({
+    peers: (isPeerSession ? [] : listed.links).map((link) => ({
       environmentId: link.environmentId,
       label: link.label,
       linkedAt: link.linkedAt,

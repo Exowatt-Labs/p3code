@@ -7,9 +7,13 @@ import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas
 
 /**
  * Client label prefix of the bearer session a desktop mints on a peer for a link. The peer
- * restricts such a session to the cross-environment Threads tools.
+ * accepts such a session only on `/mcp`, for the cross-environment Threads tools.
  */
 export const EXOWATT_PEER_SESSION_LABEL_PREFIX = "p3-peer:";
+
+/** Whether a stored session client label marks a linked environment's session. */
+export const isExowattPeerSessionLabel = (label: string | undefined): boolean =>
+  label?.startsWith(EXOWATT_PEER_SESSION_LABEL_PREFIX) === true;
 
 /** One label per source environment, so re-linking can find and revoke the previous session. */
 export const exowattPeerSessionLabel = (source: {

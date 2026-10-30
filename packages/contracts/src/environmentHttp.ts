@@ -113,6 +113,8 @@ export type EnvironmentAuthInvalidReason = typeof EnvironmentAuthInvalidReason.T
 
 export const EnvironmentOperationForbiddenReason = Schema.Literals([
   "current_session_revoke_not_allowed",
+  // exowatt: a linked environment's session (`p3-peer:` label) only works on `/mcp`.
+  "peer_session_mcp_only",
 ]);
 export type EnvironmentOperationForbiddenReason = typeof EnvironmentOperationForbiddenReason.Type;
 
@@ -209,7 +211,9 @@ export class EnvironmentOperationForbiddenError extends Schema.TaggedError<Envir
   }
 
   override get message(): string {
-    return `The environment refused this operation (${this.reason}).`;
+    return this.reason === "peer_session_mcp_only"
+      ? "This credential links another environment and only works on the /mcp endpoint."
+      : `The environment refused this operation (${this.reason}).`;
   }
 }
 
@@ -264,6 +268,7 @@ export type EnvironmentHttpCommonError = typeof EnvironmentHttpCommonError.Type;
 
 const EnvironmentAuthenticationErrors = [
   EnvironmentAuthInvalidError,
+  EnvironmentOperationForbiddenError,
   EnvironmentInternalError,
 ] as const;
 

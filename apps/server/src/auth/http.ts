@@ -10,6 +10,7 @@ import {
   EnvironmentInternalError,
   type EnvironmentInternalErrorReason,
   EnvironmentOperationForbiddenError,
+  type EnvironmentOperationForbiddenReason,
   EnvironmentRequestInvalidError,
   type EnvironmentRequestInvalidReason,
   EnvironmentResourceNotFoundError,
@@ -133,7 +134,7 @@ export function failEnvironmentScopeRequired(requiredScope: AuthEnvironmentScope
   );
 }
 
-function failEnvironmentOperationForbidden(reason: "current_session_revoke_not_allowed") {
+function failEnvironmentOperationForbidden(reason: EnvironmentOperationForbiddenReason) {
   return currentEnvironmentTraceId.pipe(
     Effect.flatMap((traceId) =>
       Effect.fail(
@@ -146,6 +147,10 @@ function failEnvironmentOperationForbidden(reason: "current_session_revoke_not_a
     ),
   );
 }
+
+/** exowatt: 403 for a linked environment's session presented anywhere but `/mcp`. */
+export const failEnvironmentPeerSessionMcpOnly = () =>
+  failEnvironmentOperationForbidden("peer_session_mcp_only");
 
 export function failEnvironmentNotFound(reason: EnvironmentResourceNotFoundReason) {
   return currentEnvironmentTraceId.pipe(
@@ -173,6 +178,9 @@ export const authenticateMediaRequest =
               EnvironmentAuth.serverAuthCredentialReason(error),
               EnvironmentAuth.serverAuthDpopFailureReason(error),
             );
+          }
+          if (EnvironmentAuth.isServerAuthPeerSessionMcpOnlyError(error)) {
+            return yield* failEnvironmentPeerSessionMcpOnly();
           }
           return yield* failEnvironmentInternal("internal_error", error);
         }),
@@ -239,6 +247,10 @@ export const layerAuthenticatedAuth = Layer.effect(
               EnvironmentAuth.serverAuthCredentialReason(error),
               EnvironmentAuth.serverAuthDpopFailureReason(error),
             ),
+          ),
+          Effect.catchIf(
+            EnvironmentAuth.isServerAuthPeerSessionMcpOnlyError,
+            failEnvironmentPeerSessionMcpOnly,
           ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("internal_error", error),

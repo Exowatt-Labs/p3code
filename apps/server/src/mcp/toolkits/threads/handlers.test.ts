@@ -1200,6 +1200,25 @@ describe("Threads toolkit forwarding to linked environments", () => {
     }),
   );
 
+  it.effect(
+    "environment_list hides this environment's links from a linked environment's session",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const peerSession = makeEnvironmentSessionScope({
+          environmentId,
+          sessionId: "session-peer" as never,
+          subject: "p3-peer",
+          issuedAt: 0,
+          peer: true,
+        });
+        const listed = yield* run(harness, peerSession, threadsHandlers.environment_list({}));
+        assert.deepStrictEqual(listed.local, { environmentId, label: "Mac" });
+        assert.strictEqual(listed.linkingEnabled, true);
+        assert.deepStrictEqual(listed.peers, []);
+      }),
+  );
+
   it("only the forwardable tools accept environmentId", () => {
     const forwardable = new Set<string>(EXOWATT_THREADS_FORWARDABLE_TOOLS);
     for (const [name, tool] of Object.entries(ThreadsToolkit.tools)) {

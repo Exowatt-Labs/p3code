@@ -21,7 +21,9 @@ import { HttpBody, HttpClient, HttpClientRequest, HttpRouter } from "effect/http
 
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -779,6 +781,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
     Effect.gen(function* () {
       const providerToken = "providerTokenWithoutDots";
       const clientToken = "client-payload.client-signature";
+      const peerToken = "peer-payload.peer-signature";
       const providerScope: McpInvocationContext.McpInvocationScope = {
         environmentId,
         requestNamespace: "provider-session",
@@ -839,6 +842,28 @@ it.effect("admits provider and OAuth client credentials and points only clients 
               ),
           }),
         ),
+        // A linked environment's session: refused everywhere but `/mcp`.
+        Layer.provide(
+          Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+            authenticateHttpRequest: () =>
+              Effect.fail(new EnvironmentAuth.ServerAuthPeerSessionMcpOnlyError({})),
+            authenticateMcpHttpRequest: (request) =>
+              request.headers.authorization === `Bearer ${peerToken}`
+                ? Effect.succeed({
+                    sessionId: AuthSessionId.make("session-peer"),
+                    subject: "p3-peer",
+                    method: "bearer-access-token",
+                    scopes: ["orchestration:read", "orchestration:operate"],
+                    clientLabel: "p3-peer:Mac (environment-mac)",
+                  })
+                : Effect.fail(new EnvironmentAuth.ServerAuthInvalidCredentialError({})),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ServerEnvironment.ServerEnvironment)({
+            getEnvironmentId: Effect.succeed(environmentId),
+          }),
+        ),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
@@ -877,6 +902,10 @@ it.effect("admits provider and OAuth client credentials and points only clients 
         "provider-session",
         "client:session-1",
       ]);
+      const peerCall = yield* call(peerToken);
+      expect(peerCall.status).toBe(200);
+      expect(yield* peerCall.text).toContain("probe is not available to a linked environment");
+      expect(seen).toHaveLength(2);
 
       const missing = yield* call(undefined);
       expect(missing.status).toBe(401);

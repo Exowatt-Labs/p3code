@@ -14,9 +14,28 @@ export interface PeerLinkCandidate {
   readonly bearer: boolean;
 }
 
+/**
+ * The origin a link stores for this URL, or null when the environment is served below a path:
+ * links are origin-only (the peer's `/mcp`), so a sub-path environment can't be linked.
+ */
+export function peerLinkOrigin(httpBaseUrl: string | null): string | null {
+  if (httpBaseUrl === null) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(httpBaseUrl);
+  } catch {
+    return null;
+  }
+  if (!/^\/*$/.test(parsed.pathname) || parsed.search !== "" || parsed.hash !== "") return null;
+  return parsed.origin;
+}
+
 /** A candidate this desktop can mint a peer session on right now. */
 export const canLinkNow = (candidate: PeerLinkCandidate): boolean =>
-  candidate.eligible && candidate.connected && candidate.bearer && candidate.httpBaseUrl !== null;
+  candidate.eligible &&
+  candidate.connected &&
+  candidate.bearer &&
+  peerLinkOrigin(candidate.httpBaseUrl) !== null;
 
 /**
  * Upsert only while connected with a bearer; remove only when the saved entry is gone or its
@@ -45,7 +64,7 @@ export function planPeerEnvironmentLinks(input: {
       const link = links.get(candidate.environmentId);
       return (
         !link ||
-        link.httpBaseUrl !== candidate.httpBaseUrl?.replace(/\/+$/, "") ||
+        link.httpBaseUrl !== peerLinkOrigin(candidate.httpBaseUrl) ||
         Date.parse(link.expiresAt) - input.now < RENEW_BEFORE_MS
       );
     }),

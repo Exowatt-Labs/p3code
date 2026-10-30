@@ -22,6 +22,7 @@ import { primaryServerSettingsAtom } from "../../state/server";
 import { environmentSession, readPreparedConnection } from "../../state/session";
 import {
   canLinkNow,
+  peerLinkOrigin,
   peerSessionsToRevoke,
   planPeerEnvironmentLinks,
   type PeerLinkCandidate,
@@ -162,10 +163,73 @@ async function mintPeerSession(candidate: PeerLinkCandidate, peerLabel: string) 
   return {
     environmentId: candidate.environmentId,
     label: candidate.label,
-    httpBaseUrl: candidate.httpBaseUrl!,
+    httpBaseUrl: peerLinkOrigin(candidate.httpBaseUrl)!,
     token: session.access_token,
     expiresAt: new Date(Date.now() + session.expires_in * 1_000).toISOString(),
   };
+}
+
+/** Mint a peer session on the candidate and hand it to the primary; never throws. */
+async function linkCandidate(
+  candidate: PeerLinkCandidate,
+  peerLabel: string,
+  isCancelled: () => boolean,
+): Promise<"continue" | "stop"> {
+  const link = await mintPeerSession(candidate, peerLabel).catch(() => null);
+  if (!link) return "continue";
+  if (
+    isCancelled() ||
+    !appAtomRegistry.get(primaryServerSettingsAtom).exowattCrossEnvironmentAgentTools
+  ) {
+    await revokePeerSessions(candidate.environmentId, peerLabel);
+    return "stop";
+  }
+  const stored = await upsertPrimaryPeer(link).then(
+    () => true,
+    () => false,
+  );
+  if (!stored) {
+    // Don't orphan the session just minted on B. Never log a pairing credential or bearer.
+    await revokePeerSessions(candidate.environmentId, peerLabel);
+    console.debug("Peer environment link skipped", candidate.environmentId);
+  }
+  return "continue";
+}
+
+async function reconcilePeerLinks(input: {
+  readonly primaryId: EnvironmentId;
+  readonly catalog: {
+    readonly isReady: boolean;
+    readonly candidates: ReadonlyArray<PeerLinkCandidate>;
+  };
+  readonly peerLabel: string;
+  readonly isCancelled: () => boolean;
+}): Promise<void> {
+  const { primaryId, catalog, peerLabel, isCancelled } = input;
+  const current = await primaryPeers().catch(() => null);
+  if (current === null) {
+    console.debug("Peer environment link reconciliation skipped");
+    return;
+  }
+  if (isCancelled() || !current.enabled) return;
+  const plan = planPeerEnvironmentLinks({
+    primaryEnvironmentId: primaryId,
+    catalogReady: catalog.isReady,
+    candidates: catalog.candidates,
+    links: current.links,
+    now: Date.now(),
+  });
+  for (const environmentId of plan.remove) {
+    if (isCancelled()) return;
+    await removePrimaryPeer(environmentId).catch(() => {
+      console.debug("Peer environment link removal skipped", environmentId);
+    });
+    await revokePeerSessions(environmentId, peerLabel);
+  }
+  for (const candidate of plan.upsert) {
+    if (isCancelled()) return;
+    if ((await linkCandidate(candidate, peerLabel, isCancelled)) === "stop") return;
+  }
 }
 
 /** Only the desktop host can hand the primary a route it can actually reach. */
@@ -198,60 +262,20 @@ export function PeerEnvironmentLinkCoordinator() {
     wasEnabled.current = true;
     let cancelled = false;
     let running = false;
-    const reconcile = async () => {
+    const reconcile = () => {
       if (running) return;
       running = true;
-      try {
-        const current = await primaryPeers();
-        if (cancelled || !current.enabled) return;
-        const plan = planPeerEnvironmentLinks({
-          primaryEnvironmentId: primaryId,
-          catalogReady: catalog.isReady,
-          candidates: catalog.candidates,
-          links: current.links,
-          now: Date.now(),
-        });
-        for (const environmentId of plan.remove) {
-          if (cancelled) return;
-          try {
-            await removePrimaryPeer(environmentId);
-          } catch {
-            console.debug("Peer environment link removal skipped", environmentId);
-          }
-          await revokePeerSessions(environmentId, peerLabel);
-        }
-        for (const candidate of plan.upsert) {
-          if (cancelled) return;
-          try {
-            const link = await mintPeerSession(candidate, peerLabel);
-            if (!link) continue;
-            if (
-              cancelled ||
-              !appAtomRegistry.get(primaryServerSettingsAtom).exowattCrossEnvironmentAgentTools
-            ) {
-              await revokePeerSessions(candidate.environmentId, peerLabel);
-              return;
-            }
-            try {
-              await upsertPrimaryPeer(link);
-            } catch (error) {
-              // Don't orphan the session just minted on B.
-              await revokePeerSessions(candidate.environmentId, peerLabel);
-              throw error;
-            }
-          } catch {
-            // Typed API errors may contain request details. Never log a pairing credential or bearer.
-            console.debug("Peer environment link skipped", candidate.environmentId);
-          }
-        }
-      } catch {
-        console.debug("Peer environment link reconciliation skipped");
-      } finally {
+      void reconcilePeerLinks({
+        primaryId,
+        catalog,
+        peerLabel,
+        isCancelled: () => cancelled,
+      }).then(() => {
         running = false;
-      }
+      });
     };
-    void reconcile();
-    const interval = setInterval(() => void reconcile(), CHECK_INTERVAL_MS);
+    reconcile();
+    const interval = setInterval(reconcile, CHECK_INTERVAL_MS);
     return () => {
       cancelled = true;
       clearInterval(interval);

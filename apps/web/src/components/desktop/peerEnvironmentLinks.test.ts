@@ -94,6 +94,30 @@ describe("desktop peer environment link planning", () => {
     });
   });
 
+  it("compares a link against the candidate's origin, so a non-canonical URL doesn't re-mint", () => {
+    expect(
+      plan(
+        [candidate(ssh, { httpBaseUrl: "HTTP://127.0.0.1:4000//" }), candidate(paired)],
+        [link(ssh), link(paired, expiry(8), "https://devbox.example")],
+      ),
+    ).toEqual({ upsert: [candidate(paired)], remove: [] });
+    expect(
+      plan(
+        [candidate(paired, { httpBaseUrl: "https://devbox.example:443/" })],
+        [link(paired, expiry(8), "https://devbox.example")],
+      ),
+    ).toEqual({ upsert: [], remove: [] });
+  });
+
+  it("never mints for an environment served below a path", () => {
+    const subPath = candidate(ssh, { httpBaseUrl: "https://gateway.example/p3" });
+    expect(plan([subPath], [])).toEqual({ upsert: [], remove: [] });
+    expect(plan([subPath], [link(ssh, expiry(8), "https://gateway.example")])).toEqual({
+      upsert: [],
+      remove: [],
+    });
+  });
+
   it("does nothing during catalog hydration", () => {
     expect(plan([], [link(ssh), link(paired)], false)).toEqual({ upsert: [], remove: [] });
   });

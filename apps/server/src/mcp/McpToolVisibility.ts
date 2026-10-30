@@ -5,9 +5,9 @@
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
-  EXOWATT_PEER_SESSION_LABEL_PREFIX,
   EXOWATT_THREADS_FORWARDABLE_TOOLS,
   EXOWATT_THREADS_MCP_CAPABILITY,
+  isExowattPeerSessionLabel,
   type ServerSettings,
 } from "@t3tools/contracts";
 import { HttpBody, HttpServerResponse } from "effect/http";
@@ -90,7 +90,7 @@ export const environmentSessionMcpScope = (input: {
         sessionId: input.session.sessionId,
         subject: input.session.subject,
         issuedAt: input.issuedAt,
-        peer: input.session.clientLabel?.startsWith(EXOWATT_PEER_SESSION_LABEL_PREFIX) === true,
+        peer: isExowattPeerSessionLabel(input.session.clientLabel),
       })
     : "insufficient_scope";
 

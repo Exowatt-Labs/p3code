@@ -155,3 +155,82 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("answers 403 to a linked environment's session outside /mcp", () =>
+  Effect.gen(function* () {
+    const crypto = yield* Crypto.Crypto;
+    const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
+      get: () => Effect.succeedNone,
+      set: () => Effect.void,
+      create: () => Effect.void,
+      getOrCreateRandom: () => Effect.die("Not used by these routes."),
+      remove: () => Effect.void,
+    });
+    const requestContext = Context.make(Crypto.Crypto, crypto).pipe(
+      Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
+    );
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+      (environment) =>
+        Effect.tryPromise(async () => {
+          const devResponse = await environment.handler(
+            postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
+            requestContext,
+          );
+          const devCookie = devResponse.headers
+            .getSetCookie()
+            .find((cookie) => cookie.startsWith("t3_dev_session_"))
+            ?.split(";", 1)[0];
+          const bearerFor = async (label: string) => {
+            const pairing = await environment.handler(
+              postJson(
+                "/api/auth/pairing-token",
+                { label, scopes: ["orchestration:read", "orchestration:operate"] },
+                { cookie: devCookie ?? "" },
+              ),
+              requestContext,
+            );
+            expect(pairing.status).toBe(200);
+            const { credential } = (await pairing.json()) as { credential: string };
+            const exchanged = await environment.handler(
+              new Request("http://127.0.0.1/oauth/token", {
+                method: "POST",
+                body: new URLSearchParams({
+                  grant_type: AuthTokenExchangeGrantType,
+                  subject_token: credential,
+                  subject_token_type: AuthEnvironmentBootstrapTokenType,
+                  requested_token_type: AuthAccessTokenType,
+                  scope: "orchestration:read orchestration:operate",
+                }),
+              }),
+              requestContext,
+            );
+            expect(exchanged.status).toBe(200);
+            return ((await exchanged.json()) as { access_token: string }).access_token;
+          };
+          const call = (token: string, path: string) =>
+            environment.handler(
+              new Request(`http://127.0.0.1${path}`, {
+                method: path === "/api/auth/clients" ? "GET" : "POST",
+                headers: { authorization: `Bearer ${token}` },
+              }),
+              requestContext,
+            );
+
+          const peer = await bearerFor("p3-peer:Mac (env-mac)");
+          for (const path of ["/api/auth/websocket-ticket", "/api/auth/clients"]) {
+            const refused = await call(peer, path);
+            expect(refused.status).toBe(403);
+            expect(await refused.json()).toMatchObject({
+              code: "operation_forbidden",
+              reason: "peer_session_mcp_only",
+            });
+          }
+
+          const agent = await bearerFor("agent token");
+          expect((await call(agent, "/api/auth/websocket-ticket")).status).toBe(200);
+        }),
+      (environment) => Effect.promise(() => environment.dispose()),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

@@ -54,6 +54,7 @@ export const voiceTranscriptionRouteLayer = HttpRouter.add(
     Effect.catchTags({
       EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
       EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentOperationForbiddenError: HttpServerRespondable.toResponse,
       EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
       VoiceInvalidAudioError: (error) =>
         Effect.succeed(
