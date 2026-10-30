@@ -124,7 +124,18 @@ const settingsGet = Effect.fn("SettingsToolkit.settings_get")(function* (
 const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
   input: McpSettingsUpdateInput,
 ) {
-  yield* requireP3Access("settings_update");
+  const invocation = yield* requireP3Access("settings_update");
+  // Only a human-minted `t3 agent token` may let agents reach other environments: an in-app
+  // agent holding "command-center" must not widen its own reach.
+  if (
+    input.patch.exowattCrossEnvironmentAgentTools !== undefined &&
+    (invocation.environmentSession === undefined || invocation.environmentSession.peer === true)
+  ) {
+    return yield* toolError(
+      "settings_update",
+      "exowattCrossEnvironmentAgentTools cannot be changed by an agent; the user turns this on in Settings › Integrations.",
+    );
+  }
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const settings = yield* serverSettings
     .updateSettings(input.patch)

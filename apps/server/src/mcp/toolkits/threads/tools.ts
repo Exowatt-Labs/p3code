@@ -12,6 +12,7 @@ import {
   ThreadsDeleteThreadInput,
   ThreadsDiffInput,
   ThreadsDiffResult,
+  ThreadsEnvironmentListResult,
   ThreadsForwardInput,
   ThreadsForwardResult,
   ThreadsInterruptInput,
@@ -20,6 +21,7 @@ import {
   ThreadsMutationResult,
   ThreadsPinInput,
   ThreadsPinReorderInput,
+  ThreadsProjectListInput,
   ThreadsProjectListResult,
   ThreadsProjectMutationResult,
   ThreadsRespondInput,
@@ -32,6 +34,7 @@ import {
   ThreadsThreadDetail,
   ThreadsThreadListInput,
   ThreadsThreadListResult,
+  ThreadsThreadReadInput,
   ThreadsThreadStatus,
   ThreadsThreadTargetInput,
   ThreadsToolError,
@@ -44,6 +47,8 @@ import { Tool, Toolkit } from "effect/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as PeerEnvironments from "../../../exowattPeerEnvironments/PeerEnvironments.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -56,12 +61,15 @@ const dependencies = [
   ThreadSearch.ThreadSearch,
   ProjectService.ProjectService,
   CheckpointDiffQuery.CheckpointDiffQuery,
+  // exowatt: forwarding to linked environments.
+  ServerEnvironment.ServerEnvironment,
+  PeerEnvironments.PeerEnvironments,
 ];
 
 export const ProjectListTool = Tool.make("project_list", {
   description:
     "List the projects on this server with their ids and default models. Use the id for thread_create.projectId. Read-only.",
-  parameters: Tool.EmptyParams,
+  parameters: ThreadsProjectListInput,
   success: ThreadsProjectListResult,
   failure: ThreadsToolError,
   dependencies,
@@ -147,7 +155,7 @@ export const ThreadSummariesTool = Tool.make("thread_summaries", {
 export const ThreadStatusTool = Tool.make("thread_status", {
   description:
     "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. `pendingRequests` lists what it is waiting on, in its own words; `latestRun` is the run to pass as thread_interrupt.turnId. Read-only.",
-  parameters: ThreadsThreadTargetInput,
+  parameters: ThreadsThreadReadInput,
   success: ThreadsThreadStatus,
   failure: ThreadsToolError,
   dependencies,
@@ -173,7 +181,7 @@ export const ThreadSearchTool = Tool.make("thread_search", {
 export const ThreadDetailTool = Tool.make("thread_detail", {
   description:
     "Everything about one thread that thread_status leaves out: its model, permission and interaction modes, branch, worktree, linked pull request, whether it is pinned, snoozed, settled or archived, who created it and from where, and what it is waiting on. Read this before thread_update. Read-only.",
-  parameters: ThreadsThreadTargetInput,
+  parameters: ThreadsThreadReadInput,
   success: ThreadsThreadDetail,
   failure: ThreadsToolError,
   dependencies,
@@ -354,6 +362,18 @@ export const ThreadListenTool = Tool.make("thread_listen", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
+const EnvironmentListTool = Tool.make("environment_list", {
+  description: EXOWATT_THREAD_TOOL_DESCRIPTIONS.environmentList,
+  parameters: Tool.EmptyParams,
+  success: ThreadsEnvironmentListResult,
+  failure: ThreadsToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "List linked environments")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 export const ThreadsToolkit = Toolkit.make(
   ProjectListTool,
   ProjectCreateTool,
@@ -380,4 +400,5 @@ export const ThreadsToolkit = Toolkit.make(
   ThreadUnsnoozeTool,
   ThreadRevertTool,
   ThreadListenTool,
+  EnvironmentListTool,
 );

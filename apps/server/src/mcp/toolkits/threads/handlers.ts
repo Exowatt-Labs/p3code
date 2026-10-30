@@ -34,6 +34,7 @@ import {
   type ThreadsDeleteThreadInput,
   type ThreadsDiffInput,
   type ThreadsDiffResult,
+  type ThreadsEnvironmentListResult,
   type ThreadsForwardInput,
   type ThreadsForwardResult,
   type ThreadsInterruptInput,
@@ -45,6 +46,7 @@ import {
   type ThreadsPendingRequest,
   type ThreadsPinInput,
   type ThreadsPinReorderInput,
+  type ThreadsProjectListInput,
   type ThreadsProjectListResult,
   type ThreadsProjectMutationResult,
   type ThreadsRespondInput,
@@ -79,6 +81,9 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as PeerEnvironments from "../../../exowattPeerEnvironments/PeerEnvironments.ts";
+import { lowerRuntimeMode } from "../../../orchestration-v2/DispatchModeLimit.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -86,7 +91,20 @@ import { userFacingDispatchErrorMessage } from "../../../orchestration-v2/UserFa
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { ThreadsToolkit } from "./tools.ts";
+import { forwardable, PEER_LISTEN_GRACE_MS } from "./forwarding.ts";
+import {
+  ProjectListTool,
+  ThreadCreateTool,
+  ThreadDetailTool,
+  ThreadForwardTool,
+  ThreadListenTool,
+  ThreadListTool,
+  ThreadSearchTool,
+  ThreadStatusTool,
+  ThreadSummariesTool,
+  ThreadsToolkit,
+  ThreadTranscriptTool,
+} from "./tools.ts";
 
 /** Longest a single `thread_listen` call blocks before returning `timeout`. */
 export const THREADS_LISTEN_MAX_MS = 10 * 60 * 1_000;
@@ -120,7 +138,9 @@ type Deps =
   | ThreadLaunch.ThreadLaunchService
   | ThreadSearch.ThreadSearch
   | ProjectService.ProjectService
-  | CheckpointDiffQuery.CheckpointDiffQuery;
+  | CheckpointDiffQuery.CheckpointDiffQuery
+  | ServerEnvironment.ServerEnvironment
+  | PeerEnvironments.PeerEnvironments;
 
 type Shell = OrchestrationV2ThreadShell;
 
@@ -666,7 +686,7 @@ const threadCommand = Effect.fn("ThreadsToolkit.threadCommand")(function* (
 // Projects.
 
 const projectList = Effect.fn("ThreadsToolkit.project_list")(function* (
-  _input: Record<string, never>,
+  _input: ThreadsProjectListInput,
 ): Effect.fn.Return<ThreadsProjectListResult, ThreadsToolError, Deps> {
   yield* requireCapability("project_list");
   const projects = yield* ProjectService.ProjectService;
@@ -1455,20 +1475,155 @@ const threadListen = Effect.fn("ThreadsToolkit.thread_listen")(function* (
   );
 });
 
+// Linked environments.
+
+const environmentList = Effect.fn("ThreadsToolkit.environment_list")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ThreadsEnvironmentListResult, ThreadsToolError, Deps> {
+  yield* requireCapability("environment_list");
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const descriptor = yield* environment.getDescriptor;
+  const peers = yield* PeerEnvironments.PeerEnvironments;
+  const listed = yield* peers.list.pipe(Effect.mapError(failWith("environment_list", null)));
+  // A linked environment's session cannot reach this environment's links, so it never sees them.
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const isPeerSession = invocation.environmentSession?.peer === true;
+  return {
+    local: { environmentId: descriptor.environmentId, label: descriptor.label },
+    linkingEnabled: listed.enabled,
+    peers: (isPeerSession ? [] : listed.links).map((link) => ({
+      environmentId: link.environmentId,
+      label: link.label,
+      linkedAt: link.linkedAt,
+      expiresAt: link.expiresAt,
+      ...(link.lastError === null ? {} : { lastError: link.lastError }),
+    })),
+  };
+});
+
+/**
+ * A forwarded `thread_create` runs no higher than the caller could here: its thread's mode,
+ * its OAuth grant, or full access for a `t3 agent token` session (which can already start a
+ * full-access thread locally).
+ */
+const capForwardedRuntimeMode = Effect.fn("ThreadsToolkit.capForwardedRuntimeMode")(function* (
+  input: ThreadsCreateThreadInput,
+) {
+  const invocation = yield* McpInvocationContext.McpInvocationContext;
+  const callerId = McpInvocationContext.callerThreadId(invocation);
+  const ceiling =
+    callerId !== null
+      ? (yield* readShell("thread_create", callerId)).runtimeMode
+      : invocation.client !== undefined
+        ? McpInvocationContext.clientRuntimeModeCeiling(invocation.client)
+        : "full-access";
+  return {
+    ...input,
+    runtimeMode: lowerRuntimeMode(input.runtimeMode ?? ceiling, ceiling),
+  } satisfies ThreadsCreateThreadInput;
+});
+
+const forwardableHandlers = {
+  project_list: forwardable(
+    {
+      tool: "project_list",
+      parameters: ProjectListTool.parametersSchema,
+      success: ProjectListTool.successSchema,
+    },
+    projectList,
+  ),
+  thread_list: forwardable(
+    {
+      tool: "thread_list",
+      parameters: ThreadListTool.parametersSchema,
+      success: ThreadListTool.successSchema,
+    },
+    threadList,
+  ),
+  thread_search: forwardable(
+    {
+      tool: "thread_search",
+      parameters: ThreadSearchTool.parametersSchema,
+      success: ThreadSearchTool.successSchema,
+    },
+    threadSearch,
+  ),
+  thread_status: forwardable(
+    {
+      tool: "thread_status",
+      parameters: ThreadStatusTool.parametersSchema,
+      success: ThreadStatusTool.successSchema,
+    },
+    threadStatus,
+  ),
+  thread_detail: forwardable(
+    {
+      tool: "thread_detail",
+      parameters: ThreadDetailTool.parametersSchema,
+      success: ThreadDetailTool.successSchema,
+    },
+    threadDetail,
+  ),
+  thread_transcript: forwardable(
+    {
+      tool: "thread_transcript",
+      parameters: ThreadTranscriptTool.parametersSchema,
+      success: ThreadTranscriptTool.successSchema,
+    },
+    threadTranscript,
+  ),
+  thread_summaries: forwardable(
+    {
+      tool: "thread_summaries",
+      parameters: ThreadSummariesTool.parametersSchema,
+      success: ThreadSummariesTool.successSchema,
+    },
+    threadSummaries,
+  ),
+  thread_listen: forwardable(
+    {
+      tool: "thread_listen",
+      parameters: ThreadListenTool.parametersSchema,
+      success: ThreadListenTool.successSchema,
+      timeoutMs: (input) =>
+        Math.min(input.timeoutMs ?? THREADS_LISTEN_MAX_MS, THREADS_LISTEN_MAX_MS) +
+        PEER_LISTEN_GRACE_MS,
+    },
+    threadListen,
+  ),
+  thread_forward: forwardable(
+    {
+      tool: "thread_forward",
+      parameters: ThreadForwardTool.parametersSchema,
+      success: ThreadForwardTool.successSchema,
+    },
+    threadForward,
+  ),
+  thread_create: forwardable(
+    {
+      tool: "thread_create",
+      parameters: ThreadCreateTool.parametersSchema,
+      success: ThreadCreateTool.successSchema,
+      prepare: capForwardedRuntimeMode,
+    },
+    threadCreate,
+  ),
+};
+
 export const threadsHandlers = {
-  project_list: projectList,
+  project_list: forwardableHandlers.project_list,
   project_create: projectCreate,
   project_update: projectUpdate,
   project_delete: projectDelete,
-  thread_list: threadList,
-  thread_search: threadSearch,
-  thread_status: threadStatus,
-  thread_detail: threadDetail,
-  thread_transcript: threadTranscript,
-  thread_summaries: threadSummaries,
+  thread_list: forwardableHandlers.thread_list,
+  thread_search: forwardableHandlers.thread_search,
+  thread_status: forwardableHandlers.thread_status,
+  thread_detail: forwardableHandlers.thread_detail,
+  thread_transcript: forwardableHandlers.thread_transcript,
+  thread_summaries: forwardableHandlers.thread_summaries,
   thread_diff: threadDiff,
-  thread_forward: threadForward,
-  thread_create: threadCreate,
+  thread_forward: forwardableHandlers.thread_forward,
+  thread_create: forwardableHandlers.thread_create,
   thread_update: threadUpdate,
   thread_respond: threadRespond,
   thread_interrupt: threadInterrupt,
@@ -1480,7 +1635,8 @@ export const threadsHandlers = {
   thread_snooze: threadSnooze,
   thread_unsnooze: threadUnsnooze,
   thread_revert: threadRevert,
-  thread_listen: threadListen,
+  thread_listen: forwardableHandlers.thread_listen,
+  environment_list: environmentList,
 } satisfies Parameters<typeof ThreadsToolkit.toLayer>[0];
 
 // exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
@@ -1492,19 +1648,46 @@ const refuse = (tool: ThreadsToolName) => () =>
   );
 
 export const ThreadsToolkitHandlersLive = McpToolAccess.toLayer(ThreadsToolkit, {
-  project_list: McpToolAccess.usesCommandCenter(refuse("project_list"), projectList),
+  project_list: McpToolAccess.usesCommandCenter(
+    refuse("project_list"),
+    forwardableHandlers.project_list,
+  ),
   project_create: McpToolAccess.usesCommandCenter(refuse("project_create"), projectCreate),
   project_update: McpToolAccess.usesCommandCenter(refuse("project_update"), projectUpdate),
   project_delete: McpToolAccess.usesCommandCenter(refuse("project_delete"), projectDelete),
-  thread_list: McpToolAccess.usesCommandCenter(refuse("thread_list"), threadList),
-  thread_search: McpToolAccess.usesCommandCenter(refuse("thread_search"), threadSearch),
-  thread_status: McpToolAccess.usesCommandCenter(refuse("thread_status"), threadStatus),
-  thread_detail: McpToolAccess.usesCommandCenter(refuse("thread_detail"), threadDetail),
-  thread_transcript: McpToolAccess.usesCommandCenter(refuse("thread_transcript"), threadTranscript),
-  thread_summaries: McpToolAccess.usesCommandCenter(refuse("thread_summaries"), threadSummaries),
+  thread_list: McpToolAccess.usesCommandCenter(
+    refuse("thread_list"),
+    forwardableHandlers.thread_list,
+  ),
+  thread_search: McpToolAccess.usesCommandCenter(
+    refuse("thread_search"),
+    forwardableHandlers.thread_search,
+  ),
+  thread_status: McpToolAccess.usesCommandCenter(
+    refuse("thread_status"),
+    forwardableHandlers.thread_status,
+  ),
+  thread_detail: McpToolAccess.usesCommandCenter(
+    refuse("thread_detail"),
+    forwardableHandlers.thread_detail,
+  ),
+  thread_transcript: McpToolAccess.usesCommandCenter(
+    refuse("thread_transcript"),
+    forwardableHandlers.thread_transcript,
+  ),
+  thread_summaries: McpToolAccess.usesCommandCenter(
+    refuse("thread_summaries"),
+    forwardableHandlers.thread_summaries,
+  ),
   thread_diff: McpToolAccess.usesCommandCenter(refuse("thread_diff"), threadDiff),
-  thread_forward: McpToolAccess.usesCommandCenter(refuse("thread_forward"), threadForward),
-  thread_create: McpToolAccess.usesCommandCenter(refuse("thread_create"), threadCreate),
+  thread_forward: McpToolAccess.usesCommandCenter(
+    refuse("thread_forward"),
+    forwardableHandlers.thread_forward,
+  ),
+  thread_create: McpToolAccess.usesCommandCenter(
+    refuse("thread_create"),
+    forwardableHandlers.thread_create,
+  ),
   thread_update: McpToolAccess.usesCommandCenter(refuse("thread_update"), threadUpdate),
   thread_respond: McpToolAccess.usesCommandCenter(refuse("thread_respond"), threadRespond),
   thread_interrupt: McpToolAccess.usesCommandCenter(refuse("thread_interrupt"), threadInterrupt),
@@ -1519,5 +1702,9 @@ export const ThreadsToolkitHandlersLive = McpToolAccess.toLayer(ThreadsToolkit, 
   thread_snooze: McpToolAccess.usesCommandCenter(refuse("thread_snooze"), threadSnooze),
   thread_unsnooze: McpToolAccess.usesCommandCenter(refuse("thread_unsnooze"), threadUnsnooze),
   thread_revert: McpToolAccess.usesCommandCenter(refuse("thread_revert"), threadRevert),
-  thread_listen: McpToolAccess.usesCommandCenter(refuse("thread_listen"), threadListen),
+  thread_listen: McpToolAccess.usesCommandCenter(
+    refuse("thread_listen"),
+    forwardableHandlers.thread_listen,
+  ),
+  environment_list: McpToolAccess.usesCommandCenter(refuse("environment_list"), environmentList),
 } satisfies McpToolAccess.Handlers<typeof ThreadsToolkit.tools>);

@@ -57,6 +57,13 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
+import {
+  ExowattPeerEnvironmentLink,
+  ExowattPeerEnvironmentLinkInput,
+  ExowattPeerEnvironmentList,
+  ExowattPeerEnvironmentParams,
+  ExowattPeerEnvironmentRemoveResult,
+} from "./exowattPeerEnvironments.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
   PullRequestDiffInput,
@@ -106,6 +113,8 @@ export type EnvironmentAuthInvalidReason = typeof EnvironmentAuthInvalidReason.T
 
 export const EnvironmentOperationForbiddenReason = Schema.Literals([
   "current_session_revoke_not_allowed",
+  // exowatt: a linked environment's session (`p3-peer:` label) only works on `/mcp`.
+  "peer_session_mcp_only",
 ]);
 export type EnvironmentOperationForbiddenReason = typeof EnvironmentOperationForbiddenReason.Type;
 
@@ -126,6 +135,8 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "orchestration_thread_snapshot_failed",
   "orchestration_thread_bounded_snapshot_failed",
   "orchestration_thread_history_failed",
+  // exowatt: the peer-environment link store.
+  "peer_environments_failed",
   "internal_error",
 ]);
 export type EnvironmentInternalErrorReason = typeof EnvironmentInternalErrorReason.Type;
@@ -200,7 +211,9 @@ export class EnvironmentOperationForbiddenError extends Schema.TaggedError<Envir
   }
 
   override get message(): string {
-    return `The environment refused this operation (${this.reason}).`;
+    return this.reason === "peer_session_mcp_only"
+      ? "This credential links another environment and only works on the /mcp endpoint."
+      : `The environment refused this operation (${this.reason}).`;
   }
 }
 
@@ -255,6 +268,7 @@ export type EnvironmentHttpCommonError = typeof EnvironmentHttpCommonError.Type;
 
 const EnvironmentAuthenticationErrors = [
   EnvironmentAuthInvalidError,
+  EnvironmentOperationForbiddenError,
   EnvironmentInternalError,
 ] as const;
 
@@ -856,6 +870,40 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.patch("webhookPatch", WEBHOOK_PATH, webhookEndpoint))
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint)) {}
 
+// exowatt: links to the user's other environments for the Threads MCP tools. Every endpoint
+// needs `access:write`; `PUT` answers 409 while `exowattCrossEnvironmentAgentTools` is off.
+const ExowattPeerEnvironmentsErrors = [
+  EnvironmentHttpBadRequestError,
+  EnvironmentHttpConflictError,
+  EnvironmentScopeRequiredError,
+  EnvironmentInternalError,
+] as const;
+
+class ExowattPeerEnvironmentsHttpApi extends HttpApiGroup.make("exowattPeerEnvironments")
+  .add(
+    HttpApiEndpoint.get("list", "/api/exowatt/peer-environments", {
+      headers: OptionalBearerHeaders,
+      success: ExowattPeerEnvironmentList,
+      error: ExowattPeerEnvironmentsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.put("upsert", "/api/exowatt/peer-environments", {
+      headers: OptionalBearerHeaders,
+      payload: ExowattPeerEnvironmentLinkInput,
+      success: ExowattPeerEnvironmentLink,
+      error: ExowattPeerEnvironmentsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/api/exowatt/peer-environments/:environmentId", {
+      headers: OptionalBearerHeaders,
+      params: ExowattPeerEnvironmentParams,
+      success: ExowattPeerEnvironmentRemoveResult,
+      error: ExowattPeerEnvironmentsErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -864,4 +912,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentConnectHttpApi)
-  .add(EnvironmentWebhooksHttpApi) {}
+  .add(EnvironmentWebhooksHttpApi)
+  .add(ExowattPeerEnvironmentsHttpApi) {}

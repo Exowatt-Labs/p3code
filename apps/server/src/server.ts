@@ -42,6 +42,8 @@ import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 // exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
+import * as PeerEnvironments from "./exowattPeerEnvironments/PeerEnvironments.ts";
+import * as PeerEnvironmentsHttp from "./exowattPeerEnvironments/http.ts";
 // exowatt: a Font Awesome icon per thread, picked when its title lands.
 import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIconReactor.ts";
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
@@ -757,6 +759,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(ProjectHttp.layer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
+      Layer.provide(PeerEnvironmentsHttp.layer), // exowatt
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
@@ -792,6 +795,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ExowattThreadHubStore.layer),
   // exowatt: one signal store, so an MCP emit reaches WebSocket subscribers.
   Layer.provide(ExowattThreadSignalStore.layer),
+  // exowatt: one link store, so a desktop PUT reaches the Threads MCP forwarder.
+  Layer.provide(PeerEnvironments.layerFetch),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(layerCommandReadiness),

@@ -28,6 +28,10 @@ const runtimeModeRank: Record<RuntimeMode, number> = {
   auto: 2,
   "full-access": 3,
 };
+/** The less permissive of two runtime modes. */
+export const lowerRuntimeMode = (left: RuntimeMode, right: RuntimeMode): RuntimeMode =>
+  runtimeModeRank[left] <= runtimeModeRank[right] ? left : right;
+
 const interactionModeRank: Record<ProviderInteractionMode, number> = { plan: 0, default: 1 };
 
 export const exceededDispatchModeLimit = (

@@ -1680,6 +1680,14 @@ export const ServerSettings = Schema.Struct({
    * Orchestrator tab. Off hides and refuses them.
    */
   exowattThreadSignals: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * Exowatt: agents on this environment reach the threads of the user's other linked P3
+   * environments through the Threads MCP tools (`environmentId`). The desktop app links
+   * them; off makes the server drop every stored link and refuse new ones.
+   */
+  exowattCrossEnvironmentAgentTools: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -1996,6 +2004,7 @@ export const ServerSettingsPatch = Schema.Struct({
   exowattThreadFocusRequest: Schema.optionalKey(ExowattThreadFocusRequest),
   exowattAutoConnectHarnesses: Schema.optionalKey(Schema.Boolean),
   exowattThreadSignals: Schema.optionalKey(Schema.Boolean),
+  exowattCrossEnvironmentAgentTools: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

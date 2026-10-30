@@ -1,0 +1,61 @@
+// Exowatt distro: links to the user's other P3 environments, so the Threads MCP tools can reach
+// a linked environment's threads by `environmentId`. The desktop's link reconciler writes them
+// over `PUT /api/exowatt/peer-environments`; the bearer token never comes back out.
+import * as Schema from "effect/Schema";
+
+import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+/**
+ * Client label prefix of the bearer session a desktop mints on a peer for a link. The peer
+ * accepts such a session only on `/mcp`, for the cross-environment Threads tools.
+ */
+export const EXOWATT_PEER_SESSION_LABEL_PREFIX = "p3-peer:";
+
+/** Whether a stored session client label marks a linked environment's session. */
+export const isExowattPeerSessionLabel = (label: string | undefined): boolean =>
+  label?.startsWith(EXOWATT_PEER_SESSION_LABEL_PREFIX) === true;
+
+/** One label per source environment, so re-linking can find and revoke the previous session. */
+export const exowattPeerSessionLabel = (source: {
+  readonly label: string;
+  readonly environmentId: string;
+}): string => `${EXOWATT_PEER_SESSION_LABEL_PREFIX}${source.label} (${source.environmentId})`;
+
+/** Upsert body. `token` is a bearer session on the peer scoped to orchestration read/operate. */
+export const ExowattPeerEnvironmentLinkInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: TrimmedNonEmptyString,
+  /** The peer's HTTP origin as this server reaches it, e.g. `http://127.0.0.1:41234`. */
+  httpBaseUrl: TrimmedNonEmptyString,
+  token: TrimmedNonEmptyString,
+  expiresAt: IsoDateTime,
+});
+export type ExowattPeerEnvironmentLinkInput = typeof ExowattPeerEnvironmentLinkInput.Type;
+
+/** A stored link as the API and tools show it: never the token. */
+export const ExowattPeerEnvironmentLink = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: TrimmedNonEmptyString,
+  httpBaseUrl: TrimmedNonEmptyString,
+  linkedAt: IsoDateTime,
+  expiresAt: IsoDateTime,
+  /** The last call's failure, cleared by the next successful call. */
+  lastError: Schema.NullOr(Schema.String),
+});
+export type ExowattPeerEnvironmentLink = typeof ExowattPeerEnvironmentLink.Type;
+
+export const ExowattPeerEnvironmentList = Schema.Struct({
+  /** Server setting `exowattCrossEnvironmentAgentTools`. Off means `links` is empty. */
+  enabled: Schema.Boolean,
+  links: Schema.Array(ExowattPeerEnvironmentLink),
+});
+export type ExowattPeerEnvironmentList = typeof ExowattPeerEnvironmentList.Type;
+
+export const ExowattPeerEnvironmentParams = Schema.Struct({
+  environmentId: EnvironmentId,
+});
+
+export const ExowattPeerEnvironmentRemoveResult = Schema.Struct({
+  removed: Schema.Boolean,
+});
+export type ExowattPeerEnvironmentRemoveResult = typeof ExowattPeerEnvironmentRemoveResult.Type;

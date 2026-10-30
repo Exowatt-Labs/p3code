@@ -4,6 +4,7 @@
 import * as Schema from "effect/Schema";
 
 import {
+  EnvironmentId,
   IsoDateTime,
   MessageId,
   NonNegativeInt,
@@ -35,6 +36,34 @@ import { OrchestrationThreadSearchMatch } from "./threadSearch.ts";
 
 /** MCP capability a credential must carry to call the Threads tools. */
 export const EXOWATT_THREADS_MCP_CAPABILITY = "command-center";
+
+/**
+ * The tools that take `environmentId` and are forwarded to a linked P3 environment when it
+ * names one. Everything else (mutations beyond forward/create, deletes, settings) stays local.
+ */
+export const EXOWATT_THREADS_FORWARDABLE_TOOLS = [
+  "project_list",
+  "thread_list",
+  "thread_search",
+  "thread_status",
+  "thread_detail",
+  "thread_transcript",
+  "thread_summaries",
+  "thread_listen",
+  "thread_forward",
+  "thread_create",
+] as const;
+export type ThreadsForwardableToolName = (typeof EXOWATT_THREADS_FORWARDABLE_TOOLS)[number];
+
+/** Optional target environment on the forwardable tools; omitted means this environment. */
+const threadsEnvironmentIdField = {
+  environmentId: Schema.optional(
+    EnvironmentId.annotate({
+      description:
+        "Optional. A linked environment from `environment_list`; omit for this environment.",
+    }),
+  ),
+} as const;
 
 /**
  * Where a thread stands for an agent: `running` (a run in flight), `needs-you` (an approval,
@@ -178,7 +207,11 @@ const ThreadListTimestamp = Schema.String.check(
   Schema.makeFilter((value) => Number.isFinite(Date.parse(value))),
 );
 
+export const ThreadsProjectListInput = Schema.Struct({ ...threadsEnvironmentIdField });
+export type ThreadsProjectListInput = typeof ThreadsProjectListInput.Type;
+
 export const ThreadsThreadListInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
   projectId: Schema.optional(
     ProjectId.annotate({ description: "Only threads in this project. Defaults to every project." }),
   ),
@@ -231,6 +264,7 @@ export const ThreadsThreadListResult = Schema.Struct({
 export type ThreadsThreadListResult = typeof ThreadsThreadListResult.Type;
 
 export const ThreadsTranscriptInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
   threadId: ThreadId.annotate({ description: "The thread to read." }),
   turnLimit: Schema.optional(
     PositiveInt.annotate({
@@ -293,6 +327,7 @@ const threadsSummariesOptions = {
 } as const;
 
 export const ThreadsSummariesInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
   threadId: Schema.optional(ThreadId.annotate({ description: "The thread to summarize." })),
   threadIds: Schema.optional(
     Schema.Array(ThreadId).check(Schema.isMinLength(1), Schema.isMaxLength(20)).annotate({
@@ -356,6 +391,13 @@ export const ThreadsThreadTargetInput = Schema.Struct({
 });
 export type ThreadsThreadTargetInput = typeof ThreadsThreadTargetInput.Type;
 
+/** `thread_status` / `thread_detail`: a thread target that may live on a linked environment. */
+export const ThreadsThreadReadInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
+  threadId: ThreadId.annotate({ description: "The thread to read." }),
+});
+export type ThreadsThreadReadInput = typeof ThreadsThreadReadInput.Type;
+
 export const EXOWATT_THREAD_TOOL_DESCRIPTIONS = {
   threadForward:
     "Send a message to another thread as a new user turn; it queues behind a running turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the sender.",
@@ -363,11 +405,14 @@ export const EXOWATT_THREAD_TOOL_DESCRIPTIONS = {
     "Start a new thread with a first user turn. The receiving thread has none of your conversation or context: write a self-contained brief with the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. When relaying the user's own words or decision, keep them verbatim and say so. When called from a P3 thread, that thread is recorded as the sender.",
   threadForwardText:
     "Self-contained brief for the receiving thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
+  environmentList:
+    "List this P3 environment and the user's other P3 environments linked to it. Pass a linked `environmentId` to project_list, thread_list, thread_search, thread_status, thread_detail, thread_transcript, thread_summaries, thread_listen, thread_forward or thread_create to work with that environment's threads; every other tool acts on this environment only. Linking is off by default: the user turns it on in the P3 desktop app under Settings › Integrations (Agents reach my other environments), and the desktop links the environments it is connected to. `lastError` says why the last call to a peer failed. Read-only.",
   threadCreateText:
     "Self-contained brief for the new thread: include the goal and definition of done, relevant facts and decisions, repo/branch/worktree, constraints, and how to report back. Keep the user's own words or decision verbatim when relaying them, and say so.",
 } as const;
 
 export const ThreadsForwardInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
   threadId: ThreadId.annotate({ description: "The thread that should receive the message." }),
   text: TrimmedNonEmptyString.annotate({
     description: EXOWATT_THREAD_TOOL_DESCRIPTIONS.threadForwardText,
@@ -376,6 +421,7 @@ export const ThreadsForwardInput = Schema.Struct({
 export type ThreadsForwardInput = typeof ThreadsForwardInput.Type;
 
 export const ThreadsCreateThreadInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
   text: TrimmedNonEmptyString.annotate({
     description: EXOWATT_THREAD_TOOL_DESCRIPTIONS.threadCreateText,
   }),
@@ -393,7 +439,7 @@ export const ThreadsCreateThreadInput = Schema.Struct({
   runtimeMode: Schema.optional(
     RuntimeMode.annotate({
       description:
-        "Permission mode for the new thread. Defaults to the calling thread's mode, or the server default when the caller is not a thread.",
+        "Permission mode for the new thread. Defaults to the calling thread's mode, or the server default when the caller is not a thread. On a linked environment it is capped at the caller's own mode.",
     }),
   ),
   modelSelection: Schema.optional(
@@ -506,6 +552,7 @@ export const ThreadsRespondInput = Schema.Struct({
 export type ThreadsRespondInput = typeof ThreadsRespondInput.Type;
 
 export const ThreadsListenInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
   threadId: ThreadId.annotate({ description: "The thread to wait on." }),
   timeoutMs: Schema.optional(
     PositiveInt.annotate({
@@ -572,6 +619,7 @@ export const ThreadsSnoozeInput = Schema.Struct({
 export type ThreadsSnoozeInput = typeof ThreadsSnoozeInput.Type;
 
 export const ThreadsSearchInput = Schema.Struct({
+  ...threadsEnvironmentIdField,
   query: TrimmedString.check(Schema.isMinLength(2), Schema.isMaxLength(200)).annotate({
     description: "Text to look for in thread titles, user messages and assistant replies.",
   }),
@@ -797,8 +845,25 @@ export const ThreadsToolName = Schema.Literals([
   "thread_unsnooze",
   "thread_revert",
   "thread_listen",
+  "environment_list",
 ]);
 export type ThreadsToolName = typeof ThreadsToolName.Type;
+
+export const ThreadsEnvironmentListResult = Schema.Struct({
+  local: Schema.Struct({ environmentId: EnvironmentId, label: TrimmedNonEmptyString }),
+  /** Server setting `exowattCrossEnvironmentAgentTools`. */
+  linkingEnabled: Schema.Boolean,
+  peers: Schema.Array(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      label: TrimmedNonEmptyString,
+      linkedAt: IsoDateTime,
+      expiresAt: IsoDateTime,
+      lastError: Schema.optional(Schema.String),
+    }),
+  ),
+});
+export type ThreadsEnvironmentListResult = typeof ThreadsEnvironmentListResult.Type;
 
 // The runtime tag predates the Threads rename; clients still match on it.
 export class ThreadsToolError extends Schema.TaggedError<ThreadsToolError>()(

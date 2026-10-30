@@ -204,7 +204,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       return undefined;
     }
     const session = yield* environmentAuth.value
-      .authenticateHttpRequest(request)
+      .authenticateMcpHttpRequest(request)
       .pipe(Effect.option);
     if (Option.isNone(session)) return undefined;
     const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
@@ -1019,6 +1019,44 @@ const withToolAnalytics =
   });
 
 /**
+ * exowatt: refuse a call `McpToolVisibility.mcpToolCallRefusal` rules out (a linked
+ * environment's session outside its allowlist, `environmentId` on a local-only Threads
+ * tool) before the handler decodes and runs it.
+ */
+const withExowattCallGate =
+  /* Request instrumentation already owns the span; keep this helper in that context. */
+  Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
+    const server = yield* McpServer.McpServer;
+    const gatedServer = McpServer.McpServer.of({
+      ...server,
+      addTool: Effect.fn("McpHttpServer.addGatedTool")(function (options) {
+        return server.addTool({
+          ...options,
+          handle: (payload) =>
+            Effect.serviceOption(McpInvocationContext.McpInvocationContext).pipe(
+              Effect.flatMap((scope) => {
+                const refusal = ExowattMcpPrincipal.mcpToolCallRefusal(
+                  Option.getOrUndefined(scope),
+                  options.tool.name,
+                  payload,
+                );
+                return refusal === null
+                  ? options.handle(payload)
+                  : Effect.succeed(
+                      new McpSchema.CallToolResult({
+                        isError: true,
+                        content: [{ type: "text", text: refusal }],
+                      }),
+                    );
+              }),
+            ),
+        });
+      }),
+    });
+    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, gatedServer));
+  });
+
+/**
  * `McpServer.toolkit` asks for every service its tools declare when it
  * registers them, but the auth middleware provides `McpInvocationContext` to
  * each request instead. Registration must not get one: the services it
@@ -1029,7 +1067,7 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
   handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
 ) => {
   const registration = Layer.effectDiscard(
-    withToolAnalytics(McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+    withExowattCallGate(withToolAnalytics(McpServer.registerToolkit(decodeAsAdvertised(toolkit)))),
   ).pipe(Layer.provide(McpServer.McpServer.layer));
   // @effect-diagnostics-next-line unsafeEffectTypeAssertion:off - the auth middleware provides it per request.
   const registered = registration as Layer.Layer<
@@ -1044,7 +1082,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
   register: Effect.Effect<A, E, R>,
   handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
 ) =>
-  Layer.effectDiscard(withToolAnalytics(register)).pipe(
+  Layer.effectDiscard(withExowattCallGate(withToolAnalytics(register))).pipe(
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
   );
 

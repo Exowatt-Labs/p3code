@@ -1,7 +1,7 @@
 // Exowatt distro: MCP tool contracts (`settings_*`, `keybinding_*`, `provider_*`, `theme_*`) that
 // let an outside agent change what the Settings UI changes. They reuse the WebSocket payloads so
-// the two transports cannot drift. Only a human-minted environment session may call them; the
-// handlers refuse an in-app provider-session credential.
+// the two transports cannot drift. They need the "command-center" capability, which `t3 agent
+// token` sessions hold and in-app provider sessions get while Settings › Integrations allows it.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";

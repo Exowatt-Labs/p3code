@@ -28,12 +28,23 @@ const providerScope = (
   issuedAt: 0,
 });
 
-const session = (scopes: ReadonlyArray<string>) =>
+const session = (scopes: ReadonlyArray<string>, clientLabel?: string) =>
   ({
     sessionId: AuthSessionId.make("session-agent"),
     subject: "claude-code",
     scopes,
+    ...(clientLabel === undefined ? {} : { clientLabel }),
   }) as never;
+
+const peerScope = () => {
+  const scope = McpToolVisibility.environmentSessionMcpScope({
+    environmentId,
+    session: session([AuthOrchestrationOperateScope], "p3-peer:Mac (environment-mac)"),
+    issuedAt: 1,
+  });
+  if (scope === "insufficient_scope") throw new Error("expected a scope");
+  return scope;
+};
 
 const toolsList = (names: ReadonlyArray<string>) =>
   JSON.stringify({
@@ -71,6 +82,18 @@ describe("environment-session MCP principal", () => {
       sessionId: AuthSessionId.make("session-agent"),
       subject: "claude-code",
     });
+  });
+
+  it("marks a session whose label starts with p3-peer: as a linked environment's", () => {
+    assert.strictEqual(peerScope().environmentSession?.peer, true);
+    const ordinary = McpToolVisibility.environmentSessionMcpScope({
+      environmentId,
+      session: session([AuthOrchestrationOperateScope], "Claude Code on my laptop"),
+      issuedAt: 1,
+    });
+    assert.notStrictEqual(ordinary, "insufficient_scope");
+    if (ordinary === "insufficient_scope") return;
+    assert.isUndefined(ordinary.environmentSession?.peer);
   });
 
   it("gives provider sessions command-center only while an agent-tool setting is on", () => {
@@ -113,6 +136,31 @@ describe("tools/list visibility", () => {
     );
   });
 
+  it("shows a linked environment's session only the cross-environment Threads tools", () => {
+    const listed = listedNames(
+      McpToolVisibility.filterMcpToolsListJson(
+        peerScope(),
+        toolsList([
+          ...upstream,
+          ...p3,
+          "thread_delete",
+          "thread_status",
+          "thread_create",
+          "environment_list",
+          "harness_mcp_add",
+          "provider_update",
+          "settings_update",
+        ]),
+      ),
+    );
+    assert.deepStrictEqual(listed, [
+      "thread_list",
+      "thread_status",
+      "thread_create",
+      "environment_list",
+    ]);
+  });
+
   it("shows a provider session the P3 toolkits only with command-center", () => {
     assert.deepStrictEqual(
       listedNames(McpToolVisibility.filterMcpToolsListJson(providerScope(), listing)),
@@ -139,5 +187,39 @@ describe("tools/list visibility", () => {
     assert.strictEqual(filtered.body._tag, "Uint8Array");
     if (filtered.body._tag !== "Uint8Array") return;
     assert.deepStrictEqual(listedNames(new TextDecoder().decode(filtered.body.body)), upstream);
+  });
+});
+
+describe("tools/call gate", () => {
+  it("refuses a linked environment's session everything outside its allowlist", () => {
+    for (const tool of ["settings_update", "thread_delete", "harness_mcp_add", "t3_thread_list"]) {
+      assert.include(
+        McpToolVisibility.mcpToolCallRefusal(peerScope(), tool, {}) ?? "",
+        "not available to a linked environment",
+        tool,
+      );
+    }
+    assert.isNull(McpToolVisibility.mcpToolCallRefusal(peerScope(), "thread_status", {}));
+    assert.isNull(McpToolVisibility.mcpToolCallRefusal(peerScope(), "environment_list", {}));
+  });
+
+  it("refuses environmentId on a Threads tool that only acts locally", () => {
+    const agent = McpToolVisibility.makeEnvironmentSessionScope({
+      environmentId,
+      sessionId: AuthSessionId.make("session-agent"),
+      subject: "claude-code",
+      issuedAt: 0,
+    });
+    const args = { threadId: "thread-1", environmentId: "environment-devbox" };
+    assert.include(
+      McpToolVisibility.mcpToolCallRefusal(agent, "thread_delete", args) ?? "",
+      "does not take environmentId",
+    );
+    assert.isNull(
+      McpToolVisibility.mcpToolCallRefusal(agent, "thread_delete", { threadId: "thread-1" }),
+    );
+    assert.isNull(McpToolVisibility.mcpToolCallRefusal(agent, "thread_status", args));
+    // Upstream tools keep their own argument handling.
+    assert.isNull(McpToolVisibility.mcpToolCallRefusal(providerScope(), "t3_thread_read", args));
   });
 });
