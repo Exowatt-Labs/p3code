@@ -203,6 +203,10 @@ transcription or cancellation; only the message text is sent when you submit.
 
 ## Voice input on desktop and web
 
+Press **⌘⇧Space** (**Ctrl+Shift+Space** on Windows and Linux) anywhere outside
+the terminal to start dictating, and press it again to stop and insert the
+text. You can rebind `composer.voiceInput` in your keybindings.
+
 The composer's microphone records 16 kHz audio. By default it sends that
 recording to your thread's environment, which forwards it to the Exowatt
 gateway for transcription. If you'd rather not depend on the gateway, or want

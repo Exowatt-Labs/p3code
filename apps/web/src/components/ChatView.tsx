@@ -2717,8 +2717,9 @@ export default function ChatView(props: ChatViewProps) {
     return window.desktopBridge?.onMenuAction((action) => {
       if (action === "rightPanel.toggle") toggleRightPanelStable();
       else if (action === "rightPanel.toggleMaximized") toggleRightPanelMaximizedStable();
+      else if (action === "composer.voiceInput") composerRef.current?.toggleVoiceInput();
     });
-  }, [toggleRightPanelStable, toggleRightPanelMaximizedStable]);
+  }, [composerRef, toggleRightPanelStable, toggleRightPanelMaximizedStable]);
 
   usePasteToFocusComposer(activeThreadId, composerRef);
   const {
