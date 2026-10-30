@@ -3972,7 +3972,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           : undefined
                     }
                     onStart={speechInput.start}
-                    shortcutLabel={shortcutLabelForCommand(keybindings, "composer.voiceInput")}
+                    shortcutLabel={shortcutLabelForCommand(keybindings, "composer.voiceInput", {
+                      context: { composerFocus: true, terminalFocus: false, terminalOpen },
+                    })}
                   />
                   {composerAttachButton}
                   <ComposerFooterPrimaryActions
