@@ -149,6 +149,8 @@ While it is on, the desktop app links each environment it is connected to over S
 
 The link lets agents here start and message threads there, and those threads run agent turns on that machine at the permission level they are given, capped at the calling agent's own level. Treat turning it on like giving this machine's agents a login on the other one.
 
+Links go one way: agents on the machine running the desktop app reach the environments it connects to, not the reverse. An agent on a devbox the desktop connects to over SSH does not see the desktop's own threads.
+
 Agents then:
 
 1. Call `environment_list` to see this environment and the linked ones.

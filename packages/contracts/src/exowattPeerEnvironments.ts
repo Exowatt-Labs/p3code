@@ -21,6 +21,12 @@ export const exowattPeerSessionLabel = (source: {
   readonly environmentId: string;
 }): string => `${EXOWATT_PEER_SESSION_LABEL_PREFIX}${source.label} (${source.environmentId})`;
 
+/**
+ * Phrase in a link's `lastError` once the peer rejected its bearer (401): the session expired or
+ * was revoked, so the desktop must mint a fresh one rather than keep the dead link.
+ */
+export const EXOWATT_PEER_LINK_REVOKED_PHRASE = "expired or was revoked";
+
 /** Upsert body. `token` is a bearer session on the peer scoped to orchestration read/operate. */
 export const ExowattPeerEnvironmentLinkInput = Schema.Struct({
   environmentId: EnvironmentId,

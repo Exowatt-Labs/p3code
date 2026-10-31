@@ -22,6 +22,7 @@ import { primaryServerSettingsAtom } from "../../state/server";
 import { environmentSession, readPreparedConnection } from "../../state/session";
 import {
   canLinkNow,
+  peerLinkCandidatesKey,
   peerLinkOrigin,
   peerSessionsToRevoke,
   planPeerEnvironmentLinks,
@@ -169,18 +170,22 @@ async function mintPeerSession(candidate: PeerLinkCandidate, peerLabel: string) 
   };
 }
 
-/** Mint a peer session on the candidate and hand it to the primary; never throws. */
+const linkingEnabled = () =>
+  appAtomRegistry.get(primaryServerSettingsAtom).exowattCrossEnvironmentAgentTools;
+
+/**
+ * Mint a peer session on the candidate and hand it to the primary; never throws. A minted
+ * session is revoked only when it can't be stored (setting turned off, primary refused it), never
+ * because the desktop's connection state moved on meanwhile: that churn used to revoke every
+ * session it minted, so no link ever stayed live.
+ */
 async function linkCandidate(
   candidate: PeerLinkCandidate,
   peerLabel: string,
-  isCancelled: () => boolean,
 ): Promise<"continue" | "stop"> {
   const link = await mintPeerSession(candidate, peerLabel).catch(() => null);
   if (!link) return "continue";
-  if (
-    isCancelled() ||
-    !appAtomRegistry.get(primaryServerSettingsAtom).exowattCrossEnvironmentAgentTools
-  ) {
+  if (!linkingEnabled()) {
     await revokePeerSessions(candidate.environmentId, peerLabel);
     return "stop";
   }
@@ -196,22 +201,23 @@ async function linkCandidate(
   return "continue";
 }
 
-async function reconcilePeerLinks(input: {
+interface ReconcileInput {
   readonly primaryId: EnvironmentId;
   readonly catalog: {
     readonly isReady: boolean;
     readonly candidates: ReadonlyArray<PeerLinkCandidate>;
   };
   readonly peerLabel: string;
-  readonly isCancelled: () => boolean;
-}): Promise<void> {
-  const { primaryId, catalog, peerLabel, isCancelled } = input;
+}
+
+async function reconcilePeerLinks(input: ReconcileInput): Promise<void> {
+  const { primaryId, catalog, peerLabel } = input;
   const current = await primaryPeers().catch(() => null);
   if (current === null) {
     console.debug("Peer environment link reconciliation skipped");
     return;
   }
-  if (isCancelled() || !current.enabled) return;
+  if (!current.enabled) return;
   const plan = planPeerEnvironmentLinks({
     primaryEnvironmentId: primaryId,
     catalogReady: catalog.isReady,
@@ -220,16 +226,38 @@ async function reconcilePeerLinks(input: {
     now: Date.now(),
   });
   for (const environmentId of plan.remove) {
-    if (isCancelled()) return;
     await removePrimaryPeer(environmentId).catch(() => {
       console.debug("Peer environment link removal skipped", environmentId);
     });
     await revokePeerSessions(environmentId, peerLabel);
   }
   for (const candidate of plan.upsert) {
-    if (isCancelled()) return;
-    if ((await linkCandidate(candidate, peerLabel, isCancelled)) === "stop") return;
+    if ((await linkCandidate(candidate, peerLabel)) === "stop") return;
   }
+}
+
+/**
+ * One reconcile at a time for the whole app. Overlapping runs each revoked the sessions the
+ * other had just minted (revoke-before-mint matches by label). A request while one runs queues
+ * exactly one follow-up, which reads the latest inputs when it starts.
+ */
+let reconcileRunning = false;
+let reconcileQueued = false;
+function requestReconcile(latest: () => ReconcileInput | null) {
+  if (reconcileRunning) {
+    reconcileQueued = true;
+    return;
+  }
+  const input = latest();
+  if (!input || !linkingEnabled()) return;
+  reconcileRunning = true;
+  void reconcilePeerLinks(input).finally(() => {
+    reconcileRunning = false;
+    if (reconcileQueued) {
+      reconcileQueued = false;
+      requestReconcile(latest);
+    }
+  });
 }
 
 /** Only the desktop host can hand the primary a route it can actually reach. */
@@ -237,22 +265,36 @@ export function PeerEnvironmentLinkCoordinator() {
   const primaryId = useAtomValue(primaryEnvironmentIdAtom);
   const enabled = useAtomValue(primaryServerSettingsAtom).exowattCrossEnvironmentAgentTools;
   const catalog = useAtomValue(candidatesAtom);
+  const candidatesKey = peerLinkCandidatesKey(catalog);
 
   const wasEnabled = useRef(false);
+  const latest = useRef<ReconcileInput | null>(null);
   const primaryLabel =
     catalog.candidates.find((candidate) => candidate.environmentId === primaryId)?.label ??
     "P3 Code";
+  // Runs before the reconcile effect below, so a queued reconcile always reads current inputs.
+  // oxlint-disable-next-line t3code/react-effect-budget -- Keep the reconciler's inputs current without restarting it.
+  useEffect(() => {
+    latest.current =
+      primaryId && catalog.isReady
+        ? {
+            primaryId,
+            catalog,
+            peerLabel: exowattPeerSessionLabel({ label: primaryLabel, environmentId: primaryId }),
+          }
+        : null;
+  });
 
   // oxlint-disable-next-line t3code/react-effect-budget -- Sync the primary's peer links with live desktop connections and periodic expiry.
   useEffect(() => {
-    if (!primaryId || !catalog.isReady) return;
-    const peerLabel = exowattPeerSessionLabel({ label: primaryLabel, environmentId: primaryId });
+    const input = latest.current;
+    if (!input) return;
     if (!enabled) {
       // Turning the setting off: the primary drops its links; retire the sessions on B too.
       if (wasEnabled.current) {
-        for (const candidate of catalog.candidates) {
-          if (candidate.environmentId !== primaryId && canLinkNow(candidate)) {
-            void revokePeerSessions(candidate.environmentId, peerLabel);
+        for (const candidate of input.catalog.candidates) {
+          if (candidate.environmentId !== input.primaryId && canLinkNow(candidate)) {
+            void revokePeerSessions(candidate.environmentId, input.peerLabel);
           }
         }
       }
@@ -260,26 +302,11 @@ export function PeerEnvironmentLinkCoordinator() {
       return;
     }
     wasEnabled.current = true;
-    let cancelled = false;
-    let running = false;
-    const reconcile = () => {
-      if (running) return;
-      running = true;
-      void reconcilePeerLinks({
-        primaryId,
-        catalog,
-        peerLabel,
-        isCancelled: () => cancelled,
-      }).then(() => {
-        running = false;
-      });
-    };
-    reconcile();
-    const interval = setInterval(reconcile, CHECK_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [enabled, primaryId, primaryLabel, catalog]);
+    const read = () => latest.current;
+    requestReconcile(read);
+    const interval = setInterval(() => requestReconcile(read), CHECK_INTERVAL_MS);
+    return () => clearInterval(interval);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Re-run only when link-relevant state changes; inputs are read from `latest`.
+  }, [enabled, primaryId, primaryLabel, candidatesKey]);
   return null;
 }
