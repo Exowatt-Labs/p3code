@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.214",
+    date: "2026-10-31",
+    upstream: "0.1.3",
     items: [
       "Agents reach my other environments now keeps its link: the desktop no longer revokes each session it creates on the other environment moments after creating it, so desktop agents can actually reach your other environments' threads.",
     ],
