@@ -2,6 +2,7 @@ import type { EnvironmentId, ExowattPeerEnvironmentLink } from "@t3tools/contrac
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  peerLinkCandidatesKey,
   peerSessionsToRevoke,
   planPeerEnvironmentLinks,
   type PeerLinkCandidate,
@@ -46,6 +47,33 @@ const plan = (
   planPeerEnvironmentLinks({ primaryEnvironmentId: primary, catalogReady, candidates, links, now });
 
 describe("desktop peer environment link planning", () => {
+  it("re-links a link whose session the peer rejected, but not one with another error", () => {
+    const revoked = {
+      ...link(ssh),
+      lastError: "link to ssh expired or was revoked; reopen the P3 desktop app to re-link",
+    };
+    const unreachable = { ...link(paired), lastError: "environment paired is unreachable (x)" };
+    expect(
+      plan([candidate(ssh), candidate(paired)], [revoked, unreachable]).upsert.map(
+        (entry) => entry.environmentId,
+      ),
+    ).toEqual([ssh]);
+  });
+
+  it("keys the reconciler only on what a link depends on", () => {
+    const base = { isReady: true, candidates: [candidate(ssh)] };
+    // Same link-relevant state with a different object identity and a non-canonical URL.
+    expect(
+      peerLinkCandidatesKey({
+        isReady: true,
+        candidates: [candidate(ssh, { httpBaseUrl: "http://127.0.0.1:4000/" })],
+      }),
+    ).toBe(peerLinkCandidatesKey(base));
+    expect(
+      peerLinkCandidatesKey({ isReady: true, candidates: [candidate(ssh, { connected: false })] }),
+    ).not.toBe(peerLinkCandidatesKey(base));
+  });
+
   it("links only connected bearer SSH or paired remote candidates", () => {
     expect(
       plan(

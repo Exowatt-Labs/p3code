@@ -7,6 +7,7 @@ import {
   type ExowattPeerEnvironmentLinkInput,
   type ExowattPeerEnvironmentList,
   EnvironmentId as EnvironmentIdSchema,
+  EXOWATT_PEER_LINK_REVOKED_PHRASE,
   IsoDateTime,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
@@ -107,7 +108,7 @@ export class PeerEnvironmentLinkExpiredError extends Schema.TaggedError<PeerEnvi
   { label: Schema.String },
 ) {
   override get message(): string {
-    return `link to ${this.label} expired or was revoked; reopen the P3 desktop app to re-link`;
+    return `link to ${this.label} ${EXOWATT_PEER_LINK_REVOKED_PHRASE}; reopen the P3 desktop app to re-link`;
   }
 }
 

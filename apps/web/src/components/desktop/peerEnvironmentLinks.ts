@@ -1,4 +1,8 @@
-import type { EnvironmentId, ExowattPeerEnvironmentLink } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  EXOWATT_PEER_LINK_REVOKED_PHRASE,
+  type ExowattPeerEnvironmentLink,
+} from "@t3tools/contracts";
 
 const RENEW_BEFORE_MS = 7 * 24 * 60 * 60 * 1_000;
 
@@ -65,6 +69,7 @@ export function planPeerEnvironmentLinks(input: {
       return (
         !link ||
         link.httpBaseUrl !== peerLinkOrigin(candidate.httpBaseUrl) ||
+        link.lastError?.includes(EXOWATT_PEER_LINK_REVOKED_PHRASE) === true ||
         Date.parse(link.expiresAt) - input.now < RENEW_BEFORE_MS
       );
     }),
@@ -85,4 +90,25 @@ export function peerSessionsToRevoke<
   return clients
     .filter((entry) => !entry.current && entry.client.label === label)
     .map((entry) => entry.sessionId);
+}
+
+/**
+ * What the reconciler acts on. The candidates atom yields a new object whenever any connection's
+ * presentation changes; keying on this string keeps the reconcile effect from restarting (and
+ * cancelling an in-flight mint) when nothing a link depends on changed.
+ */
+export function peerLinkCandidatesKey(input: {
+  readonly isReady: boolean;
+  readonly candidates: ReadonlyArray<PeerLinkCandidate>;
+}): string {
+  return JSON.stringify([
+    input.isReady,
+    input.candidates.map((candidate) => [
+      candidate.environmentId,
+      candidate.label,
+      candidate.eligible,
+      canLinkNow(candidate),
+      peerLinkOrigin(candidate.httpBaseUrl),
+    ]),
+  ]);
 }
