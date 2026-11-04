@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
-    items: [],
+    items: [
+      "SSH connections now finish on high-latency networks instead of timing out on every health check. The default check allows five seconds, including for older saved one- or two-second preferences.",
+    ],
   },
   {
     version: "0.1.3-exowatt.214",

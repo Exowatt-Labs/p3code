@@ -66,7 +66,7 @@ describe("SSH environment IPC", () => {
 });
 
 describe("SSH health-check preference", () => {
-  it.effect("reads saved settings on each connect and falls back to one second", () => {
+  it.effect("reads saved settings on each connect and defaults to five seconds", () => {
     const timeouts: Array<number | undefined> = [];
     const ssh = DesktopSshEnvironment.DesktopSshEnvironment.of({
       runRemoteOperation: () => Effect.die("Unexpected remote operation"),
@@ -92,11 +92,11 @@ describe("SSH health-check preference", () => {
         options: { issuePairingToken: true },
       };
       yield* ensureSshEnvironment.handler(input);
-      yield* settings.set({ ...DEFAULT_CLIENT_SETTINGS, remoteHealthCheckTimeoutSeconds: 5 });
+      yield* settings.set({ ...DEFAULT_CLIENT_SETTINGS, remoteHealthCheckTimeoutSeconds: 10 });
       yield* ensureSshEnvironment.handler(input);
       yield* settings.set(DEFAULT_CLIENT_SETTINGS);
       yield* ensureSshEnvironment.handler(input);
-      assert.deepEqual(timeouts, [1_000, 5_000, 1_000]);
+      assert.deepEqual(timeouts, [5_000, 10_000, 5_000]);
     }).pipe(
       Effect.provide(
         Layer.merge(

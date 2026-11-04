@@ -545,8 +545,8 @@ it("validates remote device hosts and rejects ambiguous host ids", () => {
 });
 
 describe("remote health-check timeout", () => {
-  it("defaults existing settings to one second", () => {
-    expect(decodeClientSettings({}).remoteHealthCheckTimeoutSeconds).toBe(1);
+  it("defaults new settings to five seconds", () => {
+    expect(decodeClientSettings({}).remoteHealthCheckTimeoutSeconds).toBe(5);
   });
 
   it.each([1, 2, 5, 10, 30])("round-trips %s seconds", (value) => {
