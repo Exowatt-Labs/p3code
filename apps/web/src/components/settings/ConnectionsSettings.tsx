@@ -170,9 +170,9 @@ function RemoteHealthCheckTimeoutSetting() {
   return (
     <SettingsRow
       {...searchableSetting("remote-health-check-timeout")}
-      description="How long to wait for each SSH connection health check. Increase this on slower networks. Applies on the next connection attempt."
+      description="SSH health checks allow at least 5 seconds for a response over a forwarded connection. Increase this on slower networks. Applies on the next connection attempt."
       resetAction={
-        timeout !== DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS ? (
+        timeout > DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS ? (
           <SettingResetButton
             label="remote health-check timeout"
             onClick={() =>
@@ -185,7 +185,7 @@ function RemoteHealthCheckTimeoutSetting() {
       }
       control={
         <Select
-          value={String(timeout)}
+          value={String(Math.max(timeout, DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS))}
           onValueChange={(value) => {
             const seconds = Number(value);
             if (isRemoteHealthCheckTimeoutSeconds(seconds)) {
@@ -194,14 +194,22 @@ function RemoteHealthCheckTimeoutSetting() {
           }}
         >
           <SelectTrigger aria-label="Remote health-check timeout" className="w-40">
-            <SelectValue>{timeout === 1 ? "1 second (default)" : `${timeout} seconds`}</SelectValue>
+            <SelectValue>
+              {timeout <= DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS
+                ? "5 seconds (default)"
+                : `${timeout} seconds`}
+            </SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {RemoteHealthCheckTimeoutSeconds.literals.map((seconds) => (
-              <SelectItem key={seconds} value={String(seconds)}>
-                {seconds === 1 ? "1 second (default)" : `${seconds} seconds`}
-              </SelectItem>
-            ))}
+            {RemoteHealthCheckTimeoutSeconds.literals
+              .filter((seconds) => seconds >= DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS)
+              .map((seconds) => (
+                <SelectItem key={seconds} value={String(seconds)}>
+                  {seconds === DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS
+                    ? "5 seconds (default)"
+                    : `${seconds} seconds`}
+                </SelectItem>
+              ))}
           </SelectPopup>
         </Select>
       }

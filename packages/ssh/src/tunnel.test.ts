@@ -12,7 +12,7 @@ import * as Result from "effect/Result";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as SshAuth from "./auth.ts";
@@ -337,7 +337,7 @@ describe("ssh tunnel scripts", () => {
       staleProbeStarted = yield* Deferred.make<void>();
       const reconnect = yield* Effect.forkChild(manager.ensureEnvironment(target));
       yield* Deferred.await(staleProbeStarted);
-      yield* TestClock.adjust(Duration.seconds(3));
+      yield* TestClock.adjust(Duration.seconds(11));
       yield* Fiber.join(reconnect);
 
       assert.equal(prepareCalls, 2);
@@ -514,12 +514,61 @@ describe("configured SSH health-check timeout", () => {
       }),
   );
 
-  // exowatt: `waitForHttpReady` is internal upstream, so the default is checked through the manager.
-  it.effect("keeps the one-second default for callers without a preference", () => {
-    let completed = 0;
-    const requests = Queue.unbounded<void>();
-    return Effect.gen(function* () {
-      const requestQueue = yield* requests;
+  // exowatt: the SSH manager must tolerate a forwarded request after multiple RTTs,
+  // even when an existing desktop preference still passes the old one-second value.
+  it.effect.each([undefined, 1_000])(
+    "accepts a 1.5-second forwarded response with %s as the configured timeout",
+    (probeTimeoutMs) =>
+      Effect.gen(function* () {
+        const requests = yield* Queue.unbounded<void>();
+        let completed = 0;
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.sync(() => {
+            const args = commandArgs(command);
+            if (args.includes("-N")) return makeRunningProcess(() => undefined);
+            if (args.includes("sh") && args.includes("--")) {
+              return makeSuccessfulProcess('{"remotePort":3773}\n');
+            }
+            return makeSuccessfulProcess("\n");
+          }),
+        );
+        const slowClient = HttpClient.make((request) =>
+          Queue.offer(requests, undefined).pipe(
+            Effect.andThen(Effect.sleep(Duration.millis(1_500))),
+            Effect.map(() => {
+              completed += 1;
+              return HttpClientResponse.fromWeb(request, new Response("", { status: 200 }));
+            }),
+          ),
+        );
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, slowClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          SshAuth.SshPasswordPrompt.disabledLayer,
+          SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          TestClock.layer(),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshTunnel.SshEnvironmentManager;
+          const target = { alias: "vm", hostname: "vm", username: "dev", port: 22 };
+          const fiber = yield* Effect.forkChild(
+            manager.ensureEnvironment(target, probeTimeoutMs ? { probeTimeoutMs } : undefined),
+          );
+          yield* Queue.take(requests);
+          yield* Effect.yieldNow;
+          yield* TestClock.adjust(Duration.millis(1_500));
+          yield* Fiber.join(fiber);
+          assert.equal(completed, 1);
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+  );
+
+  it.effect("retries refused forwarded connections quickly and stops at the readiness budget", () =>
+    Effect.gen(function* () {
+      let requestCount = 0;
+      const firstRequest = yield* Deferred.make<void>();
       const spawner = ChildProcessSpawner.make((command) =>
         Effect.sync(() => {
           const args = commandArgs(command);
@@ -530,19 +579,29 @@ describe("configured SSH health-check timeout", () => {
           return makeSuccessfulProcess("\n");
         }),
       );
-      const slowClient = HttpClient.make((request) =>
-        Queue.offer(requestQueue, undefined).pipe(
-          Effect.andThen(Effect.sleep(Duration.millis(2_500))),
-          Effect.map(() => {
-            completed += 1;
-            return HttpClientResponse.fromWeb(request, new Response("", { status: 200 }));
-          }),
+      const refusedClient = HttpClient.make((request) =>
+        Deferred.succeed(firstRequest, undefined).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              requestCount += 1;
+            }),
+          ),
+          Effect.andThen(
+            Effect.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({
+                  request,
+                  cause: new Error("ECONNREFUSED"),
+                }),
+              }),
+            ),
+          ),
         ),
       );
       const layer = Layer.mergeAll(
         NodeServices.layer,
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Layer.succeed(HttpClient.HttpClient, slowClient),
+        Layer.succeed(HttpClient.HttpClient, refusedClient),
         Layer.succeed(NetService.NetService, testNetService),
         SshAuth.SshPasswordPrompt.disabledLayer,
         SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
@@ -552,14 +611,16 @@ describe("configured SSH health-check timeout", () => {
         const manager = yield* SshTunnel.SshEnvironmentManager;
         const target = { alias: "vm", hostname: "vm", username: "dev", port: 22 };
         const fiber = yield* Effect.forkChild(Effect.result(manager.ensureEnvironment(target)));
-        yield* Queue.take(requestQueue);
+        yield* Deferred.await(firstRequest);
         yield* Effect.yieldNow;
-        yield* TestClock.adjust(Duration.minutes(1));
-        assert.isTrue(Result.isFailure(yield* Fiber.join(fiber)));
-        assert.equal(completed, 0);
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.isAbove(requestCount, 1);
+        yield* TestClock.adjust(Duration.seconds(20));
+        const result = yield* Fiber.join(fiber);
+        assert.isTrue(Result.isFailure(result));
       }).pipe(Effect.provide(layer), Effect.scoped);
-    });
-  });
+    }),
+  );
 });
 
 // On macOS, Node can bind 127.0.0.1:<port> while another process (such as the

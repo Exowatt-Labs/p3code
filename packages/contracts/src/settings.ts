@@ -367,7 +367,7 @@ export const LoadBalancingWeights = Schema.Record(
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 export const RemoteHealthCheckTimeoutSeconds = Schema.Literals([1, 2, 5, 10, 30]);
 export type RemoteHealthCheckTimeoutSeconds = typeof RemoteHealthCheckTimeoutSeconds.Type;
-export const DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS: RemoteHealthCheckTimeoutSeconds = 1;
+export const DEFAULT_REMOTE_HEALTH_CHECK_TIMEOUT_SECONDS: RemoteHealthCheckTimeoutSeconds = 5;
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
