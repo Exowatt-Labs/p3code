@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -2462,20 +2463,18 @@ describe("UsageService", () => {
       // Dates are relative to the real clock: the service drops cached files older
       // than its retention window, so fixed calendar dates stop working over time.
       const dayMs = 24 * 60 * 60 * 1000;
-      const writtenAt = new Date(
-        Math.floor(Date.now() / dayMs) * dayMs - 5 * dayMs + 10 * 60 * 60 * 1000,
-      );
+      const nowMs = yield* Clock.currentTimeMillis;
+      const writtenAtMs = Math.floor(nowMs / dayMs) * dayMs - 5 * dayMs + 10 * 60 * 60 * 1000;
+      const isoAt = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
       const day = (offsetDays: number) =>
-        UsageDay.make(
-          new Date(writtenAt.getTime() + offsetDays * dayMs).toISOString().slice(0, 10),
-        );
+        UsageDay.make(isoAt(writtenAtMs + offsetDays * dayMs).slice(0, 10));
       const window: UsageSummaryInput = { timeZone: "UTC", sinceDay: day(-1), untilDay: day(1) };
       yield* Effect.promise(async () => {
         await NodeFSP.writeFile(
           transcript,
-          claudeLine(1, 5, "claude-fable-5", writtenAt.toISOString().replace(".000Z", "Z")),
+          claudeLine(1, 5, "claude-fable-5", isoAt(writtenAtMs).replace(".000Z", "Z")),
         );
-        const lastWrite = writtenAt.getTime() / 1000;
+        const lastWrite = writtenAtMs / 1000;
         await NodeFSP.utimes(transcript, lastWrite, lastWrite);
       });
       const service = yield* UsageService.make.pipe(
