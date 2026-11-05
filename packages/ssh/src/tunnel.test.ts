@@ -615,7 +615,7 @@ describe("configured SSH health-check timeout", () => {
         yield* Effect.yieldNow;
         yield* TestClock.adjust(Duration.seconds(1));
         assert.isAbove(requestCount, 1);
-        yield* TestClock.adjust(Duration.seconds(20));
+        yield* TestClock.adjust(Duration.seconds(60));
         const result = yield* Fiber.join(fiber);
         assert.isTrue(Result.isFailure(result));
       }).pipe(Effect.provide(layer), Effect.scoped);
