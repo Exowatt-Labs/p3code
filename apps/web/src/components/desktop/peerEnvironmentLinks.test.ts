@@ -1,10 +1,17 @@
-import type { EnvironmentId, ExowattPeerEnvironmentLink } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ExowattPeerEnvironmentLink,
+  ExowattPeerInbound,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  orphanReverseSessions,
   peerLinkCandidatesKey,
   peerSessionsToRevoke,
   planPeerEnvironmentLinks,
+  planReversePeerLink,
+  reversePeerSessionLabel,
   type PeerLinkCandidate,
 } from "./peerEnvironmentLinks";
 
@@ -24,6 +31,9 @@ const candidate = (
   connected: true,
   httpBaseUrl: "http://127.0.0.1:4000",
   bearer: true,
+  reverseHttpBaseUrl: null,
+  peerLinkingEnabled: true,
+  peerInbound: "full-access",
   ...overrides,
 });
 const link = (
@@ -44,7 +54,13 @@ const plan = (
   links: ReadonlyArray<ExowattPeerEnvironmentLink>,
   catalogReady = true,
 ) =>
-  planPeerEnvironmentLinks({ primaryEnvironmentId: primary, catalogReady, candidates, links, now });
+  planPeerEnvironmentLinks({
+    primaryEnvironmentId: primary,
+    catalogReady,
+    candidates,
+    links,
+    now,
+  });
 
 describe("desktop peer environment link planning", () => {
   it("re-links a link whose session the peer rejected, but not one with another error", () => {
@@ -150,18 +166,135 @@ describe("desktop peer environment link planning", () => {
     expect(plan([], [link(ssh), link(paired)], false)).toEqual({ upsert: [], remove: [] });
   });
 
-  it("revokes only this primary's earlier peer sessions", () => {
-    const label = "p3-peer:Mac (primary)";
+  it("links into a candidate regardless of its own inbound setting, forward is never gated by it", () => {
+    // Off, unreadable, or simply absent from an older build that predates reverse links: none of
+    // these may withhold or cut a forward link. Only this primary's own outbound setting
+    // (reflected in `eligible`/`canLinkNow`, not here) gates the forward direction.
+    expect(
+      plan([candidate(ssh, { peerInbound: "off" }), candidate(paired, { peerInbound: null })], [])
+        .upsert,
+    ).toEqual([candidate(ssh, { peerInbound: "off" }), candidate(paired, { peerInbound: null })]);
+    // A live link into a candidate that just turned its own inbound off is kept, not cut.
+    expect(
+      plan(
+        [candidate(ssh, { peerInbound: "off" }), candidate(paired, { peerInbound: null })],
+        [link(ssh), link(paired)],
+      ),
+    ).toEqual({ upsert: [], remove: [] });
+  });
+
+  it("revokes this primary's earlier peer sessions by environment id, even after a rename", () => {
     expect(
       peerSessionsToRevoke(
         [
-          { sessionId: "old", current: false, client: { label } },
-          { sessionId: "desktop", current: true, client: { label } },
+          { sessionId: "old", current: false, client: { label: "p3-peer:Mac (primary)" } },
+          { sessionId: "renamed", current: false, client: { label: "p3-peer:Old Mac (primary)" } },
+          { sessionId: "desktop", current: true, client: { label: "p3-peer:Mac (primary)" } },
           { sessionId: "other-mac", current: false, client: { label: "p3-peer:Mac (other)" } },
+          { sessionId: "lookalike", current: false, client: { label: "Mac (primary)" } },
           { sessionId: "browser", current: false, client: {} },
         ],
-        label,
+        primary,
       ),
-    ).toEqual(["old"]);
+    ).toEqual(["old", "renamed"]);
+  });
+
+  it("picks reverse sessions by id and revokes those of environments gone from the catalog", () => {
+    const clients = [
+      {
+        sessionId: "rev-ssh",
+        current: false,
+        client: { label: reversePeerSessionLabel(candidate(ssh)) },
+      },
+      {
+        sessionId: "rev-gone",
+        current: false,
+        client: {
+          label: reversePeerSessionLabel({
+            label: "old box",
+            environmentId: "gone" as EnvironmentId,
+          }),
+        },
+      },
+      { sessionId: "forward-from-c", current: false, client: { label: "p3-peer:Laptop C (gone)" } },
+    ];
+    expect(peerSessionsToRevoke(clients, ssh, { reverse: true })).toEqual(["rev-ssh"]);
+    expect(orphanReverseSessions(clients, new Set([primary, ssh]))).toEqual(["rev-gone"]);
+  });
+});
+
+describe("desktop reverse peer link planning", () => {
+  const SOCKET = "unix:/home/dev/.t3/peer/primary-0a1b2c3d.sock";
+  const reverse = (overrides: Partial<PeerLinkCandidate> = {}) =>
+    candidate(ssh, { reverseHttpBaseUrl: SOCKET, ...overrides });
+  const primaryLink = (expiresAt = expiry(8), httpBaseUrl = SOCKET) =>
+    link(primary, expiresAt, httpBaseUrl);
+  const planReverse = (
+    entry: PeerLinkCandidate,
+    remote: { enabled: boolean; links: ReadonlyArray<ExowattPeerEnvironmentLink> } | null,
+    localInbound: ExowattPeerInbound = "full-access",
+  ) =>
+    planReversePeerLink({
+      primaryEnvironmentId: primary,
+      candidate: entry,
+      remote,
+      localInbound,
+      now,
+    });
+
+  it("links a connected SSH remote that has a reverse socket and no link to this primary", () => {
+    expect(planReverse(reverse(), { enabled: true, links: [link(paired)] })).toBe("link");
+  });
+
+  it("keeps a live link at the current reverse socket", () => {
+    expect(planReverse(reverse(), { enabled: true, links: [primaryLink()] })).toBe("keep");
+  });
+
+  it("re-links when the socket moved, expiry is near, or the session was revoked", () => {
+    expect(
+      planReverse(reverse({ reverseHttpBaseUrl: "unix:/home/dev/.t3/peer/primary-ffff.sock" }), {
+        enabled: true,
+        links: [primaryLink()],
+      }),
+    ).toBe("link");
+    expect(planReverse(reverse(), { enabled: true, links: [primaryLink(expiry(6))] })).toBe("link");
+    expect(
+      planReverse(reverse(), {
+        enabled: true,
+        links: [{ ...primaryLink(), lastError: "link to Mac expired or was revoked; reopen" }],
+      }),
+    ).toBe("link");
+  });
+
+  it("retires the link while the remote's outbound or this primary's inbound is off", () => {
+    expect(planReverse(reverse(), { enabled: false, links: [] })).toBe("retire");
+    expect(planReverse(reverse(), { enabled: true, links: [primaryLink()] }, "off")).toBe("retire");
+    // Inbound off retires even without a readable list or route: the session lives here.
+    expect(planReverse(reverse({ reverseHttpBaseUrl: null }), null, "off")).toBe("retire");
+  });
+
+  it("skips without a reverse socket, connection, readable link list, or for the primary", () => {
+    const remote = { enabled: true, links: [] };
+    expect(planReverse(reverse({ reverseHttpBaseUrl: null }), remote)).toBe("skip");
+    expect(planReverse(reverse({ reverseHttpBaseUrl: "http://127.0.0.1:41000" }), remote)).toBe(
+      "skip",
+    );
+    expect(planReverse(reverse({ connected: false }), remote)).toBe("skip");
+    expect(planReverse(reverse({ bearer: false }), remote)).toBe("skip");
+    expect(planReverse(reverse(), null)).toBe("skip");
+    expect(planReverse(candidate(primary, { reverseHttpBaseUrl: SOCKET }), remote)).toBe("skip");
+  });
+
+  it("re-reconciles when the reverse route or the remote's settings change", () => {
+    const base = { isReady: true, candidates: [reverse()] };
+    for (const changed of [
+      reverse({ reverseHttpBaseUrl: "unix:/home/dev/.t3/peer/primary-ffff.sock" }),
+      reverse({ peerLinkingEnabled: false }),
+      reverse({ peerInbound: "off" }),
+    ]) {
+      expect(peerLinkCandidatesKey({ isReady: true, candidates: [changed] })).not.toBe(
+        peerLinkCandidatesKey(base),
+      );
+    }
   });
 });

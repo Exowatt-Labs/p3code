@@ -406,6 +406,8 @@ export interface DesktopSshEnvironmentBootstrap {
   pairingToken: string | null;
   remotePort?: number;
   remoteServerKind?: "external" | "managed";
+  /** exowatt: this desktop's server as the remote reaches it over the tunnel's reverse forward. */
+  reverseHttpBaseUrl?: string;
 }
 
 export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
@@ -415,6 +417,7 @@ export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
   pairingToken: Schema.NullOr(Schema.String),
   remotePort: Schema.optionalKey(Schema.Number),
   remoteServerKind: Schema.optionalKey(Schema.Literals(["external", "managed"])),
+  reverseHttpBaseUrl: Schema.optionalKey(Schema.String),
 });
 
 export interface DesktopSshPasswordPromptRequest {

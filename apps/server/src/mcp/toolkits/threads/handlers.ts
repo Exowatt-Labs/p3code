@@ -10,6 +10,8 @@
 // watched thread reaches a milestone.
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- synchronous ids for P3 commands and messages.
 import * as NodeCrypto from "node:crypto";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- a pure path comparison for a peer's worktreePath.
+import * as NodePath from "node:path";
 
 import {
   CommandId,
@@ -83,7 +85,11 @@ import * as Stream from "effect/Stream";
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as PeerEnvironments from "../../../exowattPeerEnvironments/PeerEnvironments.ts";
-import { lowerRuntimeMode } from "../../../orchestration-v2/DispatchModeLimit.ts";
+import * as PeerGate from "../../../exowattPeerEnvironments/PeerGate.ts";
+import {
+  DispatchModeLimit,
+  lowerRuntimeMode,
+} from "../../../orchestration-v2/DispatchModeLimit.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -980,6 +986,31 @@ const threadDiff = Effect.fn("ThreadsToolkit.thread_diff")(function* (
 
 // Thread mutations.
 
+const PEER_INBOUND_SETTING =
+  "Settings › Integrations › Agents from my other environments may act here";
+
+/**
+ * A *reverse* linked environment's ceiling on this server (`exowattPeerInbound`), null for
+ * every other caller including a forward peer session, which carries no ceiling at all (the
+ * pre-reverse-links behaviour). Enforced here, on the receiver, whatever mode the sender asked.
+ */
+const peerRuntimeCeiling = (
+  tool: ThreadsToolName,
+  invocation: McpInvocationContext.McpInvocationScope,
+) => {
+  const session = invocation.environmentSession;
+  if (session?.peer !== true || session.gated !== true) return Effect.succeed(null);
+  return session.peerCeiling === undefined
+    ? Effect.fail(
+        toolError(
+          tool,
+          null,
+          `agents from other environments are off here (${PEER_INBOUND_SETTING})`,
+        ),
+      )
+    : Effect.succeed(session.peerCeiling);
+};
+
 const threadForward = Effect.fn("ThreadsToolkit.thread_forward")(function* (
   input: ThreadsForwardInput,
 ): Effect.fn.Return<ThreadsForwardResult, ThreadsToolError, Deps> {
@@ -995,8 +1026,20 @@ const threadForward = Effect.fn("ThreadsToolkit.thread_forward")(function* (
   if (target.archivedAt !== null) {
     return yield* toolError("thread_forward", input.threadId, "the thread is archived");
   }
+  const ceiling = yield* peerRuntimeCeiling("thread_forward", invocation);
+  if (ceiling !== null && lowerRuntimeMode(target.runtimeMode, ceiling) !== target.runtimeMode) {
+    return yield* toolError(
+      "thread_forward",
+      input.threadId,
+      `the thread runs at ${target.runtimeMode}, above the ${ceiling} this environment allows agents from your other environments; raise it in ${PEER_INBOUND_SETTING}`,
+    );
+  }
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const messageId = MessageId.make(NodeCrypto.randomUUID());
+  // A peer's id prefix lets the gate cancel it while queued and re-check it at start.
+  const messageId =
+    ceiling === null
+      ? MessageId.make(NodeCrypto.randomUUID())
+      : PeerGate.makePeerMessageId(NodeCrypto.randomUUID());
   // `queue` starts the turn on an idle thread and lines it up behind a
   // running one, which is what forwarding always meant.
   const result = yield* threads
@@ -1010,7 +1053,16 @@ const threadForward = Effect.fn("ThreadsToolkit.thread_forward")(function* (
       mode: "queue",
       ...provenance(invocation),
     })
-    .pipe(Effect.mapError(failWith("thread_forward", input.threadId)));
+    .pipe(
+      // Rechecked under the thread's command lock, in case the user raised its mode meanwhile.
+      ceiling === null
+        ? (effect) => effect
+        : Effect.provideService(DispatchModeLimit, {
+            runtimeMode: ceiling,
+            interactionMode: "default",
+          }),
+      Effect.mapError(failWith("thread_forward", input.threadId)),
+    );
   return {
     threadId: input.threadId,
     messageId: result.message.id,
@@ -1024,6 +1076,7 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
   input: ThreadsCreateThreadInput,
 ): Effect.fn.Return<ThreadsCreateThreadResult, ThreadsToolError, Deps> {
   const invocation = yield* requireCapability("thread_create");
+  const peerCeiling = yield* peerRuntimeCeiling("thread_create", invocation);
   // A coordinating thread lends its project and runtime mode; a caller with
   // no thread has to name the project and gets the defaults.
   const callerId = McpInvocationContext.callerThreadId(invocation);
@@ -1043,6 +1096,29 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
   if (Option.isNone(project)) {
     return yield* toolError("thread_create", null, `project ${projectId} not found`);
   }
+  // A peer may only use the project root or a worktree one of its threads already records.
+  const worktreePath =
+    peerCeiling === null || input.worktreePath === undefined
+      ? input.worktreePath
+      : NodePath.resolve(input.worktreePath);
+  if (peerCeiling !== null && worktreePath !== undefined) {
+    const known = yield* (yield* ThreadManagement.ThreadManagementService)
+      .listProjectThreads({ projectId, includeSubagents: true })
+      .pipe(Effect.mapError(failWith("thread_create", null)));
+    if (
+      worktreePath !== NodePath.resolve(project.value.workspaceRoot) &&
+      !known.some(
+        (shell) =>
+          shell.worktreePath !== null && NodePath.resolve(shell.worktreePath) === worktreePath,
+      )
+    ) {
+      return yield* toolError(
+        "thread_create",
+        null,
+        `agents from other environments can only use project ${projectId}'s root or a worktree one of its threads already uses; ${input.worktreePath} is neither`,
+      );
+    }
+  }
   // An explicit modelSelection wins; otherwise the project's default, so a
   // worker runs on its intended model rather than the coordinator's.
   const modelSelection =
@@ -1056,7 +1132,10 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
   }
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const commandId = yield* newCommandId("create");
-  const messageId = MessageId.make(NodeCrypto.randomUUID());
+  const messageId =
+    peerCeiling === null
+      ? MessageId.make(NodeCrypto.randomUUID())
+      : PeerGate.makePeerMessageId(NodeCrypto.randomUUID());
   const title = input.title ?? deriveThreadTitle(input.text);
   const { senderThreadId, ...origin } = provenance(invocation);
   const result = yield* launches
@@ -1068,14 +1147,17 @@ const threadCreate = Effect.fn("ThreadsToolkit.thread_create")(function* (
       // with a generated one, as it does for threads started in the UI.
       ...(input.title === undefined ? { generateTitle: true } : {}),
       modelSelection,
-      runtimeMode: input.runtimeMode ?? caller?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+      runtimeMode:
+        peerCeiling === null
+          ? (input.runtimeMode ?? caller?.runtimeMode ?? DEFAULT_RUNTIME_MODE)
+          : lowerRuntimeMode(input.runtimeMode ?? peerCeiling, peerCeiling),
       interactionMode: input.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
       workspaceStrategy:
-        input.worktreePath === undefined
+        worktreePath === undefined
           ? { type: "root", ...(input.branch === undefined ? {} : { branch: input.branch }) }
           : {
               type: "existing_worktree",
-              worktreePath: input.worktreePath,
+              worktreePath,
               ...(input.branch === undefined ? {} : { branch: input.branch }),
             },
       initialMessage: {

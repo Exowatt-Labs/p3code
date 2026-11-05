@@ -351,20 +351,25 @@ describe("settingsHandlers authorization", () => {
     }),
   );
 
-  it.effect("lets only a human-minted agent token turn on reaching other environments", () =>
+  it.effect("lets only a human-minted agent token change cross-environment reach", () =>
     Effect.gen(function* () {
-      const patch = { exowattCrossEnvironmentAgentTools: true };
-      for (const invocation of [providerSessionScope(), peerSessionScope()]) {
-        const harness = yield* makeHarness({ invocation });
-        const error = yield* settingsHandlers
-          .settings_update({ patch })
-          .pipe(Effect.provide(harness.layer), Effect.flip);
-        assert.include(error.detail, "Settings › Integrations");
-        assert.deepStrictEqual(yield* Ref.get(harness.patches), []);
+      for (const patch of [
+        { exowattCrossEnvironmentAgentTools: true },
+        { exowattPeerInbound: "full-access" as const },
+      ]) {
+        for (const invocation of [providerSessionScope(), peerSessionScope()]) {
+          const harness = yield* makeHarness({ invocation });
+          const error = yield* settingsHandlers
+            .settings_update({ patch })
+            .pipe(Effect.provide(harness.layer), Effect.flip);
+          assert.include(error.detail, "Settings › Integrations");
+          assert.include(error.detail, Object.keys(patch)[0]!);
+          assert.deepStrictEqual(yield* Ref.get(harness.patches), []);
+        }
+        const harness = yield* makeHarness({ invocation: environmentSessionScope() });
+        yield* settingsHandlers.settings_update({ patch }).pipe(Effect.provide(harness.layer));
+        assert.deepStrictEqual(yield* Ref.get(harness.patches), [patch]);
       }
-      const harness = yield* makeHarness({ invocation: environmentSessionScope() });
-      yield* settingsHandlers.settings_update({ patch }).pipe(Effect.provide(harness.layer));
-      assert.deepStrictEqual(yield* Ref.get(harness.patches), [patch]);
     }),
   );
 });

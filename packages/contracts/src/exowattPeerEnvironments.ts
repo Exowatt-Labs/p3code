@@ -4,6 +4,7 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ExowattPeerInbound } from "./settings.ts";
 
 /**
  * Client label prefix of the bearer session a desktop mints on a peer for a link. The peer
@@ -11,9 +12,21 @@ import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas
  */
 export const EXOWATT_PEER_SESSION_LABEL_PREFIX = "p3-peer:";
 
-/** Whether a stored session client label marks a linked environment's session. */
+/** Whether a stored session client label marks a linked environment's session, forward or reverse. */
 export const isExowattPeerSessionLabel = (label: string | undefined): boolean =>
   label?.startsWith(EXOWATT_PEER_SESSION_LABEL_PREFIX) === true;
+
+/**
+ * Reverse-link label prefix: the primary's session for a link B minted, stored on B (less
+ * trusted; grants access back to the primary). Only this direction is bounded by the receiver's
+ * `exowattPeerInbound` gate; a forward bearer never leaves its minting server, so gating it
+ * there protects nothing. Chosen only by a minter with operate scope on the receiver.
+ */
+export const EXOWATT_REVERSE_PEER_SESSION_LABEL_PREFIX = `${EXOWATT_PEER_SESSION_LABEL_PREFIX}reverse `;
+
+/** Whether a stored session client label marks a reverse link's session, gated by this server's inbound setting. */
+export const isExowattReversePeerSessionLabel = (label: string | undefined): boolean =>
+  label?.startsWith(EXOWATT_REVERSE_PEER_SESSION_LABEL_PREFIX) === true;
 
 /** One label per source environment, so re-linking can find and revoke the previous session. */
 export const exowattPeerSessionLabel = (source: {
@@ -31,7 +44,10 @@ export const EXOWATT_PEER_LINK_REVOKED_PHRASE = "expired or was revoked";
 export const ExowattPeerEnvironmentLinkInput = Schema.Struct({
   environmentId: EnvironmentId,
   label: TrimmedNonEmptyString,
-  /** The peer's HTTP origin as this server reaches it, e.g. `http://127.0.0.1:41234`. */
+  /**
+   * The peer's HTTP origin as this server reaches it, e.g. `http://127.0.0.1:41234`, or
+   * `unix:<path>` for an SSH-forwarded socket in this server's own `<T3 home>/peer/`.
+   */
   httpBaseUrl: TrimmedNonEmptyString,
   token: TrimmedNonEmptyString,
   expiresAt: IsoDateTime,
@@ -54,6 +70,8 @@ export const ExowattPeerEnvironmentList = Schema.Struct({
   /** Server setting `exowattCrossEnvironmentAgentTools`. Off means `links` is empty. */
   enabled: Schema.Boolean,
   links: Schema.Array(ExowattPeerEnvironmentLink),
+  /** Server setting `exowattPeerInbound`; absent from older builds, which a client treats as off. */
+  inbound: Schema.optionalKey(ExowattPeerInbound),
 });
 export type ExowattPeerEnvironmentList = typeof ExowattPeerEnvironmentList.Type;
 

@@ -207,11 +207,23 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       .authenticateMcpHttpRequest(request)
       .pipe(Effect.option);
     if (Option.isNone(session)) return undefined;
+    // Read per request, failing closed: a linked environment's session needs this server's
+    // own inbound setting on, and runs no higher than it.
+    const settings = Option.isNone(serverSettings)
+      ? undefined
+      : yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => undefined));
     const scope = ExowattMcpPrincipal.environmentSessionMcpScope({
       environmentId: yield* serverEnvironment.value.getEnvironmentId,
       session: session.value,
       issuedAt: yield* Clock.currentTimeMillis,
+      ...(settings === undefined ? {} : { peerInbound: settings.exowattPeerInbound }),
     });
+    if (scope === "peer_inbound_off") {
+      yield* Effect.logWarning("rejected MCP request from a linked environment: inbound is off", {
+        sessionId: session.value.sessionId,
+      });
+      return scope;
+    }
     if (scope === "insufficient_scope") {
       yield* Effect.logWarning("rejected MCP request from a session without operate scope", {
         sessionId: session.value.sessionId,
@@ -219,11 +231,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
       return scope;
     }
-    if (Option.isNone(serverSettings)) return scope;
-    return yield* serverSettings.value.getSettings.pipe(
-      Effect.map((settings) => ExowattMcpPrincipal.withThreadSignals(scope, settings)),
-      Effect.orElseSucceed(() => scope),
-    );
+    return settings === undefined ? scope : ExowattMcpPrincipal.withThreadSignals(scope, settings);
   });
 
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
@@ -243,6 +251,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             (yield* resolveEnvironmentSession(request)));
     if (invocation === "insufficient_scope") {
       return ExowattMcpPrincipal.insufficientScopeResponse();
+    }
+    if (invocation === "peer_inbound_off") {
+      return ExowattMcpPrincipal.peerInboundOffResponse();
     }
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {

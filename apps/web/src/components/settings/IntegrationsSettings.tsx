@@ -13,6 +13,7 @@ import {
   BrowserSearchEngine,
   BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
   type EnvironmentId,
+  type ExowattPeerInbound,
   BROWSER_PROFILE_NAME_MAX_LENGTH,
   BROWSER_RECORDING_FRAME_RATES,
   DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW,
@@ -1143,23 +1144,122 @@ function AgentP3ToolsSetting() {
   );
 }
 
+// Exowatt: scoped like the other server switches, so "All environments" also turns it on for
+// each connected remote. This is the outbound (forward) control only: whether the other
+// environment's own `exowattPeerInbound` is on never gates it, same as before reverse links
+// existed — this server already holds operate access to everything it connects to.
 function CrossEnvironmentAgentToolsSetting() {
-  const enabled = usePrimarySettings((settings) => settings.exowattCrossEnvironmentAgentTools);
-  const updateSettings = useUpdatePrimarySettings();
+  const enabled = useScopedSettings((settings) => settings.exowattCrossEnvironmentAgentTools);
+  const updateSettings = useUpdateScopedSettings();
 
   return (
     <SettingsRow
+      serverScoped
+      settingKeys={["exowattCrossEnvironmentAgentTools"]}
       {...searchableSetting("cross-environment-agent-tools")}
       title="Agents reach my other environments"
-      description="Agents on this machine can list, read, message and start threads on your other connected P3 environments; each environment shows the link under Authorized Clients."
+      description="Agents can list, read, message and start threads on your other connected P3 environments. Each environment shows the link under Authorized Clients."
       control={
-        <Switch
+        <ScopedSwitch
+          settingKeys={["exowattCrossEnvironmentAgentTools"]}
           checked={enabled}
           onCheckedChange={(checked) =>
             updateSettings({ exowattCrossEnvironmentAgentTools: Boolean(checked) })
           }
           aria-label="Agents reach my other environments"
         />
+      }
+    />
+  );
+}
+
+const PEER_INBOUND_LABELS: Record<ExowattPeerInbound, string> = {
+  off: "Off",
+  "approval-required": "Approval required",
+  "auto-accept-edits": "Auto-accept edits",
+  "full-access": "Full access",
+};
+const PEER_INBOUND_VALUES = Object.keys(PEER_INBOUND_LABELS) as ReadonlyArray<ExowattPeerInbound>;
+const isPeerInbound = (value: unknown): value is ExowattPeerInbound =>
+  PEER_INBOUND_VALUES.includes(value as ExowattPeerInbound);
+
+// Exowatt: the receiving side's gate and ceiling for *reverse* links (an SSH-connected
+// environment reaching back into this desktop's machine over its tunnel's reverse socket), so
+// it is only ever written to the one selected environment, never "All". It never gates "Agents
+// reach my other environments" above, which is the forward direction.
+function PeerInboundSetting() {
+  const { scope, connectedEnvironments, selectScope } = useSettingsScope();
+  const inbound = useScopedSettings((settings) => settings.exowattPeerInbound);
+  const updateSettings = useUpdateScopedSettings();
+  const single = scope.kind === "environment";
+  const accepting = connectedEnvironments.flatMap((environment) => {
+    const level = environment.serverConfig?.settings.exowattPeerInbound ?? "off";
+    return level === "off" ? [] : [{ environment, level }];
+  });
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["exowattPeerInbound"]}
+      {...searchableSetting("peer-inbound")}
+      title="Agents from my other environments may act here"
+      description={
+        single ? (
+          "Lets agents on an SSH-connected environment (reached back over its tunnel) list, read, message and start threads on this environment, at most at this level. This only matters on the machine running the desktop app, never on an SSH-connected environment itself, and it never affects Agents reach my other environments above."
+        ) : (
+          <>
+            Set per environment.{" "}
+            {accepting.length === 0
+              ? "No environment accepts agents from your others."
+              : `Accepting: ${accepting
+                  .map(
+                    ({ environment, level }) =>
+                      `${environment.label} (${PEER_INBOUND_LABELS[level]})`,
+                  )
+                  .join(", ")}.`}{" "}
+            Choose one:{" "}
+            {connectedEnvironments.map((environment, index) => (
+              <span key={environment.environmentId}>
+                {index > 0 ? ", " : null}
+                <Button
+                  variant="link"
+                  size="micro"
+                  onClick={() => selectScope({ machine: environment.environmentId })}
+                >
+                  {environment.label}
+                </Button>
+              </span>
+            ))}
+          </>
+        )
+      }
+      control={
+        <Select
+          disabled={!single}
+          value={single ? inbound : null}
+          onValueChange={(value) => {
+            if (single && isPeerInbound(value)) updateSettings({ exowattPeerInbound: value });
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-full sm:w-44"
+            aria-label="Agents from my other environments may act here"
+          >
+            <SelectValue>
+              {(value: ExowattPeerInbound | null) =>
+                value === null ? "Per environment" : PEER_INBOUND_LABELS[value]
+              }
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {PEER_INBOUND_VALUES.map((value) => (
+              <SelectItem hideIndicator key={value} value={value}>
+                {PEER_INBOUND_LABELS[value]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
       }
     />
   );
@@ -1682,6 +1782,7 @@ export function IntegrationsSettingsPanel() {
       <SettingsSection id="agent-tools" title="Agent tools">
         <AgentP3ToolsSetting />
         {isElectron ? <CrossEnvironmentAgentToolsSetting /> : null}
+        {isElectron ? <PeerInboundSetting /> : null}
       </SettingsSection>
       <SettingsSection id="browser" title="Browser">
         <AgentBrowserAccessSetting />

@@ -1,3 +1,9 @@
+// @effect-diagnostics nodeBuiltinImport:off - the socket-cleanup test runs the real prepare script in a temp home.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
@@ -627,3 +633,190 @@ describe("configured SSH health-check timeout", () => {
 // desktop app with network access on) listens on *:<port>. Linux refuses that
 // bind unless both sockets set SO_REUSEPORT, so on Linux the preload adds it to
 // the picker's probe and the holder sets it too.
+
+// exowatt: reverse peer links ride an SSH-forwarded unix socket on the remote, not a TCP port.
+describe("exowatt reverse forward", () => {
+  const REMOTE_PEER_DIR = "/home/dev/.t3/peer";
+
+  const makeTunnelProcess = (input: {
+    readonly stderr: string;
+    readonly exitCode?: number;
+    readonly onKill?: () => void;
+  }) => {
+    const stderr = Stream.make(new TextEncoder().encode(input.stderr));
+    if (input.exitCode !== undefined) {
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(124),
+        stdout: Stream.empty,
+        stderr,
+        all: stderr,
+        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(input.exitCode)),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      });
+    }
+    return ChildProcessSpawner.makeHandle({
+      pid: ChildProcessSpawner.ProcessId(125),
+      stdout: Stream.empty,
+      stderr,
+      all: stderr,
+      exitCode: Effect.never,
+      isRunning: Effect.succeed(true),
+      kill: () => Effect.sync(() => input.onKill?.()),
+      stdin: Sink.drain,
+      getInputFd: () => Sink.drain,
+      getOutputFd: () => Stream.empty,
+      unref: Effect.succeed(Effect.void),
+    });
+  };
+
+  const run = (
+    tunnel: (args: ReadonlyArray<string>, attempt: number) => ReturnType<typeof makeTunnelProcess>,
+    options: { readonly prepareOutput?: string; readonly environmentId?: string } = {},
+  ) =>
+    Effect.gen(function* () {
+      const tunnelArgs: Array<ReadonlyArray<string>> = [];
+      const prepareArgs: Array<ReadonlyArray<string>> = [];
+      const environmentId = options.environmentId ?? "env-mac";
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          const args = commandArgs(command);
+          if (args.includes("-N")) {
+            tunnelArgs.push(args);
+            return tunnel(args, tunnelArgs.length);
+          }
+          if (args.at(-1) === environmentId) {
+            prepareArgs.push(args);
+            return makeSuccessfulProcess(options.prepareOutput ?? `${REMOTE_PEER_DIR}\n`);
+          }
+          if (args.includes("sh") && args.includes("--")) {
+            return makeSuccessfulProcess('{"remotePort":3773}\n');
+          }
+          return makeSuccessfulProcess("\n");
+        }),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, testHttpClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+        SshTunnel.SshEnvironmentManager.layer({
+          resolveCliRunner: Effect.succeed(ARCHIVE),
+          reverseForward: Effect.succeed({ port: 3774, environmentId }),
+        }),
+      );
+      const bootstrap = yield* Effect.gen(function* () {
+        const manager = yield* SshTunnel.SshEnvironmentManager;
+        return yield* manager.ensureEnvironment({
+          alias: "vm",
+          hostname: "vm",
+          username: "dev",
+          port: 22,
+        });
+      }).pipe(Effect.provide(layer), Effect.scoped);
+      return { bootstrap, tunnelArgs, prepareArgs };
+    });
+
+  it("forwards a remote unix socket to this desktop's loopback port", () => {
+    assert.equal(
+      SshTunnel.exowattReverseForwardSpec("/home/dev/.t3/peer/env-mac-ab12cd34.sock", 3774),
+      "/home/dev/.t3/peer/env-mac-ab12cd34.sock:127.0.0.1:3774",
+    );
+  });
+
+  it("builds the socket path only from a plain absolute directory and environment id", () => {
+    const path = (directory: string, environmentId = "env-mac", nonce = "ab12cd34") =>
+      SshTunnel.exowattReverseSocketPath({ directory, environmentId, nonce });
+    assert.equal(path(REMOTE_PEER_DIR), "/home/dev/.t3/peer/env-mac-ab12cd34.sock");
+    assert.isNull(path(".t3/peer"));
+    assert.isNull(path("/home/dev/my:dir/.t3/peer"));
+    assert.isNull(path("/home/dev/.t3/peer\n/tmp"));
+    assert.isNull(path(REMOTE_PEER_DIR, "../env"));
+    assert.isNull(path(REMOTE_PEER_DIR, "env-mac", "not-hex"));
+    assert.isTrue(
+      SshTunnel.isRemoteForwardFailure(
+        "Error: remote port forwarding failed for listen path /home/dev/.t3/peer/x.sock\n",
+      ),
+    );
+    assert.isFalse(SshTunnel.isRemoteForwardFailure("channel 0: open failed\n"));
+  });
+
+  it("prepares a 0700 directory and clears only this desktop's stale sockets", () => {
+    const script = SshTunnel.REMOTE_REVERSE_SOCKET_PREPARE_SCRIPT;
+    assert.include(script, "umask 077");
+    assert.include(script, 'chmod 700 "$PEER_DIR"');
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "p3-ssh-peer-"));
+    try {
+      const peerDir = NodePath.join(home, ".t3", "peer");
+      NodeFS.mkdirSync(peerDir, { recursive: true });
+      const nonce = "0123456789abcdef01234567";
+      const names = [
+        `env-mac-${nonce}.sock`,
+        `env-mac-extra-${nonce}.sock`,
+        `env-mac-${nonce.slice(1)}.sock`,
+        `env-other-${nonce}.sock`,
+      ];
+      for (const name of names) NodeFS.writeFileSync(NodePath.join(peerDir, name), "");
+      const printed = NodeChildProcess.execFileSync("sh", ["-c", script, "sh", "env-mac"], {
+        env: { ...process.env, HOME: home },
+        encoding: "utf8",
+      });
+      assert.equal(printed.trim(), peerDir);
+      assert.deepEqual(NodeFS.readdirSync(peerDir).toSorted(), names.slice(1).toSorted());
+      assert.equal(NodeFS.statSync(peerDir).mode & 0o777, 0o700);
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.effect("surfaces the socket as a unix: reverse URL with a fresh name per connection", () =>
+    Effect.gen(function* () {
+      const { bootstrap, tunnelArgs, prepareArgs } = yield* run(() =>
+        makeTunnelProcess({ stderr: "" }),
+      );
+      assert.equal(prepareArgs.length, 1);
+      assert.equal(tunnelArgs.length, 1);
+      const args = tunnelArgs[0]!;
+      const spec = args[args.indexOf("-R") + 1]!;
+      assert.match(spec, /^\/home\/dev\/\.t3\/peer\/env-mac-[a-f0-9]{24}\.sock:127\.0\.0\.1:3774$/);
+      assert.equal(bootstrap.reverseHttpBaseUrl, `unix:${spec.slice(0, spec.indexOf(":"))}`);
+      assert.isTrue(args.includes("ExitOnForwardFailure=yes"));
+      assert.isFalse(args.some((arg) => arg.includes("0.0.0.0") || arg.startsWith("127.0.0.1:0")));
+    }),
+  );
+
+  it.effect("skips the reverse forward when the remote home can't be used in a -R spec", () =>
+    Effect.gen(function* () {
+      const { bootstrap, tunnelArgs } = yield* run(() => makeTunnelProcess({ stderr: "" }), {
+        prepareOutput: "/home/my:dev/.t3/peer\n",
+      });
+      assert.isUndefined(bootstrap.reverseHttpBaseUrl);
+      assert.isFalse(tunnelArgs[0]!.includes("-R"));
+    }),
+  );
+
+  it.effect("falls back to a plain tunnel when sshd refuses the reverse forward", () =>
+    Effect.gen(function* () {
+      const { bootstrap, tunnelArgs } = yield* run((args) =>
+        args.includes("-R")
+          ? makeTunnelProcess({
+              stderr:
+                "Error: remote port forwarding failed for listen path /home/dev/.t3/peer/x.sock\n",
+              exitCode: 255,
+            })
+          : makeTunnelProcess({ stderr: "" }),
+      );
+      assert.isUndefined(bootstrap.reverseHttpBaseUrl);
+      assert.equal(bootstrap.httpBaseUrl, "http://127.0.0.1:41773/");
+      assert.deepEqual(
+        tunnelArgs.map((args) => args.includes("-R")),
+        [true, false],
+      );
+    }),
+  );
+});

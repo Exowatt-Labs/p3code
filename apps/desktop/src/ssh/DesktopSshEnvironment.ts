@@ -75,6 +75,8 @@ export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
   // Exowatt: prepares the remote (P3 server install + phi check) before launch.
   readonly prepareRemoteRunner?: SshTunnel.SshPrepareRemoteRunner;
+  // Exowatt: local server each tunnel forwards back to (reverse peer links).
+  readonly reverseForward?: Effect.Effect<SshTunnel.ExowattReverseForwardTarget | null>;
 }
 
 function discoverDesktopSshHostsEffect(input?: { readonly homeDir?: string }) {
@@ -183,6 +185,7 @@ export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
         ...(options.prepareRemoteRunner === undefined
           ? {}
           : { prepareRemoteRunner: options.prepareRemoteRunner }),
+        ...(options.reverseForward === undefined ? {} : { reverseForward: options.reverseForward }),
       }),
     ),
   );

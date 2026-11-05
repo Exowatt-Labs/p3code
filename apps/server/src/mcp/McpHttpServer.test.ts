@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,6 +25,7 @@ import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReview
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -782,6 +784,11 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       const providerToken = "providerTokenWithoutDots";
       const clientToken = "client-payload.client-signature";
       const peerToken = "peer-payload.peer-signature";
+      const reversePeerToken = "reverse-peer-payload.reverse-peer-signature";
+      const settings = Context.get(
+        yield* Layer.build(ServerSettings.layerTest({ exowattPeerInbound: "full-access" })),
+        ServerSettings.ServerSettingsService,
+      );
       const providerScope: McpInvocationContext.McpInvocationScope = {
         environmentId,
         requestNamespace: "provider-session",
@@ -842,7 +849,10 @@ it.effect("admits provider and OAuth client credentials and points only clients 
               ),
           }),
         ),
-        // A linked environment's session: refused everywhere but `/mcp`.
+        // A linked environment's session: refused everywhere but `/mcp`. `peerToken` is a
+        // forward session (minted by this server on an environment it already trusts);
+        // `reversePeerToken` is a reverse session (stored by this server for its primary) and is
+        // the only one bounded by this server's own inbound setting.
         Layer.provide(
           Layer.mock(EnvironmentAuth.EnvironmentAuth)({
             authenticateHttpRequest: () =>
@@ -856,7 +866,15 @@ it.effect("admits provider and OAuth client credentials and points only clients 
                     scopes: ["orchestration:read", "orchestration:operate"],
                     clientLabel: "p3-peer:Mac (environment-mac)",
                   })
-                : Effect.fail(new EnvironmentAuth.ServerAuthInvalidCredentialError({})),
+                : request.headers.authorization === `Bearer ${reversePeerToken}`
+                  ? Effect.succeed({
+                      sessionId: AuthSessionId.make("session-reverse-peer"),
+                      subject: "p3-peer",
+                      method: "bearer-access-token",
+                      scopes: ["orchestration:read", "orchestration:operate"],
+                      clientLabel: "p3-peer:reverse Mac (environment-mac)",
+                    })
+                  : Effect.fail(new EnvironmentAuth.ServerAuthInvalidCredentialError({})),
           }),
         ),
         Layer.provide(
@@ -864,6 +882,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
             getEnvironmentId: Effect.succeed(environmentId),
           }),
         ),
+        Layer.provide(Layer.succeed(ServerSettings.ServerSettingsService, settings)),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
@@ -905,6 +924,29 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       const peerCall = yield* call(peerToken);
       expect(peerCall.status).toBe(200);
       expect(yield* peerCall.text).toContain("probe is not available to a linked environment");
+      expect(seen).toHaveLength(2);
+
+      const reversePeerCall = yield* call(reversePeerToken);
+      expect(reversePeerCall.status).toBe(200);
+      expect(yield* reversePeerCall.text).toContain(
+        "probe is not available to a linked environment",
+      );
+      expect(seen).toHaveLength(2);
+
+      // This server's own inbound setting gates only the *reverse* session before any tool
+      // runs; the forward session (minted on an environment this server already trusts) is
+      // admitted exactly as before reverse links existed, with no config change required.
+      yield* settings.updateSettings({ exowattPeerInbound: "off" });
+      const inboundOffForward = yield* call(peerToken);
+      expect(inboundOffForward.status).toBe(200);
+      expect(yield* inboundOffForward.text).toContain(
+        "probe is not available to a linked environment",
+      );
+      expect(seen).toHaveLength(2);
+
+      const inboundOffReverse = yield* call(reversePeerToken);
+      expect(inboundOffReverse.status).toBe(403);
+      expect(yield* inboundOffReverse.json).toMatchObject({ error: "peer_inbound_off" });
       expect(seen).toHaveLength(2);
 
       const missing = yield* call(undefined);

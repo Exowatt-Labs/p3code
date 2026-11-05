@@ -214,6 +214,14 @@ export function parsePersistedServerObservabilitySettings(
   return { otlpTracesUrl: undefined, otlpMetricsUrl: undefined, otlpLogsUrl: undefined };
 }
 
+/** Exowatt: the persisted `exowattPeerInbound`; unreadable settings mean off. */
+export function parsePersistedExowattPeerInbound(
+  raw: string,
+): ServerSettings["exowattPeerInbound"] {
+  const decoded = decodeServerSettingsJson(raw);
+  return Option.isSome(decoded) ? decoded.value.exowattPeerInbound : "off";
+}
+
 function shouldReplaceTextGenerationModelSelection(
   patch: ServerSettingsPatch["textGenerationModelSelection"] | undefined,
 ): boolean {

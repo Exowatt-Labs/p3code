@@ -271,6 +271,9 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
       socketUrl: authorized.socketUrl,
       httpAuthorization: authorized.httpAuthorization,
       target,
+      ...(prepared.bootstrap.reverseHttpBaseUrl === undefined
+        ? {}
+        : { reverseHttpBaseUrl: prepared.bootstrap.reverseHttpBaseUrl }),
     } satisfies PreparedConnection;
   });
 });

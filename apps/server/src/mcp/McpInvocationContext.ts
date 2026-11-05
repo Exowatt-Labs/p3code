@@ -63,6 +63,14 @@ export interface McpInvocationScope {
     readonly subject: string;
     /** A linked environment's session (`p3-peer:` label): cross-environment Threads tools only. */
     readonly peer?: boolean;
+    /**
+     * A *reverse* link's session (`p3-peer:reverse ` label): bounded by this server's own
+     * `exowattPeerInbound` gate. A forward peer session (`gated` unset) runs with no ceiling at
+     * all, exactly as before reverse links existed.
+     */
+    readonly gated?: boolean;
+    /** The receiver's `exowattPeerInbound` ceiling for a reverse (gated) peer session, read per request. */
+    readonly peerCeiling?: RuntimeMode;
   };
 }
 

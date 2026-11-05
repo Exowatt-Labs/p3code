@@ -216,6 +216,10 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
         Ref.get(shells).pipe(
           Effect.map((map) => ({ threads: [...map.values()], archivedThreads: [] }) as never),
         ),
+      listProjectThreads: ({ projectId }) =>
+        Ref.get(shells).pipe(
+          Effect.map((map) => [...map.values()].filter((shell) => shell.projectId === projectId)),
+        ),
       getProjectThreadRecords: ((_target: unknown, fields: ReadonlyArray<string>) =>
         Ref.update(recordReads, (count) => count + 1).pipe(
           Effect.as(
@@ -264,6 +268,7 @@ const makeHarness = Effect.fn("makeThreadsHarness")(function* (options: HarnessO
           projectId === PROJECT_ID
             ? Option.some({
                 id: PROJECT_ID,
+                workspaceRoot: "/repo",
                 defaultModelSelection:
                   options.projectDefaultModel === undefined ? MODEL : options.projectDefaultModel,
               } as never)
@@ -826,6 +831,175 @@ describe("Threads toolkit handlers", () => {
         worktreePath: "/tmp/wt",
       });
       assert.strictEqual(launch?.initialMessage?.senderThreadId, undefined);
+    }),
+  );
+
+  /** A *reverse* (receiver-gated) linked-environment session, bounded by this server's own inbound ceiling. */
+  const peerSessionScope = (peerCeiling?: "approval-required" | "auto-accept-edits") =>
+    makeEnvironmentSessionScope({
+      environmentId,
+      sessionId: "session-peer" as never,
+      subject: "p3-peer",
+      issuedAt: 0,
+      peer: true,
+      gated: true,
+      ...(peerCeiling === undefined ? {} : { peerCeiling }),
+    });
+
+  /**
+   * A *forward* linked-environment session: minted by this server on an environment it already
+   * trusts (it launched that environment over SSH, or the user paired it). It carries no
+   * ceiling at all, exactly as it did before reverse links existed.
+   */
+  const forwardPeerSessionScope = () =>
+    makeEnvironmentSessionScope({
+      environmentId,
+      sessionId: "session-peer-forward" as never,
+      subject: "p3-peer",
+      issuedAt: 0,
+      peer: true,
+    });
+
+  it.effect(
+    "thread_create from a forward-linked environment runs unceilinged, byte-for-byte pre-reverse-links behaviour",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          shells: [makeShell(WORKER, { worktreePath: "/repo/.worktrees/known" })],
+        });
+        yield* run(
+          harness,
+          forwardPeerSessionScope(),
+          threadsHandlers.thread_create({
+            text: "work",
+            projectId: PROJECT_ID,
+            runtimeMode: "full-access",
+            worktreePath: "/anywhere/at/all",
+          }),
+        );
+        const [launch] = yield* Ref.get(harness.launches);
+        // No ceiling lowers the requested mode, and no worktree allowlist applies.
+        assert.strictEqual(launch?.runtimeMode, "full-access");
+        assert.deepStrictEqual(launch?.workspaceStrategy, {
+          type: "existing_worktree",
+          worktreePath: "/anywhere/at/all",
+        });
+        // Normal MessageId, not the gated peer prefix: this server's inbound setting cannot
+        // find or cancel this run at all, forward is simply not its business.
+        assert.isFalse((launch?.initialMessage?.messageId ?? "").startsWith("message:p3-peer:"));
+      }),
+  );
+
+  it.effect(
+    "thread_forward from a forward-linked environment into a full-access thread works unceilinged",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          shells: [makeShell(WORKER, { runtimeMode: "full-access" })],
+        });
+        yield* run(
+          harness,
+          forwardPeerSessionScope(),
+          threadsHandlers.thread_forward({ threadId: WORKER, text: "go" }),
+        );
+        assert.lengthOf(yield* Ref.get(harness.sends), 1);
+      }),
+  );
+
+  it.effect("thread_create from a linked environment runs at this server's inbound ceiling", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      for (const runtimeMode of ["full-access", undefined, "approval-required"] as const) {
+        yield* run(
+          harness,
+          peerSessionScope("auto-accept-edits"),
+          threadsHandlers.thread_create({
+            text: "work",
+            projectId: PROJECT_ID,
+            ...(runtimeMode === undefined ? {} : { runtimeMode }),
+          }),
+        );
+      }
+      assert.deepStrictEqual(
+        (yield* Ref.get(harness.launches)).map((launch) => launch.runtimeMode),
+        ["auto-accept-edits", "auto-accept-edits", "approval-required"],
+      );
+      const refused = yield* run(
+        harness,
+        peerSessionScope(),
+        threadsHandlers.thread_create({ text: "work", projectId: PROJECT_ID }),
+      ).pipe(Effect.flip);
+      assert.include(refused.detail, "agents from other environments are off here");
+      assert.lengthOf(yield* Ref.get(harness.launches), 3);
+    }),
+  );
+
+  it.effect("thread_create from a linked environment only uses known worktrees", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        shells: [makeShell(WORKER, { worktreePath: "/repo/.worktrees/known" })],
+      });
+      const refused = yield* run(
+        harness,
+        peerSessionScope("auto-accept-edits"),
+        threadsHandlers.thread_create({
+          text: "work",
+          projectId: PROJECT_ID,
+          worktreePath: "/etc",
+        }),
+      ).pipe(Effect.flip);
+      assert.include(refused.detail, "/etc is neither");
+      assert.deepStrictEqual(yield* Ref.get(harness.launches), []);
+      for (const worktreePath of ["/repo/.worktrees/x/../known/", "/repo"]) {
+        yield* run(
+          harness,
+          peerSessionScope("auto-accept-edits"),
+          threadsHandlers.thread_create({ text: "work", projectId: PROJECT_ID, worktreePath }),
+        );
+      }
+      // The launch gets the path that was checked, not the raw input.
+      assert.deepStrictEqual(
+        (yield* Ref.get(harness.launches)).map((launch) => launch.workspaceStrategy),
+        [
+          { type: "existing_worktree", worktreePath: "/repo/.worktrees/known" },
+          { type: "existing_worktree", worktreePath: "/repo" },
+        ],
+      );
+      yield* run(
+        harness,
+        environmentScope(),
+        threadsHandlers.thread_create({
+          text: "work",
+          projectId: PROJECT_ID,
+          worktreePath: "/etc",
+        }),
+      );
+      assert.lengthOf(yield* Ref.get(harness.launches), 3);
+    }),
+  );
+
+  it.effect("thread_forward from a linked environment refuses a thread above the ceiling", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        shells: [
+          makeShell(RELAY, { runtimeMode: "approval-required" }),
+          makeShell(WORKER, { runtimeMode: "full-access" }),
+        ],
+      });
+      const refused = yield* run(
+        harness,
+        peerSessionScope("auto-accept-edits"),
+        threadsHandlers.thread_forward({ threadId: WORKER, text: "rebase" }),
+      ).pipe(Effect.flip);
+      assert.include(refused.detail, "above the auto-accept-edits");
+      assert.include(refused.detail, "Agents from my other environments may act here");
+      assert.deepStrictEqual(yield* Ref.get(harness.sends), []);
+      yield* run(
+        harness,
+        peerSessionScope("auto-accept-edits"),
+        threadsHandlers.thread_forward({ threadId: RELAY, text: "rebase" }),
+      );
+      assert.lengthOf(yield* Ref.get(harness.sends), 1);
     }),
   );
 
