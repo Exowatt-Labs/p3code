@@ -391,14 +391,6 @@ async function reconcilePeerLinks(input: ReconcileInput): Promise<void> {
     console.debug("Peer environment link reconciliation skipped");
     return;
   }
-  // Each candidate's own answer is read only for the *reverse* route below: a wrong "off" there
-  // would cut a live reverse link. Forward links (this primary reaching the candidate) never
-  // depend on it, so planPeerEnvironmentLinks below reads nothing from `remotes`.
-  const remotes = new Map<EnvironmentId, ExowattPeerEnvironmentList | null>();
-  for (const candidate of catalog.candidates) {
-    if (candidate.environmentId === primaryId || !canLinkNow(candidate)) continue;
-    remotes.set(candidate.environmentId, await remotePeers(candidate.environmentId));
-  }
   if (current.enabled) {
     const plan = planPeerEnvironmentLinks({
       primaryEnvironmentId: primaryId,
@@ -416,6 +408,14 @@ async function reconcilePeerLinks(input: ReconcileInput): Promise<void> {
     for (const candidate of plan.upsert) {
       if ((await linkCandidate(candidate, peerLabel, primaryId)) === "stop") return;
     }
+  }
+  // Each candidate's own answer is read only for the *reverse* route below, and only after the
+  // forward links are done, so a slow or hung candidate never delays Mac→devbox linking (the
+  // forward plan reads nothing from it). A wrong "off" here would cut a live reverse link.
+  const remotes = new Map<EnvironmentId, ExowattPeerEnvironmentList | null>();
+  for (const candidate of catalog.candidates) {
+    if (candidate.environmentId === primaryId || !canLinkNow(candidate)) continue;
+    remotes.set(candidate.environmentId, await remotePeers(candidate.environmentId));
   }
   // B is gone from the catalog, so its reverse session can only be cut on this side.
   if (catalog.isReady) {
