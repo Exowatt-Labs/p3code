@@ -12,9 +12,21 @@ import { ExowattPeerInbound } from "./settings.ts";
  */
 export const EXOWATT_PEER_SESSION_LABEL_PREFIX = "p3-peer:";
 
-/** Whether a stored session client label marks a linked environment's session. */
+/** Whether a stored session client label marks a linked environment's session, forward or reverse. */
 export const isExowattPeerSessionLabel = (label: string | undefined): boolean =>
   label?.startsWith(EXOWATT_PEER_SESSION_LABEL_PREFIX) === true;
+
+/**
+ * Reverse-link label prefix: the primary's session for a link B minted, stored on B (less
+ * trusted; grants access back to the primary). Only this direction is bounded by the receiver's
+ * `exowattPeerInbound` gate; a forward bearer never leaves its minting server, so gating it
+ * there protects nothing. Chosen only by a minter with operate scope on the receiver.
+ */
+export const EXOWATT_REVERSE_PEER_SESSION_LABEL_PREFIX = `${EXOWATT_PEER_SESSION_LABEL_PREFIX}reverse `;
+
+/** Whether a stored session client label marks a reverse link's session, gated by this server's inbound setting. */
+export const isExowattReversePeerSessionLabel = (label: string | undefined): boolean =>
+  label?.startsWith(EXOWATT_REVERSE_PEER_SESSION_LABEL_PREFIX) === true;
 
 /** One label per source environment, so re-linking can find and revoke the previous session. */
 export const exowattPeerSessionLabel = (source: {

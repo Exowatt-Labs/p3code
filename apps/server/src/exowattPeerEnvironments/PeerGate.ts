@@ -4,7 +4,10 @@ import { type ExowattPeerInbound, MessageId, type RuntimeMode } from "@t3tools/c
 
 import { lowerRuntimeMode } from "../orchestration-v2/DispatchModeLimit.ts";
 
-// Peer messages carry this id prefix: the run records it as `userMessageId`, durably.
+// A *reverse* (receiver-gated) peer message carries this id prefix: the run records it as
+// `userMessageId`, durably, so the gate can find and cancel its queued runs. A forward peer
+// message (ungated: see `isExowattReversePeerSessionLabel`) uses a normal MessageId and is
+// invisible to this prefix, exactly like any other local message.
 const PEER_MESSAGE_ID_PREFIX = "message:p3-peer:";
 
 export const makePeerMessageId = (uuid: string) =>

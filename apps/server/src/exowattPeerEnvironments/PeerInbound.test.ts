@@ -213,38 +213,40 @@ describe("PeerInbound", () => {
     }),
   );
 
-  it.effect("turning inbound off revokes every linked-environment session, and only those", () =>
-    Effect.gen(function* () {
-      const revoked = yield* Ref.make<ReadonlyArray<string>>([]);
-      const done = yield* Deferred.make<void>();
-      const sessions = Layer.mock(SessionStore.SessionStore)({
-        cookieName: "t3_session",
-        legacyCookieName: undefined,
-        listActive: () => Effect.succeed(ACTIVE),
-        revoke: (sessionId) =>
-          Ref.updateAndGet(revoked, (ids) => [...ids, sessionId]).pipe(
-            Effect.tap((ids) =>
-              ids.length === 2 ? Deferred.succeed(done, undefined) : Effect.void,
+  it.effect(
+    "turning inbound off revokes only reverse linked-environment sessions, leaving forward ones",
+    () =>
+      Effect.gen(function* () {
+        const revoked = yield* Ref.make<ReadonlyArray<string>>([]);
+        const done = yield* Deferred.make<void>();
+        const sessions = Layer.mock(SessionStore.SessionStore)({
+          cookieName: "t3_session",
+          legacyCookieName: undefined,
+          listActive: () => Effect.succeed(ACTIVE),
+          revoke: (sessionId) =>
+            Ref.updateAndGet(revoked, (ids) => [...ids, sessionId]).pipe(
+              Effect.tap((ids) =>
+                ids.length === 1 ? Deferred.succeed(done, undefined) : Effect.void,
+              ),
+              Effect.as(true),
             ),
-            Effect.as(true),
+        });
+        const settings = Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Effect.succeed({
+            ...DEFAULT_SERVER_SETTINGS,
+            exowattPeerInbound: "full-access",
+          }),
+          streamChanges: Stream.make(
+            { ...DEFAULT_SERVER_SETTINGS, exowattPeerInbound: "full-access" as const },
+            { ...DEFAULT_SERVER_SETTINGS, exowattPeerInbound: "off" as const },
           ),
-      });
-      const settings = Layer.mock(ServerSettings.ServerSettingsService)({
-        getSettings: Effect.succeed({
-          ...DEFAULT_SERVER_SETTINGS,
-          exowattPeerInbound: "full-access",
-        }),
-        streamChanges: Stream.make(
-          { ...DEFAULT_SERVER_SETTINGS, exowattPeerInbound: "full-access" as const },
-          { ...DEFAULT_SERVER_SETTINGS, exowattPeerInbound: "off" as const },
-        ),
-      });
-      yield* Deferred.await(done).pipe(
-        Effect.provide(
-          PeerInbound.layer.pipe(Layer.provide([sessions, settings, threadsWith([]).layer])),
-        ),
-      );
-      assert.deepStrictEqual(yield* Ref.get(revoked), ["peer-mac", "peer-reverse"]);
-    }),
+        });
+        yield* Deferred.await(done).pipe(
+          Effect.provide(
+            PeerInbound.layer.pipe(Layer.provide([sessions, settings, threadsWith([]).layer])),
+          ),
+        );
+        assert.deepStrictEqual(yield* Ref.get(revoked), ["peer-reverse"]);
+      }),
   );
 });

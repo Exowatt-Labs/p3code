@@ -834,6 +834,7 @@ describe("Threads toolkit handlers", () => {
     }),
   );
 
+  /** A *reverse* (receiver-gated) linked-environment session, bounded by this server's own inbound ceiling. */
   const peerSessionScope = (peerCeiling?: "approval-required" | "auto-accept-edits") =>
     makeEnvironmentSessionScope({
       environmentId,
@@ -841,8 +842,69 @@ describe("Threads toolkit handlers", () => {
       subject: "p3-peer",
       issuedAt: 0,
       peer: true,
+      gated: true,
       ...(peerCeiling === undefined ? {} : { peerCeiling }),
     });
+
+  /**
+   * A *forward* linked-environment session: minted by this server on an environment it already
+   * trusts (it launched that environment over SSH, or the user paired it). It carries no
+   * ceiling at all, exactly as it did before reverse links existed.
+   */
+  const forwardPeerSessionScope = () =>
+    makeEnvironmentSessionScope({
+      environmentId,
+      sessionId: "session-peer-forward" as never,
+      subject: "p3-peer",
+      issuedAt: 0,
+      peer: true,
+    });
+
+  it.effect(
+    "thread_create from a forward-linked environment runs unceilinged, byte-for-byte pre-reverse-links behaviour",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          shells: [makeShell(WORKER, { worktreePath: "/repo/.worktrees/known" })],
+        });
+        yield* run(
+          harness,
+          forwardPeerSessionScope(),
+          threadsHandlers.thread_create({
+            text: "work",
+            projectId: PROJECT_ID,
+            runtimeMode: "full-access",
+            worktreePath: "/anywhere/at/all",
+          }),
+        );
+        const [launch] = yield* Ref.get(harness.launches);
+        // No ceiling lowers the requested mode, and no worktree allowlist applies.
+        assert.strictEqual(launch?.runtimeMode, "full-access");
+        assert.deepStrictEqual(launch?.workspaceStrategy, {
+          type: "existing_worktree",
+          worktreePath: "/anywhere/at/all",
+        });
+        // Normal MessageId, not the gated peer prefix: this server's inbound setting cannot
+        // find or cancel this run at all, forward is simply not its business.
+        assert.isFalse((launch?.initialMessage?.messageId ?? "").startsWith("message:p3-peer:"));
+      }),
+  );
+
+  it.effect(
+    "thread_forward from a forward-linked environment into a full-access thread works unceilinged",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          shells: [makeShell(WORKER, { runtimeMode: "full-access" })],
+        });
+        yield* run(
+          harness,
+          forwardPeerSessionScope(),
+          threadsHandlers.thread_forward({ threadId: WORKER, text: "go" }),
+        );
+        assert.lengthOf(yield* Ref.get(harness.sends), 1);
+      }),
+  );
 
   it.effect("thread_create from a linked environment runs at this server's inbound ceiling", () =>
     Effect.gen(function* () {

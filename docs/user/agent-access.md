@@ -143,34 +143,35 @@ The tables above are exactly what `tools/list` returns to an agent token, and wh
 
 ## Reach your other environments
 
-If the desktop app connects to more than one P3 server — your laptop and a devbox, say — agents on one can work with threads on the others. Two controls in Settings › Integrations decide it, both off by default:
+If the desktop app connects to more than one P3 server — your laptop and a devbox, say — agents on your laptop can work with threads on the devbox too. Turn on Settings › Integrations › **Agents reach my other environments** (off by default, desktop app only). Choose **All environments** in the settings scope picker to set every connected environment at once.
 
-- **Agents reach my other environments** (outbound): agents on this environment may use the others. Choose **All environments** in the settings scope picker to set every connected environment at once.
-- **Agents from my other environments may act here** (inbound): agents on your other environments may list, read, message and start threads on this one, at most at the level you pick: Approval required, Auto-accept edits or Full access. It is set for one environment at a time, never for all at once: under **All environments** the row lists which environments accept agents and at what level, and you pick one to change it. Off refuses them, revokes their sessions and cancels the work they queued that has not started yet. Lowering the level, or raising a thread above it, cancels queued work that would run above it; a turn already running is left to finish.
+While it is on, the desktop app links each environment it is connected to over SSH or a paired bearer session. For each one it creates a session on that environment, labelled `p3-peer:<this environment> (<its id>)` in that environment's Settings › Authorized Clients, and replaces the one it created before. Revoke it there to cut the link; turning the switch off drops every link at once. Agents never see the credential. Only you can turn the switch on: an agent cannot change it through the settings tools.
 
-A link in either direction needs the outbound control on where the agents run and the inbound control on where the link lands. The receiving environment enforces its own inbound level, whatever the other side asks for.
-
-While a link is allowed, the desktop app creates a session on the receiving environment, labelled `p3-peer:<the other environment> (<its id>)` in that environment's Settings › Authorized Clients, and replaces the one it created before. Revoke it there to cut that link. Agents never see the credential. Only you can change either control: an agent cannot change them through the settings tools.
-
-The desktop app links each environment it is connected to over SSH or a paired bearer session. SSH-connected environments also link back to the machine running the desktop app while the connection is open, if that machine's inbound control is on: the SSH connection carries a private socket on that environment (readable only by your user there) back to this machine. A change to the desktop machine's inbound control applies to these links the next time each SSH connection reconnects.
-
-Threads started or messaged over a link run agent turns on the receiving machine. Treat inbound **Full access** like giving the other machine's agents a login here: inbound Full access on your laptop lets your devbox's agents run code on your laptop.
+This link lets agents on your laptop start and message threads on the devbox, and those threads run agent turns there at the permission level they are given, capped at the calling agent's own level. Treat turning it on like giving the devbox's agents a login from your laptop. **This direction needs no setting on the devbox, before or after upgrading**: your laptop already holds operate access to any environment it connects to (it launched it over SSH, or you paired a bearer session with it), so nothing on the devbox's side can withhold or interrupt this link.
 
 Agents then:
 
 1. Call `environment_list` to see this environment and the linked ones.
 2. Pass `environmentId` to `project_list`, `thread_list`, `thread_search`, `thread_status`, `thread_detail`, `thread_transcript`, `thread_summaries`, `thread_listen`, `thread_forward` or `thread_create`.
 
-Every other tool works only on the environment the agent runs on. A thread an agent starts elsewhere runs at no higher permission level than that agent's own thread or the receiving environment's inbound level, whichever is lower. A message to an existing thread there is refused when that thread runs above the inbound level. `thread_create` on another environment needs that environment's `projectId`, so call `project_list` with the same `environmentId` first. It runs in that project's root unless `worktreePath` names a worktree one of the project's threads there already uses; any other path is refused. Without a `runtimeMode` it runs at the calling agent's own level, capped at the inbound level.
+Every other tool works only on the environment the agent runs on. A thread an agent starts elsewhere runs at no higher permission level than that agent's own thread, and a message to an existing thread there runs at that thread's own permission level. `thread_create` on another environment needs that environment's `projectId`, so call `project_list` with the same `environmentId` first.
 
 Good to know:
 
 - An SSH-connected environment is reachable only while the desktop app holds its connection open; otherwise the tool says the environment is unreachable.
 - Links renew automatically while the desktop app runs. If a tool says a link expired or was revoked, reopen the desktop app.
-- If a tool says the other environment does not accept agents from your other environments, turn on its inbound control.
-- The other environment must run a P3 build that has these tools and the inbound control; the desktop app does not link into an older one.
+- The other environment must run a P3 build that has these tools; an older one is reported by name rather than failing silently.
 - Relay-connected environments are not linked yet.
-- An SSH host whose server refuses socket forwarding links one way only; the connection itself still works.
+
+### The other direction: an SSH-connected environment reaching your laptop
+
+An SSH-connected environment (a devbox) can also reach back into the machine running the desktop app — the reverse of the direction above — over a private socket carried inside the same SSH connection, while that connection is open. An agent on the devbox uses the exact same tools and the same `environmentId` mechanism as above, just pointed the other way: it passes your laptop's `environmentId` to `project_list`, `thread_create`, `thread_forward` and the rest.
+
+This is the one direction your laptop (or whichever machine runs the desktop app) must explicitly allow, because the devbox is the less trusted side here: it is where a reverse link's bearer is stored, and that bearer grants access back into your laptop. Turn on Settings › Integrations › **Agents from my other environments may act here**, scoped to your laptop's own environment (never "All"), and pick a level: Approval required, Auto-accept edits or Full access. It is off by default.
+
+This control only matters on the machine running the desktop app — a devbox has no way to be the _target_ of a reverse link, so setting it there does nothing. Off refuses the devbox's agents, revokes their session on your laptop and cancels work they queued that has not started yet; lowering the level, or raising a thread above it, cancels queued work that would now run above it, while a turn already running is left to finish. A `thread_create` from the devbox defaults to, and is capped at, this level; it may target only your laptop's project root or a worktree one of that project's threads already uses. Treat **Full access** here like giving the devbox's agents a login on your laptop.
+
+This control is entirely separate from **Agents reach my other environments** above: it never gates that direction, and that direction never gates this one — upgrading changes nothing about your laptop reaching the devbox. If a tool run from the devbox says your laptop does not accept agents from its other environments, turn this control on there.
 
 ## 5. Revoke
 

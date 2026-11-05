@@ -9,6 +9,7 @@ import {
   EXOWATT_THREADS_MCP_CAPABILITY,
   type ExowattPeerInbound,
   isExowattPeerSessionLabel,
+  isExowattReversePeerSessionLabel,
   type RuntimeMode,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -62,6 +63,8 @@ export const makeEnvironmentSessionScope = (input: {
   readonly subject: string;
   readonly issuedAt: number;
   readonly peer?: boolean;
+  /** A reverse (receiver-gated) peer session; see `McpInvocationScope.environmentSession.gated`. */
+  readonly gated?: boolean;
   readonly peerCeiling?: RuntimeMode;
 }): McpInvocationContext.McpInvocationScope => ({
   environmentId: input.environmentId,
@@ -74,7 +77,8 @@ export const makeEnvironmentSessionScope = (input: {
     sessionId: input.sessionId,
     subject: input.subject,
     ...(input.peer === true ? { peer: true } : {}),
-    ...(input.peer === true && input.peerCeiling !== undefined
+    ...(input.gated === true ? { gated: true } : {}),
+    ...(input.gated === true && input.peerCeiling !== undefined
       ? { peerCeiling: input.peerCeiling }
       : {}),
   },
@@ -82,9 +86,9 @@ export const makeEnvironmentSessionScope = (input: {
 
 /**
  * `orchestration:operate` is the bar: the WebSocket needs it to dispatch the same commands.
- * A `p3-peer:` label (fixed when the pairing credential was minted) restricts the session to
- * the cross-environment Threads tools; a client can only lower its own reach with it. This
- * server's own `exowattPeerInbound` admits such a session and caps it; unknown means off.
+ * A `p3-peer:` label restricts the session to the cross-environment Threads tools. Only its
+ * *reverse* form (`p3-peer:reverse `) is further bounded by this server's own
+ * `exowattPeerInbound`; a forward label is admitted exactly as a plain `t3 agent token`, with no ceiling.
  */
 export const environmentSessionMcpScope = (input: {
   readonly environmentId: EnvironmentId;
@@ -94,15 +98,17 @@ export const environmentSessionMcpScope = (input: {
 }): McpInvocationContext.McpInvocationScope | "insufficient_scope" | "peer_inbound_off" => {
   if (!input.session.scopes.includes(AuthOrchestrationOperateScope)) return "insufficient_scope";
   const peer = isExowattPeerSessionLabel(input.session.clientLabel);
+  const gated = isExowattReversePeerSessionLabel(input.session.clientLabel);
   const inbound = input.peerInbound ?? "off";
-  if (peer && inbound === "off") return "peer_inbound_off";
+  if (gated && inbound === "off") return "peer_inbound_off";
   return makeEnvironmentSessionScope({
     environmentId: input.environmentId,
     sessionId: input.session.sessionId,
     subject: input.session.subject,
     issuedAt: input.issuedAt,
     peer,
-    ...(peer && inbound !== "off" ? { peerCeiling: inbound } : {}),
+    gated,
+    ...(gated && inbound !== "off" ? { peerCeiling: inbound } : {}),
   });
 };
 

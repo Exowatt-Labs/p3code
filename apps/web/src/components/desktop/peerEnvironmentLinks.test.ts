@@ -1,7 +1,6 @@
 import type {
   EnvironmentId,
   ExowattPeerEnvironmentLink,
-  ExowattPeerEnvironmentList,
   ExowattPeerInbound,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -50,27 +49,16 @@ const link = (
   lastError: null,
 });
 
-/** `null` is an older build that does not report its inbound setting. */
-const remoteList = (inbound: ExowattPeerInbound | null = "full-access") =>
-  ({
-    enabled: true,
-    links: [],
-    ...(inbound === null ? {} : { inbound }),
-  }) satisfies ExowattPeerEnvironmentList;
 const plan = (
   candidates: ReadonlyArray<PeerLinkCandidate>,
   links: ReadonlyArray<ExowattPeerEnvironmentLink>,
   catalogReady = true,
-  remotes: ReadonlyMap<EnvironmentId, ExowattPeerEnvironmentList | null> = new Map(
-    [...candidates, ...links].map((entry) => [entry.environmentId, remoteList()]),
-  ),
 ) =>
   planPeerEnvironmentLinks({
     primaryEnvironmentId: primary,
     catalogReady,
     candidates,
     links,
-    remotes,
     now,
   });
 
@@ -115,7 +103,7 @@ describe("desktop peer environment link planning", () => {
         ],
         [],
       ),
-    ).toEqual({ upsert: [candidate(ssh), candidate(paired)], remove: [], cut: [] });
+    ).toEqual({ upsert: [candidate(ssh), candidate(paired)], remove: [] });
   });
 
   it("keeps valid links, renews when fewer than seven days remain or tunnel URL moves", () => {
@@ -123,30 +111,23 @@ describe("desktop peer environment link planning", () => {
     expect(plan([sshMoved, candidate(paired)], [link(ssh), link(paired, expiry(6))])).toEqual({
       upsert: [sshMoved, candidate(paired)],
       remove: [],
-      cut: [],
     });
-    expect(plan([candidate(ssh)], [link(ssh, expiry(7))])).toEqual({
-      upsert: [],
-      remove: [],
-      cut: [],
-    });
+    expect(plan([candidate(ssh)], [link(ssh, expiry(7))])).toEqual({ upsert: [], remove: [] });
     expect(plan([candidate(ssh, { connected: false })], [link(ssh, expiry(2))])).toEqual({
       upsert: [],
       remove: [],
-      cut: [],
     });
   });
 
   it("keeps a link while its environment is disconnected or not yet prepared", () => {
     const disconnected = candidate(ssh, { connected: false, bearer: false, httpBaseUrl: null });
-    expect(plan([disconnected], [link(ssh)])).toEqual({ upsert: [], remove: [], cut: [] });
+    expect(plan([disconnected], [link(ssh)])).toEqual({ upsert: [], remove: [] });
   });
 
   it("removes a link when its saved environment is deleted", () => {
     expect(plan([candidate(paired)], [link(ssh), link(paired)])).toEqual({
       upsert: [],
       remove: [ssh],
-      cut: [],
     });
   });
 
@@ -154,7 +135,6 @@ describe("desktop peer environment link planning", () => {
     expect(plan([candidate(ssh, { eligible: false })], [link(ssh)])).toEqual({
       upsert: [],
       remove: [ssh],
-      cut: [],
     });
   });
 
@@ -164,52 +144,43 @@ describe("desktop peer environment link planning", () => {
         [candidate(ssh, { httpBaseUrl: "HTTP://127.0.0.1:4000//" }), candidate(paired)],
         [link(ssh), link(paired, expiry(8), "https://devbox.example")],
       ),
-    ).toEqual({ upsert: [candidate(paired)], remove: [], cut: [] });
+    ).toEqual({ upsert: [candidate(paired)], remove: [] });
     expect(
       plan(
         [candidate(paired, { httpBaseUrl: "https://devbox.example:443/" })],
         [link(paired, expiry(8), "https://devbox.example")],
       ),
-    ).toEqual({ upsert: [], remove: [], cut: [] });
+    ).toEqual({ upsert: [], remove: [] });
   });
 
   it("never mints for an environment served below a path", () => {
     const subPath = candidate(ssh, { httpBaseUrl: "https://gateway.example/p3" });
-    expect(plan([subPath], [])).toEqual({ upsert: [], remove: [], cut: [] });
+    expect(plan([subPath], [])).toEqual({ upsert: [], remove: [] });
     expect(plan([subPath], [link(ssh, expiry(8), "https://gateway.example")])).toEqual({
       upsert: [],
       remove: [],
-      cut: [],
     });
   });
 
   it("does nothing during catalog hydration", () => {
-    expect(plan([], [link(ssh), link(paired)], false)).toEqual({ upsert: [], remove: [], cut: [] });
+    expect(plan([], [link(ssh), link(paired)], false)).toEqual({ upsert: [], remove: [] });
   });
 
-  it("links into an environment only while its own inbound setting allows it", () => {
-    const remotes = new Map<EnvironmentId, ExowattPeerEnvironmentList | null>([
-      [ssh, remoteList("off")],
-      [paired, remoteList(null)],
-      [relay, null],
-    ]);
+  it("links into a candidate regardless of its own inbound setting, forward is never gated by it", () => {
+    // Off, unreadable, or simply absent from an older build that predates reverse links: none of
+    // these may withhold or cut a forward link. Only this primary's own outbound setting
+    // (reflected in `eligible`/`canLinkNow`, not here) gates the forward direction.
     expect(
-      plan([candidate(ssh), candidate(paired), candidate(relay)], [], true, remotes).upsert,
-    ).toEqual([]);
+      plan([candidate(ssh, { peerInbound: "off" }), candidate(paired, { peerInbound: null })], [])
+        .upsert,
+    ).toEqual([candidate(ssh, { peerInbound: "off" }), candidate(paired, { peerInbound: null })]);
+    // A live link into a candidate that just turned its own inbound off is kept, not cut.
     expect(
       plan(
-        [candidate(ssh), candidate(paired)],
+        [candidate(ssh, { peerInbound: "off" }), candidate(paired, { peerInbound: null })],
         [link(ssh), link(paired)],
-        true,
-        new Map([
-          [ssh, remoteList("off")],
-          [paired, null],
-        ]),
       ),
-    ).toEqual({ upsert: [], remove: [], cut: [ssh] });
-    expect(
-      plan([candidate(ssh)], [], true, new Map([[ssh, remoteList("approval-required")]])).upsert,
-    ).toEqual([candidate(ssh)]);
+    ).toEqual({ upsert: [], remove: [] });
   });
 
   it("revokes this primary's earlier peer sessions by environment id, even after a rename", () => {

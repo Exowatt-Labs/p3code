@@ -391,8 +391,9 @@ async function reconcilePeerLinks(input: ReconcileInput): Promise<void> {
     console.debug("Peer environment link reconciliation skipped");
     return;
   }
-  // Each environment's own answer gates links into it: its cached settings can lag, and a
-  // wrong "off" would cut a live link.
+  // Each candidate's own answer is read only for the *reverse* route below: a wrong "off" there
+  // would cut a live reverse link. Forward links (this primary reaching the candidate) never
+  // depend on it, so planPeerEnvironmentLinks below reads nothing from `remotes`.
   const remotes = new Map<EnvironmentId, ExowattPeerEnvironmentList | null>();
   for (const candidate of catalog.candidates) {
     if (candidate.environmentId === primaryId || !canLinkNow(candidate)) continue;
@@ -404,10 +405,9 @@ async function reconcilePeerLinks(input: ReconcileInput): Promise<void> {
       catalogReady: catalog.isReady,
       candidates: catalog.candidates,
       links: current.links,
-      remotes,
       now: Date.now(),
     });
-    for (const environmentId of [...plan.remove, ...plan.cut]) {
+    for (const environmentId of plan.remove) {
       await removePrimaryPeer(environmentId).catch(() => {
         console.debug("Peer environment link removal skipped", environmentId);
       });
@@ -512,7 +512,7 @@ export function PeerEnvironmentLinkCoordinator() {
         void revokePeerSessions(candidate.environmentId, input.primaryId);
       }
     }
-    // Inbound off: the primary revokes every `p3-peer:` session itself; drop B's links to it.
+    // Inbound off: the primary revokes every reverse session itself; drop B's links to it.
     if (!inbound && wasInbound.current) {
       for (const candidate of others) {
         void removeRemotePeer(candidate.environmentId, input.primaryId);

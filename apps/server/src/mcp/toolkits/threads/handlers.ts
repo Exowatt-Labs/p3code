@@ -990,15 +990,16 @@ const PEER_INBOUND_SETTING =
   "Settings › Integrations › Agents from my other environments may act here";
 
 /**
- * A linked environment's ceiling on this server (`exowattPeerInbound`), null for any other
- * caller. Enforced here, on the receiver, whatever runtime mode the sender asked for.
+ * A *reverse* linked environment's ceiling on this server (`exowattPeerInbound`), null for
+ * every other caller including a forward peer session, which carries no ceiling at all (the
+ * pre-reverse-links behaviour). Enforced here, on the receiver, whatever mode the sender asked.
  */
 const peerRuntimeCeiling = (
   tool: ThreadsToolName,
   invocation: McpInvocationContext.McpInvocationScope,
 ) => {
   const session = invocation.environmentSession;
-  if (session?.peer !== true) return Effect.succeed(null);
+  if (session?.peer !== true || session.gated !== true) return Effect.succeed(null);
   return session.peerCeiling === undefined
     ? Effect.fail(
         toolError(

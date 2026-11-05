@@ -1,11 +1,11 @@
-// Exowatt distro: this server's inbound gate for linked environments (`exowattPeerInbound`).
-// Off refuses and revokes `p3-peer:` sessions, so an old link stays dead when it is turned on
-// again. Queued peer runs, held ones included, are cancelled when the gate drops; the queue drain
-// re-checks each one at start. A peer turn already running is not stopped by turning inbound off.
+// Exowatt distro: this server's inbound gate for *reverse* linked-environment sessions
+// (`exowattPeerInbound`). Off refuses and revokes `p3-peer:reverse ` sessions only, never a
+// forward `p3-peer:` session. Queued peer runs, held ones included, are cancelled when the gate
+// drops; a peer turn already running is not stopped by turning inbound off.
 import {
   CommandId,
   type ExowattPeerInbound,
-  isExowattPeerSessionLabel,
+  isExowattReversePeerSessionLabel,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -22,11 +22,11 @@ export const revokePeerSessions = Effect.fn("PeerInbound.revokePeerSessions")(fu
   const active = yield* sessions.listActive();
   let revoked = 0;
   for (const session of active) {
-    if (!isExowattPeerSessionLabel(session.client.label)) continue;
+    if (!isExowattReversePeerSessionLabel(session.client.label)) continue;
     if (yield* sessions.revoke(session.sessionId)) revoked += 1;
   }
   if (revoked > 0) {
-    yield* Effect.logInfo("inbound linking turned off; revoked linked-environment sessions", {
+    yield* Effect.logInfo("inbound off; revoked reverse linked-environment sessions", {
       revoked,
     });
   }

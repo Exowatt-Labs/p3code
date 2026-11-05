@@ -2,6 +2,7 @@ import {
   type EnvironmentId,
   EXOWATT_PEER_LINK_REVOKED_PHRASE,
   EXOWATT_PEER_SESSION_LABEL_PREFIX,
+  EXOWATT_REVERSE_PEER_SESSION_LABEL_PREFIX,
   type ExowattPeerEnvironmentLink,
   type ExowattPeerEnvironmentList,
   type ExowattPeerInbound,
@@ -28,18 +29,12 @@ export interface PeerLinkCandidate {
   readonly peerInbound: ExowattPeerInbound | null;
 }
 
-/** The candidate's own answer decides: its cached settings can lag. Absent (older build) is off. */
-const remoteInbound = (remote: ExowattPeerEnvironmentList | null) =>
-  remote === null ? null : (remote.inbound ?? "off");
-
 /** A `unix:<absolute path>.sock` reverse route as the remote stores it, or null. */
 export function reverseLinkTarget(reverseHttpBaseUrl: string | null): string | null {
   return reverseHttpBaseUrl !== null && /^unix:\/[^\s]+\.sock$/u.test(reverseHttpBaseUrl)
     ? reverseHttpBaseUrl
     : null;
 }
-
-const REVERSE_SESSION_LABEL_PREFIX = `${EXOWATT_PEER_SESSION_LABEL_PREFIX}reverse `;
 
 /** The primary's session for B's reverse link, marked so orphans can be told from other links. */
 export const reversePeerSessionLabel = (source: {
@@ -90,25 +85,21 @@ function linkNeedsRenewal(
 
 /**
  * Upsert only while connected with a bearer; remove only when the saved entry is gone or its
- * target type is no longer eligible, never on a mere disconnect or app launch.
+ * target type is no longer eligible, never on a mere disconnect or app launch. This is the
+ * *forward* direction, gated only by this primary's own outbound setting: the candidate's own
+ * `exowattPeerInbound` (off, unreadable, or absent on an older build) must never cut or withhold it.
  */
 export function planPeerEnvironmentLinks(input: {
   readonly primaryEnvironmentId: EnvironmentId;
   readonly catalogReady: boolean;
   readonly candidates: ReadonlyArray<PeerLinkCandidate>;
   readonly links: ReadonlyArray<ExowattPeerEnvironmentLink>;
-  /** Each candidate's `GET /api/exowatt/peer-environments` just now; missing or null is unreadable. */
-  readonly remotes: ReadonlyMap<EnvironmentId, ExowattPeerEnvironmentList | null>;
   readonly now: number;
 }): {
   readonly upsert: ReadonlyArray<PeerLinkCandidate>;
   readonly remove: ReadonlyArray<EnvironmentId>;
-  /** Links into a candidate whose own inbound setting is off: drop them and their sessions. */
-  readonly cut: ReadonlyArray<EnvironmentId>;
 } {
-  if (!input.catalogReady) return { upsert: [], remove: [], cut: [] };
-  const inboundOf = (environmentId: EnvironmentId) =>
-    remoteInbound(input.remotes.get(environmentId) ?? null);
+  if (!input.catalogReady) return { upsert: [], remove: [] };
   const eligible = (candidate: PeerLinkCandidate | undefined) =>
     candidate !== undefined &&
     candidate.environmentId !== input.primaryEnvironmentId &&
@@ -118,8 +109,6 @@ export function planPeerEnvironmentLinks(input: {
   return {
     upsert: input.candidates.filter((candidate) => {
       if (!eligible(candidate) || !canLinkNow(candidate)) return false;
-      const inbound = inboundOf(candidate.environmentId);
-      if (inbound === null || inbound === "off") return false;
       return linkNeedsRenewal(
         links.get(candidate.environmentId),
         peerLinkOrigin(candidate.httpBaseUrl),
@@ -128,11 +117,6 @@ export function planPeerEnvironmentLinks(input: {
     }),
     remove: input.links
       .filter((link) => !eligible(byId.get(link.environmentId)))
-      .map((link) => link.environmentId),
-    cut: input.links
-      .filter(
-        (link) => eligible(byId.get(link.environmentId)) && inboundOf(link.environmentId) === "off",
-      )
       .map((link) => link.environmentId),
   };
 }
@@ -186,7 +170,9 @@ export function peerSessionsToRevoke<Session extends ClientSession>(
   options: { readonly reverse?: boolean } = {},
 ): ReadonlyArray<Session["sessionId"]> {
   const prefix =
-    options.reverse === true ? REVERSE_SESSION_LABEL_PREFIX : EXOWATT_PEER_SESSION_LABEL_PREFIX;
+    options.reverse === true
+      ? EXOWATT_REVERSE_PEER_SESSION_LABEL_PREFIX
+      : EXOWATT_PEER_SESSION_LABEL_PREFIX;
   return clients
     .filter(
       (entry) =>
@@ -204,7 +190,10 @@ export function orphanReverseSessions<Session extends ClientSession>(
 ): ReadonlyArray<Session["sessionId"]> {
   return clients
     .filter((entry) => {
-      if (entry.current || entry.client.label?.startsWith(REVERSE_SESSION_LABEL_PREFIX) !== true) {
+      if (
+        entry.current ||
+        entry.client.label?.startsWith(EXOWATT_REVERSE_PEER_SESSION_LABEL_PREFIX) !== true
+      ) {
         return false;
       }
       const source = sourceEnvironmentOf(entry.client.label);

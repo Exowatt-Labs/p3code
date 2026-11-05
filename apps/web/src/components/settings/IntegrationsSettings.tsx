@@ -1145,7 +1145,9 @@ function AgentP3ToolsSetting() {
 }
 
 // Exowatt: scoped like the other server switches, so "All environments" also turns it on for
-// each connected remote; an SSH remote refuses its link back to this desktop while its own is off.
+// each connected remote. This is the outbound (forward) control only: whether the other
+// environment's own `exowattPeerInbound` is on never gates it, same as before reverse links
+// existed — this server already holds operate access to everything it connects to.
 function CrossEnvironmentAgentToolsSetting() {
   const enabled = useScopedSettings((settings) => settings.exowattCrossEnvironmentAgentTools);
   const updateSettings = useUpdateScopedSettings();
@@ -1156,7 +1158,7 @@ function CrossEnvironmentAgentToolsSetting() {
       settingKeys={["exowattCrossEnvironmentAgentTools"]}
       {...searchableSetting("cross-environment-agent-tools")}
       title="Agents reach my other environments"
-      description="Agents can list, read, message and start threads on your other connected P3 environments that allow it below. Each environment shows the link under Authorized Clients."
+      description="Agents can list, read, message and start threads on your other connected P3 environments. Each environment shows the link under Authorized Clients."
       control={
         <ScopedSwitch
           settingKeys={["exowattCrossEnvironmentAgentTools"]}
@@ -1181,8 +1183,10 @@ const PEER_INBOUND_VALUES = Object.keys(PEER_INBOUND_LABELS) as ReadonlyArray<Ex
 const isPeerInbound = (value: unknown): value is ExowattPeerInbound =>
   PEER_INBOUND_VALUES.includes(value as ExowattPeerInbound);
 
-// Exowatt: the receiving side's gate and ceiling. It grants other environments' agents access to
-// one server, so it is only ever written to the one selected environment, never to "All".
+// Exowatt: the receiving side's gate and ceiling for *reverse* links (an SSH-connected
+// environment reaching back into this desktop's machine over its tunnel's reverse socket), so
+// it is only ever written to the one selected environment, never "All". It never gates "Agents
+// reach my other environments" above, which is the forward direction.
 function PeerInboundSetting() {
   const { scope, connectedEnvironments, selectScope } = useSettingsScope();
   const inbound = useScopedSettings((settings) => settings.exowattPeerInbound);
@@ -1201,7 +1205,7 @@ function PeerInboundSetting() {
       title="Agents from my other environments may act here"
       description={
         single ? (
-          "Lets agents on your other connected environments list, read, message and start threads on this environment, at most at this level."
+          "Lets agents on an SSH-connected environment (reached back over its tunnel) list, read, message and start threads on this environment, at most at this level. This only matters on the machine running the desktop app, never on an SSH-connected environment itself, and it never affects Agents reach my other environments above."
         ) : (
           <>
             Set per environment.{" "}

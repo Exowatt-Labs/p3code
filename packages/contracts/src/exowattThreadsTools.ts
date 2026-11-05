@@ -439,7 +439,7 @@ export const ThreadsCreateThreadInput = Schema.Struct({
   runtimeMode: Schema.optional(
     RuntimeMode.annotate({
       description:
-        "Permission mode for the new thread. Defaults to the calling thread's mode, or the server default when the caller is not a thread. On a linked environment it defaults to the caller's own mode and is capped at it and at that environment's inbound limit.",
+        "Permission mode for the new thread. Defaults to the calling thread's mode, or the server default when the caller is not a thread. Reached through an SSH-connected environment's reverse link, it defaults to the caller's own mode and is capped at it and at the receiving environment's inbound limit.",
     }),
   ),
   modelSelection: Schema.optional(
@@ -462,7 +462,7 @@ export const ThreadsCreateThreadInput = Schema.Struct({
   worktreePath: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description:
-        "Absolute path of an existing worktree to run the new thread in. Defaults to the project root. On a linked environment it must be the project root or a worktree one of the project's threads already uses.",
+        "Absolute path of an existing worktree to run the new thread in. Defaults to the project root. Reached through an SSH-connected environment's reverse link, it must be the project root or a worktree one of the project's threads already uses.",
     }),
   ),
 });
