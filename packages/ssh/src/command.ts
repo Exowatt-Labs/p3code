@@ -112,7 +112,7 @@ export function baseSshArgs(
     "-o",
     `BatchMode=${input?.batchMode ?? "no"}`,
     "-o",
-    "ConnectTimeout=10",
+    "ConnectTimeout=20",
     ...(target.port !== null ? ["-p", String(target.port)] : []),
   ];
 }

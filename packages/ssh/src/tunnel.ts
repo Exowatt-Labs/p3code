@@ -45,7 +45,11 @@ import {
 
 const DEFAULT_REMOTE_PORT = 3773;
 const REMOTE_PORT_SCAN_WINDOW = 200;
-const SSH_READY_TIMEOUT_MS = 20_000;
+// The deadline starts when the tunnel process is spawned, so it also covers the
+// SSH handshake itself. On a ~1s RTT link (in-flight Wi-Fi over DERP) the
+// handshake alone takes ~8-11s, leaving too little room for a probe retry with
+// a 20s budget. A down host still fails fast via ConnectTimeout / tunnel exit.
+const SSH_READY_TIMEOUT_MS = 60_000;
 // A fresh forwarded SSH channel plus HTTP response can take several network RTTs.
 export const SSH_READY_PROBE_TIMEOUT_MS = 5_000;
 // The remote helper probes loopback on the server, not through the forwarded port.
