@@ -44,6 +44,7 @@ import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore
 import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
 import * as PeerEnvironments from "./exowattPeerEnvironments/PeerEnvironments.ts";
 import * as PeerEnvironmentsHttp from "./exowattPeerEnvironments/http.ts";
+import * as PeerInbound from "./exowattPeerEnvironments/PeerInbound.ts";
 // exowatt: a Font Awesome icon per thread, picked when its title lands.
 import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIconReactor.ts";
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
@@ -771,6 +772,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
+    PeerInbound.layer, // exowatt
   ),
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),

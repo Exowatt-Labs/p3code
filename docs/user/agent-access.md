@@ -143,28 +143,34 @@ The tables above are exactly what `tools/list` returns to an agent token, and wh
 
 ## Reach your other environments
 
-If the desktop app connects to more than one P3 server — your laptop and a devbox, say — agents on this machine can work with threads on the others too. Turn on Settings › Integrations › **Agents reach my other environments** (off by default, desktop app only).
+If the desktop app connects to more than one P3 server — your laptop and a devbox, say — agents on one can work with threads on the others. Two controls in Settings › Integrations decide it, both off by default:
 
-While it is on, the desktop app links each environment it is connected to over SSH or a paired bearer session. For each one it creates a session on that environment, labelled `p3-peer:<this environment> (<its id>)` in that environment's Settings › Authorized Clients, and replaces the one it created before. Revoke it there to cut the link; turning the switch off drops every link at once. Agents never see the credential. Only you can turn the switch on: an agent cannot change it through the settings tools.
+- **Agents reach my other environments** (outbound): agents on this environment may use the others. Choose **All environments** in the settings scope picker to set every connected environment at once.
+- **Agents from my other environments may act here** (inbound): agents on your other environments may list, read, message and start threads on this one, at most at the level you pick: Approval required, Auto-accept edits or Full access. It is set for one environment at a time, never for all at once: under **All environments** the row lists which environments accept agents and at what level, and you pick one to change it. Off refuses them, revokes their sessions and cancels the work they queued that has not started yet. Lowering the level, or raising a thread above it, cancels queued work that would run above it; a turn already running is left to finish.
 
-The link lets agents here start and message threads there, and those threads run agent turns on that machine at the permission level they are given, capped at the calling agent's own level. Treat turning it on like giving this machine's agents a login on the other one.
+A link in either direction needs the outbound control on where the agents run and the inbound control on where the link lands. The receiving environment enforces its own inbound level, whatever the other side asks for.
 
-Links go one way: agents on the machine running the desktop app reach the environments it connects to, not the reverse. An agent on a devbox the desktop connects to over SSH does not see the desktop's own threads.
+While a link is allowed, the desktop app creates a session on the receiving environment, labelled `p3-peer:<the other environment> (<its id>)` in that environment's Settings › Authorized Clients, and replaces the one it created before. Revoke it there to cut that link. Agents never see the credential. Only you can change either control: an agent cannot change them through the settings tools.
+
+The desktop app links each environment it is connected to over SSH or a paired bearer session. SSH-connected environments also link back to the machine running the desktop app while the connection is open, if that machine's inbound control is on: the SSH connection carries a private socket on that environment (readable only by your user there) back to this machine. A change to the desktop machine's inbound control applies to these links the next time each SSH connection reconnects.
+
+Threads started or messaged over a link run agent turns on the receiving machine. Treat inbound **Full access** like giving the other machine's agents a login here: inbound Full access on your laptop lets your devbox's agents run code on your laptop.
 
 Agents then:
 
 1. Call `environment_list` to see this environment and the linked ones.
 2. Pass `environmentId` to `project_list`, `thread_list`, `thread_search`, `thread_status`, `thread_detail`, `thread_transcript`, `thread_summaries`, `thread_listen`, `thread_forward` or `thread_create`.
 
-Every other tool works only on the environment the agent runs on. A thread an agent starts elsewhere runs at no higher permission level than that agent's own thread, and a message to an existing thread there runs at that thread's own permission level. `thread_create` on another environment needs that environment's `projectId`, so call `project_list` with the same `environmentId` first.
+Every other tool works only on the environment the agent runs on. A thread an agent starts elsewhere runs at no higher permission level than that agent's own thread or the receiving environment's inbound level, whichever is lower. A message to an existing thread there is refused when that thread runs above the inbound level. `thread_create` on another environment needs that environment's `projectId`, so call `project_list` with the same `environmentId` first. It runs in that project's root unless `worktreePath` names a worktree one of the project's threads there already uses; any other path is refused. Without a `runtimeMode` it runs at the calling agent's own level, capped at the inbound level.
 
 Good to know:
 
 - An SSH-connected environment is reachable only while the desktop app holds its connection open; otherwise the tool says the environment is unreachable.
 - Links renew automatically while the desktop app runs. If a tool says a link expired or was revoked, reopen the desktop app.
-- The other environment must run a P3 build that has these tools; an older one is reported by name rather than failing silently.
-- The other environment limits the link's session to these tools only on builds that include that limit; on an older build the session can call every tool a `t3 agent token` can.
+- If a tool says the other environment does not accept agents from your other environments, turn on its inbound control.
+- The other environment must run a P3 build that has these tools and the inbound control; the desktop app does not link into an older one.
 - Relay-connected environments are not linked yet.
+- An SSH host whose server refuses socket forwarding links one way only; the connection itself still works.
 
 ## 5. Revoke
 

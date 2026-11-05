@@ -21,6 +21,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerEnvironmentsHttp from "./http.ts";
@@ -75,6 +76,8 @@ const makeRoutes = (enabled: boolean) => {
       Layer.mock(ServerEnvironment.ServerEnvironment)({
         getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-mac")),
       }),
+      // PeerEnvironments reads only `baseDir`.
+      Layer.succeed(ServerConfig.ServerConfig, { baseDir: "/home/me/.t3" } as never),
     ]),
     Layer.provideMerge(HttpPlatform.layer.pipe(Layer.provideMerge(Etag.layerWeak))),
     Layer.provideMerge(NodeServices.layer),

@@ -168,6 +168,7 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { isPeerMessageId, peerInboundAllows } from "../exowattPeerEnvironments/PeerGate.ts";
 
 export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDispatchError>()(
   "OrchestratorDispatchError",
@@ -722,6 +723,55 @@ function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
 ): OrchestrationV2Run | undefined {
   return queuedRunsInDeliveryOrder(projection)[0];
+}
+
+function queuedRunCancelledEvents(
+  projection: Pick<OrchestrationV2ThreadProjection, "nodes" | "attempts">,
+  run: OrchestrationV2Run,
+  now: DateTime.Utc,
+): Array<Omit<OrchestrationV2DomainEvent, "id">> {
+  const rootNode =
+    run.rootNodeId === null
+      ? undefined
+      : projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+  const attempt =
+    run.activeAttemptId === null
+      ? undefined
+      : projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+  const at = {
+    threadId: run.threadId,
+    runId: run.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+  };
+  return [
+    {
+      type: "run.updated",
+      ...at,
+      ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+      payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+    },
+    ...(attempt === undefined || rootNode === undefined
+      ? []
+      : [
+          {
+            type: "run-attempt.updated" as const,
+            ...at,
+            nodeId: rootNode.id,
+            payload: { ...attempt, status: "cancelled" as const, completedAt: now },
+          },
+        ]),
+    ...(rootNode === undefined
+      ? []
+      : [
+          {
+            type: "node.updated" as const,
+            ...at,
+            nodeId: rootNode.id,
+            payload: { ...rootNode, status: "cancelled" as const, completedAt: now },
+          },
+        ]),
+  ];
 }
 
 function followsCurrentConversation(
@@ -1507,7 +1557,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return yield* projectionStore.canStartQueuedRun(threadId);
   });
 
-  const startNextQueuedRun = Effect.fn("Orchestrator.startNextQueuedRun")(
+  const startQueuedRunOnce = Effect.fn("Orchestrator.startQueuedRunOnce")(
     function* (
       threadId: ThreadId,
       options?: {
@@ -1543,6 +1593,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (storedQueuedRun === undefined) {
         return;
       }
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      // exowatt: peer work is re-checked against this server's inbound gate as it starts.
+      // The verdict is per thread, so every queued peer run on it goes at once.
+      if (
+        isPeerMessageId(storedQueuedRun.userMessageId) &&
+        !peerInboundAllows(settings.exowattPeerInbound, projection.thread.runtimeMode)
+      ) {
+        const now = yield* DateTime.now;
+        const refused = projection.runs.filter(
+          (run) => run.status === "queued" && isPeerMessageId(run.userMessageId),
+        );
+        yield* writeSystemEvents(
+          refused.flatMap((run) => queuedRunCancelledEvents(projection, run, now)),
+        );
+        yield* Effect.logInfo("cancelled queued linked-environment runs the inbound gate refuses", {
+          threadId,
+          cancelled: refused.length,
+          inbound: settings.exowattPeerInbound,
+        });
+        return "peer-refused" as const;
+      }
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
@@ -1566,7 +1637,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failedRun?.id === options?.endedRunId &&
         failedRun?.workspacePreparation?.type === "worktree" &&
         projection.thread.worktreePath === null;
-      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const projectOverride =
         settings.projectSettingsOverrides[projection.thread.projectId]?.providerInstances?.[
           queuedRun.providerInstanceId
@@ -2233,6 +2303,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.catch((cause) => failQueuedRunStart(threadId, cause, options?.queuedRunId)),
       ),
   );
+
+  const startNextQueuedRun = Effect.fn("Orchestrator.startNextQueuedRun")(function* (
+    threadId: ThreadId,
+    options?: {
+      readonly failedRunId?: RunId;
+      readonly endedRunId?: RunId;
+      readonly queuedRunId?: RunId;
+    },
+  ) {
+    if ((yield* startQueuedRunOnce(threadId, options)) !== "peer-refused") return;
+    // An explicit start names one run; never start a different one in its place.
+    if (options?.queuedRunId !== undefined) {
+      return yield* Effect.fail(
+        `Run ${options.queuedRunId} came from a linked environment and the peer gate refused it.`,
+      );
+    }
+    yield* startQueuedRunOnce(threadId, options);
+  });
 
   const resumeQueuedRuns = Effect.gen(function* () {
     const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
@@ -8440,6 +8528,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Queued run ${command.queuedRunId} is not queued.`,
       });
     }
+    if (isPeerMessageId(queuedRun.userMessageId)) {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      if (!peerInboundAllows(settings.exowattPeerInbound, projection.thread.runtimeMode)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Queued run ${queuedRun.id} came from a linked environment and the peer gate refused it.`,
+        });
+      }
+    }
     const queuedRootNode =
       queuedRun.rootNodeId === null
         ? undefined
@@ -8702,60 +8800,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    const queuedRootNode =
-      queuedRun.rootNodeId === null
-        ? undefined
-        : projection.nodes.find((candidate) => candidate.id === queuedRun.rootNodeId);
-    const queuedAttempt =
-      queuedRun.activeAttemptId === null
-        ? undefined
-        : projection.attempts.find((candidate) => candidate.id === queuedRun.activeAttemptId);
-
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
-    yield* emitEvent({
-      type: "run.updated",
-      threadId: command.threadId,
-      runId: queuedRun.id,
-      ...(queuedRun.rootNodeId === null ? {} : { nodeId: queuedRun.rootNodeId }),
-      providerInstanceId: queuedRun.providerInstanceId,
-      occurredAt: now,
-      payload: {
-        ...queuedRun,
-        status: "cancelled",
-        queuePosition: null,
-        completedAt: now,
-      },
-    });
-    if (queuedAttempt !== undefined && queuedRootNode !== undefined) {
-      yield* emitEvent({
-        type: "run-attempt.updated",
-        threadId: command.threadId,
-        runId: queuedRun.id,
-        nodeId: queuedRootNode.id,
-        providerInstanceId: queuedRun.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          ...queuedAttempt,
-          status: "cancelled",
-          completedAt: now,
-        },
-      });
-    }
-    if (queuedRootNode !== undefined) {
-      yield* emitEvent({
-        type: "node.updated",
-        threadId: command.threadId,
-        runId: queuedRun.id,
-        nodeId: queuedRootNode.id,
-        providerInstanceId: queuedRun.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          ...queuedRootNode,
-          status: "cancelled",
-          completedAt: now,
-        },
-      });
+    for (const event of queuedRunCancelledEvents(projection, queuedRun, now)) {
+      yield* emitEvent(event);
     }
     const guest = queuedMessage?.context?.guest;
     if (guest !== undefined) {

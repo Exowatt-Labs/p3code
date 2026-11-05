@@ -4,6 +4,7 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ExowattPeerInbound } from "./settings.ts";
 
 /**
  * Client label prefix of the bearer session a desktop mints on a peer for a link. The peer
@@ -31,7 +32,10 @@ export const EXOWATT_PEER_LINK_REVOKED_PHRASE = "expired or was revoked";
 export const ExowattPeerEnvironmentLinkInput = Schema.Struct({
   environmentId: EnvironmentId,
   label: TrimmedNonEmptyString,
-  /** The peer's HTTP origin as this server reaches it, e.g. `http://127.0.0.1:41234`. */
+  /**
+   * The peer's HTTP origin as this server reaches it, e.g. `http://127.0.0.1:41234`, or
+   * `unix:<path>` for an SSH-forwarded socket in this server's own `<T3 home>/peer/`.
+   */
   httpBaseUrl: TrimmedNonEmptyString,
   token: TrimmedNonEmptyString,
   expiresAt: IsoDateTime,
@@ -54,6 +58,8 @@ export const ExowattPeerEnvironmentList = Schema.Struct({
   /** Server setting `exowattCrossEnvironmentAgentTools`. Off means `links` is empty. */
   enabled: Schema.Boolean,
   links: Schema.Array(ExowattPeerEnvironmentLink),
+  /** Server setting `exowattPeerInbound`; absent from older builds, which a client treats as off. */
+  inbound: Schema.optionalKey(ExowattPeerInbound),
 });
 export type ExowattPeerEnvironmentList = typeof ExowattPeerEnvironmentList.Type;
 

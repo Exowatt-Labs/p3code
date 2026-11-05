@@ -40,6 +40,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.3",
     items: [
       "Agents reach my other environments now keeps its link: the desktop no longer revokes each session it creates on the other environment moments after creating it, so desktop agents can actually reach your other environments' threads.",
+      "New in Settings › Integrations: Agents from my other environments may act here. Each environment now decides whether agents on your other environments may list, read, message and start threads on it, and at most at which permission level. It is off by default, so turn it on where links should land. SSH-connected environments also reach the machine running the desktop app while it is connected, when that machine allows it. The control is set per environment, never for all at once. After upgrading, existing links from the desktop into an environment such as a devbox stop until you set that environment's control.",
     ],
   },
   {

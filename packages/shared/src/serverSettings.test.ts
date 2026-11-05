@@ -17,6 +17,7 @@ import {
   modelPreferencesMigrationPatch,
   resolveModelPreferences,
   isModelSelectionProviderEnabled,
+  parsePersistedExowattPeerInbound,
   parsePersistedServerObservabilitySettings,
   resolveSourceControlWriterModelSelection,
   resolveProjectAgentBrowserAccess,
@@ -255,6 +256,14 @@ describe("serverSettings helpers", () => {
       otlpMetricsUrl: undefined,
       otlpLogsUrl: undefined,
     });
+  });
+
+  it("reads the persisted peer inbound gate, off when absent or unreadable", () => {
+    expect(parsePersistedExowattPeerInbound('{"exowattPeerInbound":"full-access"}')).toBe(
+      "full-access",
+    );
+    expect(parsePersistedExowattPeerInbound("{}")).toBe("off");
+    expect(parsePersistedExowattPeerInbound("{")).toBe("off");
   });
 
   // A push supersedes the previous one whole: a stale key from an earlier push

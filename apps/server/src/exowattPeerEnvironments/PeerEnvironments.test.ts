@@ -1,3 +1,9 @@
+// @effect-diagnostics nodeBuiltinImport:off - the unix-socket test runs a real node:http peer on a temp socket.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { EnvironmentId } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -11,6 +17,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerEnvironments from "./PeerEnvironments.ts";
@@ -18,6 +25,7 @@ import * as PeerEnvironments from "./PeerEnvironments.ts";
 const LOCAL = EnvironmentId.make("environment-mac");
 const PEER = EnvironmentId.make("environment-devbox");
 const TOKEN = "peer-bearer-token-secret";
+const T3_HOME = "/home/me/.t3";
 const LINK = {
   environmentId: PEER,
   label: "devbox",
@@ -63,7 +71,11 @@ const peer =
         : onCall(rpc);
 
 const makeHarness = Effect.fn("makePeerHarness")(function* (
-  options: { readonly enabled?: boolean; readonly respond?: Responder } = {},
+  options: {
+    readonly enabled?: boolean;
+    readonly respond?: Responder;
+    readonly t3Home?: string;
+  } = {},
 ) {
   const secrets = yield* Ref.make(new Map<string, Uint8Array>());
   const requests = yield* Ref.make<ReadonlyArray<SeenRequest>>([]);
@@ -115,6 +127,8 @@ const makeHarness = Effect.fn("makePeerHarness")(function* (
         Layer.mock(ServerEnvironment.ServerEnvironment)({
           getEnvironmentId: Effect.succeed(LOCAL),
         }),
+        // PeerEnvironments reads only `baseDir`.
+        Layer.succeed(ServerConfig.ServerConfig, { baseDir: options.t3Home ?? T3_HOME } as never),
       ),
     ),
   );
@@ -191,6 +205,35 @@ describe("PeerEnvironments store", () => {
     }),
   );
 
+  it.effect("accepts a unix: link only for a .sock directly in this server's peer directory", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Effect.gen(function* () {
+        const peers = yield* PeerEnvironments.PeerEnvironments;
+        const socket = `unix:${T3_HOME}/peer/environment-mac-0a1b2c.sock`;
+        assert.strictEqual(
+          (yield* peers.upsert({ ...LINK, httpBaseUrl: socket })).httpBaseUrl,
+          socket,
+        );
+        const reasons = [];
+        for (const httpBaseUrl of [
+          "unix:peer/environment-mac.sock",
+          "unix:/tmp/environment-mac.sock",
+          `unix:${T3_HOME}/peer/../userdata/x.sock`,
+          `unix:${T3_HOME}/peer/nested/x.sock`,
+          `unix:${T3_HOME}/peer/x.txt`,
+          `unix:${T3_HOME}/peerx/x.sock`,
+        ]) {
+          const error = yield* peers.upsert({ ...LINK, httpBaseUrl }).pipe(Effect.flip);
+          reasons.push(
+            error._tag === "PeerEnvironmentInvalidLinkError" ? error.reason : error._tag,
+          );
+        }
+        assert.deepStrictEqual(reasons, Array(6).fill("socket_outside_home"));
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("turning the setting off drops stored links and refuses new ones", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
@@ -199,7 +242,7 @@ describe("PeerEnvironments store", () => {
         yield* peers.upsert(LINK);
         const settings = yield* ServerSettings.ServerSettingsService;
         yield* settings.updateSettings({ exowattCrossEnvironmentAgentTools: false });
-        assert.deepStrictEqual(yield* peers.list, { enabled: false, links: [] });
+        assert.deepStrictEqual(yield* peers.list, { enabled: false, links: [], inbound: "off" });
         assert.strictEqual(yield* harness.storedText, null);
         const refused = yield* peers.upsert(LINK).pipe(Effect.flip);
         assert.strictEqual(refused._tag, "PeerEnvironmentsDisabledError");
@@ -339,6 +382,140 @@ describe("PeerEnvironments MCP client", () => {
         "devbox runs a P3 build without thread_x",
       ]);
     }),
+  );
+
+  it.effect("names the peer's inbound setting when the peer refuses linked agents", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        respond: () => json({ error: "peer_inbound_off", message: "inbound off" }, { status: 403 }),
+      });
+      const error = yield* Effect.gen(function* () {
+        yield* upsertLink;
+        return yield* call().pipe(Effect.flip);
+      }).pipe(Effect.provide(harness.layer));
+      assert.strictEqual(error._tag, "PeerEnvironmentInboundOffError");
+      assert.include(error.message, "Agents from my other environments may act here on devbox");
+    }),
+  );
+
+  it.live("speaks MCP over a unix socket with a loopback Host and no redirects", () =>
+    Effect.gen(function* () {
+      const home = yield* Effect.promise(() =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p3-peer-")),
+      );
+      const socketPath = NodePath.join(home, "peer", "environment-mac-0a1b2c.sock");
+      yield* Effect.promise(() => NodeFSP.mkdir(NodePath.dirname(socketPath), { mode: 0o700 }));
+      const seen: Array<{ host?: string; authorization?: string; method: string }> = [];
+      const server = NodeHttp.createServer((request, response) => {
+        const chunks: Array<Buffer> = [];
+        request.on("data", (chunk: Buffer) => chunks.push(chunk));
+        request.on("end", () => {
+          const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { method: string };
+          seen.push({
+            method: rpc.method,
+            ...(request.headers.host === undefined ? {} : { host: request.headers.host }),
+            ...(request.headers.authorization === undefined
+              ? {}
+              : { authorization: request.headers.authorization }),
+          });
+          if (rpc.method === "notifications/initialized") {
+            response.writeHead(202).end();
+            return;
+          }
+          const result =
+            rpc.method === "initialize"
+              ? { protocolVersion: "2025-06-18", serverInfo: { name: "p3", version: "1.2.3" } }
+              : { content: [], structuredContent: { title: "Mac thread" } };
+          response
+            .writeHead(200, { "content-type": "application/json", "mcp-session-id": "s-1" })
+            .end(JSON.stringify({ jsonrpc: "2.0", id: "x", result }));
+        });
+      });
+      yield* Effect.acquireRelease(
+        Effect.promise(
+          () => new Promise<void>((resolve) => server.listen(socketPath, () => resolve())),
+        ),
+        () =>
+          Effect.promise(async () => {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+            await NodeFSP.rm(home, { recursive: true, force: true });
+          }),
+      );
+      const harness = yield* makeHarness({ t3Home: home });
+      const answer = yield* Effect.gen(function* () {
+        const peers = yield* PeerEnvironments.PeerEnvironments;
+        yield* peers.upsert({ ...LINK, httpBaseUrl: `unix:${socketPath}` });
+        return yield* call();
+      }).pipe(Effect.provide(harness.layer));
+      assert.deepStrictEqual(answer, {
+        value: { title: "Mac thread" },
+        label: "devbox",
+        serverVersion: "1.2.3",
+      });
+      assert.deepStrictEqual(
+        seen.map((entry) => entry.method),
+        ["initialize", "notifications/initialized", "tools/call"],
+      );
+      for (const entry of seen) {
+        assert.strictEqual(entry.host, "127.0.0.1");
+        assert.strictEqual(entry.authorization, `Bearer ${TOKEN}`);
+      }
+      assert.deepStrictEqual(yield* Ref.get(harness.requests), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("sends nothing to a socket in a shared directory or behind a symlink", () =>
+    Effect.gen(function* () {
+      const home = yield* Effect.acquireRelease(
+        Effect.promise(() => NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "p3-peer-"))),
+        (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+      );
+      const directory = NodePath.join(home, "peer");
+      yield* Effect.promise(() => NodeFSP.mkdir(directory, { mode: 0o700 }));
+      const realSocket = NodePath.join(home, "real.sock");
+      let received = 0;
+      const server = NodeHttp.createServer((_request, response) => {
+        received += 1;
+        response.writeHead(500).end();
+      });
+      yield* Effect.acquireRelease(
+        Effect.promise(
+          () => new Promise<void>((resolve) => server.listen(realSocket, () => resolve())),
+        ),
+        () => Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
+      );
+      const post = (socketPath: string) =>
+        PeerEnvironments.postOverSocket({ socketPath, token: TOKEN, headers: {}, body: {} }).pipe(
+          Effect.flip,
+        );
+
+      const linked = NodePath.join(directory, "environment-mac-0a1b2c.sock");
+      yield* Effect.promise(() => NodeFSP.symlink(realSocket, linked));
+      const symlinked = yield* post(linked);
+      assert.isTrue(PeerEnvironments.isUnsafePeerSocketError(symlinked));
+      assert.strictEqual(symlinked.message, "unsafe socket");
+
+      yield* Effect.promise(() => NodeFSP.chmod(home, 0o755));
+      const shared = yield* post(realSocket);
+      assert.isTrue(PeerEnvironments.isUnsafePeerSocketError(shared));
+      assert.strictEqual(shared.message, "unsafe socket directory");
+
+      const directoryLink = NodePath.join(home, "peer-link");
+      yield* Effect.promise(() => NodeFSP.symlink(directory, directoryLink));
+      const viaLink = yield* post(NodePath.join(directoryLink, "environment-mac-0a1b2c.sock"));
+      assert.strictEqual(viaLink.message, "unsafe socket directory");
+      assert.strictEqual(received, 0);
+
+      // The same socket from a private directory is dialled.
+      yield* Effect.promise(() => NodeFSP.chmod(home, 0o700));
+      yield* PeerEnvironments.postOverSocket({
+        socketPath: realSocket,
+        token: TOKEN,
+        headers: {},
+        body: {},
+      });
+      assert.strictEqual(received, 1);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("passes a tool's own refusal through without marking the link", () =>

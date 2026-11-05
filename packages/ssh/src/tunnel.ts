@@ -62,6 +62,7 @@ const REMOTE_ARCHIVE_DOWNLOAD_SECONDS = 240;
 const REMOTE_ARCHIVE_LOCK_WAIT_SECONDS = 360;
 const REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS = 900_000;
 const REMOTE_REUSE_READY_TIMEOUT_MS = 2_000;
+const REVERSE_FORWARD_PREPARE_TIMEOUT_MS = 10_000;
 
 export interface RemoteT3RunnerOptions {
   readonly nodeScriptPath?: string | null;
@@ -88,6 +89,68 @@ export type SshPrepareRemoteRunner = (
 export interface SshEnvironmentManagerOptions {
   readonly resolveCliRunner?: Effect.Effect<RemoteT3RunnerOptions>;
   readonly prepareRemoteRunner?: SshPrepareRemoteRunner;
+  /**
+   * Exowatt: the local server each tunnel also forwards back to, so the remote can reach this
+   * machine's server (reverse peer links). Null, or omitted, adds no reverse forward.
+   */
+  readonly reverseForward?: Effect.Effect<ExowattReverseForwardTarget | null>;
+}
+
+/** Exowatt: this desktop's server, as the reverse forward's target. */
+export interface ExowattReverseForwardTarget {
+  readonly port: number;
+  /** Prefixes the remote socket's name, so a reconnect can clear this desktop's stale ones. */
+  readonly environmentId: string;
+}
+
+const REVERSE_SOCKET_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
+const REVERSE_SOCKET_DIR_PATTERN = /^\/[A-Za-z0-9._/-]+$/u;
+
+/**
+ * Exowatt: `-R` spec for the reverse forward. sshd binds a unix socket (mode 0600 under its
+ * default `StreamLocalBindMask`, in a 0700 directory) rather than a squattable TCP port.
+ */
+export function exowattReverseForwardSpec(socketPath: string, localPort: number): string {
+  return `${socketPath}:127.0.0.1:${localPort}`;
+}
+
+/**
+ * Exowatt: the remote socket path for one connection. The suffix is fresh per connection
+ * because sshd's default `StreamLocalBindUnlink no` refuses to bind over a stale socket.
+ */
+export function exowattReverseSocketPath(input: {
+  readonly directory: string;
+  readonly environmentId: string;
+  readonly nonce: string;
+}): string | null {
+  if (
+    !REVERSE_SOCKET_DIR_PATTERN.test(input.directory) ||
+    !REVERSE_SOCKET_ID_PATTERN.test(input.environmentId) ||
+    !/^[a-f0-9]{8,64}$/u.test(input.nonce)
+  ) {
+    return null;
+  }
+  return `${input.directory.replace(/\/+$/u, "")}/${input.environmentId}-${input.nonce}.sock`;
+}
+
+const REVERSE_SOCKET_NONCE_BYTES = 12;
+
+/**
+ * Exowatt: creates the remote's 0700 peer socket directory under its P3 home, clears this
+ * desktop's stale sockets (exactly `<environment id>-<24 hex>.sock`) there and prints the directory's absolute path.
+ */
+export const REMOTE_REVERSE_SOCKET_PREPARE_SCRIPT = `set -eu
+umask 077
+PEER_DIR="$HOME/.t3/peer"
+mkdir -p "$PEER_DIR"
+chmod 700 "$PEER_DIR"
+rm -f "$PEER_DIR/$1"-${"[0-9a-f]".repeat(REVERSE_SOCKET_NONCE_BYTES * 2)}.sock
+printf '%s\\n' "$PEER_DIR"
+`;
+
+/** Exowatt: sshd refused the reverse forward (e.g. `AllowStreamLocalForwarding no`). */
+export function isRemoteForwardFailure(stderr: string): boolean {
+  return /remote port forwarding failed/iu.test(stderr);
 }
 
 interface SshTunnelEntry {
@@ -101,6 +164,8 @@ interface SshTunnelEntry {
   readonly localPort: number;
   readonly httpBaseUrl: string;
   readonly wsBaseUrl: string;
+  /** Exowatt: this machine's server as the remote reaches it (`unix:<path>`), when forwarded. */
+  readonly reverseHttpBaseUrl: string | null;
   readonly process: ChildProcessSpawner.ChildProcessHandle;
   readonly scope: Scope.Closeable;
 }
@@ -1070,6 +1135,41 @@ const readRemoteServerLogTail = Effect.fn("ssh/tunnel.readRemoteServerLogTail")(
   return result.stdout.trim();
 });
 
+/**
+ * Exowatt: prepare the remote socket directory and pick this connection's socket path, or
+ * null when the remote's home path can't be used in a `-R` spec.
+ */
+const prepareReverseSocket = Effect.fn("ssh/tunnel.prepareReverseSocket")(function* (
+  target: DesktopSshEnvironmentTarget,
+  environmentId: string,
+  input?: SshAuth.SshAuthOptions,
+): Effect.fn.Return<
+  string | null,
+  SshCommandError | SshInvalidTargetError,
+  ChildProcessSpawner.ChildProcessSpawner | Crypto.Crypto | FileSystem.FileSystem | Path.Path
+> {
+  if (!REVERSE_SOCKET_ID_PATTERN.test(environmentId)) return null;
+  const result = yield* runSshCommand(target, {
+    remoteCommandArgs: ["sh", "-s", "--", environmentId],
+    stdin: REMOTE_REVERSE_SOCKET_PREPARE_SCRIPT,
+    timeoutMs: REVERSE_FORWARD_PREPARE_TIMEOUT_MS,
+    ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+    ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
+    ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
+  });
+  const crypto = yield* Crypto.Crypto;
+  const bytes = yield* crypto
+    .randomBytes(REVERSE_SOCKET_NONCE_BYTES)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (bytes === null) return null;
+  const nonce = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return exowattReverseSocketPath({
+    directory: getLastNonEmptyOutputLine(result.stdout) ?? "",
+    environmentId,
+    nonce,
+  });
+});
+
 const waitForHttpReady = (input: {
   readonly baseUrl: string;
   readonly timeoutMs?: number;
@@ -1158,6 +1258,8 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   readonly remoteServerKind: "external" | "managed" | null;
   readonly scope: Scope.Closeable;
   readonly runner?: RemoteT3RunnerOptions;
+  /** Exowatt: the remote socket and local port to forward back to, or null for none. */
+  readonly reverse: { readonly socketPath: string; readonly targetPort: number } | null;
 }): Effect.fn.Return<
   SshTunnelEntry,
   SshCommandError | SshInvalidTargetError | SshReadinessError,
@@ -1208,6 +1310,9 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     "-N",
     "-L",
     `${input.localPort}:127.0.0.1:${input.remotePort}`,
+    ...(input.reverse === null
+      ? []
+      : ["-R", exowattReverseForwardSpec(input.reverse.socketPath, input.reverse.targetPort)]),
     "--",
     hostSpec,
   ];
@@ -1222,6 +1327,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     remotePort: input.remotePort,
     remoteServerKind: input.remoteServerKind,
     httpBaseUrl: input.httpBaseUrl,
+    reverseSocketPath: input.reverse?.socketPath ?? null,
   });
   const child = yield* spawner
     .spawn(
@@ -1258,18 +1364,6 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     remotePort: input.remotePort,
     httpBaseUrl: input.httpBaseUrl,
   });
-  const tunnelEntry: SshTunnelEntry = {
-    key: input.key,
-    target: input.resolvedTarget,
-    runner: input.runner,
-    remotePort: input.remotePort,
-    remoteServerKind: input.remoteServerKind,
-    localPort: input.localPort,
-    httpBaseUrl: input.httpBaseUrl,
-    wsBaseUrl: input.wsBaseUrl,
-    process: child,
-    scope,
-  };
   // Readiness cancels the exit waiter, but diagnostics must drain until the tunnel closes.
   let stderrTail = "";
   const stderrDrain = yield* child.stderr.pipe(
@@ -1381,6 +1475,16 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
         });
       }),
     ),
+    // exowatt: sshd answers the `-R` request before the probe's `-L` channel, and a refusal is
+    // fatal under ExitOnForwardFailure, so a tunnel still running once ready has its socket.
+    Effect.tap(() =>
+      input.reverse === null
+        ? Effect.void
+        : child.isRunning.pipe(
+            Effect.orElseSucceed(() => true),
+            Effect.flatMap((running) => (running ? Effect.void : exitFailure)),
+          ),
+    ),
     Effect.onExit((exit) =>
       Exit.isSuccess(exit)
         ? Effect.void
@@ -1392,7 +1496,19 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
             .pipe(Effect.ignore),
     ),
   );
-  return tunnelEntry;
+  return {
+    key: input.key,
+    target: input.resolvedTarget,
+    runner: input.runner,
+    remotePort: input.remotePort,
+    remoteServerKind: input.remoteServerKind,
+    localPort: input.localPort,
+    httpBaseUrl: input.httpBaseUrl,
+    wsBaseUrl: input.wsBaseUrl,
+    reverseHttpBaseUrl: input.reverse === null ? null : `unix:${input.reverse.socketPath}`,
+    process: child,
+    scope,
+  } satisfies SshTunnelEntry;
 });
 
 const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.make")(function* (
@@ -1588,23 +1704,59 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       remotePort,
     });
     const entryScope = yield* Scope.make("sequential");
+    const reverseTarget =
+      options.reverseForward === undefined ? null : yield* options.reverseForward;
     const tunnelEntry = yield* runWithSshAuth({
       key: input.key,
       target: input.resolvedTarget,
-      operation: (authOptions) =>
-        startSshTunnel({
-          probeTimeoutMs: input.probeTimeoutMs,
-          key: input.key,
-          resolvedTarget: input.resolvedTarget,
-          remotePort,
-          localPort,
-          httpBaseUrl,
-          wsBaseUrl,
+      operation: (authOptions) => {
+        const start = (
+          reverse: { readonly socketPath: string; readonly targetPort: number } | null,
+        ) =>
+          startSshTunnel({
+            probeTimeoutMs: input.probeTimeoutMs,
+            key: input.key,
+            resolvedTarget: input.resolvedTarget,
+            remotePort,
+            localPort,
+            httpBaseUrl,
+            wsBaseUrl,
+            authOptions,
+            remoteServerKind: remoteLaunch.remoteServerKind,
+            scope: entryScope,
+            reverse,
+            ...(input.runner === undefined ? {} : { runner: input.runner }),
+          });
+        if (reverseTarget === null) return start(null);
+        // exowatt: a host that refuses remote forwards still gets its normal tunnel.
+        return prepareReverseSocket(
+          input.resolvedTarget,
+          reverseTarget.environmentId,
           authOptions,
-          remoteServerKind: remoteLaunch.remoteServerKind,
-          scope: entryScope,
-          ...(input.runner === undefined ? {} : { runner: input.runner }),
-        }),
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("ssh.tunnel.reverseForward.prepareFailed", {
+              ...sshTargetLogFields(input.resolvedTarget),
+              key: input.key,
+              error: error.message,
+            }).pipe(Effect.as(null)),
+          ),
+          Effect.flatMap((socketPath) =>
+            socketPath === null
+              ? start(null)
+              : start({ socketPath, targetPort: reverseTarget.port }),
+          ),
+          Effect.catchIf(
+            (error) => error._tag === "SshCommandError" && isRemoteForwardFailure(error.stderr),
+            (error) =>
+              Effect.logWarning("ssh.tunnel.reverseForward.refused", {
+                ...sshTargetLogFields(input.resolvedTarget),
+                key: input.key,
+                stderr: error._tag === "SshCommandError" ? error.stderr : "",
+              }).pipe(Effect.andThen(start(null))),
+          ),
+        );
+      },
     }).pipe(
       Effect.onExit((exit) =>
         Exit.isSuccess(exit) ? Effect.void : Scope.close(entryScope, Exit.void).pipe(Effect.ignore),
@@ -1836,6 +1988,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           pairingToken,
           remotePort: entry.remotePort,
           ...(entry.remoteServerKind ? { remoteServerKind: entry.remoteServerKind } : {}),
+          ...(entry.reverseHttpBaseUrl ? { reverseHttpBaseUrl: entry.reverseHttpBaseUrl } : {}),
         };
       }),
     );

@@ -14,11 +14,15 @@ import * as NodeOS from "node:os";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as Electron from "electron";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { parsePersistedExowattPeerInbound } from "@t3tools/shared/serverSettings";
 import type { RemoteT3RunnerOptions } from "@t3tools/ssh/tunnel";
 import serverPackageJson from "../../server/package.json" with { type: "json" };
 
@@ -128,10 +132,24 @@ const resolveDesktopSshCliRunner = (
   return { archiveVersion: environment.appVersion };
 };
 
+/** Exowatt: the local server's environment id, from its unauthenticated descriptor. */
+const readLocalEnvironmentId = (httpClient: HttpClient.HttpClient, port: number) =>
+  httpClient.get(`http://127.0.0.1:${port}/.well-known/t3/environment`).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(LocalEnvironmentDescriptor)),
+    Effect.map((descriptor) => descriptor.environmentId),
+    Effect.scoped,
+    Effect.timeout("5 seconds"),
+    Effect.orElseSucceed(() => null),
+  );
+const LocalEnvironmentDescriptor = Schema.Struct({ environmentId: Schema.String });
+
 const layerDesktopSshEnvironment = Layer.unwrap(
   Effect.gen(function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const readLocalPeerInbound = Effect.try(() =>
+      parsePersistedExowattPeerInbound(NodeFS.readFileSync(environment.serverSettingsPath, "utf8")),
+    ).pipe(Effect.orElseSucceed(() => "off" as const));
     // Exowatt: remotes run a compatible installed P3 server (or the bundled
     // one, verified alongside `phi`) — never upstream's `npx t3@<version>`,
     // in dev builds too. Background upgrades report to the renderer as a toast.
@@ -140,9 +158,28 @@ const layerDesktopSshEnvironment = Layer.unwrap(
       onEvent: (event) =>
         electronWindow.sendAll(IpcChannels.EXOWATT_REMOTE_SERVER_EVENT_CHANNEL, event),
     });
+    // Exowatt: each SSH tunnel also forwards back to this desktop's server, so the remote's
+    // agents can reach it through a reverse peer link. 0 means the backend has no port yet;
+    // the environment id names the remote socket so reconnects can clear stale ones.
+    const exposure = yield* DesktopServerExposure.DesktopServerExposure;
+    const httpClient = yield* HttpClient.HttpClient;
+    // Only when this desktop accepts agents from its other environments, read at tunnel
+    // start: a change to that setting applies from the next reconnect.
+    const reverseForward = Effect.all([exposure.backendConfig, readLocalPeerInbound]).pipe(
+      Effect.flatMap(([config, inbound]) =>
+        config.port > 0 && inbound !== "off"
+          ? readLocalEnvironmentId(httpClient, config.port).pipe(
+              Effect.map((environmentId) =>
+                environmentId === null ? null : { port: config.port, environmentId },
+              ),
+            )
+          : Effect.succeed(null),
+      ),
+    );
     return DesktopSshEnvironment.layer({
       resolveCliRunner: Effect.succeed(resolveDesktopSshCliRunner(environment)),
       prepareRemoteRunner,
+      reverseForward,
     });
   }),
 );

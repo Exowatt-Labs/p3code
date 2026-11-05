@@ -1,6 +1,13 @@
 // Exowatt distro: links to the user's other P3 environments and the MCP client that reaches
 // their `/mcp`. Tokens live only in the secret store and the outbound `Authorization`
 // header: never in logs, errors or reads.
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's HttpClient has no unix-socket transport without undici, which the CLI bundle loads only by require.
+import * as NodeHttp from "node:http";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- ownership of the socket and its directory must be checked with lstat before the bearer is sent.
+import * as NodeFSP from "node:fs/promises";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- link validation is a pure, synchronous path check.
+import * as NodePath from "node:path";
+
 import {
   type EnvironmentId,
   type ExowattPeerEnvironmentLink,
@@ -25,6 +32,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { parseMcpBody } from "../feads/FeadsMcp.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -54,6 +62,7 @@ export class PeerEnvironmentInvalidLinkError extends Schema.TaggedError<PeerEnvi
       "not_an_origin",
       "local_environment",
       "invalid_expiry",
+      "socket_outside_home",
     ]),
   },
 ) {
@@ -62,7 +71,7 @@ export class PeerEnvironmentInvalidLinkError extends Schema.TaggedError<PeerEnvi
       case "invalid_url":
         return "httpBaseUrl is not a valid URL.";
       case "unsupported_scheme":
-        return "httpBaseUrl must use http or https.";
+        return "httpBaseUrl must use http, https or unix.";
       case "credentials_in_url":
         return "httpBaseUrl must not carry a username or password.";
       case "not_an_origin":
@@ -71,6 +80,8 @@ export class PeerEnvironmentInvalidLinkError extends Schema.TaggedError<PeerEnvi
         return "A link cannot point at this environment itself.";
       case "invalid_expiry":
         return "expiresAt is not a valid ISO timestamp.";
+      case "socket_outside_home":
+        return "A unix: httpBaseUrl must name an absolute .sock path in this server's peer directory.";
     }
   }
 }
@@ -121,6 +132,16 @@ export class PeerEnvironmentForbiddenError extends Schema.TaggedError<PeerEnviro
   }
 }
 
+/** The peer refused the session because its own inbound setting is off. */
+export class PeerEnvironmentInboundOffError extends Schema.TaggedError<PeerEnvironmentInboundOffError>()(
+  "PeerEnvironmentInboundOffError",
+  { label: Schema.String },
+) {
+  override get message(): string {
+    return `${this.label} does not accept agents from your other environments; turn on Settings › Integrations › Agents from my other environments may act here on ${this.label}`;
+  }
+}
+
 export class PeerEnvironmentToolMissingError extends Schema.TaggedError<PeerEnvironmentToolMissingError>()(
   "PeerEnvironmentToolMissingError",
   { label: Schema.String, tool: Schema.String },
@@ -156,6 +177,7 @@ export type PeerEnvironmentCallError =
   | PeerEnvironmentUnreachableError
   | PeerEnvironmentLinkExpiredError
   | PeerEnvironmentForbiddenError
+  | PeerEnvironmentInboundOffError
   | PeerEnvironmentToolMissingError
   | PeerEnvironmentProtocolError
   | PeerEnvironmentToolFailedError;
@@ -165,6 +187,7 @@ type LinkFailure =
   | PeerEnvironmentUnreachableError
   | PeerEnvironmentLinkExpiredError
   | PeerEnvironmentForbiddenError
+  | PeerEnvironmentInboundOffError
   | PeerEnvironmentToolMissingError
   | PeerEnvironmentProtocolError;
 
@@ -189,10 +212,36 @@ const encodeStoredLinks = Schema.encodeSync(StoredLinks);
 
 const withoutToken = ({ token: _token, ...link }: StoredLink): ExowattPeerEnvironmentLink => link;
 
-/** Validate a peer origin (http(s), no userinfo, path, query or fragment) and store only the origin. */
-function normalizePeerBaseUrl(
+const UNIX_PREFIX = "unix:";
+
+/** The socket path of a `unix:<absolute path>` link, or null for an http(s) one. */
+export const peerSocketPath = (httpBaseUrl: string): string | null =>
+  httpBaseUrl.startsWith(UNIX_PREFIX) ? httpBaseUrl.slice(UNIX_PREFIX.length) : null;
+
+/** Where the desktop's SSH reverse forwards bind their sockets on this server. */
+export const peerSocketDirectory = (t3Home: string) => NodePath.join(t3Home, "peer");
+
+/**
+ * Validate a peer origin (http(s), no userinfo, path, query or fragment) and store only the
+ * origin. A `unix:` link must name a `.sock` directly in this server's own peer directory,
+ * so a link can only dial the socket an SSH reverse forward bound with mode 0600.
+ */
+export function normalizePeerBaseUrl(
   raw: string,
+  t3Home: string,
 ): { readonly ok: true; readonly url: string } | PeerEnvironmentInvalidLinkError {
+  const socketPath = peerSocketPath(raw);
+  if (socketPath !== null) {
+    const directory = peerSocketDirectory(NodePath.resolve(t3Home));
+    const ok =
+      NodePath.isAbsolute(socketPath) &&
+      NodePath.normalize(socketPath) === socketPath &&
+      NodePath.dirname(socketPath) === directory &&
+      /^[A-Za-z0-9_.-]+\.sock$/.test(NodePath.basename(socketPath));
+    return ok
+      ? { ok: true, url: `${UNIX_PREFIX}${socketPath}` }
+      : new PeerEnvironmentInvalidLinkError({ reason: "socket_outside_home" });
+  }
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -261,6 +310,110 @@ function peerToolResult(
   return { ok: true, value: result.structuredContent };
 }
 
+/** The socket or its directory failed the ownership checks; nothing was sent. */
+export class UnsafePeerSocketError extends Schema.TaggedError<UnsafePeerSocketError>()(
+  "UnsafePeerSocketError",
+  { reason: Schema.Literals(["missing", "directory", "socket"]) },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "missing":
+        return "socket missing";
+      case "directory":
+        return "unsafe socket directory";
+      case "socket":
+        return "unsafe socket";
+    }
+  }
+}
+
+export const isUnsafePeerSocketError = Schema.is(UnsafePeerSocketError);
+
+const lstat = (path: string) =>
+  Effect.tryPromise({
+    try: () => NodeFSP.lstat(path),
+    catch: () => new UnsafePeerSocketError({ reason: "missing" }),
+  });
+
+/**
+ * The bearer only goes to a socket we own, in a private directory we own: neither may be a
+ * symlink, so another local user cannot swap in a listener of their own.
+ */
+const verifyPeerSocket = Effect.fn("PeerEnvironments.verifyPeerSocket")(function* (
+  socketPath: string,
+) {
+  const uid = process.getuid?.();
+  const directory = yield* lstat(NodePath.dirname(socketPath));
+  if (
+    !directory.isDirectory() ||
+    (uid !== undefined && directory.uid !== uid) ||
+    (directory.mode & 0o077) !== 0
+  ) {
+    return yield* new UnsafePeerSocketError({ reason: "directory" });
+  }
+  const socket = yield* lstat(socketPath);
+  if (!socket.isSocket() || (uid !== undefined && socket.uid !== uid)) {
+    return yield* new UnsafePeerSocketError({ reason: "socket" });
+  }
+});
+
+const postOverVerifiedSocket = (input: {
+  readonly socketPath: string;
+  readonly token: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: unknown;
+}) =>
+  Effect.callback<
+    { readonly status: number; readonly sessionId: string | null; readonly text: string },
+    Error
+  >((resume) => {
+    // @effect-diagnostics-next-line preferSchemaOverJson:off -- the same JSON-RPC body `bodyJsonUnsafe` writes on the TCP route.
+    const payload = JSON.stringify(input.body);
+    const request = NodeHttp.request(
+      {
+        socketPath: input.socketPath,
+        path: "/mcp",
+        method: "POST",
+        headers: {
+          ...input.headers,
+          host: "127.0.0.1",
+          authorization: `Bearer ${input.token}`,
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(payload),
+        },
+      },
+      (response) => {
+        const chunks: Array<Buffer> = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("error", (error) => resume(Effect.fail(error)));
+        response.on("end", () => {
+          const sessionId = response.headers["mcp-session-id"];
+          resume(
+            Effect.succeed({
+              status: response.statusCode ?? 0,
+              sessionId: typeof sessionId === "string" ? sessionId : null,
+              text: Buffer.concat(chunks).toString("utf8"),
+            }),
+          );
+        });
+      },
+    );
+    request.on("error", (error) => resume(Effect.fail(error)));
+    request.end(payload);
+    return Effect.sync(() => request.destroy());
+  });
+
+/**
+ * One POST to `/mcp` over a unix socket (an SSH reverse forward), after `verifyPeerSocket`.
+ * `node:http` never follows redirects, and `Host` stays loopback as for the TCP route.
+ */
+export const postOverSocket = (input: {
+  readonly socketPath: string;
+  readonly token: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: unknown;
+}) => verifyPeerSocket(input.socketPath).pipe(Effect.andThen(postOverVerifiedSocket(input)));
+
 export interface PeerCallOptions {
   readonly timeoutMs: number;
 }
@@ -307,6 +460,7 @@ const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const settings = yield* ServerSettings.ServerSettingsService;
   const environment = yield* ServerEnvironment.ServerEnvironment;
+  const { baseDir } = yield* ServerConfig.ServerConfig;
   const httpClient = yield* HttpClient.HttpClient;
   const writeLock = yield* Semaphore.make(1);
   const sessions = yield* Ref.make(new Map<EnvironmentId, PeerSession>());
@@ -362,11 +516,18 @@ const make = Effect.gen(function* () {
     if (cleared !== null) yield* Effect.logInfo("linking turned off; dropped linked environments");
   });
 
+  // Unreadable settings report inbound as off, so the desktop never links into this server.
+  const readInbound = settings.getSettings.pipe(
+    Effect.map((current) => current.exowattPeerInbound),
+    Effect.orElseSucceed(() => "off" as const),
+  );
+
   const list: PeerEnvironments["Service"]["list"] = Effect.gen(function* () {
     const enabled = yield* readEnabled;
+    const inbound = yield* readInbound;
     if (enabled === false) yield* clearAll;
-    if (enabled !== true) return { enabled: false, links: [] };
-    return { enabled: true, links: (yield* readLinks).map(withoutToken) };
+    if (enabled !== true) return { enabled: false, links: [], inbound };
+    return { enabled: true, links: (yield* readLinks).map(withoutToken), inbound };
   }).pipe(Effect.withSpan("PeerEnvironments.list"));
 
   const upsert = Effect.fn("PeerEnvironments.upsert")(function* (
@@ -375,7 +536,7 @@ const make = Effect.gen(function* () {
     const enabled = yield* readEnabled;
     if (enabled === false) yield* clearAll;
     if (enabled !== true) return yield* new PeerEnvironmentsDisabledError();
-    const normalized = normalizePeerBaseUrl(input.httpBaseUrl);
+    const normalized = normalizePeerBaseUrl(input.httpBaseUrl, baseDir);
     if (!("ok" in normalized)) return yield* normalized;
     if (input.environmentId === (yield* environment.getEnvironmentId)) {
       return yield* new PeerEnvironmentInvalidLinkError({ reason: "local_environment" });
@@ -437,21 +598,40 @@ const make = Effect.gen(function* () {
   ): Effect.Effect<
     { readonly status: number; readonly sessionId: string | null; readonly payload: unknown },
     PeerEnvironmentUnreachableError
-  > =>
-    httpClient
+  > => {
+    const headers = {
+      accept: MCP_ACCEPT,
+      ...(session === null
+        ? {}
+        : {
+            "mcp-protocol-version": session.protocolVersion,
+            ...(session.sessionId === null ? {} : { "mcp-session-id": session.sessionId }),
+          }),
+    };
+    const socketPath = peerSocketPath(link.httpBaseUrl);
+    if (socketPath !== null) {
+      return postOverSocket({ socketPath, token: link.token, headers, body }).pipe(
+        Effect.map((response) => ({
+          status: response.status,
+          sessionId: response.sessionId,
+          payload: parseMcpBody(response.text),
+        })),
+        Effect.mapError(
+          (cause) =>
+            new PeerEnvironmentUnreachableError({
+              label: link.label,
+              reason: isUnsafePeerSocketError(cause) ? cause.message : "connection failed",
+              cause,
+            }),
+        ),
+      );
+    }
+    return httpClient
       .execute(
         HttpClientRequest.post(new URL("/mcp", link.httpBaseUrl).toString()).pipe(
           HttpClientRequest.bearerToken(link.token),
           HttpClientRequest.bodyJsonUnsafe(body),
-          HttpClientRequest.setHeaders({
-            accept: MCP_ACCEPT,
-            ...(session === null
-              ? {}
-              : {
-                  "mcp-protocol-version": session.protocolVersion,
-                  ...(session.sessionId === null ? {} : { "mcp-session-id": session.sessionId }),
-                }),
-          }),
+          HttpClientRequest.setHeaders(headers),
         ),
       )
       .pipe(
@@ -476,10 +656,19 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+  };
 
-  const statusFailure = (link: StoredLink, tool: string, status: number): LinkFailure | null => {
+  const statusFailure = (
+    link: StoredLink,
+    tool: string,
+    status: number,
+    payload?: unknown,
+  ): LinkFailure | null => {
     if (status >= 200 && status < 300) return null;
     if (status === 401) return new PeerEnvironmentLinkExpiredError({ label: link.label });
+    if (status === 403 && record(payload)?.error === "peer_inbound_off") {
+      return new PeerEnvironmentInboundOffError({ label: link.label });
+    }
     if (status === 403) return new PeerEnvironmentForbiddenError({ label: link.label, tool });
     // `redirect: "manual"` answers a 3xx as-is in Node and as an opaque status 0 in browsers.
     if (status === 0 || (status >= 300 && status < 400)) {
@@ -502,7 +691,7 @@ const make = Effect.gen(function* () {
         clientInfo: { name: "p3-peer-environment", version: "1" },
       },
     });
-    const failure = statusFailure(link, tool, response.status);
+    const failure = statusFailure(link, tool, response.status, response.payload);
     if (failure !== null) return yield* failure;
     const initResult = record(record(response.payload)?.result);
     const negotiated = initResult?.protocolVersion;
@@ -516,7 +705,7 @@ const make = Effect.gen(function* () {
       jsonrpc: "2.0",
       method: "notifications/initialized",
     });
-    const initializedFailure = statusFailure(link, tool, initialized.status);
+    const initializedFailure = statusFailure(link, tool, initialized.status, initialized.payload);
     if (initializedFailure !== null) return yield* initializedFailure;
     yield* Ref.update(sessions, (map) => new Map(map).set(link.environmentId, session));
     return session;
@@ -542,7 +731,7 @@ const make = Effect.gen(function* () {
       used = yield* initialize(link, tool);
       response = yield* post(link, used, body);
     }
-    const failure = statusFailure(link, tool, response.status);
+    const failure = statusFailure(link, tool, response.status, response.payload);
     if (failure !== null) return yield* failure;
     const result = peerToolResult(link.label, tool, response.payload);
     if (!("ok" in result)) return yield* result;

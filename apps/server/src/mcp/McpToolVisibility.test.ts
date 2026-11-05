@@ -2,6 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSessionId,
   EnvironmentId,
+  type ExowattPeerInbound,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -36,13 +37,14 @@ const session = (scopes: ReadonlyArray<string>, clientLabel?: string) =>
     ...(clientLabel === undefined ? {} : { clientLabel }),
   }) as never;
 
-const peerScope = () => {
+const peerScope = (peerInbound: ExowattPeerInbound = "full-access") => {
   const scope = McpToolVisibility.environmentSessionMcpScope({
     environmentId,
     session: session([AuthOrchestrationOperateScope], "p3-peer:Mac (environment-mac)"),
     issuedAt: 1,
+    peerInbound,
   });
-  if (scope === "insufficient_scope") throw new Error("expected a scope");
+  if (typeof scope === "string") throw new Error("expected a scope");
   return scope;
 };
 
@@ -76,7 +78,7 @@ describe("environment-session MCP principal", () => {
       issuedAt: 1,
     });
     assert.notStrictEqual(scope, "insufficient_scope");
-    if (scope === "insufficient_scope") return;
+    if (typeof scope === "string") return;
     assert.deepStrictEqual([...scope.capabilities], ["command-center"]);
     assert.deepStrictEqual(scope.environmentSession, {
       sessionId: AuthSessionId.make("session-agent"),
@@ -92,8 +94,31 @@ describe("environment-session MCP principal", () => {
       issuedAt: 1,
     });
     assert.notStrictEqual(ordinary, "insufficient_scope");
-    if (ordinary === "insufficient_scope") return;
+    if (typeof ordinary === "string") return;
     assert.isUndefined(ordinary.environmentSession?.peer);
+  });
+
+  it("admits a linked environment's session only while this server's inbound setting is on", () => {
+    const scopeFor = (peerInbound?: ExowattPeerInbound) =>
+      McpToolVisibility.environmentSessionMcpScope({
+        environmentId,
+        session: session([AuthOrchestrationOperateScope], "p3-peer:Mac (environment-mac)"),
+        issuedAt: 1,
+        ...(peerInbound === undefined ? {} : { peerInbound }),
+      });
+    assert.strictEqual(scopeFor("off"), "peer_inbound_off");
+    assert.strictEqual(scopeFor(), "peer_inbound_off");
+    assert.strictEqual(
+      peerScope("auto-accept-edits").environmentSession?.peerCeiling,
+      "auto-accept-edits",
+    );
+    const ordinary = McpToolVisibility.environmentSessionMcpScope({
+      environmentId,
+      session: session([AuthOrchestrationOperateScope], "Claude Code on my laptop"),
+      issuedAt: 1,
+      peerInbound: "off",
+    });
+    assert.notStrictEqual(typeof ordinary, "string");
   });
 
   it("gives provider sessions command-center only while an agent-tool setting is on", () => {

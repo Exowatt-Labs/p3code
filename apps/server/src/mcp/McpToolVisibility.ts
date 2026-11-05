@@ -7,7 +7,9 @@ import {
   type EnvironmentId,
   EXOWATT_THREADS_FORWARDABLE_TOOLS,
   EXOWATT_THREADS_MCP_CAPABILITY,
+  type ExowattPeerInbound,
   isExowattPeerSessionLabel,
+  type RuntimeMode,
   type ServerSettings,
 } from "@t3tools/contracts";
 import { HttpBody, HttpServerResponse } from "effect/http";
@@ -60,6 +62,7 @@ export const makeEnvironmentSessionScope = (input: {
   readonly subject: string;
   readonly issuedAt: number;
   readonly peer?: boolean;
+  readonly peerCeiling?: RuntimeMode;
 }): McpInvocationContext.McpInvocationScope => ({
   environmentId: input.environmentId,
   requestNamespace: `environment-session:${input.sessionId}`,
@@ -71,28 +74,37 @@ export const makeEnvironmentSessionScope = (input: {
     sessionId: input.sessionId,
     subject: input.subject,
     ...(input.peer === true ? { peer: true } : {}),
+    ...(input.peer === true && input.peerCeiling !== undefined
+      ? { peerCeiling: input.peerCeiling }
+      : {}),
   },
 });
 
 /**
  * `orchestration:operate` is the bar: the WebSocket needs it to dispatch the same commands.
  * A `p3-peer:` label (fixed when the pairing credential was minted) restricts the session to
- * the cross-environment Threads tools; a client can only lower its own reach with it.
+ * the cross-environment Threads tools; a client can only lower its own reach with it. This
+ * server's own `exowattPeerInbound` admits such a session and caps it; unknown means off.
  */
 export const environmentSessionMcpScope = (input: {
   readonly environmentId: EnvironmentId;
   readonly session: EnvironmentAuth.AuthenticatedSession;
   readonly issuedAt: number;
-}): McpInvocationContext.McpInvocationScope | "insufficient_scope" =>
-  input.session.scopes.includes(AuthOrchestrationOperateScope)
-    ? makeEnvironmentSessionScope({
-        environmentId: input.environmentId,
-        sessionId: input.session.sessionId,
-        subject: input.session.subject,
-        issuedAt: input.issuedAt,
-        peer: isExowattPeerSessionLabel(input.session.clientLabel),
-      })
-    : "insufficient_scope";
+  readonly peerInbound?: ExowattPeerInbound;
+}): McpInvocationContext.McpInvocationScope | "insufficient_scope" | "peer_inbound_off" => {
+  if (!input.session.scopes.includes(AuthOrchestrationOperateScope)) return "insufficient_scope";
+  const peer = isExowattPeerSessionLabel(input.session.clientLabel);
+  const inbound = input.peerInbound ?? "off";
+  if (peer && inbound === "off") return "peer_inbound_off";
+  return makeEnvironmentSessionScope({
+    environmentId: input.environmentId,
+    sessionId: input.session.sessionId,
+    subject: input.session.subject,
+    issuedAt: input.issuedAt,
+    peer,
+    ...(peer && inbound !== "off" ? { peerCeiling: inbound } : {}),
+  });
+};
 
 /** Whether in-app agent sessions get the P3 toolkits (Settings › Integrations). */
 export const providerSessionsGetCommandCenter = (
@@ -209,6 +221,15 @@ export const filterMcpToolsListResponse = (
   if (rewritten === null) return response;
   return HttpServerResponse.setBody(response, HttpBody.text(rewritten, body.contentType));
 };
+
+export const PEER_INBOUND_OFF_MESSAGE =
+  "This environment does not accept agents from your other environments; turn on Settings › Integrations › Agents from my other environments may act here on this environment.";
+
+export const peerInboundOffResponse = () =>
+  HttpServerResponse.jsonUnsafe(
+    { error: "peer_inbound_off", message: PEER_INBOUND_OFF_MESSAGE },
+    { status: 403, headers: { "cache-control": "no-store" } },
+  );
 
 export const insufficientScopeResponse = () =>
   HttpServerResponse.jsonUnsafe(

@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,6 +25,7 @@ import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReview
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -782,6 +784,10 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       const providerToken = "providerTokenWithoutDots";
       const clientToken = "client-payload.client-signature";
       const peerToken = "peer-payload.peer-signature";
+      const settings = Context.get(
+        yield* Layer.build(ServerSettings.layerTest({ exowattPeerInbound: "full-access" })),
+        ServerSettings.ServerSettingsService,
+      );
       const providerScope: McpInvocationContext.McpInvocationScope = {
         environmentId,
         requestNamespace: "provider-session",
@@ -864,6 +870,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
             getEnvironmentId: Effect.succeed(environmentId),
           }),
         ),
+        Layer.provide(Layer.succeed(ServerSettings.ServerSettingsService, settings)),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
         Layer.build,
@@ -905,6 +912,13 @@ it.effect("admits provider and OAuth client credentials and points only clients 
       const peerCall = yield* call(peerToken);
       expect(peerCall.status).toBe(200);
       expect(yield* peerCall.text).toContain("probe is not available to a linked environment");
+      expect(seen).toHaveLength(2);
+
+      // This server's own inbound setting gates linked environments before any tool runs.
+      yield* settings.updateSettings({ exowattPeerInbound: "off" });
+      const inboundOff = yield* call(peerToken);
+      expect(inboundOff.status).toBe(403);
+      expect(yield* inboundOff.json).toMatchObject({ error: "peer_inbound_off" });
       expect(seen).toHaveLength(2);
 
       const missing = yield* call(undefined);

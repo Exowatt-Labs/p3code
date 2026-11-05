@@ -1492,6 +1492,15 @@ export const StorageCleanupSettings = Schema.Struct({
 });
 export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
+/** Exowatt: the receiver-owned gate and runtime-mode ceiling for linked (`p3-peer:`) sessions. */
+export const ExowattPeerInbound = Schema.Literals([
+  "off",
+  "approval-required",
+  "auto-accept-edits",
+  "full-access",
+]);
+export type ExowattPeerInbound = typeof ExowattPeerInbound.Type;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1691,6 +1700,12 @@ export const ServerSettings = Schema.Struct({
   exowattCrossEnvironmentAgentTools: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  /**
+   * Exowatt: what agents on the user's *other* environments may do on this server through a
+   * linked (`p3-peer:`) session. Off refuses those sessions at `/mcp` and revokes them; any
+   * other value is the highest runtime mode a peer may start or message a thread at.
+   */
+  exowattPeerInbound: ExowattPeerInbound.pipe(Schema.withDecodingDefault(Effect.succeed("off"))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2008,6 +2023,7 @@ export const ServerSettingsPatch = Schema.Struct({
   exowattAutoConnectHarnesses: Schema.optionalKey(Schema.Boolean),
   exowattThreadSignals: Schema.optionalKey(Schema.Boolean),
   exowattCrossEnvironmentAgentTools: Schema.optionalKey(Schema.Boolean),
+  exowattPeerInbound: Schema.optionalKey(ExowattPeerInbound),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

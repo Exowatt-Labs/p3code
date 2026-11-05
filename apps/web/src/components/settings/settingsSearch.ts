@@ -835,8 +835,19 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "cross-environment-agent-tools",
     title: "Agents reach my other environments",
     to: "/settings/integrations",
+    scope: "environment-defaults",
     desktopOnly: true,
-    searchTerms: ["mcp agents remote connected threads link other environment ssh bearer"],
+    searchTerms: ["mcp agents remote connected threads link other environment ssh bearer outbound"],
+  },
+  {
+    id: "peer-inbound",
+    title: "Agents from my other environments may act here",
+    to: "/settings/integrations",
+    scope: "environment-defaults",
+    desktopOnly: true,
+    searchTerms: [
+      "mcp agents remote connected threads link other environment ssh inbound reverse permission ceiling full access approval",
+    ],
   },
   {
     id: "agent-browser-access",

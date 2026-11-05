@@ -63,6 +63,8 @@ export interface McpInvocationScope {
     readonly subject: string;
     /** A linked environment's session (`p3-peer:` label): cross-environment Threads tools only. */
     readonly peer?: boolean;
+    /** The receiver's `exowattPeerInbound` ceiling for a peer session, read per request. */
+    readonly peerCeiling?: RuntimeMode;
   };
 }
 
