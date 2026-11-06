@@ -44,13 +44,11 @@ import {
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
-  GEN_UI_FENCE_LANGUAGE,
   type ServerConfig,
   type ScopedThreadRef,
   type ServerProviderSkill,
   type ThreadPullRequestKey,
 } from "@t3tools/contracts";
-import { ExowattGenUiFence } from "./exowatt/genui/ExowattGenUiFence";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -1536,7 +1534,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
       onRunShellCommand,
       inline,
       mathEnabled,
-      threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
@@ -1545,6 +1542,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
 
     const language = extractFenceLanguage(codeBlock.className);
+    // exowatt: P3's removed generated UI; older agent replies still carry these JSON fences.
+    if (language === "p3-ui") return null;
     if (
       mathEnabled &&
       language === "math" &&
@@ -1576,26 +1575,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
-    // exowatt: generated UI (```p3-ui), drawn only while the Orchestrator tab is on.
-    if (language === GEN_UI_FENCE_LANGUAGE) {
-      return (
-        <ExowattGenUiFence
-          code={codeBlock.code}
-          isStreaming={isStreaming}
-          environmentId={threadRef?.environmentId ?? null}
-        >
-          <MarkdownCodeBlock
-            code={codeBlock.code}
-            language={language}
-            fenceTitle={fenceTitle}
-            theme={resolvedTheme}
-            isStreaming={isStreaming}
-          >
-            {highlightedCode}
-          </MarkdownCodeBlock>
-        </ExowattGenUiFence>
-      );
-    }
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock

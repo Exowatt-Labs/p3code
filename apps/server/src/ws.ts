@@ -118,8 +118,6 @@ import * as FeadsService from "./feads/FeadsService.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
-import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
-import { makeThreadSignalsRpcHandlers } from "./exowattThreadSignals/rpcHandlers.ts";
 // exowatt: P3's WebSocket RPCs, served from their own handler layer.
 import {
   WsExowattHarnessMcpListRpc,
@@ -144,8 +142,6 @@ import {
   WsExowattThreadHubUpsertRpc,
   WsExowattThreadHubDeleteRpc,
   WsExowattThreadIconsSubscribeRpc,
-  WsExowattThreadSignalsSubscribeRpc,
-  WsExowattThreadSignalsAckRpc,
 } from "@t3tools/contracts";
 // exowatt: per-thread Font Awesome icons.
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
@@ -584,8 +580,6 @@ const ExowattWsRpcGroup = RpcGroup.make(
   WsExowattThreadHubUpsertRpc,
   WsExowattThreadHubDeleteRpc,
   WsExowattThreadIconsSubscribeRpc,
-  WsExowattThreadSignalsSubscribeRpc,
-  WsExowattThreadSignalsAckRpc,
 );
 const ServerExowattWsRpcGroup = ExowattWsRpcGroup.middleware(RpcInstrumentation);
 const ServerWsCoreRpcGroup = WsRpcGroup.omit(
@@ -611,8 +605,6 @@ const ServerWsCoreRpcGroup = WsRpcGroup.omit(
   WsExowattThreadHubUpsertRpc._tag,
   WsExowattThreadHubDeleteRpc._tag,
   WsExowattThreadIconsSubscribeRpc._tag,
-  WsExowattThreadSignalsSubscribeRpc._tag,
-  WsExowattThreadSignalsAckRpc._tag,
 ).middleware(RpcInstrumentation);
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3299,9 +3291,6 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
     const feadsBridge = yield* FeadsBridge.FeadsBridge;
     const threadHub = makeThreadHubRpcHandlers(yield* ExowattThreadHubStore.ExowattThreadHubStore);
     const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore;
-    const threadSignals = makeThreadSignalsRpcHandlers(
-      yield* ExowattThreadSignalStore.ExowattThreadSignalStore,
-    );
     const harnessCliOptions = serverSettings.getSettings.pipe(
       Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
       Effect.orElseSucceed(() => ExowattHarnessConfig.harnessCliOptionsFromSettings(undefined)),
@@ -3377,11 +3366,6 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
         threadHub[WS_METHODS.exowattThreadHubDelete](input),
       // exowatt: every thread's icon, as a snapshot then changes.
       [WS_METHODS.exowattThreadIconsSubscribe]: (_input) => threadIcons.subscribe(),
-      // exowatt: green/yellow/red thread signals for the Orchestrator tab.
-      [WS_METHODS.exowattThreadSignalsSubscribe]: (_input) =>
-        threadSignals[WS_METHODS.exowattThreadSignalsSubscribe](),
-      [WS_METHODS.exowattThreadSignalsAck]: (input) =>
-        threadSignals[WS_METHODS.exowattThreadSignalsAck](input),
     });
   }),
 );
@@ -3402,7 +3386,6 @@ export const layer = Layer.unwrap(
     // exowatt: one Hub store for every connection, so its change feed spans clients.
     const threadHubStore = yield* ExowattThreadHubStore.ExowattThreadHubStore;
     const threadIconStore = yield* ExowattThreadIconStore.ExowattThreadIconStore; // exowatt
-    const threadSignalStore = yield* ExowattThreadSignalStore.ExowattThreadSignalStore; // exowatt
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3502,9 +3485,6 @@ export const layer = Layer.unwrap(
               ), // exowatt
               Layer.provide(
                 Layer.succeed(ExowattThreadIconStore.ExowattThreadIconStore, threadIconStore),
-              ), // exowatt
-              Layer.provide(
-                Layer.succeed(ExowattThreadSignalStore.ExowattThreadSignalStore, threadSignalStore),
               ), // exowatt
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(

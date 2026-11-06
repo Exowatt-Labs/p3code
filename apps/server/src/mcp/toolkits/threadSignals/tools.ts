@@ -1,5 +1,5 @@
-// Exowatt distro: the experimental thread-signal toolkit behind the
-// Orchestrator tab. Tool names are a wire contract; keep them stable.
+// Exowatt distro: the experimental thread-signal toolkit an orchestrator agent briefs from.
+// Tool names are a wire contract; keep them stable.
 import {
   ThreadSignalAckInput,
   ThreadSignalAckResult,
@@ -9,6 +9,7 @@ import {
   ThreadSignalsListResult,
   ThreadSignalsToolError,
   ThreadUiRenderInput,
+  ThreadUiRenderResult,
 } from "@t3tools/contracts";
 import { Tool, Toolkit } from "effect/ai";
 
@@ -24,7 +25,7 @@ const dependencies = [
 
 const SignalEmitTool = Tool.make("t3_signal_emit", {
   description:
-    "Report up to the user's orchestrator at any meaningful step, not just at the end. green = something got done (say what, link the output). yellow = the user must act: a sign-in or unlock, a hands-on task on one of their machines, or an important question you could not answer yourself. red = an error you could not recover from. One crisp line per signal; it lands on your own thread and shows live on the Orchestrator tab.",
+    "Report up to the user's orchestrator at any meaningful step, not just at the end. green = something got done (say what, link the output). yellow = the user must act: a sign-in or unlock, a hands-on task on one of their machines, or an important question you could not answer yourself. red = an error you could not recover from. One crisp line per signal; it lands on your own thread.",
   parameters: ThreadSignalEmitInput,
   success: ThreadSignalEmitResult,
   failure: ThreadSignalsToolError,
@@ -48,7 +49,7 @@ const ThreadSignalsListTool = Tool.make("t3_thread_signals", {
 
 const SignalAckTool = Tool.make("t3_signal_ack", {
   description:
-    "Ack (close) thread signals once handled: pass ids, or threadId to ack every open signal of that thread. Acked signals leave the Orchestrator tab.",
+    "Ack (close) thread signals once handled: pass ids, or threadId to ack every open signal of that thread.",
   parameters: ThreadSignalAckInput,
   success: ThreadSignalAckResult,
   failure: ThreadSignalsToolError,
@@ -58,17 +59,16 @@ const SignalAckTool = Tool.make("t3_signal_ack", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+// Generated UI was removed; this no-op answers calls from older agents and skills.
 const UiRenderTool = Tool.make("t3_ui_render", {
   description:
-    "Show the user a small generated interface instead of a wall of text: a schedule, table, choice card with one recommended pick and a yes button, action list (open/settle/ack), timeline, link/map cards, image tiles, or live signals. It appears as a panel on the Orchestrator tab. In a chat reply, put the same spec in a ```p3-ui fenced block instead. Pull cross-thread facts with t3_thread_signals first and link items to their threads with threadId. Dismissing the panel acks it.",
+    "Removed: P3 no longer renders generated UI, so this does nothing. Reply in Markdown instead.",
   parameters: ThreadUiRenderInput,
-  success: ThreadSignalEmitResult,
-  failure: ThreadSignalsToolError,
-  dependencies,
+  success: ThreadUiRenderResult,
 })
-  .annotate(Tool.Title, "Render UI panel")
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, false);
+  .annotate(Tool.Title, "Render UI panel (removed)")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
 
 export const ThreadSignalsToolkit = Toolkit.make(
   SignalEmitTool,

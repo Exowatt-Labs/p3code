@@ -228,7 +228,6 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { ExowattSidebarTopNav } from "./exowatt/ExowattSidebarTopNav";
 import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProjectSectionHeader";
 import { EXOWATT_SIDEBAR_OTHER_SECTION_KEY } from "./exowatt/exowattSidebarSections";
 import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
@@ -2949,8 +2948,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
-            {/* exowatt: P3 product pages (Agents, Customize). */}
-            <ExowattSidebarTopNav />
             <SidebarThreadHeader
               searchFieldRef={headerSearchRef}
               hasProjects={projectGroups.length > 0}

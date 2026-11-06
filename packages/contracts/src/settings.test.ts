@@ -356,6 +356,15 @@ describe("ClientSettings Exowatt customization", () => {
     );
   });
 
+  it("drops the removed Orchestrator tab keys so persisted settings keep decoding", () => {
+    const retired = {
+      "exowatt.orchestratorTab": true,
+      "exowatt.orchestratorThread": { environmentId: "env", threadId: "thread" },
+    };
+    expect(decodeClientSettings(retired)).not.toHaveProperty("exowatt.orchestratorTab");
+    expect(decodeClientSettingsPatch(retired)).not.toHaveProperty("exowatt.orchestratorThread");
+  });
+
   it("rejects unsupported Exowatt customization values", () => {
     expect(() => decodeClientSettingsPatch({ "exowatt.statusLightBlink": "maximum" })).toThrow();
     expect(() => decodeClientSettingsPatch({ "exowatt.sidebarSort": "alphabetical" })).toThrow();

@@ -10,12 +10,7 @@ import type { CSSProperties } from "react";
 
 import { IS_DEV_BUILD } from "../../branding";
 import { useTheme } from "../../hooks/useTheme";
-import {
-  useClientSettings,
-  updateClientSettings,
-  usePrimarySettings,
-  useUpdatePrimarySettings,
-} from "../../hooks/useSettings";
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { getThemeDefinition, resolveThemeHalf } from "../../themePalette";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
@@ -354,43 +349,6 @@ function ChatSection() {
             checked={callouts}
             onCheckedChange={(checked) =>
               updateClientSettings({ "exowatt.workspaceStateCallouts": checked })
-            }
-          />
-        }
-      />
-    </SettingsSection>
-  );
-}
-
-/** Experimental P3 features, each off by default; mounted in Settings › Beta. */
-export function ExowattExperimentalSection() {
-  const orchestratorTab = useClientSettings((settings) => settings["exowatt.orchestratorTab"]);
-  const threadSignals = usePrimarySettings((settings) => settings.exowattThreadSignals);
-  const updateSettings = useUpdatePrimarySettings();
-  return (
-    <SettingsSection id="exowatt-experimental" title="Experimental">
-      <SettingsRow
-        {...searchableSetting("exowatt-orchestrator-tab")}
-        description="A sidebar tab above Customize: chat with your orchestrator thread while every other thread reports live green, yellow and red signals. This device only."
-        control={
-          <Switch
-            aria-label="Orchestrator tab"
-            checked={orchestratorTab}
-            onCheckedChange={(checked) =>
-              updateClientSettings({ "exowatt.orchestratorTab": Boolean(checked) })
-            }
-          />
-        }
-      />
-      <SettingsRow
-        {...searchableSetting("exowatt-thread-signals")}
-        description="Give agents on this server the t3_signal_emit, t3_thread_signals and t3_signal_ack tools that feed the Orchestrator tab."
-        control={
-          <Switch
-            aria-label="Thread signals for agents"
-            checked={threadSignals}
-            onCheckedChange={(checked) =>
-              updateSettings({ exowattThreadSignals: Boolean(checked) })
             }
           />
         }

@@ -145,26 +145,11 @@ describe("thread signals toolkit", () => {
 });
 
 describe("t3_ui_render", () => {
-  it.effect("stores a valid panel on the calling thread and refuses an invalid spec", () =>
+  it.effect("is a no-op that tells the agent to reply in Markdown", () =>
     Effect.gen(function* () {
-      const { signal } = yield* threadSignalsHandlers.t3_ui_render({
-        title: "Weekend plan",
-        spec: {
-          root: "r",
-          elements: { r: { type: "Text", props: { content: "Sat: groomer 10:00" } } },
-        },
-      });
-      assert.strictEqual(signal.lane, "ui");
-      assert.strictEqual(signal.threadId, CALLER);
-      const listed = yield* threadSignalsHandlers.t3_thread_signals({ lane: "ui" });
-      assert.strictEqual((listed.signals[0]?.ui as { root?: string } | null)?.root, "r");
-      const error = yield* threadSignalsHandlers
-        .t3_ui_render({
-          title: "x",
-          spec: { root: "r", elements: { r: { type: "Script", props: {} } } },
-        })
-        .pipe(Effect.flip);
-      assert.include(error.detail, "invalid spec");
+      const result = yield* threadSignalsHandlers.t3_ui_render({ title: "Weekend plan", spec: {} });
+      assert.include(result.message, "Markdown");
+      assert.deepStrictEqual((yield* threadSignalsHandlers.t3_thread_signals({})).signals, []);
     }).pipe(Effect.provide(layerFor(threadScope(ON)))),
   );
 });

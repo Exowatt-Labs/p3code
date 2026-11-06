@@ -11,7 +11,6 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
-import { Route as OrchestratorRouteImport } from './routes/orchestrator'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as CustomizeRouteImport } from './routes/customize'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
@@ -59,11 +58,6 @@ const WelcomeRoute = WelcomeRouteImport.update({
 const PairRoute = PairRouteImport.update({
   id: '/pair',
   path: '/pair',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const OrchestratorRoute = OrchestratorRouteImport.update({
-  id: '/orchestrator',
-  path: '/orchestrator',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuestRoute = GuestRouteImport.update({
@@ -274,7 +268,6 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/customize': typeof CustomizeRouteWithChildren
   '/guest': typeof GuestRoute
-  '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/new': typeof ChatNewRoute
@@ -315,7 +308,6 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/customize': typeof CustomizeRouteWithChildren
   '/guest': typeof GuestRoute
-  '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/new': typeof ChatNewRoute
@@ -358,7 +350,6 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/customize': typeof CustomizeRouteWithChildren
   '/guest': typeof GuestRoute
-  '/orchestrator': typeof OrchestratorRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/new': typeof ChatNewRoute
@@ -403,7 +394,6 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/customize'
     | '/guest'
-    | '/orchestrator'
     | '/pair'
     | '/welcome'
     | '/new'
@@ -444,7 +434,6 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/customize'
     | '/guest'
-    | '/orchestrator'
     | '/pair'
     | '/welcome'
     | '/new'
@@ -486,7 +475,6 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/customize'
     | '/guest'
-    | '/orchestrator'
     | '/pair'
     | '/welcome'
     | '/_chat/new'
@@ -530,7 +518,6 @@ export interface RootRouteChildren {
   ConnectAgentRoute: typeof ConnectAgentRoute
   CustomizeRoute: typeof CustomizeRouteWithChildren
   GuestRoute: typeof GuestRoute
-  OrchestratorRoute: typeof OrchestratorRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
@@ -550,13 +537,6 @@ declare module '@tanstack/react-router' {
       path: '/pair'
       fullPath: '/pair'
       preLoaderRoute: typeof PairRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/orchestrator': {
-      id: '/orchestrator'
-      path: '/orchestrator'
-      fullPath: '/orchestrator'
-      preLoaderRoute: typeof OrchestratorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guest': {
@@ -936,7 +916,6 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectAgentRoute: ConnectAgentRoute,
   CustomizeRoute: CustomizeRouteWithChildren,
   GuestRoute: GuestRoute,
-  OrchestratorRoute: OrchestratorRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
