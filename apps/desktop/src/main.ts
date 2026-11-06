@@ -74,7 +74,7 @@ import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublishe
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
 import * as DesktopUpdatePolicy from "./updates/DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./updates/DesktopUpdates.ts";
-import * as DesktopUpdateTransport from "./updates/DesktopUpdateTransport.ts";
+import * as P3HomebrewUpdateTransport from "./updates/P3HomebrewUpdateTransport.ts";
 import * as BrowserImport from "./preview/BrowserImport/BrowserImport.ts";
 import * as LinuxBrowserSecret from "./preview/BrowserImport/LinuxBrowserSecret.ts";
 import * as BrowserSession from "./preview/BrowserSession.ts";
@@ -95,7 +95,7 @@ if (process.argv.includes("--version")) {
   Electron.app.exit(0);
 }
 
-// exowatt: a dev build running on the installed app's state (a dev launcher) must decrypt it.
+// exowatt: a dev build running on the installed app's state (exowatt/dev-launcher) must decrypt it.
 // safeStorage's Keychain item ("<name> Safe Storage") comes from app.name before `ready`: packaged
 // "t3code", dev "Electron". So the override sets the name synchronously at module load, before
 // Electron finishes pre-ready init.
@@ -302,7 +302,7 @@ const layerDesktopApplicationRuntime = layerDesktopApplication.pipe(
   Layer.provideMerge(NodeHttpClient.layerUndici),
   Layer.provideMerge(NetService.layer),
   Layer.provideMerge(layerElectron),
-  Layer.provideMerge(DesktopUpdateTransport.layerNone),
+  Layer.provideMerge(P3HomebrewUpdateTransport.layer),
 );
 
 // Pre-ready setup and Clerk must not yield before Clerk registers its scheme.

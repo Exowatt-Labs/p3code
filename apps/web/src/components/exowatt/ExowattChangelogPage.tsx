@@ -47,7 +47,8 @@ export function ExowattChangelogPage() {
         >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-5 pb-16 pt-4 sm:px-6">
             <p className="text-sm text-muted-foreground">
-              Every P3 Code release and what it changed for you.
+              Every P3 Code release and what it changed for you. Updates arrive through the Exowatt
+              Homebrew tap (<code className="font-mono text-xs">brew upgrade --cask p3-code</code>).
             </p>
             <ol className="mt-3 flex flex-col" aria-label="Releases">
               {entries.map((entry) => (

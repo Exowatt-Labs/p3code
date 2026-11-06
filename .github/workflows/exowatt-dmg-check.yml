@@ -1,6 +1,6 @@
 # Build-only check of the P3 desktop DMG for a pull request, without publishing anything.
 # Add the `dmg-check` label to a PR (a base move, a desktop or packaging change) to run it;
-# the unsigned arm64 DMG is uploaded as a run artifact.
+# the unsigned arm64 DMG is uploaded as a run artifact. Releases stay exowatt-release's job.
 name: DMG Check
 
 on:
