@@ -93,10 +93,7 @@ describe("exowattChangelog", () => {
     // `next` may carry bullets between releases; the release pipeline empties it.
     expect(Array.isArray(EXOWATT_CHANGELOG[0]?.items)).toBe(true);
     expect(EXOWATT_CHANGELOG[0]?.date).toBeUndefined();
-    // The next entry carries the latest release's upstream, once there is a release.
-    expect(EXOWATT_CHANGELOG[0]?.upstream).toBe(
-      EXOWATT_CHANGELOG[1]?.upstream ?? EXOWATT_CHANGELOG[0]?.upstream,
-    );
+    expect(EXOWATT_CHANGELOG[0]?.upstream).toBe(EXOWATT_CHANGELOG[1]?.upstream);
     const numbered = EXOWATT_CHANGELOG.slice(1).map((release) => release.version);
     expect(numbered.filter((version) => version === EXOWATT_CHANGELOG_NEXT_VERSION)).toEqual([]);
     for (let index = 1; index < numbered.length; index += 1) {
