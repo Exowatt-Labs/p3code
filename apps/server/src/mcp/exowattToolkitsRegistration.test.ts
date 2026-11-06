@@ -42,6 +42,8 @@ import * as ExowattConnectorAutoConnect from "../exowattConnectorAutoConnect.ts"
 import * as ExowattThreadHubStore from "../exowattThreadHub/ExowattThreadHubStore.ts";
 import * as ExowattThreadSignalStore from "../exowattThreadSignals/ExowattThreadSignalStore.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
+import * as FeadsBridge from "../feads/FeadsBridge.ts";
+import * as FeadsService from "../feads/FeadsService.ts";
 import * as PeerEnvironments from "../exowattPeerEnvironments/PeerEnvironments.ts";
 import * as HarnessLaunchEnvironment from "../provider/HarnessLaunchEnvironment.ts";
 import * as Keybindings from "../keybindings.ts";
@@ -95,6 +97,8 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(ExowattThreadHubStore.ExowattThreadHubStore)({}),
   Layer.mock(ExowattThreadSignalStore.ExowattThreadSignalStore)({}),
   Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+  Layer.mock(FeadsBridge.FeadsBridge)({}),
+  Layer.mock(FeadsService.FeadsService)({}),
   Layer.mock(PeerEnvironments.PeerEnvironments)({}),
   Layer.mock(HarnessLaunchEnvironment.HarnessLaunchEnvironment)({
     forChild: (overlay) => ({ ...process.env, ...overlay }),

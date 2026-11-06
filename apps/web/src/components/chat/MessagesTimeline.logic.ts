@@ -1941,7 +1941,7 @@ export function deriveMessagesTimelineRows(input: {
     if (timelineEntry.kind === "workspace-state") {
       if (input.showWorkspaceStateCallouts === false) continue;
       const { workspaceState } = timelineEntry;
-      if (workspaceState.openItems.length === 0) continue;
+      if (workspaceState.openItems.length === 0 && !workspaceState.feadsEpic) continue;
       const reply = timelineEntries.slice(0, index).findLast((entry) => entry.kind === "message");
       nextRows.push({
         kind: "workspace-state",

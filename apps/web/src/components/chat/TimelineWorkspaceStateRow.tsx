@@ -1,3 +1,4 @@
+import { SquareArrowOutUpRightIcon } from "lucide-react";
 import { memo, use } from "react";
 import ChatMarkdown from "../ChatMarkdown";
 import { cn } from "~/lib/utils";
@@ -37,6 +38,20 @@ export function WorkspaceEndStateLabel({
   );
 }
 
+function FeadsEpicLink({ epic }: { epic: string }) {
+  return (
+    <a
+      className="inline-flex items-center gap-1.5 text-xs text-secondary-label hover:text-foreground"
+      href={`https://feads.apps.exowatt.com/#/issues?issue=${encodeURIComponent(epic)}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      <SquareArrowOutUpRightIcon aria-hidden className="size-3" />
+      <span className="font-mono">{epic}</span>
+    </a>
+  );
+}
+
 export const WorkspaceStateTimelineRow = memo(function WorkspaceStateTimelineRow({
   row,
 }: {
@@ -50,6 +65,7 @@ export const WorkspaceStateTimelineRow = memo(function WorkspaceStateTimelineRow
     return (
       <div className="mx-auto my-2 flex w-full max-w-3xl items-center gap-3 px-1 text-xs">
         <WorkspaceEndStateLabel endState={workspaceState.endState} />
+        {workspaceState.feadsEpic ? <FeadsEpicLink epic={workspaceState.feadsEpic} /> : null}
       </div>
     );
   }
@@ -72,6 +88,11 @@ export const WorkspaceStateTimelineRow = memo(function WorkspaceStateTimelineRow
             </li>
           ))}
         </ul>
+      ) : null}
+      {workspaceState.feadsEpic ? (
+        <div className="mt-2.5">
+          <FeadsEpicLink epic={workspaceState.feadsEpic} />
+        </div>
       ) : null}
     </section>
   );

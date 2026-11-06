@@ -407,6 +407,17 @@ import {
   ExowattConnectorIssueAgentTokenInput,
   ExowattConnectorIssueAgentTokenResult,
 } from "./exowattConnectorCatalog.ts";
+import {
+  ExowattFeadsAckInput,
+  ExowattFeadsAckResult,
+  ExowattFeadsAgentwatchSnapshot,
+  ExowattFeadsConfigureInput,
+  ExowattFeadsError,
+  ExowattFeadsInboxSnapshot,
+  ExowattFeadsMyIssuesSnapshot,
+  ExowattFeadsStatus,
+  ExowattFeadsTestResult,
+} from "./exowattFeads.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import {
   ExowattThreadHubDeleteInput,
@@ -584,6 +595,14 @@ export const WS_METHODS = {
   exowattHarnessAssetToggle: "exowatt.harnessAsset.toggle",
   exowattConnectorsIssueAgentToken: "exowatt.connectors.issueAgentToken",
   exowattConnectorsReconcile: "exowatt.connectors.reconcile",
+  exowattFeadsStatus: "exowatt.feads.status",
+  exowattFeadsConfigure: "exowatt.feads.configure",
+  exowattFeadsClear: "exowatt.feads.clear",
+  exowattFeadsTest: "exowatt.feads.test",
+  exowattFeadsAgentwatch: "exowatt.feads.agentwatch",
+  exowattFeadsMyIssues: "exowatt.feads.myIssues",
+  exowattFeadsInbox: "exowatt.feads.inbox",
+  exowattFeadsAckNotifications: "exowatt.feads.ackNotifications",
   exowattThreadHubGet: "exowatt.threadHub.get",
   exowattThreadHubSubscribe: "exowatt.threadHub.subscribe",
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
@@ -940,6 +959,64 @@ export const WsExowattConnectorsReconcileRpc = Rpc.make(WS_METHODS.exowattConnec
   payload: Schema.Struct({}),
   success: ExowattConnectorAutoConnectReport,
   error: Schema.Union([ExowattConnectorError, EnvironmentAuthorizationError]),
+});
+
+// feads integration: the status stream emits the current snapshot on subscribe
+// and again whenever the configuration, the resolved actor, or the poller's
+// last result changes. Commands return the resulting status so the settings
+// card never has to guess.
+export const WsExowattFeadsStatusRpc = Rpc.make(WS_METHODS.exowattFeadsStatus, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsStatus,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsConfigureRpc = Rpc.make(WS_METHODS.exowattFeadsConfigure, {
+  payload: ExowattFeadsConfigureInput,
+  success: ExowattFeadsStatus,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattFeadsClearRpc = Rpc.make(WS_METHODS.exowattFeadsClear, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsStatus,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+export const WsExowattFeadsTestRpc = Rpc.make(WS_METHODS.exowattFeadsTest, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsTestResult,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+// The three feeds the server-side poller republishes: current snapshot on
+// subscribe, then one message per poll that changed something.
+export const WsExowattFeadsAgentwatchRpc = Rpc.make(WS_METHODS.exowattFeadsAgentwatch, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsAgentwatchSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsMyIssuesRpc = Rpc.make(WS_METHODS.exowattFeadsMyIssues, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsMyIssuesSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsInboxRpc = Rpc.make(WS_METHODS.exowattFeadsInbox, {
+  payload: Schema.Struct({}),
+  success: ExowattFeadsInboxSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsExowattFeadsAckNotificationsRpc = Rpc.make(WS_METHODS.exowattFeadsAckNotifications, {
+  payload: ExowattFeadsAckInput,
+  success: ExowattFeadsAckResult,
+  error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
 });
 
 // exowatt: the thread Hub overlay. The subscription emits the thread's entries
@@ -2188,6 +2265,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattHarnessAssetToggleRpc,
   WsExowattConnectorsIssueAgentTokenRpc,
   WsExowattConnectorsReconcileRpc,
+  WsExowattFeadsStatusRpc,
+  WsExowattFeadsConfigureRpc,
+  WsExowattFeadsClearRpc,
+  WsExowattFeadsTestRpc,
+  WsExowattFeadsAgentwatchRpc,
+  WsExowattFeadsMyIssuesRpc,
+  WsExowattFeadsInboxRpc,
+  WsExowattFeadsAckNotificationsRpc,
   WsExowattThreadHubGetRpc, // exowatt
   WsExowattThreadHubSubscribeRpc, // exowatt
   WsExowattThreadHubUpsertRpc, // exowatt

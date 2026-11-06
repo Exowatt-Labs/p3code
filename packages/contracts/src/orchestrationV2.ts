@@ -1573,6 +1573,7 @@ const OrchestrationV2WorkspaceStatePayload = Schema.Struct({
   endState: Schema.Literals(["complete", "awaiting-human", "mid-work", "blocked-approval"]),
   question: Schema.optional(Schema.String),
   openItems: Schema.Array(Schema.String),
+  feadsEpic: Schema.optional(Schema.String),
   recordedAt: Schema.String,
 });
 

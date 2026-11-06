@@ -125,6 +125,7 @@ export type WorkspaceState = {
   readonly endState: WorkspaceStateItem["payload"]["endState"];
   readonly question: string | null;
   readonly openItems: ReadonlyArray<string>;
+  readonly feadsEpic: string | null;
   readonly recordedAt: string;
 };
 
@@ -136,6 +137,7 @@ function workspaceStateFromItem(item: WorkspaceStateItem): WorkspaceState {
     endState: item.payload.endState,
     question: item.payload.question ?? null,
     openItems: item.payload.openItems,
+    feadsEpic: item.payload.feadsEpic ?? null,
     recordedAt: item.payload.recordedAt,
   };
 }

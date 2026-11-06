@@ -49,6 +49,7 @@ import {
 } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { ExowattAgentToolsSection } from "./IntegrationsSettings";
+import { ExowattFeadsSettingsSection } from "./ExowattFeadsSettings";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { searchableSetting } from "./settingsSearch";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
@@ -1665,9 +1666,10 @@ function ConnectionsSettingsContent({
     return (
       <SettingsPageContainer>
         {primarySettings}
-        {/* exowatt: P3's agent tools (a primary-environment setting) sit on Access now that
-            Settings › Integrations is gone. */}
+        {/* exowatt: P3's agent tools and the feads card (both primary-environment settings) sit
+            on Access now that Settings › Integrations is gone. */}
         {isPrimaryAccess ? <ExowattAgentToolsSection /> : null}
+        {isPrimaryAccess ? <ExowattFeadsSettingsSection /> : null}
       </SettingsPageContainer>
     );
 

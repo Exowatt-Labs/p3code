@@ -173,7 +173,7 @@ const openPhi = Effect.fnUntraced(function* (fake: FakePhi) {
     instanceId: PHI_INSTANCE_ID,
     settings: { enabled: true, binaryPath: "phi", launchArgs: "", customModels: [] },
     environment: {},
-    sessionEnvironment: Effect.succeed({ PER_SESSION_SETTING: "per-session-value" }),
+    sessionEnvironment: Effect.succeed({ FEADS_AGENT_TOKEN: "per-session-token" }),
     driver: PHI_PROVIDER,
     flavor: makePhiAdapterV2Flavor(idAllocator),
     continuationRequests: { offer: (request) => Queue.offer(offers, request).pipe(Effect.asVoid) },
@@ -311,11 +311,11 @@ describe("PhiAdapterV2", () => {
     Effect.gen(function* () {
       const fake = yield* makeFakePhi;
       yield* openPhi(fake);
-      assert.equal(fake.spawnEnv()["PER_SESSION_SETTING"], "per-session-value");
+      assert.equal(fake.spawnEnv()["FEADS_AGENT_TOKEN"], "per-session-token");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("passes captured login-shell variables to a newly launched Phi session", () =>
+  it.effect("passes captured login-shell Feads variables to a newly launched Phi session", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePhi;
       const adapter = yield* PhiAdapterV2Driver.create({
@@ -332,6 +332,8 @@ describe("PhiAdapterV2", () => {
         runtimePolicy,
       });
 
+      assert.equal(fake.spawnEnv()["FEADS_AGENT_TOKEN"], "captured-login-shell-token");
+      assert.equal(fake.spawnEnv()["FEADS_URL"], "https://feads.test.invalid");
       assert.equal(fake.spawnEnv()["LOGIN_ONLY_MCP_SETTING"], "captured");
     }).pipe(
       Effect.scoped,
@@ -339,6 +341,45 @@ describe("PhiAdapterV2", () => {
         Layer.mergeAll(
           testLayer,
           HarnessLaunchEnvironment.layerTest({
+            FEADS_AGENT_TOKEN: "captured-login-shell-token",
+            FEADS_URL: "https://feads.test.invalid",
+            LOGIN_ONLY_MCP_SETTING: "captured",
+          }),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("does not pass captured Feads credentials when Phi opts out", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const adapter = yield* PhiAdapterV2Driver.create({
+        instanceId: PHI_INSTANCE_ID,
+        displayName: undefined,
+        environment: [],
+        enabled: true,
+        config: PhiAdapterV2Driver.defaultConfig(),
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
+      yield* adapter.openSession({
+        threadId: THREAD_ID,
+        providerSessionId: SESSION_ID,
+        modelSelection: selection("default"),
+        runtimePolicy,
+      });
+
+      assert.equal(fake.spawnEnv()["PI_NO_FEADS"], "1");
+      assert.equal(fake.spawnEnv()["FEADS_AGENT_TOKEN"], undefined);
+      assert.equal(fake.spawnEnv()["FEADS_TOKEN"], undefined);
+      assert.equal(fake.spawnEnv()["LOGIN_ONLY_MCP_SETTING"], "captured");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          testLayer,
+          HarnessLaunchEnvironment.layerTest({
+            PI_NO_FEADS: "1",
+            FEADS_AGENT_TOKEN: "fake-login-token",
+            FEADS_TOKEN: "fake-legacy-token",
             LOGIN_ONLY_MCP_SETTING: "captured",
           }),
         ),
@@ -495,6 +536,7 @@ describe("PhiAdapterV2", () => {
             version: 1,
             end_state: "mid-work",
             open_items: ["  Finish tests  ", "", 42, "Push the PR"],
+            feads: { epic: "ex-123" },
             source: "tool",
           },
         },
@@ -506,6 +548,7 @@ describe("PhiAdapterV2", () => {
         assert.deepEqual(recorded.turnItem.payload, {
           endState: "mid-work",
           openItems: ["Finish tests", "Push the PR"],
+          feadsEpic: "ex-123",
           recordedAt: DateTime.formatIso(recorded.turnItem.completedAt!),
         });
         assert.equal(recorded.turnItem.status, "completed");

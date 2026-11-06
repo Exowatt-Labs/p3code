@@ -21,6 +21,7 @@ export interface PhiWorkspaceStateRecord {
   /** Contract `question`: the exact decision requested; present iff `awaiting-human`. */
   readonly question: string | undefined;
   readonly openItems: ReadonlyArray<string>;
+  readonly feadsEpic: string | undefined;
 }
 
 /** Reads a `workspace-state` record out of an `entry_appended` event, ignoring other entries. */
@@ -38,10 +39,12 @@ export function phiWorkspaceStateFromEntryAppended(
   const openItems = Array.isArray(rawOpenItems)
     ? rawOpenItems.flatMap((item) => (typeof item === "string" && item.trim() ? [item.trim()] : []))
     : [];
+  const feadsEpic = piRecordString(piRecordField(data, "feads"), "epic")?.trim();
   return {
     endState,
     question: question && question.length > 0 ? question : undefined,
     openItems,
+    feadsEpic: feadsEpic || undefined,
   };
 }
 

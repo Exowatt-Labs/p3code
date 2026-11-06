@@ -117,6 +117,8 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
+import * as FeadsBridge from "./feads/FeadsBridge.ts";
+import * as FeadsService from "./feads/FeadsService.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
@@ -131,6 +133,14 @@ import {
   WsExowattHarnessAssetToggleRpc,
   WsExowattConnectorsIssueAgentTokenRpc,
   WsExowattConnectorsReconcileRpc,
+  WsExowattFeadsStatusRpc,
+  WsExowattFeadsConfigureRpc,
+  WsExowattFeadsClearRpc,
+  WsExowattFeadsTestRpc,
+  WsExowattFeadsAgentwatchRpc,
+  WsExowattFeadsMyIssuesRpc,
+  WsExowattFeadsInboxRpc,
+  WsExowattFeadsAckNotificationsRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -703,6 +713,14 @@ const ExowattWsRpcGroup = RpcGroup.make(
   WsExowattHarnessAssetToggleRpc,
   WsExowattConnectorsIssueAgentTokenRpc,
   WsExowattConnectorsReconcileRpc,
+  WsExowattFeadsStatusRpc,
+  WsExowattFeadsConfigureRpc,
+  WsExowattFeadsClearRpc,
+  WsExowattFeadsTestRpc,
+  WsExowattFeadsAgentwatchRpc,
+  WsExowattFeadsMyIssuesRpc,
+  WsExowattFeadsInboxRpc,
+  WsExowattFeadsAckNotificationsRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -721,6 +739,14 @@ export const WsCoreRpcGroup = WsRpcGroup.omit(
   WsExowattHarnessAssetToggleRpc._tag,
   WsExowattConnectorsIssueAgentTokenRpc._tag,
   WsExowattConnectorsReconcileRpc._tag,
+  WsExowattFeadsStatusRpc._tag,
+  WsExowattFeadsConfigureRpc._tag,
+  WsExowattFeadsClearRpc._tag,
+  WsExowattFeadsTestRpc._tag,
+  WsExowattFeadsAgentwatchRpc._tag,
+  WsExowattFeadsMyIssuesRpc._tag,
+  WsExowattFeadsInboxRpc._tag,
+  WsExowattFeadsAckNotificationsRpc._tag,
   WsExowattThreadHubGetRpc._tag,
   WsExowattThreadHubSubscribeRpc._tag,
   WsExowattThreadHubUpsertRpc._tag,
@@ -3552,13 +3578,15 @@ export const layerWsRpc = (
     }),
   );
 
-// exowatt: handlers for P3's RPCs (harness MCP config, connectors, the thread
-// Hub and thread icons).
+// exowatt: handlers for P3's RPCs (harness MCP config, connectors, feads, the
+// thread Hub and thread icons).
 const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const exowattAutoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
+    const feads = yield* FeadsService.FeadsService;
+    const feadsBridge = yield* FeadsBridge.FeadsBridge;
     const threadHub = makeThreadHubRpcHandlers(yield* ExowattThreadHubStore.ExowattThreadHubStore);
     const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore;
     const harnessCliOptions = serverSettings.getSettings.pipe(
@@ -3598,6 +3626,34 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
           serverRuntimeStatePath: config.serverRuntimeStatePath,
         }),
       [WS_METHODS.exowattConnectorsReconcile]: (_input) => exowattAutoConnect.reconcileNow,
+      [WS_METHODS.exowattFeadsStatus]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feads.subscribeStatus, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsConfigure]: (input) => feads.configure(input),
+      [WS_METHODS.exowattFeadsClear]: (_input) => feads.clear(),
+      [WS_METHODS.exowattFeadsTest]: (_input) => feads.test(),
+      [WS_METHODS.exowattFeadsAgentwatch]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feadsBridge.subscribeAgentwatch, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsMyIssues]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feadsBridge.subscribeMyIssues, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsInbox]: (_input) =>
+        Stream.unwrap(
+          Effect.map(feadsBridge.subscribeInbox, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFeadsAckNotifications]: (input) => feadsBridge.ackNotifications(input),
       // exowatt: the thread Hub overlay (pin, hide, add by hand).
       [WS_METHODS.exowattThreadHubGet]: (input) => threadHub[WS_METHODS.exowattThreadHubGet](input),
       [WS_METHODS.exowattThreadHubSubscribe]: (input) =>

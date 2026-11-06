@@ -657,7 +657,7 @@ function itemSummary(
 function itemPreview(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
     case "workspace_state":
-      return item.payload.question ?? item.payload.openItems[0] ?? null;
+      return item.payload.question ?? item.payload.openItems[0] ?? item.payload.feadsEpic ?? null;
     case "reasoning":
       return item.text || null;
     case "command_execution":
@@ -2247,7 +2247,12 @@ export function buildThreadFeed(
       item.status === "pending"
     )
       continue;
-    if (item.type === "workspace_state" && item.payload.openItems.length === 0) continue;
+    if (
+      item.type === "workspace_state" &&
+      item.payload.openItems.length === 0 &&
+      !item.payload.feadsEpic
+    )
+      continue;
     if (item.type === "user_message" && foldedAnswerMessageIds.has(item.messageId)) continue;
     if (
       item.type === "run_interrupt_request" ||

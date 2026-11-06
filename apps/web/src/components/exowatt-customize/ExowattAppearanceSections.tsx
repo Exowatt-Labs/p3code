@@ -361,7 +361,7 @@ function ChatSection() {
     <SettingsSection id="exowatt-chat" title="Chat">
       <SettingsRow
         {...searchableSetting("exowatt-session-state-callouts")}
-        description="Show how Phi turns ended: the state chip and question in the chat header, and the timeline card with open items. The pending-question banner is unaffected."
+        description="Show how Phi turns ended: the state chip and question in the chat header, and the timeline card with open items and the feads epic. The pending-question banner is unaffected."
         control={
           <Switch
             aria-label="Session-state callouts"

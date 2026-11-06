@@ -1086,6 +1086,7 @@ describe("native provider presentation in the v2 timeline", () => {
         endState: "awaiting-human",
         question: "Ship it?",
         openItems: ["Review the deployment"],
+        feadsEpic: "ex-123",
         recordedAt: DateTime.formatIso(timestamp),
       },
     };
@@ -1114,7 +1115,7 @@ describe("native provider presentation in the v2 timeline", () => {
       supportsConversationRollback: false,
     });
     expect(rows).toMatchObject([
-      { kind: "workspace-state", workspaceState: { question: "Ship it?" } },
+      { kind: "workspace-state", workspaceState: { feadsEpic: "ex-123" } },
     ]);
     expect(
       deriveMessagesTimelineRows({
@@ -1122,7 +1123,7 @@ describe("native provider presentation in the v2 timeline", () => {
           visibleTurnItems: [
             visible({
               ...state,
-              payload: { ...state.payload, openItems: [] },
+              payload: { ...state.payload, openItems: [], feadsEpic: undefined },
             }),
           ],
           optimisticMessages: [],
@@ -1145,6 +1146,7 @@ describe("native provider presentation in the v2 timeline", () => {
         endState: "awaiting-human",
         question: "Ship it?",
         openItems: ["Review the deployment"],
+        feadsEpic: "ex-123",
         recordedAt: DateTime.formatIso(timestamp),
       },
     };
@@ -1165,7 +1167,7 @@ describe("native provider presentation in the v2 timeline", () => {
     expect(deriveMessagesTimelineRows({ ...input, showWorkspaceStateCallouts: false })).toEqual([]);
     expect(
       deriveMessagesTimelineRows({ ...input, showWorkspaceStateCallouts: true }),
-    ).toMatchObject([{ kind: "workspace-state", workspaceState: { question: "Ship it?" } }]);
+    ).toMatchObject([{ kind: "workspace-state", workspaceState: { feadsEpic: "ex-123" } }]);
   });
 
   it("never folds a workspace-state card under the completed turn's work", () => {

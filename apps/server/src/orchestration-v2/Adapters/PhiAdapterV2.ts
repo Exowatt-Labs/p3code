@@ -1,11 +1,12 @@
 /**
  * Exowatt: Phi (Pi's RPC protocol) on `makePiAdapterV2` under the `phi` driver, adding session-scoped
  * `set_model`, a passive durable `workspace-state` item (never a runtime question), fallback model
- * adoption with a notice, and the login-shell environment.
+ * adoption with a notice, and the login-shell environment plus a per-session Feads credential.
  */
 import { PhiSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -28,7 +29,15 @@ import {
 } from "@t3tools/provider-pi/server";
 
 import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
+import { FeadsService } from "../../feads/FeadsService.ts";
 import { phiCompactionEnvironment } from "../../provider/phi/PhiCompactionEnvironment.ts";
+import {
+  FEADS_AGENT_TOKEN_ENV,
+  LEGACY_FEADS_TOKEN_ENV,
+  phiFeadsDisabled,
+  phiFeadsEnvironment,
+  type P3FeadsCredential,
+} from "../../provider/phi/PhiFeadsEnvironment.ts";
 import {
   phiWorkspaceStateFromEntryAppended,
   type PhiWorkspaceStateRecord,
@@ -141,6 +150,7 @@ export function makePhiSessionHooks(
               endState: record.endState,
               ...(record.question ? { question: record.question } : {}),
               openItems: [...record.openItems],
+              ...(record.feadsEpic ? { feadsEpic: record.feadsEpic } : {}),
               recordedAt,
             },
           },
@@ -194,18 +204,40 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
       const harnessEnvironment = yield* HarnessLaunchEnvironment.forChild();
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+      // Optional so registry tests can build every driver without feads; the
+      // server provides it, and without it Phi falls back to the shell's token.
+      const feads = yield* Effect.serviceOption(FeadsService);
+      if (Option.isNone(feads)) {
+        yield* Effect.logWarning("Phi adapter built without FeadsService; P3 feads token unused.");
+      }
       const environment = yield* mergeProviderInstanceEnvironment(
         input.environment,
         harnessEnvironment,
       );
+      // The overlay below cannot delete inherited keys. When Phi is opted out,
+      // strip both token names from its child environment before opening any session.
+      if (phiFeadsDisabled(environment)) {
+        delete environment[FEADS_AGENT_TOKEN_ENV];
+        delete environment[LEGACY_FEADS_TOKEN_ENV];
+      }
+      const feadsCredential: Effect.Effect<P3FeadsCredential | undefined> = Option.isNone(feads)
+        ? Effect.undefined
+        : feads.value.resolvedConfig.pipe(
+            Effect.map((config) => ({ token: config.token, baseUrl: config.baseUrl })),
+          );
       return yield* makePiAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
         environment,
-        sessionEnvironment: Effect.succeed({
-          ...phiCompactionEnvironment({ environment }),
-          [PHI_MCP_BROWSER_AUTH_ENV]: "1",
-        }),
+        // Read per session, so re-configuring the feads token in Settings
+        // takes effect on the next session instead of at server restart.
+        sessionEnvironment: feadsCredential.pipe(
+          Effect.map((p3Feads) => ({
+            ...phiFeadsEnvironment({ environment, p3Feads }),
+            ...phiCompactionEnvironment({ environment }),
+            [PHI_MCP_BROWSER_AUTH_ENV]: "1",
+          })),
+        ),
         driver: PHI_PROVIDER,
         flavor: makePhiAdapterV2Flavor(idAllocator),
         continuationRequests,

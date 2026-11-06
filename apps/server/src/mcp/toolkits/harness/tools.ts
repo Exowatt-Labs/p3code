@@ -1,12 +1,20 @@
-// Exowatt distro: the harness / connector MCP toolkit, one tool per action on the
-// Customize › MCP, Skills, Plugins and Extensions pages. Inputs are those RPCs' schemas
-// verbatim. Tool names are a wire contract; keep them stable. Handlers refuse anything but a
-// human-minted `t3 agent token` session.
+// Exowatt distro: the harness / connector / feads MCP toolkit, one tool per action on the
+// Customize › MCP, Skills, Plugins and Extensions pages and the Settings › Sharing & access feads
+// card. Inputs are those RPCs' schemas verbatim. Tool names are a wire contract; keep them
+// stable. Handlers refuse anything but a human-minted `t3 agent token` session.
 import {
   ExowattConnectorAddInput,
   ExowattConnectorAddResult,
   ExowattConnectorAutoConnectReport,
   ExowattConnectorListResult,
+  ExowattFeadsAckInput,
+  ExowattFeadsAckResult,
+  ExowattFeadsAgentwatchSnapshot,
+  ExowattFeadsConfigureInput,
+  ExowattFeadsInboxSnapshot,
+  ExowattFeadsMyIssuesSnapshot,
+  ExowattFeadsStatus,
+  ExowattFeadsTestResult,
   ExowattHarnessAssetInventoryResult,
   ExowattHarnessAssetListInput,
   ExowattHarnessAssetToggleInput,
@@ -27,6 +35,8 @@ import { ChildProcessSpawner } from "effect/process";
 import * as EnvironmentAuth from "../../../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
+import * as FeadsBridge from "../../../feads/FeadsBridge.ts";
+import * as FeadsService from "../../../feads/FeadsService.ts";
 import * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchEnvironment.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -46,6 +56,8 @@ const dependencies = [
   EnvironmentAuth.EnvironmentAuth,
   ServerConfig.ServerConfig,
   ServerSettings.ServerSettingsService,
+  FeadsService.FeadsService,
+  FeadsBridge.FeadsBridge,
 ];
 
 export const HarnessMcpListTool = Tool.make("harness_mcp_list", {
@@ -135,7 +147,7 @@ export const HarnessAssetToggleTool = Tool.make("harness_asset_toggle", {
 
 export const ConnectorListTool = Tool.make("connector_list", {
   description:
-    "The Exowatt MCP connector catalog P3 offers (this P3 server itself and any other catalog entries), with the url P3 would write, whether it needs a token, which harnesses already have it configured, and which ones connector_add would accept. Read-only.",
+    "The Exowatt MCP connector catalog P3 offers (this P3 server itself, feads, team activity), with the url P3 would write, whether it needs a token, which harnesses already have it configured, and which ones connector_add would accept. Read-only.",
   parameters: Tool.EmptyParams,
   success: ExowattConnectorListResult,
   failure: HarnessToolError,
@@ -169,6 +181,104 @@ export const ConnectorReconcileTool = Tool.make("connector_reconcile", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+export const FeadsStatusTool = Tool.make("feads_status", {
+  description:
+    "Whether this P3 server is wired to feads: the base url, the actor its token resolves to, the default board, when it last reached feads, the last error, where the token came from (`environment` means P3_FEADS_TOKEN is set on the server and cannot be changed from here), and `presence`: whether this server publishes Agentwatch presence for its non-Phi threads (Phi publishes its own), how many rows feads holds, when it last accepted one, and the last failure. Never returns the token. Read-only.",
+  parameters: Tool.EmptyParams,
+  success: ExowattFeadsStatus,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Get feads integration status")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const FeadsConfigureTool = Tool.make("feads_configure", {
+  description:
+    "Point this P3 server at feads: store an agent token, and optionally a base url and default board. The token is write-only: it goes to the server's secret store and no tool ever reads it back. Pass only the fields to change; omitting `token` keeps the stored one.",
+  parameters: ExowattFeadsConfigureInput,
+  success: ExowattFeadsStatus,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Configure the feads integration")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const FeadsClearTool = Tool.make("feads_clear", {
+  description:
+    "Forget the stored feads configuration: the token, base url, and default board. The Agentwatch, My board, and inbox feeds go quiet until feads_configure runs again. A token set through P3_FEADS_TOKEN on the server is unaffected.",
+  parameters: Tool.EmptyParams,
+  success: ExowattFeadsStatus,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Clear the feads configuration")
+  .annotate(Tool.Idempotent, true);
+
+export const FeadsTestTool = Tool.make("feads_test", {
+  description:
+    "Check the stored feads credential against feads right now and report the actor it resolved to, or a stable failure code (`not_configured`, `not_identified`, `http_503`, `network`). Read-only.",
+  parameters: Tool.EmptyParams,
+  success: ExowattFeadsTestResult,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Test the feads credential")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+
+export const FeadsAgentwatchTool = Tool.make("feads_agentwatch", {
+  description:
+    "The latest Agentwatch snapshot the server holds: who is working on the board, what they hold, their runtime sessions, and the shared discussions. `available: false` means feads does not serve this route for the current token. Read-only, and served from the poller's last good result rather than a fresh fetch.",
+  parameters: Tool.EmptyParams,
+  success: ExowattFeadsAgentwatchSnapshot,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Read the feads Agentwatch snapshot")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const FeadsMyIssuesTool = Tool.make("feads_my_issues", {
+  description:
+    "The latest snapshot of the beads assigned to the actor this server's feads token resolves to, with status, board, priority, labels, and what blocks each one. Read-only, and served from the poller's last good result. Read-only.",
+  parameters: Tool.EmptyParams,
+  success: ExowattFeadsMyIssuesSnapshot,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Read my feads issues")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const FeadsInboxTool = Tool.make("feads_inbox", {
+  description:
+    "The latest feads notification inbox snapshot for this server's actor (mentions, assignments, comments on owned beads), with the unread count and a dashboard link per row. Read-only, and served from the poller's last good result.",
+  parameters: Tool.EmptyParams,
+  success: ExowattFeadsInboxSnapshot,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Read the feads inbox")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+export const FeadsAckTool = Tool.make("feads_ack", {
+  description:
+    "Acknowledge feads notifications: pass `ids` from feads_inbox, or `all: true` for every unread row. Only acknowledge what has actually been handled.",
+  parameters: ExowattFeadsAckInput,
+  success: ExowattFeadsAckResult,
+  failure: HarnessToolError,
+  dependencies,
+})
+  .annotate(Tool.Title, "Acknowledge feads notifications")
+  .annotate(Tool.Destructive, false);
+
 export const HarnessToolkit = Toolkit.make(
   HarnessMcpListTool,
   HarnessMcpAddTool,
@@ -180,4 +290,12 @@ export const HarnessToolkit = Toolkit.make(
   ConnectorListTool,
   ConnectorAddTool,
   ConnectorReconcileTool,
+  FeadsStatusTool,
+  FeadsConfigureTool,
+  FeadsClearTool,
+  FeadsTestTool,
+  FeadsAgentwatchTool,
+  FeadsMyIssuesTool,
+  FeadsInboxTool,
+  FeadsAckTool,
 );

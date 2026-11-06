@@ -472,7 +472,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "exowatt-session-state-callouts",
     title: "Session-state callouts",
     to: "/settings/customize",
-    searchTerms: ["phi chat header timeline card"],
+    searchTerms: ["phi chat header timeline card feads"],
   },
   {
     id: "exowatt-thread-signals",
@@ -1328,7 +1328,7 @@ export const SETTINGS_SEARCH_ITEMS = [
       "connections server backend local remote access administrative permissions scope pairing links qr code authorized clients sessions revoke endpoint",
     ],
   },
-  // exowatt: P3's agent tools sit on Access (Settings › Integrations is gone).
+  // exowatt: P3's agent tools and the feads card sit on Access (Settings › Integrations is gone).
   {
     id: "agent-p3-tools",
     title: "Agent P3 tools",
@@ -1354,6 +1354,30 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       "mcp agents remote connected threads link other environment ssh inbound reverse permission ceiling full access approval",
     ],
+  },
+  {
+    id: "feads-token",
+    title: "feads token",
+    to: "/settings/access",
+    searchTerms: ["feads agent token bearer fdsa board beads agentwatch tracker connect secret"],
+  },
+  {
+    id: "feads-server",
+    title: "feads server",
+    to: "/settings/access",
+    searchTerms: ["feads url dashboard address host self-hosted"],
+  },
+  {
+    id: "feads-default-board",
+    title: "feads default board",
+    to: "/settings/access",
+    searchTerms: ["feads board id forca route file beads"],
+  },
+  {
+    id: "feads-connection",
+    title: "feads connection",
+    to: "/settings/access",
+    searchTerms: ["feads test token actor who am i verify identity"],
   },
   {
     id: "linked-environments",
@@ -1464,6 +1488,7 @@ const MOVED_SECTION_ANCHORS: Readonly<Record<string, SettingsPath>> = {
   "authorized-clients": "/settings/access",
   // exowatt: P3's Integrations sections moved to Access.
   "agent-tools": "/settings/access",
+  feads: "/settings/access",
   "legacy-features": "/settings/labs",
   "text-generation": "/settings/threads",
   about: "/settings/about",

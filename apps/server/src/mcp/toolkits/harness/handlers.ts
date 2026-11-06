@@ -1,6 +1,7 @@
-// Exowatt distro: handlers for the harness / connector toolkit. Each is the body of the
-// matching WebSocket RPC in `ws.ts`. `connector_add` is the one non-passthrough: it does what
-// Customize › MCP "Add to" does (mint a token for our own `/mcp`, write one http entry).
+// Exowatt distro: handlers for the harness / connector / feads toolkit. Each is the body of
+// the matching WebSocket RPC in `ws.ts` minus the stream: a tool takes the poller's latest
+// snapshot and returns. `connector_add` is the one non-passthrough: it does what Customize
+// › MCP "Add to" does (mint a token for our own `/mcp`, write one http entry).
 import {
   EXOWATT_CONNECTOR_CATALOG,
   EXOWATT_P3_MCP_PATH,
@@ -9,6 +10,15 @@ import {
   type ExowattConnectorAutoConnectReport,
   type ExowattConnectorCatalogEntry,
   type ExowattConnectorListResult,
+  type ExowattFeadsAckInput,
+  type ExowattFeadsAckResult,
+  type ExowattFeadsAgentwatchSnapshot,
+  type ExowattFeadsConfigureInput,
+  type ExowattFeadsError,
+  type ExowattFeadsInboxSnapshot,
+  type ExowattFeadsMyIssuesSnapshot,
+  type ExowattFeadsStatus,
+  type ExowattFeadsTestResult,
   type ExowattHarnessAssetInventoryResult,
   type ExowattHarnessAssetListInput,
   type ExowattHarnessAssetToggleInput,
@@ -38,6 +48,8 @@ import * as ServerConfig from "../../../config.ts";
 import * as ExowattConnectorAutoConnect from "../../../exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "../../../exowattConnectors.ts";
 import * as ExowattHarnessConfig from "../../../exowattHarnessConfig.ts";
+import * as FeadsBridge from "../../../feads/FeadsBridge.ts";
+import * as FeadsService from "../../../feads/FeadsService.ts";
 import type * as HarnessLaunchEnvironment from "../../../provider/HarnessLaunchEnvironment.ts";
 import { readPersistedServerRuntimeState } from "../../../serverRuntimeState.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -53,7 +65,9 @@ type Deps =
   | FileSystem.FileSystem
   | EnvironmentAuth.EnvironmentAuth
   | ServerConfig.ServerConfig
-  | ServerSettings.ServerSettingsService;
+  | ServerSettings.ServerSettingsService
+  | FeadsService.FeadsService
+  | FeadsBridge.FeadsBridge;
 
 const toolError = (tool: HarnessToolName, harness: ExowattHarnessId | null, detail: string) =>
   new HarnessToolError({ tool, harness, detail });
@@ -99,6 +113,9 @@ const harnessCliOptions = Effect.gen(function* () {
 const harnessConfigError =
   (tool: HarnessToolName, harness: ExowattHarnessId | null) => (cause: ExowattHarnessConfigError) =>
     toolError(tool, harness, cause.reason);
+
+const feadsError = (tool: HarnessToolName) => (cause: ExowattFeadsError) =>
+  toolError(tool, null, cause.reason);
 
 const harnessMcpList = Effect.fn("HarnessToolkit.harness_mcp_list")(function* (
   _input: Record<string, never>,
@@ -360,6 +377,78 @@ const connectorReconcile = Effect.fn("HarnessToolkit.connector_reconcile")(funct
   return yield* autoConnect.reconcileNow;
 });
 
+const feadsStatus = Effect.fn("HarnessToolkit.feads_status")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ExowattFeadsStatus, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_status");
+  const feads = yield* FeadsService.FeadsService;
+  return yield* feads.status;
+});
+
+const feadsConfigure = Effect.fn("HarnessToolkit.feads_configure")(function* (
+  input: ExowattFeadsConfigureInput,
+): Effect.fn.Return<ExowattFeadsStatus, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_configure");
+  const feads = yield* FeadsService.FeadsService;
+  return yield* feads.configure(input).pipe(Effect.mapError(feadsError("feads_configure")));
+});
+
+const feadsClear = Effect.fn("HarnessToolkit.feads_clear")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ExowattFeadsStatus, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_clear");
+  const feads = yield* FeadsService.FeadsService;
+  return yield* feads.clear().pipe(Effect.mapError(feadsError("feads_clear")));
+});
+
+const feadsTest = Effect.fn("HarnessToolkit.feads_test")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ExowattFeadsTestResult, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_test");
+  const feads = yield* FeadsService.FeadsService;
+  return yield* feads.test().pipe(Effect.mapError(feadsError("feads_test")));
+});
+
+const feadsAgentwatch = Effect.fn("HarnessToolkit.feads_agentwatch")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ExowattFeadsAgentwatchSnapshot, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_agentwatch");
+  const bridge = yield* FeadsBridge.FeadsBridge;
+  // The subscription exists to hand the UI `changes`; a tool wants the
+  // snapshot and nothing else, so the scope closes with the call.
+  return yield* Effect.scoped(
+    Effect.map(bridge.subscribeAgentwatch, (subscription) => subscription.latest),
+  );
+});
+
+const feadsMyIssues = Effect.fn("HarnessToolkit.feads_my_issues")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ExowattFeadsMyIssuesSnapshot, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_my_issues");
+  const bridge = yield* FeadsBridge.FeadsBridge;
+  return yield* Effect.scoped(
+    Effect.map(bridge.subscribeMyIssues, (subscription) => subscription.latest),
+  );
+});
+
+const feadsInbox = Effect.fn("HarnessToolkit.feads_inbox")(function* (
+  _input: Record<string, never>,
+): Effect.fn.Return<ExowattFeadsInboxSnapshot, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_inbox");
+  const bridge = yield* FeadsBridge.FeadsBridge;
+  return yield* Effect.scoped(
+    Effect.map(bridge.subscribeInbox, (subscription) => subscription.latest),
+  );
+});
+
+const feadsAck = Effect.fn("HarnessToolkit.feads_ack")(function* (
+  input: ExowattFeadsAckInput,
+): Effect.fn.Return<ExowattFeadsAckResult, HarnessToolError, Deps> {
+  yield* requireP3Access("feads_ack");
+  const bridge = yield* FeadsBridge.FeadsBridge;
+  return yield* bridge.ackNotifications(input).pipe(Effect.mapError(feadsError("feads_ack")));
+});
+
 export const harnessHandlers = {
   harness_mcp_list: harnessMcpList,
   harness_mcp_add: harnessMcpAdd,
@@ -371,6 +460,14 @@ export const harnessHandlers = {
   connector_list: connectorList,
   connector_add: connectorAdd,
   connector_reconcile: connectorReconcile,
+  feads_status: feadsStatus,
+  feads_configure: feadsConfigure,
+  feads_clear: feadsClear,
+  feads_test: feadsTest,
+  feads_agentwatch: feadsAgentwatch,
+  feads_my_issues: feadsMyIssues,
+  feads_inbox: feadsInbox,
+  feads_ack: feadsAck,
 } satisfies Parameters<typeof HarnessToolkit.toLayer>[0];
 
 // exowatt: declared through McpToolAccess so `/mcp` registers them with an access rule.
@@ -410,4 +507,12 @@ export const HarnessToolkitHandlersLive = McpToolAccess.toLayer(HarnessToolkit, 
     refuse("connector_reconcile"),
     connectorReconcile,
   ),
+  feads_status: McpToolAccess.usesCommandCenter(refuse("feads_status"), feadsStatus),
+  feads_configure: McpToolAccess.usesCommandCenter(refuse("feads_configure"), feadsConfigure),
+  feads_clear: McpToolAccess.usesCommandCenter(refuse("feads_clear"), feadsClear),
+  feads_test: McpToolAccess.usesCommandCenter(refuse("feads_test"), feadsTest),
+  feads_agentwatch: McpToolAccess.usesCommandCenter(refuse("feads_agentwatch"), feadsAgentwatch),
+  feads_my_issues: McpToolAccess.usesCommandCenter(refuse("feads_my_issues"), feadsMyIssues),
+  feads_inbox: McpToolAccess.usesCommandCenter(refuse("feads_inbox"), feadsInbox),
+  feads_ack: McpToolAccess.usesCommandCenter(refuse("feads_ack"), feadsAck),
 } satisfies McpToolAccess.Handlers<typeof HarnessToolkit.tools>);

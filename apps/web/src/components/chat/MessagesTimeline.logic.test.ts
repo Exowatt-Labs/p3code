@@ -4559,7 +4559,7 @@ describe("shouldCollapseUserMessage", () => {
   });
 });
 
-// exowatt: Phi workspace-state hand-back card.
+// exowatt: Phi workspace-state hand-back card (docs/internals/exowatt-delta.md).
 describe("workspace-state rows", () => {
   const runId = RunId.make("turn-ws");
   const rows = (
@@ -4606,6 +4606,7 @@ describe("workspace-state rows", () => {
             endState: "awaiting-human",
             question: "Merge the PR?",
             openItems: [],
+            feadsEpic: null,
             recordedAt: "2026-01-01T00:00:07Z",
             ...workspaceState,
           },
@@ -4625,18 +4626,19 @@ describe("workspace-state rows", () => {
     });
   const rowIds = (...args: Parameters<typeof rows>) => rows(...args).map((row) => row.id);
   const showsQuestion = (replyText: string) => {
-    const row = rows({ openItems: ["Review the PR"] }, {}, replyText).find(
+    const row = rows({ feadsEpic: "p3-123" }, {}, replyText).find(
       (candidate) => candidate.kind === "workspace-state",
     );
     return row?.kind === "workspace-state" ? row.showQuestion : undefined;
   };
 
-  it("shows the card after the folded turn when it has open items", () => {
+  it("shows the card after the folded turn when it has open items or an epic", () => {
     const expected = ["turn-fold:turn-ws", "assistant-entry", "workspace-state-entry"];
     expect(rowIds({ openItems: ["Review the PR"] })).toEqual(expected);
+    expect(rowIds({ feadsEpic: "p3-123" })).toEqual(expected);
   });
 
-  it("hides the card without open items, or when callouts are off", () => {
+  it("hides the card without open items or an epic, or when callouts are off", () => {
     expect(rowIds({})).not.toContain("workspace-state-entry");
     expect(
       rowIds({ openItems: ["Review the PR"] }, { showWorkspaceStateCallouts: false }),

@@ -211,7 +211,7 @@ describe("searchSettings", () => {
   });
 
   // exowatt: Appearance lives in Settings › Customize; P3 hides Guest links; P3's Experimental
-  // switches sit in Labs and its agent tools on Access.
+  // switches sit in Labs and its agent tools and feads card on Access.
   it("routes P3's settings to their pages and hides the rows P3 does not ship", () => {
     expect(searchSettings("theme")[0]).toMatchObject({ id: "theme", to: "/settings/customize" });
     expect(searchSettings("render math")[0]).toMatchObject({
@@ -229,6 +229,10 @@ describe("searchSettings", () => {
     });
     expect(searchSettings("agent p3 tools")[0]).toMatchObject({
       id: "agent-p3-tools",
+      to: "/settings/access",
+    });
+    expect(searchSettings("feads token")[0]).toMatchObject({
+      id: "feads-token",
       to: "/settings/access",
     });
   });
@@ -389,7 +393,7 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/appearance", "theme")).toBe("/settings/customize");
     expect(movedSettingsPath("/settings/appearance", "")).toBe("/settings/customize");
     expect(movedSettingsPath("/settings/integrations", "agent-p3-tools")).toBe("/settings/access");
-    expect(movedSettingsPath("/settings/integrations", "agent-tools")).toBe("/settings/access");
+    expect(movedSettingsPath("/settings/integrations", "feads")).toBe("/settings/access");
   });
 
   it("leaves current pages alone", () => {

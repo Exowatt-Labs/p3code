@@ -1,5 +1,5 @@
-// Exowatt distro: MCP tool contracts for the harness and connector toolkit (what the Customize
-// pages do), reusing the WebSocket RPC schemas. They reconfigure harnesses and
+// Exowatt distro: MCP tool contracts for the harness, connector and feads toolkit (what the Customize
+// pages and the feads card do), reusing the WebSocket RPC schemas. They reconfigure harnesses and
 // mint credentials, so only a human-minted `t3 agent token` session may call them; an in-app
 // provider session gets `HarnessToolError`.
 import * as Schema from "effect/Schema";
@@ -53,7 +53,7 @@ export const ExowattConnectorAddInput = Schema.Struct({
   token: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "Bearer token for a `user-token` connector. Written into the harness config as an Authorization header and not stored by P3. Ignored for other connectors.",
+        "Bearer token for a `user-token` connector, e.g. a feads agent token. Written into the harness config as an Authorization header and not stored by P3. Ignored for other connectors.",
     }),
   ),
   label: Schema.optionalKey(
@@ -100,6 +100,14 @@ export const HarnessToolName = Schema.Literals([
   "connector_list",
   "connector_add",
   "connector_reconcile",
+  "feads_status",
+  "feads_configure",
+  "feads_clear",
+  "feads_test",
+  "feads_agentwatch",
+  "feads_my_issues",
+  "feads_inbox",
+  "feads_ack",
 ]);
 export type HarnessToolName = typeof HarnessToolName.Type;
 

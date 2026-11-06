@@ -64,6 +64,7 @@ it("shows Phi workspace hand-backs with open items without cluttering empty ones
     payload: {
       endState: "mid-work",
       openItems: ["Finish the rollout"],
+      feadsEpic: "ex-123",
       recordedAt: "2026-09-04T12:00:00.000Z",
     },
   };
@@ -73,7 +74,12 @@ it("shows Phi workspace hand-backs with open items without cluttering empty ones
   expect(activity?.summary).toBe("Session state: mid work");
   expect(activity?.detail).toContain("Finish the rollout");
   expect(
-    buildThreadFeed([projected({ ...state, payload: { ...state.payload, openItems: [] } }, 0)]),
+    buildThreadFeed([
+      projected(
+        { ...state, payload: { ...state.payload, openItems: [], feadsEpic: undefined } },
+        0,
+      ),
+    ]),
   ).toEqual([]);
 });
 
