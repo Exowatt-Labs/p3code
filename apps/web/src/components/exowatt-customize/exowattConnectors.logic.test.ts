@@ -24,27 +24,6 @@ function entry(id: ExowattConnectorCatalogEntry["id"]): ExowattConnectorCatalogE
   return found;
 }
 
-/** Sample hosted entries; the shipped catalog only has P3 itself. */
-const tokenEntry: ExowattConnectorCatalogEntry = {
-  ...entry("p3"),
-  serverName: "board",
-  title: "Board",
-  url: "https://board.example.com/mcp",
-  auth: {
-    kind: "user-token",
-    fieldLabel: "board token",
-    placeholder: "tok_…",
-    help: "From the board's settings.",
-  },
-};
-const openEntry: ExowattConnectorCatalogEntry = {
-  ...entry("p3"),
-  serverName: "activity",
-  title: "Activity",
-  url: "https://activity.example.com/mcp",
-  auth: { kind: "none" },
-};
-
 function server(url: string): ExowattMcpServer {
   return {
     id: `phi:${url}`,
@@ -79,8 +58,8 @@ function inventory(
 describe("normalizeMcpUrl", () => {
   it("ignores case and a trailing slash", () => {
     assert.equal(
-      normalizeMcpUrl("HTTPS://Board.Example.com/mcp/"),
-      normalizeMcpUrl("https://board.example.com/mcp"),
+      normalizeMcpUrl("HTTPS://Feads.Apps.Exowatt.com/mcp/"),
+      normalizeMcpUrl("https://feads.apps.exowatt.com/mcp"),
     );
   });
 
@@ -104,7 +83,7 @@ describe("normalizeMcpUrl", () => {
 
 describe("resolveConnectorUrl", () => {
   it("uses the catalog URL when the connector is remote", () => {
-    assert.equal(resolveConnectorUrl(tokenEntry, null), "https://board.example.com/mcp");
+    assert.equal(resolveConnectorUrl(entry("feads"), null), "https://feads.apps.exowatt.com/mcp");
   });
 
   it("builds p3's URL from the server origin", () => {
@@ -123,8 +102,8 @@ describe("isConnectorInInventory", () => {
   it("matches an entry already written by hand", () => {
     assert.equal(
       isConnectorInInventory(
-        inventory("phi", { servers: [server("https://board.example.com/mcp/")] }),
-        "https://board.example.com/mcp",
+        inventory("phi", { servers: [server("https://feads.apps.exowatt.com/mcp/")] }),
+        "https://feads.apps.exowatt.com/mcp",
       ),
       true,
     );
@@ -134,7 +113,7 @@ describe("isConnectorInInventory", () => {
     assert.equal(
       isConnectorInInventory(
         inventory("phi", { servers: [server("https://mcp.monday.com/mcp")] }),
-        "https://board.example.com/mcp",
+        "https://feads.apps.exowatt.com/mcp",
       ),
       false,
     );
@@ -144,8 +123,8 @@ describe("isConnectorInInventory", () => {
 describe("connectorHarnessActions", () => {
   it("offers a button per harness that can be written to", () => {
     const actions = connectorHarnessActions({
-      entry: openEntry,
-      url: "https://activity.example.com/mcp",
+      entry: entry("team-activity"),
+      url: "https://team-activity.mcp.exowatt.com/mcp",
       inventories: [inventory("phi"), inventory("cursor")],
     });
 
@@ -157,8 +136,8 @@ describe("connectorHarnessActions", () => {
 
   it("skips harnesses that cannot be added to", () => {
     const actions = connectorHarnessActions({
-      entry: openEntry,
-      url: "https://activity.example.com/mcp",
+      entry: entry("team-activity"),
+      url: "https://team-activity.mcp.exowatt.com/mcp",
       inventories: [inventory("phi", { supportsAdd: false }), inventory("cursor")],
     });
 
@@ -170,9 +149,9 @@ describe("connectorHarnessActions", () => {
 
   it("reports a connector that is already there", () => {
     const actions = connectorHarnessActions({
-      entry: tokenEntry,
-      url: "https://board.example.com/mcp",
-      inventories: [inventory("phi", { servers: [server("https://board.example.com/mcp")] })],
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
+      inventories: [inventory("phi", { servers: [server("https://feads.apps.exowatt.com/mcp")] })],
     });
 
     assert.equal(actions[0]?.state.kind, "added");
@@ -180,20 +159,27 @@ describe("connectorHarnessActions", () => {
 
   it("refuses a token-bearing connector on a harness with nowhere to keep the token", () => {
     const actions = connectorHarnessActions({
-      entry: tokenEntry,
-      url: "https://board.example.com/mcp",
+      entry: entry("fluxbots"),
+      url: "https://fluxbots.dev.exowatt.com/mcp",
       inventories: [inventory("codex", { supportsHttpHeaders: false })],
     });
 
     const state = actions[0]?.state;
     assert.equal(state?.kind, "unavailable");
     assert.match(state?.kind === "unavailable" ? state.reason : "", /by hand/);
+
+    const feadsActions = connectorHarnessActions({
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
+      inventories: [inventory("codex", { supportsHttpHeaders: false })],
+    });
+    assert.equal(feadsActions[0]?.state.kind, "unavailable");
   });
 
   it("names every blocked harness in one sentence", () => {
     const actions = connectorHarnessActions({
-      entry: tokenEntry,
-      url: "https://board.example.com/mcp",
+      entry: entry("feads"),
+      url: "https://feads.apps.exowatt.com/mcp",
       inventories: [
         inventory("codex", { label: "Codex", supportsHttpHeaders: false }),
         inventory("grok", { label: "Grok", supportsHttpHeaders: false }),
@@ -212,8 +198,8 @@ describe("connectorHarnessActions", () => {
     assert.equal(
       connectorUnavailableSummary(
         connectorHarnessActions({
-          entry: openEntry,
-          url: "https://activity.example.com/mcp",
+          entry: entry("team-activity"),
+          url: "https://team-activity.mcp.exowatt.com/mcp",
           inventories: [inventory("phi")],
         }),
       ),
@@ -223,8 +209,8 @@ describe("connectorHarnessActions", () => {
 
   it("still offers a tokenless connector on a harness without headers", () => {
     const actions = connectorHarnessActions({
-      entry: openEntry,
-      url: "https://activity.example.com/mcp",
+      entry: entry("team-activity"),
+      url: "https://team-activity.mcp.exowatt.com/mcp",
       inventories: [inventory("codex", { supportsHttpHeaders: false })],
     });
 
@@ -243,30 +229,30 @@ describe("connectorHarnessActions", () => {
 });
 
 describe("buildConnectorAddInput", () => {
-  it("writes a user token as an Authorization header", () => {
+  it("writes the FluxBots token as an Authorization header", () => {
     const input = buildConnectorAddInput({
-      entry: tokenEntry,
+      entry: entry("fluxbots"),
       harness: "phi",
-      url: "https://board.example.com/mcp",
-      token: "  tok_secret  ",
+      url: "https://fluxbots.dev.exowatt.com/mcp",
+      token: "  fxb_secret  ",
     });
 
     assert.deepEqual(input, {
       harness: "phi",
-      name: "board",
+      name: "fluxbots",
       transport: "http",
-      url: "https://board.example.com/mcp",
+      url: "https://fluxbots.dev.exowatt.com/mcp",
       args: [],
       env: [],
-      headers: [{ name: "Authorization", value: "Bearer tok_secret" }],
+      headers: [{ name: "Authorization", value: "Bearer fxb_secret" }],
     });
   });
 
   it("omits headers entirely when there is no token", () => {
     const input = buildConnectorAddInput({
-      entry: openEntry,
+      entry: entry("team-activity"),
       harness: "cursor",
-      url: "https://activity.example.com/mcp",
+      url: "https://team-activity.mcp.exowatt.com/mcp",
     });
 
     assert.equal("headers" in input, false);

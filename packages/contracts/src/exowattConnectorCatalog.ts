@@ -1,15 +1,14 @@
 /**
  * Exowatt distro: the static MCP connector catalog in Customize › MCP. Plain data, the same for
  * every install, so the client renders it without a round trip; add an entry by appending to
- * `EXOWATT_CONNECTOR_CATALOG` (and its id to `ExowattConnectorId`). Only the server origin and
- * the minted token come from the server.
+ * `EXOWATT_CONNECTOR_CATALOG`. Only the server origin and the minted token come from the server.
  */
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ExowattHarnessId } from "./exowattHarnessConfig.ts";
 
-export const ExowattConnectorId = Schema.Literals(["p3"]);
+export const ExowattConnectorId = Schema.Literals(["p3", "feads", "team-activity", "fluxbots"]);
 export type ExowattConnectorId = typeof ExowattConnectorId.Type;
 
 /**
@@ -51,6 +50,41 @@ export const EXOWATT_CONNECTOR_CATALOG: ReadonlyArray<ExowattConnectorCatalogEnt
     description: "Let a coding agent drive P3: threads, transcripts, summaries.",
     url: null,
     auth: { kind: "p3-agent-token", tokenLabel: "coding-agent" },
+  },
+  {
+    id: "feads",
+    serverName: "feads",
+    title: "feads",
+    description: "Exowatt's shared work board for agents and humans.",
+    url: "https://feads.apps.exowatt.com/mcp",
+    auth: {
+      kind: "user-token",
+      fieldLabel: "feads agent token",
+      placeholder: "fdsa_…",
+      help: "From the feads dashboard under Agents; P3 writes it into the harness config and does not keep a copy.",
+    },
+  },
+  {
+    id: "team-activity",
+    serverName: "team-activity",
+    title: "Team activity",
+    description: "Daily team activity from feads and GitHub.",
+    url: "https://team-activity.mcp.exowatt.com/mcp",
+    auth: { kind: "none" },
+  },
+  {
+    id: "fluxbots",
+    serverName: "fluxbots",
+    title: "FluxBots",
+    description:
+      "Talk to your FluxBots, read their threads, and create tickets and routines from a coding session.",
+    url: "https://fluxbots.dev.exowatt.com/mcp",
+    auth: {
+      kind: "user-token",
+      fieldLabel: "FluxBots personal token",
+      placeholder: "fxb_…",
+      help: "Mint it in Lightspeed → Agents → Connect; P3 writes it into the selected harness's MCP config as an Authorization header and keeps no copy; revoke it in Lightspeed.",
+    },
   },
 ];
 

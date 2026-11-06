@@ -64,23 +64,21 @@ function threadRow(overrides: Partial<McpAuthServerRow> & { name: string }): Mcp
   return { status: "connected", detail: null, failedInThread: false, ...overrides };
 }
 
-// Sample hosted entries: the shipped catalog only knows P3 itself, so their ids are stand-ins.
-const sampleId = (id: string) => id as ExowattConnectorCatalogEntry["id"];
 const catalog: readonly ExowattConnectorCatalogEntry[] = [
   {
-    id: sampleId("board"),
-    serverName: "board",
-    title: "Board",
+    id: "feads",
+    serverName: "feads",
+    title: "feads",
     description: "Shared work board.",
-    url: "https://board.example.com/mcp",
-    auth: { kind: "user-token", fieldLabel: "token", placeholder: "tok_", help: "help" },
+    url: "https://feads.apps.exowatt.com/mcp",
+    auth: { kind: "user-token", fieldLabel: "token", placeholder: "fdsa_", help: "help" },
   },
   {
-    id: sampleId("updates"),
-    serverName: "updates",
+    id: "team-activity",
+    serverName: "team-activity",
     title: "Team activity",
     description: "What the team shipped.",
-    url: "https://updates.example.com/mcp",
+    url: "https://team.apps.exowatt.com/mcp",
     auth: { kind: "none" },
   },
 ];
@@ -196,12 +194,14 @@ describe("buildHubConnectors", () => {
       inventories: [
         inventory({
           harness: "claude",
-          servers: [server("board", { url: "https://board.example.com/mcp" })],
+          servers: [server("feads", { url: "https://feads.apps.exowatt.com/mcp" })],
         }),
       ],
     });
-    expect(model.rows.find((row) => row.name === "board")?.connectorId).toBe("board");
-    expect(model.available.map((row) => [row.name, row.action.kind])).toEqual([["updates", "add"]]);
+    expect(model.rows.find((row) => row.name === "feads")?.connectorId).toBe("feads");
+    expect(model.available.map((row) => [row.name, row.action.kind])).toEqual([
+      ["team-activity", "add"],
+    ]);
   });
 
   it("asks for a token when the catalog entry needs one", () => {
@@ -210,8 +210,8 @@ describe("buildHubConnectors", () => {
       inventories: [inventory({ harness: "claude", servers: [] })],
     });
     expect(model.available.map((row) => [row.name, row.action.kind])).toEqual([
-      ["board", "add-token"],
-      ["updates", "add"],
+      ["feads", "add-token"],
+      ["team-activity", "add"],
     ]);
   });
 
@@ -259,7 +259,7 @@ describe("healthy vs disabled vs catalog", () => {
     expect(model.healthy.map((row) => row.name)).toEqual(["a", "b"]);
     expect(model.healthyCount).toBe(2);
     expect(model.disabled.map((row) => row.name)).toEqual(["off"]);
-    expect(model.available.map((row) => row.name)).toEqual(["board", "updates"]);
+    expect(model.available.map((row) => row.name)).toEqual(["feads", "team-activity"]);
     // Catalog rows are never healthy, and a disabled server is not connected.
     expect(model.healthy.some((row) => row.status === "not-added")).toBe(false);
     expect(model.healthy.some((row) => row.status === "disabled")).toBe(false);

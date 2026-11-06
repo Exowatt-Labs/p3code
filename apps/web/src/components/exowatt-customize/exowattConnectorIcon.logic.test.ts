@@ -56,7 +56,18 @@ describe("resolveConnectorGlyph", () => {
     assert.equal(resolveConnectorGlyph({ name: "claude.ai Box" }).kind, "brand");
   });
 
-  it("recognises this P3 server", () => {
+  it("recognises Exowatt's own servers and this P3 server", () => {
+    assert.deepEqual(
+      resolveConnectorGlyph({
+        name: "claude.ai Platform Ops",
+        url: "https://platform-ops.mcp.exowatt.com/mcp",
+      }),
+      { kind: "exowatt", title: "Platform Ops" },
+    );
+    assert.deepEqual(resolveConnectorGlyph({ name: "feads", url: null }), {
+      kind: "exowatt",
+      title: "feads",
+    });
     assert.deepEqual(resolveConnectorGlyph({ name: "p3", url: "http://127.0.0.1:3773/mcp" }), {
       kind: "p3",
       title: "p3",

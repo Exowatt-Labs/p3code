@@ -6,16 +6,22 @@ import { EXOWATT_CONNECTOR_CATALOG, ExowattConnectorId } from "./exowattConnecto
 const isConnectorId = Schema.is(ExowattConnectorId);
 
 describe("EXOWATT_CONNECTOR_CATALOG", () => {
-  it("describes P3's own connector", () => {
-    const p3 = EXOWATT_CONNECTOR_CATALOG.find((entry) => entry.id === "p3");
+  it("describes the FluxBots hosted connector", () => {
+    const fluxbots = EXOWATT_CONNECTOR_CATALOG.find((entry) => entry.id === "fluxbots");
 
-    assert.deepStrictEqual(p3, {
-      id: "p3",
-      serverName: "p3",
-      title: "P3 Code",
-      description: "Let a coding agent drive P3: threads, transcripts, summaries.",
-      url: null,
-      auth: { kind: "p3-agent-token", tokenLabel: "coding-agent" },
+    assert.deepStrictEqual(fluxbots, {
+      id: "fluxbots",
+      serverName: "fluxbots",
+      title: "FluxBots",
+      description:
+        "Talk to your FluxBots, read their threads, and create tickets and routines from a coding session.",
+      url: "https://fluxbots.dev.exowatt.com/mcp",
+      auth: {
+        kind: "user-token",
+        fieldLabel: "FluxBots personal token",
+        placeholder: "fxb_…",
+        help: "Mint it in Lightspeed → Agents → Connect; P3 writes it into the selected harness's MCP config as an Authorization header and keeps no copy; revoke it in Lightspeed.",
+      },
     });
   });
 

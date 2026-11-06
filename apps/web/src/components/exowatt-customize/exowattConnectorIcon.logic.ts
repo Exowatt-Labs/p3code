@@ -36,6 +36,8 @@ const CLAUDE_AI_CONNECTOR_PREFIX = "claude.ai ";
 export type ExowattConnectorGlyph =
   /** A brand mark: `path` is a 24×24 SVG path, `hex` the brand color without `#`. */
   | { readonly kind: "brand"; readonly title: string; readonly hex: string; readonly path: string }
+  /** One of Exowatt's own servers (`*.exowatt.com`, feads, team activity). */
+  | { readonly kind: "exowatt"; readonly title: string }
   /** This P3 server itself. */
   | { readonly kind: "p3"; readonly title: string }
   /** No mark on file: a one- or two-letter tile from the name. */
@@ -93,6 +95,8 @@ const BRAND_RULES: ReadonlyArray<BrandRule> = [
   },
 ];
 
+const EXOWATT_HOSTS = ["exowatt.com"] as const;
+const EXOWATT_NAMES = new Set(["feads", "team-activity", "team activity", "fluxbots", "exowatt"]);
 const P3_NAMES = new Set(["p3", "p3 code", "t3-code", "t3code"]);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
@@ -155,6 +159,9 @@ export function resolveConnectorGlyph(input: {
     if (hostMatches(hostname, rule.hosts ?? []) || nameMatches(lowered, rule.names ?? [])) {
       return { kind: "brand", title, hex: rule.icon.hex, path: rule.icon.path };
     }
+  }
+  if (hostMatches(hostname, EXOWATT_HOSTS) || EXOWATT_NAMES.has(lowered)) {
+    return { kind: "exowatt", title };
   }
   return { kind: "monogram", title, letters: connectorMonogram(title) };
 }

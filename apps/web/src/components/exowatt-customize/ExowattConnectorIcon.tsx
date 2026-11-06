@@ -8,6 +8,16 @@ import {
 /** P3's own mark, served from the web app's public directory. */
 const P3_ICON_URL = "/favicon-32x32.png";
 
+function ExowattMark({ className }: { readonly className?: string }) {
+  // A plain "E" in the tile: the brand mark itself is not in this bundle, and
+  // a monogram in the foreground color reads the same way in both themes.
+  return (
+    <span className={cn("text-2xs font-semibold tracking-tight", className)} aria-hidden>
+      E
+    </span>
+  );
+}
+
 function GlyphBody({ glyph }: { readonly glyph: ExowattConnectorGlyph }) {
   switch (glyph.kind) {
     case "brand": {
@@ -26,6 +36,8 @@ function GlyphBody({ glyph }: { readonly glyph: ExowattConnectorGlyph }) {
     }
     case "p3":
       return <img src={P3_ICON_URL} alt="" className="size-4 rounded-xs" draggable={false} />;
+    case "exowatt":
+      return <ExowattMark />;
     case "monogram":
       return (
         <span className="text-3xs font-semibold tracking-tight" aria-hidden>
@@ -37,8 +49,8 @@ function GlyphBody({ glyph }: { readonly glyph: ExowattConnectorGlyph }) {
 
 /**
  * Exowatt distro: the tile in front of a connector row on Customize › MCP: a brand mark, P3's
- * icon for this server, or initials. Decorative (the row title carries the name), so it is
- * hidden from assistive technology.
+ * icon for this server, "E" for Exowatt's servers, or initials. Decorative (the row title
+ * carries the name), so it is hidden from assistive technology.
  */
 export function ExowattConnectorIcon({
   name,
