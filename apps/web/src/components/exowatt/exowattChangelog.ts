@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
+    items: [],
+  },
+  {
+    version: "0.1.3-exowatt.220",
+    date: "2026-11-06",
+    upstream: "0.1.3",
     items: [
       "Fixed: links between your environments (Agents reach my other environments) were never saved, so agents could not reach a connected devbox. The inbound setting can now only be changed on This device, where it applies.",
     ],
