@@ -1183,15 +1183,21 @@ const PEER_INBOUND_VALUES = Object.keys(PEER_INBOUND_LABELS) as ReadonlyArray<Ex
 const isPeerInbound = (value: unknown): value is ExowattPeerInbound =>
   PEER_INBOUND_VALUES.includes(value as ExowattPeerInbound);
 
-// Exowatt: the receiving side's gate and ceiling for *reverse* links (an SSH-connected
-// environment reaching back into this desktop's machine over its tunnel's reverse socket), so
-// it is only ever written to the one selected environment, never "All". It never gates "Agents
-// reach my other environments" above, which is the forward direction.
+// Exowatt: the receiving side's gate and ceiling for *reverse* links, written to one selected
+// environment, never "All"; never gates "Agents reach my other environments" above. Reverse
+// links only ever land on the primary environment (PeerEnvironmentLinkCoordinator reads only
+// `primaryServerSettingsAtom`), so this stays editable only when the primary one is selected.
 function PeerInboundSetting() {
   const { scope, connectedEnvironments, selectScope } = useSettingsScope();
   const inbound = useScopedSettings((settings) => settings.exowattPeerInbound);
   const updateSettings = useUpdateScopedSettings();
+  const primaryEnvironment = usePrimaryEnvironment();
   const single = scope.kind === "environment";
+  const isPrimarySelected =
+    single &&
+    primaryEnvironment !== null &&
+    scope.environmentId === primaryEnvironment.environmentId;
+  const editable = single && isPrimarySelected;
   const accepting = connectedEnvironments.flatMap((environment) => {
     const level = environment.serverConfig?.settings.exowattPeerInbound ?? "off";
     return level === "off" ? [] : [{ environment, level }];
@@ -1205,7 +1211,26 @@ function PeerInboundSetting() {
       title="Agents from my other environments may act here"
       description={
         single ? (
-          "Lets agents on an SSH-connected environment (reached back over its tunnel) list, read, message and start threads on this environment, at most at this level. This only matters on the machine running the desktop app, never on an SSH-connected environment itself, and it never affects Agents reach my other environments above."
+          isPrimarySelected ? (
+            "Lets agents on an SSH-connected environment (reached back over its tunnel) list, read, message and start threads on this environment, at most at this level. This only matters on the machine running the desktop app, never on an SSH-connected environment itself, and it never affects Agents reach my other environments above."
+          ) : (
+            <>
+              Only applies on the machine running the desktop app.{" "}
+              {primaryEnvironment !== null ? (
+                <>
+                  Select{" "}
+                  <Button
+                    variant="link"
+                    size="micro"
+                    onClick={() => selectScope({ machine: primaryEnvironment.environmentId })}
+                  >
+                    This device ({primaryEnvironment.label})
+                  </Button>{" "}
+                  to change it.
+                </>
+              ) : null}
+            </>
+          )
         ) : (
           <>
             Set per environment.{" "}
@@ -1235,10 +1260,10 @@ function PeerInboundSetting() {
       }
       control={
         <Select
-          disabled={!single}
+          disabled={!editable}
           value={single ? inbound : null}
           onValueChange={(value) => {
-            if (single && isPeerInbound(value)) updateSettings({ exowattPeerInbound: value });
+            if (editable && isPeerInbound(value)) updateSettings({ exowattPeerInbound: value });
           }}
         >
           <SelectTrigger
