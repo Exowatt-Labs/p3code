@@ -1,0 +1,82 @@
+# Build-only check of the P3 desktop DMG for a pull request, without publishing anything.
+# Add the `dmg-check` label to a PR (a base move, a desktop or packaging change) to run it;
+# the unsigned arm64 DMG is uploaded as a run artifact.
+name: DMG Check
+
+on:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exowatt-dmg-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    name: Build unsigned arm64 DMG
+    if: contains(github.event.pull_request.labels.*.name, 'dmg-check')
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - name: Cache Electron downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: p3-electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/desktop/package.json') }}
+
+      - name: Install desktop dependencies
+        run: vp install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+
+      - name: Cache resource monitor
+        id: resource_monitor_cache
+        uses: actions/cache@v6
+        with:
+          path: native/resource-monitor/target/aarch64-apple-darwin/release/t3-resource-monitor
+          key: p3-resource-monitor-aarch64-apple-darwin-${{ hashFiles('native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/src/**') }}
+
+      - name: Set up Rust
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Build unsigned arm64 DMG
+        env:
+          T3CODE_DESKTOP_SIGNED: "false"
+          T3CODE_DESKTOP_DMG_ONLY: "true"
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: ${{ steps.resource_monitor_cache.outputs.cache-hit == 'true' }}
+          T3CODE_DESKTOP_VERSION: 0.0.0-dev.dmgcheck.${{ github.run_number }}
+          T3CODE_DESKTOP_VERBOSE: "true"
+        run: vp run dist:desktop:dmg:arm64
+
+      - name: Collect DMG and server tarball
+        run: |
+          set -euo pipefail
+          DMG="$(find . -name '*.dmg' -not -path '*/node_modules/*' | head -1)"
+          [ -n "${DMG}" ] || { echo "No DMG produced by the build." >&2; exit 1; }
+          mkdir -p dmg-check
+          cp "${DMG}" dmg-check/
+          find "$(dirname "${DMG}")" -maxdepth 1 -name 't3-*.tgz' -exec cp {} dmg-check/ \;
+          ls -la dmg-check
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: p3-code-dmg-check-${{ github.event.pull_request.number }}
+          path: dmg-check/
+          if-no-files-found: error
+          retention-days: 7
