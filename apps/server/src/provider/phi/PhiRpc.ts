@@ -20,8 +20,9 @@ export interface PhiDistribution {
   readonly installerUrl: string | undefined;
 }
 export const PHI_DISTRIBUTION: PhiDistribution = {
-  versionsManifestUrl: undefined,
-  installerUrl: undefined,
+  // exowatt: Exowatt's Phi builds and their versions feed.
+  versionsManifestUrl: "https://forca.apps.exowatt.com/downloads/versions.json",
+  installerUrl: "https://forca.apps.exowatt.com/downloads/phi-install.sh",
 };
 export const DEFAULT_PHI_BINARY = "phi";
 
