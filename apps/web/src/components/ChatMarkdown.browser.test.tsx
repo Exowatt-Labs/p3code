@@ -433,6 +433,16 @@ describe("ChatMarkdown inline code selection", () => {
   });
 });
 
+describe("ChatMarkdown retired generated-UI fences", () => {
+  it("renders an old p3-ui block as an ordinary code block", async () => {
+    setup();
+    await using screen = await renderText('```p3-ui\n{"root":"r","elements":{}}\n```');
+    await expect
+      .poll(() => screen.container.querySelector("pre code")?.textContent ?? "")
+      .toContain('"root":"r"');
+  });
+});
+
 describe("ChatMarkdown Windows file links", () => {
   const environmentId = EnvironmentId.make("env-windows");
   const renderWindows = (text: string, parseRawHtml: boolean) =>
