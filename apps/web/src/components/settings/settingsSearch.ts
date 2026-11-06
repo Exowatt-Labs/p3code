@@ -382,18 +382,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["phi chat header timeline card feads"],
   },
   {
-    id: "exowatt-orchestrator-tab",
-    title: "Orchestrator tab",
-    to: "/settings/beta",
-    searchTerms: ["experimental signals board"],
-  },
-  {
-    id: "exowatt-thread-signals",
-    title: "Thread signals for agents",
-    to: "/settings/beta",
-    searchTerms: ["experimental mcp t3_signal_emit orchestrator"],
-  },
-  {
     id: "project-grouping",
     title: "Merge repositories across environments",
     to: "/settings/general",

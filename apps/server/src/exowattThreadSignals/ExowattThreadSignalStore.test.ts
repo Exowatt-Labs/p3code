@@ -2,8 +2,7 @@ import { ThreadId } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
@@ -65,22 +64,17 @@ describe("ExowattThreadSignalStore", () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
-  it.effect("subscribe emits the open set now and after each change", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
-        yield* store.emit({ threadId: THREAD_A, lane: "yellow", title: "first" });
-        const received = yield* Queue.unbounded<ReadonlyArray<string>>();
-        yield* store.subscribe().pipe(
-          Stream.runForEach((snapshot) => Queue.offer(received, titles(snapshot.signals))),
-          Effect.forkScoped,
-        );
-        assert.deepStrictEqual(yield* Queue.take(received), ["first"]);
-        const second = yield* store.emit({ threadId: THREAD_B, lane: "green", title: "second" });
-        assert.deepStrictEqual(yield* Queue.take(received), ["first", "second"]);
-        yield* store.ack({ ids: [second.id] });
-        assert.deepStrictEqual(yield* Queue.take(received), ["first"]);
-      }),
-    ).pipe(Effect.provide(TestLayer)),
+  it.effect("skips panels left by the removed t3_ui_render", () =>
+    Effect.gen(function* () {
+      const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO exowatt_thread_signals (signal_id, thread_id, lane, title, detail, links, ui, created_at, acked_at)
+        VALUES ('old-panel', ${THREAD_A}, 'ui', 'Weekend plan', NULL, '[]', '{}', '2026-10-25T00:00:00.000Z', NULL)
+      `;
+      yield* store.emit({ threadId: THREAD_A, lane: "green", title: "done" });
+      assert.deepStrictEqual(titles(yield* store.list({})), ["done"]);
+      assert.deepStrictEqual(titles(yield* store.list({ includeAcked: true })), ["done"]);
+    }).pipe(Effect.provide(TestLayer)),
   );
 });

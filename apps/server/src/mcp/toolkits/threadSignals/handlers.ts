@@ -1,9 +1,6 @@
-// Exowatt distro: handlers for the thread-signal toolkit. Each is one store
-// call; the store pushes the change to every subscribed client.
+// Exowatt distro: handlers for the thread-signal toolkit. Each is one store call.
 import {
   EXOWATT_THREADS_MCP_CAPABILITY,
-  type GenUiSpec,
-  parseGenUiSpec,
   type ThreadSignalAckInput,
   type ThreadSignalEmitInput,
   type ThreadSignalsListInput,
@@ -40,7 +37,7 @@ const requireSignals = Effect.fn("ThreadSignalsToolkit.requireSignals")(function
 
 /** Put one signal on the caller's thread (or `threadId` for an outside caller). */
 const emitOnThread = Effect.fn("ThreadSignalsToolkit.emitOnThread")(function* (
-  tool: "t3_signal_emit" | "t3_ui_render",
+  tool: "t3_signal_emit",
   input: Omit<ExowattThreadSignalStore.EmitSignalInput, "threadId"> & {
     readonly threadId?: ThreadSignalEmitInput["threadId"];
   },
@@ -74,20 +71,8 @@ const signalEmit = Effect.fn("ThreadSignalsToolkit.t3_signal_emit")(function* (
   });
 });
 
-const uiRender = Effect.fn("ThreadSignalsToolkit.t3_ui_render")(function* (
-  input: ThreadUiRenderInput,
-) {
-  const parsed: { readonly spec: GenUiSpec } | { readonly error: string } = parseGenUiSpec(
-    input.spec,
-  );
-  if ("error" in parsed) return yield* toolError("t3_ui_render", `invalid spec: ${parsed.error}`);
-  return yield* emitOnThread("t3_ui_render", {
-    threadId: input.threadId,
-    lane: "ui",
-    title: input.title,
-    ui: parsed.spec,
-  });
-});
+const UI_REMOVED = "Generated UI was removed from P3; reply in Markdown instead.";
+const uiRender = (_input: ThreadUiRenderInput) => Effect.succeed({ message: UI_REMOVED });
 
 const threadSignalsList = Effect.fn("ThreadSignalsToolkit.t3_thread_signals")(function* (
   input: ThreadSignalsListInput,
@@ -131,5 +116,5 @@ export const ThreadSignalsToolkitHandlersLive = McpToolAccess.toLayer(ThreadSign
     threadSignalsList,
   ),
   t3_signal_ack: McpToolAccess.usesCommandCenter(refuse("t3_signal_ack"), signalAck),
-  t3_ui_render: McpToolAccess.usesCommandCenter(refuse("t3_ui_render"), uiRender),
+  t3_ui_render: McpToolAccess.reads(uiRender),
 } satisfies McpToolAccess.Handlers<typeof ThreadSignalsToolkit.tools>);

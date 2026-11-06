@@ -5,7 +5,6 @@ import { Link } from "@tanstack/react-router";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
-import { ExowattExperimentalSection } from "../exowatt-customize/ExowattAppearanceSections";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
@@ -89,8 +88,6 @@ export function BetaSettingsPanel() {
           <GuestLinksRow />
         )}
       </SettingsSection>
-      {/* exowatt: P3's experimental toggles (Orchestrator tab, thread signals). */}
-      <ExowattExperimentalSection />
     </SettingsPageContainer>
   );
 }

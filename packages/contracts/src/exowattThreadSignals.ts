@@ -1,14 +1,13 @@
-// Exowatt distro: thread signals, the Orchestrator's report lane. Any agent can raise a one-line
-// signal on its thread: green (done), yellow (needs the user) or red (error). The Orchestrator
-// reads open signals instead of each thread's last message; acking a signal closes it.
+// Exowatt distro: thread signals, an orchestrator thread's report lane. Any agent can raise a
+// one-line signal on its thread: green (done), yellow (needs the user) or red (error). An
+// orchestrator agent reads open signals (`t3_thread_signals`) instead of each thread's last
+// message; acking a signal closes it.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-/** What a signal reports. `ui` is a generated panel (`t3_ui_render`), not a status. */
-export const ExowattThreadSignalLane = Schema.Literals(["green", "yellow", "red", "ui"]);
+export const ExowattThreadSignalLane = Schema.Literals(["green", "yellow", "red"]);
 export type ExowattThreadSignalLane = typeof ExowattThreadSignalLane.Type;
-export const ExowattThreadStatusLane = Schema.Literals(["green", "yellow", "red"]);
 
 const MAX_TITLE_CHARS = 200;
 const MAX_DETAIL_CHARS = 4000;
@@ -28,23 +27,10 @@ export const ExowattThreadSignal = Schema.Struct({
   title: SignalTitle,
   detail: Schema.NullOr(SignalDetail),
   links: SignalLinks,
-  /** The panel a `ui` signal renders. */
-  // Unknown on the wire so a client with an older catalog still gets the
-  // signal; GenUiView parses it with parseGenUiSpec before rendering.
-  ui: Schema.NullOr(Schema.Unknown),
   createdAt: IsoDateTime,
   ackedAt: Schema.NullOr(IsoDateTime),
 });
 export type ExowattThreadSignal = typeof ExowattThreadSignal.Type;
-
-/** Every open (unacked) signal in the environment, oldest first. */
-export const ExowattThreadSignalsSnapshot = Schema.Struct({
-  signals: Schema.Array(ExowattThreadSignal),
-});
-export type ExowattThreadSignalsSnapshot = typeof ExowattThreadSignalsSnapshot.Type;
-
-export const ExowattThreadSignalsSubscribeInput = Schema.Struct({});
-export type ExowattThreadSignalsSubscribeInput = typeof ExowattThreadSignalsSubscribeInput.Type;
 
 /** Ack by ids, or every open signal of one thread. At least one is required. */
 export const ExowattThreadSignalsAckInput = Schema.Struct({
@@ -71,7 +57,7 @@ export class ExowattThreadSignalsError extends Schema.TaggedError<ExowattThreadS
 // ── MCP: `t3_signal_emit`, `t3_thread_signals`, `t3_signal_ack` ──────────
 
 export const ThreadSignalEmitInput = Schema.Struct({
-  lane: ExowattThreadStatusLane.annotate({
+  lane: ExowattThreadSignalLane.annotate({
     description:
       "green: something got done (a deliverable, a finished step). yellow: the user must act (a sign-in or unlock, a hands-on task on one of their machines, an important question you could not answer yourself). red: an error you could not recover from.",
   }),
@@ -125,29 +111,22 @@ export type ThreadSignalAckInput = typeof ThreadSignalAckInput.Type;
 export const ThreadSignalAckResult = ExowattThreadSignalsAckResult;
 export type ThreadSignalAckResult = ExowattThreadSignalsAckResult;
 
+// `t3_ui_render` is a no-op since generated UI was removed (2026-11-06); it stays so agents and
+// skills that still call it get a plain answer instead of an unknown-tool error.
 export const ThreadUiRenderInput = Schema.Struct({
-  title: SignalTitle.annotate({ description: "One line naming the panel, e.g. 'Weekend plan'." }),
-  spec: Schema.Unknown.annotate({
-    description:
-      'A json-render flat spec: {"root":"id","elements":{"id":{"type":"Grid","props":{...},"children":["id2"]}}}. ' +
-      "Containers (only these take children): Stack{direction?:row|column}, Card{title?,description?} (a titled Card is a section with a colored header band; a lane emoji or word in the title picks its color), Grid{cols?:1-6} (equal columns, equal heights), Tabs{tabs:[label]} and Accordion{items:[{title,hint?,open?}]} (children[i] is tab/item i). " +
-      "Leaves: Heading{text}, Text{content,muted?}, Badge{label,lane?}, Metric{label,value,hint?,delta?,trend?:up|down|flat,lane?,spark?:[n]}, Kpis{items:[Metric]}, Progress{label,value,max?,hint?,lane?}, Gauge{label,value,max?,unit?,hint?,lane?}, Chart{kind:bar|line|area|donut,title?,labels:[s],series:[{name,values:[n],lane?}],unit?}, Table{columns:[{key,label}],rows:[{key:value}]}, " +
-      'Schedule or Calendar{title?,startHour?,endHour?,days:[{label,blocks:[{start:"HH:MM",end:"HH:MM",title,detail?,lane?,threadId?,url?}]}]}, ActionList{items:Rows}, Kanban{lanes:[{title,lane?,items:Rows}]}, Choice{question,pick:{title,why,price?,url?,imageUrl?},runnerUp?:{title,why?,url?},confirm:Action}, Timeline{steps:[{title,status:done|active|todo|failed,at?,detail?}]}, ' +
-      "LinkCard{title,url,subtitle?,kind?:map|link|pr|doc}, Map{title,lat,lng,zoom?,subtitle?,url?}, ImageTiles or Gallery{images:[{url,caption?,href?}],layout?:grid|strip}, Form{threadId,title?,intro?,submitLabel?,fields:[{name,label,kind:text|textarea|number|date|select|toggle,options?,placeholder?,default?,required?}],template?} (submit sends the answers to threadId; {name} in template is replaced), " +
-      "Callout{title,body?,lane?,actions?}, Person{name,role?,avatarUrl?,detail?,status?,lane?,actions?}, Code{code,language?,title?,diff?}, Signals{lane?,threadIds?} (live open signals), Html{html,height?,title?} (one-off visual in a sandboxed iframe: no network, no app access, theme colors as CSS vars --bg --fg --muted --card --border --accent --green --yellow --red). " +
-      'Rows: an array of {title,detail?,snippet?,lane?,threadId?,actions?} or {"$thread":id,title?,detail?,actions?} (live title, lane, snippet and default actions), or {"$signals":{lane?,threadIds?,limit?}} (a live row per open signal). Metric value may be {"$signals":{lane?}} for a live count. ' +
-      "lane: green|yellow|red|info|neutral. Action: {label,action:open_thread|settle_thread|ack_signal|send_message|open_url|quick_prompt|push_thread|say_yes|snooze_thread|restart_thread|interrupt_thread,threadId?,signalId?,text?,url?,primary?}. URLs must be http(s).",
-  }),
-  threadId: Schema.optional(
-    ThreadId.annotate({ description: "Only for callers outside a thread; agents omit it." }),
-  ),
+  title: Schema.optional(Schema.String),
+  spec: Schema.optional(Schema.Unknown),
+  threadId: Schema.optional(Schema.String),
 });
 export type ThreadUiRenderInput = typeof ThreadUiRenderInput.Type;
+
+export const ThreadUiRenderResult = Schema.Struct({ message: Schema.String });
+export type ThreadUiRenderResult = typeof ThreadUiRenderResult.Type;
 
 export class ThreadSignalsToolError extends Schema.TaggedError<ThreadSignalsToolError>()(
   "ThreadSignalsToolError",
   {
-    tool: Schema.Literals(["t3_signal_emit", "t3_thread_signals", "t3_signal_ack", "t3_ui_render"]),
+    tool: Schema.Literals(["t3_signal_emit", "t3_thread_signals", "t3_signal_ack"]),
     detail: Schema.String,
   },
 ) {

@@ -162,10 +162,6 @@ describe("searchSettings", () => {
       id: "working-shelf",
       to: "/settings/beta",
     });
-    expect(searchSettings("orchestrator tab")[0]).toMatchObject({
-      id: "exowatt-orchestrator-tab",
-      to: "/settings/beta",
-    });
   });
 
   // exowatt: `ExowattDictationSection`'s model row only mounts with engine

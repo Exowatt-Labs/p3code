@@ -24,7 +24,10 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.3",
-    items: [],
+    items: [
+      "Removed the experimental Orchestrator tab and generated UI. Replies that still carry a p3-ui block no longer show its raw JSON.",
+      "Customize is gone from the top of the sidebar, which is back to upstream's clean header. Open it from Settings › Customize.",
+    ],
   },
   {
     version: "0.1.3-exowatt.220",
