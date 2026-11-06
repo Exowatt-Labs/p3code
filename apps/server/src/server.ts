@@ -35,6 +35,18 @@ import {
   guardHttpResponseWriteErrors,
   rejectRequestsUntilServing,
 } from "./httpResponseErrorGuard.ts";
+// exowatt: harness MCP connector auto-connect.
+import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
+// exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
+import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
+import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
+import * as PeerEnvironments from "./exowattPeerEnvironments/PeerEnvironments.ts";
+import * as PeerEnvironmentsHttp from "./exowattPeerEnvironments/http.ts";
+import * as PeerInbound from "./exowattPeerEnvironments/PeerInbound.ts";
+// exowatt: a Font Awesome icon per thread, picked when its title lands.
+import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIconReactor.ts";
+import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
+import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
@@ -667,6 +679,20 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
+  // exowatt: writes the P3 MCP connector into installed harness configs.
+  ExowattConnectorAutoConnect.layer,
+  // exowatt: thread icons. The store is merged out so the WebSocket feed
+  // reads the same instance the reactor writes to.
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const reactor = yield* ExowattThreadIconReactor.ExowattThreadIconReactor;
+      yield* reactor.start();
+    }),
+  ).pipe(
+    Layer.provide(ExowattThreadIconReactor.layer),
+    Layer.provideMerge(ExowattThreadIconStore.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
@@ -773,6 +799,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
+      Layer.provide(PeerEnvironmentsHttp.layer), // exowatt
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
@@ -784,10 +811,13 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,
+    PeerInbound.layer, // exowatt
   ),
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
+    // exowatt: the P3 settings toolkit's provider_update runs maintenance actions.
+    Layer.provide(ProviderMaintenanceRunner.layer),
   ),
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(
@@ -824,6 +854,12 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(layerServerSettings),
+  // exowatt: one store instance, so an MCP pin reaches WebSocket subscribers.
+  Layer.provide(ExowattThreadHubStore.layer),
+  // exowatt: one signal store, so an MCP emit reaches WebSocket subscribers.
+  Layer.provide(ExowattThreadSignalStore.layer),
+  // exowatt: one link store, so a desktop PUT reaches the Threads MCP forwarder.
+  Layer.provide(PeerEnvironments.layerFetch),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(layerCommandReadiness),
@@ -871,13 +907,21 @@ const layerMakeServer = Layer.unwrap(
           serviceManaged: launcher.managed,
           managedPolicy: yield* ManagedPolicy.loadedPolicy(yield* ManagedPolicy.ManagedPolicy),
         });
-        yield* ownership
-          .publish(state)
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to persist server runtime state", { cause }),
+        const persisted = yield* ownership.publish(state).pipe(
+          Effect.as(true),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to persist server runtime state", { cause }).pipe(
+              Effect.as(false),
             ),
-          );
+          ),
+        );
+        // Exowatt: the auto-connect reconciler writes this origin into the
+        // machine's harness configs, so it cannot run until the origin is on
+        // disk for it to read.
+        if (persisted) {
+          const autoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
+          yield* autoConnect.start();
+        }
       }),
     );
     const layerTailscaleServe = config.tailscaleServeEnabled
