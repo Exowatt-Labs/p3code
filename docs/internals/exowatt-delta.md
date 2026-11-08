@@ -2,7 +2,7 @@
 
 This is the **behavioural contract** of the Exowatt patch stack on upstream T3 Code. A rebase that compiles but drops or re-shapes a row here is a regression, even if upstream has something with a similar name. Keep the delta small and additive; see [Patch stack rules](../../exowatt/README.md#patch-stack-rules). Read this ledger **before resolving** rebase conflicts, not just before releasing.
 
-Current upstream base: `v0.1.8-nightly.20261106.4275` (moved from `v0.1.3-nightly.20261026.3726`; see [Upstream overlaps decided in the 0.1.8 move](#upstream-overlaps-decided-in-the-018-move)).
+Current upstream base: `v0.1.8-nightly.20261108.4353`, merged into `exowatt/main` (moved from `v0.1.3-nightly.20261026.3726`; see [Upstream overlaps decided in the 0.1.8 move](#upstream-overlaps-decided-in-the-018-move) and [Merging upstream](#merging-upstream)).
 
 ## Invariants to preserve on every rebase
 
@@ -182,7 +182,18 @@ Same rule as 0.1.3. One line each: what upstream added → what P3 kept or used.
 - Effect 4.1.2 (#26833) and #31216–#31218 → P3 code ported the way upstream ported its own (`effect/crypto/Digest`, `SecureRandom`, `Schema.TaggedError`, typed `Effect.try`, `HostProcess.Environment`).
 - Managed policy (#27197) → `phi` is a known driver, so `allowedDrivers` and `instances` may name it. Later candidates: `limits.telemetry`/`limits.connect` could replace P3's privacy defaults per machine, policy `settings` could carry P3's server defaults (token streaming, Phi default, compaction), and `updates.feedUrl` could replace the Homebrew transport once P3 ships signed builds on an internal feed. Caveats: the policy path and plist domain are still T3's (`com.t3tools.t3code`), so P3 and stock T3 on one Mac read the same policy, and `maxRuntimeMode` does not cap P3 environment-session MCP writes yet.
 - `EXOWATT_P3_SERVER_COMPAT` → `p3.6`.
-- The history is now upstream's plus one `p3:` commit per feature, with the Exowatt parts (feads, connector catalog entries, Phi feed URLs, Homebrew updater and release pipeline, dev launcher, this ledger) in the last `p3(exowatt):` commits. Without them the build still works: `PHI_DISTRIBUTION` has no URLs (no Phi update check or one-click install), `DesktopUpdateTransport.layerNone` offers no desktop self-update, and the connector catalog lists only P3 itself.
+- The per-feature split (one `p3:` commit per feature, Exowatt parts — feads, connector catalog entries, Phi feed URLs, Homebrew updater and release pipeline, dev launcher, this ledger — in the last `p3(exowatt):` commits) lives on `p3/rebase-v0.1.8-nightly.20261106.4275`; `exowatt/main` took its tree through a merge and kept its own history. Without the Exowatt parts the build still works: `PHI_DISTRIBUTION` has no URLs (no Phi update check or one-click install), `DesktopUpdateTransport.layerNone` offers no desktop self-update, and the connector catalog lists only P3 itself.
+
+## Merging upstream
+
+Since 2026-11-08 upstream moves into `exowatt/main` with a normal `git merge --no-ff <tag>` on a branch (`exowatt/upstream-merge-<tag>`), never a rebase: P3's history stays. The repository only allows squash merges, which would flatten the merge, so the branch lands by a fast-forward push of its tip after `PR Check` is green (`git push origin <sha>:exowatt/main`); the PR is closed with a link to the landed SHA. Conflicts resolve against this ledger.
+
+The first merge (`v0.1.8-nightly.20261108.4353`) resolved to the reviewed 0.1.8 rebase above, merged forward by the 81 newer upstream commits:
+
+- Pi keeps an explicit thinking level across model switches (#32389) → kept inside P3's `setupRequest` / `setModelScope` calls in `applySelection` (F11).
+- Pi writes its T3 MCP extension file atomically (#32231) → taken as is.
+- Cloud speech credentials (OpenAI, xAI, OpenRouter) in server settings → beside `exowattPeerInbound`.
+- #300 stays: no generated UI, Orchestrator tab or sidebar Customize entry; old ```p3-ui fences are hidden (not shown as code blocks) and retired Orchestrator client keys still decode.
 
 ## Phi workspace-state hand-back contract
 
