@@ -258,11 +258,12 @@ jobs:
             if [ "${{ steps.rebase.outputs.rebased }}" = "true" ]; then
               # Even when there are no notes, mark a rebase push so
               # its deploy-key-triggered push does not publish a second release.
-              git commit --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"
+              git commit --no-verify --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"
             fi
           else
             git add apps/web/src/components/exowatt/exowattChangelog.ts
-            git commit -m "exowatt: changelog: finalize ${RELVER} [skip release]"
+            # The bot's commit skips the repo's developer hooks (upstream's runs lint and knip).
+            git commit --no-verify -m "exowatt: changelog: finalize ${RELVER} [skip release]"
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
 
