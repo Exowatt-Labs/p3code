@@ -90,7 +90,8 @@ async function main(argv) {
   const source = NodeFS.readFileSync(NodePath.join(root, SOURCE), "utf8");
   const floor = readConstant(source, "MINIMUM_PHI_VERSION");
   const recommended = readConstant(source, "RECOMMENDED_PHI_VERSION");
-  const feedUrl = readConstant(source, "PHI_VERSIONS_MANIFEST_URL");
+  // The feed URL is a field of PHI_DISTRIBUTION, not its own constant.
+  const feedUrl = source.match(/versionsManifestUrl: "([^"]+)",/)?.[1] ?? null;
   if (!floor || !parse(floor)) {
     console.error(
       `::error::Could not read MINIMUM_PHI_VERSION as a string literal from ${SOURCE}.`,
@@ -114,7 +115,7 @@ async function main(argv) {
     return 0;
   }
   if (!feedUrl) {
-    console.error(`::error::Could not read PHI_VERSIONS_MANIFEST_URL from ${SOURCE}.`);
+    console.error(`::error::Could not read PHI_DISTRIBUTION.versionsManifestUrl from ${SOURCE}.`);
     return 1;
   }
 
