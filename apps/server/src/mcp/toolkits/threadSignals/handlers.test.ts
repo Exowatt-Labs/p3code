@@ -24,7 +24,7 @@ import {
   makeEnvironmentSessionScope,
   withThreadSignals,
 } from "../../McpToolVisibility.ts";
-import { threadSignalsHandlers } from "./handlers.ts";
+import { threadSignalsHandlers, UI_RENDER_UNAVAILABLE } from "./handlers.ts";
 
 const environmentId = EnvironmentId.make("environment-thread-signals-test");
 const CALLER = ThreadId.make("thread-signals-caller");
@@ -80,7 +80,7 @@ describe("thread signals toolkit", () => {
     Effect.gen(function* () {
       const { signal } = yield* threadSignalsHandlers.t3_signal_emit({
         lane: "yellow",
-        title: "Sign in to Ramp on mbx2",
+        title: "Sign in to Ramp on laptop",
       });
       assert.strictEqual(signal.threadId, CALLER);
       yield* threadSignalsHandlers.t3_signal_emit({
@@ -92,7 +92,7 @@ describe("thread signals toolkit", () => {
       const listed = yield* threadSignalsHandlers.t3_thread_signals({ lane: "yellow" });
       assert.deepStrictEqual(
         listed.signals.map((s) => s.title),
-        ["Sign in to Ramp on mbx2"],
+        ["Sign in to Ramp on laptop"],
       );
       assert.deepStrictEqual(yield* threadSignalsHandlers.t3_signal_ack({ threadId: CALLER }), {
         acked: 1,
@@ -145,10 +145,14 @@ describe("thread signals toolkit", () => {
 });
 
 describe("t3_ui_render", () => {
-  it.effect("is a no-op that tells the agent to reply in Markdown", () =>
+  it.effect("is a no-op that stores nothing and tells the agent to use Markdown", () =>
     Effect.gen(function* () {
-      const result = yield* threadSignalsHandlers.t3_ui_render({ title: "Weekend plan", spec: {} });
-      assert.include(result.message, "Markdown");
+      const result = yield* threadSignalsHandlers.t3_ui_render({
+        title: "Weekend plan",
+        spec: { root: "r", elements: { r: { type: "Script", props: {} } } },
+      });
+      assert.deepStrictEqual(result, { message: UI_RENDER_UNAVAILABLE });
+      assert.include(result.message, "plain Markdown");
       assert.deepStrictEqual((yield* threadSignalsHandlers.t3_thread_signals({})).signals, []);
     }).pipe(Effect.provide(layerFor(threadScope(ON)))),
   );

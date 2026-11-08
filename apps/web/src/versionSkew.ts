@@ -96,12 +96,6 @@ export function supportsDesktopAppUpdate(
   return serverConfig?.environment.capabilities.desktopAppUpdate === true;
 }
 
-export function supportsServerUpdateThreadContinuation(
-  serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
-): boolean {
-  return serverConfig?.environment.capabilities.serverUpdateThreadContinuation === true;
-}
-
 export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
@@ -144,10 +138,6 @@ export function requiresExowattDesktopServerUpdate(target: {
     target.selfUpdate !== "desktop-managed" &&
     (isExowattP3Version(target.serverVersion) || isExowattP3Version(target.targetVersion))
   );
-}
-
-export function serverUpdateGuidance(capability: ServerSelfUpdateCapability): string {
-  return capability === "desktop-managed" ? "Update the desktop app" : "Update to stay in sync";
 }
 
 export function buildVersionMismatchDismissalKey(

@@ -4,8 +4,11 @@ import type {
   ExowattStatusLightBlink,
 } from "@t3tools/contracts/settings";
 
+/** A picked accent colour; `"default"` (the default) keeps upstream's own colours. */
+export type ExowattAccentPresetId = Exclude<ExowattAccent, "default">;
+
 export interface ExowattAccentPreset {
-  readonly id: ExowattAccent;
+  readonly id: ExowattAccentPresetId;
   readonly label: string;
   readonly color: string;
   readonly darkColor: string;
@@ -14,6 +17,7 @@ export interface ExowattAccentPreset {
   readonly darkForeground: string;
 }
 
+// Opt-in only: the default accent is "default", i.e. upstream's own colours.
 // White on these fills is 3.2–4.2:1, so they carry near-black ink tinted to their hue. In dark
 // mode amber, ocean and orchid lift to sunrise's lightness so the ink still passes on hover.
 export const EXOWATT_ACCENT_PRESETS: ReadonlyArray<ExowattAccentPreset> = [
@@ -65,7 +69,7 @@ export const EXOWATT_DEV_ACCENT = {
 } as const;
 
 export interface ExowattAccentResolution {
-  readonly id: ExowattAccent | typeof EXOWATT_DEV_ACCENT.id;
+  readonly id: ExowattAccentPresetId | typeof EXOWATT_DEV_ACCENT.id;
   readonly color: string;
   readonly darkColor: string;
   readonly foreground: string;
@@ -73,10 +77,11 @@ export interface ExowattAccentResolution {
   readonly forced: boolean;
 }
 
+/** `null` means no P3 accent: upstream's `--primary` and friends stay in charge. */
 export function resolveExowattAccent(
   settings: Pick<ExowattCustomizationSettings, "exowatt.accent">,
   options: { readonly isDevBuild: boolean },
-): ExowattAccentResolution {
+): ExowattAccentResolution | null {
   if (options.isDevBuild) {
     return {
       id: EXOWATT_DEV_ACCENT.id,
@@ -87,9 +92,10 @@ export function resolveExowattAccent(
       forced: true,
     };
   }
-  const preset =
-    EXOWATT_ACCENT_PRESETS.find((candidate) => candidate.id === settings["exowatt.accent"]) ??
-    EXOWATT_ACCENT_PRESETS[0]!;
+  const preset = EXOWATT_ACCENT_PRESETS.find(
+    (candidate) => candidate.id === settings["exowatt.accent"],
+  );
+  if (!preset) return null;
   return {
     id: preset.id,
     color: preset.color,
@@ -145,15 +151,20 @@ export function applyExowattCustomization(
   const accent = resolveExowattAccent(settings, options);
   const blink = settings["exowatt.statusLightBlink"];
 
-  root.dataset.exowattAccent = accent.id;
-  root.dataset.exowattDevBuild = accent.forced ? "on" : "off";
+  // Every accent rule is keyed on data-exowatt-accent, so dropping it restores upstream colours.
+  if (accent) {
+    root.dataset.exowattAccent = accent.id;
+    root.style.setProperty("--exowatt-accent-light", accent.color);
+    root.style.setProperty("--exowatt-accent-dark", accent.darkColor);
+    root.style.setProperty("--exowatt-accent-foreground-light", accent.foreground);
+    root.style.setProperty("--exowatt-accent-foreground-dark", accent.darkForeground);
+  } else {
+    delete root.dataset.exowattAccent;
+  }
+  root.dataset.exowattDevBuild = accent?.forced ? "on" : "off";
   root.dataset.exowattSidebarDensity = settings["exowatt.sidebarDensity"];
   root.dataset.exowattSidebarSort = settings["exowatt.sidebarSort"];
   root.dataset.exowattStatusLightBlink = blink;
-  root.style.setProperty("--exowatt-accent-light", accent.color);
-  root.style.setProperty("--exowatt-accent-dark", accent.darkColor);
-  root.style.setProperty("--exowatt-accent-foreground-light", accent.foreground);
-  root.style.setProperty("--exowatt-accent-foreground-dark", accent.darkForeground);
   root.style.setProperty("--exowatt-status-light-duration", STATUS_LIGHT_DURATION[blink]);
 }
 

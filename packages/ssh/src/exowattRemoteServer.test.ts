@@ -525,7 +525,7 @@ describe("exowatt prepareRemoteRunner", () => {
   };
 
   function commandArgs(command: ChildProcess.Command): ReadonlyArray<string> {
-    return command._tag === "StandardCommand" ? command.args : [];
+    return command._tag === "StandardCommand" ? command.args.map(String) : [];
   }
 
   // runSshCommand hands stdin to the spawner as a stream on the command itself.

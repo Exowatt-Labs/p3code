@@ -29,7 +29,6 @@ import * as ServerRuntimeConfig from "../../../config.ts";
 import * as DirectEndpoints from "../../../environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
-import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
@@ -102,7 +101,7 @@ const PROVIDER: ServerProvider = {
   installed: true,
   version: "1.2.3",
   status: "ready",
-  auth: { status: "authenticated", email: "crijock@exowatt.com" },
+  auth: { status: "authenticated", email: "person@example.com" },
   checkedAt: NOW,
   models: [
     { slug: "opus", name: "Opus 5", isCustom: false, isDefault: true, capabilities: null },
@@ -194,12 +193,12 @@ const makeHarness = Effect.fn("makeSettingsHarness")(function* (options: Harness
         Ref.update(upserts, (recorded) => [
           ...recorded,
           { key: input.key, command: input.command },
-        ]).pipe(Effect.as([RESOLVED_RULE])),
+        ]).pipe(Effect.as({ keybindings: [RESOLVED_RULE], issues: [] })),
       removeKeybindingRule: (input) =>
         Ref.update(removals, (recorded) => [
           ...recorded,
           { key: input.key, command: input.command },
-        ]).pipe(Effect.as([])),
+        ]).pipe(Effect.as({ keybindings: [], issues: [] })),
       streamChanges: Stream.empty,
     }),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
@@ -239,7 +238,7 @@ const makeHarness = Effect.fn("makeSettingsHarness")(function* (options: Harness
     }),
     Layer.mock(ExternalLauncher.ExternalLauncher)({
       resolveAvailableEditors: () => Effect.succeed([]),
-      resolveFileManagerRevealKind: () => Effect.sync((): undefined => undefined),
+      resolveFileManagerRevealKind: () => Effect.undefined,
     }),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
       resolveTargets: () => Effect.succeed([]),
@@ -250,9 +249,6 @@ const makeHarness = Effect.fn("makeSettingsHarness")(function* (options: Harness
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       scratchRoot: Effect.succeedNone,
       namedProjectsRoot: "/tmp/t3-projects",
-    }),
-    Layer.mock(UsageLimitSources.UsageLimitSources)({
-      current: Effect.succeed([]),
     }),
     Layer.succeed(McpInvocationContext, options.invocation ?? environmentSessionScope()),
     // A real settings.json in a temp state directory: `theme_set` writes the
@@ -362,7 +358,7 @@ describe("settingsHandlers authorization", () => {
           const error = yield* settingsHandlers
             .settings_update({ patch })
             .pipe(Effect.provide(harness.layer), Effect.flip);
-          assert.include(error.detail, "Settings › Integrations");
+          assert.include(error.detail, "Settings › Sharing & access");
           assert.include(error.detail, Object.keys(patch)[0]!);
           assert.deepStrictEqual(yield* Ref.get(harness.patches), []);
         }
@@ -473,7 +469,7 @@ describe("settingsHandlers providers", () => {
           available: true,
           version: "1.2.3",
           status: "ready",
-          auth: { status: "authenticated", email: "crijock@exowatt.com" },
+          auth: { status: "authenticated", email: "person@example.com" },
           message: null,
           checkedAt: NOW,
           models: [

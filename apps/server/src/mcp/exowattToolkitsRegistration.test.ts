@@ -57,6 +57,13 @@ import { EXOWATT_MCP_TOOL_NAMES } from "./McpToolVisibility.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
+// Services upstream's own toolkits now require.
+import * as AssetSigner from "../assets/AssetSigner.ts";
+import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 
 const layerStubServices = Layer.mergeAll(
   Layer.mock(Orchestrator.OrchestratorV2)({}),
@@ -100,6 +107,12 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
   Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+  Layer.mock(AssetSigner.AssetSigner)({}),
+  Layer.mock(PeerForwarding.PeerForwarding)({}),
+  Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
+  Layer.mock(PeerLinks.PeerLinks)({}),
+  Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+  Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
   DocumentText.layer.pipe(Layer.provide(NodeServices.layer)),
   McpProviderSessions.layer,
 );

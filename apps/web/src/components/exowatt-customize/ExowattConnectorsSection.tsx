@@ -320,7 +320,7 @@ export function ExowattConnectorsSection({
 
   return (
     <>
-      <SettingsSection title="Exowatt connectors" icon={<PlugIcon className="size-4.5" />}>
+      <SettingsSection title="Connectors" icon={<PlugIcon className="size-4.5" />}>
         <p className="px-3 text-sm text-muted-foreground sm:px-4">
           Exowatt&apos;s own MCP servers. Adding one writes it into that harness&apos;s config on
           the active environment, with a token where the server needs one.

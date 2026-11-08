@@ -5,6 +5,7 @@ import "./vendor/react/pets.css";
 
 export default function PetsOverlay() {
   const store = useSyncExternalStore(subscribeP3Pets, getP3PetStore, getP3PetStore);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the pets IndexedDB store once while mounted.
   useEffect(() => {
     void loadP3Pets().catch(() => {
       /* Settings exposes failures and offers retry. */

@@ -30,7 +30,6 @@ import * as ServerRuntimeConfig from "../../../config.ts";
 import * as DirectEndpoints from "../../../environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
-import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
@@ -118,7 +117,7 @@ const settingsGet = Effect.fn("SettingsToolkit.settings_get")(function* (
   const settings = yield* serverSettings.getSettings.pipe(
     Effect.mapError((cause) => toolError("settings_get", cause.message)),
   );
-  return ServerSettings.redactServerSettingsForClient(settings);
+  return ServerSettings.redactServerSettingsForClient(settings, { secretReferences: true });
 });
 
 const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
@@ -133,7 +132,7 @@ const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
     if (input.patch[key] !== undefined && agentCaller) {
       return yield* toolError(
         "settings_update",
-        `${key} cannot be changed by an agent; the user turns this on in Settings › Integrations.`,
+        `${key} cannot be changed by an agent; the user turns this on in Settings › Sharing & access.`,
       );
     }
   }
@@ -141,7 +140,7 @@ const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
   const settings = yield* serverSettings
     .updateSettings(input.patch)
     .pipe(Effect.mapError((cause) => toolError("settings_update", cause.message)));
-  return ServerSettings.redactServerSettingsForClient(settings);
+  return ServerSettings.redactServerSettingsForClient(settings, { secretReferences: true });
 });
 
 const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function* (
@@ -159,7 +158,6 @@ const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function*
     directEndpoints: yield* DirectEndpoints.DirectEndpoints,
     config: yield* ServerRuntimeConfig.ServerConfig,
     managedFolders: yield* ManagedProjectFolders.ManagedProjectFolders,
-    usageLimitSources: yield* UsageLimitSources.UsageLimitSources,
     eventLoopMonitor: yield* EventLoopMonitor.EventLoopMonitor,
   }).pipe(Effect.mapError((cause) => toolError("server_config_get", cause.message)));
 });
@@ -180,13 +178,10 @@ const keybindingUpsert = Effect.fn("SettingsToolkit.keybinding_upsert")(function
 ) {
   yield* requireP3Access("keybinding_upsert");
   const keybindings = yield* Keybindings.Keybindings;
-  const resolved = yield* keybindings
+  // Same answer as the `server.upsertKeybinding` RPC: the resolved config and its issues.
+  return yield* keybindings
     .upsertKeybindingRule(input)
     .pipe(Effect.mapError((cause) => toolError("keybinding_upsert", cause.message)));
-  // The write resolves the whole config, so anything malformed was already
-  // reported by the read that produced it; matching the RPC, which answers
-  // with no issues here.
-  return { keybindings: resolved, issues: [] };
 });
 
 const keybindingRemove = Effect.fn("SettingsToolkit.keybinding_remove")(function* (
@@ -194,10 +189,9 @@ const keybindingRemove = Effect.fn("SettingsToolkit.keybinding_remove")(function
 ) {
   yield* requireP3Access("keybinding_remove");
   const keybindings = yield* Keybindings.Keybindings;
-  const resolved = yield* keybindings
+  return yield* keybindings
     .removeKeybindingRule(input)
     .pipe(Effect.mapError((cause) => toolError("keybinding_remove", cause.message)));
-  return { keybindings: resolved, issues: [] };
 });
 
 const providerList = Effect.fn("SettingsToolkit.provider_list")(function* (

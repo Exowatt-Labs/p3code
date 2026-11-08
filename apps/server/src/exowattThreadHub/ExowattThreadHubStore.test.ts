@@ -256,13 +256,13 @@ describe("thread Hub RPCs", () => {
         yield* writer[WS_METHODS.exowattThreadHubUpsert]({
           threadId: THREAD_A,
           kind: "pull-request",
-          key: "github.com/exowatt-labs/p3code#210",
+          key: "github.com/example/p3code#210",
           pinned: true,
         });
         const snapshots = yield* Fiber.join(fiber);
         assert.deepStrictEqual(
           snapshots.map((snapshot) => snapshot.entries.map((entry) => entry.key)),
-          [[], ["github.com/exowatt-labs/p3code#210"]],
+          [[], ["github.com/example/p3code#210"]],
         );
       }),
     ).pipe(Effect.provide(TestLayer)),

@@ -1,8 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as NodePath from "effect/Path";
 
 import {
   T3_MCP_BEARER_ENV,
@@ -12,11 +15,13 @@ import {
 } from "./mcpExtensionSource.ts";
 import {
   buildPiRpcLaunch,
+  materializePiT3McpExtension,
   PHI_HELPER_MCP_CONFIG_PATH,
   PHI_MCP_BROWSER_AUTH_ENV,
   PHI_MCP_CONFIG_ENV,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
+import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 
 const threadId = ThreadId.make("thread-pi-t3-mcp");
 
@@ -86,7 +91,6 @@ describe("pi T3 MCP injection", () => {
       "--extension",
       "/tmp/cache/pi-t3-mcp-extension.ts",
     ]);
-    assert.isFalse(permissionOnly.hasT3Mcp);
     assert.isUndefined(permissionOnly.env[T3_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[T3_MCP_BEARER_ENV]);
     assert.equal(permissionOnly.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
@@ -125,6 +129,7 @@ describe("pi T3 MCP injection", () => {
       extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
       sessionPath: "/fake/persisted.jsonl",
       ephemeral: true,
+      shortLived: true,
       disableExtensions: true,
       disableTools: true,
     });
@@ -134,10 +139,19 @@ describe("pi T3 MCP injection", () => {
       "--no-session",
       "--provider",
       "anthropic",
+      "--offline",
       "--no-extensions",
       "--no-tools",
     ]);
-    assert.isFalse(launch.hasT3Mcp);
+    const alreadyOffline = buildPiRpcLaunch({
+      launchArgs: ["--offline"],
+      environment: {},
+      mcpSession: undefined,
+      extensionPath: undefined,
+      ephemeral: true,
+      shortLived: true,
+    });
+    assert.deepEqual(alreadyOffline.args, ["--mode", "rpc", "--no-session", "--offline"]);
     assert.deepInclude(resolvePiLaunchArgs("--mode text"), {
       ok: false,
       message: "Pi launch argument '--mode' is controlled by T3 Code and cannot be overridden.",
@@ -165,7 +179,6 @@ describe("pi T3 MCP injection", () => {
     });
     assert.equal(helper.env[PHI_MCP_CONFIG_ENV], PHI_HELPER_MCP_CONFIG_PATH);
     assert.equal(helper.env[PHI_MCP_BROWSER_AUTH_ENV], "0");
-    assert.isFalse(helper.hasT3Mcp);
     assert.isUndefined(helper.env[T3_MCP_URL_ENV]);
     assert.isUndefined(helper.env[T3_MCP_BEARER_ENV]);
     // The fork helper persists a session, so MCP suppression cannot depend on --no-session.
@@ -189,7 +202,6 @@ describe("pi T3 MCP injection", () => {
     });
     assert.equal(session.env[PHI_MCP_CONFIG_ENV], "/home/user/mcp.json");
     assert.equal(session.env[PHI_MCP_BROWSER_AUTH_ENV], "1");
-    assert.isTrue(session.hasT3Mcp);
     assert.equal(session.env[T3_MCP_URL_ENV], mcpSession.endpoint);
     assert.equal(session.env[T3_MCP_BEARER_ENV], "secret-pi-token");
     assert.equal(environment[PHI_MCP_CONFIG_ENV], "/home/user/mcp.json");
@@ -214,4 +226,54 @@ describe("pi T3 MCP injection", () => {
     assert.isTrue(resolvePiLaunchArgs("--provider openrouter --model=deepseek/v4").ok);
     assert.isTrue(resolvePiLaunchArgs("--model deepseek/v4").ok);
   });
+});
+
+describe("materializePiT3McpExtension", () => {
+  // A pi launch concurrent with the materialize reads the extension file from
+  // disk; a truncate-then-write exposes an empty or partial file mid-write and
+  // the launch loads a broken extension.
+  it.live("never exposes a torn extension file to a concurrent reader", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* NodePath.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pi-atomic-" });
+      const anomalies: Array<string> = [];
+      const stopAfter = 120;
+      const writer = yield* Effect.forkChild(
+        Effect.gen(function* () {
+          for (let index = 0; index < stopAfter; index += 1) {
+            yield* fs
+              .remove(path.join(directory, "pi-t3-mcp-extension.ts"), { force: true })
+              .pipe(Effect.ignore);
+            yield* Effect.all(
+              [materializePiT3McpExtension(directory), materializePiT3McpExtension(directory)],
+              { concurrency: "unbounded" },
+            );
+          }
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      );
+      const reader = yield* Effect.forkChild(
+        Effect.forever(
+          Effect.gen(function* () {
+            const text = yield* fs
+              .readFileString(path.join(directory, "pi-t3-mcp-extension.ts"))
+              .pipe(Effect.option);
+            if (Option.isNone(text)) return; // Missing between writes: legitimate.
+            // A read that SUCCEEDS must return the full extension: an empty or
+            // partial read means the writer truncated the file mid-write.
+            if (text.value.length === 0) {
+              anomalies.push("empty: truncated mid-write");
+            } else if (text.value.length !== PI_T3_MCP_EXTENSION_SOURCE.length) {
+              anomalies.push(
+                `partial: ${text.value.length} of ${PI_T3_MCP_EXTENSION_SOURCE.length} chars`,
+              );
+            }
+          }),
+        ),
+      );
+      yield* Fiber.join(writer);
+      yield* Fiber.interrupt(reader);
+      expect(anomalies).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

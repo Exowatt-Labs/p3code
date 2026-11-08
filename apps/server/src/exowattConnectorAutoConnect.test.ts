@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - these tests write real harness config files.
-// @effect-diagnostics preferSchemaOverJson:off - the fixtures are the harness
+// @effect-diagnostics globalJsonInEffect:off - the fixtures are the harness
 // configs and token payloads P3 has to cope with, byte for byte.
 //
 // Every test runs against a temporary HOME. Nothing here may touch the

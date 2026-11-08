@@ -1,23 +1,50 @@
 /**
  * Exowatt: Phi's version policy and distribution endpoints (transport and adapter are upstream's Pi
- * stack). `exowatt/check-phi-floor.mjs` reads the version literals below by name: keep each a plain
- * string literal on its own line.
+ * stack). Keep each version literal below a plain string literal on its own line: release tooling
+ * reads them by name.
  */
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 /**
- * Phi ships from the internal Forca registry, not npm. This feed is the one
- * phi's own `/upgrade` reads; `latest.version` carries the full `0.83.0-exo.N`
- * prerelease so P3 can tell exo.26 from exo.29.
+ * Phi's distribution (it is not on npm): the versions feed phi's `/upgrade` reads and the POSIX-sh
+ * installer that updates a standalone phi. Unset, P3 runs whatever `phi` is installed but offers
+ * no update check and no one-click install.
  */
-export const PHI_VERSIONS_MANIFEST_URL = "https://forca.apps.exowatt.com/downloads/versions.json";
-/**
- * The only way to update a standalone (Forca) phi. The compiled binary refuses
- * `phi update --self` and points here; the script is idempotent POSIX sh that
- * replaces ~/.local/share/phi and needs no TTY.
- */
-export const PHI_INSTALLER_URL = "https://forca.apps.exowatt.com/downloads/phi-install.sh";
+export interface PhiDistribution {
+  readonly versionsManifestUrl: string | undefined;
+  readonly installerUrl: string | undefined;
+}
+export const PHI_DISTRIBUTION: PhiDistribution = {
+  // exowatt: Exowatt's Phi builds and their versions feed.
+  versionsManifestUrl: "https://forca.apps.exowatt.com/downloads/versions.json",
+  installerUrl: "https://forca.apps.exowatt.com/downloads/phi-install.sh",
+};
 export const DEFAULT_PHI_BINARY = "phi";
+
+const PhiVersionsManifest = Schema.Struct({
+  latest: Schema.optional(Schema.Struct({ version: Schema.optional(Schema.String) })),
+});
+
+/** The newest Phi on a versions feed (`{ latest: { version } }`), or null when it cannot be read. */
+export const fetchPhiLatestVersion = Effect.fn("fetchPhiLatestVersion")(function* (
+  manifestUrl: string,
+) {
+  const client = yield* HttpClient.HttpClient;
+  // The deadline covers the body too: headers can arrive before the JSON stalls.
+  const manifest = yield* client.get(manifestUrl).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(PhiVersionsManifest)),
+    Effect.timeoutOption("4 seconds"),
+    Effect.orElseSucceed(() => Option.none()),
+  );
+  const version = Option.isSome(manifest) ? manifest.value.latest?.version?.trim() : undefined;
+  return version ? version : null;
+});
 
 /** Parses `phi --version`, keeping the `-exo.N` prerelease npm-style parsers drop. */
 export function parsePhiCliVersion(output: string): string | null {

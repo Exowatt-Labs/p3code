@@ -11,8 +11,8 @@ const LIST_OUTPUT = [
   "",
   "claude.ai Gmail: https://gmailmcp.googleapis.com/mcp/v1 - ✔ Connected",
   "claude.ai Otter.ai: https://mcp.otter.ai/mcp - ! Needs authentication",
-  'claude.ai Super Charles: https://collins-mac-mini.tailb930a4.ts.net:8443/mcp - ✘ Failed to connect — HTTP 502: Error POSTing to endpoint: {"type":"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502/","title":"Error 502: Bad gateway","status":502}',
-  "claude.ai Flow: https://backend.branch.flowengineering.com/mcp/exowatt - ! Needs authentication",
+  'claude.ai Home Lab: https://home-lab.example.ts.net:8443/mcp - ✘ Failed to connect — HTTP 502: Error POSTing to endpoint: {"type":"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502/","title":"Error 502: Bad gateway","status":502}',
+  "claude.ai Flow: https://backend.flow.example.com/mcp/team - ! Needs authentication",
   "monday: https://mcp.monday.com/mcp (HTTP) - ! Needs authentication",
   "p3: http://127.0.0.1:3773/mcp (HTTP) - ✔ Connected",
   "local-tool: npx -y @example/server --flag - ⏸ Pending approval",
@@ -25,7 +25,7 @@ describe("Exowatt Claude Code MCP status", () => {
     expect(rows.map((row) => row.name)).toEqual([
       "claude.ai Gmail",
       "claude.ai Otter.ai",
-      "claude.ai Super Charles",
+      "claude.ai Home Lab",
       "claude.ai Flow",
       "monday",
       "p3",
@@ -34,8 +34,8 @@ describe("Exowatt Claude Code MCP status", () => {
     expect(rows.map((row) => row.target)).toEqual([
       "https://gmailmcp.googleapis.com/mcp/v1",
       "https://mcp.otter.ai/mcp",
-      "https://collins-mac-mini.tailb930a4.ts.net:8443/mcp",
-      "https://backend.branch.flowengineering.com/mcp/exowatt",
+      "https://home-lab.example.ts.net:8443/mcp",
+      "https://backend.flow.example.com/mcp/team",
       "https://mcp.monday.com/mcp",
       "http://127.0.0.1:3773/mcp",
       "npx -y @example/server --flag",
@@ -57,7 +57,7 @@ describe("Exowatt Claude Code MCP status", () => {
     expect(managed).toEqual([
       "claude.ai Gmail",
       "claude.ai Otter.ai",
-      "claude.ai Super Charles",
+      "claude.ai Home Lab",
       "claude.ai Flow",
     ]);
     expect(managed.every((name) => name.startsWith(CLAUDE_AI_CONNECTOR_PREFIX))).toBe(true);
@@ -78,15 +78,13 @@ describe("Exowatt Claude Code MCP status", () => {
       needsLogin: true,
       connectionError: null,
     });
-    expect(byName.get("claude.ai Super Charles")).toMatchObject({
+    expect(byName.get("claude.ai Home Lab")).toMatchObject({
       enabled: true,
       credential: "n/a",
       needsLogin: false,
     });
-    expect(byName.get("claude.ai Super Charles")?.connectionError).toMatch(
-      /^HTTP 502: Error POSTing/u,
-    );
-    expect(byName.get("claude.ai Super Charles")?.connectionError?.length).toBeLessThanOrEqual(200);
+    expect(byName.get("claude.ai Home Lab")?.connectionError).toMatch(/^HTTP 502: Error POSTing/u);
+    expect(byName.get("claude.ai Home Lab")?.connectionError?.length).toBeLessThanOrEqual(200);
     expect(byName.get("local-tool")).toMatchObject({ enabled: false, needsLogin: false });
   });
 

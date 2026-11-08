@@ -12,6 +12,7 @@ export interface ValidatedPetPackage {
   readonly extractedBytes: number;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off -- vendored pets code, not an Effect failure.
 class ArchiveExtractionLimitError extends Error {}
 
 export async function validatePetArchive(

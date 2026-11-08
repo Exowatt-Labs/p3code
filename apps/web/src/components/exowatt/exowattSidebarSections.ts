@@ -1,6 +1,6 @@
 import type { ExowattSidebarProjectSort } from "@t3tools/contracts/settings";
 
-import type { ThreadSortInput } from "../../lib/threadSort";
+import type { ThreadSortInput } from "@t3tools/client-runtime/state/thread-sort";
 import { sortLogicalProjectsForSidebar } from "../Sidebar.logic";
 
 /** Structural mirror of Sidebar.logic's (unexported) LogicalSidebarProject. */

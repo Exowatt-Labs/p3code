@@ -987,7 +987,7 @@ const threadDiff = Effect.fn("ThreadsToolkit.thread_diff")(function* (
 // Thread mutations.
 
 const PEER_INBOUND_SETTING =
-  "Settings › Integrations › Agents from my other environments may act here";
+  "Settings › Sharing & access › Agents from my other environments may act here";
 
 /**
  * A *reverse* linked environment's ceiling on this server (`exowattPeerInbound`), null for
@@ -1597,7 +1597,7 @@ const capForwardedRuntimeMode = Effect.fn("ThreadsToolkit.capForwardedRuntimeMod
     callerId !== null
       ? (yield* readShell("thread_create", callerId)).runtimeMode
       : invocation.client !== undefined
-        ? McpInvocationContext.clientRuntimeModeCeiling(invocation.client)
+        ? McpInvocationContext.clientModeCeiling(invocation.client).runtimeMode
         : "full-access";
   return {
     ...input,

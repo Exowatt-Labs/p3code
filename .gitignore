@@ -37,6 +37,7 @@ apps/mobile/.android-cache/
 /.generated/
 artifacts/app-store/screenshots/
 artifacts/mobile-e2e/
+artifacts/mobile-behavior/
 .github/pr-assets/
 native/**/target/
 node_modules/
@@ -47,8 +48,6 @@ node_modules/
 
 # pnpm content-addressable store; never belongs in the repo.
 .pnpm-store/
+
 # Exowatt: packed dev server tarballs for "Push dev server to this host"
 apps/desktop/dev-resources/
-
-# Swift package builds (native/phonon-helper)
-native/**/.build/

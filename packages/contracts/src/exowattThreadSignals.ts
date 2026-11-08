@@ -1,11 +1,11 @@
 // Exowatt distro: thread signals, an orchestrator thread's report lane. Any agent can raise a
 // one-line signal on its thread: green (done), yellow (needs the user) or red (error). An
-// orchestrator agent reads open signals (`t3_thread_signals`) instead of each thread's last
-// message; acking a signal closes it.
+// orchestrator thread reads open signals instead of each thread's last message; acking closes one.
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+/** What a signal reports. */
 export const ExowattThreadSignalLane = Schema.Literals(["green", "yellow", "red"]);
 export type ExowattThreadSignalLane = typeof ExowattThreadSignalLane.Type;
 
@@ -111,12 +111,11 @@ export type ThreadSignalAckInput = typeof ThreadSignalAckInput.Type;
 export const ThreadSignalAckResult = ExowattThreadSignalsAckResult;
 export type ThreadSignalAckResult = ExowattThreadSignalsAckResult;
 
-// `t3_ui_render` is a no-op since generated UI was removed (2026-11-06); it stays so agents and
-// skills that still call it get a plain answer instead of an unknown-tool error.
+// Generated UI is gone; `t3_ui_render` stays registered as a no-op so running agents get a hint, not an error.
 export const ThreadUiRenderInput = Schema.Struct({
-  title: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.Unknown),
   spec: Schema.optional(Schema.Unknown),
-  threadId: Schema.optional(Schema.String),
+  threadId: Schema.optional(Schema.Unknown),
 });
 export type ThreadUiRenderInput = typeof ThreadUiRenderInput.Type;
 
@@ -126,7 +125,7 @@ export type ThreadUiRenderResult = typeof ThreadUiRenderResult.Type;
 export class ThreadSignalsToolError extends Schema.TaggedError<ThreadSignalsToolError>()(
   "ThreadSignalsToolError",
   {
-    tool: Schema.Literals(["t3_signal_emit", "t3_thread_signals", "t3_signal_ack"]),
+    tool: Schema.Literals(["t3_signal_emit", "t3_thread_signals", "t3_signal_ack", "t3_ui_render"]),
     detail: Schema.String,
   },
 ) {

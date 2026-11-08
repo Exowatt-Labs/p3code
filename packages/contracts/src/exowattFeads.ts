@@ -1,4 +1,4 @@
-// Exowatt distro: the feads integration (Settings › Integrations › feads and
+// Exowatt distro: the feads integration (Settings › Sharing & access › feads and
 // the /agents Agentwatch + My board panels). The bearer token lives in the
 // server's secret store and never crosses the wire; every schema here is
 // what the web client is allowed to see.

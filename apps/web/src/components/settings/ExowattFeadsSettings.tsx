@@ -1,5 +1,5 @@
 /**
- * Settings › Integrations › feads: token, server, default board and a Test button. The token
+ * Settings › Sharing & access › feads: token, server, default board and a Test button. The token
  * is write-only here: it goes to the server's secret store, and the status stream only says
  * whether one is set and who it resolves to.
  */

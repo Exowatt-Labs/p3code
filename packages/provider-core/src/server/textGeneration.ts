@@ -98,6 +98,16 @@ export type ReviewGuideGenerationResult = Omit<
   "headSha" | "generatedAt" | "modelSelection"
 >;
 
+export interface TranscriptionPostProcessingInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+}
+
+export interface TranscriptionPostProcessingResult {
+  transcription: string;
+}
+
 // exowatt: a Font Awesome icon for a thread (`exowattThreadIconPrompt.ts`).
 export interface ThreadIconGenerationInput {
   cwd: string;
@@ -112,6 +122,10 @@ export interface ThreadIconGenerationResult {
 }
 
 export interface ProviderTextGeneration {
+  readonly generateTranscriptionPostProcessing: (
+    input: TranscriptionPostProcessingInput,
+  ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;
+
   readonly generateCommitMessage: (
     input: CommitMessageGenerationInput,
   ) => Effect.Effect<CommitMessageGenerationResult, TextGenerationError>;

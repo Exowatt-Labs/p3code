@@ -459,18 +459,18 @@ describe("Exowatt harness MCP config", () => {
     const raw = await fixture("phi-mcp.json");
     const next = addMcpServerToContents("json-mcpServers", raw, {
       harness: "phi",
-      name: "feads",
+      name: "board",
       transport: "http",
-      url: "https://feads.apps.exowatt.com/mcp",
+      url: "https://board.example.com/mcp",
       args: [],
       env: [],
-      headers: [{ name: "Authorization", value: "Bearer fdsa_example" }],
+      headers: [{ name: "Authorization", value: "Bearer tok_example" }],
     });
 
-    expect(JSON.parse(next).mcpServers.feads).toEqual({
+    expect(JSON.parse(next).mcpServers.board).toEqual({
       type: "http",
-      url: "https://feads.apps.exowatt.com/mcp",
-      headers: { Authorization: "Bearer fdsa_example" },
+      url: "https://board.example.com/mcp",
+      headers: { Authorization: "Bearer tok_example" },
     });
     expect(JSON.parse(next).imports).toEqual(["cursor"]);
   });
@@ -478,19 +478,19 @@ describe("Exowatt harness MCP config", () => {
   it("writes an OpenCode remote MCP server with its headers", async () => {
     const next = addMcpServerToContents("opencode-json", "{}\n", {
       harness: "opencode",
-      name: "feads",
+      name: "board",
       transport: "http",
-      url: "https://feads.apps.exowatt.com/mcp",
+      url: "https://board.example.com/mcp",
       args: [],
       env: [],
-      headers: [{ name: "Authorization", value: "Bearer fdsa_example" }],
+      headers: [{ name: "Authorization", value: "Bearer tok_example" }],
     });
 
-    expect(JSON.parse(next).mcp.feads).toEqual({
+    expect(JSON.parse(next).mcp.board).toEqual({
       type: "remote",
-      url: "https://feads.apps.exowatt.com/mcp",
+      url: "https://board.example.com/mcp",
       enabled: true,
-      headers: { Authorization: "Bearer fdsa_example" },
+      headers: { Authorization: "Bearer tok_example" },
     });
   });
 
@@ -706,9 +706,9 @@ describe("Exowatt harness MCP config", () => {
       addFailureReason(() =>
         addMcpServerToContents("json-mcpServers", raw, {
           harness: "phi",
-          name: "feads",
+          name: "board",
           transport: "http",
-          url: "https://feads.apps.exowatt.com/mcp",
+          url: "https://board.example.com/mcp",
           args: [],
           env: [],
           headers: [{ name: "Bad Header", value: "x" }],

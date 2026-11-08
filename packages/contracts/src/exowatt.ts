@@ -28,12 +28,11 @@ export function isExowattNoCompatibleRemoteServerError(
 }
 
 /**
- * Server compatibility token, written into the P3 server tarball manifest as `exowattP3Compat` and
- * read back by the remote probe. Any remote P3 server with an equal token is accepted, whatever its
- * version. Bump it whenever the desktop/server wire contract changes (p3.3 orchestration v2,
- * p3.4 upstream 0.1.1, p3.5 upstream 0.1.3: ungated new RPCs and commands, thread-tool `link`).
+ * Server compatibility token in the P3 server tarball manifest (`exowattP3Compat`), read back by
+ * the remote probe: a remote P3 server with an equal token is accepted whatever its version.
+ * Bump it whenever the desktop/server wire contract changes (p3.6: upstream 0.1.8).
  */
-export const EXOWATT_P3_SERVER_COMPAT = "p3.5";
+export const EXOWATT_P3_SERVER_COMPAT = "p3.6";
 export const EXOWATT_P3_SERVER_COMPAT_MANIFEST_KEY = "exowattP3Compat";
 
 /**

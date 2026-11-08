@@ -66,7 +66,7 @@ const makeFakePhi = Effect.gen(function* () {
   const requests = yield* Queue.unbounded<PiRpcRecord>();
   const allRequests: Array<PiRpcRecord> = [];
   let stdinBuffer = "";
-  let spawnEnv: NodeJS.ProcessEnv = {};
+  let spawnEnv: NonNullable<ChildProcess.CommandOptions["env"]> = {};
   let failNextModel = false;
   let failNextThinking = false;
 

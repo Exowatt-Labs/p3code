@@ -1,27 +1,57 @@
+import type {
+  ComposerContextClipboardFragment,
+  ScopedThreadRef,
+  ThreadPullRequestLink,
+} from "@t3tools/contracts";
+import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
-
-/** exowatt: the canonical `[title](p3://thread/<id>)` link; the same form as the tool `link` field. */
-export function threadReferenceMarkdown(title: string, threadId: string): string {
-  return formatThreadLink(threadId, title);
-}
 
 export interface ThreadReferenceCopyTarget {
   readonly kind: "pull-request" | "thread";
+  /** The plain text: a PR URL, or a link that opens the thread from anywhere. */
   readonly value: string;
+  /** What a toast or palette row shows for the copy. */
+  readonly description: string;
+  /** T3's clipboard format, which pastes a thread back into a composer as a chip. */
+  readonly fragment?: ComposerContextClipboardFragment;
   readonly clipboardTarget: string;
   readonly successTitle: string;
   readonly failureTitle: string;
 }
 
-export function resolveThreadReferenceCopyTarget(input: {
-  readonly threadId: string;
-  readonly threadTitle?: string | undefined;
-}): ThreadReferenceCopyTarget {
+/**
+ * exowatt: the plain text is P3's `[title](p3://thread/<id>)` Markdown link, the form agents
+ * write, never a hosted app link (`_hostedAppUrl` stays for upstream's call sites). It pastes
+ * back as a chip into any composer whose agent reads that thread's machine.
+ */
+export function threadChipCopyTarget(
+  threadRef: ScopedThreadRef,
+  title: string,
+  _hostedAppUrl?: string,
+): ThreadReferenceCopyTarget {
+  const record = threadContextRecord(threadRef, title);
   return {
     kind: "thread",
-    value: threadReferenceMarkdown(input.threadTitle ?? input.threadId, input.threadId),
-    clipboardTarget: "thread link",
-    successTitle: "Thread link copied",
-    failureTitle: "Failed to copy thread link",
+    value: formatThreadLink({ environmentId: null, threadId: threadRef.threadId }, title),
+    description: record.title,
+    fragment: { version: 1, source: { environmentId: threadRef.environmentId }, records: [record] },
+    clipboardTarget: "thread",
+    successTitle: "Thread copied",
+    failureTitle: "Failed to copy thread",
   };
+}
+
+/**
+ * exowatt: Copy thread link always copies the thread, never a PR URL (P3 ledger). The
+ * pull-request fields stay so upstream's call sites compile; they are ignored.
+ */
+export function resolveThreadReferenceCopyTarget(input: {
+  readonly threadRef: ScopedThreadRef;
+  readonly title: string;
+  readonly openPanelPullRequestUrl?: string | null | undefined;
+  readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
+  readonly linkedPullRequestUrl?: string | null;
+  readonly hostedAppUrl?: string;
+}): ThreadReferenceCopyTarget {
+  return threadChipCopyTarget(input.threadRef, input.title, input.hostedAppUrl);
 }

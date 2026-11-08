@@ -486,7 +486,7 @@ export function PeerEnvironmentLinkCoordinator() {
     catalog.candidates.find((candidate) => candidate.environmentId === primaryId)?.label ??
     "P3 Code";
   // Runs before the reconcile effect below, so a queued reconcile always reads current inputs.
-  // oxlint-disable-next-line t3code/react-effect-budget -- Keep the reconciler's inputs current without restarting it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the reconciler's inputs current without restarting it.
   useEffect(() => {
     latest.current =
       primaryId && catalog.isReady
@@ -499,7 +499,7 @@ export function PeerEnvironmentLinkCoordinator() {
         : null;
   });
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- Sync the primary's peer links with live desktop connections and periodic expiry.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Sync the primary's peer links with live desktop connections and periodic expiry.
   useEffect(() => {
     const input = latest.current;
     if (!input) return;

@@ -109,18 +109,14 @@ describe("applyHubOverlay", () => {
     const result = applyHubOverlay(
       [],
       [
-        entry("pull-request", "github.com/exowatt-labs/p3code#210", { pinned: true }),
+        entry("pull-request", "github.com/example/p3code#210", { pinned: true }),
         entry("file-read", "/Users/c/notes/brief.md", { pinned: true }),
         entry("attachment", "att-1", { pinned: true }),
         entry("file-output", "gone.md", { hidden: true }),
       ],
     );
     expect(result.visible.map((row) => [row.kind, row.label, row.url ?? row.path])).toEqual([
-      [
-        "pull-request",
-        "exowatt-labs/p3code#210",
-        "https://github.com/exowatt-labs/p3code/pull/210",
-      ],
+      ["pull-request", "example/p3code#210", "https://github.com/example/p3code/pull/210"],
       ["file-read", "brief.md", "/Users/c/notes/brief.md"],
     ]);
     expect(result.hidden).toEqual([]);

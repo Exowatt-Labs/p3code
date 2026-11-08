@@ -15,7 +15,7 @@ export interface ExowattFeadsStatusView {
 
 /**
  * Live feads status for the primary server: configured or not, who the token
- * resolves to, and the poller's last result, for Settings › Integrations.
+ * resolves to, and the poller's last result, for Settings › Sharing & access.
  */
 export function useExowattFeadsStatus(): ExowattFeadsStatusView {
   const primaryEnvironment = usePrimaryEnvironment();

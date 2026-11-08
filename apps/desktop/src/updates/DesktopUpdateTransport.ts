@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
@@ -15,7 +16,7 @@ export class DesktopUpdateTransportCheckError extends Schema.TaggedError<Desktop
   },
 ) {
   override get message(): string {
-    return this.detail ?? "P3 Code could not check the Exowatt release feed.";
+    return this.detail ?? "P3 Code could not check for updates.";
   }
 }
 
@@ -38,7 +39,7 @@ export class DesktopUpdateTransportInstallError extends Schema.TaggedError<Deskt
   },
 ) {
   override get message(): string {
-    return "P3 Code could not start the Homebrew updater.";
+    return "P3 Code could not start the update installer.";
   }
 }
 
@@ -66,3 +67,17 @@ export class DesktopUpdateTransport extends Context.Service<
     ) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("@t3tools/desktop/updates/DesktopUpdateTransport") {}
+
+/**
+ * The transport for a build with no update source: the desktop offers no self-update (and never
+ * falls back to upstream's electron-updater feed). A distribution provides its own layer.
+ */
+export const layerNone = Layer.succeed(DesktopUpdateTransport, {
+  disabledReason: Effect.succeed("This build of P3 Code has no update source."),
+  previousInstallFailure: Effect.succeed(null),
+  setChannel: Effect.fn("DesktopUpdateTransport.none.setChannel")(function* () {}),
+  checkForUpdates: Effect.fn("DesktopUpdateTransport.none.checkForUpdates")(function* () {}),
+  downloadUpdate: Effect.void,
+  quitAndInstall: Effect.void,
+  on: Effect.fn("DesktopUpdateTransport.none.on")(function* () {}),
+});

@@ -26,7 +26,6 @@ import * as ServerRuntimeConfig from "../../../config.ts";
 import * as DirectEndpoints from "../../../environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../../environment/RemoteOpenTargets.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
-import * as UsageLimitSources from "../../../usage/UsageLimitSources.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as Keybindings from "../../../keybindings.ts";
@@ -50,7 +49,6 @@ const dependencies = [
   RemoteOpenTargets.RemoteOpenTargets,
   DirectEndpoints.DirectEndpoints,
   ManagedProjectFolders.ManagedProjectFolders,
-  UsageLimitSources.UsageLimitSources,
   // `theme_set` writes the environment's settings.json atomically.
   FileSystem.FileSystem,
   Path.Path,

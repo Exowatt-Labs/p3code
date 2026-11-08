@@ -36,7 +36,7 @@ import {
 } from "~/lib/hubArtifacts";
 import { FaviconImage } from "~/components/preview/PreviewFaviconIcon";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { faviconUrlForOrigin } from "~/lib/favicon";
+import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 
 import { HubIconAction, HubRow } from "./HubPrimitives";
 

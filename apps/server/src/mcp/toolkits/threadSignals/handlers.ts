@@ -71,8 +71,12 @@ const signalEmit = Effect.fn("ThreadSignalsToolkit.t3_signal_emit")(function* (
   });
 });
 
-const UI_REMOVED = "Generated UI was removed from P3; reply in Markdown instead.";
-const uiRender = (_input: ThreadUiRenderInput) => Effect.succeed({ message: UI_REMOVED });
+export const UI_RENDER_UNAVAILABLE =
+  "Generated UI is not available in this build; nothing was shown or stored. Answer the user in plain Markdown instead.";
+
+// No-op: stores nothing and succeeds, so agents with stale prompts fall back to Markdown.
+const uiRender = (_input: ThreadUiRenderInput) =>
+  Effect.succeed({ message: UI_RENDER_UNAVAILABLE });
 
 const threadSignalsList = Effect.fn("ThreadSignalsToolkit.t3_thread_signals")(function* (
   input: ThreadSignalsListInput,
@@ -116,5 +120,5 @@ export const ThreadSignalsToolkitHandlersLive = McpToolAccess.toLayer(ThreadSign
     threadSignalsList,
   ),
   t3_signal_ack: McpToolAccess.usesCommandCenter(refuse("t3_signal_ack"), signalAck),
-  t3_ui_render: McpToolAccess.reads(uiRender),
+  t3_ui_render: McpToolAccess.usesCommandCenter(refuse("t3_ui_render"), uiRender),
 } satisfies McpToolAccess.Handlers<typeof ThreadSignalsToolkit.tools>);

@@ -8,7 +8,7 @@ const trimNonEmptyOption = (value: string): Option.Option<string> => {
   return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
 };
 
-const trimmedString = (name: string) =>
+export const trimmedString = (name: string) =>
   Config.String(name).pipe(Config.option, Config.map(Option.flatMap(trimNonEmptyOption)));
 
 const optionalBoolean = (name: string) =>
@@ -58,7 +58,7 @@ export const DesktopConfig = Config.all({
   desktopLauncherPath: trimmedString("T3CODE_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
   // Keep the upstream signed Electron updater disabled in the unsigned P3
-  // distro. P3's Homebrew transport has its own independent emergency switch.
+  // distro. P3's update transport has its own independent emergency switch.
   disableAutoUpdate: Config.Boolean("T3CODE_DISABLE_AUTO_UPDATE").pipe(
     Config.option,
     Config.map(Option.getOrElse(() => true)),

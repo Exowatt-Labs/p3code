@@ -1,6 +1,6 @@
 /**
  * Exowatt: `ProviderDriver` for Phi on upstream's Pi stack (flavored adapter, probe, text generation).
- * Phi's own part is distribution (Forca feed and installer). Phi state lives in `~/.pi/agent`, so
+ * Phi's own part is distribution (versions feed and installer). Phi state lives in `~/.pi/agent`, so
  * continuation identity uses the default instance grouping.
  */
 import { PhiSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
@@ -22,6 +22,7 @@ import {
 } from "@t3tools/provider-core/server/driver";
 import type { ServerProviderDraft } from "@t3tools/provider-core/server/snapshotProbe";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import type { ProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenance";
 import {
   makeCachedProviderMaintenanceResolution,
   makeManualOnlyProviderMaintenanceCapabilities,
@@ -51,12 +52,12 @@ import {
 } from "../../orchestration-v2/Adapters/PhiAdapterV2.ts";
 import {
   DEFAULT_PHI_BINARY,
+  fetchPhiLatestVersion,
   isRecommendedPhiVersion,
   isSupportedPhiVersion,
   MINIMUM_PHI_VERSION,
   parsePhiCliVersion,
-  PHI_INSTALLER_URL,
-  PHI_VERSIONS_MANIFEST_URL,
+  PHI_DISTRIBUTION,
   RECOMMENDED_PHI_VERSION,
 } from "../phi/PhiRpc.ts";
 
@@ -67,7 +68,11 @@ export const PHI_PROVIDER_FLAVOR: PiProviderFlavor = {
   label: "Phi",
   presentation: { ...PI_PROVIDER_FLAVOR.presentation, displayName: "Phi" },
   defaultBinary: DEFAULT_PHI_BINARY,
-  missingBinaryMessage: `Phi CLI (\`phi\`) is not installed or not on PATH. Install with \`curl -fsSL ${PHI_INSTALLER_URL} | sh\`.`,
+  missingBinaryMessage: `Phi CLI (\`phi\`) is not installed or not on PATH.${
+    PHI_DISTRIBUTION.installerUrl === undefined
+      ? ""
+      : ` Install with \`curl -fsSL ${PHI_DISTRIBUTION.installerUrl} | sh\`.`
+  }`,
   minimumVersion: MINIMUM_PHI_VERSION,
   parseVersion: parsePhiCliVersion,
   isSupportedVersion: isSupportedPhiVersion,
@@ -75,24 +80,28 @@ export const PHI_PROVIDER_FLAVOR: PiProviderFlavor = {
     "Phi has no usable models. Run `phi` in a terminal and use /login, or configure an API key in ~/.pi/agent.",
 };
 
-// Latest version: the Forca versions feed. Updates re-run the Forca installer (the binary refuses
+// Latest version: the versions feed. Updates re-run the installer (the binary refuses
 // `phi update --self`); download first so a failed download errors instead of `sh` exiting 0 on an
 // empty pipe. `uname -m` lies under Rosetta, so a Mac that can run arm64 runs it as arm64.
-const PHI_UPDATE_SCRIPT = [
-  "set -e",
-  'installer="$(mktemp)"',
-  `curl -fsSL "${PHI_INSTALLER_URL}" -o "$installer"`,
-  'if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch -arm64 sh "$installer"; else sh "$installer"; fi',
-  'rm -f "$installer"',
-].join("; ");
+const phiUpdateScript = (installerUrl: string) =>
+  [
+    "set -e",
+    'installer="$(mktemp)"',
+    `curl -fsSL "${installerUrl}" -o "$installer"`,
+    'if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch -arm64 sh "$installer"; else sh "$installer"; fi',
+    'rm -f "$installer"',
+  ].join("; ");
 
 const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
   resolve: Effect.fn("PhiDriver.resolveMaintenance")(function* (context) {
     const manualOnly = makeManualOnlyProviderMaintenanceCapabilities({
       provider: DRIVER_KIND,
-      packageName: PHI_VERSIONS_MANIFEST_URL,
+      packageName: null,
     });
-    if (context === null || context.platform === "win32") return manualOnly;
+    const installerUrl = PHI_DISTRIBUTION.installerUrl;
+    if (context === null || context.platform === "win32" || installerUrl === undefined) {
+      return manualOnly;
+    }
 
     // The curl installer owns ~/.local/share/phi/phi (or PHI_INSTALL_DIR/phi)
     // and stamps the install with phi-version.json. Do not offer an update
@@ -116,16 +125,32 @@ const UPDATE: ProviderMaintenanceCapabilitiesResolver = {
 
     return makeProviderMaintenanceCapabilities({
       provider: DRIVER_KIND,
-      packageName: PHI_VERSIONS_MANIFEST_URL,
+      packageName: null,
       updateExecutable: "sh",
-      updateArgs: ["-c", PHI_UPDATE_SCRIPT],
+      updateArgs: ["-c", phiUpdateScript(installerUrl)],
       updateLockKey: "phi",
-      updateCommand: `curl -fsSL ${PHI_INSTALLER_URL} | sh`,
+      updateCommand: `curl -fsSL ${installerUrl} | sh`,
       platform: context.platform,
       env: { ...context.env, PHI_INSTALL_DIR: installDir },
     });
   }),
 };
+
+/** Phi is not on npm: its latest version only ever comes from the versions feed, if there is one. */
+const withPhiLatestVersion =
+  (httpClient: HttpClient.HttpClient) =>
+  (capabilities: ProviderMaintenanceCapabilities): ProviderMaintenanceCapabilities => {
+    const manifestUrl = PHI_DISTRIBUTION.versionsManifestUrl;
+    if (manifestUrl === undefined) return { ...capabilities, latestVersion: null };
+    return {
+      ...capabilities,
+      latestVersion: null,
+      latestVersionCacheKey: manifestUrl,
+      lookupLatestVersion: fetchPhiLatestVersion(manifestUrl).pipe(
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+      ),
+    };
+  };
 
 /**
  * Below RECOMMENDED_PHI_VERSION Phi works but persists every thread's model
@@ -205,6 +230,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnv,
       }).pipe(
+        Effect.map(withPhiLatestVersion(httpClient)),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, pathService),

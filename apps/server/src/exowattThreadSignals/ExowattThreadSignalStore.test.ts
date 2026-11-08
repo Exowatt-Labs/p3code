@@ -64,17 +64,17 @@ describe("ExowattThreadSignalStore", () => {
     }).pipe(Effect.provide(TestLayer)),
   );
 
-  it.effect("skips panels left by the removed t3_ui_render", () =>
+  it.effect("skips generated-UI rows left by older builds", () =>
     Effect.gen(function* () {
-      const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
       const sql = yield* SqlClient.SqlClient;
       yield* sql`
-        INSERT INTO exowatt_thread_signals (signal_id, thread_id, lane, title, detail, links, ui, created_at, acked_at)
-        VALUES ('old-panel', ${THREAD_A}, 'ui', 'Weekend plan', NULL, '[]', '{}', '2026-10-25T00:00:00.000Z', NULL)
+        INSERT INTO exowatt_thread_signals (signal_id, thread_id, lane, title, links, ui, created_at)
+        VALUES ('legacy-ui', ${THREAD_A}, 'ui', 'Old panel', '[]', '{}', '2026-01-01T00:00:00.000Z')
       `;
-      yield* store.emit({ threadId: THREAD_A, lane: "green", title: "done" });
-      assert.deepStrictEqual(titles(yield* store.list({})), ["done"]);
-      assert.deepStrictEqual(titles(yield* store.list({ includeAcked: true })), ["done"]);
+      const store = yield* ExowattThreadSignalStore.ExowattThreadSignalStore;
+      yield* store.emit({ threadId: THREAD_A, lane: "green", title: "Done" });
+      assert.deepStrictEqual(titles(yield* store.list({})), ["Done"]);
+      assert.deepStrictEqual(titles(yield* store.list({ includeAcked: true })), ["Done"]);
     }).pipe(Effect.provide(TestLayer)),
   );
 });

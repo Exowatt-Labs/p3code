@@ -1,5 +1,5 @@
-// Exowatt distro: the experimental thread-signal toolkit an orchestrator agent briefs from.
-// Tool names are a wire contract; keep them stable.
+// Exowatt distro: the experimental thread-signal toolkit an orchestrator thread
+// reads its workers through. Tool names are a wire contract; keep them stable.
 import {
   ThreadSignalAckInput,
   ThreadSignalAckResult,
@@ -25,7 +25,7 @@ const dependencies = [
 
 const SignalEmitTool = Tool.make("t3_signal_emit", {
   description:
-    "Report up to the user's orchestrator at any meaningful step, not just at the end. green = something got done (say what, link the output). yellow = the user must act: a sign-in or unlock, a hands-on task on one of their machines, or an important question you could not answer yourself. red = an error you could not recover from. One crisp line per signal; it lands on your own thread.",
+    "Report up to the user's orchestrator at any meaningful step, not just at the end. green = something got done (say what, link the output). yellow = the user must act: a sign-in or unlock, a hands-on task on one of their machines, or an important question you could not answer yourself. red = an error you could not recover from. One crisp line per signal; it lands on your own thread, where an orchestrator thread reads it with t3_thread_signals.",
   parameters: ThreadSignalEmitInput,
   success: ThreadSignalEmitResult,
   failure: ThreadSignalsToolError,
@@ -49,7 +49,7 @@ const ThreadSignalsListTool = Tool.make("t3_thread_signals", {
 
 const SignalAckTool = Tool.make("t3_signal_ack", {
   description:
-    "Ack (close) thread signals once handled: pass ids, or threadId to ack every open signal of that thread.",
+    "Ack (close) thread signals once handled: pass ids, or threadId to ack every open signal of that thread. Acked signals leave the open list.",
   parameters: ThreadSignalAckInput,
   success: ThreadSignalAckResult,
   failure: ThreadSignalsToolError,
@@ -59,16 +59,19 @@ const SignalAckTool = Tool.make("t3_signal_ack", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
-// Generated UI was removed; this no-op answers calls from older agents and skills.
+// Generated UI was removed; kept registered so agents that still call it get a hint, not an unknown-tool error.
 const UiRenderTool = Tool.make("t3_ui_render", {
   description:
-    "Removed: P3 no longer renders generated UI, so this does nothing. Reply in Markdown instead.",
+    "Not available in this build (generated UI was removed): answer in plain Markdown instead.",
   parameters: ThreadUiRenderInput,
   success: ThreadUiRenderResult,
+  failure: ThreadSignalsToolError,
+  dependencies,
 })
-  .annotate(Tool.Title, "Render UI panel (removed)")
+  .annotate(Tool.Title, "Render UI panel (unavailable)")
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
 
 export const ThreadSignalsToolkit = Toolkit.make(
   SignalEmitTool,

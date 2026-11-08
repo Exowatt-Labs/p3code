@@ -116,8 +116,15 @@ jobs:
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
 
+      # Upstream #30389: the runner's trace writer can crash on surrogate pairs in test output.
       - name: Test affected packages
-        run: vp run --parallel --concurrency-limit 4 ${{ needs.changes.outputs.test_filters }} test
+        run: |
+          set -o pipefail
+          vp run --parallel --concurrency-limit 4 ${{ needs.changes.outputs.test_filters }} test 2>&1 | python3 -u -c '
+          import sys
+          for line in sys.stdin:
+              sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
+          '
 
   # apps/web: ~290 unit test files, ~5 min on one 4-vCPU runner (import-time
   # bound), so shard across runners.

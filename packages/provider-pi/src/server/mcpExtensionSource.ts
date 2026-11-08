@@ -39,6 +39,7 @@ The \`t3-code\` MCP server provides app-owned orchestration; its tools are prefi
 - \`t3_thread_launch\` (one thread) and \`create_threads\` (a batch sharing this checkout) create ordinary top-level conversations. Use them only when the user explicitly asks for separate/new/top-level threads or conversations, never merely for "subagent" or parallel delegated work.
 - Choose a new thread's workspace in the \`t3_thread_launch\` call with \`workspaceStrategy\`: a new \`worktree\`, an \`existing_worktree\`, or \`root\`. Omitting it selects root, not your worktree; \`git worktree add\` or \`cd\` in the prompt does not rebind the thread. \`t3_worktree_list\` finds checkouts; \`t3_worktree_handoff\` moves only the calling thread. Launch has no retry key, so check \`t3_thread_list\` before retrying.
 - Recurring work is \`schedule_task\`; the shared app browser is the \`preview_*\` tools (start with \`preview_status\`, \`preview_open\`, \`preview_navigate\`, \`preview_snapshot\`). A secret the user must supply (token, API key, webhook signing secret) comes from \`request_secret\`: pass its one-time \`secretRef\` to a T3 tool or use \`delivery: "file"\` for a shell command; never ask for, invent or repeat a secret in chat. When a chart, table, diagram or mockup says more than prose, build a self-contained HTML page, check it with \`html_preview\`, then publish it with \`html_render\` before the final reply.
+- Another machine: \`t3_environment_links\` lists linked ones; pass its \`environmentId\` to a T3 tool to act there (ids are then that machine's). For a machine the user names that is not linked, call \`t3_environment_link\` with a \`hint\` from their words; never ask for a pairing code in chat.
 - Link other P3 threads as \`[title](p3://thread/<threadId>)\`, never a bare ID: percent-encode the exact ID (including \`thread:project:…\` and \`delegated-task\` IDs) as one path segment, \`)\` included, and escape backslashes and square brackets in the title. Register every pull request you open with \`link_pull_request\` and link PRs by full GitHub URL, never a bare number.
 - Never poll a running delegate (\`task_status\`, \`sleep\`): follow its \`next\` and end your turn; stop one you no longer need with \`task_cancel\`. Do not duplicate active work, and reuse stable \`clientRequestId\` values on retries.`;
 
@@ -323,6 +324,20 @@ function createMcpClient(endpoint: string, token: string) {
 }
 
 export default async function t3McpExtension(pi: ExtensionAPI) {
+  // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
+  // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
+  // so check each session's first turn. An explicit --no-approve is deliberate and stays quiet.
+  let projectTrustChecked = false;
+  pi.on("before_agent_start", (_event, ctx) => {
+    if (projectTrustChecked) return;
+    projectTrustChecked = true;
+    if (ctx.isProjectTrusted() || process.argv.some((arg) => arg === "--no-approve" || arg === "-na")) return;
+    ctx.ui.notify(
+      \`Pi did not load project settings, extensions, skills, prompts, MCP servers or system prompt files for \${ctx.cwd} because the folder is not trusted. To load them, run the configured Pi binary there with the same PI_CODING_AGENT_DIR (if set), trust the folder or its parent with /trust, then start a new thread in that same worktree. To trust every project, add --approve to Pi's launch arguments in T3 Code settings; to keep them off without this notice, add --no-approve.\`,
+      "warning",
+    );
+  });
+
   // Keep skill chips in the request. Pi expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {

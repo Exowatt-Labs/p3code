@@ -34,7 +34,6 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { parseMcpBody } from "../feads/FeadsMcp.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 export const PEER_ENVIRONMENTS_SECRET_NAME = "exowatt-peer-environments";
@@ -48,7 +47,7 @@ export class PeerEnvironmentsDisabledError extends Schema.TaggedError<PeerEnviro
   {},
 ) {
   override get message(): string {
-    return "Reaching other environments is off on this environment; the user turns it on in the P3 desktop app under Settings › Integrations (Agents reach my other environments).";
+    return "Reaching other environments is off on this environment; the user turns it on in the P3 desktop app under Settings › Sharing & access (Agents reach my other environments).";
   }
 }
 
@@ -138,7 +137,7 @@ export class PeerEnvironmentInboundOffError extends Schema.TaggedError<PeerEnvir
   { label: Schema.String },
 ) {
   override get message(): string {
-    return `${this.label} does not accept agents from your other environments; turn on Settings › Integrations › Agents from my other environments may act here on ${this.label}`;
+    return `${this.label} does not accept agents from your other environments; turn on Settings › Sharing & access › Agents from my other environments may act here on ${this.label}`;
   }
 }
 
@@ -260,6 +259,25 @@ export function normalizePeerBaseUrl(
   return { ok: true, url: parsed.origin };
 }
 
+const decodeLenientJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const parseJson = (text: string): unknown =>
+  text.trim().length === 0 ? null : Option.getOrElse(decodeLenientJson(text.trim()), () => null);
+
+/**
+ * Streamable-HTTP MCP answers a POST either as plain JSON or as an SSE stream;
+ * in the latter case the payload is the last `data:` line.
+ */
+function parseMcpBody(text: string): unknown {
+  const direct = parseJson(text);
+  if (direct !== null) return direct;
+  const payloads = text
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => parseJson(line.slice("data:".length)))
+    .filter((payload) => payload !== null);
+  return payloads.length === 0 ? null : payloads[payloads.length - 1];
+}
+
 const record = (value: unknown): Readonly<Record<string, unknown>> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -367,7 +385,7 @@ const postOverVerifiedSocket = (input: {
     { readonly status: number; readonly sessionId: string | null; readonly text: string },
     Error
   >((resume) => {
-    // @effect-diagnostics-next-line preferSchemaOverJson:off -- the same JSON-RPC body `bodyJsonUnsafe` writes on the TCP route.
+    // @effect-diagnostics-next-line globalJsonInEffect:off -- the same JSON-RPC body `bodyJsonUnsafe` writes on the TCP route.
     const payload = JSON.stringify(input.body);
     const request = NodeHttp.request(
       {

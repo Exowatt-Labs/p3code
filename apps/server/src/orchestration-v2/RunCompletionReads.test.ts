@@ -21,7 +21,7 @@ const layerDatabase = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
 );
 
-it.effect.each(["sqlite", "memory"] as const)(
+it.effect.each(["sqlite"] as const)(
   "checks queue eligibility and delivery ownership without unrelated history in %s",
   (storage) =>
     Effect.gen(function* () {
@@ -122,12 +122,8 @@ it.effect.each(["sqlite", "memory"] as const)(
       }
       assert.deepEqual(yield* store.getRunMessage(threadId, runId), message);
       assert.isTrue(yield* store.canStartQueuedRun(threadId));
-      assert.isFalse(yield* store.hasHeldQueuedRun(threadId));
       yield* putRun({ ...run, queueHeld: true });
       assert.isFalse(yield* store.canStartQueuedRun(threadId));
-      assert.isTrue(yield* store.hasHeldQueuedRun(threadId));
-      yield* putRun({ ...run, status: "cancelled", queueHeld: true });
-      assert.isFalse(yield* store.hasHeldQueuedRun(threadId));
       yield* putRun(run);
       const blocker = { ...run, id: RunId.make("blocker"), ordinal: 2 };
       for (const status of ["preparing", "starting", "running", "waiting"] as const) {
@@ -156,11 +152,5 @@ it.effect.each(["sqlite", "memory"] as const)(
         yield* store.getRunMessage(missing, runId).pipe(Effect.flip),
         ProjectionStore.ProjectionStoreThreadNotFoundError,
       );
-    }).pipe(
-      Effect.provide(
-        storage === "sqlite"
-          ? layerDatabase
-          : Layer.merge(SqlitePersistence.layerMemory, ProjectionStore.layerMemory),
-      ),
-    ),
+    }).pipe(Effect.provide(layerDatabase)),
 );

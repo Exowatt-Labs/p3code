@@ -37,6 +37,8 @@ export function thinkingCapabilitiesForPiModel(
         id: "thinkingLevel",
         label: "Thinking",
         type: "select",
+        // Upstream's one model+effort control finds reasoning by this role, not by our id.
+        role: "reasoning",
         options: levels.map((level): ProviderOptionChoice => ({
           id: level,
           label: PI_THINKING_LEVEL_LABELS[level],

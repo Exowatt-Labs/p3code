@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../test/render";
 import { listContinuationForEnter } from "../composer-list-continuation";
-import { ComposerPromptEditor, type ComposerPromptEditorHandle } from "./ComposerPromptEditor";
+import {
+  ComposerPromptEditorTiptap as ComposerPromptEditor,
+  type ComposerPromptEditorHandle,
+} from "./ComposerPromptEditorTiptap";
 
 let editor: ComposerPromptEditorHandle | null;
 

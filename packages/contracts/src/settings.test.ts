@@ -2,7 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceEnvironment,
+  ProviderInstanceId,
+} from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
   ClientSettingsPatch,
@@ -10,6 +14,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   idleCompactionPatch,
+  PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
@@ -23,8 +28,17 @@ const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
+const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
+const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
+// The environment variable shape builds released before secret references decode.
+const decodeStringOnlyEnvironment = Schema.decodeUnknownSync(
+  Schema.Array(
+    Schema.Struct({ name: Schema.String, value: Schema.String, sensitive: Schema.Boolean }),
+  ),
+);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
+const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
 describe("ServerSettings response streaming", () => {
@@ -142,6 +156,106 @@ describe("ServerSettings usage price overrides", () => {
       expect(() => decodeServerSettingsPatch({ usagePriceOverrides })).toThrow();
     }
   });
+
+  it("ignores an invalid model filter without dropping the other settings", () => {
+    const valid = { include: [{ provider: "newer-provider", model: "orbit-1" }] };
+    expect(decodeServerSettings({ usageModelFilter: valid }).usageModelFilter).toEqual(valid);
+    const settings = decodeServerSettings({
+      usageModelFilter: { exclude: [{ model: "" }] },
+      usageModelAliases: { "drift-9": "orbit-1" },
+    });
+    expect(settings.usageModelFilter).toBeUndefined();
+    expect(settings.usageModelAliases).toEqual({ "drift-9": "orbit-1" });
+  });
+});
+
+it("drops a hand-edited non-string hidden tag and keeps the rest of the settings", () => {
+  const settings = decodeServerSettings({
+    hiddenThreadTags: ["private", 123],
+    hideTaggedThreads: true,
+  });
+  expect(settings.hiddenThreadTags).toEqual(["private"]);
+  expect(settings.hideTaggedThreads).toBe(true);
+});
+
+describe("ServerSettings secret providers", () => {
+  const onePassword = (account: string) => ({
+    kind: "one_password",
+    label: "Personal",
+    config: { account },
+  });
+
+  it("keeps an unknown kind or a longer label from invalidating the rest of the settings", () => {
+    const openbao = { kind: "openbao", label: "V".repeat(65), config: { address: "https://x" } };
+    const decoded = decodeServerSettings({
+      worktreesDirectory: "/work",
+      secretProviders: { vault: openbao, personal: onePassword("my.1password.com") },
+    });
+    expect(decoded.worktreesDirectory).toBe("/work");
+    expect(encodeServerSettings(decoded).secretProviders).toEqual({
+      vault: openbao,
+      personal: onePassword("my.1password.com"),
+    });
+  });
+
+  it("accepts slug ids and null removals but no id that is not a slug", () => {
+    expect(
+      decodeServerSettingsPatch({
+        secretProviders: { "1password": onePassword("my.1password.com"), work: null },
+      }).secretProviders,
+    ).toEqual({ "1password": onePassword("my.1password.com"), work: null });
+    for (const id of ["", "My Vault", "a/b", "-vault"]) {
+      expect(() =>
+        decodeServerSettingsPatch({ secretProviders: { [id]: onePassword("my.1password.com") } }),
+      ).toThrow();
+    }
+    expect(() =>
+      decodeServerSettingsPatch({
+        secretProviders: { work: { ...onePassword("my.1password.com"), label: "V".repeat(65) } },
+      }),
+    ).toThrow();
+  });
+
+  it("stores a provider environment secret reference in a layout older builds still decode", () => {
+    const providerInstances = (secret: unknown) => ({
+      codex: {
+        driver: "codex",
+        environment: [
+          { name: "OPENAI_API_KEY", sensitive: true, value: "", secret },
+          { name: "BASE_URL", value: "https://example.test" },
+        ],
+      },
+    });
+    const secret = { provider: "personal", reference: "op://Private/OpenAI/credential" };
+    const environment = decodeServerSettings({ providerInstances: providerInstances(secret) })
+      .providerInstances[ProviderInstanceId.make("codex")]?.environment;
+    expect(environment).toEqual([
+      { name: "OPENAI_API_KEY", value: secret, sensitive: true },
+      { name: "BASE_URL", value: "https://example.test", sensitive: false },
+    ]);
+
+    const encoded = encodeProviderInstanceEnvironment(environment ?? []);
+    expect(encoded).toEqual([
+      { name: "OPENAI_API_KEY", value: "", sensitive: true, secret },
+      { name: "BASE_URL", value: "https://example.test", sensitive: false },
+    ]);
+    expect(decodeProviderInstanceEnvironment(encoded)).toEqual(environment);
+    expect(decodeStringOnlyEnvironment(encoded)).toEqual([
+      { name: "OPENAI_API_KEY", value: "", sensitive: true },
+      { name: "BASE_URL", value: "https://example.test", sensitive: false },
+    ]);
+
+    for (const invalid of [
+      { provider: "My Vault", reference: "op://a/b/c" },
+      { provider: "personal", reference: " " },
+      { provider: "personal", reference: "op://Private/OpenAI\n/credential" },
+      { provider: "personal", reference: "x".repeat(1025) },
+    ]) {
+      expect(() =>
+        decodeServerSettings({ providerInstances: providerInstances(invalid) }),
+      ).toThrow();
+    }
+  });
 });
 
 describe("custom model settings", () => {
@@ -257,13 +371,13 @@ describe("ClientSettings sidebar (P3)", () => {
 });
 
 describe("ClientSettings upstream 0.1.3 keys in the P3 patch", () => {
-  it("decodes the redesign, math and browser search keys in client settings and patches", () => {
+  it("decodes the math and browser search keys in client settings and patches", () => {
     const defaults = decodeClientSettings({});
-    expect(defaults.redesignEnabled).toBe(true);
     expect(defaults.mathRenderingEnabled).toBe(false);
     expect(defaults.browserSearchEngine).toBe("duckduckgo");
+    // The retired redesign switch still decodes from older settings (ignored).
+    expect(decodeClientSettings({ redesignEnabled: false })).not.toHaveProperty("redesignEnabled");
     const patch = {
-      redesignEnabled: false,
       mathRenderingEnabled: true,
       browserSearchEngine: "custom",
       browserCustomSearchUrl: "https://search.example/?q=%s",
@@ -273,22 +387,27 @@ describe("ClientSettings upstream 0.1.3 keys in the P3 patch", () => {
 });
 
 describe("ClientSettings context window meter", () => {
-  it("is shown by default and ignores the retired upstream switch on disk", () => {
-    expect(decodeClientSettings({})["exowatt.contextWindowMeterHidden"]).toBe(false);
-    // Upstream persisted its off-default for everyone; that value must not hide the ring.
-    const legacyOff = decodeClientSettings({ contextWindowMeterEnabled: false });
-    expect(legacyOff["exowatt.contextWindowMeterHidden"]).toBe(false);
-    expect(legacyOff.contextWindowMeterEnabled).toBe(true);
+  it("follows upstream's switch and ignores P3's retired opt-out", () => {
+    expect(decodeClientSettings({}).contextWindowMeterEnabled).toBe(false);
     expect(
-      decodeClientSettings({ "exowatt.contextWindowMeterHidden": true })[
-        "exowatt.contextWindowMeterHidden"
-      ],
+      decodeClientSettings({ contextWindowMeterEnabled: true }).contextWindowMeterEnabled,
     ).toBe(true);
-    expect(
-      decodeClientSettingsPatch({ "exowatt.contextWindowMeterHidden": true })[
-        "exowatt.contextWindowMeterHidden"
-      ],
-    ).toBe(true);
+    expect(decodeClientSettings({ "exowatt.contextWindowMeterHidden": true })).not.toHaveProperty(
+      "exowatt.contextWindowMeterHidden",
+    );
+  });
+});
+
+describe("ClientSettings retired Orchestrator tab", () => {
+  it("still decodes settings a build with the tab saved, without its keys", () => {
+    const settings = decodeClientSettings({
+      "exowatt.orchestratorTab": true,
+      "exowatt.orchestratorThread": { environmentId: "env", threadId: "thread" },
+      "exowatt.sidebarSort": "name",
+    });
+    expect(settings).not.toHaveProperty("exowatt.orchestratorTab");
+    expect(settings).not.toHaveProperty("exowatt.orchestratorThread");
+    expect(settings["exowatt.sidebarSort"]).toBe("name");
   });
 });
 
@@ -296,7 +415,7 @@ describe("ClientSettings Exowatt customization", () => {
   it("defaults to the P3 visual profile", () => {
     const settings = decodeClientSettings({});
 
-    expect(settings["exowatt.accent"]).toBe("sunrise");
+    expect(settings["exowatt.accent"]).toBe("default");
     expect(settings["exowatt.newThreadSunrise"]).toBe(true);
     expect(settings["exowatt.statusLightBlink"]).toBe("standard");
     expect(settings["exowatt.sidebarDensity"]).toBe("compact");
@@ -306,10 +425,6 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.workspaceStateCallouts"]).toBe(true);
     expect(settings["exowatt.sidebarNestDispatched"]).toBe(false);
     expect(settings["exowatt.sidebarProjectSort"]).toBe("activity");
-    expect(settings["exowatt.voiceTranscriptionEngine"]).toBe("cloud");
-    // Clients without Phonon-2 resolve this to Moonshine (resolveLocalVoiceModel).
-    expect(settings["exowatt.localVoiceModel"]).toBe("phonon-2");
-    expect(settings["exowatt.voiceLivePreview"]).toBe(true);
   });
 
   it("accepts every section order for the grouped default sidebar", () => {
@@ -370,28 +485,16 @@ describe("ClientSettings Exowatt customization", () => {
     expect(() => decodeClientSettingsPatch({ "exowatt.sidebarSort": "alphabetical" })).toThrow();
   });
 
-  it("decodes the dictation engine and local model choice", () => {
-    const patch = decodeClientSettingsPatch({
+  // P3's own dictation is gone (upstream's environment voice input replaces it).
+  it("still decodes settings saved with the retired P3 dictation keys", () => {
+    const settings = decodeClientSettings({
       "exowatt.voiceTranscriptionEngine": "local",
-      "exowatt.localVoiceModel": "whisper-large-v3-turbo",
+      "exowatt.localVoiceModel": "phonon-2",
+      "exowatt.voiceLivePreview": false,
     });
-
-    expect(patch).toEqual({
-      "exowatt.voiceTranscriptionEngine": "local",
-      "exowatt.localVoiceModel": "whisper-large-v3-turbo",
-    });
-    expect(() =>
-      decodeClientSettingsPatch({ "exowatt.voiceTranscriptionEngine": "on-device" }),
-    ).toThrow();
-    expect(() => decodeClientSettingsPatch({ "exowatt.localVoiceModel": "tiny" })).toThrow();
-  });
-
-  it("decodes the dictation live-preview toggle, defaulting on", () => {
-    expect(decodeClientSettings({})["exowatt.voiceLivePreview"]).toBe(true);
-    expect(
-      decodeClientSettingsPatch({ "exowatt.voiceLivePreview": false })["exowatt.voiceLivePreview"],
-    ).toBe(false);
-    expect(() => decodeClientSettingsPatch({ "exowatt.voiceLivePreview": "yes" })).toThrow();
+    expect(settings).not.toHaveProperty("exowatt.voiceTranscriptionEngine");
+    expect(settings).not.toHaveProperty("exowatt.localVoiceModel");
+    expect(settings).not.toHaveProperty("exowatt.voiceLivePreview");
   });
 
   it("carries the retired sidebar header sort key over to exowatt.sidebarSort once", () => {
@@ -553,6 +656,27 @@ it("validates remote device hosts and rejects ambiguous host ids", () => {
   expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
 });
 
+describe("ServerSettings project overrides across versions", () => {
+  it("sends back an override key from a newer server when an older client edits the entry", () => {
+    const projectId = ProjectId.make("project-a");
+    // As an older client reads a newer server's settings, with one key it does not know.
+    const entry = decodeServerSettings({
+      projectSettingsOverrides: {
+        [projectId]: { defaultAutoPull: true, addedByNewerServer: { mode: "kept" } },
+      },
+    }).projectSettingsOverrides[projectId];
+
+    const sent = encodeServerSettingsPatch({
+      projectSettingsOverrides: { [projectId]: { ...entry, defaultAutoPull: false } },
+    });
+
+    expect(decodeServerSettingsPatch(sent).projectSettingsOverrides?.[projectId]).toEqual({
+      defaultAutoPull: false,
+      addedByNewerServer: { mode: "kept" },
+    });
+  });
+});
+
 describe("remote health-check timeout", () => {
   it("defaults new settings to five seconds", () => {
     expect(decodeClientSettings({}).remoteHealthCheckTimeoutSeconds).toBe(5);
@@ -608,6 +732,39 @@ describe("requiredScopesForProjectMutation", () => {
         scripts: [],
       }),
     ).toEqual(["orchestration:operate", "settings:write"]);
+  });
+});
+
+describe("voice settings", () => {
+  it("does not import voice consent from ordinary device preferences", () => {
+    const imported = {
+      voiceTranscriptionEnvironmentId: "env-1",
+      voiceTranscriptionDestination: { kind: "environment", environmentId: "env-1" },
+      speechPostProcessingEnabled: true,
+    };
+    expect(decodeClientSettings({}).speechSilenceFiltering).toBe(true);
+    expect(decodeClientSettingsPatch({ speechSilenceFiltering: false })).toEqual({
+      speechSilenceFiltering: false,
+    });
+    for (const key of Object.keys(imported)) {
+      expect(decodeClientSettings(imported)).not.toHaveProperty(key);
+      expect(decodeClientSettingsPatch(imported)).not.toHaveProperty(key);
+    }
+  });
+
+  it("keeps the correction cue personal and project vocabulary on the environment", () => {
+    expect(decodeClientSettings({}).speechCorrectionWord).toBe("");
+    expect(() => decodeClientSettingsPatch({ speechCorrectionWord: "x".repeat(51) })).toThrow();
+    expect(DEFAULT_SERVER_SETTINGS.speechProjectCustomWords).toEqual([]);
+    expect(PROJECT_SCOPED_SERVER_SETTING_KEYS).toContain("speechProjectCustomWords");
+  });
+
+  it("stores the transcription model and resources on the environment", () => {
+    expect(DEFAULT_SERVER_SETTINGS).toMatchObject({
+      speechModelId: "handy-computer/parakeet-unified-en-0.6b-gguf",
+      speechAcceleration: "auto",
+      speechModelUnloadTimeout: "min_15",
+    });
   });
 });
 

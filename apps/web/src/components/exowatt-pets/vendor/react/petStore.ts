@@ -38,6 +38,7 @@ export interface PetStore {
   subscribe(listener: () => void): () => void;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off -- vendored pets code, not an Effect failure.
 export class PetStoreError extends Error {
   readonly code: string;
   readonly issues: readonly PetValidationIssue[];

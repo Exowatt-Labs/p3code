@@ -162,7 +162,7 @@ describe("/api/exowatt/peer-environments", () => {
         LINK,
       );
       expect(off.status).toBe(409);
-      expect(await off.text()).toContain("Settings › Integrations");
+      expect(await off.text()).toContain("Settings › Sharing & access");
     });
   });
 });

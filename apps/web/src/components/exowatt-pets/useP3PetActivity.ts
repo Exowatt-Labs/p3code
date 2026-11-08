@@ -14,6 +14,7 @@ export function useP3PetActivity(input: P3PetActivityInput) {
     completedAt,
     hasThreadError,
   } = input;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes thread activity into the external pet activity registry.
   useEffect(() => {
     const next = {
       threadKey,
@@ -36,6 +37,7 @@ export function useP3PetActivity(input: P3PetActivityInput) {
     completedAt,
     hasThreadError,
   ]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets the external pet activity registry on unmount.
   useEffect(
     () => () => {
       setPetActivity("idle");

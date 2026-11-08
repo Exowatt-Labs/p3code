@@ -1,11 +1,7 @@
 import type { KeybindingRule } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  DEFAULT_KEYBINDING_MIGRATIONS,
-  DEFAULT_KEYBINDINGS,
-  parseKeybindingShortcut,
-} from "./keybindings.ts";
+import { DEFAULT_KEYBINDINGS, parseKeybindingShortcut } from "./keybindings.ts";
 
 /**
  * Every default shortcut shipped by upstream t3code v0.0.37
@@ -102,13 +98,5 @@ describe("P3 default keybindings preserve upstream", () => {
       ).map((upstream) => ({ added, upstream })),
     );
     expect(collisions).toEqual([]);
-  });
-
-  it("only migrates persisted rules back toward the shipped defaults", () => {
-    for (const { from, to } of DEFAULT_KEYBINDING_MIGRATIONS) {
-      expect(DEFAULT_KEYBINDINGS.some((rule) => isSameRule(rule, to))).toBe(true);
-      expect(DEFAULT_KEYBINDINGS.some((rule) => isSameRule(rule, from))).toBe(false);
-      expect(UPSTREAM_V0_0_37_DEFAULTS.some((rule) => isSameRule(rule, from))).toBe(false);
-    }
   });
 });

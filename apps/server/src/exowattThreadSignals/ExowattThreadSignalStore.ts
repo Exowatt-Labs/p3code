@@ -1,6 +1,6 @@
 /**
- * Exowatt: green/yellow/red thread signals. Agents raise signals on their own thread
- * through MCP; an orchestrator agent lists and acks them (`t3_thread_signals`).
+ * Exowatt: green/yellow/red thread signals. Agents raise, list and ack them on
+ * their threads through MCP (`t3_signal_emit`, `t3_thread_signals`, `t3_signal_ack`).
  * Deliberately outside the orchestration v2 event log: no run history depends on it.
  */
 import {
@@ -12,7 +12,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,7 +21,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-/** Open signals one list returns; past this the newest win. */
+/** Open signals one snapshot carries; past this the newest win. */
 const MAX_OPEN_SIGNALS = 500;
 /** Rows a list that includes acked signals returns, newest first then reordered. */
 const MAX_LISTED_SIGNALS = 200;
@@ -96,9 +96,8 @@ export class ExowattThreadSignalStore extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
 
-  // Rows with lane 'ui' are panels from the removed t3_ui_render; neither list returns them.
   const listOpenRows = SqlSchema.findAll({
     Request: Schema.Struct({}),
     Result: SignalRow,
@@ -140,7 +139,7 @@ const make = Effect.gen(function* () {
   )(
     function* (input) {
       const signal: ExowattThreadSignal = {
-        id: yield* crypto.randomUUIDv4(),
+        id: yield* random.uuidV4(),
         threadId: input.threadId,
         lane: input.lane,
         title: input.title,

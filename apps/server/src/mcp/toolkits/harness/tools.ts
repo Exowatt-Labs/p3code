@@ -1,5 +1,5 @@
 // Exowatt distro: the harness / connector / feads MCP toolkit, one tool per action on the
-// Customize › MCP, Skills, Plugins and Extensions pages and the Settings › Integrations feads
+// Customize › MCP, Skills, Plugins and Extensions pages and the Settings › Sharing & access feads
 // card. Inputs are those RPCs' schemas verbatim. Tool names are a wire contract; keep them
 // stable. Handlers refuse anything but a human-minted `t3 agent token` session.
 import {

@@ -6,7 +6,15 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 const root = process.cwd();
-const workspaceGlobs = ["apps/*", "infra/*", "packages/*", "oxlint-plugin-t3code", "scripts"];
+// Mirrors pnpm-workspace.yaml `packages`.
+const workspaceGlobs = [
+  "apps/*",
+  "evals",
+  "infra/*",
+  "packages/*",
+  "oxlint-plugin-t3code",
+  "scripts",
+];
 
 // Not part of the P3 Code desktop distro; never checked in CI. The task cache only talks to
 // upstream's credentialed Axiom store.

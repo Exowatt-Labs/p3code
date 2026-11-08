@@ -19,9 +19,10 @@ import {
   type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -90,7 +91,7 @@ export interface FeadsPresenceRow {
 }
 
 export interface FeadsPresencePublisherOptions {
-  /** Defaults to `process.env`; tests pass their own. */
+  /** Defaults to the host environment; tests pass their own. */
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Jitter source in `[0, 1)`; defaults to `Random.next`. Tests pin it. */
   readonly random?: Effect.Effect<number>;
@@ -190,7 +191,7 @@ type Attempt =
 const run = Effect.fn("FeadsPresencePublisher.run")(function* (
   options: FeadsPresencePublisherOptions,
 ) {
-  const env = options.env ?? process.env;
+  const env = options.env ?? (yield* HostProcess.Environment);
   const random = options.random ?? Random.next;
   const feads = yield* FeadsService.FeadsService;
 
@@ -207,13 +208,13 @@ const run = Effect.fn("FeadsPresencePublisher.run")(function* (
 
   const http = yield* FeadsHttp.FeadsHttpClient;
   const engine = yield* Orchestrator.OrchestratorV2;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* Digest.Digest;
   const environmentId: EnvironmentId = yield* (yield* ServerEnvironment.ServerEnvironment)
     .getEnvironmentId;
 
   const digest = (text: string) =>
     crypto
-      .digest("SHA-256", utf8.encode(text))
+      .digest(Digest.sha256, utf8.encode(text))
       .pipe(Effect.map((bytes) => Hex.encode(bytes).slice(0, 40)));
 
   /**

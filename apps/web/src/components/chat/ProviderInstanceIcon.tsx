@@ -10,7 +10,6 @@ import { ProviderDriverKind } from "@t3tools/contracts";
 import { AntigravityIcon, ClaudeAI, Icon, OpenAI } from "../Icons";
 
 import { cn } from "~/lib/utils";
-import { phiIcon } from "@t3tools/provider-pi/client";
 import { providerClients } from "../settings/providerDriverMeta";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
 import {
@@ -31,13 +30,9 @@ const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string
   [ProviderDriverKind.make("antigravity")]: "text-[#5b87bf]",
 };
 
-// exowatt: Phi is built on the Pi adapter but draws its own φ icon in Pi's colors.
-const PHI_DRIVER_KIND = ProviderDriverKind.make("phi");
-
+// exowatt: Phi's φ icon comes from its entry in the client-runtime provider registry.
 function providerPackageIcon(driverKind: ProviderDriverKind) {
-  return (
-    providerClients.get(driverKind)?.icon ?? (driverKind === PHI_DRIVER_KIND ? phiIcon : undefined)
-  );
+  return providerClients.get(driverKind)?.icon;
 }
 
 export function providerTextColor(driverKind: ProviderDriverKind): {
@@ -79,7 +74,6 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   className?: string;
   iconClassName?: string;
   badgeClassName?: string;
-  statusDotClassName?: string;
   indicatorBackground?: string;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
@@ -129,16 +123,6 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           {providerInstanceInitials(props.displayName)}
         </span>
       )}
-      {props.statusDotClassName ? (
-        <span
-          className={cn(
-            "pointer-events-none absolute -left-0.5 -top-0.5 z-10 size-2 rounded-full",
-            props.statusDotClassName,
-          )}
-          style={{ boxShadow: `0 0 0 2px ${indicatorBackground}` }}
-          aria-hidden
-        />
-      ) : null}
       {props.showBadge ? (
         <span
           className={cn(

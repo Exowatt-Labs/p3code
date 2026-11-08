@@ -74,6 +74,7 @@ interface RowMessage {
  */
 function useNowMs(intervalMs: number): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- interval timer for relative timestamps.
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), intervalMs);
     return () => clearInterval(id);
@@ -699,6 +700,7 @@ export function ExowattCustomizeMcpPage() {
   // Read inside async completions so a resolved login only touches state when the user is
   // still looking at the environment it was started in.
   const environmentIdRef = useRef(environmentId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps a ref read by async login completions in step with the open environment.
   useEffect(() => {
     environmentIdRef.current = environmentId;
   }, [environmentId]);

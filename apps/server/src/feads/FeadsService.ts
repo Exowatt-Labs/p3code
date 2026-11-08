@@ -13,6 +13,7 @@ import {
   type ExowattFeadsStatus,
   type ExowattFeadsTestResult,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -100,7 +101,7 @@ const samePresenceExceptTime = (
   left.lastError === right.lastError;
 
 export interface FeadsServiceOptions {
-  /** Defaults to `process.env`; tests pass their own. */
+  /** Defaults to the host environment; tests pass their own. */
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -108,7 +109,7 @@ const encodeSecret = (config: FeadsStoredConfig): Uint8Array =>
   new TextEncoder().encode(encodeFeadsStoredConfig(config));
 
 export const make = Effect.fn("FeadsService.make")(function* (options: FeadsServiceOptions = {}) {
-  const env = options.env ?? process.env;
+  const env = options.env ?? (yield* HostProcess.Environment);
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const http = yield* FeadsHttp.FeadsHttpClient;
 

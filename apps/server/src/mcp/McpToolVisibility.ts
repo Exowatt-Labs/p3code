@@ -112,7 +112,7 @@ export const environmentSessionMcpScope = (input: {
   });
 };
 
-/** Whether in-app agent sessions get the P3 toolkits (Settings › Integrations). */
+/** Whether in-app agent sessions get the P3 toolkits (Settings › Sharing & access). */
 export const providerSessionsGetCommandCenter = (
   settings: Pick<ServerSettings, "enableAgentThreadTools" | "enableAgentP3Tools">,
 ): boolean => settings.enableAgentThreadTools || settings.enableAgentP3Tools;
@@ -229,7 +229,7 @@ export const filterMcpToolsListResponse = (
 };
 
 export const PEER_INBOUND_OFF_MESSAGE =
-  "This environment does not accept agents from your other environments; turn on Settings › Integrations › Agents from my other environments may act here on this environment.";
+  "This environment does not accept agents from your other environments; turn on Settings › Sharing & access › Agents from my other environments may act here on this environment.";
 
 export const peerInboundOffResponse = () =>
   HttpServerResponse.jsonUnsafe(

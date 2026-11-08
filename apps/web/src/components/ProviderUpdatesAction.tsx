@@ -18,18 +18,16 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 
 export function useProviderUpdates() {
   const { environments } = useEnvironments();
+  const manageableIds = useEnvironmentsWithScope(environments, AuthProvidersManageScope);
   const providersByEnvironment = useEnvironmentProviders();
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider, {
     reportFailure: false,
   });
-  // exowatt: a connection paired before scoped permissions lacks providers:manage and
-  // rejects every update, which kept Update everything failing and owning the update button.
-  const manageable = useEnvironmentsWithScope(environments, AuthProvidersManageScope);
   const machines = environments.flatMap((environment) => {
     const providers = providersByEnvironment.get(environment.environmentId) ?? [];
     if (
       environment.connection.phase !== "connected" ||
-      !manageable.has(environment.environmentId)
+      !manageableIds.has(environment.environmentId)
     ) {
       return [];
     }

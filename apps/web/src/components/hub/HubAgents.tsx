@@ -47,7 +47,9 @@ export function hubAgentModelLabel(
     ? resolveSelectableModel(provider.driver, trimmed, provider.models)
     : trimmed;
   const providerModel = provider?.models.find((candidate) => candidate.slug === slug);
-  return providerModel ? getTriggerDisplayModelName(providerModel) : formatModelSlugName(trimmed);
+  return providerModel
+    ? getTriggerDisplayModelName(providerModel, provider?.driver)
+    : formatModelSlugName(trimmed);
 }
 
 type HubProject = Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot">;

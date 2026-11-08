@@ -23,8 +23,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.1.3",
-    items: [],
+    upstream: "0.1.8",
+    items: [
+      "P3 Code now runs on T3 Code 0.1.8 (nightly of November 8): upstream's new design, the simpler composer with one control for model and effort, the filling context meter and upstream's voice input.",
+      "Dictation is upstream's voice input now (⇧⌘D). P3's own dictation, its on-device models and the ⇧⌘Space shortcut are gone.",
+      "The accent follows your theme by default. P3's accent colors are still in Settings › Customize › Appearance.",
+      "P3's agent tools, feads and the links between your environments moved to Settings › Sharing & access.",
+    ],
   },
   {
     version: "0.1.3-exowatt.223",

@@ -63,11 +63,12 @@ describe("applyExowattCustomization", () => {
 
     applyExowattCustomization(root, DEFAULT_CLIENT_SETTINGS);
 
-    expect(root.dataset.exowattAccent).toBe("sunrise");
+    // The default accent keeps upstream's colours: no accent attribute, no accent tokens.
+    expect(root.dataset.exowattAccent).toBeUndefined();
     expect(root.dataset.exowattSidebarDensity).toBe("compact");
     expect(root.dataset.exowattSidebarSort).toBe("activity");
     expect(root.dataset.exowattStatusLightBlink).toBe("standard");
-    expect(root.style.getPropertyValue("--exowatt-accent-light")).not.toBe("");
+    expect(root.style.getPropertyValue("--exowatt-accent-light")).toBe("");
     expect(root.dataset.exowattDevBuild).toBe("off");
   });
 
@@ -105,6 +106,11 @@ describe("applyExowattCustomization", () => {
 });
 
 describe("resolveExowattAccent", () => {
+  it("leaves upstream's colours alone for the default accent", () => {
+    expect(resolveExowattAccent({ "exowatt.accent": "default" }, { isDevBuild: false })).toBeNull();
+    expect(DEFAULT_CLIENT_SETTINGS["exowatt.accent"]).toBe("default");
+  });
+
   it("honours the user's accent in production builds", () => {
     const resolved = resolveExowattAccent({ "exowatt.accent": "orchid" }, { isDevBuild: false });
     const orchid = EXOWATT_ACCENT_PRESETS.find((preset) => preset.id === "orchid")!;
@@ -136,7 +142,11 @@ describe("resolveExowattAccent", () => {
 
   it("marks the document as a dev build only when forced", () => {
     const prod = createRootStub();
-    applyExowattCustomization(prod, DEFAULT_CLIENT_SETTINGS, { isDevBuild: false });
+    applyExowattCustomization(
+      prod,
+      { ...DEFAULT_CLIENT_SETTINGS, "exowatt.accent": "sunrise" },
+      { isDevBuild: false },
+    );
     expect(prod.dataset.exowattDevBuild).toBe("off");
     expect(prod.dataset.exowattAccent).toBe("sunrise");
     expect(prod.style.getPropertyValue("--exowatt-accent-light")).toBe(

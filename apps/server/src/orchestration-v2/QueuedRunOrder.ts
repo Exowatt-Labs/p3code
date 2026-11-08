@@ -30,24 +30,3 @@ export function queuedRunsInDeliveryOrder(
       );
     });
 }
-
-// Held runs a completed newer user run overtook; left held they would block
-// settling forever. A stopped, failed or cancelled newer run keeps the hold, as
-// does an automatic run (notification, delegated completion, scheduled task).
-export function heldRunsOvertakenBy(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
-  endedRunId: OrchestrationV2Run["id"],
-): ReadonlyArray<OrchestrationV2Run> {
-  const endedRun = projection.runs.find((run) => run.id === endedRunId);
-  if (endedRun?.status !== "completed") return [];
-  const endedMessage = projection.messages.find((message) => message.id === endedRun.userMessageId);
-  if (
-    endedMessage?.notification !== undefined ||
-    endedMessage?.delegatedCompletion !== undefined ||
-    endedMessage?.scheduledTaskId !== undefined
-  ) {
-    return [];
-  }
-  const held = projection.runs.filter((run) => run.status === "queued" && run.queueHeld === true);
-  return held.some((run) => run.ordinal < endedRun.ordinal) ? held : [];
-}

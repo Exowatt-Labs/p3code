@@ -52,7 +52,7 @@ function useStopSession() {
 }
 
 // Outside the hook: the React Compiler skips a hook with try/finally or a throw inside try.
-async function restartThreadSession(
+export async function restartThreadSession(
   ref: ScopedThreadRef,
   stop: ReturnType<typeof useStopSession>,
 ): Promise<boolean> {

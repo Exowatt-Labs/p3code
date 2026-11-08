@@ -1,5 +1,5 @@
 /**
- * Exowatt: P3 sink for Phi's workspace-state contract v1 (dev-tools.docs.exowatt.com proposal).
+ * Exowatt: P3 sink for Phi's workspace-state contract v1.
  * Phi appends one `workspace-state` custom entry at `agent_settled` (RPC `entry_appended`, before
  * the turn closes); it is stored as a turn item and `awaiting-human` is a passive hand-back.
  * Older Phi builds emit nothing, so a missing or malformed record is `undefined`.

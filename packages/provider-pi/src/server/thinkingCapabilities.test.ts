@@ -16,6 +16,7 @@ describe("thinkingCapabilitiesForPiModel", () => {
     assert.equal(thinking?.id, "thinkingLevel");
     assert.equal(thinking?.type, "select");
     if (thinking?.type !== "select") return;
+    assert.equal(thinking.role, "reasoning");
     assert.deepEqual(
       thinking.options.map((option) => [option.id, option.label, option.isDefault === true]),
       [

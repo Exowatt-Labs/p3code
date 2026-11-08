@@ -15,9 +15,11 @@ export function useExowattSidebarProjects(input: {
   readonly projects: readonly SidebarProjectSnapshot[];
   readonly orderedProjects: readonly Project[];
   readonly threads: readonly EnvironmentThreadShell[];
+  /** `exowatt.sidebarGroupByProject`, off while upstream's boring-sidebar folders are on. */
+  readonly grouped: boolean;
   readonly shelves: ExowattSidebarShelves<EnvironmentThreadShell>;
 }) {
-  const grouped = useClientSettings((s) => s["exowatt.sidebarGroupByProject"]);
+  const { grouped } = input;
   const projectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
   const { collapsedProjectKeys, toggleProjectCollapsed } = useExowattSidebarCollapsedProjects();
   const manualRanks = new Map(

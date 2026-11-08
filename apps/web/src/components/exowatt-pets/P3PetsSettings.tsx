@@ -16,6 +16,7 @@ export function P3PetsSettings() {
 function P3PetsSettingsLoader({ onRetry }: { onRetry: () => void }) {
   const [store, setStore] = useState<PetStore | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the pets IndexedDB store with cancellation on unmount.
   useEffect(() => {
     let cancelled = false;
     void loadP3Pets().then(

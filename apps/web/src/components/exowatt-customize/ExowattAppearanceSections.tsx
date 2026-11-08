@@ -10,7 +10,13 @@ import type { CSSProperties } from "react";
 
 import { IS_DEV_BUILD } from "../../branding";
 import { useTheme } from "../../hooks/useTheme";
-import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
+import {
+  useBoringSidebarEnabled,
+  useClientSettings,
+  updateClientSettings,
+  usePrimarySettings,
+  useUpdatePrimarySettings,
+} from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { getThemeDefinition, resolveThemeHalf } from "../../themePalette";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
@@ -22,10 +28,8 @@ import { EXOWATT_SIDEBAR_THREAD_SORT_DIRECTION_LABELS } from "../exowatt/exowatt
 import { EXOWATT_ACCENT_PRESETS, selectExowattCustomization } from "./exowattCustomize";
 
 /*
- * Exowatt: P3's own rows on Settings › Customize › Appearance. Upstream's
- * AppearanceSettingsPanel mounts them where they belong (accent next to the
- * theme library, blink under Motion, sidebar and chat after Typography), so
- * one page holds every look-and-feel choice. Experimental rows sit in Beta.
+ * Exowatt: P3's own rows on Settings › Customize › Appearance, mounted by upstream's
+ * AppearanceSettingsPanel next to the rows they extend. Experimental rows sit in Labs.
  */
 
 const BLINK_LABELS: Record<Exclude<ExowattStatusLightBlink, "off">, string> = {
@@ -57,14 +61,15 @@ function AccentPicker({
     <div className="flex flex-col items-start gap-1.5 @min-[32rem]/settings-row:items-end">
       <div
         aria-disabled={disabled || undefined}
-        aria-label="Exowatt accent color"
+        aria-label="Accent color"
         className={cn(
           "flex flex-wrap gap-1.5 @min-[32rem]/settings-row:justify-end",
           disabled && "opacity-50",
         )}
         role="radiogroup"
       >
-        {EXOWATT_ACCENT_PRESETS.map((preset) => (
+        {/* exowatt: "Default" keeps upstream's colours (D9); the presets are opt-in. */}
+        {[{ id: "default" as const, label: "Default" }, ...EXOWATT_ACCENT_PRESETS].map((preset) => (
           <button
             key={preset.id}
             aria-checked={!disabled && preset.id === value}
@@ -80,13 +85,20 @@ function AccentPicker({
             role="radio"
             type="button"
           >
-            <span
-              aria-hidden="true"
-              className="size-3.5 rounded-full bg-(--swatch) ring-1 ring-black/10 dark:bg-(--swatch-dark) dark:ring-white/15"
-              style={
-                { "--swatch": preset.color, "--swatch-dark": preset.darkColor } as CSSProperties
-              }
-            />
+            {"color" in preset ? (
+              <span
+                aria-hidden="true"
+                className="size-3.5 rounded-full bg-(--swatch) ring-1 ring-black/10 dark:bg-(--swatch-dark) dark:ring-white/15"
+                style={
+                  { "--swatch": preset.color, "--swatch-dark": preset.darkColor } as CSSProperties
+                }
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="size-3.5 rounded-full border border-dashed border-muted-foreground/60"
+              />
+            )}
             {preset.label}
           </button>
         ))}
@@ -110,7 +122,7 @@ export function ExowattAccentSection() {
   const { theme, themeHalves, resolvedTheme } = useTheme();
   const namedTheme = getThemeDefinition(resolveThemeHalf(theme, themeHalves, resolvedTheme));
   return (
-    <SettingsSection id="exowatt-accent-section" title="P3 accent">
+    <SettingsSection id="exowatt-accent-section" title="Accent">
       <SettingsRow
         {...searchableSetting("exowatt-accent")}
         description={
@@ -118,7 +130,7 @@ export function ExowattAccentSection() {
             ? "Locked to blueprint blue so the dev build is never mistaken for production."
             : namedTheme
               ? `The ${namedTheme.label} theme uses its own action color. Your accent returns when you switch back to the P3 Code theme.`
-              : "Sunrise orange is the P3 default; choose another signal color when you want it."
+              : "Default keeps the theme's own colors; pick a signal color to override them."
         }
         control={
           <AccentPicker
@@ -132,7 +144,7 @@ export function ExowattAccentSection() {
   );
 }
 
-/** A row inside upstream's Motion section. */
+/** A row beside upstream's panel-animation row (Interface › Advanced). */
 export function ExowattStatusLightBlinkRow() {
   const blink = useClientSettings((settings) => settings["exowatt.statusLightBlink"]);
   const blinkEnabled = blink !== "off";
@@ -193,6 +205,8 @@ export function ExowattStatusLightBlinkRow() {
 
 function SidebarSection() {
   const settings = useClientSettings(selectExowattCustomization);
+  // exowatt: upstream's boring sidebar folders and P3 grouping are never on together.
+  const boringSidebarEnabled = useBoringSidebarEnabled();
   const updateDensity = (value: string | null) => {
     if (value === "comfortable" || value === "compact") {
       updateClientSettings({ "exowatt.sidebarDensity": value as ExowattSidebarDensity });
@@ -229,18 +243,23 @@ function SidebarSection() {
       />
       <SettingsRow
         {...searchableSetting("exowatt-sidebar-group-by-project")}
-        description="Section threads under collapsible project headers; off keeps one flat stream. To merge the same repository across environments into one project, use Settings › General › Organization."
+        description={
+          boringSidebarEnabled
+            ? "Off while the boring sidebar in Labs is on; its project folders group threads instead."
+            : "Section threads under collapsible project headers; off keeps one flat stream. To merge the same repository across environments into one project, use Settings › General › Sidebar."
+        }
         control={
           <Switch
             aria-label="Group threads by project"
-            checked={settings["exowatt.sidebarGroupByProject"]}
+            disabled={boringSidebarEnabled}
+            checked={settings["exowatt.sidebarGroupByProject"] && !boringSidebarEnabled}
             onCheckedChange={(checked) =>
               updateClientSettings({ "exowatt.sidebarGroupByProject": checked })
             }
           />
         }
       />
-      {settings["exowatt.sidebarGroupByProject"] ? (
+      {settings["exowatt.sidebarGroupByProject"] && !boringSidebarEnabled ? (
         <SettingsRow
           {...searchableSetting("exowatt-sidebar-project-sort")}
           description="Choose how project sections appear. Manual lets you drag section headers to reorder them."
@@ -349,6 +368,29 @@ function ChatSection() {
             checked={callouts}
             onCheckedChange={(checked) =>
               updateClientSettings({ "exowatt.workspaceStateCallouts": checked })
+            }
+          />
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+/** Experimental P3 features, each off by default; mounted in Settings › Labs. */
+export function ExowattExperimentalSection() {
+  const threadSignals = usePrimarySettings((settings) => settings.exowattThreadSignals);
+  const updateSettings = useUpdatePrimarySettings();
+  return (
+    <SettingsSection id="exowatt-experimental" title="Experimental">
+      <SettingsRow
+        {...searchableSetting("exowatt-thread-signals")}
+        description="Give agents on this server the t3_signal_emit, t3_thread_signals and t3_signal_ack tools, so threads report green, yellow and red signals an orchestrator thread can read."
+        control={
+          <Switch
+            aria-label="Thread signals for agents"
+            checked={threadSignals}
+            onCheckedChange={(checked) =>
+              updateSettings({ exowattThreadSignals: Boolean(checked) })
             }
           />
         }

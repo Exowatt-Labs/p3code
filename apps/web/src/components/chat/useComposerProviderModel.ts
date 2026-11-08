@@ -15,10 +15,8 @@ import {
 import { createModelSelection } from "@t3tools/shared/model";
 import {
   NO_PROVIDER_MODEL_SELECTION,
+  providerInstanceEntriesFor,
   type ProviderInstanceEntry,
-  applyProviderInstanceSettings,
-  deriveProviderInstanceEntries,
-  sortProviderInstanceEntries,
 } from "../../providerInstances";
 import { type UnifiedSettings } from "@t3tools/contracts/settings";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -55,12 +53,10 @@ export function useComposerProviderModel(
     lockedInstanceId,
   } = input;
   const draftModelState = useComposerDraftModelState(threadRef);
-  const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = sortProviderInstanceEntries(
-    applyProviderInstanceSettings(
-      deriveProviderInstanceEntries(providerStatuses),
-      settings,
-      activeProjectId,
-    ),
+  const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
+    providerStatuses,
+    settings,
+    activeProjectId,
   );
   const selection = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
@@ -77,6 +73,7 @@ export function useComposerProviderModel(
     providers: providerStatuses,
     selectedProvider,
     selectedInstanceId,
+    requestedInstanceId: selection.requestedInstanceId,
     threadModelSelection,
     projectModelSelection,
     settings,
@@ -106,6 +103,7 @@ export function useComposerProviderModel(
       providers: providerStatuses,
       selectedProvider: latestProvider,
       selectedInstanceId: latestInstanceId,
+      requestedInstanceId: selection.requestedInstanceId,
       threadModelSelection,
       projectModelSelection,
       settings,
@@ -120,7 +118,6 @@ export function useComposerProviderModel(
     });
     return {
       selectedPromptEffort: latestProviderState.promptEffort,
-      selectedModelOptionsForDispatch: latestProviderState.modelOptionsForDispatch,
       selectedModelSelection: createModelSelection(
         latestInstanceId,
         latestModelState.selectedModel,
