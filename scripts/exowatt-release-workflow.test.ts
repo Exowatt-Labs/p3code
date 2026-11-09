@@ -93,7 +93,7 @@ it("stamps one release version into the app bundle, updater, and published asset
   assert.include(finalize.run ?? "", '--upstream "$(v="${TAG#v}"; echo "${v%%-*}")"');
   assert.include(
     finalize.run ?? "",
-    'git commit -m "exowatt: changelog: finalize ${RELVER} [skip release]"',
+    'git commit --no-verify -m "exowatt: changelog: finalize ${RELVER} [skip release]"',
   );
   const buildIndex = release.steps.indexOf(stepNamed("Build unsigned arm64 DMG"));
   const finalizeIndex = release.steps.indexOf(finalize);
@@ -136,7 +136,7 @@ it("releases each merged HEAD on its existing upstream base without looping", ()
   assert.include(rebase.run ?? "", '[ -z "${REQUESTED_TAG}" ]');
   assert.include(
     stepNamed("Finalize Exowatt changelog").run ?? "",
-    'git commit --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"',
+    'git commit --no-verify --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"',
   );
 });
 

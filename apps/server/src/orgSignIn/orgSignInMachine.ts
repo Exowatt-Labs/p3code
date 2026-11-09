@@ -346,8 +346,13 @@ export async function removeHubLogin(host: OrgSignInHost, token: string): Promis
 
 const bundleKey = (ref: string) => ref.replace(/@\d+$/, "");
 
+/** Phi's `hub/state.json` is `{bundles: {...}}`; older phi wrote the bare `{"owner/slug": row}` map. */
 async function installedBundles(host: OrgSignInHost): Promise<ReadonlySet<string>> {
-  return new Set(Object.keys(await readJsonObject(hubStatePath(host))));
+  const state = await readJsonObject(hubStatePath(host));
+  const nested = state.bundles;
+  const rows =
+    typeof nested === "object" && nested !== null && !Array.isArray(nested) ? nested : state;
+  return new Set(Object.keys(rows).filter((key) => key.includes("/")));
 }
 
 const PHI_HUB_INSTALL_TIMEOUT_MS = 180_000;

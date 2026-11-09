@@ -92,16 +92,14 @@ const make = Effect.gen(function* () {
     deviceName: `P3 Code on ${NodeOS.hostname()}`,
     load: () =>
       runPromise(
-        secrets
-          .get(ORG_SIGN_IN_SECRET)
-          .pipe(
-            Effect.map(
-              Option.match({
-                onNone: () => null,
-                onSome: (bytes) => new TextDecoder().decode(bytes),
-              }),
-            ),
+        secrets.get(ORG_SIGN_IN_SECRET).pipe(
+          Effect.map(
+            Option.match({
+              onNone: () => null,
+              onSome: (bytes) => new TextDecoder().decode(bytes),
+            }),
           ),
+        ),
       ),
     save: (value) =>
       runPromise(

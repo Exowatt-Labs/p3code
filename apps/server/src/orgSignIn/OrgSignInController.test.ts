@@ -96,9 +96,13 @@ async function makeHarness(
     if (install) {
       const statePath = NodePath.join(agentDir, "hub", "state.json");
       await NodeFSP.mkdir(NodePath.dirname(statePath), { recursive: true });
+      // Phi's current shape: rows under `bundles`, next to client-wide fields.
       await NodeFSP.writeFile(
         statePath,
-        JSON.stringify({ [install[1]!]: { version: 1, track: "latest", enabled: true } }),
+        JSON.stringify({
+          bundles: { [install[1]!]: { version: 1, track: "latest", enabled: true } },
+          lastUpdateCheck: "2026-11-09T00:00:00.000Z",
+        }),
       );
     }
     return { code: 0, stdout: "", stderr: "" };
@@ -233,6 +237,10 @@ describe("OrgSignInController", () => {
 
     const reused = await harness.controller.refresh();
     expect(reused).toMatchObject({ phase: "ready", error: null });
+    // Already installed bundles are left to phi's own updater.
+    expect(
+      harness.commands.filter((entry) => entry.args[2]?.startsWith("/hub install")),
+    ).toHaveLength(1);
     expect(bootstraps().at(-1)?.body.key_sha256).toBe(fake.issuedKeySha256);
     expect((await readJson(authPath)).acme).toEqual({ type: "api_key", key: "sk-test-key-0001" });
 
