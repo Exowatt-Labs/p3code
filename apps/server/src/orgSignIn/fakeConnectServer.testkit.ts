@@ -1,0 +1,125 @@
+// @effect-diagnostics nodeBuiltinImport:off - a real HTTP server stands in for the connect server.
+/**
+ * A fake "Sign in with <organization>" server: the device flow and bootstrap/sign-out endpoints
+ * the real one (phi-hub) serves, with knobs for what the next bootstrap answers.
+ */
+import * as NodeCrypto from "node:crypto";
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
+
+export interface FakeConnectRequest {
+  readonly path: string;
+  readonly authorization: string | undefined;
+  readonly body: Record<string, unknown>;
+}
+
+export interface FakeConnectServer {
+  readonly url: string;
+  readonly requests: FakeConnectRequest[];
+  /** Polls answer `pending` this many times before `approved`. */
+  pendingPolls: number;
+  pollStatus: "approved" | "denied";
+  bootstrapStatus: 200 | 401 | 503;
+  tier: "engineer" | "staff";
+  /** The key the device holds per the server; a matching key_sha256 means reuse. */
+  issuedKeySha256: string | null;
+  nextKey: string;
+  readonly close: () => Promise<void>;
+}
+
+const TOKEN = `phk_${"a".repeat(40)}`;
+
+export const FAKE_CONNECT_TOKEN = TOKEN;
+
+export async function startFakeConnectServer(): Promise<FakeConnectServer> {
+  const requests: FakeConnectRequest[] = [];
+  const server = NodeHttp.createServer((request, response) => {
+    let raw = "";
+    request.on("data", (chunk: Buffer) => {
+      raw += chunk.toString("utf8");
+    });
+    request.on("end", () => {
+      const body = raw.length > 0 ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      const path = request.url ?? "/";
+      requests.push({ path, authorization: request.headers.authorization, body });
+      const send = (status: number, json: unknown) => {
+        response.writeHead(status, { "content-type": "application/json" });
+        response.end(JSON.stringify(json));
+      };
+      const authorized = request.headers.authorization === `Bearer ${TOKEN}`;
+      switch (path) {
+        case "/api/auth/device/start":
+          return send(200, {
+            device_code: "device-code-1",
+            user_code: "ABCD-EFGH",
+            verify_url: `${fake.url}/connect?code=ABCD-EFGH`,
+            interval: 1,
+            expires_in: 600,
+          });
+        case "/api/auth/device/poll":
+          if (fake.pendingPolls > 0) {
+            fake.pendingPolls -= 1;
+            return send(200, { status: "pending" });
+          }
+          return send(
+            200,
+            fake.pollStatus === "approved"
+              ? { status: "approved", token: TOKEN }
+              : { status: "denied" },
+          );
+        case "/api/connect/bootstrap": {
+          if (!authorized || fake.bootstrapStatus === 401) {
+            return send(401, { detail: "Not authenticated" });
+          }
+          if (fake.bootstrapStatus === 503) return send(503, { detail: "key service down" });
+          const ready = fake.tier === "engineer";
+          let apiKey: string | null = null;
+          if (ready && body.key_sha256 !== fake.issuedKeySha256) {
+            apiKey = fake.nextKey;
+            fake.issuedKeySha256 = NodeCrypto.createHash("sha256").update(apiKey).digest("hex");
+          }
+          return send(200, {
+            status: ready ? "ready" : "pending_approval",
+            message: ready ? null : "Your access is waiting for approval.",
+            person: { email: "ada@example.com", handle: "ada", display_name: "Ada Lovelace" },
+            tier: fake.tier,
+            hub_url: fake.url,
+            gateway: ready
+              ? {
+                  provider: "acme",
+                  base_url: "http://127.0.0.1:9/gateway",
+                  api_key: apiKey,
+                  alias: "phi-dev-ada-p3-1a2b3c4d",
+                }
+              : null,
+            bundles: ["acme/gateway-models"],
+            mcp_servers: [
+              { name: "tickets", url: "https://tickets.example.com/mcp", auth: "oauth" },
+            ],
+            defaults: { provider: "phi", model: "acme/opus" },
+            refresh_after_seconds: 86_400,
+          });
+        }
+        case "/api/connect/signout":
+          if (!authorized) return send(401, { detail: "Not authenticated" });
+          return send(200, { revoked_gateway_key: true });
+        default:
+          return send(404, { detail: "Not Found" });
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as NodeNet.AddressInfo;
+  const fake: FakeConnectServer = {
+    url: `http://127.0.0.1:${port}`,
+    requests,
+    pendingPolls: 1,
+    pollStatus: "approved",
+    bootstrapStatus: 200,
+    tier: "engineer",
+    issuedKeySha256: null,
+    nextKey: "sk-test-key-0001",
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+  return fake;
+}

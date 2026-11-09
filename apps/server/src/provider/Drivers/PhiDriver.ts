@@ -83,7 +83,7 @@ export const PHI_PROVIDER_FLAVOR: PiProviderFlavor = {
 // Latest version: the versions feed. Updates re-run the installer (the binary refuses
 // `phi update --self`); download first so a failed download errors instead of `sh` exiting 0 on an
 // empty pipe. `uname -m` lies under Rosetta, so a Mac that can run arm64 runs it as arm64.
-const phiUpdateScript = (installerUrl: string) =>
+export const phiUpdateScript = (installerUrl: string) =>
   [
     "set -e",
     'installer="$(mktemp)"',

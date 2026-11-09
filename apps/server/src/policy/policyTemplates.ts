@@ -1,4 +1,4 @@
-import type { ManagedPolicyDocument } from "@t3tools/contracts";
+import { type ManagedPolicyDocument, managedOrganizationName } from "@t3tools/contracts";
 import {
   WINDOWS_POLICY_KEY,
   WINDOWS_POLICY_GROUPS,
@@ -366,9 +366,9 @@ export function macosProfile(
       },
     ],
     PayloadDescription: "Configures T3 Code for every user on this Mac.",
-    PayloadDisplayName: `T3 Code policy for ${document.organization}`,
+    PayloadDisplayName: `T3 Code policy for ${managedOrganizationName(document.organization)}`,
     PayloadIdentifier: `com.t3tools.t3code.policy`,
-    PayloadOrganization: document.organization,
+    PayloadOrganization: managedOrganizationName(document.organization),
     PayloadScope: "System",
     PayloadType: "Configuration",
     PayloadUUID: uuids.profile,

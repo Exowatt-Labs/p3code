@@ -6,7 +6,11 @@
  */
 import * as NodeModule from "node:module";
 
-import { ManagedPolicyDocument, type ManagedPolicySummary } from "@t3tools/contracts";
+import {
+  ManagedPolicyDocument,
+  managedOrganizationName,
+  type ManagedPolicySummary,
+} from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -59,7 +63,7 @@ export const loadedPolicy = Effect.fn("ManagedPolicy.loadedPolicy")(function* (
   );
   return {
     source: policy.path,
-    organization: policy.document.organization,
+    organization: managedOrganizationName(policy.document.organization),
     fingerprint: Hex.encode(digest).slice(0, 12),
   };
 });
@@ -72,7 +76,9 @@ export function deniedBy(
   policy: Pick<ManagedPolicy["Service"], "document">,
   capability: "webhookTasks" | "telemetry",
 ): string | undefined {
-  return policy.document?.limits?.[capability] === false ? policy.document.organization : undefined;
+  return policy.document?.limits?.[capability] === false
+    ? managedOrganizationName(policy.document.organization)
+    : undefined;
 }
 
 /** Build the service from a decoded document; fails when the document cannot be enforced. */
@@ -114,7 +120,7 @@ export const fromDocument = Effect.fn("ManagedPolicy.fromDocument")(function* (
     settings: settings.settings,
     providers: providers?.providers ?? ManagedProviders.unmanagedProviders,
     summary: {
-      organization: document.organization,
+      organization: managedOrganizationName(document.organization),
       ...(document.supportUrl === undefined ? {} : { supportUrl: document.supportUrl }),
       lockedSettings: settings.settings.lockedPaths,
       ...(document.limits === undefined

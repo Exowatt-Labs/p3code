@@ -116,19 +116,53 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
 export type ManagedPolicySummaryLimits = typeof ManagedPolicySummaryLimits.Type;
 
 /**
+ * The organization as an object: its name, plus the server users sign in to with
+ * "Sign in with <organization>" (`connectUrl`). Without `connectUrl` it means the same as the
+ * plain name.
+ */
+export const ManagedPolicyOrganization = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  connectUrl: Schema.optionalKey(
+    TrimmedNonEmptyString.check(
+      Schema.makeFilter(
+        (value: string) =>
+          /^https:\/\/[^\s/]+/i.test(value.trim()) ||
+          /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(value.trim()),
+        { expected: "an https URL (or http on this machine, for testing)" },
+      ),
+    ),
+  ),
+});
+export type ManagedPolicyOrganization = typeof ManagedPolicyOrganization.Type;
+
+/**
  * The machine-wide policy file an administrator deploys. Decoded with excess properties
  * rejected: a key this build does not know might be a restriction it cannot enforce, and
  * starting anyway would look managed without being managed.
  */
 export const ManagedPolicyDocument = Schema.Struct({
   schemaVersion: Schema.Literal(1),
-  /** Shown to users as "Managed by <organization>". */
-  organization: TrimmedNonEmptyString,
+  /** Shown to users as "Managed by <organization>"; the object form adds a sign-in server. */
+  organization: Schema.Union([TrimmedNonEmptyString, ManagedPolicyOrganization]),
   supportUrl: Schema.optionalKey(TrimmedNonEmptyString),
   settings: Schema.optionalKey(Schema.Record(Schema.String, ManagedPolicySetting)),
   limits: Schema.optionalKey(ManagedPolicyLimits),
 });
 export type ManagedPolicyDocument = typeof ManagedPolicyDocument.Type;
+
+/** The organization's display name, whichever form the policy uses. */
+export function managedOrganizationName(
+  organization: ManagedPolicyDocument["organization"],
+): string {
+  return typeof organization === "string" ? organization : organization.name;
+}
+
+/** The server "Sign in with <organization>" talks to, or undefined when the policy sets none. */
+export function managedOrganizationConnectUrl(
+  organization: ManagedPolicyDocument["organization"],
+): string | undefined {
+  return typeof organization === "string" ? undefined : organization.connectUrl?.trim();
+}
 
 /** What clients learn about the policy: enough to explain a locked control, no values. */
 export const ManagedPolicySummary = Schema.Struct({

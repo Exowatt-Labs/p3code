@@ -4,10 +4,11 @@
  *
  * @module managedLimits
  */
-import type {
-  ManagedPolicyClient,
-  ManagedPolicyDocument,
-  ServerAuthPolicy,
+import {
+  type ManagedPolicyClient,
+  type ManagedPolicyDocument,
+  managedOrganizationName,
+  type ServerAuthPolicy,
 } from "@t3tools/contracts";
 import {
   disableTailscaleServe,
@@ -78,7 +79,10 @@ export const allowsConnect = (policy: PolicyDocument) =>
 
 const refuse = (policy: PolicyDocument, action: string, detail?: string) =>
   new ManagedPolicyRefusedError({
-    organization: policy.document?.organization ?? "Your organization",
+    organization:
+      policy.document === undefined
+        ? "Your organization"
+        : managedOrganizationName(policy.document.organization),
     action,
     ...(detail === undefined ? {} : { detail }),
   });

@@ -1,5 +1,9 @@
 import * as Console from "effect/Console";
-import type { ManagedPolicyDocument } from "@t3tools/contracts";
+import {
+  type ManagedPolicyDocument,
+  managedOrganizationConnectUrl,
+  managedOrganizationName,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -25,8 +29,11 @@ const describePolicy = (
   }
   const settings = Object.entries(document.settings ?? {});
   const lines = [
-    `Managed by ${document.organization} (${policy.path}, fingerprint ${loaded.fingerprint}).`,
+    `Managed by ${managedOrganizationName(document.organization)} (${policy.path}, fingerprint ${loaded.fingerprint}).`,
     ...(document.supportUrl === undefined ? [] : [`Support: ${document.supportUrl}`]),
+    ...(managedOrganizationConnectUrl(document.organization) === undefined
+      ? []
+      : [`Sign in with: ${managedOrganizationConnectUrl(document.organization)}`]),
     "",
     settings.length === 0 ? "No managed settings." : "Settings:",
     ...settings.map(

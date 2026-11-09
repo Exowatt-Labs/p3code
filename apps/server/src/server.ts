@@ -32,6 +32,7 @@ import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsPresencePublisher from "./feads/FeadsPresencePublisher.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
+import * as OrgSignIn from "./orgSignIn/OrgSignIn.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as ServerConfig from "./config.ts";
 import { withUntracedRequests } from "./http.ts";
@@ -329,6 +330,13 @@ const layerFeadsService = FeadsService.layer().pipe(
 const layerFeads = Layer.mergeAll(
   layerFeadsService,
   FeadsBridge.layer().pipe(Layer.provide(FeadsHttp.layerFetch), Layer.provide(layerFeadsService)),
+);
+
+// "Sign in with <organization>": inert unless the managed policy sets organization.connectUrl.
+// Same settings layer reference as the runtime, so the memo map hands it one instance.
+const layerOrgSignIn = OrgSignIn.layer.pipe(
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
 );
 
 const layerResourceDiagnostics = Layer.mergeAll(
@@ -788,6 +796,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   Layer.provideMerge(layerFeads), // exowatt
+  Layer.provideMerge(layerOrgSignIn),
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
