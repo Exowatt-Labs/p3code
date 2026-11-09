@@ -35,6 +35,8 @@ export const OrgSignInStatus = Schema.Struct({
   expiresAt: Schema.NullOr(Schema.String),
   person: Schema.NullOr(OrgSignInPerson),
   tier: Schema.NullOr(Schema.String),
+  /** How many gateway models the organization gives this person, when its server lists them. */
+  modelCount: Schema.NullOr(Schema.Number),
   /** What the organization said, such as why access is pending. */
   message: Schema.NullOr(Schema.String),
   /** The setup step running now while `setting-up`. */

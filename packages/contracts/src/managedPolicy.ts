@@ -118,19 +118,22 @@ export type ManagedPolicySummaryLimits = typeof ManagedPolicySummaryLimits.Type;
 /**
  * The organization as an object: its name, plus the server users sign in to with
  * "Sign in with <organization>" (`connectUrl`). Without `connectUrl` it means the same as the
- * plain name.
+ * plain name; an empty `connectUrl` turns sign-in off, including a build's built-in server.
  */
 export const ManagedPolicyOrganization = Schema.Struct({
   name: TrimmedNonEmptyString,
   connectUrl: Schema.optionalKey(
-    TrimmedNonEmptyString.check(
-      Schema.makeFilter(
-        (value: string) =>
-          /^https:\/\/[^\s/]+/i.test(value.trim()) ||
-          /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(value.trim()),
-        { expected: "an https URL (or http on this machine, for testing)" },
+    Schema.Union([
+      Schema.Literal(""),
+      TrimmedNonEmptyString.check(
+        Schema.makeFilter(
+          (value: string) =>
+            /^https:\/\/[^\s/]+/i.test(value.trim()) ||
+            /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(value.trim()),
+          { expected: "an https URL (or http on this machine, for testing)" },
+        ),
       ),
-    ),
+    ]),
   ),
 });
 export type ManagedPolicyOrganization = typeof ManagedPolicyOrganization.Type;
@@ -157,7 +160,10 @@ export function managedOrganizationName(
   return typeof organization === "string" ? organization : organization.name;
 }
 
-/** The server "Sign in with <organization>" talks to, or undefined when the policy sets none. */
+/**
+ * The server "Sign in with <organization>" talks to, undefined when the policy sets none, or
+ * `""` when the policy turns sign-in off.
+ */
 export function managedOrganizationConnectUrl(
   organization: ManagedPolicyDocument["organization"],
 ): string | undefined {

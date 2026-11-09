@@ -32,6 +32,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.8",
     items: [
       "Sign in with your organization: when your company's policy names a sign-in server, the welcome screen and Settings › Sharing & access show a Sign in button. One browser sign-in sets up Phi with your own model key (kept in the macOS keychain), your team's skills and tools, and a default model. Sign out removes the key again. Without that policy nothing changes.",
+      "Sign in with Exowatt works out of the box: P3 signs in to P3 Cloud, adds your gateway models to Phi, sets Phi's default model if you have none, and gives Phi sessions your team's other keys, such as Jev's. Once signed in, Settings shows your group and how many models you have.",
     ],
   },
   {

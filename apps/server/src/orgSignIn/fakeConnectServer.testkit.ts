@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - a real HTTP server stands in for the connect server.
 /**
  * A fake "Sign in with <organization>" server: the device flow and bootstrap/sign-out endpoints
- * the real one (phi-hub) serves, with knobs for what the next bootstrap answers.
+ * the real one (P3 Cloud, or phi-hub) serves, with knobs for what the next bootstrap answers.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
@@ -24,12 +24,17 @@ export interface FakeConnectServer {
   /** The key the device holds per the server; a matching key_sha256 means reuse. */
   issuedKeySha256: string | null;
   nextKey: string;
+  gatewayModels: ReadonlyArray<string> | undefined;
+  /** Sent with `api_key: null` when the request's `credential_sha256` already matches. */
+  credentials: Array<{ readonly id: string; readonly env: string; readonly key: string }>;
   readonly close: () => Promise<void>;
 }
 
 const TOKEN = `phk_${"a".repeat(40)}`;
 
 export const FAKE_CONNECT_TOKEN = TOKEN;
+
+const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 
 export async function startFakeConnectServer(): Promise<FakeConnectServer> {
   const requests: FakeConnectRequest[] = [];
@@ -76,8 +81,9 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
           let apiKey: string | null = null;
           if (ready && body.key_sha256 !== fake.issuedKeySha256) {
             apiKey = fake.nextKey;
-            fake.issuedKeySha256 = NodeCrypto.createHash("sha256").update(apiKey).digest("hex");
+            fake.issuedKeySha256 = sha256(apiKey);
           }
+          const held = (body.credential_sha256 ?? {}) as Record<string, unknown>;
           return send(200, {
             status: ready ? "ready" : "pending_approval",
             message: ready ? null : "Your access is waiting for approval.",
@@ -90,13 +96,25 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
                   base_url: "http://127.0.0.1:9/gateway",
                   api_key: apiKey,
                   alias: "phi-dev-ada-p3-1a2b3c4d",
+                  ...(fake.gatewayModels === undefined ? {} : { models: fake.gatewayModels }),
                 }
               : null,
+            credentials: ready
+              ? fake.credentials.map((credential) => ({
+                  id: credential.id,
+                  provider: "typesafe",
+                  env: credential.env,
+                  base_url: "https://api.typesafe.example/v1",
+                  model: "jev-latest",
+                  api_key: held[credential.id] === sha256(credential.key) ? null : credential.key,
+                  sha256: sha256(credential.key),
+                }))
+              : [],
             bundles: ["acme/gateway-models"],
             mcp_servers: [
               { name: "tickets", url: "https://tickets.example.com/mcp", auth: "oauth" },
             ],
-            defaults: { provider: "phi", model: "acme/opus" },
+            defaults: { provider: "acme", model: "opus" },
             refresh_after_seconds: 86_400,
           });
         }
@@ -119,6 +137,8 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
     tier: "engineer",
     issuedKeySha256: null,
     nextKey: "sk-test-key-0001",
+    gatewayModels: ["opus", "sonnet"],
+    credentials: [],
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
   return fake;

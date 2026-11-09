@@ -10,11 +10,8 @@ labels:
   platform: darwin/arm64
   tier: macos
 when:
-  - event: push
-    branch: exowatt/main
-    evaluate: 'not (CI_COMMIT_MESSAGE contains "[skip release]") && not (CI_COMMIT_MESSAGE startsWith "exowatt: changelog: finalize ")'
-    path:
-      exclude: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**", ".woodpecker/ci.yaml", ".woodpecker/pr-check.yaml", "exowatt/rr-ci.sh"]
+  # macOS releases run on GitHub Actions (.github/workflows/exowatt-release.yml) while the
+  # Roadrunner Mac agent is offline; this pipeline is manual-only (RELEASE=1).
   - event: manual
     branch: exowatt/main
     evaluate: 'RELEASE == "1"'

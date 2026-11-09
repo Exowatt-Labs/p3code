@@ -80,6 +80,10 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
       );
       const plain = yield* loadFrom(JSON.stringify({ schemaVersion: 1, organization: "Plain" }));
       assert.isUndefined(managedOrganizationConnectUrl(plain.document!.organization));
+      const off = yield* loadFrom(
+        JSON.stringify({ schemaVersion: 1, organization: { name: "Off", connectUrl: "" } }),
+      );
+      assert.strictEqual(managedOrganizationConnectUrl(off.document!.organization), "");
       const refused = yield* Effect.flip(
         loadFrom(
           JSON.stringify({

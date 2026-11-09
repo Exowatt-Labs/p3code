@@ -35,12 +35,15 @@ Updates: `brew upgrade --cask p3-code`.
 
 ## Sign in with Exowatt
 
-[`managed-policy.json`](managed-policy.json) is the policy the Exowatt installer drops at
-`/Library/Application Support/T3Code/policy.json` (a plain download; Exowatt has no MDM). Its
-`organization.connectUrl` points at phi-hub, which turns on **Sign in with Exowatt**
-([docs/user/managed-policy.md](../docs/user/managed-policy.md#sign-in-with-your-organization)).
-P3 itself carries no Exowatt host for this. To try it on a dev build, point
-`T3CODE_DEV_MANAGED_POLICY_PATH` at a copy with `connectUrl` set to a local phi-hub.
+P3 shows **Sign in with Exowatt** out of the box: with no managed policy (the Homebrew cask
+installs none) it signs in to P3 Cloud, `https://p3cloud.apps.exowatt.com`
+(`BUILT_IN_ORG_SIGN_IN` in `apps/server/src/orgSignIn/OrgSignInController.ts`;
+[docs/user/managed-policy.md](../docs/user/managed-policy.md#sign-in-with-your-organization)).
+[`managed-policy.json`](managed-policy.json) names the same server, for machines that get a
+policy at `/Library/Application Support/T3Code/policy.json`. A policy's own
+`organization.connectUrl` replaces it, and `"connectUrl": ""` turns sign-in off. To try it on
+a dev build, point `T3CODE_DEV_MANAGED_POLICY_PATH` at a copy with `connectUrl` set to a local
+P3 Cloud.
 
 ## Live dev loop
 
