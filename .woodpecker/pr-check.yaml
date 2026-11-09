@@ -10,6 +10,14 @@ when:
   - event: pull_request
   - event: manual
     branch: exowatt/main
+# .repos/ carries upstream reference checkouts whose nested submodules have no URL.
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git
+    settings:
+      depth: 1
+      recursive: false
+      lfs: false
 steps:
   - name: typecheck
     image: bash
