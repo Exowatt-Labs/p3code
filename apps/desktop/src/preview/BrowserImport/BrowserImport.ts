@@ -7,6 +7,7 @@ import type {
 import {
   BrowserImportFailureReason,
   type ManagedPolicyDocument,
+  managedOrganizationName,
   managedPolicyDeniedMessage,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -87,7 +88,7 @@ export const checkBrowserImportPolicy = Effect.fn("BrowserImport.checkPolicy")(f
   if (policy?.document.limits?.browserCookieImport === false) {
     return yield* new BrowserImportPolicyError({
       policyPath: policy.source,
-      organization: policy.document.organization,
+      organization: managedOrganizationName(policy.document.organization),
     });
   }
 });

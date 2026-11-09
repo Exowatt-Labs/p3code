@@ -419,6 +419,7 @@ import {
   ExowattFeadsStatus,
   ExowattFeadsTestResult,
 } from "./exowattFeads.ts";
+import { OrgSignInError, OrgSignInStatus } from "./orgSignIn.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import {
   ExowattThreadHubDeleteInput,
@@ -610,6 +611,12 @@ export const WS_METHODS = {
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
   exowattThreadHubDelete: "exowatt.threadHub.delete",
   exowattThreadIconsSubscribe: "exowatt.threadIcons.subscribe",
+  // P3: "Sign in with <organization>" (managed policy `organization.connectUrl`).
+  orgSignInStatus: "orgSignIn.status",
+  orgSignInStart: "orgSignIn.start",
+  orgSignInCancel: "orgSignIn.cancel",
+  orgSignInRefresh: "orgSignIn.refresh",
+  orgSignInSignOut: "orgSignIn.signOut",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -1056,6 +1063,39 @@ export const WsExowattThreadHubDeleteRpc = Rpc.make(WS_METHODS.exowattThreadHubD
 });
 
 // exowatt: every thread's Font Awesome icon, as a snapshot then upserts.
+// P3: "Sign in with <organization>". The status stream emits on subscribe and after every change;
+// commands return the status they leave behind.
+export const WsOrgSignInStatusRpc = Rpc.make(WS_METHODS.orgSignInStatus, {
+  payload: Schema.Struct({}),
+  success: OrgSignInStatus,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsOrgSignInStartRpc = Rpc.make(WS_METHODS.orgSignInStart, {
+  payload: Schema.Struct({}),
+  success: OrgSignInStatus,
+  error: Schema.Union([OrgSignInError, EnvironmentAuthorizationError]),
+});
+
+export const WsOrgSignInCancelRpc = Rpc.make(WS_METHODS.orgSignInCancel, {
+  payload: Schema.Struct({}),
+  success: OrgSignInStatus,
+  error: Schema.Union([OrgSignInError, EnvironmentAuthorizationError]),
+});
+
+export const WsOrgSignInRefreshRpc = Rpc.make(WS_METHODS.orgSignInRefresh, {
+  payload: Schema.Struct({}),
+  success: OrgSignInStatus,
+  error: Schema.Union([OrgSignInError, EnvironmentAuthorizationError]),
+});
+
+export const WsOrgSignInSignOutRpc = Rpc.make(WS_METHODS.orgSignInSignOut, {
+  payload: Schema.Struct({}),
+  success: OrgSignInStatus,
+  error: Schema.Union([OrgSignInError, EnvironmentAuthorizationError]),
+});
+
 export const WsExowattThreadIconsSubscribeRpc = Rpc.make(WS_METHODS.exowattThreadIconsSubscribe, {
   payload: ExowattThreadIconsSubscribeInput,
   success: ExowattThreadIconsStreamEvent,
@@ -2287,6 +2327,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattThreadHubUpsertRpc, // exowatt
   WsExowattThreadHubDeleteRpc, // exowatt
   WsExowattThreadIconsSubscribeRpc, // exowatt
+  WsOrgSignInStatusRpc, // P3
+  WsOrgSignInStartRpc, // P3
+  WsOrgSignInCancelRpc, // P3
+  WsOrgSignInRefreshRpc, // P3
+  WsOrgSignInSignOutRpc, // P3
   WsServerDiscoverSourceControlRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,

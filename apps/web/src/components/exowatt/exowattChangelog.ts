@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
-    items: [],
+    items: [
+      "Sign in with your organization: when your company's policy names a sign-in server, the welcome screen and Settings › Sharing & access show a Sign in button. One browser sign-in sets up Phi with your own model key (kept in the macOS keychain), your team's skills and tools, and a default model. Sign out removes the key again. Without that policy nothing changes.",
+    ],
   },
   {
     version: "0.1.8-exowatt.226",

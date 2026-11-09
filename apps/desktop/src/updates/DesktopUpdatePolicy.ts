@@ -6,6 +6,7 @@
  * @module DesktopUpdatePolicy
  */
 import {
+  managedOrganizationName,
   managedUpdatesMessage,
   type ManagedPolicyDocument,
   type ManagedUpdatesMode,
@@ -43,7 +44,7 @@ function resolveUpdatePolicy(document: ManagedPolicyDocument | undefined): Updat
     mode: updates.mode,
     feedUrl: updates.feedUrl,
     allowNightly: updates.allowNightly ?? true,
-    message: managedUpdatesMessage(document.organization),
+    message: managedUpdatesMessage(managedOrganizationName(document.organization)),
   };
 }
 

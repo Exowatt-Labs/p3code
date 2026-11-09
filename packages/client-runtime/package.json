@@ -203,6 +203,10 @@
       "types": "./src/state/exowattFeads.ts",
       "default": "./src/state/exowattFeads.ts"
     },
+    "./state/org-sign-in": {
+      "types": "./src/state/orgSignIn.ts",
+      "default": "./src/state/orgSignIn.ts"
+    },
     "./state/exowatt-thread-hub": {
       "types": "./src/state/exowattThreadHub.ts",
       "default": "./src/state/exowattThreadHub.ts"

@@ -119,6 +119,7 @@ import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
+import * as OrgSignIn from "./orgSignIn/OrgSignIn.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import { makeThreadHubRpcHandlers } from "./exowattThreadHub/rpcHandlers.ts";
@@ -146,6 +147,11 @@ import {
   WsExowattThreadHubUpsertRpc,
   WsExowattThreadHubDeleteRpc,
   WsExowattThreadIconsSubscribeRpc,
+  WsOrgSignInStatusRpc,
+  WsOrgSignInStartRpc,
+  WsOrgSignInCancelRpc,
+  WsOrgSignInRefreshRpc,
+  WsOrgSignInSignOutRpc,
 } from "@t3tools/contracts";
 // exowatt: per-thread Font Awesome icons.
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
@@ -726,6 +732,11 @@ const ExowattWsRpcGroup = RpcGroup.make(
   WsExowattThreadHubUpsertRpc,
   WsExowattThreadHubDeleteRpc,
   WsExowattThreadIconsSubscribeRpc,
+  WsOrgSignInStatusRpc,
+  WsOrgSignInStartRpc,
+  WsOrgSignInCancelRpc,
+  WsOrgSignInRefreshRpc,
+  WsOrgSignInSignOutRpc,
 );
 const ServerExowattWsRpcGroup = ExowattWsRpcGroup.middleware(RpcInstrumentation);
 // Every WebSocket RPC except P3's, which `layerExowattWsRpc` serves.
@@ -752,6 +763,11 @@ export const WsCoreRpcGroup = WsRpcGroup.omit(
   WsExowattThreadHubUpsertRpc._tag,
   WsExowattThreadHubDeleteRpc._tag,
   WsExowattThreadIconsSubscribeRpc._tag,
+  WsOrgSignInStatusRpc._tag,
+  WsOrgSignInStartRpc._tag,
+  WsOrgSignInCancelRpc._tag,
+  WsOrgSignInRefreshRpc._tag,
+  WsOrgSignInSignOutRpc._tag,
 );
 const ServerWsCoreRpcGroup = WsCoreRpcGroup.middleware(RpcInstrumentation);
 
@@ -3590,6 +3606,7 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
     const feadsBridge = yield* FeadsBridge.FeadsBridge;
     const threadHub = makeThreadHubRpcHandlers(yield* ExowattThreadHubStore.ExowattThreadHubStore);
     const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore;
+    const orgSignIn = yield* OrgSignIn.OrgSignIn;
     const harnessCliOptions = serverSettings.getSettings.pipe(
       Effect.map((settings) => ExowattHarnessConfig.harnessCliOptionsFromSettings(settings)),
       Effect.orElseSucceed(() => ExowattHarnessConfig.harnessCliOptionsFromSettings(undefined)),
@@ -3665,6 +3682,17 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
         threadHub[WS_METHODS.exowattThreadHubDelete](input),
       // exowatt: every thread's icon, as a snapshot then changes.
       [WS_METHODS.exowattThreadIconsSubscribe]: (_input) => threadIcons.subscribe(),
+      // "Sign in with <organization>".
+      [WS_METHODS.orgSignInStatus]: (_input) =>
+        Stream.unwrap(
+          Effect.map(orgSignIn.subscribeStatus, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.orgSignInStart]: (_input) => orgSignIn.start(),
+      [WS_METHODS.orgSignInCancel]: (_input) => orgSignIn.cancel(),
+      [WS_METHODS.orgSignInRefresh]: (_input) => orgSignIn.refresh(),
+      [WS_METHODS.orgSignInSignOut]: (_input) => orgSignIn.signOut(),
     });
   }),
 );

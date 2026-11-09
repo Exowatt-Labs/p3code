@@ -247,6 +247,11 @@ const RPC_AGGREGATES = {
   [WS_METHODS.exowattThreadHubUpsert]: "orchestration",
   [WS_METHODS.exowattThreadHubDelete]: "orchestration",
   [WS_METHODS.exowattThreadIconsSubscribe]: "orchestration",
+  [WS_METHODS.orgSignInStatus]: "server",
+  [WS_METHODS.orgSignInStart]: "server",
+  [WS_METHODS.orgSignInCancel]: "server",
+  [WS_METHODS.orgSignInRefresh]: "server",
+  [WS_METHODS.orgSignInSignOut]: "server",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";

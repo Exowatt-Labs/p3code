@@ -91,6 +91,57 @@ New-Item -Path HKLM:\SOFTWARE\Policies\T3Tools\T3Code -Force | Out-Null
 Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\T3Tools\T3Code -Name Policy -Value $json -Type String
 ```
 
+## Sign in with your organization
+
+Give `organization` as an object with a `connectUrl`, and the welcome screen and Settings ›
+Sharing & access show **Sign in with <name>**:
+
+```json
+{
+  "schemaVersion": 1,
+  "organization": { "name": "Example Corp", "connectUrl": "https://connect.example.com" }
+}
+```
+
+`connectUrl` must be `https` (or `http` on `localhost`/`127.0.0.1`, for testing). Without it,
+nothing below happens. The button stays hidden and T3 Code reads, writes and fetches nothing for
+it.
+
+Signing in uses a device code. T3 Code opens `verify_url` in the browser, the person approves the
+code there, and T3 Code then asks the server for this computer's setup and applies it:
+
+- **A model key for Phi.** On macOS, T3 Code keeps the key in the login keychain, and `auth.json`
+  in Phi's agent folder points at it with
+  `!security find-generic-password -s 'P3 Code organization sign-in' -a '<provider>' -w`.
+  Elsewhere, the key goes into `auth.json` itself, the same as Phi's own `/login` (owner-only
+  file). A key the person had set for the same provider is backed up next to `auth.json` first.
+- **Hub bundles.** T3 Code installs them with `phi -p "/hub install <owner/slug>"`, and Phi keeps
+  them updated. If Phi isn't logged in to a hub yet, T3 Code logs it in with the sign-in token.
+- **MCP servers**, added to Phi's MCP config.
+- **A default model**, only if the person hasn't picked one.
+- **Phi itself**, installed when it's missing and the build has a Phi installer.
+
+T3 Code checks with the server again at every start and once a day. If the server answers 401,
+T3 Code removes the key and its hub login and shows **Sign in again**. **Sign out** does the same
+and tells the server to revoke the key.
+
+The server implements four JSON endpoints, all `POST`:
+
+| Path                     | Auth           | Request                                   | Response                                                                     |
+| ------------------------ | -------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `/api/auth/device/start` | none           | `device_name`                             | `device_code`, `user_code`, `verify_url`, `interval`, `expires_in`           |
+| `/api/auth/device/poll`  | none           | `device_code`                             | `status` (`pending`, `approved`, `denied`, `expired`), `token` once approved |
+| `/api/connect/bootstrap` | `Bearer token` | `device_id`, `device_name`, `key_sha256`? | see below                                                                    |
+| `/api/connect/signout`   | `Bearer token` | `device_id`                               | anything; T3 Code ignores the body                                           |
+
+The bootstrap response is `status` (`ready` or `pending_approval`), `message`,
+`person` (`email`, `handle`, `display_name`), `tier`, `hub_url`, `gateway`
+(`provider`, `base_url`, `api_key`, `alias`, or `null`), `bundles` (`owner/slug` refs),
+`mcp_servers` (`name`, `url`, `auth`), `defaults` (`provider`, `model`) and
+`refresh_after_seconds`. `key_sha256` is the SHA-256 of the key this computer holds. When it
+matches, the server may send `api_key: null` and T3 Code keeps its key. With
+`pending_approval`, T3 Code shows **Your access is waiting for approval** and stores no key.
+
 ## Check what the server loaded
 
 Run `t3 policy show` as the user who runs T3 Code. It prints the installed policy and its

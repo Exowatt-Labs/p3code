@@ -1,0 +1,498 @@
+// @effect-diagnostics globalDate:off - sign-in stamps sync times and code expiry.
+// @effect-diagnostics globalTimers:off - plain async state machine; timers are cleared in dispose().
+/**
+ * The "Sign in with <organization>" state machine: device code → poll → bootstrap → apply to
+ * this machine, then re-bootstrap on launch and on the server's schedule. A 401 from the
+ * server means the sign-in is gone: the key comes off this machine and the person signs in again.
+ * Plain async with injected effects so tests run it against a fake connect server.
+ */
+import type { OrgSignInStatus } from "@t3tools/contracts";
+
+import {
+  type Bootstrap,
+  ConnectHttpError,
+  ensureHubLogin,
+  ensurePhi,
+  fetchBootstrap,
+  installBundles,
+  isValidMcpServer,
+  type OrgSignInHost,
+  pollDeviceFlow,
+  readLocalGatewayKey,
+  removeGatewayKey,
+  removeHubLogin,
+  repairGatewayKeyRef,
+  saveGatewayKey,
+  sha256Hex,
+  signOutRemote,
+  startDeviceFlow,
+} from "./orgSignInMachine.ts";
+
+/** What survives a restart. The token is a credential: it lives in the server's secret store. */
+interface StoredOrgSignIn {
+  readonly connectUrl: string;
+  readonly deviceId: string;
+  readonly token: string | null;
+  readonly person: { readonly email: string; readonly displayName: string } | null;
+  readonly tier: string | null;
+  readonly status: "ready" | "pending-approval" | null;
+  readonly message: string | null;
+  readonly provider: string | null;
+  readonly keySha256: string | null;
+  readonly wroteHubConfig: boolean;
+  readonly lastSyncedAt: string | null;
+}
+
+export interface OrgSignInControllerDeps {
+  readonly organization: string | null;
+  /** `null` turns the whole feature off: nothing is read, written or fetched. */
+  readonly connectUrl: string | null;
+  readonly deviceName: string;
+  readonly load: () => Promise<string | null>;
+  readonly save: (value: string | null) => Promise<void>;
+  readonly host: () => Promise<OrgSignInHost>;
+  /** The Phi binary P3's settings name, if any. */
+  readonly configuredPhiBinary: () => Promise<string | undefined>;
+  readonly phiInstallScript: string | undefined;
+  /** Point P3's Phi provider at an absolute path when `phi` is not on PATH. */
+  readonly setPhiBinaryPath: (path: string) => Promise<void>;
+  readonly upsertMcpServer: (server: {
+    readonly name: string;
+    readonly url: string;
+  }) => Promise<void>;
+  /** Set P3's default model unless the person already picked one. */
+  readonly setDefaultModel: (instanceId: string, model: string) => Promise<void>;
+  readonly randomId: () => string;
+  readonly log: (message: string, detail?: Record<string, unknown>) => void;
+  /** Tests shorten the server's poll interval. */
+  readonly pollIntervalMs?: (serverSeconds: number) => number;
+}
+
+const DAY_SECONDS = 86_400;
+const RETRY_AFTER_FAILURE_MS = 15 * 60 * 1000;
+const SIGNED_OUT_MESSAGE = "Your sign-in ended. Sign in again.";
+
+interface Flow {
+  readonly deviceCode: string;
+  readonly userCode: string;
+  readonly verifyUrl: string;
+  readonly expiresAt: number;
+  intervalMs: number;
+}
+
+const describe = (cause: unknown) =>
+  cause instanceof Error && cause.message.length > 0 ? cause.message : String(cause);
+
+export class OrgSignInController {
+  private stored: StoredOrgSignIn | null = null;
+  private phase: OrgSignInStatus["phase"];
+  private flow: Flow | null = null;
+  private progress: string | null = null;
+  private error: string | null = null;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private readonly listeners = new Set<(status: OrgSignInStatus) => void>();
+  private disposed = false;
+
+  private readonly deps: OrgSignInControllerDeps;
+
+  constructor(deps: OrgSignInControllerDeps) {
+    this.deps = deps;
+    this.phase = deps.connectUrl === null ? "unavailable" : "signed-out";
+  }
+
+  /** Read the stored sign-in and, when there is one, re-bootstrap in the background. */
+  async init(): Promise<void> {
+    if (this.deps.connectUrl === null) return;
+    const raw = await this.deps.load().catch((cause) => {
+      this.deps.log("Org sign-in: could not read the stored sign-in", { cause: describe(cause) });
+      return null;
+    });
+    let stored: StoredOrgSignIn | null = null;
+    try {
+      stored = raw === null ? null : (JSON.parse(raw) as StoredOrgSignIn);
+    } catch {
+      stored = null;
+    }
+    // A sign-in made against another server (the policy changed) does not count here.
+    this.stored = stored?.connectUrl === this.deps.connectUrl ? stored : null;
+    if (this.stored?.token) {
+      this.phase = this.stored.status ?? "setting-up";
+      this.scheduleRefresh(0);
+    }
+    this.emit();
+  }
+
+  status(): OrgSignInStatus {
+    const stored = this.stored;
+    return {
+      phase: this.phase,
+      organization: this.deps.organization,
+      userCode: this.flow?.userCode ?? null,
+      verifyUrl: this.flow?.verifyUrl ?? null,
+      expiresAt: this.flow ? new Date(this.flow.expiresAt).toISOString() : null,
+      person: stored?.token ? stored.person : null,
+      tier: stored?.token ? stored.tier : null,
+      message: stored?.token ? stored.message : null,
+      progress: this.progress,
+      error: this.error,
+      lastSyncedAt: stored?.token ? stored.lastSyncedAt : null,
+    };
+  }
+
+  subscribe(listener: (status: OrgSignInStatus) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  start(): Promise<OrgSignInStatus> {
+    return this.serial(async () => {
+      const connectUrl = this.requireConnectUrl();
+      this.stopPolling();
+      this.error = null;
+      const started = await startDeviceFlow(connectUrl, this.deps.deviceName);
+      this.flow = {
+        deviceCode: started.device_code,
+        userCode: started.user_code,
+        verifyUrl: started.verify_url,
+        expiresAt: Date.now() + started.expires_in * 1000,
+        intervalMs: this.intervalMs(started.interval),
+      };
+      this.phase = "waiting";
+      this.schedulePoll();
+      this.emit();
+      return this.status();
+    });
+  }
+
+  cancel(): Promise<OrgSignInStatus> {
+    return this.serial(async () => {
+      this.stopPolling();
+      if (this.phase === "waiting") this.phase = "signed-out";
+      this.emit();
+      return this.status();
+    });
+  }
+
+  refresh(): Promise<OrgSignInStatus> {
+    return this.serial(async () => {
+      this.requireConnectUrl();
+      if (this.stored?.token) await this.sync();
+      return this.status();
+    });
+  }
+
+  signOut(): Promise<OrgSignInStatus> {
+    return this.serial(async () => {
+      const connectUrl = this.requireConnectUrl();
+      this.stopPolling();
+      const stored = this.stored;
+      if (stored?.token) {
+        // Best effort: an unreachable server must not keep the key on this machine.
+        await signOutRemote(connectUrl, stored.token, stored.deviceId).catch((cause) =>
+          this.deps.log("Org sign-in: the server did not confirm sign-out", {
+            cause: describe(cause),
+          }),
+        );
+      }
+      await this.signOutLocally(null);
+      return this.status();
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.stopPolling();
+    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    this.listeners.clear();
+  }
+
+  private requireConnectUrl(): string {
+    if (this.deps.connectUrl === null) {
+      throw new Error("This P3 has no organization to sign in to.");
+    }
+    return this.deps.connectUrl;
+  }
+
+  private intervalMs(serverSeconds: number): number {
+    return this.deps.pollIntervalMs?.(serverSeconds) ?? Math.max(1, serverSeconds) * 1000;
+  }
+
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(work, work);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private emit(): void {
+    const status = this.status();
+    for (const listener of this.listeners) listener(status);
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
+    this.flow = null;
+  }
+
+  private schedulePoll(): void {
+    const flow = this.flow;
+    if (flow === null || this.disposed) return;
+    this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
+      void this.serial(() => this.pollOnce(flow));
+    }, flow.intervalMs);
+  }
+
+  private async pollOnce(flow: Flow): Promise<void> {
+    if (this.flow !== flow) return;
+    const connectUrl = this.requireConnectUrl();
+    if (Date.now() > flow.expiresAt) return this.endFlow("The code expired. Sign in again.");
+    let polled;
+    try {
+      polled = await pollDeviceFlow(connectUrl, flow.deviceCode);
+    } catch (cause) {
+      // A blip while the person is in their browser: keep trying until the code expires.
+      this.deps.log("Org sign-in: poll failed", { cause: describe(cause) });
+      return this.schedulePoll();
+    }
+    if (polled.status === "pending") return this.schedulePoll();
+    if (polled.status === "slow_down") {
+      flow.intervalMs += 5000;
+      return this.schedulePoll();
+    }
+    if (polled.status === "denied") return this.endFlow("The sign-in was denied.");
+    if (polled.status !== "approved" || !polled.token) {
+      return this.endFlow("The code expired. Sign in again.");
+    }
+    this.stopPolling();
+    this.stored = {
+      connectUrl,
+      deviceId: this.stored?.deviceId ?? this.deps.randomId(),
+      token: polled.token,
+      person: null,
+      tier: null,
+      status: null,
+      message: null,
+      provider: this.stored?.provider ?? null,
+      keySha256: this.stored?.keySha256 ?? null,
+      wroteHubConfig: false,
+      lastSyncedAt: null,
+    };
+    await this.persist();
+    this.phase = "setting-up";
+    this.emit();
+    await this.sync();
+  }
+
+  private endFlow(error: string): void {
+    this.stopPolling();
+    this.phase = "signed-out";
+    this.error = error;
+    this.emit();
+  }
+
+  private async persist(): Promise<void> {
+    await this.deps.save(this.stored === null ? null : JSON.stringify(this.stored));
+  }
+
+  private setProgress(progress: string | null): void {
+    this.progress = progress;
+    this.emit();
+  }
+
+  /** Fetch this machine's setup and apply it. Runs inside `serial`. */
+  private async sync(): Promise<void> {
+    const connectUrl = this.requireConnectUrl();
+    const stored = this.stored;
+    if (!stored?.token) return;
+    const firstSync = stored.status === null;
+    try {
+      const host = await this.deps.host();
+      const localKey =
+        stored.provider === null ? null : await readLocalGatewayKey(host, stored.provider);
+      let bootstrap: Bootstrap;
+      try {
+        if (firstSync) this.setProgress("Getting your setup…");
+        bootstrap = await fetchBootstrap(connectUrl, stored.token, {
+          deviceId: stored.deviceId,
+          deviceName: this.deps.deviceName,
+          keySha256: localKey === null ? null : sha256Hex(localKey),
+        });
+      } catch (cause) {
+        if (cause instanceof ConnectHttpError && cause.status === 401) {
+          await this.signOutLocally(SIGNED_OUT_MESSAGE);
+          return;
+        }
+        throw cause;
+      }
+      const problems = await this.apply(host, stored, bootstrap, localKey, firstSync);
+      this.error = problems.length === 0 ? null : problems.join(" ");
+      this.phase = this.stored?.status ?? "setting-up";
+      const seconds = bootstrap.refresh_after_seconds ?? DAY_SECONDS;
+      this.scheduleRefresh(Math.min(Math.max(seconds, 3600), 7 * DAY_SECONDS) * 1000);
+    } catch (cause) {
+      this.error = `Could not finish setting up: ${describe(cause)}`;
+      this.scheduleRefresh(RETRY_AFTER_FAILURE_MS);
+    } finally {
+      this.progress = null;
+      this.emit();
+    }
+  }
+
+  private async apply(
+    host: OrgSignInHost,
+    stored: StoredOrgSignIn,
+    bootstrap: Bootstrap,
+    localKey: string | null,
+    firstSync: boolean,
+  ): Promise<string[]> {
+    const problems: string[] = [];
+    const token = stored.token as string;
+    const step = (label: string) => {
+      if (firstSync) this.setProgress(label);
+    };
+
+    step("Setting up Phi…");
+    let phi: { readonly binary: string; readonly onPath: boolean } | null = null;
+    try {
+      phi = await ensurePhi(
+        host,
+        await this.deps.configuredPhiBinary(),
+        this.deps.phiInstallScript,
+      );
+      if (!phi.onPath) await this.deps.setPhiBinaryPath(phi.binary);
+    } catch (cause) {
+      problems.push(describe(cause));
+    }
+
+    let provider = stored.provider;
+    let keySha256 = stored.keySha256;
+    const gateway = bootstrap.status === "ready" ? bootstrap.gateway : null;
+    if (gateway) {
+      step("Saving your model key…");
+      try {
+        if (provider !== null && provider !== gateway.provider) {
+          await removeGatewayKey(host, provider, keySha256);
+          keySha256 = null;
+        }
+        provider = gateway.provider;
+        if (gateway.api_key) {
+          await saveGatewayKey(host, provider, gateway.api_key, keySha256);
+          keySha256 = sha256Hex(gateway.api_key);
+        } else if (localKey !== null && stored.provider === provider) {
+          keySha256 = sha256Hex(localKey);
+          await repairGatewayKeyRef(host, provider, localKey, keySha256);
+        } else {
+          problems.push("The server did not send a model key for this computer.");
+        }
+        if (bootstrap.defaults) {
+          await this.deps.setDefaultModel(bootstrap.defaults.provider, bootstrap.defaults.model);
+        }
+      } catch (cause) {
+        problems.push(describe(cause));
+      }
+    }
+
+    let wroteHubConfig = stored.wroteHubConfig;
+    if (bootstrap.hub_url) {
+      try {
+        wroteHubConfig = await ensureHubLogin(host, {
+          hubUrl: bootstrap.hub_url,
+          token,
+          handle: bootstrap.person.handle ?? null,
+          email: bootstrap.person.email,
+        });
+      } catch (cause) {
+        problems.push(describe(cause));
+      }
+    }
+
+    const bundles = bootstrap.bundles ?? [];
+    if (phi !== null && bundles.length > 0) {
+      step("Installing skills and models…");
+      try {
+        const missing = await installBundles(host, phi.binary, bundles);
+        if (missing.length > 0) problems.push(`Could not install ${missing.join(", ")}.`);
+      } catch (cause) {
+        problems.push(describe(cause));
+      }
+    }
+
+    const servers = bootstrap.mcp_servers ?? [];
+    if (servers.length > 0) step("Adding tools…");
+    for (const server of servers) {
+      if (!isValidMcpServer(server)) continue;
+      try {
+        await this.deps.upsertMcpServer({ name: server.name, url: server.url });
+      } catch (cause) {
+        problems.push(`Could not add ${server.name}: ${describe(cause)}`);
+      }
+    }
+
+    this.stored = {
+      ...stored,
+      person: {
+        email: bootstrap.person.email,
+        displayName: bootstrap.person.display_name || bootstrap.person.email,
+      },
+      tier: bootstrap.tier ?? null,
+      status: bootstrap.status === "ready" ? "ready" : "pending-approval",
+      message: bootstrap.message ?? null,
+      provider,
+      keySha256,
+      wroteHubConfig,
+      lastSyncedAt: new Date().toISOString(),
+    };
+    await this.persist();
+    return problems;
+  }
+
+  /** Take the key and hub login off this machine; keep the device id for the next sign-in. */
+  private async signOutLocally(error: string | null): Promise<void> {
+    const stored = this.stored;
+    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    if (stored !== null) {
+      try {
+        const host = await this.deps.host();
+        if (stored.provider !== null)
+          await removeGatewayKey(host, stored.provider, stored.keySha256);
+        if (stored.token && stored.wroteHubConfig) await removeHubLogin(host, stored.token);
+      } catch (cause) {
+        this.deps.log("Org sign-in: could not remove local credentials", {
+          cause: describe(cause),
+        });
+      }
+      this.stored = {
+        ...stored,
+        token: null,
+        person: null,
+        tier: null,
+        status: null,
+        message: null,
+        provider: null,
+        keySha256: null,
+        wroteHubConfig: false,
+        lastSyncedAt: null,
+      };
+      await this.persist();
+    }
+    this.phase = "signed-out";
+    this.error = error;
+    this.emit();
+  }
+
+  private scheduleRefresh(delayMs: number): void {
+    if (this.refreshTimer !== null) clearTimeout(this.refreshTimer);
+    if (this.disposed) return;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      void this.serial(() => this.sync());
+    }, delayMs);
+    // A pending daily refresh must not keep a test or a CLI process alive.
+    this.refreshTimer.unref?.();
+  }
+}

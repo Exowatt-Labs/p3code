@@ -50,6 +50,7 @@ import {
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { ExowattAgentToolsSection } from "./IntegrationsSettings";
 import { ExowattFeadsSettingsSection } from "./ExowattFeadsSettings";
+import { OrgSignInSettingsSection } from "../OrgSignIn";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { searchableSetting } from "./settingsSearch";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
@@ -1668,6 +1669,7 @@ function ConnectionsSettingsContent({
         {primarySettings}
         {/* exowatt: P3's agent tools and the feads card (both primary-environment settings) sit
             on Access now that Settings › Integrations is gone. */}
+        {isPrimaryAccess ? <OrgSignInSettingsSection /> : null}
         {isPrimaryAccess ? <ExowattAgentToolsSection /> : null}
         {isPrimaryAccess ? <ExowattFeadsSettingsSection /> : null}
       </SettingsPageContainer>

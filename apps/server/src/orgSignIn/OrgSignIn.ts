@@ -1,0 +1,192 @@
+// @effect-diagnostics nodeBuiltinImport:off - hostname and a random device id for org sign-in.
+/**
+ * OrgSignIn - "Sign in with <organization>" when the managed policy names a sign-in server
+ * (`organization.connectUrl`). Without one the service only reports `unavailable`, and nothing
+ * on this machine is read, written or fetched. The state machine is `OrgSignInController`.
+ *
+ * @module OrgSignIn
+ */
+import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
+
+import {
+  managedOrganizationConnectUrl,
+  managedOrganizationName,
+  OrgSignInError,
+  type OrgSignInStatus,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import type * as Scope from "effect/Scope";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ExowattHarnessConfig from "../exowattHarnessConfig.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { phiUpdateScript } from "../provider/Drivers/PhiDriver.ts";
+import * as HarnessLaunchEnvironment from "../provider/HarnessLaunchEnvironment.ts";
+import { PHI_DISTRIBUTION } from "../provider/phi/PhiRpc.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import {
+  type SnapshotSubscription,
+  subscribeBeforeSnapshotWithoutMutex,
+} from "../utils/subscribeBeforeSnapshot.ts";
+import { OrgSignInController } from "./OrgSignInController.ts";
+import { makeNodeRun } from "./orgSignInMachine.ts";
+
+const ORG_SIGN_IN_SECRET = "org-sign-in";
+
+export class OrgSignIn extends Context.Service<
+  OrgSignIn,
+  {
+    readonly status: Effect.Effect<OrgSignInStatus>;
+    readonly subscribeStatus: Effect.Effect<
+      SnapshotSubscription<OrgSignInStatus>,
+      never,
+      Scope.Scope
+    >;
+    readonly start: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
+    readonly cancel: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
+    readonly refresh: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
+    readonly signOut: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
+  }
+>()("t3/orgSignIn/OrgSignIn") {}
+
+const command = (operation: string, run: () => Promise<OrgSignInStatus>) =>
+  Effect.fn(`OrgSignIn.${operation}`)(function* () {
+    return yield* Effect.tryPromise({
+      try: run,
+      catch: (cause) =>
+        new OrgSignInError({
+          operation,
+          reason:
+            cause instanceof Error && cause.message.length > 0 ? cause.message : String(cause),
+        }),
+    });
+  });
+
+const make = Effect.gen(function* () {
+  const policy = yield* ManagedPolicy.ManagedPolicy;
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const harnessEnvironment = yield* HarnessLaunchEnvironment.HarnessLaunchEnvironment;
+  const platform = yield* HostProcess.Platform;
+  const runPromise = Effect.runPromiseWith(
+    yield* Effect.context<HarnessLaunchEnvironment.HarnessLaunchEnvironment>(),
+  );
+  const organization = policy.document
+    ? managedOrganizationName(policy.document.organization)
+    : null;
+  const connectUrl = policy.document
+    ? (managedOrganizationConnectUrl(policy.document.organization) ?? null)
+    : null;
+
+  const phiInstanceId = ProviderInstanceId.make("phi");
+  const controller = new OrgSignInController({
+    organization,
+    connectUrl,
+    deviceName: `P3 Code on ${NodeOS.hostname()}`,
+    load: () =>
+      runPromise(
+        secrets.get(ORG_SIGN_IN_SECRET).pipe(
+          Effect.map(
+            Option.match({
+              onNone: () => null,
+              onSome: (bytes) => new TextDecoder().decode(bytes),
+            }),
+          ),
+        ),
+      ),
+    save: (value) =>
+      runPromise(
+        value === null
+          ? secrets.remove(ORG_SIGN_IN_SECRET)
+          : secrets.set(ORG_SIGN_IN_SECRET, new TextEncoder().encode(value)),
+      ),
+    host: async () => {
+      const env = harnessEnvironment.forChild();
+      const home = env.HOME || NodeOS.homedir();
+      return {
+        platform,
+        home,
+        phiAgentDir: ExowattHarnessConfig.resolveHarnessLocations(home, env).phi.rootPath,
+        run: makeNodeRun(env),
+      };
+    },
+    configuredPhiBinary: () =>
+      runPromise(
+        settings.getSettings.pipe(
+          Effect.map(ExowattHarnessConfig.phiBinaryPathFromSettings),
+          Effect.orElseSucceed(() => undefined),
+        ),
+      ),
+    phiInstallScript:
+      PHI_DISTRIBUTION.installerUrl === undefined
+        ? undefined
+        : phiUpdateScript(PHI_DISTRIBUTION.installerUrl),
+    setPhiBinaryPath: (binaryPath) =>
+      runPromise(
+        Effect.gen(function* () {
+          const current = yield* settings.getSettings;
+          const instance = current.providerInstances[phiInstanceId];
+          const config =
+            typeof instance?.config === "object" && instance.config !== null ? instance.config : {};
+          yield* settings.updateSettings({
+            providerInstances: {
+              ...current.providerInstances,
+              [phiInstanceId]: { ...instance, driver: "phi", config: { ...config, binaryPath } },
+            },
+          });
+        }),
+      ),
+    upsertMcpServer: (server) =>
+      runPromise(
+        ExowattHarnessConfig.upsertHarnessMcpServer({
+          harness: "phi",
+          name: server.name,
+          transport: "http",
+          url: server.url,
+          args: [],
+          env: [],
+        }),
+      ).then(() => undefined),
+    setDefaultModel: (instanceId, model) =>
+      runPromise(
+        Effect.gen(function* () {
+          const current = yield* settings.getSettings;
+          if (current.defaultModelSelection !== null) return;
+          yield* settings.updateSettings({
+            defaultModelSelection: { instanceId: ProviderInstanceId.make(instanceId), model },
+          });
+        }),
+      ),
+    randomId: () => NodeCrypto.randomUUID(),
+    log: (message, detail) => {
+      void runPromise(Effect.logWarning(message, detail ?? {}));
+    },
+  });
+
+  const changes = yield* PubSub.sliding<OrgSignInStatus>(1);
+  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+  controller.subscribe((status) => {
+    runSync(PubSub.publish(changes, status));
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(() => controller.dispose()));
+  yield* Effect.promise(() => controller.init());
+
+  const status = Effect.sync(() => controller.status());
+  return OrgSignIn.of({
+    status,
+    subscribeStatus: subscribeBeforeSnapshotWithoutMutex(changes, status),
+    start: command("start", () => controller.start()),
+    cancel: command("cancel", () => controller.cancel()),
+    refresh: command("refresh", () => controller.refresh()),
+    signOut: command("signOut", () => controller.signOut()),
+  });
+});
+
+export const layer = Layer.effect(OrgSignIn, make);

@@ -31,6 +31,15 @@ brew install --cask p3-code
 
 Updates: `brew upgrade --cask p3-code`.
 
+## Sign in with Exowatt
+
+[`managed-policy.json`](managed-policy.json) is the policy the Exowatt installer drops at
+`/Library/Application Support/T3Code/policy.json` (a plain download; Exowatt has no MDM). Its
+`organization.connectUrl` points at phi-hub, which turns on **Sign in with Exowatt**
+([docs/user/managed-policy.md](../docs/user/managed-policy.md#sign-in-with-your-organization)).
+P3 itself carries no Exowatt host for this. To try it on a dev build, point
+`T3CODE_DEV_MANAGED_POLICY_PATH` at a copy with `connectUrl` set to a local phi-hub.
+
 ## Live dev loop
 
 Dev changes are not batched, built or PR'd to be seen. **P3 Code Dev** runs

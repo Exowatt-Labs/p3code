@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 
 import {
   DEFAULT_SERVER_SETTINGS,
+  managedOrganizationConnectUrl,
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
@@ -51,6 +52,43 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         supportUrl: "https://it.example/t3",
         lockedSettings: ["storageCleanup.logsAfterDays"],
       });
+    }),
+  );
+
+  it.effect("takes the organization as an object with a sign-in server", () =>
+    Effect.gen(function* () {
+      const policy = yield* loadFrom(
+        JSON.stringify({
+          schemaVersion: 1,
+          organization: { name: "Example Corp", connectUrl: "https://connect.example" },
+        }),
+      );
+      assert.strictEqual(policy.summary?.organization, "Example Corp");
+      assert.strictEqual(
+        managedOrganizationConnectUrl(policy.document!.organization),
+        "https://connect.example",
+      );
+      const local = yield* loadFrom(
+        JSON.stringify({
+          schemaVersion: 1,
+          organization: { name: "Dev", connectUrl: "http://127.0.0.1:18080" },
+        }),
+      );
+      assert.strictEqual(
+        managedOrganizationConnectUrl(local.document!.organization),
+        "http://127.0.0.1:18080",
+      );
+      const plain = yield* loadFrom(JSON.stringify({ schemaVersion: 1, organization: "Plain" }));
+      assert.isUndefined(managedOrganizationConnectUrl(plain.document!.organization));
+      const refused = yield* Effect.flip(
+        loadFrom(
+          JSON.stringify({
+            schemaVersion: 1,
+            organization: { name: "Example Corp", connectUrl: "http://connect.example" },
+          }),
+        ),
+      );
+      assert.include(String(refused), "https URL");
     }),
   );
 
