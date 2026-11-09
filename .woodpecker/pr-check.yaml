@@ -3,7 +3,8 @@
 # Typecheck + unit/browser tests of every distro package (affected-packages.mjs minus
 # mobile/marketing/relay/task-cache), server and web sharded as before, plus the Phi floor.
 # Woodpecker gives Dagger no PR diff, so every PR runs all packages. All steps share one engine
-# VM, so the web shards start after typecheck. Job bodies: exowatt/rr-ci.sh.
+# VM, so they run in three waves (timeouts under load otherwise): typecheck + server 1-2, then
+# server 3-4 + package tests, then the web shards. Job bodies: exowatt/rr-ci.sh.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"
@@ -63,7 +64,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test-server 2'
   - name: test-server-3
     image: bash
-    depends_on: []
+    depends_on: [typecheck]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
@@ -73,7 +74,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test-server 3'
   - name: test-server-4
     image: bash
-    depends_on: []
+    depends_on: [typecheck]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
@@ -93,7 +94,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test'
   - name: test-web-1
     image: bash
-    depends_on: [typecheck]
+    depends_on: [test-server-1, test-server-2]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
@@ -103,7 +104,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test-web 1'
   - name: test-web-2
     image: bash
-    depends_on: [typecheck]
+    depends_on: [test-server-1, test-server-2]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
@@ -113,7 +114,7 @@ steps:
         --run='bash exowatt/rr-ci.sh test-web 2'
   - name: test-web-3
     image: bash
-    depends_on: [typecheck]
+    depends_on: [test-server-1, test-server-2]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
