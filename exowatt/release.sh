@@ -26,6 +26,8 @@ GH_URL="https://x-access-token:${GH_TOKEN:-}@github.com/${REPO}.git"
 TAG=""
 CONFLICT=false
 export GH_REPO="${REPO}"
+# Tokens travel in URLs; never let the macOS keychain credential helper try to store them.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=
 
 git config user.name "exowatt-t3-bot"
 git config user.email "software@exowatt.com"

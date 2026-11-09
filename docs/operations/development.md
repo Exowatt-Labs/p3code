@@ -231,10 +231,10 @@ refactors built in. Only `apps/marketing` installs `typescript`, for Astro. VS C
 extension starts the same checker through `.vscode/tsdk/tsgo` (`js/ts.tsdk.path`), a POSIX
 script, so on Windows open the workspace through WSL.
 
-Use `vp run lint:mobile` for native mobile changes. CI owns the full suite; see
-[ci.yml](../../.github/workflows/ci.yml) for its current jobs.
-The [manual Windows lane](../../.github/workflows/windows-tests.yml) is available for focused
-Windows investigation while that suite is not a required gate.
+Use `vp run lint:mobile` for native mobile changes. CI owns the full suite; it runs on Roadrunner
+(Exowatt's Woodpecker + Dagger CI): see [.woodpecker/](../../.woodpecker/) for its current jobs and
+check builds with `gh rr status|watch|logs`. There is no Windows lane: Roadrunner has no Windows
+agents, and the GitHub Actions one never got a runner in this fork.
 
 ### Unused code
 

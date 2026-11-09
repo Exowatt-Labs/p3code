@@ -13,6 +13,8 @@ when:
   - event: push
     branch: exowatt/main
     evaluate: 'not (CI_COMMIT_MESSAGE contains "[skip release]") && not (CI_COMMIT_MESSAGE startsWith "exowatt: changelog: finalize ")'
+    path:
+      exclude: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**", ".woodpecker/ci.yaml", ".woodpecker/pr-check.yaml", "exowatt/rr-ci.sh"]
   - event: manual
     branch: exowatt/main
     evaluate: 'RELEASE == "1"'
