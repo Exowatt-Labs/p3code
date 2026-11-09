@@ -103,9 +103,10 @@ Sharing & access show **Sign in with <name>**:
 }
 ```
 
-`connectUrl` must be `https` (or `http` on `localhost`/`127.0.0.1`, for testing). Without it,
-nothing below happens. The button stays hidden and T3 Code reads, writes and fetches nothing for
-it.
+`connectUrl` must be `https` (or `http` on `localhost`/`127.0.0.1`, for testing). A build can
+also name a sign-in server of its own, used when no policy sets `connectUrl`: P3 Code signs in to
+Exowatt's P3 Cloud. To turn sign-in off, set `"connectUrl": ""`. Without a server, nothing below
+happens. The button stays hidden and T3 Code reads, writes and fetches nothing for it.
 
 Signing in uses a device code. T3 Code opens `verify_url` in the browser, the person approves the
 code there, and T3 Code then asks the server for this computer's setup and applies it:
@@ -115,32 +116,45 @@ code there, and T3 Code then asks the server for this computer's setup and appli
   `!security find-generic-password -s 'P3 Code organization sign-in' -a '<provider>' -w`.
   Elsewhere, the key goes into `auth.json` itself, the same as Phi's own `/login` (owner-only
   file). A key the person had set for the same provider is backed up next to `auth.json` first.
+- **Phi's gateway models.** When the server lists `gateway.models` and Phi's `models.json`
+  lacks them, T3 Code adds the provider (`baseUrl` from `gateway.base_url`, `openai-completions`)
+  or appends the missing model ids and updates its `baseUrl`. It never removes a model, skips
+  ids a hub model bundle already defines, and backs `models.json` up before its first change.
+- **Other credentials**, such as a key for Jev. T3 Code keeps each in its own login keychain
+  item on macOS (service `P3 Code organization sign-in: <id>`) and in its own owner-only secret
+  store elsewhere, and sets it as the credential's `env` variable for the Phi sessions it starts,
+  unless that variable is already set. A credential the server stops sending is removed.
 - **Hub bundles.** T3 Code installs them with `phi -p "/hub install <owner/slug>"`, and Phi keeps
   them updated. If Phi isn't logged in to a hub yet, T3 Code logs it in with the sign-in token.
 - **MCP servers**, added to Phi's MCP config.
-- **A default model**, only if the person hasn't picked one.
+- **A default model**, for T3 Code and for Phi (`defaultProvider`/`defaultModel` in Phi's
+  `settings.json`), each only if the person hasn't picked one.
 - **Phi itself**, installed when it's missing and the build has a Phi installer.
 
 T3 Code checks with the server again at every start and once a day. If the server answers 401,
-T3 Code removes the key and its hub login and shows **Sign in again**. **Sign out** does the same
-and tells the server to revoke the key.
+T3 Code removes the key, the other credentials and its hub login and shows **Sign in again**.
+**Sign out** does the same and tells the server to revoke the key.
 
 The server implements four JSON endpoints, all `POST`:
 
-| Path                     | Auth           | Request                                   | Response                                                                     |
-| ------------------------ | -------------- | ----------------------------------------- | ---------------------------------------------------------------------------- |
-| `/api/auth/device/start` | none           | `device_name`                             | `device_code`, `user_code`, `verify_url`, `interval`, `expires_in`           |
-| `/api/auth/device/poll`  | none           | `device_code`                             | `status` (`pending`, `approved`, `denied`, `expired`), `token` once approved |
-| `/api/connect/bootstrap` | `Bearer token` | `device_id`, `device_name`, `key_sha256`? | see below                                                                    |
-| `/api/connect/signout`   | `Bearer token` | `device_id`                               | anything; T3 Code ignores the body                                           |
+| Path                     | Auth           | Request                                                         | Response                                                                     |
+| ------------------------ | -------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `/api/auth/device/start` | none           | `device_name`                                                   | `device_code`, `user_code`, `verify_url`, `interval`, `expires_in`           |
+| `/api/auth/device/poll`  | none           | `device_code`                                                   | `status` (`pending`, `approved`, `denied`, `expired`), `token` once approved |
+| `/api/connect/bootstrap` | `Bearer token` | `device_id`, `device_name`, `key_sha256`?, `credential_sha256`? | see below                                                                    |
+| `/api/connect/signout`   | `Bearer token` | `device_id`                                                     | anything; T3 Code ignores the body                                           |
 
 The bootstrap response is `status` (`ready` or `pending_approval`), `message`,
 `person` (`email`, `handle`, `display_name`), `tier`, `hub_url`, `gateway`
-(`provider`, `base_url`, `api_key`, `alias`, or `null`), `bundles` (`owner/slug` refs),
-`mcp_servers` (`name`, `url`, `auth`), `defaults` (`provider`, `model`) and
-`refresh_after_seconds`. `key_sha256` is the SHA-256 of the key this computer holds. When it
-matches, the server may send `api_key: null` and T3 Code keeps its key. With
-`pending_approval`, T3 Code shows **Your access is waiting for approval** and stores no key.
+(`provider`, `base_url`, `api_key`, `alias`, optional `models`, or `null`), `credentials`
+(optional: `id`, `provider`, `env`, `base_url`, `model`, `api_key`, `sha256`), `bundles`
+(`owner/slug` refs), `mcp_servers` (`name`, `url`, `auth`), `defaults` (`provider`, `model`:
+Phi's provider and model id, such as `exowatt` and `sonnet`) and `refresh_after_seconds`.
+`key_sha256` is the SHA-256 of the key this computer holds, and `credential_sha256` maps each
+credential `id` to the SHA-256 of the value it holds. When one matches, the server may send
+`api_key: null` and T3 Code keeps its value. A credential's `env` must end in `_API_KEY`, `_KEY`
+or `_TOKEN`. With `pending_approval`, T3 Code shows **Your access is waiting for approval** and
+stores no key.
 
 ## Check what the server loaded
 

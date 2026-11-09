@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - drives the sign-in against a temporary home directory.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -11,8 +12,14 @@ import {
   type FakeConnectServer,
   startFakeConnectServer,
 } from "./fakeConnectServer.testkit.ts";
-import { OrgSignInController, type OrgSignInControllerDeps } from "./OrgSignInController.ts";
-import { keychainKeyRef, type OrgSignInHost } from "./orgSignInMachine.ts";
+import {
+  BUILT_IN_ORG_SIGN_IN,
+  OrgSignInController,
+  type OrgSignInControllerDeps,
+  resolveOrgSignInServer,
+} from "./OrgSignInController.ts";
+import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
+import { keychainKeyRef, type OrgSignInHost, resolveDefaultModel } from "./orgSignInMachine.ts";
 
 interface Harness {
   readonly controller: OrgSignInController;
@@ -22,6 +29,7 @@ interface Harness {
   readonly saved: { value: string | null };
   readonly commands: Array<{ command: string; args: ReadonlyArray<string>; input?: string }>;
   readonly keychain: Map<string, string>;
+  readonly secrets: Map<string, string>;
   readonly mcp: Array<{ name: string; url: string }>;
   readonly defaults: Array<[string, string]>;
   readonly phiPaths: string[];
@@ -54,6 +62,7 @@ async function makeHarness(
   const saved = { value: options.stored ?? null };
   const commands: Harness["commands"] = [];
   const keychain = new Map<string, string>();
+  const secrets = new Map<string, string>();
   const mcp: Harness["mcp"] = [];
   const defaults: Harness["defaults"] = [];
   const phiPaths: string[] = [];
@@ -116,7 +125,19 @@ async function makeHarness(
     save: async (value) => {
       saved.value = value;
     },
-    host: async () => ({ platform: options.platform ?? "linux", home, phiAgentDir: agentDir, run }),
+    host: async () => ({
+      platform: options.platform ?? "linux",
+      home,
+      phiAgentDir: agentDir,
+      secrets: {
+        get: async (name) => secrets.get(name) ?? null,
+        set: async (name, value) => {
+          if (value === null) secrets.delete(name);
+          else secrets.set(name, value);
+        },
+      },
+      run,
+    }),
     configuredPhiBinary: async () => undefined,
     phiInstallScript: "echo install-phi",
     setPhiBinaryPath: async (path) => {
@@ -140,6 +161,7 @@ async function makeHarness(
     saved,
     commands,
     keychain,
+    secrets,
     mcp,
     defaults,
     phiPaths,
@@ -194,6 +216,25 @@ describe("OrgSignInController", () => {
     expect(harness.commands).toHaveLength(0);
   });
 
+  it("offers the build's server unless a policy names its own or turns sign-in off", () => {
+    const builtIn = { organization: "Exowatt", connectUrl: "https://p3cloud.example" };
+    expect(BUILT_IN_ORG_SIGN_IN?.connectUrl).toBe("https://p3cloud.apps.exowatt.com");
+    expect(resolveOrgSignInServer(undefined, builtIn)).toEqual(builtIn);
+    expect(resolveOrgSignInServer("Plain Corp", builtIn)).toEqual(builtIn);
+    expect(resolveOrgSignInServer({ name: "Acme" }, builtIn)).toEqual(builtIn);
+    expect(
+      resolveOrgSignInServer({ name: "Acme", connectUrl: "https://connect.acme" }, builtIn),
+    ).toEqual({ organization: "Acme", connectUrl: "https://connect.acme" });
+    expect(resolveOrgSignInServer({ name: "Acme", connectUrl: "" }, builtIn)).toEqual({
+      organization: "Acme",
+      connectUrl: null,
+    });
+    expect(resolveOrgSignInServer(undefined, null)).toEqual({
+      organization: null,
+      connectUrl: null,
+    });
+  });
+
   it("signs in, stores the key for phi and applies bundles, MCP servers and the default model", async () => {
     const harness = await makeHarness();
     const status = await signIn(harness);
@@ -203,8 +244,25 @@ describe("OrgSignInController", () => {
       organization: "Acme",
       person: { email: "ada@example.com", displayName: "Ada Lovelace" },
       tier: "engineer",
+      modelCount: 2,
       error: null,
       userCode: null,
+    });
+    // Phi had no `acme` provider: sign-in adds one that reaches the gateway.
+    expect(await readJson(NodePath.join(harness.agentDir, "models.json"))).toEqual({
+      providers: {
+        acme: {
+          name: "Acme Gateway",
+          baseUrl: "http://127.0.0.1:9/gateway",
+          api: "openai-completions",
+          authHeader: true,
+          models: [{ id: "opus" }, { id: "sonnet" }],
+        },
+      },
+    });
+    expect(await readJson(NodePath.join(harness.agentDir, "settings.json"))).toEqual({
+      defaultProvider: "acme",
+      defaultModel: "opus",
     });
     const auth = await readJson(NodePath.join(harness.agentDir, "auth.json"));
     expect(auth.acme).toEqual({ type: "api_key", key: "sk-test-key-0001" });
@@ -377,6 +435,144 @@ describe("OrgSignInController", () => {
     expect(status.phase).toBe("ready");
     expect(status.error).toContain("key service down");
     expect((await readJson(NodePath.join(harness.agentDir, "auth.json"))).acme).toBeDefined();
+  });
+
+  it("updates phi's own gateway provider without removing models or overriding defaults", async () => {
+    const harness = await makeHarness();
+    await NodeFSP.mkdir(harness.agentDir, { recursive: true });
+    const modelsPath = NodePath.join(harness.agentDir, "models.json");
+    const own = { id: "opus", name: "Opus (mine)", contextWindow: 1_000_000 };
+    await NodeFSP.writeFile(
+      modelsPath,
+      JSON.stringify({
+        providers: {
+          acme: {
+            name: "Mine",
+            baseUrl: "https://old.example",
+            api: "openai-completions",
+            models: [own, { id: "retired" }],
+          },
+          other: { baseUrl: "https://other.example", models: [{ id: "x" }] },
+        },
+      }),
+    );
+    // The organization's hub model bundle, already installed, defines `haiku` with its metadata.
+    const bundleDir = NodePath.join(harness.agentDir, "hub", "bundles", "acme", "models", "v1");
+    await NodeFSP.mkdir(NodePath.join(bundleDir, "models"), { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(bundleDir, "models", "models.json"),
+      JSON.stringify({
+        providers: { acme: { models: [{ id: "haiku", contextWindow: 200_000 }] } },
+      }),
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(harness.agentDir, "hub", "state.json"),
+      JSON.stringify({
+        bundles: { "acme/gateway-models": { enabled: true, kinds: ["models"], path: bundleDir } },
+      }),
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(harness.agentDir, "settings.json"),
+      JSON.stringify({ defaultModel: "x", theme: "dark" }),
+    );
+    fake.gatewayModels = ["opus", "sonnet", "haiku"];
+
+    await signIn(harness);
+    fake.gatewayModels = ["opus", "sonnet", "haiku", "kimi"];
+    await harness.controller.refresh();
+
+    expect((await readJson(modelsPath)).providers).toEqual({
+      acme: {
+        name: "Mine",
+        baseUrl: "http://127.0.0.1:9/gateway",
+        api: "openai-completions",
+        models: [own, { id: "retired" }, { id: "sonnet" }, { id: "kimi" }],
+      },
+      other: { baseUrl: "https://other.example", models: [{ id: "x" }] },
+    });
+    const backups = (await NodeFSP.readdir(harness.agentDir)).filter((name) =>
+      name.startsWith("models.json.bak-p3-sign-in-"),
+    );
+    expect(backups).toHaveLength(1);
+    expect(await readJson(NodePath.join(harness.agentDir, "settings.json"))).toEqual({
+      defaultModel: "x",
+      theme: "dark",
+    });
+  });
+
+  it("reads both shapes of the server's default model", () => {
+    expect(resolveDefaultModel({ provider: "exowatt", model: "sonnet" })).toEqual({
+      phi: { provider: "exowatt", model: "sonnet" },
+      p3: { instanceId: "phi", model: "exowatt/sonnet" },
+    });
+    expect(resolveDefaultModel({ provider: "phi", model: "exowatt/sonnet" })).toEqual({
+      phi: { provider: "exowatt", model: "sonnet" },
+      p3: { instanceId: "phi", model: "exowatt/sonnet" },
+    });
+  });
+
+  it("keeps credentials for Phi sessions, re-uses them by hash and removes them when they go", async () => {
+    fake.credentials = [{ id: "jev", env: "TYPESAFE_API_KEY", key: "ts-key-0001" }];
+    const harness = await makeHarness();
+    const bootstraps = () =>
+      fake.requests.filter((request) => request.path === "/api/connect/bootstrap");
+    await signIn(harness);
+
+    expect(harness.secrets.get("org-sign-in-credential-jev")).toBe("ts-key-0001");
+    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+    expect(harness.saved.value).not.toContain("ts-key-0001");
+
+    // The server sees the hash and sends no key; this machine keeps its own.
+    await harness.controller.refresh();
+    const hash = NodeCrypto.createHash("sha256").update("ts-key-0001").digest("hex");
+    expect(bootstraps().at(-1)?.body.credential_sha256).toEqual({ jev: hash });
+    expect(harness.controller.status().error).toBeNull();
+    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+
+    // A restart reads the credential back for sessions before the first sync.
+    const restarted = new OrgSignInController(harness.deps);
+    await restarted.init();
+    expect(await restarted.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+    restarted.dispose();
+
+    // Invalid entries never reach the environment.
+    fake.credentials = [
+      { id: "jev", env: "TYPESAFE_API_KEY", key: "ts-key-0002" },
+      { id: "evil", env: "NODE_OPTIONS", key: "--require=/tmp/x.js" },
+    ];
+    await harness.controller.refresh();
+    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0002" });
+
+    fake.credentials = [];
+    await harness.controller.refresh();
+    expect(harness.secrets.size).toBe(0);
+    expect(await harness.controller.phiEnvironment()).toEqual({});
+
+    fake.credentials = [{ id: "jev", env: "TYPESAFE_API_KEY", key: "ts-key-0003" }];
+    await harness.controller.refresh();
+    await harness.controller.signOut();
+    expect(harness.secrets.size).toBe(0);
+    expect(await harness.controller.phiEnvironment()).toEqual({});
+  });
+
+  it("keeps credentials in their own keychain items on macOS", async () => {
+    fake.credentials = [{ id: "jev", env: "TYPESAFE_API_KEY", key: "ts-key-0001" }];
+    const harness = await makeHarness({ platform: "darwin" });
+    await signIn(harness);
+
+    const added = harness.commands.find((entry) => entry.input?.includes('-a "jev"'));
+    expect(added?.input).toContain('-s "P3 Code organization sign-in: jev"');
+    expect(harness.secrets.size).toBe(0);
+    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+    await harness.controller.signOut();
+    expect(harness.keychain.has("jev")).toBe(false);
+  });
+
+  it("gives Phi the credentials the person has not set themselves", () => {
+    const credentials = { TYPESAFE_API_KEY: "org", OTHER_TOKEN: "org" };
+    expect(
+      orgCredentialOverlay({ TYPESAFE_API_KEY: "mine", OTHER_TOKEN: "" }, credentials),
+    ).toEqual({ OTHER_TOKEN: "org" });
   });
 
   it("restores a stored sign-in on launch and refreshes it", async () => {

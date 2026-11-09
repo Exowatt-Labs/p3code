@@ -30,6 +30,10 @@ import {
 
 import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
 import { FeadsService } from "../../feads/FeadsService.ts";
+import {
+  orgCredentialOverlay,
+  OrgSignInEnvironment,
+} from "../../orgSignIn/OrgSignInEnvironment.ts";
 import { phiCompactionEnvironment } from "../../provider/phi/PhiCompactionEnvironment.ts";
 import {
   FEADS_AGENT_TOKEN_ENV,
@@ -220,6 +224,13 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         delete environment[FEADS_AGENT_TOKEN_ENV];
         delete environment[LEGACY_FEADS_TOKEN_ENV];
       }
+      // Optional for the same reason: organization credentials (Jev's key) from sign-in.
+      const orgSignIn = yield* Effect.serviceOption(OrgSignInEnvironment);
+      const orgCredentials = Option.isNone(orgSignIn)
+        ? Effect.succeed({})
+        : orgSignIn.value.forPhi.pipe(
+            Effect.map((credentials) => orgCredentialOverlay(environment, credentials)),
+          );
       const feadsCredential: Effect.Effect<P3FeadsCredential | undefined> = Option.isNone(feads)
         ? Effect.undefined
         : feads.value.resolvedConfig.pipe(
@@ -231,8 +242,9 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         environment,
         // Read per session, so re-configuring the feads token in Settings
         // takes effect on the next session instead of at server restart.
-        sessionEnvironment: feadsCredential.pipe(
-          Effect.map((p3Feads) => ({
+        sessionEnvironment: Effect.all([feadsCredential, orgCredentials]).pipe(
+          Effect.map(([p3Feads, credentials]) => ({
+            ...credentials,
             ...phiFeadsEnvironment({ environment, p3Feads }),
             ...phiCompactionEnvironment({ environment }),
             [PHI_MCP_BROWSER_AUTH_ENV]: "1",

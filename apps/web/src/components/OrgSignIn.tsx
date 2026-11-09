@@ -1,6 +1,6 @@
 /**
  * "Sign in with <organization>": the welcome wizard's card and the Settings section. Both render
- * nothing unless the managed policy names a sign-in server (`organization.connectUrl`).
+ * nothing unless the managed policy or the build names a sign-in server.
  */
 import { ProviderInstanceId, type OrgSignInStatus } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -194,8 +194,12 @@ function StatusBody({
             Signed in as {status.person?.displayName}
           </p>
           <p className="text-sm text-muted-foreground">
-            {status.person?.email} · Phi is set up with your {view.organization} models, skills and
-            tools.
+            {[status.person?.email, status.tier].filter(Boolean).join(" · ")}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {status.modelCount
+              ? `AI ready · ${status.modelCount} ${status.modelCount === 1 ? "model" : "models"}`
+              : `Phi is set up with your ${view.organization} models, skills and tools.`}
           </p>
           {compact ? null : (
             <div className="flex gap-2">

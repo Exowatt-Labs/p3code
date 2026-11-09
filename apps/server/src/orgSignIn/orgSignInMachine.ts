@@ -4,10 +4,9 @@
 // @effect-diagnostics globalTimers:off - kills a child process that outlives its timeout.
 // @effect-diagnostics extendsNativeError:off - thrown and caught inside this async module only.
 /**
- * What "Sign in with <organization>" does to this machine, as plain async functions so tests can
- * drive them against a temporary home: talk to the connect server, keep the gateway key in the
- * macOS keychain (phi reads it through a `!security …` ref in `auth.json`), log phi in to the
- * hub, install hub bundles with phi itself, and undo all of it on sign-out.
+ * What "Sign in with <organization>" does to this machine, as plain async functions tests drive
+ * against a temporary home: connect server calls, keys (macOS keychain behind a `!security …`
+ * ref in phi's `auth.json`), phi's `models.json` and settings, hub login and bundles, sign-out.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -37,6 +36,10 @@ const BUNDLE_REF = /^[a-z0-9][a-z0-9_-]{0,63}\/[a-z0-9][a-z0-9_-]{0,63}(?:@\d{1,
 const MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** Gateway keys are opaque tokens; anything with spaces or quotes is refused before it is stored. */
 const GATEWAY_KEY = /^[A-Za-z0-9._~+/=-]{8,512}$/;
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
+const CREDENTIAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** A credential only ever sets a key or token variable, never PATH, NODE_OPTIONS and the like. */
+const CREDENTIAL_ENV = /^[A-Z][A-Z0-9_]{0,62}_(?:API_KEY|KEY|TOKEN)$/;
 
 const Bootstrap = Schema.Struct({
   status: Schema.Literals(["ready", "pending_approval"]),
@@ -55,7 +58,25 @@ const Bootstrap = Schema.Struct({
         base_url: Schema.optional(Schema.NullOr(Schema.String)),
         api_key: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isPattern(GATEWAY_KEY)))),
         alias: Schema.optional(Schema.NullOr(Schema.String)),
+        /** Gateway model names: phi's model ids under `provider`. */
+        models: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
       }),
+    ),
+  ),
+  /** Keys for other services, handed to the Phi sessions P3 starts as `env`. Checked per entry. */
+  credentials: Schema.optional(
+    Schema.NullOr(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          provider: Schema.optional(Schema.NullOr(Schema.String)),
+          env: Schema.String,
+          base_url: Schema.optional(Schema.NullOr(Schema.String)),
+          model: Schema.optional(Schema.NullOr(Schema.String)),
+          api_key: Schema.optional(Schema.NullOr(Schema.String)),
+          sha256: Schema.optional(Schema.NullOr(Schema.String)),
+        }),
+      ),
     ),
   ),
   bundles: Schema.optional(Schema.Array(Schema.String)),
@@ -138,6 +159,8 @@ export const fetchBootstrap = async (
     readonly deviceId: string;
     readonly deviceName: string;
     readonly keySha256: string | null;
+    /** Per credential id, the SHA-256 of the value this machine holds. */
+    readonly credentialSha256: Readonly<Record<string, string>>;
   },
 ) =>
   decodeBootstrap(
@@ -148,6 +171,9 @@ export const fetchBootstrap = async (
         device_id: input.deviceId,
         device_name: input.deviceName,
         ...(input.keySha256 === null ? {} : { key_sha256: input.keySha256 }),
+        ...(Object.keys(input.credentialSha256).length === 0
+          ? {}
+          : { credential_sha256: input.credentialSha256 }),
       },
       token,
     ),
@@ -169,6 +195,11 @@ export interface OrgSignInHost {
   readonly home: string;
   /** Phi's agent directory (`~/.pi/agent`, or `PI_CODING_AGENT_DIR`). */
   readonly phiAgentDir: string;
+  /** P3's owner-only secret store: where credentials live when there is no keychain. */
+  readonly secrets: {
+    readonly get: (name: string) => Promise<string | null>;
+    readonly set: (name: string, value: string | null) => Promise<void>;
+  };
   /** Run a program; rejects only when it cannot start (for example ENOENT). */
   readonly run: (
     command: string,
@@ -219,6 +250,13 @@ async function writePrivateJson(path: string, value: unknown): Promise<void> {
 const authPath = (host: OrgSignInHost) => NodePath.join(host.phiAgentDir, "auth.json");
 const hubConfigPath = (host: OrgSignInHost) => NodePath.join(host.phiAgentDir, "hub.json");
 const hubStatePath = (host: OrgSignInHost) => NodePath.join(host.phiAgentDir, "hub", "state.json");
+const modelsPath = (host: OrgSignInHost) => NodePath.join(host.phiAgentDir, "models.json");
+const settingsPath = (host: OrgSignInHost) => NodePath.join(host.phiAgentDir, "settings.json");
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const backupStamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 
 function entryKey(entry: unknown): string | undefined {
   if (typeof entry !== "object" || entry === null) return undefined;
@@ -277,8 +315,7 @@ export async function saveGatewayKey(
   const auth = await readJsonObject(path);
   const existing = auth[provider];
   if (existing !== undefined && !isOurAuthEntry(existing, provider, previousKeySha256)) {
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    await NodeFSP.copyFile(path, `${path}.bak-p3-sign-in-${stamp}`);
+    await NodeFSP.copyFile(path, `${path}.bak-p3-sign-in-${backupStamp()}`);
   }
   auth[provider] = { type: "api_key", key: usesKeychain(host) ? keychainKeyRef(provider) : key };
   await writePrivateJson(path, auth);
@@ -310,6 +347,167 @@ export async function removeGatewayKey(
   if (!isOurAuthEntry(auth[provider], provider, keySha256)) return;
   delete auth[provider];
   await writePrivateJson(path, auth);
+}
+
+// Credentials: keys for other services (Jev's TypeSafe key, say) that phi reads from its
+// environment. Each gets its own keychain item on macOS and a P3 secret elsewhere.
+
+export const isValidCredential = (credential: { readonly id: string; readonly env: string }) =>
+  CREDENTIAL_ID.test(credential.id) && CREDENTIAL_ENV.test(credential.env);
+
+const credentialService = (id: string) => `${KEYCHAIN_SERVICE}: ${id}`;
+const credentialSecret = (id: string) => `org-sign-in-credential-${id}`;
+
+export async function readCredential(host: OrgSignInHost, id: string): Promise<string | null> {
+  if (usesKeychain(host)) {
+    const result = await host.run("security", [
+      "find-generic-password",
+      "-s",
+      credentialService(id),
+      "-a",
+      id,
+      "-w",
+    ]);
+    const value = result.stdout.trim();
+    return result.code === 0 && value.length > 0 ? value : null;
+  }
+  const value = await host.secrets.get(credentialSecret(id));
+  return value === null || value.length === 0 ? null : value;
+}
+
+export async function saveCredential(host: OrgSignInHost, id: string, value: string) {
+  if (!GATEWAY_KEY.test(value)) throw new Error(`The server sent an unusable key for ${id}.`);
+  if (!usesKeychain(host)) return host.secrets.set(credentialSecret(id), value);
+  const written = await host.run("security", ["-i"], {
+    input: `add-generic-password -U -s "${credentialService(id)}" -a "${id}" -w "${value}"\n`,
+  });
+  if (written.code !== 0 || (await readCredential(host, id)) !== value) {
+    throw new Error(`Could not save the key for ${id} in the macOS keychain.`);
+  }
+}
+
+export async function removeCredential(host: OrgSignInHost, id: string): Promise<void> {
+  if (!usesKeychain(host)) return host.secrets.set(credentialSecret(id), null);
+  await host.run("security", ["delete-generic-password", "-s", credentialService(id), "-a", id]);
+}
+
+// Phi's models.json and settings.json.
+
+/** Model ids per provider that enabled hub model bundles define, layered beneath models.json. */
+async function bundleModelIds(host: OrgSignInHost, provider: string): Promise<Set<string>> {
+  const state = await readJsonObject(hubStatePath(host)).catch(
+    () => ({}) as Record<string, unknown>,
+  );
+  const rows = isObject(state.bundles) ? state.bundles : state;
+  const ids = new Set<string>();
+  for (const row of Object.values(rows)) {
+    if (!isObject(row) || row.enabled !== true || typeof row.path !== "string") continue;
+    if (!Array.isArray(row.kinds) || !row.kinds.includes("models")) continue;
+    const layer = await readJsonObject(NodePath.join(row.path, "models", "models.json")).catch(
+      () => ({}) as Record<string, unknown>,
+    );
+    const providers = isObject(layer.providers) ? layer.providers : {};
+    const entry = providers[provider];
+    const models = isObject(entry) && Array.isArray(entry.models) ? entry.models : [];
+    for (const model of models) {
+      if (isObject(model) && typeof model.id === "string") ids.add(model.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Make phi's `models.json` reach the gateway: create the provider when phi has none, else
+ * update only its `baseUrl` and add model ids phi does not know yet. Never removes a model, and
+ * skips ids a hub model bundle defines (models.json wins over bundles, so a bare `{ id }` would
+ * hide the bundle's context window and costs). Backs the file up before its first change.
+ */
+export async function ensureGatewayProvider(
+  host: OrgSignInHost,
+  input: {
+    readonly provider: string;
+    readonly name: string;
+    readonly baseUrl: string;
+    readonly models: ReadonlyArray<string>;
+  },
+): Promise<void> {
+  if (!/^https?:\/\/\S+$/i.test(input.baseUrl)) return;
+  const path = modelsPath(host);
+  const config = await readJsonObject(path);
+  const providers = isObject(config.providers) ? config.providers : {};
+  const entry = providers[input.provider];
+  const existing = isObject(entry) ? entry : undefined;
+  const existingModels: unknown[] = Array.isArray(existing?.models) ? existing.models : [];
+  const fromBundles = await bundleModelIds(host, input.provider);
+  const known = new Set([
+    ...fromBundles,
+    ...existingModels.flatMap((model) =>
+      isObject(model) && typeof model.id === "string" ? [model.id] : [],
+    ),
+  ]);
+  const missing = [...new Set(input.models)]
+    .filter((id) => MODEL_ID.test(id) && !known.has(id))
+    .map((id) => ({ id }));
+
+  let next: Record<string, unknown>;
+  if (existing === undefined && fromBundles.size === 0) {
+    if (missing.length === 0) return;
+    next = {
+      name: input.name,
+      baseUrl: input.baseUrl,
+      api: "openai-completions",
+      authHeader: true,
+      models: missing,
+    };
+  } else {
+    const sameUrl = existing === undefined || existing.baseUrl === input.baseUrl;
+    if (sameUrl && missing.length === 0) return;
+    next = {
+      ...existing,
+      ...(existing === undefined ? {} : { baseUrl: input.baseUrl }),
+      ...(missing.length === 0 ? {} : { models: [...existingModels, ...missing] }),
+    };
+  }
+  const backups = await NodeFSP.readdir(host.phiAgentDir).catch(() => [] as string[]);
+  if (Object.keys(config).length > 0 && !backups.some((n) => n.startsWith("models.json.bak-p3-"))) {
+    await NodeFSP.copyFile(path, `${path}.bak-p3-sign-in-${backupStamp()}`);
+  }
+  await writePrivateJson(path, { ...config, providers: { ...providers, [input.provider]: next } });
+}
+
+/**
+ * The server's default model, as phi's provider and model plus P3's model selection. The
+ * server names phi's provider (`exowatt`, `sonnet`); an older server named P3's Phi instance
+ * and a `provider/model` slug (`phi`, `exowatt/sonnet`).
+ */
+export function resolveDefaultModel(defaults: {
+  readonly provider: string;
+  readonly model: string;
+}) {
+  const slash = defaults.model.indexOf("/");
+  if (slash > 0) {
+    return {
+      phi: { provider: defaults.model.slice(0, slash), model: defaults.model.slice(slash + 1) },
+      p3: { instanceId: defaults.provider, model: defaults.model },
+    };
+  }
+  return {
+    phi: { provider: defaults.provider, model: defaults.model },
+    p3: { instanceId: "phi", model: `${defaults.provider}/${defaults.model}` },
+  };
+}
+
+/** Set phi's own default model, only when the person has neither a default provider nor model. */
+export async function ensurePhiDefaultModel(
+  host: OrgSignInHost,
+  provider: string,
+  model: string,
+): Promise<void> {
+  if (!PROVIDER_ID.test(provider) || !MODEL_ID.test(model)) return;
+  const path = settingsPath(host);
+  const settings = await readJsonObject(path);
+  if (settings.defaultProvider !== undefined || settings.defaultModel !== undefined) return;
+  await writePrivateJson(path, { ...settings, defaultProvider: provider, defaultModel: model });
 }
 
 /**

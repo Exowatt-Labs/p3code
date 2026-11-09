@@ -1,21 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off - hostname and a random device id for org sign-in.
 /**
- * OrgSignIn - "Sign in with <organization>" when the managed policy names a sign-in server
- * (`organization.connectUrl`). Without one the service only reports `unavailable`, and nothing
- * on this machine is read, written or fetched. The state machine is `OrgSignInController`.
- *
- * @module OrgSignIn
+ * OrgSignIn - "Sign in with <organization>" against the policy's `organization.connectUrl`, else
+ * the build's `BUILT_IN_ORG_SIGN_IN`. Without a server it only reports `unavailable` and reads,
+ * writes and fetches nothing. The state machine is `OrgSignInController`.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
-import {
-  managedOrganizationConnectUrl,
-  managedOrganizationName,
-  OrgSignInError,
-  type OrgSignInStatus,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { OrgSignInError, type OrgSignInStatus, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -35,7 +27,12 @@ import {
   type SnapshotSubscription,
   subscribeBeforeSnapshotWithoutMutex,
 } from "../utils/subscribeBeforeSnapshot.ts";
-import { OrgSignInController } from "./OrgSignInController.ts";
+import {
+  BUILT_IN_ORG_SIGN_IN,
+  OrgSignInController,
+  resolveOrgSignInServer,
+} from "./OrgSignInController.ts";
+import { OrgSignInEnvironment } from "./OrgSignInEnvironment.ts";
 import { makeNodeRun } from "./orgSignInMachine.ts";
 
 const ORG_SIGN_IN_SECRET = "org-sign-in";
@@ -78,35 +75,33 @@ const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(
     yield* Effect.context<HarnessLaunchEnvironment.HarnessLaunchEnvironment>(),
   );
-  const organization = policy.document
-    ? managedOrganizationName(policy.document.organization)
-    : null;
-  const connectUrl = policy.document
-    ? (managedOrganizationConnectUrl(policy.document.organization) ?? null)
-    : null;
+  const { organization, connectUrl } = resolveOrgSignInServer(
+    policy.document?.organization,
+    BUILT_IN_ORG_SIGN_IN,
+  );
+  const readSecret = (name: string) =>
+    runPromise(
+      secrets.get(name).pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => null,
+            onSome: (bytes) => new TextDecoder().decode(bytes),
+          }),
+        ),
+      ),
+    );
+  const writeSecret = (name: string, value: string | null) =>
+    runPromise(
+      value === null ? secrets.remove(name) : secrets.set(name, new TextEncoder().encode(value)),
+    );
 
   const phiInstanceId = ProviderInstanceId.make("phi");
   const controller = new OrgSignInController({
     organization,
     connectUrl,
     deviceName: `P3 Code on ${NodeOS.hostname()}`,
-    load: () =>
-      runPromise(
-        secrets.get(ORG_SIGN_IN_SECRET).pipe(
-          Effect.map(
-            Option.match({
-              onNone: () => null,
-              onSome: (bytes) => new TextDecoder().decode(bytes),
-            }),
-          ),
-        ),
-      ),
-    save: (value) =>
-      runPromise(
-        value === null
-          ? secrets.remove(ORG_SIGN_IN_SECRET)
-          : secrets.set(ORG_SIGN_IN_SECRET, new TextEncoder().encode(value)),
-      ),
+    load: () => readSecret(ORG_SIGN_IN_SECRET),
+    save: (value) => writeSecret(ORG_SIGN_IN_SECRET, value),
     host: async () => {
       const env = harnessEnvironment.forChild();
       const home = env.HOME || NodeOS.homedir();
@@ -114,6 +109,7 @@ const make = Effect.gen(function* () {
         platform,
         home,
         phiAgentDir: ExowattHarnessConfig.resolveHarnessLocations(home, env).phi.rootPath,
+        secrets: { get: readSecret, set: writeSecret },
         run: makeNodeRun(env),
       };
     },
@@ -179,7 +175,7 @@ const make = Effect.gen(function* () {
   yield* Effect.promise(() => controller.init());
 
   const status = Effect.sync(() => controller.status());
-  return OrgSignIn.of({
+  const signIn = OrgSignIn.of({
     status,
     subscribeStatus: subscribeBeforeSnapshotWithoutMutex(changes, status),
     start: command("start", () => controller.start()),
@@ -187,6 +183,11 @@ const make = Effect.gen(function* () {
     refresh: command("refresh", () => controller.refresh()),
     signOut: command("signOut", () => controller.signOut()),
   });
+  const environment = OrgSignInEnvironment.of({
+    forPhi: Effect.promise(() => controller.phiEnvironment().catch(() => ({}))),
+  });
+  return Context.make(OrgSignIn, signIn).pipe(Context.add(OrgSignInEnvironment, environment));
 });
 
-export const layer = Layer.effect(OrgSignIn, make);
+/** Provides `OrgSignIn` and the `OrgSignInEnvironment` Phi sessions read, from one controller. */
+export const layer = Layer.effectContext(make);

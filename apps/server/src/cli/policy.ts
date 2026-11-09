@@ -33,7 +33,7 @@ const describePolicy = (
     ...(document.supportUrl === undefined ? [] : [`Support: ${document.supportUrl}`]),
     ...(managedOrganizationConnectUrl(document.organization) === undefined
       ? []
-      : [`Sign in with: ${managedOrganizationConnectUrl(document.organization)}`]),
+      : [`Sign in with: ${managedOrganizationConnectUrl(document.organization) || "off"}`]),
     "",
     settings.length === 0 ? "No managed settings." : "Settings:",
     ...settings.map(

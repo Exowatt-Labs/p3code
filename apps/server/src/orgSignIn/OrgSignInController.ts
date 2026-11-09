@@ -6,27 +6,71 @@
  * server means the sign-in is gone: the key comes off this machine and the person signs in again.
  * Plain async with injected effects so tests run it against a fake connect server.
  */
-import type { OrgSignInStatus } from "@t3tools/contracts";
+import {
+  managedOrganizationConnectUrl,
+  managedOrganizationName,
+  type ManagedPolicyDocument,
+  type OrgSignInStatus,
+} from "@t3tools/contracts";
 
 import {
   type Bootstrap,
   ConnectHttpError,
+  ensureGatewayProvider,
   ensureHubLogin,
   ensurePhi,
+  ensurePhiDefaultModel,
   fetchBootstrap,
   installBundles,
+  isValidCredential,
   isValidMcpServer,
   type OrgSignInHost,
   pollDeviceFlow,
+  readCredential,
   readLocalGatewayKey,
+  removeCredential,
   removeGatewayKey,
   removeHubLogin,
   repairGatewayKeyRef,
+  resolveDefaultModel,
+  saveCredential,
   saveGatewayKey,
   sha256Hex,
   signOutRemote,
   startDeviceFlow,
 } from "./orgSignInMachine.ts";
+
+/** The organization and sign-in server a build offers when no managed policy names one. */
+export interface OrgSignInServer {
+  readonly organization: string;
+  readonly connectUrl: string;
+}
+
+// exowatt: P3 Cloud, so "Sign in with Exowatt" works without a policy (the Homebrew cask
+// installs none). A policy's own connectUrl replaces it; an empty one turns sign-in off.
+export const BUILT_IN_ORG_SIGN_IN: OrgSignInServer | null = {
+  organization: "Exowatt",
+  connectUrl: "https://p3cloud.apps.exowatt.com",
+};
+
+/** Which organization to sign in to, and where: the policy's server, else the build's. */
+export function resolveOrgSignInServer(
+  organization: ManagedPolicyDocument["organization"] | undefined,
+  builtIn: OrgSignInServer | null,
+): { readonly organization: string | null; readonly connectUrl: string | null } {
+  const name = organization === undefined ? null : managedOrganizationName(organization);
+  const connectUrl =
+    organization === undefined ? undefined : managedOrganizationConnectUrl(organization);
+  if (connectUrl) return { organization: name, connectUrl };
+  if (connectUrl === undefined && builtIn !== null) return builtIn;
+  return { organization: name, connectUrl: null };
+}
+
+interface StoredCredential {
+  readonly id: string;
+  readonly env: string;
+  readonly sha256: string;
+}
 
 /** What survives a restart. The token is a credential: it lives in the server's secret store. */
 interface StoredOrgSignIn {
@@ -39,6 +83,9 @@ interface StoredOrgSignIn {
   readonly message: string | null;
   readonly provider: string | null;
   readonly keySha256: string | null;
+  /** Absent in sign-ins stored before P3 kept credentials. */
+  readonly credentials?: ReadonlyArray<StoredCredential>;
+  readonly modelCount?: number | null;
   readonly wroteHubConfig: boolean;
   readonly lastSyncedAt: string | null;
 }
@@ -94,6 +141,8 @@ export class OrgSignInController {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(status: OrgSignInStatus) => void>();
   private disposed = false;
+  /** Credential variables for Phi sessions; null until read from the keychain or secrets. */
+  private credentialEnvironment: Record<string, string> | null = null;
 
   private readonly deps: OrgSignInControllerDeps;
 
@@ -134,11 +183,31 @@ export class OrgSignInController {
       expiresAt: this.flow ? new Date(this.flow.expiresAt).toISOString() : null,
       person: stored?.token ? stored.person : null,
       tier: stored?.token ? stored.tier : null,
+      modelCount: stored?.token ? (stored.modelCount ?? null) : null,
       message: stored?.token ? stored.message : null,
       progress: this.progress,
       error: this.error,
       lastSyncedAt: stored?.token ? stored.lastSyncedAt : null,
     };
+  }
+
+  /**
+   * The variables the organization's credentials give every Phi session P3 starts, for example
+   * `TYPESAFE_API_KEY`. Empty when signed out.
+   */
+  async phiEnvironment(): Promise<Readonly<Record<string, string>>> {
+    const credentials = this.stored?.token ? (this.stored.credentials ?? []) : [];
+    if (credentials.length === 0) return {};
+    if (this.credentialEnvironment === null) {
+      const host = await this.deps.host();
+      const environment: Record<string, string> = {};
+      for (const credential of credentials) {
+        const value = await readCredential(host, credential.id).catch(() => null);
+        if (value !== null) environment[credential.env] = value;
+      }
+      this.credentialEnvironment = environment;
+    }
+    return this.credentialEnvironment;
   }
 
   subscribe(listener: (status: OrgSignInStatus) => void): () => void {
@@ -278,6 +347,8 @@ export class OrgSignInController {
       message: null,
       provider: this.stored?.provider ?? null,
       keySha256: this.stored?.keySha256 ?? null,
+      credentials: this.stored?.credentials ?? [],
+      modelCount: null,
       wroteHubConfig: false,
       lastSyncedAt: null,
     };
@@ -313,6 +384,11 @@ export class OrgSignInController {
       const host = await this.deps.host();
       const localKey =
         stored.provider === null ? null : await readLocalGatewayKey(host, stored.provider);
+      const localCredentials = new Map<string, string>();
+      for (const credential of stored.credentials ?? []) {
+        const value = await readCredential(host, credential.id);
+        if (value !== null) localCredentials.set(credential.id, value);
+      }
       let bootstrap: Bootstrap;
       try {
         if (firstSync) this.setProgress("Getting your setup…");
@@ -320,6 +396,9 @@ export class OrgSignInController {
           deviceId: stored.deviceId,
           deviceName: this.deps.deviceName,
           keySha256: localKey === null ? null : sha256Hex(localKey),
+          credentialSha256: Object.fromEntries(
+            [...localCredentials].map(([id, value]) => [id, sha256Hex(value)]),
+          ),
         });
       } catch (cause) {
         if (cause instanceof ConnectHttpError && cause.status === 401) {
@@ -328,7 +407,14 @@ export class OrgSignInController {
         }
         throw cause;
       }
-      const problems = await this.apply(host, stored, bootstrap, localKey, firstSync);
+      const problems = await this.apply(
+        host,
+        stored,
+        bootstrap,
+        localKey,
+        localCredentials,
+        firstSync,
+      );
       this.error = problems.length === 0 ? null : problems.join(" ");
       this.phase = this.stored?.status ?? "setting-up";
       const seconds = bootstrap.refresh_after_seconds ?? DAY_SECONDS;
@@ -347,6 +433,7 @@ export class OrgSignInController {
     stored: StoredOrgSignIn,
     bootstrap: Bootstrap,
     localKey: string | null,
+    localCredentials: ReadonlyMap<string, string>,
     firstSync: boolean,
   ): Promise<string[]> {
     const problems: string[] = [];
@@ -389,12 +476,22 @@ export class OrgSignInController {
           problems.push("The server did not send a model key for this computer.");
         }
         if (bootstrap.defaults) {
-          await this.deps.setDefaultModel(bootstrap.defaults.provider, bootstrap.defaults.model);
+          const defaults = resolveDefaultModel(bootstrap.defaults);
+          await this.deps.setDefaultModel(defaults.p3.instanceId, defaults.p3.model);
+          await ensurePhiDefaultModel(host, defaults.phi.provider, defaults.phi.model);
         }
       } catch (cause) {
         problems.push(describe(cause));
       }
     }
+
+    const credentials = await this.applyCredentials(
+      host,
+      stored.credentials ?? [],
+      bootstrap.status === "ready" ? (bootstrap.credentials ?? []) : [],
+      localCredentials,
+      problems,
+    );
 
     let wroteHubConfig = stored.wroteHubConfig;
     if (bootstrap.hub_url) {
@@ -421,6 +518,20 @@ export class OrgSignInController {
       }
     }
 
+    // After the bundles: a gateway model bundle may already define these models better.
+    if (gateway?.base_url && gateway.models) {
+      try {
+        await ensureGatewayProvider(host, {
+          provider: gateway.provider,
+          name: `${this.deps.organization ?? gateway.provider} Gateway`,
+          baseUrl: gateway.base_url,
+          models: gateway.models,
+        });
+      } catch (cause) {
+        problems.push(`Could not add your models to Phi: ${describe(cause)}`);
+      }
+    }
+
     const servers = bootstrap.mcp_servers ?? [];
     if (servers.length > 0) step("Adding tools…");
     for (const server of servers) {
@@ -443,11 +554,59 @@ export class OrgSignInController {
       message: bootstrap.message ?? null,
       provider,
       keySha256,
+      credentials,
+      modelCount: gateway?.models ? gateway.models.length : null,
       wroteHubConfig,
       lastSyncedAt: new Date().toISOString(),
     };
     await this.persist();
     return problems;
+  }
+
+  /**
+   * Keep what the server sends: a new value, or the one this machine holds when its hash
+   * matches. Credentials the server no longer sends come off this machine.
+   */
+  private async applyCredentials(
+    host: OrgSignInHost,
+    previous: ReadonlyArray<StoredCredential>,
+    incoming: NonNullable<Bootstrap["credentials"]>,
+    local: ReadonlyMap<string, string>,
+    problems: string[],
+  ): Promise<ReadonlyArray<StoredCredential>> {
+    const kept: StoredCredential[] = [];
+    const environment: Record<string, string> = {};
+    for (const credential of incoming) {
+      if (!isValidCredential(credential) || kept.some((entry) => entry.id === credential.id)) {
+        continue;
+      }
+      try {
+        let value = local.get(credential.id) ?? null;
+        if (credential.api_key) {
+          if (credential.api_key !== value)
+            await saveCredential(host, credential.id, credential.api_key);
+          value = credential.api_key;
+        } else if (
+          value === null ||
+          (credential.sha256 && sha256Hex(value) !== credential.sha256)
+        ) {
+          problems.push(`The server did not send the key for ${credential.id}.`);
+          continue;
+        }
+        kept.push({ id: credential.id, env: credential.env, sha256: sha256Hex(value) });
+        environment[credential.env] = value;
+      } catch (cause) {
+        problems.push(describe(cause));
+      }
+    }
+    for (const credential of previous) {
+      if (kept.some((entry) => entry.id === credential.id)) continue;
+      await removeCredential(host, credential.id).catch((cause) =>
+        problems.push(`Could not remove the key for ${credential.id}: ${describe(cause)}`),
+      );
+    }
+    this.credentialEnvironment = environment;
+    return kept;
   }
 
   /** Take the key and hub login off this machine; keep the device id for the next sign-in. */
@@ -460,6 +619,9 @@ export class OrgSignInController {
         const host = await this.deps.host();
         if (stored.provider !== null)
           await removeGatewayKey(host, stored.provider, stored.keySha256);
+        for (const credential of stored.credentials ?? []) {
+          await removeCredential(host, credential.id);
+        }
         if (stored.token && stored.wroteHubConfig) await removeHubLogin(host, stored.token);
       } catch (cause) {
         this.deps.log("Org sign-in: could not remove local credentials", {
@@ -475,11 +637,14 @@ export class OrgSignInController {
         message: null,
         provider: null,
         keySha256: null,
+        credentials: [],
+        modelCount: null,
         wroteHubConfig: false,
         lastSyncedAt: null,
       };
       await this.persist();
     }
+    this.credentialEnvironment = null;
     this.phase = "signed-out";
     this.error = error;
     this.emit();
