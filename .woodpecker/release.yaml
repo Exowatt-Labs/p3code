@@ -1,0 +1,40 @@
+# Roadrunner P3 Code release on the macOS agent (Mac mini); was GitHub Actions exowatt-release.
+# Every push to exowatt/main publishes an unsigned arm64 DMG + server tarball as a GitHub
+# Release, bumps Exowatt-Labs/homebrew-exowatt and reports to p3-watch (#p3-code). Release bot
+# commits ("exowatt: changelog: finalize …", "[skip release]") do not release.
+# Manual release: pipeline on exowatt/main with variable RELEASE=1; add UPSTREAM_TAG=<tag> to
+# rebase onto a new upstream tag first (FORCE=true rebuilds a stack already on it).
+# Script: exowatt/release.sh.
+# `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
+labels:
+  platform: darwin/arm64
+  tier: macos
+when:
+  - event: push
+    branch: exowatt/main
+    evaluate: 'not (CI_COMMIT_MESSAGE contains "[skip release]") && not (CI_COMMIT_MESSAGE startsWith "exowatt: changelog: finalize ")'
+    path:
+      exclude: ["docs/**", "**/*.md", ".github/ISSUE_TEMPLATE/**", ".woodpecker/ci.yaml", ".woodpecker/pr-check.yaml", "exowatt/rr-ci.sh"]
+  - event: manual
+    branch: exowatt/main
+    evaluate: 'RELEASE == "1"'
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git
+    settings:
+      depth: 0
+      partial: false
+      recursive: false
+      lfs: false
+steps:
+  - name: release
+    image: bash
+    environment:
+      GH_TOKEN:
+        from_secret: github_release_token
+      EXOWATT_MAIN_DEPLOY_KEY:
+        from_secret: exowatt_main_deploy_key
+      P3_WATCH_EVENT_SECRET:
+        from_secret: p3_watch_event_secret
+    commands:
+      - bash exowatt/release.sh

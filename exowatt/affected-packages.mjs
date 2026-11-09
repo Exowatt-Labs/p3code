@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Maps changed files (one per line on stdin) to the workspace packages the fast PR check must
 // typecheck/test: the owning packages plus every dependent. Prints GitHub Actions outputs
-// (key=value). Used by exowatt-pr-check.yml; kept out of scripts/ so rebases never touch it.
+// (key=value). Used by exowatt/rr-ci.sh (Roadrunner PR check); kept out of scripts/ so rebases never touch it.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -34,7 +34,7 @@ const ignored = [
   /\.md$/i,
   /^docs\//,
   /^exowatt\/(?!affected-packages\.mjs$)/,
-  /^\.github\/(?!workflows\/exowatt-pr-check\.yml$)/,
+  /^\.github\//,
   /^\.cursor\//,
   /^\.claude\//,
   /^\.vscode\//,

@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Roadrunner check bodies (.woodpecker/pr-check.yaml, .woodpecker/ci.yaml). Each runs inside
+# ci-dagger's pnpm container (Debian bookworm, root) after `pnpm install --frozen-lockfile`.
+# Root work (system packages) happens first; the job itself then runs as the image's `node`
+# user, like a GitHub-hosted runner: several tests assert permission errors that root never gets.
+# Usage: exowatt/rr-ci.sh <job> [shard]
+set -euo pipefail
+
+job="${1:?job}"
+shard="${2:-}"
+
+# ---- as root ---------------------------------------------------------------------------------
+if [ "$(id -u)" = 0 ]; then
+  case "${job}" in
+    test-web | build) node apps/web/node_modules/playwright/cli.js install-deps chromium ;;
+    test-server)
+      node apps/server/node_modules/playwright-core/cli.js install-deps chromium
+      # GitVcsDriver's sparse-checkout tests need a newer git than bookworm's 2.39.
+      echo 'deb http://deb.debian.org/debian trixie main' > /etc/apt/sources.list.d/trixie.list
+      apt-get update -qq
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -t trixie git > /dev/null
+      git --version
+      ;;
+  esac
+  chown -R node:node .
+  exec setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash "$0" "$@"
+fi
+
+# ---- as node ---------------------------------------------------------------------------------
+vp() { pnpm exec vp "$@"; }
+
+# Every package the PR check covers (affected-packages.mjs with a root-level change = all,
+# minus mobile/marketing/relay/task-cache). Woodpecker hands Dagger no diff, so a PR runs all.
+filters() { echo package.json | node exowatt/affected-packages.mjs | sed -n "s/^$1=//p"; }
+
+electron() { vp run --filter @t3tools/desktop ensure:electron; }
+
+case "${job}" in
+  typecheck)
+    eval "vp run --concurrency-limit 2 $(filters typecheck_filters) typecheck"
+    ;;
+  test)
+    electron
+    eval "vp run --parallel --concurrency-limit 2 $(filters test_filters) test"
+    ;;
+  test-web)
+    node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+    vp run --filter @t3tools/web test --shard "${shard:?shard}/3"
+    ;;
+  test-server)
+    node apps/server/node_modules/playwright-core/cli.js install --only-shell chromium
+    vp run --filter t3 test --shard "${shard:?shard}/4"
+    ;;
+  phi-floor)
+    node exowatt/check-phi-floor.mjs
+    ;;
+  build)
+    electron
+    vp run build:desktop
+    node apps/desktop/scripts/verify-preload-bundle.mjs
+    node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+    node apps/web/scripts/verify-built-boot.ts
+    ;;
+  release-smoke)
+    node scripts/release-smoke.ts
+    python3 -B .github/scripts/stage-preview-bundle.test.py
+    node --test .github/scripts/check-nightly-release.test.cjs
+    ;;
+  lint)
+    if [ -d .github/pr-assets ] && [ -n "$(ls -A .github/pr-assets)" ]; then
+      echo "PR evidence must be uploaded to GitHub, not committed: .github/pr-assets" >&2
+      exit 1
+    fi
+    electron
+    vp run knip:check
+    vp check
+    ;;
+  *)
+    echo "unknown job: ${job}" >&2
+    exit 2
+    ;;
+esac

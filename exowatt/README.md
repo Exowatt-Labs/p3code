@@ -7,16 +7,18 @@ This repo is Exowatt's internal distribution of
 
 - `exowatt/main` = an upstream stable or nightly tag + a small, ordered patch
   stack (every Exowatt change is its own commit on top of the tag).
-- The [`exowatt-release`](../.github/workflows/exowatt-release.yml) workflow
-  builds eligible merges to `exowatt/main` from that exact commit without a
-  rebase. Rebasing onto a new upstream tag is manual only: dispatch with an
-  explicit `upstream_tag` (there is no scheduled stable rebase since
-  2026-10-07), while a no-tag dispatch builds HEAD as-is. Rebase conflicts abort the run and open a
-  `pipeline-conflict` issue for the maintainer agent; a base move the workflow
+- The Roadrunner release pipeline ([`.woodpecker/release.yaml`](../.woodpecker/release.yaml),
+  [`release.sh`](./release.sh); macOS agent on the Mac mini) builds eligible merges to
+  `exowatt/main` from that exact commit without a rebase. Rebasing onto a new upstream tag is
+  manual only: a manual pipeline on `exowatt/main` with variables `RELEASE=1` and
+  `UPSTREAM_TAG=<tag>` (there is no scheduled stable rebase since 2026-10-07), while `RELEASE=1`
+  alone builds HEAD as-is. Rebase conflicts abort the run and open a
+  `pipeline-conflict` issue for the maintainer agent; a base move the pipeline
   cannot rebase is resolved locally and force-pushed (see
   [Exowatt P3 releases](../docs/operations/release.md#exowatt-p3-releases)). Every build publishes an
   unsigned (ad-hoc signed) arm64 DMG as a GitHub Release
-  `v<upstream-base>-exowatt.<run>` and bumps the cask in
+  `v<upstream-base>-exowatt.<N>` (N = Roadrunner pipeline number + 1000, above the old GitHub
+  Actions run numbers) and bumps the cask in
   `Exowatt-Labs/homebrew-exowatt`. Upstream nightly tags contribute their
   `X.Y.Z` base, not the nightly suffix.
 
@@ -163,39 +165,43 @@ A user-visible `exowatt:` PR still adds one plain-language bullet (what changed 
 
 ## PR gates
 
-PRs merge without human review; the authoring agent verifies locally. CI is
-one workflow, [`exowatt-pr-check`](../.github/workflows/exowatt-pr-check.yml):
+PRs merge without human review; the authoring agent verifies locally. CI runs on
+**Roadrunner** (Exowatt's Woodpecker + Dagger CI, https://cicd.apps.exowatt.com), never on
+GitHub Actions. Check builds with `gh rr status|watch|logs|rerun`, not `gh run`.
 
-- Runs on GitHub-hosted `ubuntu-latest` (no Blacksmith, no macOS), target
-  under 5 minutes wall clock.
-- Typechecks and unit-tests only the packages a PR touches plus their
-  dependents ([`affected-packages.mjs`](./affected-packages.mjs)); mobile,
-  marketing, the relay and the task cache are never checked. Docs-only PRs pass in seconds.
-- `PR Check` is the single required status check on `exowatt/main` (repo
-  ruleset, admins may bypass). `gh pr merge --auto --squash` merges as soon as
-  it is green; `gh pr merge --admin` skips it.
-- Upstream release and preview workflows are not P3's release path. `release.yml`
-  remains on disk because an upstream test reads it, but is disabled in the
-  Actions UI — leave it disabled after every rebase. `ci.yml` is also on disk,
-  trimmed to GitHub-hosted runners (no Blacksmith) for non-gate checks; `PR Check`
-  remains the sole required status.
-- The `dmg-check` label runs [`DMG Check`](../.github/workflows/exowatt-dmg-check.yml)
-  on that PR: an unsigned arm64 DMG built on `macos-15` and uploaded as a run artifact,
-  never published. Use it for base moves and packaging changes; it is not a gate.
+- [`.woodpecker/pr-check.yaml`](../.woodpecker/pr-check.yaml): typecheck and unit/browser
+  tests of every distro package (mobile, marketing, the relay and the task cache are never
+  checked; [`affected-packages.mjs`](./affected-packages.mjs) lists them), the server and web
+  suites sharded, plus the Phi floor. Woodpecker hands the Dagger steps no PR diff, so every
+  PR runs all packages. Job bodies: [`rr-ci.sh`](./rr-ci.sh).
+- `ci/woodpecker/pr/pr-check` is the single required status check on `exowatt/main` (repo
+  ruleset, admins may bypass). `gh pr merge --auto --squash` merges as soon as it is green;
+  `gh pr merge --admin` skips it.
+- [`.woodpecker/ci.yaml`](../.woodpecker/ci.yaml): desktop build + built web client boot check,
+  the Rust crates, release smoke. Not required. Lint (knip + `vp check`) runs only on a manual
+  pipeline until knip is clean.
+- [`.woodpecker/dmg-check.yaml`](../.woodpecker/dmg-check.yaml): an unsigned arm64 DMG of a
+  branch, built on the macOS agent and never published: a manual pipeline on the PR's branch
+  with variable `DMG_CHECK=1` (PR pipelines cannot run macOS host steps). Use it for base moves
+  and packaging changes; it is not a gate.
+- GitHub Actions is not used. Upstream's `release.yml` remains on disk because an upstream test
+  reads it, but is disabled in the Actions UI — leave it disabled after every merge from
+  upstream, and delete any other upstream workflow a merge brings back.
 - Copilot code review and CodeQL are org-level rules, not repo workflows; they
   do not block merge.
 
 ## Secrets
 
-- `TAP_PUSH_TOKEN` (repo secret): token with push access to
-  `Exowatt-Labs/homebrew-exowatt`. If unset, the cask bump step is skipped and
-  logged as a warning.
-- `P3_WATCH_EVENT_SECRET` (repo secret): shared secret authenticating pipeline
-  events POSTed to the p3-watch app (`#p3-code` Slack updates). The release
-  workflow dispatches `p3-notify.yml` (self-hosted runner, inside the network)
-  with the plain `GITHUB_TOKEN`; the relay adds this secret as the
-  `X-Pipeline-Secret` header. If unset, the relay fails and the pipeline is
-  unaffected (all notify dispatches are `|| true`).
+Woodpecker repo secrets (push + manual events), used by `release.sh`:
+
+- `github_release_token`: exowatt-woodpecker-bot's GitHub token. Tags and publishes the
+  release, opens `pipeline-conflict` issues, and pushes the cask to
+  `Exowatt-Labs/homebrew-exowatt` (the `woodpecker-bot` team has push there).
+- `exowatt_main_deploy_key`: write deploy key "roadrunner release: push exowatt/main (ruleset
+  bypass)" for the changelog commit (deploy keys bypass the required check).
+- `p3_watch_event_secret`: the p3-watch app's `PIPELINE_EVENT_SECRET`, sent as the
+  `X-Pipeline-Secret` header of pipeline events (`#p3-code` Slack updates). The macOS agent
+  reaches p3-watch directly; if unset, events are skipped and the release is unaffected.
 
 ## Remote hosts
 
