@@ -26,7 +26,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
         --run='bash exowatt/rr-ci.sh build'
   - name: rust
     image: bash
@@ -46,7 +46,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
         --run='bash exowatt/rr-ci.sh release-smoke'
   - name: lint
     image: bash
@@ -58,5 +58,5 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
         --run='bash exowatt/rr-ci.sh lint'
