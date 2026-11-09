@@ -26,7 +26,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**'
         --run='bash exowatt/rr-ci.sh build'
   - name: rust
     image: bash
@@ -36,7 +36,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 rust --src=. --repo=p3code --dir=native/resource-monitor
+        ci-dagger v0.10.1 rust --src=. --repo=p3code --dir=native/resource-monitor --apt=dbus
         --run='for c in resource-monitor kde-snap-shot hyprland-snap-shot; do cargo fmt --manifest-path "../$$c/Cargo.toml" -- --check; cargo test --locked --manifest-path "../$$c/Cargo.toml"; done'
   - name: release-smoke
     image: bash
@@ -46,7 +46,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**'
         --run='bash exowatt/rr-ci.sh release-smoke'
   - name: lint
     image: bash
@@ -58,5 +58,5 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**'
         --run='bash exowatt/rr-ci.sh lint'
