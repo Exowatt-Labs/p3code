@@ -4,7 +4,7 @@
 # mobile/marketing/relay/task-cache), server and web sharded as before, plus the Phi floor.
 # Woodpecker gives Dagger no PR diff, so every PR runs all packages. All steps share one engine
 # VM, so they run in three waves (timeouts under load otherwise): typecheck + server 1-2, then
-# server 3-4 + package tests, then the web shards. Job bodies: exowatt/rr-ci.sh.
+# server 3-4 + package tests, then the web shards; the browser-heavy steps use one test worker each. Job bodies: exowatt/rr-ci.sh.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"
@@ -90,7 +90,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test'
   - name: test-web-1
     image: bash
@@ -100,7 +100,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 1'
   - name: test-web-2
     image: bash
@@ -110,7 +110,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 2'
   - name: test-web-3
     image: bash
@@ -120,5 +120,5 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 3'
