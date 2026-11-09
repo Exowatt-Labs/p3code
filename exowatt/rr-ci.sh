@@ -33,7 +33,8 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 # ---- as node ---------------------------------------------------------------------------------
-vp() { pnpm exec vp "$@"; }
+# The workspace's tools (vp, …) on PATH, as setup-vp put them on GitHub-hosted runners.
+export PATH="${PWD}/node_modules/.bin:${PATH}"
 
 # Every package the PR check covers (affected-packages.mjs with a root-level change = all,
 # minus mobile/marketing/relay/task-cache). Woodpecker hands Dagger no diff, so a PR runs all.
