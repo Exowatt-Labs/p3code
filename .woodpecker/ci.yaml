@@ -1,0 +1,54 @@
+# Roadrunner CI (Woodpecker + Dagger, https://cicd.apps.exowatt.com); port of the GitHub Actions
+# "CI" workflow: desktop build + built web client boot check, Rust crates, release smoke. Lint
+# (knip + vp check) runs only on a manual pipeline, as before (knip is not clean yet).
+# Not a required check (pr-check.yaml is). Job bodies: exowatt/rr-ci.sh.
+# `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
+labels:
+  tier: "0"
+when:
+  - event: pull_request
+  - event: [push, manual]
+    branch: exowatt/main
+steps:
+  - name: build
+    image: bash
+    depends_on: []
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3
+        --run='bash exowatt/rr-ci.sh build'
+  - name: rust
+    image: bash
+    depends_on: []
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 rust --src=. --repo=p3code --dir=native/resource-monitor
+        --run='for c in resource-monitor kde-snap-shot hyprland-snap-shot; do cargo fmt --manifest-path "../$$c/Cargo.toml" -- --check; cargo test --locked --manifest-path "../$$c/Cargo.toml"; done'
+  - name: release-smoke
+    image: bash
+    depends_on: []
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3
+        --run='bash exowatt/rr-ci.sh release-smoke'
+  - name: lint
+    image: bash
+    depends_on: []
+    when:
+      - event: manual
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3
+        --run='bash exowatt/rr-ci.sh lint'
