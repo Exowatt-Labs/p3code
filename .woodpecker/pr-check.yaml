@@ -11,6 +11,7 @@ when:
   - event: pull_request
   - event: manual
     branch: exowatt/main
+    evaluate: 'DMG_CHECK != "1" && RELEASE != "1"'
 # .repos/ carries upstream reference checkouts whose nested submodules have no URL.
 clone:
   - name: clone
