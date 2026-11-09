@@ -10,17 +10,23 @@ job="${1:?job}"
 shard="${2:-}"
 
 # ---- as root ---------------------------------------------------------------------------------
+# A newer Debian package than bookworm's, from trixie (the container is thrown away).
+from_trixie() {
+  echo 'deb http://deb.debian.org/debian trixie main' > /etc/apt/sources.list.d/trixie.list
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -t trixie "$@" > /dev/null
+}
+
 if [ "$(id -u)" = 0 ]; then
   case "${job}" in
     test-web | build) node apps/web/node_modules/playwright/cli.js install-deps chromium ;;
     test-server)
       node apps/server/node_modules/playwright-core/cli.js install-deps chromium
       # GitVcsDriver's sparse-checkout tests need a newer git than bookworm's 2.39.
-      echo 'deb http://deb.debian.org/debian trixie main' > /etc/apt/sources.list.d/trixie.list
-      apt-get update -qq
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -t trixie git > /dev/null
-      git --version
+      from_trixie git
       ;;
+    # The relay-state test expects jq 1.7's error on non-JSON input (bookworm has 1.6).
+    release-smoke) from_trixie jq ;;
   esac
   chown -R node:node .
   exec setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash "$0" "$@"
