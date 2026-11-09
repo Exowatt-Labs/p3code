@@ -98,6 +98,8 @@ function useOrgSignIn() {
 
 type OrgSignInView = NonNullable<ReturnType<typeof useOrgSignIn>>;
 
+const PENDING_TITLE = "Your access is waiting for approval";
+
 function WaitingForBrowser({ view }: { readonly view: OrgSignInView }) {
   const { status } = view;
   return (
@@ -165,11 +167,12 @@ function StatusBody({
         <div className="space-y-3">
           <p className="flex items-center gap-2 text-sm font-medium text-foreground">
             <ClockIcon className="size-4 text-warning" />
-            Your access is waiting for approval
+            {PENDING_TITLE}
           </p>
           <p className="text-sm text-muted-foreground">
-            {status.message ??
-              `${view.organization} has not approved model access for your account yet.`}{" "}
+            {status.message && !status.message.startsWith(PENDING_TITLE)
+              ? status.message
+              : `${view.organization} has not approved model access for your account yet.`}{" "}
             Signed in as {status.person?.email}. P3 checks again every day, or check now.
           </p>
           <div className="flex gap-2">
