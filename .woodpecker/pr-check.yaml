@@ -2,7 +2,8 @@
 # Actions "PR Check". Status ci/woodpecker/pr/pr-check is the one required check on exowatt/main.
 # Typecheck + unit/browser tests of every distro package (affected-packages.mjs minus
 # mobile/marketing/relay/task-cache), server and web sharded as before, plus the Phi floor.
-# Woodpecker gives Dagger no PR diff, so every PR runs all packages. Job bodies: exowatt/rr-ci.sh.
+# Woodpecker gives Dagger no PR diff, so every PR runs all packages. All steps share one engine
+# VM, so the web shards start after typecheck. Job bodies: exowatt/rr-ci.sh.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"
@@ -27,9 +28,9 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh typecheck'
-  - name: test
+  - name: phi-floor
     image: bash
     depends_on: []
     environment:
@@ -37,38 +38,8 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
-        --run='bash exowatt/rr-ci.sh test'
-  - name: test-web-1
-    image: bash
-    depends_on: []
-    environment:
-      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
-      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
-    commands:
-      - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
-        --run='bash exowatt/rr-ci.sh test-web 1'
-  - name: test-web-2
-    image: bash
-    depends_on: []
-    environment:
-      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
-      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
-    commands:
-      - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
-        --run='bash exowatt/rr-ci.sh test-web 2'
-  - name: test-web-3
-    image: bash
-    depends_on: []
-    environment:
-      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
-      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
-    commands:
-      - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
-        --run='bash exowatt/rr-ci.sh test-web 3'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        --run='bash exowatt/rr-ci.sh phi-floor'
   - name: test-server-1
     image: bash
     depends_on: []
@@ -77,7 +48,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 1'
   - name: test-server-2
     image: bash
@@ -87,7 +58,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 2'
   - name: test-server-3
     image: bash
@@ -97,7 +68,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 3'
   - name: test-server-4
     image: bash
@@ -107,15 +78,45 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 4'
-  - name: phi-floor
+  - name: test
     image: bash
-    depends_on: []
+    depends_on: [typecheck]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --apt=libsecret-1-dev,pkg-config,python3 --dep-include='apps/mobile/deps/**,apps/mobile/modules/**'
-        --run='bash exowatt/rr-ci.sh phi-floor'
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        --run='bash exowatt/rr-ci.sh test'
+  - name: test-web-1
+    image: bash
+    depends_on: [typecheck]
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        --run='bash exowatt/rr-ci.sh test-web 1'
+  - name: test-web-2
+    image: bash
+    depends_on: [typecheck]
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        --run='bash exowatt/rr-ci.sh test-web 2'
+  - name: test-web-3
+    image: bash
+    depends_on: [typecheck]
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
+        --run='bash exowatt/rr-ci.sh test-web 3'

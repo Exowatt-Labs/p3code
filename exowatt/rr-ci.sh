@@ -1,22 +1,41 @@
 #!/usr/bin/env bash
 # Roadrunner check bodies (.woodpecker/pr-check.yaml, .woodpecker/ci.yaml). Each runs inside
-# ci-dagger's pnpm container after `pnpm install --frozen-lockfile`, as root (Debian, so
-# Playwright can apt-install Chromium's libraries). Usage: exowatt/rr-ci.sh <job> [shard]
+# ci-dagger's pnpm container (Debian bookworm, root) after `pnpm install --frozen-lockfile`.
+# Root work (system packages) happens first; the job itself then runs as the image's `node`
+# user, like a GitHub-hosted runner: several tests assert permission errors that root never gets.
+# Usage: exowatt/rr-ci.sh <job> [shard]
 set -euo pipefail
 
+job="${1:?job}"
+shard="${2:-}"
+
+# ---- as root ---------------------------------------------------------------------------------
+if [ "$(id -u)" = 0 ]; then
+  case "${job}" in
+    test-web | build) node apps/web/node_modules/playwright/cli.js install-deps chromium ;;
+    test-server)
+      node apps/server/node_modules/playwright-core/cli.js install-deps chromium
+      # GitVcsDriver's sparse-checkout tests need a newer git than bookworm's 2.39.
+      echo 'deb http://deb.debian.org/debian trixie main' > /etc/apt/sources.list.d/trixie.list
+      apt-get update -qq
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -t trixie git > /dev/null
+      git --version
+      ;;
+  esac
+  chown -R node:node .
+  exec setpriv --reuid=node --regid=node --init-groups env HOME=/home/node bash "$0" "$@"
+fi
+
+# ---- as node ---------------------------------------------------------------------------------
 vp() { pnpm exec vp "$@"; }
 
 # Every package the PR check covers (affected-packages.mjs with a root-level change = all,
 # minus mobile/marketing/relay/task-cache). Woodpecker hands Dagger no diff, so a PR runs all.
 filters() { echo package.json | node exowatt/affected-packages.mjs | sed -n "s/^$1=//p"; }
 
-# Headless Chromium for browser tests and the built-client boot check: $1 = the package that
-# pins Playwright (apps/web/node_modules/playwright or apps/server/node_modules/playwright-core).
-chromium() { node "$1/cli.js" install --with-deps --only-shell chromium; }
-
 electron() { vp run --filter @t3tools/desktop ensure:electron; }
 
-case "${1:?job}" in
+case "${job}" in
   typecheck)
     eval "vp run --concurrency-limit 2 $(filters typecheck_filters) typecheck"
     ;;
@@ -25,12 +44,12 @@ case "${1:?job}" in
     eval "vp run --parallel --concurrency-limit 2 $(filters test_filters) test"
     ;;
   test-web)
-    chromium apps/web/node_modules/playwright
-    vp run --filter @t3tools/web test --shard "${2:?shard}/3"
+    node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+    vp run --filter @t3tools/web test --shard "${shard:?shard}/3"
     ;;
   test-server)
-    chromium apps/server/node_modules/playwright-core
-    vp run --filter t3 test --shard "${2:?shard}/4"
+    node apps/server/node_modules/playwright-core/cli.js install --only-shell chromium
+    vp run --filter t3 test --shard "${shard:?shard}/4"
     ;;
   phi-floor)
     node exowatt/check-phi-floor.mjs
@@ -39,7 +58,7 @@ case "${1:?job}" in
     electron
     vp run build:desktop
     node apps/desktop/scripts/verify-preload-bundle.mjs
-    chromium apps/web/node_modules/playwright
+    node apps/web/node_modules/playwright/cli.js install --only-shell chromium
     node apps/web/scripts/verify-built-boot.ts
     ;;
   release-smoke)
@@ -57,7 +76,7 @@ case "${1:?job}" in
     vp check
     ;;
   *)
-    echo "unknown job: $1" >&2
+    echo "unknown job: ${job}" >&2
     exit 2
     ;;
 esac
