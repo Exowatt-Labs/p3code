@@ -104,6 +104,7 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { MicrophoneTest } from "./MicrophoneTest";
 import { CloudVoiceConfiguration } from "./CloudVoiceConfiguration";
+import { ExowattPhononDestinationHint } from "../exowatt/ExowattPhononDestinationHint";
 import { LanguageRow, ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
 import { filterSpeechModels, type SpeechModelSort } from "./speechModelBrowser";
@@ -1407,6 +1408,10 @@ export function VoiceSettingsPanel() {
               destination.
             </p>
           ) : null}
+          {/* exowatt: suggest this Mac when it can transcribe on-device with Phonon-2. */}
+          <ExowattPhononDestinationHint
+            destinationEnvironmentId={destination.cloudProvider ? null : destination.environmentId}
+          />
         </SettingsSearchTarget>
 
         {pendingCloud && cloudEnvironment && (

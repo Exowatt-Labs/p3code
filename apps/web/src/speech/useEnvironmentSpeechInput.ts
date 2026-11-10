@@ -41,6 +41,7 @@ import { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { bindAudioGrant, readCleanupGrant, useAudioChoice } from "./voiceConsent";
+import { useExowattLocalVoiceDefault } from "./exowattLocalVoice";
 
 const INITIAL_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 const WAITING_STATE: VoiceInputState = { phase: "preparing", error: null, errorAction: null };
@@ -111,10 +112,13 @@ type HookInput = {
  * Microphone audio leaves this device only for the environment the person chose in
  * Voice settings. Nothing is inferred from the primary or the draft's environment, and
  * the recording is abandoned the moment that choice changes or its connection drops.
+ * exowatt: the desktop app's first run defaults to its own environment (exowattLocalVoice.ts).
  */
 export function useVoiceTranscriptionDestination() {
   const hydrated = useClientSettingsHydrated();
   const choice = useAudioChoice();
+  // exowatt: on desktop, a first run defaults to this machine (audio stays on the device).
+  useExowattLocalVoiceDefault(hydrated && choice === null);
   const grant = choice === "off" ? null : choice;
   const environmentId = hydrated && grant ? grant.destination.environmentId : null;
   const environment = useEnvironment(environmentId);
