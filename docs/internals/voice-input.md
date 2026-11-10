@@ -30,6 +30,9 @@ controller to that grant and the selected environment's connection. It requires
 to forward audio to the selected provider. Changing the grant or losing the
 connection, permission, or required capability discards both the active recording
 and any recording retained for retry. It never chooses a fallback destination.
+P3 adds one default: the desktop app's first run, with no saved choice, picks its
+own environment, whose server runs on the same machine, so audio still never leaves
+the device ([exowattLocalVoice.ts](../../apps/web/src/speech/exowattLocalVoice.ts)).
 The settings page's transcription test uses the same hook. The microphone loopback
 test captures separately for local playback and sends nothing. The transport
 refuses redirects so credentials and audio cannot follow one to another host.
@@ -67,6 +70,29 @@ placement, and unload timeout are environment state in server settings.
 The Silero silence detector is optional. If its download fails, recordings use
 raw audio during the retry cooldown so a detector outage cannot block dictation.
 Explicitly installing a speech model also retries the detector without waiting.
+
+### Phonon-2 engine (Exowatt)
+
+On darwin-arm64 hosts (macOS 15+) whose server can resolve `p3-phonon-helper`,
+the catalog adds Phonon-2, a Core ML Parakeet derivative that runs on the Apple
+Neural Engine ([catalog.ts](../../apps/server/src/speech/exowatt/phonon/catalog.ts)).
+The desktop app passes the bundled helper in `P3_PHONON_HELPER_PATH`; a Linux or
+remote environment never lists it. Its loaded model has the same shape as the
+transcribe-cpp worker, so selection, unload timeout, interruption and streaming
+stay SpeechService's. It has no native streaming: a stream buffers audio, previews
+the first 30 seconds, and decodes the whole recording on finish. Hardware
+placement and silence filtering do not apply.
+
+The model is a pinned multi-file download, not one GGUF, so
+[PhononModelStore](../../apps/server/src/speech/exowatt/phonon/PhononModelStore.ts)
+wraps upstream's store for that id. Installing also compiles the package for the
+Neural Engine (about a minute, reported as `verifying`), then deletes the source
+package. Removal also clears `~/Library/Caches/p3-phonon-helper`, Core ML's own
+compile cache, or a stale artifact survives a re-download.
+
+The settings default is still upstream's Parakeet id and cannot tell "never chosen"
+from "chose Parakeet". Where Phonon-2 runs, an uninstalled Parakeet default reads as
+Phonon-2 and is saved once Phonon-2 is installed; an installed Parakeet is kept.
 
 ## Cancellation and resource ownership
 

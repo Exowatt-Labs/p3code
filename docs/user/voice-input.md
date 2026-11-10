@@ -21,6 +21,10 @@ authenticated connection, transcribed there, and discarded. The choice is saved
 on this device only, so every computer and browser you use asks for it once.
 Set it back to **Off** at any time; a recording in progress is discarded.
 
+In the P3 Code desktop app, **Transcribe with** starts on this computer, whose audio
+never leaves it. If you chose another environment and this Mac can run Phonon-2,
+Voice settings offers **Use this Mac**.
+
 If the chosen environment goes offline, voice input waits for it. T3 Code never
 substitutes another environment.
 
@@ -65,6 +69,12 @@ environment's CPU; a GPU you picked yourself reports the error instead. Nothing
 is ever retried on another environment. Models marked **Live preview** show
 text while you speak. Other models can process long recordings in chunks at pauses
 while you record; models with built-in long-form support transcribe when you stop.
+
+On an Apple silicon Mac with macOS 15 or later, P3 Code lists **Phonon-2**, the
+recommended English model there. It runs on the Apple Neural Engine and needs about
+a minute of one-time preparation after the download. Its accuracy is not part of
+the catalog's benchmark, so no score is shown for it. Hardware and silence
+filtering settings do not apply to it.
 
 ## Dictate
 
