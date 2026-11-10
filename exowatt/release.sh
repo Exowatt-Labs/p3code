@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# P3 Code release on Roadrunner's macOS agent (.woodpecker/release.yaml); was exowatt-release.yml.
+# P3 Code release on Roadrunner's macOS agent (.woodpecker/release.yaml). The only release path:
+# the GitHub Actions exowatt-release/p3-notify workflows were deleted 2026-11-10.
 #
 # A push to exowatt/main builds the merged HEAD on its current upstream base. A manual pipeline
 # builds exowatt/main's HEAD, or with UPSTREAM_TAG=<tag> rebases the patch stack onto that
@@ -19,9 +20,6 @@ RUN_ID="roadrunner-${CI_PIPELINE_NUMBER}"
 RUN_URL="https://cicd.apps.exowatt.com/pipelines/${CI_REPO_ID:-369}/${CI_PIPELINE_NUMBER}"
 REQUESTED_TAG="${UPSTREAM_TAG:-}"
 FORCE="${FORCE:-false}"
-# Versions continue above the GitHub Actions run numbers (last: 0.1.8-exowatt.226), so the
-# updater and Homebrew keep moving forward.
-RELEASE_NUMBER=$((CI_PIPELINE_NUMBER + 1000))
 GH_URL="https://x-access-token:${GH_TOKEN:-}@github.com/${REPO}.git"
 TAG=""
 CONFLICT=false
@@ -48,6 +46,19 @@ notify() { # event [version] [release_url] [issue_url]
       --data-binary @- "https://p3-watch.apps.exowatt.com/api/pipeline-event" || true
   echo
 }
+# Release number N in <base>-exowatt.N: one above the highest v*-exowatt.N tag already on the
+# repo, whatever its base version or which CI built it (GitHub Actions used run#+2000, Roadrunner
+# once pipeline#+1000). No offset to keep in sync, and the updater and Homebrew always move
+# forward. Reads `git ls-remote --tags` output; fails when it lists no release tag at all.
+next_release_number() {
+  awk -F '\t' '
+    { ref = $2; sub(/\^\{\}$/, "", ref) }
+    ref ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+-exowatt\.[0-9]+$/ {
+      n = ref; sub(/^.*-exowatt\./, "", n); if (n + 0 > max) max = n + 0
+    }
+    END { if (max == 0) exit 1; print max + 1 }'
+}
+
 trap 'status=$?; if [ "${status}" -ne 0 ] && [ "${CONFLICT}" != true ]; then notify build_failed; fi' EXIT
 
 push_main() { # extra git push args...
@@ -162,6 +173,12 @@ setup_toolchain
 # would sort above later stable builds and the updater would never move to them.
 BASEVER="${TAG#v}"
 BASEVER="${BASEVER%%-*}"
+# Taken right before stamping. Two overlapping releases would pick the same N; the second then
+# fails at its tag push (never overwrites) and reports build_failed.
+RELEASE_NUMBER="$(git ls-remote --tags "${GH_URL}" 'refs/tags/v*' | next_release_number)" || {
+  echo "Could not list existing v*-exowatt.N tags; refusing to guess a release number." >&2
+  exit 1
+}
 RELVER="${BASEVER}-exowatt.${RELEASE_NUMBER}"
 node scripts/update-release-package-versions.ts "${RELVER}"
 

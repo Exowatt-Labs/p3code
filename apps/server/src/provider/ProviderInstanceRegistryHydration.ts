@@ -15,9 +15,11 @@ import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
@@ -136,6 +138,7 @@ export const layerSettingsWatcher = (
   Layer.effectDiscard(
     Effect.gen(function* () {
       const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
+      const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
       const serverSettings = yield* Settings.ServerSettingsService;
       let secretProviders = initialSettings && vaultConfigs(initialSettings);
       yield* settingsChanges.pipe(
@@ -145,7 +148,28 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                const configMap = deriveProviderInstanceConfigMap(current);
+                // exowatt: reconcile keeps a running instance whose settings did not change, so one
+                // the policy now leaves out (the organization's can change live) is closed first
+                // and comes back unavailable with the reason.
+                const policy = serverSettings.managedPolicy;
+                const blocked = new Set<string>(
+                  (yield* registry.listInstances)
+                    .filter(
+                      (instance) =>
+                        ManagedProviders.disallowedDriverReason(policy, instance.driverKind) !==
+                        undefined,
+                    )
+                    .map((instance) => instance.instanceId),
+                );
+                if (blocked.size > 0) {
+                  yield* mutator.reconcile(
+                    Object.fromEntries(
+                      Object.entries(configMap).filter(([instanceId]) => !blocked.has(instanceId)),
+                    ) as ProviderInstanceConfigMap,
+                  );
+                }
+                yield* mutator.reconcile(configMap);
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -186,13 +210,16 @@ export const layer: Layer.Layer<
         ? ({} as ProviderInstanceConfigMap)
         : deriveProviderInstanceConfigMap(initialSettings);
 
-    // Drivers launch from the host environment, minus launch overrides a policy ignores.
+    // Drivers launch from the host environment, minus launch overrides a policy ignores. Only the
+    // machine policy can lock launch arguments (exowatt: the organization's never does).
+    const machinePolicy = yield* Effect.serviceOption(ManagedPolicy.ManagedPolicy);
     const hostEnvironment = ManagedProviders.providerHostEnvironment(
-      serverSettings.managedPolicy,
+      Option.isSome(machinePolicy) ? machinePolicy.value.summary : serverSettings.managedPolicy,
       yield* HostProcess.Environment,
     );
     // Instances of drivers the policy leaves out stay listed, as unavailable, so their threads
-    // explain why instead of losing their provider.
+    // explain why instead of losing their provider. The reason is read per build, so it follows
+    // a policy that changes while the server runs.
     const layerMutable = ProviderInstanceRegistry.layer({
       drivers: BUILT_IN_DRIVERS,
       configMap: initialConfigMap,

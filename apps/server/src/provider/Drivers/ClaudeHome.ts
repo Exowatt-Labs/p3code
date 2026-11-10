@@ -130,5 +130,29 @@ export const claudeSignedOutMessage = (input: {
     input.configDir !== undefined
       ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
       : "";
-  return `Claude could not authenticate. For subscription login, run \`claude auth login\` on this environment's machine${configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+  return `Claude could not authenticate. Sign in to Claude in Settings › Providers, or run \`claude auth login\` on this environment's machine${configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+};
+
+export type ClaudeAuthFailureKind = "expired" | "signedOut" | "invalidApiKey";
+
+/**
+ * The sign-in problem a Claude CLI error names, if any. Claude Code 2.1 labels a 403 (no access to
+ * the model) `authentication_failed` too; signing in again cannot fix that, so it is not one.
+ */
+export const claudeAuthFailureKind = (text: string): ClaudeAuthFailureKind | undefined => {
+  if (/api error: 403\b/i.test(text)) return undefined;
+  if (
+    /oauth (?:session|token)\b[^\n]*\b(?:expired|revoked)|token has expired|credentials expired/i.test(
+      text,
+    )
+  )
+    return "expired";
+  if (/invalid api key|invalid x-api-key/i.test(text)) return "invalidApiKey";
+  if (
+    /not logged in|run \/login|authentication_failed|failed to authenticate|invalid authentication credentials|api error: 401\b/i.test(
+      text,
+    )
+  )
+    return "signedOut";
+  return undefined;
 };

@@ -55,6 +55,7 @@ import {
 } from "@t3tools/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import * as OrgPolicy from "./policy/OrgPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import {
   readSecretFieldValues,
@@ -256,8 +257,14 @@ export class ServerSettingsService extends Context.Service<
 
     readonly ready: Effect.Effect<void, ServerSettingsError>;
 
-    /** The administrator's policy as clients see it; absent when unmanaged. */
+    /**
+     * The administrator's policy as clients see it, with the organization's P3 Cloud policy laid
+     * over it (exowatt); absent when unmanaged. Read it when needed: the organization's can change.
+     */
     readonly managedPolicy?: ManagedPolicySummary | undefined;
+
+    /** exowatt: each new `managedPolicy`, published after settings that follow from it. */
+    readonly managedPolicyChanges?: Stream.Stream<ManagedPolicySummary | undefined>;
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
@@ -662,17 +669,20 @@ const make = Effect.gen(function* () {
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const sql = yield* SqlClient.SqlClient;
-  const {
-    settings: managed,
-    providers: managedProviders,
-    summary: managedPolicy,
-  } = yield* ManagedPolicy.ManagedPolicy;
+  const machinePolicy = yield* ManagedPolicy.ManagedPolicy;
+  const managed = machinePolicy.settings;
+  // exowatt: only the server provides the organization's policy; tests and the CLI run without it.
+  const orgPolicy = Option.getOrUndefined(yield* Effect.serviceOption(OrgPolicy.OrgPolicy));
+  const currentPolicy = (): OrgPolicy.EffectiveManagedPolicy =>
+    orgPolicy?.current() ?? machinePolicy;
   // Locks are laid over every settings value that leaves this service, never persisted.
-  const toEffective = (settings: ServerSettings) =>
-    resolveTextGenerationProvider(
-      managedProviders.applyLimits(managed.applyLocks(settings)),
-      managedProviders.isDriverAllowed,
+  const toEffective = (settings: ServerSettings) => {
+    const { providers } = currentPolicy();
+    return resolveTextGenerationProvider(
+      providers.applyLimits(managed.applyLocks(settings)),
+      providers.isDriverAllowed,
     );
+  };
   const writeSemaphore = yield* Semaphore.make(1);
   const cacheKey = "settings" as const;
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
@@ -1164,6 +1174,7 @@ const make = Effect.gen(function* () {
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
         const updated = withEchoedSecretReferences(current, yield* update(current));
+        const { providers: managedProviders, summary: managedPolicy } = currentPolicy();
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
         if (vetted._tag === "Locked") {
@@ -1184,12 +1195,16 @@ const make = Effect.gen(function* () {
           });
         }
         if (vettedProviders._tag === "Disallowed") {
+          const orgDrivers = managedPolicy?.limits?.providers?.orgAllowedDrivers;
           return yield* new ServerSettingsError({
             settingsPath,
             operation: "use-disallowed-provider",
             providerInstanceId: vettedProviders.instanceId,
             providerLabel: vettedProviders.label,
             managedBy: managedPolicy?.organization,
+            ...(orgDrivers !== undefined && !orgDrivers.includes(vettedProviders.driver)
+              ? { deniedByOrganization: true }
+              : {}),
           });
         }
         // After vetting, which can keep stored variables a policy hides from clients.
@@ -1306,6 +1321,24 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // exowatt: a new organization policy changes what every read returns, so republish settings
+  // (the provider registry rebuilds from them), then tell policy subscribers.
+  const policyChangesPubSub = yield* PubSub.unbounded<ManagedPolicySummary | undefined>();
+  if (orgPolicy !== undefined) {
+    let seen = orgPolicy.current();
+    yield* orgPolicy.changes.pipe(
+      Stream.filter((next) => next !== seen),
+      Stream.runForEach((next) =>
+        Effect.gen(function* () {
+          seen = next;
+          yield* revalidateAndEmit.pipe(Effect.ignoreCause({ log: true }));
+          yield* PubSub.publish(policyChangesPubSub, next.summary);
+        }),
+      ),
+      Effect.forkIn(watcherScope),
+    );
+  }
+
   const start = Effect.gen(function* () {
     const shouldStart = yield* Ref.modify(startedRef, (started) => [!started, true]);
     if (!shouldStart) {
@@ -1327,7 +1360,12 @@ const make = Effect.gen(function* () {
   });
 
   return {
-    managedPolicy,
+    get managedPolicy() {
+      return currentPolicy().summary;
+    },
+    get managedPolicyChanges() {
+      return Stream.fromPubSub(policyChangesPubSub);
+    },
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,

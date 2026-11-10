@@ -56,7 +56,9 @@ import {
   getOnboardingProviderState,
   resolveOnboardingProviderInstallCommand,
   resolveOnboardingProviderLoginCommand,
+  selectOnboardingPhiProvider,
   selectOnboardingProvidersByDriver,
+  shouldVerifyClaudeSignIn,
 } from "../../onboarding/providerReadiness.logic";
 import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
@@ -103,6 +105,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Spinner } from "../ui/spinner";
 import { WizardPanel, WizardSteps, WizardPopup, WizardHeader } from "../ui/wizard";
 import { OrgSignInCard } from "../OrgSignIn";
+import { ClaudeSignInCheck, PhiAgentCard, useCanVerifyProviderAuth } from "./OnboardingAgentCards";
 import { Dialog } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
 import { cn } from "../../lib/utils";
@@ -280,7 +283,11 @@ export function WelcomeWizard({
               }}
             />
           ) : step === "agents" ? (
-            <AgentsStep environmentIds={setupIds} onContinue={() => setStep("import")} />
+            <AgentsStep
+              environmentIds={setupIds}
+              onBack={() => setStep("connection")}
+              onContinue={() => setStep("import")}
+            />
           ) : (
             <ImportStep
               scans={scans}
@@ -676,9 +683,11 @@ interface AgentTerminalSession {
 
 function AgentsStep({
   environmentIds,
+  onBack,
   onContinue,
 }: {
   readonly environmentIds: readonly EnvironmentId[];
+  readonly onBack: () => void;
   readonly onContinue: () => void;
 }) {
   const { environments } = useEnvironments();
@@ -693,6 +702,7 @@ function AgentsStep({
             <ConnectedAgentsStep
               key={environmentId}
               environmentId={environmentId}
+              onConnect={onBack}
               machineLabel={
                 environments.find((environment) => environment.environmentId === environmentId)
                   ?.label ?? "Computer"
@@ -714,9 +724,11 @@ function AgentsStep({
 function ConnectedAgentsStep({
   environmentId,
   machineLabel,
+  onConnect,
 }: {
   readonly environmentId: EnvironmentId;
   readonly machineLabel: string;
+  readonly onConnect: () => void;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
@@ -731,6 +743,10 @@ function ConnectedAgentsStep({
     autoStart: boolean;
   } | null>(null);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  // exowatt: Phi first; Claude checks its sign-in with a real prompt.
+  const canVerifyAuth = useCanVerifyProviderAuth(environmentId);
+  const hasOrgSignIn = usePrimaryEnvironment()?.environmentId === environmentId;
+  const [claudeRecheck, setClaudeRecheck] = useState(0);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
   useEffect(() => {
@@ -739,6 +755,35 @@ function ConnectedAgentsStep({
 
   const byDriver = selectOnboardingProvidersByDriver(providers);
   const managedPolicy = serverConfig?.managedPolicy;
+  const phiProvider = selectOnboardingPhiProvider(providers);
+  const showPhi =
+    isManagedDriverAllowed(managedPolicy, ProviderDriverKind.make("phi")) &&
+    (providers === null || phiProvider !== undefined || hasOrgSignIn);
+  const openAgentTerminal = (
+    driver: OnboardingAgentDriver,
+    provider: ServerProvider | undefined,
+  ) => {
+    if (
+      provider === undefined ||
+      serverConfig === null ||
+      !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
+    )
+      return;
+    setTerminalSession({
+      environmentId,
+      driver,
+      providerInstanceId: provider.instanceId,
+      cwd: serverConfig.cwd,
+      command: provider.installed
+        ? resolveOnboardingProviderLoginCommand(
+            provider,
+            serverConfig.settings,
+            serverConfig.environment.platform.os,
+          )
+        : resolveOnboardingProviderInstallCommand(driver, serverConfig.environment.platform.os),
+      keybindings: serverConfig.keybindings,
+    });
+  };
   // A policy that owns Codex's launch settings also rules out ChatGPT's own runtime.
   const chatGptAllowed =
     managedInstanceLocks(managedPolicy, ProviderDriverKind.make("codex"))?.configKeys.has(
@@ -776,8 +821,28 @@ function ConnectedAgentsStep({
         </p>
       ) : null}
       <div className="space-y-1.5">
+        {showPhi ? (
+          <PhiAgentCard
+            environmentId={environmentId}
+            provider={phiProvider}
+            hasOrgSignIn={hasOrgSignIn}
+            onConnect={onConnect}
+          />
+        ) : null}
         {primaryAgents.map(({ driver, provider, instanceId }) =>
-          driver === "codex" && serverConfig !== null ? (
+          driver === "claudeAgent" &&
+          provider !== undefined &&
+          canVerifyAuth &&
+          shouldVerifyClaudeSignIn(provider) ? (
+            <ClaudeSignInCheck
+              key={driver}
+              environmentId={environmentId}
+              provider={provider}
+              recheckToken={claudeRecheck}
+              terminalAvailable={serverConfig !== null && canOperateTerminal}
+              onOpenTerminal={() => openAgentTerminal(driver, provider)}
+            />
+          ) : driver === "codex" && serverConfig !== null ? (
             <OnboardingCodexSetup
               key={instanceId ?? driver}
               environmentId={environmentId}
@@ -820,31 +885,7 @@ function ConnectedAgentsStep({
               provider={provider}
               terminalOpen={terminalSession?.driver === driver}
               terminalAvailable={serverConfig !== null && canOperateTerminal}
-              onOpenTerminal={() => {
-                if (
-                  provider === undefined ||
-                  serverConfig === null ||
-                  !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-                )
-                  return;
-                setTerminalSession({
-                  environmentId,
-                  driver,
-                  providerInstanceId: provider.instanceId,
-                  cwd: serverConfig.cwd,
-                  command: provider.installed
-                    ? resolveOnboardingProviderLoginCommand(
-                        provider,
-                        serverConfig.settings,
-                        serverConfig.environment.platform.os,
-                      )
-                    : resolveOnboardingProviderInstallCommand(
-                        driver,
-                        serverConfig.environment.platform.os,
-                      ),
-                  keybindings: serverConfig.keybindings,
-                });
-              }}
+              onOpenTerminal={() => openAgentTerminal(driver, provider)}
             />
           ),
         )}
@@ -874,6 +915,8 @@ function ConnectedAgentsStep({
           key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.driver}`}
           session={terminalSession}
           onClose={() => {
+            // A Claude login in the terminal is checked again with a real prompt.
+            if (terminalSession.driver === "claudeAgent") setClaudeRecheck((count) => count + 1);
             setTerminalSession(null);
             void refreshProviders({ environmentId, input: {} });
           }}

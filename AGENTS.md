@@ -214,4 +214,4 @@ Architecture and its constraints: `docs/internals/overview.md`. Glossary: `docs/
 
 ## CI/CD
 
-This repo runs its Linux CI on **Roadrunner** (Exowatt's Woodpecker + Dagger CI, `.woodpecker/`); it does not deploy an app from there. macOS jobs (the P3 release, DMG check) stay on GitHub Actions for now. Check builds with `gh rr status`, `gh rr watch`, `gh rr logs`, `gh rr rerun` (install: `gh extension install Exowatt-Labs/gh-roadrunner && gh alias set rr roadrunner --clobber`) — `gh run` only sees GitHub Actions (the macOS jobs). Console: https://cicd.apps.exowatt.com.
+This repo runs its CI on **Roadrunner** (Exowatt's Woodpecker + Dagger CI, `.woodpecker/`); it does not deploy an app from there. The P3 release (`.woodpecker/release.yaml`) and the DMG check (`.woodpecker/dmg-check.yaml`) run on Roadrunner's macOS lane; GitHub Actions is not used. Check builds with `gh rr status`, `gh rr watch`, `gh rr logs`, `gh rr rerun` (install: `gh extension install Exowatt-Labs/gh-roadrunner && gh alias set rr roadrunner --clobber`) — `gh run` only sees GitHub Actions, which P3 does not use. Console: https://cicd.apps.exowatt.com.

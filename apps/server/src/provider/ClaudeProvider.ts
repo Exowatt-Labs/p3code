@@ -686,7 +686,8 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: parsedVersion,
         status: "error",
         auth: { status: "unauthenticated" },
-        message: "Claude Code is not authenticated. Run `claude auth login` and try again.",
+        message:
+          "Claude is signed out. Sign in from Settings › Providers, or run `claude auth login`.",
       },
     });
   }

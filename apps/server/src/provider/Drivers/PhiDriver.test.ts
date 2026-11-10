@@ -5,8 +5,22 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import {
+  type ManagedPolicySummary,
+  type ModelSelection,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkPiProviderStatus } from "@t3tools/provider-pi/server";
-import { PHI_PROVIDER_FLAVOR, withPhiRecommendation } from "./PhiDriver.ts";
+import {
+  allowedPhiSelection,
+  filterPhiModels,
+  PHI_PROVIDER_FLAVOR,
+  withAllowedPhiModels,
+  withPhiRecommendation,
+} from "./PhiDriver.ts";
 
 const encoder = new TextEncoder();
 
@@ -65,6 +79,134 @@ describe("PhiDriver probe", () => {
       assert.include(withPhiRecommendation(ready).message ?? "", "0.83.0-exo.35");
       const current = { ...ready, version: "0.83.0-exo.35" };
       assert.isUndefined(withPhiRecommendation(current).message);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+const phiPolicy = (allowed: ReadonlyArray<string>): ManagedPolicySummary => ({
+  organization: "Exowatt",
+  lockedSettings: [],
+  limits: {
+    providers: {
+      allowedDrivers: [ProviderDriverKind.make("phi")],
+      // The organization's default model comes first.
+      allowedModels: { [ProviderDriverKind.make("phi")]: allowed as [string, ...string[]] },
+    },
+  },
+});
+
+const model = (slug: string): ServerProviderModel => ({
+  slug,
+  name: slug,
+  isCustom: false,
+  capabilities: null,
+});
+
+describe("Phi model policy", () => {
+  const listed = ["default", "exowatt/opus", "exowatt/sonnet", "other/kimi"].map(model);
+  const policy = phiPolicy(["exowatt/sonnet", "exowatt/opus"]);
+  const slugs = (models: ReadonlyArray<ServerProviderModel>) => models.map((entry) => entry.slug);
+
+  it("offers only allowed models, and Phi's default only while it is an allowed one", () => {
+    assert.deepEqual(slugs(filterPhiModels(listed, policy, "exowatt/opus")), [
+      "default",
+      "exowatt/opus",
+      "exowatt/sonnet",
+    ]);
+    assert.deepEqual(slugs(filterPhiModels(listed, policy, "other/kimi")), [
+      "exowatt/opus",
+      "exowatt/sonnet",
+    ]);
+    // Without discovery P3 cannot tell what Phi's default is.
+    assert.deepEqual(slugs(filterPhiModels(listed, policy, undefined)), [
+      "exowatt/opus",
+      "exowatt/sonnet",
+    ]);
+    assert.strictEqual(filterPhiModels(listed, undefined, undefined), listed);
+    // Nothing Phi listed is allowed: the allowed models are offered as they are.
+    const offered = filterPhiModels([model("default")], policy, undefined);
+    assert.deepEqual(slugs(offered), ["exowatt/sonnet", "exowatt/opus"]);
+    assert.equal(offered[0]?.subProvider, "exowatt");
+  });
+
+  it("runs a disallowed selection on the organization's default model", () => {
+    const selection = (slug: string): ModelSelection => ({
+      instanceId: ProviderInstanceId.make("phi"),
+      model: slug,
+    });
+    assert.deepEqual(
+      allowedPhiSelection(selection("exowatt/opus"), policy, undefined).model,
+      "exowatt/opus",
+    );
+    assert.deepEqual(
+      allowedPhiSelection(selection("other/kimi"), policy, undefined).model,
+      "exowatt/sonnet",
+    );
+    assert.deepEqual(
+      allowedPhiSelection(selection("default"), policy, "exowatt/opus").model,
+      "default",
+    );
+    assert.deepEqual(
+      allowedPhiSelection(selection("default"), policy, "other/kimi").model,
+      "exowatt/sonnet",
+    );
+    assert.deepEqual(
+      allowedPhiSelection(selection("default"), policy, undefined).model,
+      "exowatt/sonnet",
+    );
+    assert.deepEqual(
+      allowedPhiSelection(selection("other/kimi"), undefined, undefined).model,
+      "other/kimi",
+    );
+  });
+
+  it.effect("starts sessions and turns only on allowed models", () =>
+    Effect.gen(function* () {
+      const seen: Array<string> = [];
+      const runtime = {
+        instanceId: ProviderInstanceId.make("phi"),
+        get providerSession() {
+          return "live-session";
+        },
+        startTurn: (input: { readonly modelSelection: ModelSelection }) =>
+          Effect.sync(() => void seen.push(`turn:${input.modelSelection.model}`)),
+        setModelSelection: (selection: ModelSelection) =>
+          Effect.sync(() => void seen.push(`set:${selection.model}`)),
+      } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      const adapter = {
+        openSession: (input: { readonly modelSelection: ModelSelection }) =>
+          Effect.sync(() => {
+            seen.push(`open:${input.modelSelection.model}`);
+            return runtime;
+          }),
+      } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
+      const guarded = withAllowedPhiModels(adapter, (selection) =>
+        allowedPhiSelection(selection, policy, undefined),
+      );
+      const disallowed = { instanceId: ProviderInstanceId.make("phi"), model: "other/kimi" };
+      const session = yield* guarded
+        .openSession({ modelSelection: disallowed } as never)
+        .pipe(Effect.scoped);
+      yield* session.startTurn({ modelSelection: disallowed } as never);
+      yield* session.setModelSelection!({ ...disallowed, model: "exowatt/opus" });
+      assert.deepEqual(seen, ["open:exowatt/sonnet", "turn:exowatt/sonnet", "set:exowatt/opus"]);
+      assert.equal(session.providerSession as unknown, "live-session");
+    }),
+  );
+
+  it.effect("filters the models a probe found", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* checkPiProviderStatus(settings, {}, undefined, {
+        ...PHI_PROVIDER_FLAVOR,
+        selectModels: (models, context) => filterPhiModels(models, policy, context.activeModel),
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          phiProbeSpawner("0.83.0-exo.56"),
+        ),
+      );
+      // Discovery failed, so Phi's default is unknown and the allowed models are offered.
+      assert.deepEqual(slugs(snapshot.models), ["exowatt/sonnet", "exowatt/opus"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

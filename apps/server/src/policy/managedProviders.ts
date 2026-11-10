@@ -3,10 +3,11 @@ import {
   ClaudeSettings,
   CodexSettings,
   defaultInstanceIdForDriver,
-  disallowedProviderMessage,
   type ManagedProviderInstance,
   type ManagedProviderLimits,
   type ManagedPolicySummary,
+  managedDriverDenial,
+  type ModelSelection,
   ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
@@ -108,6 +109,7 @@ export type ProviderWriteVerdict =
   | {
       readonly _tag: "Disallowed";
       readonly instanceId: ProviderInstanceId;
+      readonly driver: ProviderDriverKind;
       readonly label: string;
     };
 
@@ -145,12 +147,15 @@ const labelFor = (driver: ProviderDriverKind) => KNOWN_DRIVERS.get(driver)?.labe
 export const disallowedDriverReason = (
   summary: ManagedPolicySummary | undefined,
   driver: ProviderDriverKind,
-): string | undefined => {
-  const allowed = summary?.limits?.providers?.allowedDrivers;
-  return allowed === undefined || allowed.includes(driver)
-    ? undefined
-    : disallowedProviderMessage(summary?.organization, labelFor(driver));
-};
+): string | undefined => managedDriverDenial(summary, driver, labelFor(driver));
+
+/** exowatt: the drivers whose models a policy can limit; others list models P3 does not control. */
+const MODEL_LIMITED_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set([
+  ProviderDriverKind.make("phi"),
+]);
+
+/** exowatt: Phi's `default` follows Phi's own default model, which the Phi driver checks. */
+const PHI_DEFAULT_MODEL = "default";
 
 /**
  * Variables that replace a provider's launch configuration. From the environment that starts the
@@ -301,6 +306,19 @@ export function makeManagedProviders(
       return { _tag: "Invalid", reason: `"${driver}" in allowedDrivers is not a known provider` };
     }
   }
+  // exowatt: a model limit on a driver whose models P3 does not list would not be enforced.
+  for (const rawDriver of Object.keys(limits.allowedModels ?? {})) {
+    const driver = ProviderDriverKind.make(rawDriver);
+    if (!KNOWN_DRIVERS.has(driver)) {
+      return { _tag: "Invalid", reason: `"${driver}" in allowedModels is not a known provider` };
+    }
+    if (!MODEL_LIMITED_DRIVERS.has(driver)) {
+      return {
+        _tag: "Invalid",
+        reason: `the ${labelFor(driver)} provider's models cannot be limited`,
+      };
+    }
+  }
   const pins = new Map<ProviderDriverKind, ManagedProviderInstance>();
   for (const [rawDriver, pin] of Object.entries(limits.instances ?? {})) {
     const driver = ProviderDriverKind.make(rawDriver);
@@ -369,6 +387,38 @@ export function makeManagedProviders(
         ProviderDriverKind.make(selection.instanceId),
     );
 
+  // exowatt: a selection of a model the policy leaves out falls back to the first it allows.
+  const allowedModel = <S extends ModelSelection | null>(
+    settings: ServerSettings,
+    selection: S,
+  ): S => {
+    if (selection === null || limits.allowedModels === undefined) return selection;
+    const driver =
+      settings.providerInstances[selection.instanceId]?.driver ??
+      ProviderDriverKind.make(selection.instanceId);
+    const allowed = limits.allowedModels[driver];
+    return allowed === undefined ||
+      allowed.includes(selection.model) ||
+      (driver === "phi" && selection.model === PHI_DEFAULT_MODEL)
+      ? selection
+      : { ...selection, model: allowed[0] };
+  };
+  const withAllowedModels = (settings: ServerSettings): Partial<ServerSettings> =>
+    limits.allowedModels === undefined
+      ? {}
+      : {
+          defaultModelSelection: allowedModel(settings, settings.defaultModelSelection),
+          fallbackModelSelection: allowedModel(settings, settings.fallbackModelSelection),
+          textGenerationModelSelection: allowedModel(
+            settings,
+            settings.textGenerationModelSelection,
+          ),
+          speechPostProcessingModelSelection: allowedModel(
+            settings,
+            settings.speechPostProcessingModelSelection,
+          ),
+        };
+
   const cache = new WeakMap<ServerSettings, ServerSettings>();
   const applyLimits = (settings: ServerSettings): ServerSettings => {
     const cached = cache.get(settings);
@@ -391,15 +441,16 @@ export function makeManagedProviders(
     // A cleared selection falls back to the text generation model, which is resolved afterwards.
     const result: ServerSettings = {
       ...settings,
+      ...withAllowedModels(settings),
       providerInstances: providerInstances as ServerSettings["providerInstances"],
       sourceControlWriterModelSelection: allowedSelection(
         settings,
         settings.sourceControlWriterModelSelection,
       )
-        ? settings.sourceControlWriterModelSelection
+        ? allowedModel(settings, settings.sourceControlWriterModelSelection)
         : null,
       reviewGuideModelSelection: allowedSelection(settings, settings.reviewGuideModelSelection)
-        ? settings.reviewGuideModelSelection
+        ? allowedModel(settings, settings.reviewGuideModelSelection)
         : null,
     };
     cache.set(settings, result);
@@ -534,6 +585,7 @@ export function makeManagedProviders(
         return {
           _tag: "Disallowed",
           instanceId: instanceId as ProviderInstanceId,
+          driver: instance.driver,
           label: labelFor(instance.driver),
         };
       }
@@ -568,6 +620,7 @@ export function makeManagedProviders(
           return {
             _tag: "Disallowed",
             instanceId: instanceId as ProviderInstanceId,
+            driver,
             label: labelFor(driver),
           };
         }

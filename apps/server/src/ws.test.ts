@@ -218,6 +218,31 @@ it.effect("resends a reveal kind and remote targets that outlast the snapshot ti
   }).pipe(Effect.scoped),
 );
 
+// exowatt: a P3 Cloud policy that changes while a client is connected reaches it as a snapshot.
+it.effect("resends the managed policy only when it changes", () =>
+  Effect.gen(function* () {
+    const policy = { organization: "Exowatt", lockedSettings: ["defaultModelSelection"] };
+    const events = yield* withLateConfigDiscovery(
+      snapshotConfig({}),
+      Stream.empty,
+      {
+        resolveAvailableEditors: () => Effect.succeed([]),
+        resolveFileManagerRevealKind: () => Effect.undefined,
+      },
+      { resolveTargets: () => Effect.succeed([]) },
+      { resolve: () => Effect.succeed([]) },
+      Stream.make(undefined, policy, policy, undefined),
+    ).pipe(Stream.runCollect);
+
+    const [applied, cleared] = Array.from(events);
+    assert.equal(events.length, 2);
+    assert.equal(applied?.type, "snapshot");
+    if (applied?.type === "snapshot") assert.deepEqual(applied.config.managedPolicy, policy);
+    assert.equal(cleared?.type, "snapshot");
+    if (cleared?.type === "snapshot") assert.isFalse("managedPolicy" in cleared.config);
+  }),
+);
+
 it.effect("runs editor, remote open target and direct endpoint discovery side by side", () =>
   Effect.gen(function* () {
     // Each discovery finishes only once the other two have started, so a

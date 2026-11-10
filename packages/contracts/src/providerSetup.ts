@@ -129,6 +129,15 @@ export const ProviderAuthState = Schema.Struct({
 });
 export type ProviderAuthState = typeof ProviderAuthState.Type;
 
+/** A real request through the provider: unlike its status probe, it fails on an expired login. */
+export const ProviderAuthVerification = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  status: Schema.Literals(["authenticated", "unauthenticated", "unknown"]),
+  message: Schema.String,
+  checkedAt: IsoDateTime,
+});
+export type ProviderAuthVerification = typeof ProviderAuthVerification.Type;
+
 export const ProviderAuthCompleteInput = Schema.Struct({
   instanceId: ProviderInstanceId,
   flowId: SetupOperationId,

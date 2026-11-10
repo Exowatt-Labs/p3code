@@ -7,19 +7,24 @@ This repo is Exowatt's internal distribution of
 
 - `exowatt/main` = an upstream stable or nightly tag + a small, ordered patch
   stack (every Exowatt change is its own commit on top of the tag).
-- The [`exowatt-release`](../.github/workflows/exowatt-release.yml) workflow
-  builds eligible merges to `exowatt/main` from that exact commit without a
-  rebase. Rebasing onto a new upstream tag is manual only: dispatch with an
-  explicit `upstream_tag` (there is no scheduled stable rebase since
-  2026-10-07), while a no-tag dispatch builds HEAD as-is. Rebase conflicts abort the run and open a
-  `pipeline-conflict` issue for the maintainer agent; a base move the workflow
-  cannot rebase is resolved locally and force-pushed (see
-  [Exowatt P3 releases](../docs/operations/release.md#exowatt-p3-releases)). Every build publishes an
-  unsigned (ad-hoc signed) arm64 DMG as a GitHub Release
-  `v<upstream-base>-exowatt.<run + 2000>` (above the one
-  Roadrunner-built `0.1.8-exowatt.1013`) and bumps the cask in
-  `Exowatt-Labs/homebrew-exowatt`. Upstream nightly tags contribute their
-  `X.Y.Z` base, not the nightly suffix.
+- The Roadrunner release pipeline ([`.woodpecker/release.yaml`](../.woodpecker/release.yaml),
+  body [`release.sh`](release.sh)) runs on the Roadrunner macOS agent (host being replaced),
+  selected by label only (`platform: darwin/arm64`, `tier: macos`). It builds every eligible
+  push to `exowatt/main` from that exact commit without a rebase (docs/CI-only pushes and the
+  release bot's own `exowatt: changelog: finalize …` / `[skip release]` commits are skipped).
+  Rebasing onto a new upstream tag is manual only: run the pipeline on `exowatt/main` with
+  `RELEASE=1` and `UPSTREAM_TAG=<tag>` (there is no scheduled stable rebase since 2026-10-07),
+  while `RELEASE=1` alone builds HEAD as-is. Rebase conflicts abort the run and open a
+  `pipeline-conflict` issue for the maintainer agent; a base move the pipeline cannot rebase is
+  resolved locally and pushed (see
+  [Exowatt P3 releases](../docs/operations/release.md#exowatt-p3-releases)). Every build
+  publishes an unsigned (ad-hoc signed) arm64 DMG `P3-Code-<version>-arm64.dmg` and the server
+  tarball `P3-Code-server-<version>.tgz` as a GitHub Release `v<upstream-base>-exowatt.<N>`,
+  bumps the cask in `Exowatt-Labs/homebrew-exowatt` and reports to p3-watch (`#p3-code`). `N`
+  is one above the highest existing `v*-exowatt.N` tag, so versions only move forward whichever
+  CI built the last one (GitHub Actions built up to `0.1.8-exowatt.2232`). Upstream nightly
+  tags contribute their `X.Y.Z` base, not the nightly suffix. There is no GitHub Actions
+  release path (deleted 2026-11-10).
 
 ## Installing
 
@@ -151,7 +156,7 @@ collide.
 `/changelog`, a scrollable feed of every P3 Code release rendered from
 [`apps/web/src/components/exowatt/exowattChangelog.ts`](../apps/web/src/components/exowatt/exowattChangelog.ts).
 
-A user-visible `exowatt:` PR still adds one plain-language bullet (what changed for the person using the app) to the top entry, whose `version` is `next`. When `exowatt-release` publishes a build, it automatically finalizes a populated `next` entry with the release version, upstream base, and date, then starts a fresh empty `next` entry before building. The feed hides that empty placeholder; internal-only changes (CI, pipeline) need no bullet.
+A user-visible `exowatt:` PR still adds one plain-language bullet (what changed for the person using the app) to the top entry, whose `version` is `next`. When the Roadrunner release publishes a build, it automatically finalizes a populated `next` entry with the release version, upstream base, and date, then starts a fresh empty `next` entry before building. The feed hides that empty placeholder; internal-only changes (CI, pipeline) need no bullet.
 
 ## Patch stack rules
 
@@ -166,7 +171,7 @@ A user-visible `exowatt:` PR still adds one plain-language bullet (what changed 
 
 PRs merge without human review; the authoring agent verifies locally. CI runs on
 **Roadrunner** (Exowatt's Woodpecker + Dagger CI, https://cicd.apps.exowatt.com), never on
-GitHub Actions (macOS jobs excepted, below). Check builds with `gh rr status|watch|logs|rerun`.
+GitHub Actions. Check builds with `gh rr status|watch|logs|rerun`.
 
 - [`.woodpecker/pr-check.yaml`](../.woodpecker/pr-check.yaml): typecheck and unit/browser
   tests of every distro package (mobile, marketing, the relay and the task cache are never
@@ -179,28 +184,32 @@ GitHub Actions (macOS jobs excepted, below). Check builds with `gh rr status|wat
 - [`.woodpecker/ci.yaml`](../.woodpecker/ci.yaml): desktop build + built web client boot check,
   the Rust crates, release smoke. Not required. Lint (knip + `vp check`) runs only on a manual
   pipeline until knip is clean.
-- The `dmg-check` label runs [`DMG Check`](../.github/workflows/exowatt-dmg-check.yml)
-  on that PR: an unsigned arm64 DMG built on `macos-15` and uploaded as a run artifact,
-  never published. Use it for base moves and packaging changes; it is not a gate.
-- macOS work (the P3 release, the DMG check, upstream's macOS preview and desktop release
-  workflows, the manual mobile lint in `ci.yml`) stays on GitHub Actions for now; everything
-  Linux runs on Roadrunner. Upstream's `release.yml` remains on disk because an upstream test
-  reads it, but is disabled in the Actions UI — leave it disabled after every merge from
-  upstream.
+- DMG check: a manual Roadrunner pipeline on the PR's branch with variable `DMG_CHECK=1`
+  ([`.woodpecker/dmg-check.yaml`](../.woodpecker/dmg-check.yaml), same `release.sh`) builds an
+  unsigned arm64 DMG on the Roadrunner macOS agent and publishes nothing. Use it for base moves
+  and packaging changes; it is not a gate.
+- The P3 release and the DMG check run on Roadrunner's macOS agent. What is left in
+  `.github/workflows` is upstream's (the manual mobile lint in `ci.yml`, the macOS preview and
+  desktop release workflows, `release.yml`), unused by P3. Upstream's `release.yml` remains on
+  disk because an upstream test reads it, but is disabled in the Actions UI — leave it disabled
+  after every merge from upstream.
 - Copilot code review and CodeQL are org-level rules, not repo workflows; they
   do not block merge.
 
 ## Secrets
 
-- `TAP_PUSH_TOKEN` (repo secret): token with push access to
-  `Exowatt-Labs/homebrew-exowatt`. If unset, the cask bump step is skipped and
-  logged as a warning.
-- `P3_WATCH_EVENT_SECRET` (repo secret): shared secret authenticating pipeline
-  events POSTed to the p3-watch app (`#p3-code` Slack updates). The release
-  workflow dispatches `p3-notify.yml` (self-hosted runner, inside the network)
-  with the plain `GITHUB_TOKEN`; the relay adds this secret as the
-  `X-Pipeline-Secret` header. If unset, the relay fails and the pipeline is
-  unaffected (all notify dispatches are `|| true`).
+Woodpecker repo secrets (Roadrunner, available to `push` and `manual` events), handed to
+`release.sh` by `.woodpecker/release.yaml`:
+
+- `github_release_token` → `GH_TOKEN` (exowatt-woodpecker-bot): fetches `exowatt/main`, lists
+  the existing release tags, pushes the release tag, creates the GitHub Release and the
+  `pipeline-conflict` issue, and pushes the cask bump to `Exowatt-Labs/homebrew-exowatt`.
+- `exowatt_main_deploy_key` → `EXOWATT_MAIN_DEPLOY_KEY`: write deploy key that bypasses the
+  `exowatt/main` ruleset, for the finalized changelog commit and a rebased stack.
+- `p3_watch_event_secret` → `P3_WATCH_EVENT_SECRET`: sent as the `X-Pipeline-Secret` header on
+  the events `release.sh` POSTs straight to p3-watch
+  (`https://p3-watch.apps.exowatt.com/api/pipeline-event`, `#p3-code` Slack updates). If unset
+  or p3-watch is down, the release is unaffected (notifies never fail the run).
 
 ## Remote hosts
 

@@ -6654,6 +6654,72 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     ),
   );
 
+  it.effect.each([
+    {
+      kind: "an expired OAuth session in the result only",
+      frames: (uuid: (n: number) => string) => [
+        makeResultFrame({
+          uuid: uuid(1),
+          result: "Failed to authenticate: OAuth session expired and could not be refreshed",
+          isError: true,
+          terminalReason: "api_error",
+        }),
+      ],
+    },
+    {
+      kind: "a login error the CLI also lists in errors",
+      frames: (uuid: (n: number) => string) => [
+        makeAssistantErrorFrame({
+          uuid: uuid(1),
+          error: "authentication_failed",
+          text: "Failed to authenticate: OAuth session expired and could not be refreshed",
+        }),
+        makeResultFrame({
+          uuid: uuid(2),
+          subtype: "error_during_execution",
+          result: "",
+          isError: true,
+          errors: ["Failed to authenticate: OAuth session expired and could not be refreshed"],
+        }),
+      ],
+    },
+  ])("shows the sign-in guidance for $kind", ({ frames }) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-auth-result"),
+          text: "Continue.",
+          attachments: [],
+        }),
+      );
+      yield* Queue.offerAll(
+        harness.sdkMessages,
+        frames((n) => `00000000-0000-4000-8000-0000000006${String(20 + n)}`),
+      );
+
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, "failed");
+      if (terminal.status !== "failed") return;
+      assert.include(terminal.failure.message, "Sign in to Claude");
+      assert.include(terminal.failure.message, "run `claude auth login`");
+      assert.notInclude(terminal.failure.message, "OAuth session expired");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("shows a 403 permission error instead of the login hint", () =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;

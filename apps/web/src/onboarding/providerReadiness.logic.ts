@@ -2,6 +2,8 @@ import {
   ClaudeSettings,
   CodexSettings,
   type ExecutionEnvironmentPlatformOs,
+  type OrgSignInPhase,
+  type ProviderAuthVerification,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -90,6 +92,93 @@ export function resolveOnboardingProviderInstallCommand(
 ): string {
   const commands = NATIVE_INSTALL_COMMANDS[driver];
   return platform === "windows" ? commands.windows : commands.posix;
+}
+
+// exowatt: Phi is the default agent; onboarding shows it first, ready once it has models.
+export type OnboardingPhiState =
+  | { readonly kind: "checking" }
+  | { readonly kind: "ready"; readonly modelCount: number }
+  | { readonly kind: "settingUp" }
+  | { readonly kind: "pending" }
+  | { readonly kind: "connect" }
+  | { readonly kind: "attention" };
+
+/**
+ * `orgPhase` is the "Sign in with <organization>" phase on this computer, or null when the
+ * computer has no org sign-in (another computer, or a build without one).
+ */
+export function getOnboardingPhiState(
+  provider: ServerProvider | undefined,
+  orgPhase: OrgSignInPhase | null,
+): OnboardingPhiState {
+  const state = getOnboardingProviderState(provider);
+  if (state === "ready" && provider !== undefined && provider.models.length > 0) {
+    return { kind: "ready", modelCount: provider.models.length };
+  }
+  if (orgPhase === "waiting" || orgPhase === "setting-up") return { kind: "settingUp" };
+  if (orgPhase === "pending-approval") return { kind: "pending" };
+  // A finished sign-in re-probes Phi; until the new snapshot lands Phi is still loading.
+  if (state === "checking" || (orgPhase === "ready" && state !== "disabled")) {
+    return { kind: "checking" };
+  }
+  if (orgPhase === "signed-out") return { kind: "connect" };
+  return { kind: "attention" };
+}
+
+/** Every list of agents starts with Phi; the rest keep their order. */
+export function selectOnboardingPhiProvider(
+  providers: ReadonlyArray<ServerProvider> | null | undefined,
+): ServerProvider | undefined {
+  const phi = (providers ?? []).filter((provider) => provider.driver === "phi");
+  return phi.find((provider) => provider.instanceId === "phi") ?? phi[0];
+}
+
+/** Claude's status probe cannot see an expired login, so onboarding sends it one real prompt. */
+export function shouldVerifyClaudeSignIn(provider: ServerProvider | undefined): boolean {
+  return (
+    provider !== undefined &&
+    provider.driver === "claudeAgent" &&
+    provider.enabled &&
+    provider.status !== "disabled" &&
+    provider.installed
+  );
+}
+
+export type ClaudeSignInCheck =
+  | { readonly status: "checking" }
+  | Pick<ProviderAuthVerification, "status" | "message">;
+
+export type ClaudeSignInView =
+  | { readonly kind: "checking" }
+  | { readonly kind: "ready"; readonly detail: string }
+  | { readonly kind: "signedOut"; readonly message: string }
+  | { readonly kind: "unknown"; readonly message: string };
+
+const CLAUDE_SIGNED_OUT_FALLBACK = "Sign in to Claude to use it in P3.";
+
+export function resolveClaudeSignInView(
+  check: ClaudeSignInCheck,
+  provider: ServerProvider | undefined,
+): ClaudeSignInView {
+  switch (check.status) {
+    case "checking":
+      return { kind: "checking" };
+    case "authenticated": {
+      const email = provider?.auth.email?.trim();
+      const label = provider?.auth.label?.trim();
+      return {
+        kind: "ready",
+        detail: email ? `Signed in as ${email}` : label ? `Signed in · ${label}` : "Ready to code.",
+      };
+    }
+    case "unauthenticated":
+      return { kind: "signedOut", message: check.message.trim() || CLAUDE_SIGNED_OUT_FALLBACK };
+    case "unknown":
+      return {
+        kind: "unknown",
+        message: check.message.trim() || "P3 could not check your Claude sign-in.",
+      };
+  }
 }
 
 export function resolveOnboardingProviderLoginCommand(

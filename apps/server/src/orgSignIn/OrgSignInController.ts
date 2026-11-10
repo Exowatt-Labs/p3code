@@ -53,6 +53,67 @@ export const BUILT_IN_ORG_SIGN_IN: OrgSignInServer | null = {
   connectUrl: "https://p3cloud.apps.exowatt.com",
 };
 
+/**
+ * exowatt: which providers and Phi models the organization lets P3 Code offer, as P3 keeps the
+ * bootstrap's `policy`. `phi` is always among the providers; `phiModels: null` means every model.
+ */
+export interface OrgProviderPolicy {
+  readonly providers: ReadonlyArray<string>;
+  readonly phiModels: ReadonlyArray<string> | null;
+  readonly defaultModel: string | null;
+  readonly fingerprint: string | null;
+}
+
+// exowatt: what applies while sign-in is on and P3 Cloud has sent no policy (signed out, not yet
+// synced, or a server too old to send one): Phi only, with every Phi model.
+export const BUILT_IN_ORG_POLICY: OrgProviderPolicy = {
+  providers: ["phi"],
+  phiModels: null,
+  defaultModel: null,
+  fingerprint: null,
+};
+
+/** Where the sign-in record lives in the server's secret store. */
+export const ORG_SIGN_IN_SECRET = "org-sign-in";
+
+const policyEntries = (values: ReadonlyArray<string> | null | undefined) => [
+  ...new Set((values ?? []).map((value) => value.trim()).filter((value) => value.length > 0)),
+];
+
+/** The bootstrap's policy as P3 keeps it; `null` when the server sent none. */
+export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProviderPolicy | null {
+  if (policy == null) return null;
+  const phiModels = policyEntries(policy.phi_models?.allowed);
+  return {
+    providers: policyEntries(["phi", ...(policy.providers?.allowed ?? [])]),
+    // An empty list never locks someone out of every model.
+    phiModels: phiModels.length === 0 ? null : phiModels,
+    defaultModel: policy.default_model?.trim() || null,
+    fingerprint: policy.fingerprint?.trim() || null,
+  };
+}
+
+/** Whether two kept policies say the same; `null` is the built-in default. */
+export const sameOrgPolicy = (a: OrgProviderPolicy | null, b: OrgProviderPolicy | null) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The cloud policy a stored sign-in kept for `connectUrl`, so it holds across an offline restart;
+ * `null` when signed out or none was received.
+ */
+export function storedOrgPolicy(
+  raw: string | null,
+  connectUrl: string | null,
+): OrgProviderPolicy | null {
+  if (raw === null || connectUrl === null) return null;
+  try {
+    const stored = JSON.parse(raw) as Partial<StoredOrgSignIn>;
+    return stored.connectUrl === connectUrl && stored.token ? (stored.policy ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Which organization to sign in to, and where: the policy's server, else the build's. */
 export function resolveOrgSignInServer(
   organization: ManagedPolicyDocument["organization"] | undefined,
@@ -88,6 +149,8 @@ interface StoredOrgSignIn {
   readonly modelCount?: number | null;
   readonly wroteHubConfig: boolean;
   readonly lastSyncedAt: string | null;
+  /** exowatt: the last policy P3 Cloud sent; absent in sign-ins stored before P3 kept it. */
+  readonly policy?: OrgProviderPolicy | null;
 }
 
 export interface OrgSignInControllerDeps {
@@ -111,6 +174,8 @@ export interface OrgSignInControllerDeps {
   readonly setDefaultModel: (instanceId: string, model: string) => Promise<void>;
   readonly randomId: () => string;
   readonly log: (message: string, detail?: Record<string, unknown>) => void;
+  /** exowatt: the organization's policy changed; `null` reverts to `BUILT_IN_ORG_POLICY`. */
+  readonly setPolicy?: (policy: OrgProviderPolicy | null) => Promise<void>;
   /** Tests shorten the server's poll interval. */
   readonly pollIntervalMs?: (serverSeconds: number) => number;
 }
@@ -166,6 +231,7 @@ export class OrgSignInController {
     }
     // A sign-in made against another server (the policy changed) does not count here.
     this.stored = stored?.connectUrl === this.deps.connectUrl ? stored : null;
+    await this.publishPolicy();
     if (this.stored?.token) {
       this.phase = this.stored.status ?? "setting-up";
       this.scheduleRefresh(0);
@@ -369,6 +435,16 @@ export class OrgSignInController {
     await this.deps.save(this.stored === null ? null : JSON.stringify(this.stored));
   }
 
+  /** Tell the server which policy applies: the stored cloud policy while signed in. */
+  private async publishPolicy(): Promise<void> {
+    const policy = this.stored?.token ? (this.stored.policy ?? null) : null;
+    await this.deps.setPolicy?.(policy).catch((cause) =>
+      this.deps.log("Org sign-in: could not apply the organization's policy", {
+        cause: describe(cause),
+      }),
+    );
+  }
+
   private setProgress(progress: string | null): void {
     this.progress = progress;
     this.emit();
@@ -466,14 +542,18 @@ export class OrgSignInController {
           keySha256 = null;
         }
         provider = gateway.provider;
+        let keptOwnKey = false;
         if (gateway.api_key) {
-          await saveGatewayKey(host, provider, gateway.api_key, keySha256);
+          keptOwnKey = await saveGatewayKey(host, provider, gateway.api_key, keySha256);
           keySha256 = sha256Hex(gateway.api_key);
         } else if (localKey !== null && stored.provider === provider) {
           keySha256 = sha256Hex(localKey);
-          await repairGatewayKeyRef(host, provider, localKey, keySha256);
+          keptOwnKey = await repairGatewayKeyRef(host, provider, localKey, keySha256);
         } else {
           problems.push("The server did not send a model key for this computer.");
+        }
+        if (keptOwnKey) {
+          this.deps.log("Org sign-in: kept the existing key in phi's auth.json", { provider });
         }
         if (bootstrap.defaults) {
           const defaults = resolveDefaultModel(bootstrap.defaults);
@@ -558,8 +638,10 @@ export class OrgSignInController {
       modelCount: gateway?.models ? gateway.models.length : null,
       wroteHubConfig,
       lastSyncedAt: new Date().toISOString(),
+      policy: orgPolicyFromBootstrap(bootstrap.policy),
     };
     await this.persist();
+    await this.publishPolicy();
     return problems;
   }
 
@@ -641,9 +723,11 @@ export class OrgSignInController {
         modelCount: null,
         wroteHubConfig: false,
         lastSyncedAt: null,
+        policy: null,
       };
       await this.persist();
     }
+    await this.publishPolicy();
     this.credentialEnvironment = null;
     this.phase = "signed-out";
     this.error = error;

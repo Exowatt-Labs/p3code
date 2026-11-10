@@ -85,6 +85,14 @@ export interface PiProviderFlavor {
   readonly parseVersion: (output: string) => string | null;
   readonly isSupportedVersion: (version: string) => boolean;
   readonly noModelsMessage: string;
+  /**
+   * exowatt: the models to offer out of those found, read on every probe. `activeModel` is the
+   * runtime's own default (`provider/id`) when discovery reported it.
+   */
+  readonly selectModels?: (
+    models: ReadonlyArray<ServerProviderModel>,
+    context: { readonly activeModel: string | undefined },
+  ) => ReadonlyArray<ServerProviderModel>;
 }
 
 export const PI_PROVIDER_FLAVOR: PiProviderFlavor = {
@@ -113,18 +121,22 @@ interface PiDiscovery extends PiDiscoveredCommands {
   readonly authenticated: boolean;
   /** Pi's active model when Pi lists no model of its provider, so it cannot start a turn. */
   readonly unavailableActiveModel: { readonly provider: string; readonly id: string } | undefined;
+  /** exowatt: Pi's active model (its own default), as `provider/id`. */
+  readonly activeModel: string | undefined;
 }
 
 function piModelsFromSettings(
   customModels: ReadonlyArray<CustomModelSetting> | undefined,
   flavor: PiProviderFlavor,
   discovered: ReadonlyArray<ServerProviderModel> = [],
+  activeModel?: string,
 ): ReadonlyArray<ServerProviderModel> {
-  return providerModelsFromSettings(
+  const models = providerModelsFromSettings(
     [piDefaultModel(flavor), ...discovered],
     customModels ?? [],
     EMPTY_PI_MODEL_CAPABILITIES,
   );
+  return flavor.selectModels === undefined ? models : flavor.selectModels(models, { activeModel });
 }
 
 function parseDiscoveredModels(
@@ -236,6 +248,10 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
       activeModelId !== undefined &&
       !discoveredModels.some((model) => model.subProvider === activeProvider)
         ? { provider: activeProvider, id: activeModelId }
+        : undefined,
+    activeModel:
+      activeProvider !== undefined && activeModelId !== undefined
+        ? `${activeProvider}/${activeModelId}`
         : undefined,
   } satisfies PiDiscovery;
 }, Effect.scoped);
@@ -555,7 +571,12 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   }
 
   const discovery = discoveryExit.value.value;
-  const models = piModelsFromSettings(piSettings.customModels, flavor, discovery.models);
+  const models = piModelsFromSettings(
+    piSettings.customModels,
+    flavor,
+    discovery.models,
+    discovery.activeModel,
+  );
   const message = !discovery.authenticated
     ? flavor.noModelsMessage
     : discovery.unavailableActiveModel === undefined

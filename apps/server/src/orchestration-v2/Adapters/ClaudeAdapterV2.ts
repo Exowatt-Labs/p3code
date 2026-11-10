@@ -177,6 +177,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import {
+  claudeAuthFailureKind,
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
@@ -4101,11 +4102,22 @@ function gatewayCooldownResetAt(
     : undefined;
 }
 
+/** A failed result whose own text names a missing or expired Claude login (not a 403). */
+function isClaudeSignedOutResult(message: SDKResultMessage): boolean {
+  if (message.subtype === "success" && (!message.is_error || message.api_error_status === 403)) {
+    return false;
+  }
+  const text = message.subtype === "success" ? message.result : message.errors.join("\n");
+  return claudeAuthFailureKind(text) !== undefined;
+}
+
 function providerFailureFromResult(
   message: SDKResultMessage,
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  // The sign-in guidance outranks the CLI's own error list, which repeats its raw text.
+  authenticationFailure?: string,
 ): OrchestrationV2ProviderFailure | null {
   const gatewayResetAt =
     failureHint === undefined &&
@@ -4133,7 +4145,7 @@ function providerFailureFromResult(
     (message.subtype === "success" && message.api_error_status === 429) || usageLimited
       ? "usage_limit"
       : "provider_error";
-  const listedError = resultUserFacingError(message);
+  const listedError = authenticationFailure ?? resultUserFacingError(message);
   const apiErrorMessage =
     message.subtype === "success" &&
     message.terminal_reason === "api_error" &&
@@ -4852,6 +4864,8 @@ export interface ClaudeAdapterV2Options {
   readonly queryRunner: ClaudeAgentSdkQueryRunnerShape;
   readonly scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
+  /** A turn failed because Claude is signed out; must return without waiting on a re-check. */
+  readonly onAuthenticationFailure?: () => Effect.Effect<void>;
   readonly continuationRequests?: {
     readonly offer: (
       request: ProviderContinuationRequests.ProviderContinuationRequest,
@@ -10009,6 +10023,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (!isClaudeProviderContinuationTurn(context.input)) {
               yield* markAbsorbedWake(liveQuery.nativeThreadId);
             }
+            // Some CLI builds report an expired login only in the result, without an error frame.
+            if (
+              !interrupted &&
+              context.authenticationFailureMessage === undefined &&
+              isClaudeSignedOutResult(message)
+            ) {
+              context.authenticationFailureMessage = claudeSignedOutMessage({
+                configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+                cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
+              });
+            }
             const usageLimited =
               context.authenticationFailureMessage === undefined &&
               (context.rejectedRateLimitTypes.size > 0 ||
@@ -10058,7 +10083,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    permissionDenied ? undefined : context.authenticationFailureMessage,
                   );
+            const signedOut =
+              !interrupted &&
+              !permissionDenied &&
+              context.authenticationFailureMessage !== undefined &&
+              resultFailure !== null;
             const terminalFailure =
               resultFailure?.class === "usage_limit"
                 ? { ...resultFailure, resetAt: resetAt ?? resultFailure.resetAt ?? null }
@@ -10074,6 +10105,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               result: message,
               ...(terminalFailure === null ? {} : { failure: terminalFailure }),
             });
+            if (signedOut && adapterOptions.onAuthenticationFailure) {
+              yield* adapterOptions.onAuthenticationFailure();
+            }
           }
         });
 
@@ -12353,7 +12387,10 @@ export type ClaudeAdapterV2DriverEnv =
 export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
   function* (
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
-    hooks: Pick<ClaudeAdapterV2Options, "scopedLimitNames" | "onUsageLimits" | "modelCatalog"> = {},
+    hooks: Pick<
+      ClaudeAdapterV2Options,
+      "scopedLimitNames" | "onUsageLimits" | "onAuthenticationFailure" | "modelCatalog"
+    > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;
     const fileSystem = yield* FileSystem.FileSystem;
