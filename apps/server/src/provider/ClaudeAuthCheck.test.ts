@@ -245,7 +245,12 @@ describe("runClaudeAuthCheck", () => {
   it.effect("gives up after the timeout", () =>
     Effect.gen(function* () {
       const fiber = yield* check(["hang"]).pipe(Effect.forkChild);
-      yield* TestClock.adjust(CLAUDE_AUTH_CHECK_TIMEOUT_MS + 1_000);
+      // The check does real filesystem work before it arms its timeout, so a single clock
+      // jump can land first under load. Advance in steps, with real pauses, until it gives up.
+      for (let step = 0; step < 200 && fiber.pollUnsafe() === undefined; step++) {
+        yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+        yield* TestClock.adjust(CLAUDE_AUTH_CHECK_TIMEOUT_MS + 1_000);
+      }
       const { outcome } = yield* Fiber.join(fiber);
       assert.equal(outcome.status, "unknown");
       assert.equal(outcome.message, "Claude did not answer within 30 seconds.");
