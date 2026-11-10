@@ -76,8 +76,9 @@ Explicitly installing a speech model also retries the detector without waiting.
 On darwin-arm64 hosts (macOS 15+) whose server can resolve `p3-phonon-helper`,
 the catalog adds Phonon-2, a Core ML Parakeet derivative that runs on the Apple
 Neural Engine ([catalog.ts](../../apps/server/src/speech/exowatt/phonon/catalog.ts)).
-The desktop app passes the bundled helper in `P3_PHONON_HELPER_PATH`; a Linux or
-remote environment never lists it. Its loaded model has the same shape as the
+The desktop app passes the bundled helper in `P3_PHONON_HELPER_PATH`. Any client of
+such a server sees the row; a server on Linux, an Intel Mac or older macOS, or one
+without the helper, never lists it. Its loaded model has the same shape as the
 transcribe-cpp worker, so selection, unload timeout, interruption and streaming
 stay SpeechService's. It has no native streaming: a stream buffers audio, previews
 the first 30 seconds, and decodes the whole recording on finish. Hardware

@@ -29,6 +29,7 @@ const MIN_TRANSCRIBE_TIMEOUT_MS = 30_000;
 const PREVIEW_STEP_SAMPLES = 1.5 * SAMPLE_RATE;
 const PREVIEW_MAX_SAMPLES = 30 * SAMPLE_RATE;
 const STOP_GRACE_MS = 2_000;
+const RESET_WAIT_MS = 1_000;
 
 export async function loadPhononSpeechModel(input: {
   readonly modelDir: string;
@@ -41,6 +42,7 @@ export async function loadPhononSpeechModel(input: {
   const tempDir = NodePath.join(modelDir, ".p3-pcm");
   // A crashed earlier helper can leave clips behind.
   await NodeFSP.rm(tempDir, { recursive: true, force: true });
+  signal.throwIfAborted();
   const helper = input.startHelper(modelDir);
   const exited = new Promise<void>((resolve) => {
     if (!helper.isRunning) resolve();
@@ -56,7 +58,15 @@ export async function loadPhononSpeechModel(input: {
     throw error;
   }
 
-  const decode = async (pcm: Float32Array): Promise<string> => {
+  let inFlight: Promise<unknown> | undefined;
+  const decode = (pcm: Float32Array): Promise<string> => {
+    const pending = decodeNow(pcm);
+    inFlight = pending;
+    return pending.finally(() => {
+      if (inFlight === pending) inFlight = undefined;
+    });
+  };
+  const decodeNow = async (pcm: Float32Array): Promise<string> => {
     if (pcm.length === 0) return "";
     if (pcm.byteLength > PHONON_MAX_PCM_BYTES)
       throw new Error("Phonon-2 recordings are limited to ten minutes.");
@@ -131,8 +141,27 @@ export async function loadPhononSpeechModel(input: {
       clear();
       return decode(pcm);
     },
+    // A recording cancelled mid-preview must not leave a request whose deadline could stop the
+    // helper during the next one; like the native worker, wait briefly, then let the caller drop it.
     reset: async () => {
       clear();
+      const pending = inFlight;
+      if (!pending) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          pending.catch(() => undefined),
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("Phonon-2 stream reset timed out.")),
+              RESET_WAIT_MS,
+            );
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
     // Silence filtering is not offered: the helper already cuts long audio at pauses.
     transcribe: async (pcm: Float32Array) => ({ text: await decode(pcm) }),

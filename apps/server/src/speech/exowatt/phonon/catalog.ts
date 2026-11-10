@@ -111,6 +111,7 @@ export const makeExowattSpeechCatalog = Effect.gen(function* () {
       signal: AbortSignal,
       acceleration: string,
     ): Promise<LoadedSpeechModel> =>
+      // Phonon-2 has one backend; SpeechService's auto-to-CPU retry restarts its helper instead.
       definition.engine === "phonon-coreml" && helperPath
         ? loadPhononSpeechModel({
             modelDir: modelPath,

@@ -59,6 +59,7 @@ it("defaults a desktop first run to this machine and never overrides a saved cho
   {
     await using _screen = await render(<FirstRun firstRun={false} />);
   }
+  expect(mocks.choose).not.toHaveBeenCalled();
   setup({ capable: false });
   {
     await using _screen = await render(<FirstRun firstRun />);

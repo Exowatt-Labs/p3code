@@ -143,6 +143,32 @@ it("buffers a stream, previews it, decodes it whole on finish and cleans up its 
   expect(stop).toHaveBeenCalled();
 });
 
+it("fails a reset while a cancelled preview is still decoding, so the caller drops the helper", async () => {
+  vi.useFakeTimers();
+  try {
+    const modelDir = await makeTempDir();
+    tempDirs.push(modelDir);
+    const asked = Promise.withResolvers<void>();
+    const { helper } = fakeHelper(() => {
+      asked.resolve();
+      return new Promise<string>(() => {});
+    });
+    const loaded = await loadPhononSpeechModel({
+      modelDir,
+      signal: new AbortController().signal,
+      startHelper: () => helper,
+    });
+    await loaded.begin({ timestamps: "none" }, false);
+    void loaded.feed(new Float32Array(32_000)).catch(() => undefined);
+    await asked.promise;
+    const reset = expect(loaded.reset()).rejects.toThrow("reset timed out");
+    await vi.advanceTimersByTimeAsync(1_000);
+    await reset;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("stops a helper that never answers once the request deadline passes", async () => {
   vi.useFakeTimers();
   try {
