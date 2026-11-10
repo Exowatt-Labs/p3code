@@ -193,8 +193,10 @@ GitHub Actions. Check builds with `gh rr status|watch|logs|rerun`.
   desktop release workflows, `release.yml`), unused by P3. Upstream's `release.yml` remains on
   disk because an upstream test reads it, but is disabled in the Actions UI — leave it disabled
   after every merge from upstream.
-- Copilot code review and CodeQL are org-level rules, not repo workflows; they
-  do not block merge.
+- Copilot code review is retired (its org ruleset is disabled). Wingman
+  (`exowatt-wingman[bot]`) automatically reviews ready PRs after the newest push
+  settles (~5 min); it comments only and does not block merge. CodeQL remains
+  an org-level rule, not a repo workflow.
 
 ## Secrets
 
