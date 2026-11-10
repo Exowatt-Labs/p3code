@@ -24,7 +24,10 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
-    items: [],
+    items: [
+      "Phonon-2 is back for voice input on Apple silicon Macs: it is the recommended English model in Settings › Voice, transcribes on the Apple Neural Engine and is the fastest choice there. Download it once (about 330 MB, plus a minute of one-time preparation).",
+      "On the desktop app, voice input now transcribes on this Mac until you choose otherwise, so your audio stays on the device. If you picked another environment, Settings › Voice offers Use this Mac when this Mac can run Phonon-2.",
+    ],
   },
   {
     version: "0.1.8-exowatt.1013",

@@ -24,14 +24,10 @@ import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
 import { makeSpeechTextCorrector, normalizeSpeechCustomWords } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
-import {
-  DEFAULT_SPEECH_MODEL_ID,
-  effectiveSpeechLanguage,
-  getSpeechModel,
-  SPEECH_MODELS,
-  type SpeechModel,
-} from "./model.ts";
-import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
+import { effectiveSpeechLanguage, type SpeechModel } from "./model.ts";
+import { listNativeSpeechGpuDevices, type loadNativeSpeechModel } from "./native.ts";
+// exowatt: the catalog adds Phonon-2 (phonon-coreml engine) on Apple silicon hosts.
+import { makeExowattSpeechCatalog } from "./exowatt/phonon/catalog.ts";
 import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
@@ -176,6 +172,14 @@ const make = Effect.gen(function* () {
   const unsupportedReason = isSpeechPlatformSupported(platform, architecture, libc)
     ? null
     : `voice transcription is not available on ${platform}-${architecture}`;
+  // exowatt: upstream's catalog names, bound to this host's catalog.
+  const speechCatalog = yield* makeExowattSpeechCatalog;
+  const {
+    models: SPEECH_MODELS,
+    getSpeechModel,
+    defaultModelId: DEFAULT_SPEECH_MODEL_ID,
+    load: loadSpeechModel,
+  } = speechCatalog;
 
   let model: LoadedModel | undefined;
   let loadedModelId: string | undefined;
@@ -368,7 +372,7 @@ const make = Effect.gen(function* () {
     if (loading) return loading;
     await disposeModel();
     signal.throwIfAborted();
-    const pending = loadNativeSpeechModel(modelPath, signal, undefined, acceleration).then(
+    const pending = loadSpeechModel(definition, modelPath, signal, acceleration).then(
       async (loaded) => {
         if (closing || signal.aborted) {
           await loaded.dispose();
@@ -425,6 +429,12 @@ const make = Effect.gen(function* () {
 
   const readSettings = (operation: string) =>
     serverSettings.getSettings.pipe(
+      // exowatt: an untouched Parakeet default reads as Phonon-2 where it runs.
+      Effect.flatMap((settings) =>
+        speechCatalog.withEffectiveModel(settings, store.isReady, (speechModelId) =>
+          serverSettings.updateSettings({ speechModelId }),
+        ),
+      ),
       Effect.tap((settings) =>
         Effect.sync(() => {
           if (settings.speechModelId !== autoCpuModel || settings.speechAcceleration !== "auto")

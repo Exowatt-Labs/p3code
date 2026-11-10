@@ -17,6 +17,8 @@ export type SpeechModel = {
   readonly supportsStreaming: boolean;
   readonly supportsLanguageDetection: boolean;
   readonly supportsTranslation: boolean;
+  /** Exowatt: the speech engine; absent means upstream's transcribe-cpp GGUF engine. */
+  readonly engine?: "phonon-coreml";
 };
 
 // Scores remain required by the wire schema but are not displayed.

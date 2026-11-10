@@ -194,7 +194,9 @@ and use **Attach again** or remove the missing file before sending.
 
 Use the composer's microphone or `mod+shift+d` to dictate into your draft. Audio
 is transcribed on an environment you choose in **Settings → Voice**; nothing is
-sent until you choose one. See [Voice input](./voice-input.md).
+sent until you choose one; the desktop app starts with this computer, so audio
+stays on it. On Apple silicon Macs, Phonon-2 is the fastest English model. See
+[Voice input](./voice-input.md).
 
 ## Voice input on mobile
 

@@ -59,7 +59,8 @@ import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
-import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
+// exowatt: upstream SpeechModelStore plus the Phonon-2 (phonon-coreml) model folder.
+import * as PhononModelStore from "./speech/exowatt/phonon/PhononModelStore.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
 import { speechHttpApiLayer } from "./speech/http.ts";
@@ -880,7 +881,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     SpeechService.layer.pipe(
       Layer.provide(layerServerSettings),
-      Layer.provide(SpeechModelStore.layer),
+      Layer.provide(PhononModelStore.layer),
     ),
   ),
   Layer.provide(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),

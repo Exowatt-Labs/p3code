@@ -51,3 +51,6 @@ node_modules/
 
 # Exowatt: packed dev server tarballs for "Push dev server to this host"
 apps/desktop/dev-resources/
+
+# Swift package builds (native/phonon-helper)
+native/**/.build/
