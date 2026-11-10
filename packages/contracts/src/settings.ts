@@ -1985,6 +1985,10 @@ export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
   `${organization === undefined ? "Your organization" : `${organization}'s`} policy does not allow the ${label} provider.`;
 
+/** exowatt: "Exowatt hasn't enabled Claude in P3 Code. Ask a P3 Cloud admin." */
+export const orgDisallowedProviderMessage = (organization: string | undefined, label: string) =>
+  `${organization ?? "Your organization"} hasn't enabled ${label} in P3 Code. Ask a P3 Cloud admin.`;
+
 export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(
   "ServerSettingsError",
   {
@@ -1997,6 +2001,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
     managedBy: Schema.optional(Schema.String),
     /** For `use-disallowed-provider`: the provider's name as users know it. */
     providerLabel: Schema.optional(Schema.String),
+    /** exowatt: for `use-disallowed-provider`, the organization's P3 Cloud policy left it out. */
+    deniedByOrganization: Schema.optional(Schema.Boolean),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -2005,10 +2011,11 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
     }
     if (this.operation === "use-disallowed-provider") {
-      return disallowedProviderMessage(
-        this.managedBy,
-        this.providerLabel ?? this.providerInstanceId ?? "this",
-      );
+      return (
+        this.deniedByOrganization === true
+          ? orgDisallowedProviderMessage
+          : disallowedProviderMessage
+      )(this.managedBy, this.providerLabel ?? this.providerInstanceId ?? "this");
     }
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;

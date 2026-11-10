@@ -1240,6 +1240,14 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
       },
     }),
+    verifyProviderAuth: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:provider:verify-auth",
+      tag: WS_METHODS.providerVerifyAuth,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
+      },
+    }),
     respondProviderAuth: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:provider:auth-respond",
       tag: WS_METHODS.providerAuthRespond,

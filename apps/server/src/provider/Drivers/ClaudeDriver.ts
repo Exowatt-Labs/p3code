@@ -1,5 +1,6 @@
 import { ClaudeSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -56,10 +57,15 @@ import {
 } from "./ClaudeHome.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+import { runClaudeAuthCheck, type ClaudeAuthCheckResult } from "../ClaudeAuthCheck.ts";
+import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import type { ServerProviderDraft } from "@t3tools/provider-core/server/snapshotProbe";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
+// exowatt: while a sign-in check has failed, status refreshes re-check at most this often.
+const SIGNED_OUT_RECHECK_MS = 15_000;
 
 const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilitiesProbe => {
   const result = { ...capabilities };
@@ -145,6 +151,22 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       continuationGroupKey,
     });
 
+    // exowatt: the status probe reads an expired OAuth login as signed in. A failed sign-in check
+    // (one real prompt) is kept here and overrides the probe until a check passes.
+    const signedOutCheck = yield* Ref.make<
+      { readonly message: string; readonly checkedAtMillis: number } | undefined
+    >(undefined);
+    const runAuthCheck = runClaudeAuthCheck({
+      settings: effectiveConfig,
+      environment: processEnv,
+      cwd: stateDir,
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    const instanceScope = yield* Effect.scope;
+
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
     const orchestrationAdapter = yield* createClaudeAdapterV2(
       {
@@ -158,6 +180,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       {
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+        // A turn that failed signed out re-checks, so onboarding and Settings show the sign-in.
+        onAuthenticationFailure: () =>
+          verifyAuth.pipe(Effect.ignore, Effect.forkIn(instanceScope), Effect.asVoid),
         modelCatalog,
       },
     ).pipe(
@@ -235,6 +260,53 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.map((result) => result.capabilities),
     );
 
+    const recordAuthCheck = Effect.fn("ClaudeDriver.recordAuthCheck")(function* (
+      result: ClaudeAuthCheckResult,
+    ) {
+      if (result.status === "unauthenticated") {
+        const checkedAtMillis = yield* Clock.currentTimeMillis;
+        yield* Ref.set(signedOutCheck, { message: result.message, checkedAtMillis });
+        // The cached probe still says signed in; drop it so the next status probe asks again.
+        yield* Cache.invalidateAll(capabilitiesProbeCache);
+      } else if (result.status === "authenticated") {
+        yield* Ref.set(signedOutCheck, undefined);
+      }
+    });
+
+    const applySignedOutCheck = Effect.fn("ClaudeDriver.applySignedOutCheck")(function* (
+      provider: ServerProviderDraft,
+    ) {
+      // Claude Code has no `auth logout` in P3, so it keeps its own login; P3 only signs in.
+      const withSetup: ServerProviderDraft = {
+        ...provider,
+        setup: { canInstall: false, ...provider.setup, canAuthenticate: true },
+        auth: { ...provider.auth, canLogout: false },
+      };
+      if (!provider.enabled || !provider.installed) return withSetup;
+      if (provider.auth.status === "unauthenticated") {
+        yield* Ref.set(signedOutCheck, undefined);
+        return withSetup;
+      }
+      let signedOut = yield* Ref.get(signedOutCheck);
+      if (signedOut === undefined) return withSetup;
+      if ((yield* Clock.currentTimeMillis) - signedOut.checkedAtMillis > SIGNED_OUT_RECHECK_MS) {
+        yield* recordAuthCheck(yield* runAuthCheck);
+        signedOut = yield* Ref.get(signedOutCheck);
+        if (signedOut === undefined) return withSetup;
+      }
+      return {
+        ...withSetup,
+        status: "error",
+        auth: {
+          status: "unauthenticated",
+          canLogout: false,
+          ...(provider.auth.type ? { type: provider.auth.type } : {}),
+          ...(provider.auth.label ? { label: provider.auth.label } : {}),
+        },
+        message: signedOut.message,
+      } satisfies ServerProviderDraft;
+    });
+
     const checkProvider = catalogService.refreshInBackground.pipe(
       Effect.andThen(
         modelCatalog.pipe(
@@ -254,6 +326,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 ),
             ),
           ),
+          Effect.flatMap(applySignedOutCheck),
           Effect.tap((provider) =>
             provider.auth.status === "unauthenticated"
               ? Cache.invalidateAll(capabilitiesProbeCache)
@@ -301,6 +374,33 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             cause,
           }),
       ),
+    );
+
+    // exowatt: one real prompt; a change of sign-in refreshes the provider snapshot.
+    const verifyAuth = Effect.gen(function* () {
+      const before = (yield* snapshot.getSnapshot).auth.status;
+      const result = yield* runAuthCheck;
+      yield* recordAuthCheck(result);
+      if (
+        (result.status === "unauthenticated" && before !== "unauthenticated") ||
+        (result.status === "authenticated" && before === "unauthenticated")
+      ) {
+        yield* snapshot.refresh.pipe(Effect.ignore, Effect.forkIn(instanceScope));
+      }
+      const current = yield* snapshot.getSnapshot;
+      return result.status === "authenticated" && current.auth.email
+        ? { ...result, message: `Signed in to Claude as ${current.auth.email}.` }
+        : result;
+    });
+    const auth = yield* makeClaudeAuth({
+      instanceId,
+      settings: effectiveConfig,
+      environment: processEnv,
+      cwd: stateDir,
+      verify: verifyAuth,
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(Path.Path, path),
     );
 
     // Same rules as Codex: serialised on the config directory that holds the
@@ -387,6 +487,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ),
       orchestrationAdapter,
       textGeneration,
+      auth,
       consumeResetCredit,
     } satisfies ProviderInstance;
   }),

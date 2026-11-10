@@ -152,6 +152,7 @@ import {
   WsOrgSignInCancelRpc,
   WsOrgSignInRefreshRpc,
   WsOrgSignInSignOutRpc,
+  type ManagedPolicySummary,
 } from "@t3tools/contracts";
 // exowatt: per-thread Font Awesome icons.
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
@@ -371,7 +372,12 @@ export const withLateConfigDiscovery = <E, R>(
   launcher: EditorDiscovery,
   remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"],
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
+  // exowatt: the organization's P3 Cloud policy can change while a client is connected.
+  managedPolicy: Stream.Stream<ManagedPolicySummary | undefined> = Stream.empty,
 ) => {
+  const lateManagedPolicy = managedPolicy.pipe(
+    Stream.map((summary) => ({ type: "managedPolicyResolved" as const, managedPolicy: summary })),
+  );
   const lateEditorConfig = Stream.fromEffect(launcher.resolveAvailableEditors()).pipe(
     Stream.filter(
       (editors) =>
@@ -405,7 +411,10 @@ export const withLateConfigDiscovery = <E, R>(
 
   return Stream.merge(
     liveUpdates,
-    Stream.merge(lateEditorConfig, Stream.merge(lateRemoteOpenTargets, lateDirectEndpoints)),
+    Stream.merge(
+      lateEditorConfig,
+      Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateManagedPolicy)),
+    ),
   ).pipe(
     Stream.mapAccum(
       (): ClientServerConfig => config,
@@ -430,6 +439,17 @@ export const withLateConfigDiscovery = <E, R>(
               return [current, []];
             }
             const next = { ...current, directEndpoints: event.endpoints };
+            return [next, [{ version: 1, type: "snapshot", config: next }]];
+          }
+          case "managedPolicyResolved": {
+            if (JSON.stringify(current.managedPolicy) === JSON.stringify(event.managedPolicy)) {
+              return [current, []];
+            }
+            const { managedPolicy: _previous, ...rest } = current;
+            const next =
+              event.managedPolicy === undefined
+                ? rest
+                : { ...rest, managedPolicy: event.managedPolicy };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "keybindingsUpdated":
@@ -2758,6 +2778,8 @@ export const layerWsRpc = (
         [WS_METHODS.providerAuthLogout]: (input) => providerAuth.logout(input),
         [WS_METHODS.providerAuthSubscribe]: (input) =>
           providerAuth.subscribe(input, currentSessionId),
+        // exowatt: the onboarding sign-in check (one real prompt, not the status probe).
+        [WS_METHODS.providerVerifyAuth]: (input) => providerAuth.verify(input),
         [WS_METHODS.providerInstallStart]: (input) => providerInstallation.start(input),
         [WS_METHODS.providerInstallCancel]: (input) => providerInstallation.cancel(input),
         [WS_METHODS.providerInstallSubscribe]: (input) => providerInstallation.subscribe(input),
@@ -3522,6 +3544,11 @@ export const layerWsRpc = (
                     resolveTargets: () => Fiber.join(remoteTargets),
                   },
                   { resolve: () => Fiber.join(directResult) },
+                  // exowatt: starts with the current policy, so a change before this runs counts.
+                  Stream.concat(
+                    Stream.fromEffect(Effect.sync(() => serverSettings.managedPolicy)),
+                    serverSettings.managedPolicyChanges ?? Stream.empty,
+                  ),
                 ),
               );
             }),

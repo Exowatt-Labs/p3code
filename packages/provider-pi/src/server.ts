@@ -20,6 +20,7 @@ export {
   type PiProviderFlavor,
 } from "./server/status.ts";
 export { makePiTextGeneration } from "./server/textGeneration.ts";
+export { EMPTY_PI_MODEL_CAPABILITIES } from "./server/thinkingCapabilities.ts";
 export { piRecordField, piRecordNumber, piRecordString, type PiRpcRecord } from "./server/rpc.ts";
 export {
   PHI_HELPER_MCP_CONFIG_PATH,

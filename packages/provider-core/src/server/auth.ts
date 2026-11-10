@@ -3,6 +3,7 @@ import type {
   ChatGptTransferredProfile,
   ProviderAuthRespondInput,
   ProviderAuthState,
+  ProviderAuthVerification,
   ProviderSetupError,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
@@ -55,4 +56,6 @@ export interface ProviderAuthController {
   ) => Effect.Effect<ProviderAuthState, ProviderSetupError>;
   readonly subscribe: (ownerSessionId: string) => Stream.Stream<ProviderAuthState>;
   readonly isLogoutPrompt?: (text: string, hasAttachments: boolean) => boolean;
+  /** Check the sign-in with a real request; a provider whose probe cannot tell an expired login. */
+  readonly verify?: Effect.Effect<ProviderAuthVerification, ProviderSetupError>;
 }

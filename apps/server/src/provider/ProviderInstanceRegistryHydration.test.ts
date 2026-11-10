@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  type ManagedPolicySummary,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -9,14 +10,22 @@ import {
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
+import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import { disallowedDriverReason } from "../policy/managedProviders.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import {
+  makeProviderInstanceRegistry,
+  ProviderInstanceRegistry,
+} from "./ProviderInstanceRegistry.ts";
 import {
   DEV_REPLAY_INSTANCE_ID,
   deriveProviderInstanceConfigMap,
@@ -166,8 +175,11 @@ describe("layerSettingsWatcher", () => {
         reconcile: () => Queue.offer(reconciled, undefined),
         reloadSecrets: () => Effect.sync(() => void reloads++),
       });
+      const registry = Layer.mock(ProviderInstanceRegistry)({ listInstances: Effect.succeed([]) });
       yield* Layer.build(
-        layerSettingsWatcher(Stream.fromQueue(changes), initial).pipe(Layer.provide(mutator)),
+        layerSettingsWatcher(Stream.fromQueue(changes), initial).pipe(
+          Layer.provide(Layer.merge(mutator, registry)),
+        ),
       );
       return {
         reloads: () => reloads,
@@ -209,5 +221,109 @@ describe("layerSettingsWatcher", () => {
 
         expect(reloads()).toBe(1);
       }).pipe(Effect.scoped, Effect.provide(ServerSettingsService.layerTest())),
+  );
+});
+
+describe("layerSettingsWatcher under a policy that changes", () => {
+  const codexId = ProviderInstanceId.make("codex");
+  const allowing = (drivers: ReadonlyArray<string>): ManagedPolicySummary => ({
+    organization: "Exowatt",
+    lockedSettings: [],
+    limits: {
+      providers: {
+        allowedDrivers: drivers as never,
+        orgAllowedDrivers: drivers as never,
+      },
+    },
+  });
+
+  effectIt.effect("closes a running provider the policy now leaves out and restores it after", () =>
+    Effect.gen(function* () {
+      let policy: ManagedPolicySummary | undefined = undefined;
+      let created = 0;
+      let closed = 0;
+      const fakeCodex: AnyProviderDriver<never> = {
+        driverKind: ProviderDriverKind.make("codex"),
+        metadata: { displayName: "Codex" },
+        configSchema: Schema.Unknown,
+        defaultConfig: () => ({}),
+        create: (input) =>
+          Effect.gen(function* () {
+            created++;
+            yield* Effect.addFinalizer(() => Effect.sync(() => void closed++));
+            return {
+              instanceId: input.instanceId,
+              driverKind: ProviderDriverKind.make("codex"),
+              enabled: input.enabled,
+            } as unknown as ProviderInstance;
+          }),
+      };
+      const settings = DEFAULT_SERVER_SETTINGS;
+      const configMap = deriveProviderInstanceConfigMap(settings);
+      const { registry, mutator } = yield* makeProviderInstanceRegistry({
+        drivers: [fakeCodex],
+        configMap,
+        // As hydration does: the reason is read per build.
+        blockedReason: (driver) => disallowedDriverReason(policy, driver),
+      }).pipe(
+        Effect.provideService(
+          SecretResolver.SecretResolver,
+          {} as SecretResolver.SecretResolver["Service"],
+        ),
+      );
+      expect(yield* registry.getInstance(codexId)).toBeDefined();
+
+      const base = yield* ServerSettingsService;
+      const serverSettings = ServerSettingsService.of({
+        ...base,
+        get managedPolicy() {
+          return policy;
+        },
+      });
+      const changes = yield* Queue.unbounded<ServerSettings>();
+      const reconciled = yield* Queue.unbounded<void>();
+      const watchedMutator = ProviderInstanceRegistryMutator.of({
+        ...mutator,
+        reconcile: (map) =>
+          mutator.reconcile(map).pipe(Effect.andThen(Queue.offer(reconciled, undefined))),
+      });
+      yield* Layer.build(
+        layerSettingsWatcher(Stream.fromQueue(changes), settings).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(ProviderInstanceRegistryMutator, watchedMutator),
+              Layer.succeed(ProviderInstanceRegistry, registry),
+              Layer.succeed(ServerSettingsService, serverSettings),
+            ),
+          ),
+        ),
+      );
+      // Each reconcile the watcher runs is a milestone; wait on those until the check holds.
+      const eventually = (check: Effect.Effect<boolean>) =>
+        Effect.gen(function* () {
+          while (!(yield* check)) yield* Queue.take(reconciled);
+        });
+
+      // The organization turns Codex off: the running instance closes and shows why.
+      policy = allowing(["phi"]);
+      yield* Queue.offer(changes, settings);
+      yield* eventually(
+        registry.listUnavailable.pipe(
+          Effect.map((unavailable) => unavailable.some((p) => p.instanceId === codexId)),
+        ),
+      );
+      expect(yield* registry.getInstance(codexId)).toBeUndefined();
+      expect(closed).toBe(1);
+      const blocked = (yield* registry.listUnavailable).find((p) => p.instanceId === codexId);
+      expect(blocked?.unavailableReason).toBe(
+        "Exowatt hasn't enabled Codex in P3 Code. Ask a P3 Cloud admin.",
+      );
+
+      // And back on: it runs again without a restart.
+      policy = allowing(["phi", "codex"]);
+      yield* Queue.offer(changes, settings);
+      yield* eventually(registry.getInstance(codexId).pipe(Effect.map((i) => i !== undefined)));
+      expect(created).toBe(2);
+    }).pipe(Effect.scoped, Effect.provide(ServerSettingsService.layerTest())),
   );
 });

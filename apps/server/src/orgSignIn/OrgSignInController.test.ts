@@ -13,13 +13,22 @@ import {
   startFakeConnectServer,
 } from "./fakeConnectServer.testkit.ts";
 import {
+  BUILT_IN_ORG_POLICY,
   BUILT_IN_ORG_SIGN_IN,
   OrgSignInController,
   type OrgSignInControllerDeps,
+  type OrgProviderPolicy,
+  orgPolicyFromBootstrap,
   resolveOrgSignInServer,
+  storedOrgPolicy,
 } from "./OrgSignInController.ts";
 import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
-import { keychainKeyRef, type OrgSignInHost, resolveDefaultModel } from "./orgSignInMachine.ts";
+import {
+  decodeBootstrap,
+  keychainKeyRef,
+  type OrgSignInHost,
+  resolveDefaultModel,
+} from "./orgSignInMachine.ts";
 
 interface Harness {
   readonly controller: OrgSignInController;
@@ -33,6 +42,9 @@ interface Harness {
   readonly mcp: Array<{ name: string; url: string }>;
   readonly defaults: Array<[string, string]>;
   readonly phiPaths: string[];
+  /** Every policy sign-in reported, in order. */
+  readonly policies: Array<OrgProviderPolicy | null>;
+  readonly logs: string[];
 }
 
 let fake: FakeConnectServer;
@@ -66,6 +78,8 @@ async function makeHarness(
   const mcp: Harness["mcp"] = [];
   const defaults: Harness["defaults"] = [];
   const phiPaths: string[] = [];
+  const policies: Harness["policies"] = [];
+  const logs: string[] = [];
   let phiInstalled = options.phiOnPath ?? true;
   const installedPhi = NodePath.join(home, ".local", "bin", "phi");
 
@@ -150,7 +164,12 @@ async function makeHarness(
       defaults.push([instanceId, model]);
     },
     randomId: () => "device-1",
-    log: () => undefined,
+    log: (message) => {
+      logs.push(message);
+    },
+    setPolicy: async (policy) => {
+      policies.push(policy);
+    },
     pollIntervalMs: () => 5,
   };
   return {
@@ -165,6 +184,8 @@ async function makeHarness(
     mcp,
     defaults,
     phiPaths,
+    policies,
+    logs,
   };
 }
 
@@ -374,23 +395,17 @@ describe("OrgSignInController", () => {
     expect(harness.saved.value).toContain("device-1");
   });
 
-  it("sign out revokes on the server, keeps the person's own hub login and backs up their key", async () => {
+  it("sign out revokes on the server and keeps the person's own hub login and key", async () => {
     const harness = await makeHarness();
     await NodeFSP.mkdir(harness.agentDir, { recursive: true });
     const ownHub = { url: "https://hub.example.com", token: `phk_${"b".repeat(40)}` };
     await NodeFSP.writeFile(NodePath.join(harness.agentDir, "hub.json"), JSON.stringify(ownHub));
-    await NodeFSP.writeFile(
-      NodePath.join(harness.agentDir, "auth.json"),
-      JSON.stringify({
-        acme: { type: "api_key", key: "sk-their-own" },
-        other: { type: "api_key", key: "x" },
-      }),
-    );
+    const ownAuth = {
+      acme: { type: "api_key", key: "sk-their-own" },
+      other: { type: "api_key", key: "x" },
+    };
+    await NodeFSP.writeFile(NodePath.join(harness.agentDir, "auth.json"), JSON.stringify(ownAuth));
     await signIn(harness);
-    const backups = (await NodeFSP.readdir(harness.agentDir)).filter((name) =>
-      name.startsWith("auth.json.bak-p3-sign-in-"),
-    );
-    expect(backups).toHaveLength(1);
 
     const status = await harness.controller.signOut();
 
@@ -402,9 +417,55 @@ describe("OrgSignInController", () => {
       body: { device_id: "device-1" },
     });
     expect(await readJson(NodePath.join(harness.agentDir, "hub.json"))).toEqual(ownHub);
-    expect(await readJson(NodePath.join(harness.agentDir, "auth.json"))).toEqual({
-      other: { type: "api_key", key: "x" },
+    expect(await readJson(NodePath.join(harness.agentDir, "auth.json"))).toEqual(ownAuth);
+    expect(harness.secrets.size).toBe(0);
+  });
+
+  it("keeps a key the person set up for the gateway provider and still applies the rest", async () => {
+    const harness = await makeHarness();
+    await NodeFSP.mkdir(harness.agentDir, { recursive: true });
+    const authPath = NodePath.join(harness.agentDir, "auth.json");
+    const own = { type: "api_key", key: "sk-their-own" };
+    await NodeFSP.writeFile(authPath, JSON.stringify({ acme: own }));
+    const bootstraps = () =>
+      fake.requests.filter((request) => request.path === "/api/connect/bootstrap");
+
+    const status = await signIn(harness);
+
+    expect(status).toMatchObject({ phase: "ready", error: null });
+    expect((await readJson(authPath)).acme).toEqual(own);
+    expect(
+      (await NodeFSP.readdir(harness.agentDir)).some((name) => name.startsWith("auth.json.bak-")),
+    ).toBe(false);
+    expect(harness.logs).toContain("Org sign-in: kept the existing key in phi's auth.json");
+    // Models and defaults still arrive.
+    expect(await readJson(NodePath.join(harness.agentDir, "settings.json"))).toEqual({
+      defaultProvider: "acme",
+      defaultModel: "opus",
     });
+    expect(harness.defaults).toEqual([["phi", "acme/opus"]]);
+
+    // P3's own key waits in its secrets, so the next sync re-uses it instead of asking again.
+    const issued = fake.issuedKeySha256;
+    await harness.controller.refresh();
+    expect(bootstraps().at(-1)?.body.key_sha256).toBe(issued);
+    expect(fake.issuedKeySha256).toBe(issued);
+    expect((await readJson(authPath)).acme).toEqual(own);
+  });
+
+  it("replaces the key it wrote itself when the server sends a new one", async () => {
+    const harness = await makeHarness();
+    await signIn(harness);
+    const authPath = NodePath.join(harness.agentDir, "auth.json");
+    expect((await readJson(authPath)).acme).toEqual({ type: "api_key", key: "sk-test-key-0001" });
+
+    // The server rotates the key.
+    fake.issuedKeySha256 = null;
+    fake.nextKey = "sk-test-key-0002";
+    await harness.controller.refresh();
+
+    expect((await readJson(authPath)).acme).toEqual({ type: "api_key", key: "sk-test-key-0002" });
+    expect(harness.logs).not.toContain("Org sign-in: kept the existing key in phi's auth.json");
   });
 
   it("installs Phi when it is missing and points P3 at it", async () => {
@@ -497,6 +558,123 @@ describe("OrgSignInController", () => {
     expect(await readJson(NodePath.join(harness.agentDir, "settings.json"))).toEqual({
       defaultModel: "x",
       theme: "dark",
+    });
+  });
+
+  it("decodes a bootstrap from a P3 Cloud too old to send a policy", () => {
+    const old = {
+      status: "ready",
+      person: { email: "ada@example.com" },
+      gateway: { provider: "acme", base_url: "https://gw.example", models: ["opus"] },
+      defaults: { provider: "acme", model: "opus" },
+      refresh_after_seconds: 86_400,
+    };
+    const decoded = decodeBootstrap(old);
+    expect(decoded.policy).toBeUndefined();
+    expect(orgPolicyFromBootstrap(decoded.policy)).toBeNull();
+    expect(orgPolicyFromBootstrap(decodeBootstrap({ ...old, policy: null }).policy)).toBeNull();
+
+    // Keys this build does not know, inside the policy or beside it, are ignored.
+    const withPolicy = decodeBootstrap({
+      ...old,
+      something_new: { a: 1 },
+      policy: {
+        schema_version: 1,
+        providers: { allowed: ["claudeAgent", "notAProvider"], also: true },
+        phi_models: { allowed: ["exowatt/sonnet", "exowatt/opus", " "] },
+        default_model: "exowatt/opus",
+        fingerprint: "sha256:abc",
+        future: "field",
+      },
+    });
+    expect(orgPolicyFromBootstrap(withPolicy.policy)).toEqual({
+      providers: ["phi", "claudeAgent", "notAProvider"],
+      phiModels: ["exowatt/sonnet", "exowatt/opus"],
+      defaultModel: "exowatt/opus",
+      fingerprint: "sha256:abc",
+    });
+    // Every field may be missing or null, and an empty model list restricts nothing.
+    expect(
+      orgPolicyFromBootstrap(
+        decodeBootstrap({ ...old, policy: { providers: null, phi_models: { allowed: [] } } })
+          .policy,
+      ),
+    ).toEqual({ ...BUILT_IN_ORG_POLICY });
+  });
+
+  it("applies the organization's policy, keeps it for offline restarts and drops it on sign-out", async () => {
+    fake.policy = {
+      schema_version: 1,
+      providers: { allowed: ["phi", "claudeAgent"] },
+      phi_models: { allowed: ["acme/opus", "acme/sonnet"] },
+      default_model: "acme/sonnet",
+      fingerprint: "sha256:1",
+    };
+    const expected: OrgProviderPolicy = {
+      providers: ["phi", "claudeAgent"],
+      phiModels: ["acme/opus", "acme/sonnet"],
+      defaultModel: "acme/sonnet",
+      fingerprint: "sha256:1",
+    };
+    const harness = await makeHarness();
+    await harness.controller.init();
+    expect(harness.policies).toEqual([null]);
+    await signIn(harness);
+    expect(harness.policies.at(-1)).toEqual(expected);
+    expect(storedOrgPolicy(harness.saved.value, fake.url)).toEqual(expected);
+    // Only for the server it was signed in to.
+    expect(storedOrgPolicy(harness.saved.value, "https://other.example")).toBeNull();
+
+    // Offline restart: the stored policy applies before (and without) a sync.
+    harness.controller.dispose();
+    fake.bootstrapStatus = 503;
+    const restarted = await makeHarness({ stored: harness.saved.value });
+    await restarted.controller.init();
+    expect(restarted.policies).toEqual([expected]);
+    expect((await restarted.controller.refresh()).error).toContain("key service down");
+    expect(restarted.policies).toEqual([expected]);
+
+    // The server changes it.
+    fake.bootstrapStatus = 200;
+    fake.policy = { providers: { allowed: ["phi"] } };
+    await restarted.controller.refresh();
+    expect(restarted.policies.at(-1)).toEqual({
+      providers: ["phi"],
+      phiModels: null,
+      defaultModel: null,
+      fingerprint: null,
+    });
+
+    await restarted.controller.signOut();
+    expect(restarted.policies.at(-1)).toBeNull();
+    expect(storedOrgPolicy(restarted.saved.value, fake.url)).toBeNull();
+    restarted.controller.dispose();
+  });
+
+  it("drops the organization's policy when the server ends the sign-in", async () => {
+    fake.policy = { providers: { allowed: ["claudeAgent"] } };
+    const harness = await makeHarness();
+    await signIn(harness);
+    expect(harness.policies.at(-1)?.providers).toEqual(["phi", "claudeAgent"]);
+
+    fake.bootstrapStatus = 401;
+    await harness.controller.refresh();
+
+    expect(harness.policies.at(-1)).toBeNull();
+    expect(storedOrgPolicy(harness.saved.value, fake.url)).toBeNull();
+  });
+
+  it("falls back to the built-in policy with a P3 Cloud that sends none", async () => {
+    const harness = await makeHarness();
+    const status = await signIn(harness);
+    expect(status.phase).toBe("ready");
+    expect(harness.policies.every((policy) => policy === null)).toBe(true);
+    expect(storedOrgPolicy(harness.saved.value, fake.url)).toBeNull();
+    expect(BUILT_IN_ORG_POLICY).toEqual({
+      providers: ["phi"],
+      phiModels: null,
+      defaultModel: null,
+      fingerprint: null,
     });
   });
 

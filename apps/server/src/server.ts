@@ -33,6 +33,7 @@ import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsPresencePublisher from "./feads/FeadsPresencePublisher.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as OrgSignIn from "./orgSignIn/OrgSignIn.ts";
+import * as OrgPolicy from "./policy/OrgPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as ServerConfig from "./config.ts";
 import { withUntracedRequests } from "./http.ts";
@@ -279,6 +280,8 @@ const layerPtyAdapter = NodePtyAdapter.layer;
 
 const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
+  // exowatt: the organization's P3 Cloud provider policy, laid over the machine policy.
+  Layer.provideMerge(OrgPolicy.layer.pipe(Layer.provide(ServerSecretStore.layer))),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );

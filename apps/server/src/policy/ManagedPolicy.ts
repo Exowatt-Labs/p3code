@@ -152,7 +152,9 @@ function summarizeLimits(
     ...(webhookTasks === undefined ? {} : { webhookTasks }),
     ...(telemetry === undefined ? {} : { telemetry }),
     ...(browserCookieImport === undefined ? {} : { browserCookieImport }),
-    ...(providers?.allowedDrivers === undefined && Object.keys(lockedInstanceFields).length === 0
+    ...(providers?.allowedDrivers === undefined &&
+    providers?.allowedModels === undefined &&
+    Object.keys(lockedInstanceFields).length === 0
       ? {}
       : {
           providers: {
@@ -160,6 +162,9 @@ function summarizeLimits(
               ? {}
               : { allowedDrivers: providers.allowedDrivers }),
             ...(Object.keys(lockedInstanceFields).length === 0 ? {} : { lockedInstanceFields }),
+            ...(providers?.allowedModels === undefined
+              ? {}
+              : { allowedModels: providers.allowedModels }),
           },
         }),
     ...(updates === undefined
