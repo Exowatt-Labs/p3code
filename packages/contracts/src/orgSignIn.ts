@@ -22,6 +22,8 @@ export type OrgSignInPhase = typeof OrgSignInPhase.Type;
 export const OrgSignInPerson = Schema.Struct({
   email: Schema.String,
   displayName: Schema.String,
+  /** An https profile picture, when the sign-in server sends one. */
+  avatarUrl: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type OrgSignInPerson = typeof OrgSignInPerson.Type;
 

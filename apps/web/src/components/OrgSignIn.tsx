@@ -55,7 +55,7 @@ const openInBrowser = (url: string) => {
 };
 
 /** The status for the primary server plus the commands, or `null` when sign-in is off. */
-function useOrgSignIn() {
+export function useOrgSignIn() {
   const environmentId = usePrimaryEnvironment()?.environmentId ?? null;
   const query = useEnvironmentQuery(
     environmentId === null ? null : orgSignInEnvironment.status({ environmentId, input: {} }),
@@ -91,20 +91,23 @@ function useOrgSignIn() {
 
   if (environmentId === null || status === null || status.phase === "unavailable") return null;
 
+  /** Resolves to the failure text, or `null` when the command succeeded. */
   const run = async (
     command: typeof start,
     after?: (status: OrgSignInStatus) => void,
-  ): Promise<void> => {
+  ): Promise<string | null> => {
     const kind = command === start ? "start" : "other";
     setRunning(kind);
     setFailure(null);
     const result = await command({ environmentId, input: {} });
     setRunning(null);
-    if (result._tag === "Failure") {
-      const text = failureText(result.cause);
-      setFailure({ text, unreachable: kind === "start" && UNREACHABLE.test(text) });
+    if (result._tag === "Success") {
+      after?.(result.value);
+      return null;
     }
-    if (result._tag === "Success") after?.(result.value);
+    const text = failureText(result.cause);
+    setFailure({ text, unreachable: kind === "start" && UNREACHABLE.test(text) });
+    return text;
   };
 
   return {

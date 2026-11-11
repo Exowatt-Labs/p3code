@@ -29,6 +29,8 @@ export interface FakeConnectServer {
   credentials: Array<{ readonly id: string; readonly env: string; readonly key: string }>;
   /** The bootstrap's `policy`; undefined leaves the key out, as P3 Cloud before policies did. */
   policy: unknown;
+  /** The person's `avatar_url`; undefined leaves the key out, as P3 Cloud before pictures did. */
+  avatarUrl: string | undefined;
   readonly close: () => Promise<void>;
 }
 
@@ -89,7 +91,12 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
           return send(200, {
             status: ready ? "ready" : "pending_approval",
             message: ready ? null : "Your access is waiting for approval.",
-            person: { email: "ada@example.com", handle: "ada", display_name: "Ada Lovelace" },
+            person: {
+              email: "ada@example.com",
+              handle: "ada",
+              display_name: "Ada Lovelace",
+              ...(fake.avatarUrl === undefined ? {} : { avatar_url: fake.avatarUrl }),
+            },
             tier: fake.tier,
             hub_url: fake.url,
             gateway: ready
@@ -143,6 +150,7 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
     gatewayModels: ["opus", "sonnet"],
     credentials: [],
     policy: undefined,
+    avatarUrl: undefined,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
   return fake;

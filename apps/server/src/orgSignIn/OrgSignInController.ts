@@ -11,6 +11,7 @@ import {
   managedOrganizationConnectUrl,
   managedOrganizationName,
   type ManagedPolicyDocument,
+  type OrgSignInPerson,
   type OrgSignInStatus,
 } from "@t3tools/contracts";
 
@@ -169,7 +170,7 @@ interface StoredOrgSignIn {
   readonly connectUrl: string;
   readonly deviceId: string;
   readonly token: string | null;
-  readonly person: { readonly email: string; readonly displayName: string } | null;
+  readonly person: OrgSignInPerson | null;
   readonly tier: string | null;
   readonly status: "ready" | "pending-approval" | null;
   readonly message: string | null;
@@ -222,6 +223,10 @@ interface Flow {
   readonly expiresAt: number;
   intervalMs: number;
 }
+
+// The client renders it as an image source, so only an absolute https URL passes.
+const httpsUrlOrNull = (value: string | null | undefined) =>
+  value && URL.canParse(value) && new URL(value).protocol === "https:" ? value : null;
 
 const describe = (cause: unknown) =>
   cause instanceof Error && cause.message.length > 0 ? cause.message : String(cause);
@@ -669,6 +674,7 @@ export class OrgSignInController {
       person: {
         email: bootstrap.person.email,
         displayName: bootstrap.person.display_name || bootstrap.person.email,
+        avatarUrl: httpsUrlOrNull(bootstrap.person.avatar_url),
       },
       tier: bootstrap.tier ?? null,
       status: bootstrap.status === "ready" ? "ready" : "pending-approval",

@@ -264,7 +264,7 @@ describe("OrgSignInController", () => {
     expect(status).toMatchObject({
       phase: "ready",
       organization: "Acme",
-      person: { email: "ada@example.com", displayName: "Ada Lovelace" },
+      person: { email: "ada@example.com", displayName: "Ada Lovelace", avatarUrl: null },
       tier: "engineer",
       modelCount: 2,
       error: null,
@@ -364,11 +364,13 @@ describe("OrgSignInController", () => {
 
   it("shows pending approval without a key", async () => {
     fake.tier = "staff";
+    fake.avatarUrl = "https://lh3.googleusercontent.com/a/ada";
     const harness = await makeHarness();
     const status = await signIn(harness);
 
     expect(status).toMatchObject({
       phase: "pending-approval",
+      person: { avatarUrl: "https://lh3.googleusercontent.com/a/ada" },
       tier: "staff",
       message: "Your access is waiting for approval.",
       error: null,
@@ -969,12 +971,17 @@ describe("OrgSignInController", () => {
   });
 
   it("restores a stored sign-in on launch and refreshes it", async () => {
+    fake.avatarUrl = "javascript:alert(1)";
     const first = await makeHarness();
     await signIn(first);
     first.controller.dispose();
     const second = await makeHarness({ stored: first.saved.value });
     await second.controller.init();
-    expect(second.controller.status()).toMatchObject({ phase: "ready", tier: "engineer" });
+    expect(second.controller.status()).toMatchObject({
+      phase: "ready",
+      person: { displayName: "Ada Lovelace", avatarUrl: null },
+      tier: "engineer",
+    });
     const before = fake.requests.length;
     await waitFor(second.controller, () => fake.requests.length > before);
     second.controller.dispose();
