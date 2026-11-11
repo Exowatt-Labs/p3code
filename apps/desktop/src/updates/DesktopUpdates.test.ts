@@ -916,7 +916,13 @@ describe("DesktopUpdates", () => {
 
           const channelFiber = yield* updates.setChannel("nightly").pipe(Effect.forkScoped);
           yield* Deferred.succeed(releaseCheck, undefined);
-          yield* TestClock.adjust(Duration.seconds(2));
+          // The channel change registers its retry sleep only once its fiber runs, which on a loaded
+          // machine can be after a single adjust; keep the clock moving until it settles.
+          yield* TestClock.adjust(Duration.seconds(1)).pipe(
+            Effect.andThen(Effect.yieldNow),
+            Effect.forever,
+            Effect.forkScoped,
+          );
           const state = yield* Fiber.join(channelFiber);
 
           assert.equal(state.channel, "nightly");
