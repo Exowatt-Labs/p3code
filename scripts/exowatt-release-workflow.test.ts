@@ -59,7 +59,7 @@ function before(earlier: string, later: string) {
   assert.isBelow(a, b, `${earlier} must come before ${later}`);
 }
 
-itWithPipelines("releases every exowatt/main push on the macOS agent, without looping on bot commits", () => {
+itWithPipelines("releases every exowatt/main push on macOS, without looping on bot commits", () => {
   assert.deepStrictEqual(pipeline.labels, { platform: "darwin/arm64", tier: "macos" });
   const push = whenFor("push");
   assert.equal(push.branch, "exowatt/main");
