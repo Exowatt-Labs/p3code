@@ -26,6 +26,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.8",
     items: [
       "The bottom-left corner of the sidebar is now your P3 Cloud: your picture and name once you're signed in, or a button to connect to a P3 Cloud. Click it to sign in, check your approval or sign out.",
+      "Fixed: Sign in with Exowatt could not add your models to Phi when Phi's models.json has comments. P3 now reads it as Phi does and keeps your comments when it adds models.",
     ],
   },
   {

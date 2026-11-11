@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - drives the sign-in against a temporary home directory.
 import * as NodeCrypto from "node:crypto";
+import { parse as parseJsonc } from "jsonc-parser";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -561,6 +562,53 @@ describe("OrgSignInController", () => {
     expect(await readJson(NodePath.join(harness.agentDir, "settings.json"))).toEqual({
       defaultModel: "x",
       theme: "dark",
+    });
+  });
+
+  it("reads and edits phi's commented models.json and settings.json, keeping the comments", async () => {
+    const harness = await makeHarness();
+    await NodeFSP.mkdir(harness.agentDir, { recursive: true });
+    const modelsPath = NodePath.join(harness.agentDir, "models.json");
+    const settingsPath = NodePath.join(harness.agentDir, "settings.json");
+    // Phi reads both as JSONC: comments and trailing commas are valid.
+    await NodeFSP.writeFile(
+      modelsPath,
+      [
+        "// Thin local-only overlay over the org catalog.",
+        "{",
+        '  "providers": {',
+        '    "local": { "baseUrl": "http://127.0.0.1:8080", "models": [{ "id": "dsv4" }] }, // test box',
+        "  },",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    await NodeFSP.writeFile(settingsPath, '{\n  // mine\n  "theme": "dark",\n}\n');
+
+    const status = await signIn(harness);
+    expect(status.error).toBeNull();
+
+    const models = await NodeFSP.readFile(modelsPath, "utf8");
+    expect(models).toContain("// Thin local-only overlay over the org catalog.");
+    expect(models).toContain("// test box");
+    expect(parseJsonc(models)).toEqual({
+      providers: {
+        local: { baseUrl: "http://127.0.0.1:8080", models: [{ id: "dsv4" }] },
+        acme: {
+          name: "Acme Gateway",
+          baseUrl: "http://127.0.0.1:9/gateway",
+          api: "openai-completions",
+          authHeader: true,
+          models: [{ id: "opus" }, { id: "sonnet" }],
+        },
+      },
+    });
+    const settings = await NodeFSP.readFile(settingsPath, "utf8");
+    expect(settings).toContain("// mine");
+    expect(parseJsonc(settings)).toEqual({
+      theme: "dark",
+      defaultProvider: "acme",
+      defaultModel: "opus",
     });
   });
 

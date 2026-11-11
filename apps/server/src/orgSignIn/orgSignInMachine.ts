@@ -16,6 +16,14 @@ import * as NodePath from "node:path";
 import type { ManagedPhiModelPicker } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+// The package root, as exowattHarnessConfig.ts explains: the pack config aliases the ESM entry.
+import {
+  applyEdits,
+  type JSONPath,
+  modify,
+  parse as parseJsonc,
+  type ParseError,
+} from "jsonc-parser";
 
 // Connect server wire (snake_case, the server's convention).
 
@@ -322,27 +330,64 @@ export const keychainKeyRef = (provider: string) =>
 
 const usesKeychain = (host: OrgSignInHost) => host.platform === "darwin";
 
-async function readJsonObject(path: string): Promise<Record<string, unknown>> {
-  let raw: string;
+async function readJsonText(path: string): Promise<string> {
   try {
-    raw = await NodeFSP.readFile(path, "utf8");
+    return await NodeFSP.readFile(path, "utf8");
   } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return {};
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return "";
     throw cause;
   }
+}
+
+/** Phi reads its config files as JSONC, so comments and trailing commas are valid here too. */
+function parseJsonObject(path: string, raw: string): Record<string, unknown> {
   if (raw.trim().length === 0) return {};
-  const parsed: unknown = JSON.parse(raw);
+  const errors: ParseError[] = [];
+  const parsed: unknown = parseJsonc(raw, errors, {
+    allowTrailingComma: true,
+    disallowComments: false,
+  });
+  if (errors.length > 0) throw new Error(`${path} is not valid JSON or JSONC.`);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error(`${path} is not a JSON object.`);
   }
   return parsed as Record<string, unknown>;
 }
 
+async function readJsonObject(path: string): Promise<Record<string, unknown>> {
+  return parseJsonObject(path, await readJsonText(path));
+}
+
+/**
+ * Sets `changes` in the JSONC file at `path`, leaving its comments and the rest of its text
+ * as they were. Owner-only and atomic, like `writePrivateJson`.
+ */
+async function writePrivateJsonEdits(
+  path: string,
+  raw: string,
+  changes: ReadonlyArray<readonly [JSONPath, unknown]>,
+): Promise<void> {
+  let text = raw.trim().length === 0 ? "{}\n" : raw;
+  const formattingOptions = {
+    insertSpaces: !text.includes("\t"),
+    tabSize: 2,
+    eol: text.includes("\r\n") ? "\r\n" : "\n",
+  };
+  for (const [key, value] of changes) {
+    text = applyEdits(text, modify(text, key, value, { formattingOptions }));
+  }
+  await writePrivateText(path, text);
+}
+
 /** Owner-only atomic write: these files hold credentials. */
 async function writePrivateJson(path: string, value: unknown): Promise<void> {
+  await writePrivateText(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+async function writePrivateText(path: string, text: string): Promise<void> {
   await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true, mode: 0o700 });
   const temporaryPath = `${path}.p3-${process.pid}-${Date.now()}.tmp`;
-  await NodeFSP.writeFile(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, {
+  await NodeFSP.writeFile(temporaryPath, text, {
     encoding: "utf8",
     mode: 0o600,
   });
@@ -568,7 +613,8 @@ export async function ensureGatewayProvider(
 ): Promise<void> {
   if (!/^https?:\/\/\S+$/i.test(input.baseUrl)) return;
   const path = modelsPath(host);
-  const config = await readJsonObject(path);
+  const raw = await readJsonText(path);
+  const config = parseJsonObject(path, raw);
   const providers = isObject(config.providers) ? config.providers : {};
   const entry = providers[input.provider];
   const existing = isObject(entry) ? entry : undefined;
@@ -604,7 +650,7 @@ export async function ensureGatewayProvider(
     };
   }
   await backUpModelsOnce(host, path, config);
-  await writePrivateJson(path, { ...config, providers: { ...providers, [input.provider]: next } });
+  await writePrivateJsonEdits(path, raw, [[["providers", input.provider], next]]);
 }
 
 /**
@@ -617,8 +663,10 @@ export async function ensureModelPickerReasoning(
   picker: ManagedPhiModelPicker,
 ): Promise<boolean> {
   const path = modelsPath(host);
-  const config = await readJsonObject(path);
+  const raw = await readJsonText(path);
+  const config = parseJsonObject(path, raw);
   const providers = isObject(config.providers) ? { ...config.providers } : {};
+  const changedProviders: string[] = [];
   const wanted = new Map<
     string,
     Array<{ id: string; efforts: Readonly<Record<string, string>> }>
@@ -633,7 +681,6 @@ export async function ensureModelPickerReasoning(
       { id: model.slug.slice(slash + 1), efforts: model.efforts },
     ]);
   }
-  let changed = false;
   for (const [provider, targets] of wanted) {
     const entry = providers[provider];
     const existing = isObject(entry) ? entry : undefined;
@@ -659,11 +706,15 @@ export async function ensureModelPickerReasoning(
     }
     if (!providerChanged) continue;
     providers[provider] = { ...existing, models };
-    changed = true;
+    changedProviders.push(provider);
   }
-  if (!changed) return false;
+  if (changedProviders.length === 0) return false;
   await backUpModelsOnce(host, path, config);
-  await writePrivateJson(path, { ...config, providers });
+  await writePrivateJsonEdits(
+    path,
+    raw,
+    changedProviders.map((provider) => [["providers", provider], providers[provider]] as const),
+  );
   return true;
 }
 
@@ -697,9 +748,13 @@ export async function ensurePhiDefaultModel(
 ): Promise<void> {
   if (!PROVIDER_ID.test(provider) || !MODEL_ID.test(model)) return;
   const path = settingsPath(host);
-  const settings = await readJsonObject(path);
+  const raw = await readJsonText(path);
+  const settings = parseJsonObject(path, raw);
   if (settings.defaultProvider !== undefined || settings.defaultModel !== undefined) return;
-  await writePrivateJson(path, { ...settings, defaultProvider: provider, defaultModel: model });
+  await writePrivateJsonEdits(path, raw, [
+    [["defaultProvider"], provider],
+    [["defaultModel"], model],
+  ]);
 }
 
 /**
