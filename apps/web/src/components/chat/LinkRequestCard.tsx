@@ -413,8 +413,9 @@ function LinkRequestDialog(props: {
                           spellCheck={false}
                         />
                         <span className="block text-xs text-muted-foreground">
-                          Create a link on {targetName}: Settings → Connections → Create link, then
-                          paste its code here.
+                          In a T3 Code app already connected to {targetName}, open Settings →
+                          Sharing & access → Create link, then paste its code here. Opening its
+                          address in a new browser asks to pair instead.
                         </span>
                       </label>
                     )}

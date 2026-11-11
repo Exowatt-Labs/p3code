@@ -30,7 +30,14 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  isLocalLoopbackHost,
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+} from "@t3tools/shared/hostClassification";
+import { readTailscalePeerIpv4Addresses } from "@t3tools/tailscale";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -134,33 +141,104 @@ const failStorage = (cause: unknown) =>
   );
 
 /**
+ * Whether plain http to `host` travels inside this machine's Tailscale tunnel:
+ * a 100.64.0.0/10 address alone cannot show it, since carrier-grade NAT shares
+ * that range, but one this machine's tailscaled lists as a peer does.
+ */
+export class TailnetPeerCheck extends Context.Reference<(host: string) => Effect.Effect<boolean>>(
+  "t3/peer/PeerLinks/TailnetPeerCheck",
+  { defaultValue: () => () => Effect.succeed(false) },
+) {}
+
+/** Asks the local `tailscale` CLI for its peers, at most every 30 seconds. */
+export const layerTailnetPeerCheck = Layer.effect(
+  TailnetPeerCheck,
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const platform = yield* HostProcess.Platform;
+    const peers = yield* Effect.cachedWithTTL(
+      readTailscalePeerIpv4Addresses.pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(HostProcess.Platform, platform),
+        Effect.orElseSucceed((): ReadonlySet<string> => new Set()),
+      ),
+      Duration.seconds(30),
+    );
+    return (host: string) =>
+      isSharedAddressSpaceHost(host)
+        ? peers.pipe(Effect.map((addresses) => addresses.has(host)))
+        : Effect.succeed(false);
+  }),
+);
+
+/**
  * The base URL a peer is reached at, normalised to its origin. The pairing
  * code and then the link's token travel to it, so plain http is accepted only
  * where the network already encrypts: this machine, or a Tailscale address.
  */
-const peerOrigin = (url: string) => {
+const peerOrigin = Effect.fn("PeerLinks.peerOrigin")(function* (
+  url: string,
+  isTailnetPeer: (host: string) => Effect.Effect<boolean>,
+) {
   const parsed = URL.parse(url);
   if (parsed === null || (parsed.protocol !== "https:" && parsed.protocol !== "http:")) {
-    return Effect.fail(
-      new PeerLinkError({
-        reason: "unreachable",
-        message: `${url} is not an http or https address.`,
-      }),
-    );
+    return yield* new PeerLinkError({
+      reason: "unreachable",
+      message: `${url} is not an http or https address.`,
+    });
   }
   if (
     parsed.protocol === "http:" &&
     !isLocalLoopbackHost(parsed.hostname) &&
-    !isTailnetHost(parsed.hostname)
+    !isTailnetHost(parsed.hostname) &&
+    !(yield* isTailnetPeer(parsed.hostname))
   ) {
-    return Effect.fail(
-      new PeerLinkError({
-        reason: "unreachable",
-        message: `${url} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
-      }),
-    );
+    return yield* new PeerLinkError({
+      reason: "unreachable",
+      message: isSharedAddressSpaceHost(parsed.hostname)
+        ? `${url} is plain http, and this machine's Tailscale does not list ${parsed.hostname} as a peer, so its credentials could travel unencrypted.`
+        : `${url} is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
+    });
   }
-  return Effect.succeed(parsed.origin);
+  return parsed.origin;
+});
+
+/** Whether a failed request never found the host: its name does not resolve here. */
+const isNameResolutionFailure = (cause: unknown): boolean => {
+  let current = cause;
+  for (let depth = 0; depth < 6 && typeof current === "object" && current !== null; depth++) {
+    const code = (current as { readonly code?: unknown }).code;
+    if (code === "ENOTFOUND" || code === "EAI_AGAIN") return true;
+    current = (current as { readonly cause?: unknown }).cause;
+  }
+  return false;
+};
+
+/** Why one address did not answer as the peer, for the failure that lists them all. */
+const probeFailure = (
+  url: string,
+  outcome:
+    | { readonly _tag: "refused"; readonly message: string }
+    | { readonly _tag: "silent"; readonly cause: unknown }
+    | { readonly _tag: "other"; readonly label: string; readonly self: boolean },
+) => {
+  switch (outcome._tag) {
+    case "refused":
+      return outcome.message;
+    case "other":
+      return outcome.self
+        ? `${url} is this environment.`
+        : `${url} answered as ${outcome.label}, another environment.`;
+    case "silent": {
+      const host = URL.parse(url)?.hostname ?? url;
+      if (isNameResolutionFailure(outcome.cause)) {
+        return host.endsWith(".ts.net")
+          ? `${host} does not resolve on this machine; its Tailscale may not use MagicDNS (tailscale set --accept-dns).`
+          : `${host} does not resolve on this machine.`;
+      }
+      return `${url} did not answer.`;
+    }
+  }
 };
 
 /** Whether a peer holds a linked agent to its limits and keeps its work within its link. */
@@ -175,6 +253,8 @@ const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const isTailnetPeer = yield* TailnetPeerCheck;
+  const originOf = (url: string) => peerOrigin(url, isTailnetPeer);
   const enabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.linkedEnvironmentsEnabled),
     Effect.orElseSucceed(() => false),
@@ -197,13 +277,15 @@ const make = Effect.gen(function* () {
       Effect.provideService(HttpClient.HttpClient, peerHttpClient),
     );
 
-  /** The environment answering at `origin`, or nothing when it does not answer as T3 Code. */
-  const describe = (origin: string) =>
+  /** The environment answering at `origin`, failing with why when it does not answer as T3 Code. */
+  const probe = (origin: string) =>
     clientFor(origin).pipe(
       Effect.flatMap((client) => client.metadata.descriptor()),
       Effect.timeout(probeTimeout(origin)),
-      Effect.option,
     );
+
+  /** The environment answering at `origin`, or nothing when it does not answer as T3 Code. */
+  const describe = (origin: string) => probe(origin).pipe(Effect.option);
 
   const toLink = Effect.fn("PeerLinks.toLink")(function* (row: PeerLinkRow) {
     return {
@@ -360,33 +442,45 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     name: string,
   ) {
+    const self = yield* environment.getDescriptor;
     const checked = yield* Effect.forEach(
       urls,
       (url) =>
         Effect.gen(function* () {
-          const origin = yield* peerOrigin(url);
-          return { origin, descriptor: yield* describe(origin) };
+          const origin = yield* originOf(url).pipe(
+            Effect.mapError((error) => ({ _tag: "refused" as const, message: error.message })),
+          );
+          const descriptor = yield* probe(origin).pipe(
+            Effect.mapError((cause) => ({ _tag: "silent" as const, cause })),
+          );
+          return { origin, descriptor };
         }).pipe(Effect.result),
       { concurrency: "unbounded" },
     );
     const matching = checked.flatMap((result) =>
-      Result.isSuccess(result) &&
-      Option.isSome(result.success.descriptor) &&
-      result.success.descriptor.value.environmentId === environmentId
-        ? [{ origin: result.success.origin, descriptor: result.success.descriptor.value }]
+      Result.isSuccess(result) && result.success.descriptor.environmentId === environmentId
+        ? [result.success]
         : [],
     );
     const first = matching[0];
     if (first === undefined) {
-      const refusals = checked.flatMap((result) =>
-        Result.isFailure(result) ? [result.failure.message] : [],
+      // Each address says why, so a refused route or an unresolved name is not
+      // mistaken for a machine that is down.
+      const reasons = checked.map((result, index) =>
+        probeFailure(
+          urls[index]!,
+          Result.isFailure(result)
+            ? result.failure
+            : {
+                _tag: "other",
+                label: result.success.descriptor.label,
+                self: result.success.descriptor.environmentId === self.environmentId,
+              },
+        ),
       );
       return yield* new PeerLinkError({
         reason: "unreachable",
-        message:
-          refusals.length === checked.length
-            ? `This environment could not reach ${name}: ${refusals.join(" ")}`
-            : `This environment could not reach ${name} at ${urls.join(", ")}.`,
+        message: `This environment could not reach ${name}. ${reasons.join(" ")}`,
       });
     }
     // Each address is kept once, even when two spellings share an origin.
@@ -396,7 +490,7 @@ const make = Effect.gen(function* () {
 
   /** The peer at `url`, with every address checked for credentials first. */
   const answeringAt = Effect.fn("PeerLinks.answeringAt")(function* (urls: ReadonlyArray<string>) {
-    const origins = yield* Effect.forEach(urls, peerOrigin);
+    const origins = yield* Effect.forEach(urls, originOf);
     const primary = origins[0]!;
     const descriptor = yield* describe(primary);
     if (Option.isNone(descriptor)) {
@@ -489,7 +583,7 @@ const make = Effect.gen(function* () {
   });
 
   const describeUrl: PeerLinks["Service"]["describe"] = (url) =>
-    peerOrigin(url).pipe(
+    originOf(url).pipe(
       Effect.flatMap(describe),
       Effect.map(Option.map((peer) => ({ environmentId: peer.environmentId, label: peer.label }))),
       Effect.orElseSucceed(() => Option.none()),

@@ -878,7 +878,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     PeerForwarding.layer.pipe(
       Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PeerLinks.layer),
+      Layer.provideMerge(PeerLinks.layer.pipe(Layer.provide(PeerLinks.layerTailnetPeerCheck))),
     ),
   ),
   Layer.provide(

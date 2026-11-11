@@ -83,9 +83,13 @@ const serveB = (descriptor: ExecutionEnvironmentDescriptor) =>
 const makeA = (
   descriptor: ExecutionEnvironmentDescriptor,
   secrets?: typeof ServerSecretStore.layer,
+  tailnetPeers: ReadonlyArray<string> = [],
 ) =>
   layerLinkingEnvironment(descriptor, secrets).pipe(
     Layer.build,
+    Effect.provideService(PeerLinks.TailnetPeerCheck, (host) =>
+      Effect.succeed(tailnetPeers.includes(host)),
+    ),
     Effect.map((context) => ({
       links: Context.get(context, PeerLinks.PeerLinks),
       peer: Context.get(context, PeerMcpClient.PeerMcpClient),
@@ -623,8 +627,9 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
         })
         .pipe(Effect.flip);
       expect(failed.reason).toBe("unreachable");
+      // Each address says why it was not Box.
       expect(failed.message).toBe(
-        `This environment could not reach Box at ${impostor.url}, http://192.168.1.20:3773.`,
+        `This environment could not reach Box. ${impostor.url} answered as Impostor, another environment. http://192.168.1.20:3773 is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
       );
       expect(yield* a.links.list).toEqual([]);
       expect(yield* linkedSessions(impostor)).toEqual([]);
@@ -641,6 +646,62 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
         .pipe(Effect.flip);
       expect(refused.message).toContain("could not reach Box");
       expect(refused.message).toContain("plain http");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "sends a pairing code over plain http to a 100.64.0.0/10 address only when this machine's Tailscale lists it as a peer",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const link = (a: Effect.Success<ReturnType<typeof makeA>>) =>
+          a.links
+            .link({
+              url: "http://100.114.47.109:3773",
+              pairingCode: "unused",
+              access: "auto",
+              expectedEnvironmentId: box.environmentId,
+              expectedLabel: "Box",
+            })
+            .pipe(Effect.flip);
+
+        // Carrier-grade NAT shares the range, so the address alone is not enough.
+        const stranger = yield* link(yield* makeA(laptop));
+        expect(stranger.message).toBe(
+          "This environment could not reach Box. http://100.114.47.109:3773 is plain http, and this machine's Tailscale does not list 100.114.47.109 as a peer, so its credentials could travel unencrypted.",
+        );
+
+        // A tailnet peer is probed; here nothing answers before the probe times out.
+        const fiber = yield* link(yield* makeA(laptop, undefined, ["100.114.47.109"])).pipe(
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust(Duration.seconds(11));
+        const peer = yield* Fiber.join(fiber);
+        expect(peer.message).toBe(
+          "This environment could not reach Box. http://100.114.47.109:3773 did not answer.",
+        );
+      }),
+    ),
+);
+
+it.effect("a picked machine whose only answers come from this environment says so", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const self = yield* serveApart(laptop);
+      const a = yield* makeA(laptop);
+      const failed = yield* a.links
+        .link({
+          url: self.url,
+          pairingCode: "unused",
+          access: "auto",
+          expectedEnvironmentId: box.environmentId,
+          expectedLabel: "Box",
+        })
+        .pipe(Effect.flip);
+      expect(failed.message).toBe(
+        `This environment could not reach Box. ${self.url} is this environment.`,
+      );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

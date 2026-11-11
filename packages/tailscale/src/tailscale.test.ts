@@ -10,6 +10,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   ensureTailscaleServe,
   parseTailscaleExitNode,
+  parseTailscalePeerIpv4Addresses,
   parseTailscaleServeRoutesTo,
   parseTailscaleSshEnabled,
   parseTailscaleStatus,
@@ -198,6 +199,23 @@ describe("tailscale", () => {
         tailnetIpv4Addresses: ["100.100.100.100"],
         httpsServeEnabled: null,
       });
+    }),
+  );
+
+  it.effect("lists peers' tailnet IPv4 addresses, not this node's", () =>
+    Effect.gen(function* () {
+      const peers = yield* parseTailscalePeerIpv4Addresses(
+        JSON.stringify({
+          Self: { TailscaleIPs: ["100.100.100.100"] },
+          Peer: {
+            "nodekey:a": { TailscaleIPs: ["100.114.47.109", "fd7a:115c:a1e0::7f01:2fe4"] },
+            "nodekey:b": { TailscaleIPs: ["192.168.1.20"] },
+            "nodekey:c": {},
+          },
+        }),
+      );
+      assert.deepEqual([...peers], ["100.114.47.109"]);
+      assert.equal((yield* parseTailscalePeerIpv4Addresses(tailscaleStatusJson)).size, 0);
     }),
   );
 
