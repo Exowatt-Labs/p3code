@@ -34,6 +34,7 @@ import {
 } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { SidebarP3Cloud } from "./SidebarP3Cloud";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
@@ -217,9 +218,9 @@ function SidebarUtilityItem({
   );
 }
 
-// exowatt: the footer keeps only the update controls, plus Back on utility pages. Settings,
-// usage, pull requests, what's new and the version live in the palette's P3 Code menu; phones
-// get a More button for it because the palette has no touch opener there.
+// exowatt: the footer is the P3 Cloud row and the update controls, plus Back on utility pages.
+// Settings, usage, pull requests, what's new and the version live in the palette's P3 Code menu;
+// phones get a More button for it because the palette has no touch opener there.
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigateToMainApp = useNavigateToMainApp();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -243,7 +244,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   return (
     <SidebarMenu className="flex-row items-center">
       {isOnUtilityPage ? (
-        <SidebarMenuItem className="min-w-0 flex-1">
+        <SidebarMenuItem className="shrink-0">
           <SidebarMenuButton onClick={handleBackClick}>
             <ArrowLeftIcon />
             <span>Back</span>
@@ -252,6 +253,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : isMobile ? (
         <SidebarUtilityItem icon={<EllipsisIcon />} label="More" onClick={handleMoreClick} />
       ) : null}
+      <SidebarP3Cloud />
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />
     </SidebarMenu>

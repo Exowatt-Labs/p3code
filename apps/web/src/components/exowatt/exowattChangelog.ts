@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
-    items: [],
+    items: [
+      "The bottom-left corner of the sidebar is now your P3 Cloud: your picture and name once you're signed in, or a button to connect to a P3 Cloud. Click it to sign in, check your approval or sign out.",
+    ],
   },
   {
     version: "0.1.8-exowatt.2235",

@@ -147,6 +147,7 @@ const Bootstrap = Schema.Struct({
     email: Schema.String,
     handle: Schema.optional(Schema.NullOr(Schema.String)),
     display_name: Schema.optional(Schema.NullOr(Schema.String)),
+    avatar_url: Schema.optional(Schema.NullOr(Schema.String)),
   }),
   tier: Schema.optional(Schema.NullOr(Schema.String)),
   hub_url: Schema.optional(Schema.NullOr(Schema.String)),
