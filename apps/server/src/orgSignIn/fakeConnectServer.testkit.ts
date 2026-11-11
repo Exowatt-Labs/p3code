@@ -27,6 +27,8 @@ export interface FakeConnectServer {
   gatewayModels: ReadonlyArray<string> | undefined;
   /** Sent with `api_key: null` when the request's `credential_sha256` already matches. */
   credentials: Array<{ readonly id: string; readonly env: string; readonly key: string }>;
+  /** The bootstrap's `policy`; undefined leaves the key out, as P3 Cloud before policies did. */
+  policy: unknown;
   readonly close: () => Promise<void>;
 }
 
@@ -116,6 +118,7 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
             ],
             defaults: { provider: "acme", model: "opus" },
             refresh_after_seconds: 86_400,
+            ...(fake.policy === undefined ? {} : { policy: fake.policy }),
           });
         }
         case "/api/connect/signout":
@@ -139,6 +142,7 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
     nextKey: "sk-test-key-0001",
     gatewayModels: ["opus", "sonnet"],
     credentials: [],
+    policy: undefined,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
   return fake;

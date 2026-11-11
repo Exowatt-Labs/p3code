@@ -19,6 +19,7 @@ import type * as Scope from "effect/Scope";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ExowattHarnessConfig from "../exowattHarnessConfig.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as OrgPolicy from "../policy/OrgPolicy.ts";
 import { phiUpdateScript } from "../provider/Drivers/PhiDriver.ts";
 import * as HarnessLaunchEnvironment from "../provider/HarnessLaunchEnvironment.ts";
 import { PHI_DISTRIBUTION } from "../provider/phi/PhiRpc.ts";
@@ -29,13 +30,12 @@ import {
 } from "../utils/subscribeBeforeSnapshot.ts";
 import {
   BUILT_IN_ORG_SIGN_IN,
+  ORG_SIGN_IN_SECRET,
   OrgSignInController,
   resolveOrgSignInServer,
 } from "./OrgSignInController.ts";
 import { OrgSignInEnvironment } from "./OrgSignInEnvironment.ts";
 import { makeNodeRun } from "./orgSignInMachine.ts";
-
-const ORG_SIGN_IN_SECRET = "org-sign-in";
 
 export class OrgSignIn extends Context.Service<
   OrgSignIn,
@@ -71,6 +71,8 @@ const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const settings = yield* ServerSettings.ServerSettingsService;
   const harnessEnvironment = yield* HarnessLaunchEnvironment.HarnessLaunchEnvironment;
+  // exowatt: the server provides it with settings; without it the policy only stays stored.
+  const orgPolicy = yield* Effect.serviceOption(OrgPolicy.OrgPolicy);
   const platform = yield* HostProcess.Platform;
   const runPromise = Effect.runPromiseWith(
     yield* Effect.context<HarnessLaunchEnvironment.HarnessLaunchEnvironment>(),
@@ -161,6 +163,8 @@ const make = Effect.gen(function* () {
         }),
       ),
     randomId: () => NodeCrypto.randomUUID(),
+    setPolicy: (policy) =>
+      Option.isNone(orgPolicy) ? Promise.resolve() : runPromise(orgPolicy.value.set(policy)),
     log: (message, detail) => {
       void runPromise(Effect.logWarning(message, detail ?? {}));
     },

@@ -11,7 +11,9 @@ the desktop app, a browser, or the mobile app.
 2. Run `t3 policy check policy.json`. It prints what the policy will do, or what is wrong with it.
 3. Deploy the policy to each machine with your device management tool, in
    [one of the supported places](#where-the-policy-goes).
-4. Restart T3 Code on the machine. The server reads the policy only when it starts.
+4. Restart T3 Code on the machine. The server reads the policy only when it starts. (The
+   [organization's policy from P3 Cloud](#organization-policy-from-p3-cloud) applies without a
+   restart.)
 5. Run `t3 policy show` on the machine to
    [check what the server loaded](#check-what-the-server-loaded).
 
@@ -115,7 +117,10 @@ code there, and T3 Code then asks the server for this computer's setup and appli
   in Phi's agent folder points at it with
   `!security find-generic-password -s 'P3 Code organization sign-in' -a '<provider>' -w`.
   Elsewhere, the key goes into `auth.json` itself, the same as Phi's own `/login` (owner-only
-  file). A key the person had set for the same provider is backed up next to `auth.json` first.
+  file). If `auth.json` already holds a credential for that provider that sign-in did not write,
+  such as the person's own key, it stays and Phi keeps using it; T3 Code keeps its key in the
+  keychain (or its own secret store) and logs that it kept the existing one. A key sign-in wrote
+  itself is refreshed or replaced as the server sends new ones.
 - **Phi's gateway models.** When the server lists `gateway.models` and Phi's `models.json`
   lacks them, T3 Code adds the provider (`baseUrl` from `gateway.base_url`, `openai-completions`)
   or appends the missing model ids and updates its `baseUrl`. It never removes a model, skips
@@ -154,7 +159,44 @@ Phi's provider and model id, such as `exowatt` and `sonnet`) and `refresh_after_
 credential `id` to the SHA-256 of the value it holds. When one matches, the server may send
 `api_key: null` and T3 Code keeps its value. A credential's `env` must end in `_API_KEY`, `_KEY`
 or `_TOKEN`. With `pending_approval`, T3 Code shows **Your access is waiting for approval** and
-stores no key.
+stores no key. An optional `policy` sets which providers and Phi models T3 Code offers; see
+[Organization policy from P3 Cloud](#organization-policy-from-p3-cloud).
+
+### Organization policy from P3 Cloud
+
+While sign-in is on (a server from the policy or the build, and no `"connectUrl": ""`), T3 Code
+offers only the providers the organization turns on. Until the server sends a policy (signed out,
+not yet synced, or a server too old to send one), that is **Phi only, with every Phi model**. The
+bootstrap response's `policy` replaces that default:
+
+```json
+"policy": {
+  "schema_version": 1,
+  "providers": { "allowed": ["phi", "claudeAgent"] },
+  "phi_models": { "allowed": ["exowatt/opus", "exowatt/sonnet"] },
+  "default_model": "exowatt/sonnet",
+  "fingerprint": "sha256:…"
+}
+```
+
+- `providers.allowed`: provider IDs, as in [Providers](#providers). Phi is always allowed, and IDs
+  this version does not know are ignored.
+- `phi_models.allowed`: the Phi models (`<provider>/<model>`) T3 Code lists and runs. `null`, a
+  missing key or an empty list allows every model. Phi's own `default` model is listed only while
+  the model Phi defaults to is an allowed one.
+- `default_model`: where a selection of a model the policy leaves out falls back, when it is
+  allowed; otherwise the first allowed model. Default model and text-generation settings show
+  the fallback, and a thread on such a model runs its next turn on it.
+- Every field may be missing or `null`, and keys T3 Code does not know are ignored.
+
+T3 Code stores the policy with the sign-in, so it holds when T3 Code restarts offline, and drops
+it on sign-out or when the server answers 401. It applies without a restart: a provider turned
+off closes and shows as unavailable with **<Organization> hasn't enabled <Provider> in P3 Code.
+Ask a P3 Cloud admin.**, its threads cannot start turns, and it is no longer offered when adding a
+provider. A provider turned on starts. P3 Cloud asks T3 Code to check again every hour.
+
+With a machine policy too, the two combine: a provider runs only if both allow it, and a Phi model
+is offered only if both allow it. If they share none, the machine policy's list applies.
 
 ## Check what the server loaded
 
@@ -327,6 +369,11 @@ so restart T3 Code after that.
 Registry).
 `t3 policy check` rejects an ID this version does not know. Threads on other providers stay,
 marked unavailable, and users can still turn those providers off.
+
+`providers.allowedModels` lists, per provider, the only models T3 Code offers and runs, such as
+`{ "phi": ["exowatt/opus", "exowatt/sonnet"] }`. Only `phi` can be limited. A selection of
+another model falls back to the first one listed. With "Sign in with your organization", the
+[organization's policy](#organization-policy-from-p3-cloud) narrows both lists further.
 
 `providers.instances` sets fields on every instance of a provider, such as an environment variable
 that routes Claude through Amazon Bedrock or a base URL for a company gateway. `binaryPath` and

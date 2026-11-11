@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - this test validates a repository-owned YAML file synchronously at module load.
+// @effect-diagnostics nodeBuiltinImport:off - this test validates repository-owned pipeline files synchronously at module load.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 
@@ -6,202 +7,175 @@ import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
-interface WorkflowStep {
-  readonly env?: Record<string, unknown>;
-  readonly id?: string;
-  readonly name?: string;
-  readonly run?: string;
-  readonly uses?: string;
-  readonly with?: Record<string, unknown>;
+// The P3 release runs on Roadrunner (Woodpecker, macOS agent): .woodpecker/release.yaml runs
+// exowatt/release.sh. The GitHub Actions exowatt-release workflow was deleted 2026-11-10.
+
+interface WhenClause {
+  readonly event: string;
+  readonly branch?: string;
+  readonly evaluate?: string;
+  readonly path?: { readonly exclude?: ReadonlyArray<string> };
 }
 
-interface ReleaseWorkflow {
-  readonly on: {
-    readonly push: {
-      readonly branches: ReadonlyArray<string>;
-      readonly "paths-ignore": ReadonlyArray<string>;
-    };
-    // No schedule since 2026-10-07: upstream rebases are manual-dispatch only.
-    readonly schedule?: ReadonlyArray<{ readonly cron: string }>;
-    readonly workflow_dispatch: unknown;
-  };
-  readonly jobs: {
-    readonly release: {
-      readonly if: string;
-      readonly concurrency: {
-        readonly group: string;
-        readonly "cancel-in-progress": boolean;
-        readonly queue: string;
-      };
-      readonly "runs-on": string;
-      readonly steps: ReadonlyArray<WorkflowStep>;
-    };
-  };
+interface Pipeline {
+  readonly labels: Record<string, string>;
+  readonly when: ReadonlyArray<WhenClause>;
+  readonly clone: ReadonlyArray<{ readonly settings?: Record<string, unknown> }>;
+  readonly steps: ReadonlyArray<{
+    readonly name: string;
+    readonly environment?: Record<string, { readonly from_secret?: string }>;
+    readonly commands: ReadonlyArray<string>;
+  }>;
 }
 
-const workflowPath = NodeURL.fileURLToPath(
-  new URL("../.github/workflows/exowatt-release.yml", import.meta.url),
-);
-const workflow = Schema.decodeSync(fromYaml(Schema.Unknown))(
-  NodeFS.readFileSync(workflowPath, "utf8"),
-) as ReleaseWorkflow;
-const release = workflow.jobs.release;
+const readRepoFile = (path: string) =>
+  NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8");
+const readPipeline = (path: string) =>
+  Schema.decodeSync(fromYaml(Schema.Unknown))(readRepoFile(path)) as Pipeline;
 
-function stepNamed(name: string): WorkflowStep {
-  const step = release.steps.find((candidate) => candidate.name === name);
-  if (!step) {
-    throw new Error(`Missing release workflow step: ${name}`);
+const pipeline = readPipeline(".woodpecker/release.yaml");
+const script = readRepoFile("exowatt/release.sh");
+
+function whenFor(event: string): WhenClause {
+  const clause = pipeline.when.find((candidate) => candidate.event === event);
+  if (!clause) {
+    throw new Error(`Missing release pipeline trigger: ${event}`);
   }
-  return step;
+  return clause;
 }
 
-it("keeps the P3 release deterministic and desktop-only", () => {
-  assert.equal(release["runs-on"], "macos-15");
-  assert.deepStrictEqual(stepNamed("Check out patch branch").with, {
-    ref: "${{ github.event_name == 'push' && github.sha || 'exowatt/main' }}",
-    "fetch-depth": 0,
-  });
+function before(earlier: string, later: string) {
+  const a = script.indexOf(earlier);
+  const b = script.indexOf(later);
+  assert.isAbove(a, -1, `missing: ${earlier}`);
+  assert.isAbove(b, -1, `missing: ${later}`);
+  assert.isBelow(a, b, `${earlier} must come before ${later}`);
+}
 
-  const install = stepNamed("Install desktop dependencies").run ?? "";
-  assert.include(install, "--frozen-lockfile");
-  assert.include(install, "--filter=@t3tools/desktop...");
-  assert.include(install, "--filter=t3...");
-  assert.include(install, "--filter=@t3tools/scripts...");
-  assert.notInclude(install, "mobile");
+it("releases every exowatt/main push on the macOS agent, without looping on bot commits", () => {
+  assert.deepStrictEqual(pipeline.labels, { platform: "darwin/arm64", tier: "macos" });
+  const push = whenFor("push");
+  assert.equal(push.branch, "exowatt/main");
+  assert.include(String(push.evaluate), 'not (CI_COMMIT_MESSAGE contains "[skip release]")');
+  assert.include(
+    String(push.evaluate),
+    'not (CI_COMMIT_MESSAGE startsWith "exowatt: changelog: finalize ")',
+  );
+  assert.include(push.path?.exclude ?? [], "docs/**");
+  assert.notInclude(push.path?.exclude ?? [], ".woodpecker/release.yaml");
+  assert.notInclude(push.path?.exclude ?? [], "exowatt/release.sh");
 
-  const build = stepNamed("Build unsigned arm64 DMG");
-  assert.equal(build.run, "vp run dist:desktop:dmg:arm64");
-  assert.equal(build.env?.T3CODE_DESKTOP_SIGNED, "false");
-  assert.equal(build.env?.T3CODE_DESKTOP_DMG_ONLY, "true");
-  assert.equal(build.env?.T3CODE_DESKTOP_VERSION, "${{ steps.release_version.outputs.relver }}");
+  const manual = whenFor("manual");
+  assert.equal(manual.branch, "exowatt/main");
+  assert.equal(manual.evaluate, 'RELEASE == "1"');
+
+  // Full history: the upstream-tag ancestry lookup and lineage checks need it.
+  assert.equal(pipeline.clone[0]?.settings?.depth, 0);
+  const [step] = pipeline.steps;
+  assert.deepStrictEqual(step?.commands, ["bash exowatt/release.sh"]);
+  assert.deepStrictEqual(
+    Object.fromEntries(
+      Object.entries(step?.environment ?? {}).map(([key, value]) => [key, value.from_secret]),
+    ),
+    {
+      GH_TOKEN: "github_release_token",
+      EXOWATT_MAIN_DEPLOY_KEY: "exowatt_main_deploy_key",
+      P3_WATCH_EVENT_SECRET: "p3_watch_event_secret",
+    },
+  );
 });
 
-it("stamps one release version into the app bundle, updater, and published assets", () => {
-  const stamp = stepNamed("Stamp P3 release version");
-  assert.equal(stamp.id, "release_version");
+it("numbers each release one above the highest existing P3 release tag", () => {
+  const fn = /^next_release_number\(\) \{\n[\s\S]*?\n\}$/m.exec(script)?.[0];
+  assert.isString(fn);
+  const next = (lsRemote: string) =>
+    NodeChildProcess.spawnSync("bash", ["-c", `${fn}\nnext_release_number`], {
+      input: lsRemote,
+      encoding: "utf8",
+    });
+
+  const tags = [
+    "a\trefs/tags/v0.1.3-exowatt.223",
+    "a\trefs/tags/v0.1.8-exowatt.1013",
+    "a\trefs/tags/v0.1.8-exowatt.2232",
+    "b\trefs/tags/v0.1.8-exowatt.2232^{}",
+    "c\trefs/tags/v0.1.8-exowatt.2229",
+    "d\trefs/tags/v0.1.8-nightly.20261101.9999",
+    "e\trefs/tags/v0.1.8-exowatt.9999x",
+  ].join("\n");
+  const result = next(`${tags}\n`);
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout.trim(), "2233");
+  // A new upstream base keeps counting up: N is global, not per base version.
+  assert.equal(
+    next("a\trefs/tags/v0.2.0-exowatt.7\na\trefs/tags/v0.1.8-exowatt.2232\n").stdout.trim(),
+    "2233",
+  );
+  // No release tag at all (failed listing): refuse rather than restart at 1.
+  assert.notEqual(next("a\trefs/tags/v0.1.8\n").status, 0);
+
+  before("next_release_number)", 'RELVER="${BASEVER}-exowatt.${RELEASE_NUMBER}"');
+  assert.notInclude(script, "CI_PIPELINE_NUMBER + 1000");
+});
+
+it("stamps one version into the bundle, changelog, release and cask", () => {
   // A prerelease upstream tag (nightly) is stripped to X.Y.Z before stamping.
-  assert.include(stamp.run ?? "", 'BASEVER="${BASEVER%%-*}"');
-  assert.include(stamp.run ?? "", 'RELVER="${BASEVER}-exowatt.$((GITHUB_RUN_NUMBER + 2000))"');
-  assert.include(stamp.run ?? "", 'node scripts/update-release-package-versions.ts "${RELVER}"');
-  assert.include(stamp.run ?? "", 'echo "relver=${RELVER}" >> "${GITHUB_OUTPUT}"');
-
-  const stampIndex = release.steps.indexOf(stamp);
-  const finalize = stepNamed("Finalize Exowatt changelog");
-  assert.equal(finalize.id, "finalize_changelog");
-  assert.include(finalize.run ?? "", "scripts/exowatt-changelog-finalize.ts");
-  assert.include(finalize.run ?? "", '--version "${RELVER}"');
-  assert.include(finalize.run ?? "", '--upstream "$(v="${TAG#v}"; echo "${v%%-*}")"');
-  assert.include(
-    finalize.run ?? "",
-    'git commit --no-verify -m "exowatt: changelog: finalize ${RELVER} [skip release]"',
+  assert.include(script, 'BASEVER="${BASEVER%%-*}"');
+  before(
+    'node scripts/update-release-package-versions.ts "${RELVER}"',
+    "scripts/exowatt-changelog-finalize.ts",
   );
-  const buildIndex = release.steps.indexOf(stepNamed("Build unsigned arm64 DMG"));
-  const finalizeIndex = release.steps.indexOf(finalize);
-  assert.isBelow(stampIndex, finalizeIndex);
-  assert.isBelow(finalizeIndex, buildIndex);
+  assert.include(
+    script,
+    'git commit -q --no-verify -m "exowatt: changelog: finalize ${RELVER} [skip release]"',
+  );
+  assert.include(
+    script,
+    'git commit -q --no-verify --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"',
+  );
+  before(
+    "scripts/exowatt-changelog-finalize.ts",
+    'T3CODE_DESKTOP_SIGNED=false T3CODE_DESKTOP_DMG_ONLY=true T3CODE_DESKTOP_VERSION="${RELVER}"',
+  );
+  assert.include(
+    script,
+    "--filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...",
+  );
+  assert.include(script, "--frozen-lockfile");
 
-  const publish = stepNamed("Publish release");
-  assert.equal(publish.env?.RELVER, "${{ steps.release_version.outputs.relver }}");
-  assert.notInclude(publish.run ?? "", 'RELVER="${BASEVER}-exowatt.$((GITHUB_RUN_NUMBER + 2000))"');
+  assert.include(script, 'OUT="P3-Code-${RELVER}-arm64.dmg"');
+  assert.include(script, "-name 't3-*.tgz'");
+  assert.include(script, 'SERVER_OUT="P3-Code-server-${RELVER}.tgz"');
+  assert.include(script, '"${SERVER_OUT}.sha256"');
+  assert.include(script, 'gh release create "v${RELVER}" "${ASSETS[@]}" --verify-tag');
+  assert.include(script, './exowatt/render-cask.sh "${RELVER}" "${SHA256}" "${PHI_VERSION}"');
+  // Announced after the cask bump, so `brew upgrade` is actionable when it is.
+  before("render-cask.sh", "notify release_published");
+  assert.include(script, "notify build_started");
+  assert.include(script, "notify build_failed");
+  assert.include(script, "notify rebase_conflict");
+  assert.include(script, "https://p3-watch.apps.exowatt.com/api/pipeline-event");
 });
 
-it("releases each merged HEAD on its existing upstream base without looping", () => {
-  assert.deepStrictEqual(workflow.on.push.branches, ["exowatt/main"]);
-  assert.include(workflow.on.push["paths-ignore"], "docs/**");
-  assert.notInclude(workflow.on.push["paths-ignore"], ".github/workflows/exowatt-release.yml");
-  assert.notProperty(workflow.on, "schedule");
-  assert.property(workflow.on, "workflow_dispatch");
-  assert.equal(release.concurrency.group, "exowatt-release");
-  assert.isFalse(release.concurrency["cancel-in-progress"]);
-  assert.equal(release.concurrency.queue, "max");
+it("never rewrites exowatt/main for a push or a stack already on the upstream tag", () => {
+  assert.include(script, "git merge-base --is-ancestor HEAD origin/exowatt/main");
+  assert.include(script, "LC_ALL=C sort -r | cut -f 2,3");
+  // The forced rebuild exits the rebase branch before any `git rebase` runs, and only a
+  // topology-preserving rebase replays exowatt/main's merges onto a new upstream tag.
+  before("forced rebuild of HEAD without rebasing", "git rebase --rebase-merges --onto");
   assert.include(
-    release.if,
-    "startsWith(github.event.head_commit.message, 'exowatt: changelog: finalize '",
+    script,
+    '[ "${CI_PIPELINE_EVENT}" != push ] && { [ "${REBASED}" = true ] || [ "${CHANGED}" = true ]; }',
   );
-  assert.include(release.if, "contains(github.event.head_commit.message, '[skip release]')");
-
-  const resolve = stepNamed("Resolve upstream tag");
-  assert.include(resolve.run ?? "", 'elif [ "${GITHUB_EVENT_NAME}" = "schedule" ]');
-  assert.include(resolve.run ?? "", "git ls-remote --tags");
-  assert.include(resolve.run ?? "", 'git merge-base --is-ancestor "${sha}" HEAD');
-  assert.include(resolve.run ?? "", "LC_ALL=C sort -r | cut -f 2,3");
-  const lineage = stepNamed("Check push lineage");
-  assert.include(
-    lineage.run ?? "",
-    'git merge-base --is-ancestor "${GITHUB_SHA}" origin/exowatt/main',
-  );
-  const rebase = stepNamed("Rebase patch stack onto upstream tag");
-  assert.include(rebase.run ?? "", 'if [ "${{ steps.lineage.outputs.skip }}" = "true" ]; then');
-  assert.include(rebase.run ?? "", '[ "${GITHUB_EVENT_NAME}" = "push" ]');
-  assert.include(rebase.run ?? "", '[ -z "${REQUESTED_TAG}" ]');
-  assert.include(
-    stepNamed("Finalize Exowatt changelog").run ?? "",
-    'git commit --no-verify --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"',
-  );
+  assert.include(script, "--force-with-lease=");
+  before("--force-with-lease=", "gh release create");
+  // A push run publishes first and only then fast-forwards its changelog commit.
+  before("render-cask.sh", '[ "${CI_PIPELINE_EVENT}" = push ] && [ "${CHANGED}" = true ]');
 });
 
-it("never rewrites exowatt/main when the stack is already on the upstream tag", () => {
-  const rebase = stepNamed("Rebase patch stack onto upstream tag");
-  assert.equal(rebase.id, "rebase");
-  const script = rebase.run ?? "";
-  assert.include(script, 'echo "rebased=false" >> "${GITHUB_OUTPUT}"');
-  assert.include(script, 'echo "rebased=true" >> "${GITHUB_OUTPUT}"');
-  // The forced-rebuild branch must exit before any `git rebase` runs.
-  const forcedRebuild = script.indexOf('echo "rebased=false"');
-  // exowatt/main carries merge commits and duplicate lineages; only a
-  // topology-preserving rebase replays it cleanly onto a new upstream tag.
-  const rebaseCall = script.indexOf("git rebase --rebase-merges --onto");
-  assert.isAbove(forcedRebuild, -1);
-  assert.isAbove(rebaseCall, forcedRebuild);
-
-  const push = stepNamed("Push release patch branch") as WorkflowStep & { readonly if?: string };
-  assert.include(String(push.if), "github.event_name != 'push'");
-  assert.include(String(push.if), "steps.rebase.outputs.rebased == 'true'");
-  assert.include(String(push.if), "steps.finalize_changelog.outputs.changed == 'true'");
-  assert.include(String(push.run), "--force-with-lease");
-  assert.isBelow(release.steps.indexOf(push), release.steps.indexOf(stepNamed("Publish release")));
-
-  const mergePush = stepNamed("Push merge changelog") as WorkflowStep & { readonly if?: string };
-  assert.include(String(mergePush.if), "github.event_name == 'push'");
-  assert.include(
-    String(mergePush.run),
-    'git push "git@github.com:${GITHUB_REPOSITORY}.git" HEAD:exowatt/main',
-  );
-  assert.include(String(mergePush.run), "if ! GIT_SSH_COMMAND=");
-  assert.isBelow(
-    release.steps.indexOf(stepNamed("Bump Homebrew cask")),
-    release.steps.indexOf(mergePush),
-  );
-});
-
-it("attaches the bundled P3 server tarball to the release for remote hosts", () => {
-  const publish = stepNamed("Publish release").run ?? "";
-  assert.include(publish, "-name 't3-*.tgz'");
-  assert.include(publish, 'SERVER_OUT="P3-Code-server-${RELVER}.tgz"');
-  assert.include(publish, '"${SERVER_OUT}.sha256"');
-  assert.include(publish, 'gh release create "v${RELVER}" "${ASSETS[@]}"');
-});
-
-it("keys reusable native downloads to their complete inputs", () => {
-  const electron = stepNamed("Cache Electron downloads");
-  assert.equal(electron.uses, "actions/cache@v6");
-  assert.include(
-    String(electron.with?.key),
-    "hashFiles('pnpm-lock.yaml', 'apps/desktop/package.json')",
-  );
-  assert.notProperty(electron.with ?? {}, "restore-keys");
-
-  const resourceMonitor = stepNamed("Cache resource monitor");
-  assert.equal(resourceMonitor.id, "resource_monitor_cache");
-  assert.include(
-    String(resourceMonitor.with?.key),
-    "hashFiles('native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/src/**')",
-  );
-  assert.notProperty(resourceMonitor.with ?? {}, "restore-keys");
-
-  const build = stepNamed("Build unsigned arm64 DMG");
-  assert.include(
-    String(build.env?.T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR),
-    "steps.resource_monitor_cache.outputs.cache-hit",
-  );
+it("keeps a publish-nothing DMG check on the macOS agent", () => {
+  const dmg = readPipeline(".woodpecker/dmg-check.yaml");
+  assert.deepStrictEqual(dmg.labels, { platform: "darwin/arm64", tier: "macos" });
+  assert.deepStrictEqual(dmg.when, [{ event: "manual", evaluate: 'DMG_CHECK == "1"' }]);
+  before('if [ "${DMG_CHECK:-}" = 1 ]; then', "git fetch -q");
 });

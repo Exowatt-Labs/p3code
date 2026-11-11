@@ -37,6 +37,8 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as ServerSettingsModule from "./serverSettings.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import * as OrgPolicy from "./policy/OrgPolicy.ts";
+import type { OrgProviderPolicy } from "./orgSignIn/OrgSignInController.ts";
 import { resolveProviderInstanceTerminalEnvironment } from "./terminal/Manager.ts";
 
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
@@ -2961,6 +2963,111 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           config: { ...storedClaude.config, autoCompactWindow: "400000" },
         });
       }).pipe(Effect.provide(layerServerSettings(policy))),
+    );
+  },
+);
+
+// exowatt: the organization's P3 Cloud policy, laid over the machine's and changed live.
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
+  "server settings under the organization's policy",
+  (it) => {
+    const layerWithOrgPolicy = (stored: OrgProviderPolicy | null) =>
+      ServerSettingsModule.layer.pipe(
+        Layer.provide(ServerSecretStore.layer),
+        Layer.provideMerge(
+          Layer.effect(
+            OrgPolicy.OrgPolicy,
+            Effect.gen(function* () {
+              return yield* OrgPolicy.make({
+                machine: yield* ManagedPolicy.ManagedPolicy,
+                organization: "Exowatt",
+                connectUrl: "https://p3cloud.example",
+                stored,
+              });
+            }),
+          ),
+        ),
+        Layer.provideMerge(ManagedPolicy.layerTest()),
+        Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+        Layer.provideMerge(
+          Layer.fresh(
+            ServerConfig.layerTest(process.cwd(), {
+              prefix: "t3code-server-settings-test-",
+            }),
+          ),
+        ),
+      );
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const phi = ProviderDriverKind.make("phi");
+
+    it.effect("offers only Phi until the organization turns more on, without a restart", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const org = yield* OrgPolicy.OrgPolicy;
+        assert.deepEqual(service.managedPolicy, {
+          organization: "Exowatt",
+          lockedSettings: [],
+          limits: { providers: { allowedDrivers: [phi], orgAllowedDrivers: [phi] } },
+        });
+        const addClaude = service.updateProviderInstance({
+          operation: "upsert",
+          instanceId: ProviderInstanceId.make("claude_work"),
+          instance: { driver: claude, enabled: true },
+        });
+        const refused = yield* addClaude.pipe(Effect.flip);
+        assert.equal(refused.operation, "use-disallowed-provider");
+        assert.equal(
+          refused.message,
+          "Exowatt hasn't enabled Claude in P3 Code. Ask a P3 Cloud admin.",
+        );
+        yield* service.updateSettings({
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("phi"),
+            model: "other/kimi",
+          },
+        });
+
+        const changes = yield* service.subscribeChanges;
+        yield* org.set({
+          providers: ["phi", "claudeAgent"],
+          phiModels: ["exowatt/opus", "exowatt/sonnet"],
+          defaultModel: "exowatt/sonnet",
+          fingerprint: "sha256:1",
+        });
+        // Settings are published again, so everything built from them follows.
+        const [republished] = yield* changes.pipe(Stream.take(1), Stream.runCollect);
+        assert.equal(republished?.defaultModelSelection?.model, "exowatt/sonnet");
+        assert.deepEqual(service.managedPolicy?.limits?.providers, {
+          allowedDrivers: [phi, claude],
+          allowedModels: { [phi]: ["exowatt/sonnet", "exowatt/opus"] },
+          orgAllowedDrivers: [phi, claude],
+        });
+        // A disallowed default model falls back to the organization's default; nothing is saved.
+        assert.equal((yield* service.getSettings).defaultModelSelection?.model, "exowatt/sonnet");
+        yield* addClaude;
+
+        // Signing out reverts to Phi only.
+        yield* org.set(null);
+        yield* changes.pipe(Stream.take(1), Stream.runCollect);
+        assert.deepEqual(service.managedPolicy?.limits?.providers?.allowedDrivers, [phi]);
+        assert.equal((yield* service.getSettings).defaultModelSelection?.model, "other/kimi");
+      }).pipe(Effect.provide(layerWithOrgPolicy(null))),
+    );
+
+    it.effect("enforces the policy a stored sign-in kept from the first read", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        assert.deepEqual(service.managedPolicy?.limits?.providers?.allowedDrivers, [phi, claude]);
+      }).pipe(
+        Effect.provide(
+          layerWithOrgPolicy({
+            providers: ["phi", "claudeAgent"],
+            phiModels: null,
+            defaultModel: null,
+            fingerprint: null,
+          }),
+        ),
+      ),
     );
   },
 );

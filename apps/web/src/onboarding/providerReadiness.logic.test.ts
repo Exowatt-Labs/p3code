@@ -7,9 +7,13 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  getOnboardingPhiState,
   getOnboardingProviderState,
+  resolveClaudeSignInView,
   resolveOnboardingProviderLoginCommand,
+  selectOnboardingPhiProvider,
   selectOnboardingProvidersByDriver,
+  shouldVerifyClaudeSignIn,
 } from "./providerReadiness.logic";
 
 const readyCodex: ServerProvider = {
@@ -227,5 +231,146 @@ describe("resolveOnboardingProviderLoginCommand", () => {
         "unknown",
       ),
     ).toBe("codex login");
+  });
+});
+
+const model = (slug: string) => ({
+  slug,
+  name: slug,
+  isCustom: false,
+  capabilities: null,
+});
+
+const readyPhi: ServerProvider = {
+  ...readyCodex,
+  instanceId: ProviderInstanceId.make("phi"),
+  driver: ProviderDriverKind.make("phi"),
+  auth: { status: "authenticated", type: "pi" },
+  models: [model("exowatt/opus"), model("exowatt/sonnet")] as ServerProvider["models"],
+};
+
+const readyClaude: ServerProvider = {
+  ...readyCodex,
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  driver: ProviderDriverKind.make("claudeAgent"),
+  auth: { status: "authenticated" },
+};
+
+describe("getOnboardingPhiState", () => {
+  it("is ready once Phi reports models, whatever the org sign-in says", () => {
+    expect(getOnboardingPhiState(readyPhi, "ready")).toEqual({ kind: "ready", modelCount: 2 });
+    expect(getOnboardingPhiState(readyPhi, null)).toEqual({ kind: "ready", modelCount: 2 });
+    expect(getOnboardingPhiState(readyPhi, "signed-out")).toEqual({
+      kind: "ready",
+      modelCount: 2,
+    });
+  });
+
+  it("points to the Connect step while the org sign-in is missing", () => {
+    const signedOut = {
+      ...readyPhi,
+      status: "warning",
+      auth: { status: "unauthenticated" },
+      models: [],
+    } satisfies ServerProvider;
+    expect(getOnboardingPhiState(signedOut, "signed-out")).toEqual({ kind: "connect" });
+    expect(getOnboardingPhiState({ ...readyPhi, models: [] }, "signed-out")).toEqual({
+      kind: "connect",
+    });
+    // Without an org sign-in there is no Connect step to point to.
+    expect(getOnboardingPhiState(signedOut, null)).toEqual({ kind: "attention" });
+  });
+
+  it("follows a sign-in in progress or waiting for approval", () => {
+    expect(getOnboardingPhiState(undefined, "waiting")).toEqual({ kind: "settingUp" });
+    expect(getOnboardingPhiState(undefined, "setting-up")).toEqual({ kind: "settingUp" });
+    expect(getOnboardingPhiState(undefined, "pending-approval")).toEqual({ kind: "pending" });
+  });
+
+  it("keeps checking while Phi reloads after the org sign-in", () => {
+    expect(getOnboardingPhiState(undefined, null)).toEqual({ kind: "checking" });
+    expect(getOnboardingPhiState({ ...readyPhi, models: [] }, "ready")).toEqual({
+      kind: "checking",
+    });
+  });
+});
+
+describe("selectOnboardingPhiProvider", () => {
+  it("prefers the default Phi instance", () => {
+    const work = { ...readyPhi, instanceId: ProviderInstanceId.make("phi_work") };
+    expect(selectOnboardingPhiProvider([readyCodex, work, readyPhi])).toBe(readyPhi);
+    expect(selectOnboardingPhiProvider([readyCodex, work])).toBe(work);
+    expect(selectOnboardingPhiProvider([readyCodex])).toBeUndefined();
+    expect(selectOnboardingPhiProvider(null)).toBeUndefined();
+  });
+});
+
+describe("shouldVerifyClaudeSignIn", () => {
+  it("checks an installed, enabled Claude only", () => {
+    expect(shouldVerifyClaudeSignIn(readyClaude)).toBe(true);
+    // The probe reads an expired login as signed in, so a signed-out snapshot is checked too.
+    expect(
+      shouldVerifyClaudeSignIn({
+        ...readyClaude,
+        status: "error",
+        auth: { status: "unauthenticated" },
+      }),
+    ).toBe(true);
+    expect(shouldVerifyClaudeSignIn({ ...readyClaude, installed: false })).toBe(false);
+    expect(shouldVerifyClaudeSignIn({ ...readyClaude, enabled: false })).toBe(false);
+    expect(shouldVerifyClaudeSignIn({ ...readyClaude, status: "disabled" })).toBe(false);
+    expect(shouldVerifyClaudeSignIn(readyCodex)).toBe(false);
+    expect(shouldVerifyClaudeSignIn(undefined)).toBe(false);
+  });
+});
+
+describe("resolveClaudeSignInView", () => {
+  it("names the account when Claude answered", () => {
+    expect(
+      resolveClaudeSignInView(
+        { status: "authenticated", message: "Signed in to Claude." },
+        { ...readyClaude, auth: { status: "authenticated", email: "ada@example.com" } },
+      ),
+    ).toEqual({ kind: "ready", detail: "Signed in as ada@example.com" });
+    expect(
+      resolveClaudeSignInView(
+        { status: "authenticated", message: "Signed in to Claude." },
+        { ...readyClaude, auth: { status: "authenticated", label: "Claude Max" } },
+      ),
+    ).toEqual({ kind: "ready", detail: "Signed in \u00b7 Claude Max" });
+    expect(resolveClaudeSignInView({ status: "authenticated", message: "" }, readyClaude)).toEqual({
+      kind: "ready",
+      detail: "Ready to code.",
+    });
+  });
+
+  it("shows the server's sign-in copy when Claude is signed out", () => {
+    expect(
+      resolveClaudeSignInView(
+        {
+          status: "unauthenticated",
+          message: "Your Claude session has expired. Sign in again to use Claude in P3.",
+        },
+        readyClaude,
+      ),
+    ).toEqual({
+      kind: "signedOut",
+      message: "Your Claude session has expired. Sign in again to use Claude in P3.",
+    });
+    expect(
+      resolveClaudeSignInView({ status: "unauthenticated", message: " " }, readyClaude),
+    ).toEqual({ kind: "signedOut", message: "Sign in to Claude to use it in P3." });
+  });
+
+  it("keeps checking and unknown results apart", () => {
+    expect(resolveClaudeSignInView({ status: "checking" }, readyClaude)).toEqual({
+      kind: "checking",
+    });
+    expect(
+      resolveClaudeSignInView(
+        { status: "unknown", message: "Claude did not answer within 30 seconds." },
+        readyClaude,
+      ),
+    ).toEqual({ kind: "unknown", message: "Claude did not answer within 30 seconds." });
   });
 });

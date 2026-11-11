@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import {
+  claudeAuthFailureKind,
   claudeSignedOutMessage,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
@@ -60,6 +61,30 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
       expect(message).toContain('from "/synthetic/project"');
       expect(message).not.toContain("CLAUDE_CONFIG_DIR=");
       expect(message).toContain("then start a new thread");
+      expect(message).toContain("Sign in to Claude in Settings");
+    });
+
+    it("names the sign-in problem in Claude CLI errors", () => {
+      expect(
+        claudeAuthFailureKind(
+          "Failed to authenticate: OAuth session expired and could not be refreshed",
+        ),
+      ).toBe("expired");
+      expect(claudeAuthFailureKind("API Error: 401 Credentials expired.")).toBe("expired");
+      expect(claudeAuthFailureKind("Not logged in · Please run /login")).toBe("signedOut");
+      expect(
+        claudeAuthFailureKind(
+          "Failed to authenticate. API Error: 401 Invalid authentication credentials",
+        ),
+      ).toBe("signedOut");
+      expect(claudeAuthFailureKind("Invalid API key · Fix external API key")).toBe("invalidApiKey");
+      // Signing in again cannot grant access to a model.
+      expect(
+        claudeAuthFailureKind(
+          "Failed to authenticate. API Error: 403 Your organization does not have access.",
+        ),
+      ).toBeUndefined();
+      expect(claudeAuthFailureKind("API Error: 529 Overloaded")).toBeUndefined();
     });
 
     it.effect("separates capability probes by cwd", () =>

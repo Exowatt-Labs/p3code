@@ -3,14 +3,26 @@
  * Phi's own part is distribution (versions feed and installer). Phi state lives in `~/.pi/agent`, so
  * continuation identity uses the default instance grouping.
  */
-import { PhiSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import {
+  isManagedModelAllowed,
+  type ManagedPolicySummary,
+  managedModelFallback,
+  type ModelSelection,
+  PhiSettings,
+  ProviderDriverKind,
+  type ServerProvider,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
@@ -40,6 +52,7 @@ import {
   buildInitialPiProviderSnapshot,
   checkPiProviderStatus,
   discoverPiCommandsForCwd,
+  EMPTY_PI_MODEL_CAPABILITIES,
   enrichPiSnapshot,
   makePiTextGeneration,
   PI_PROVIDER_FLAVOR,
@@ -50,6 +63,7 @@ import {
   PhiAdapterV2Driver,
   type PhiAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/PhiAdapterV2.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import {
   DEFAULT_PHI_BINARY,
   fetchPhiLatestVersion,
@@ -165,6 +179,112 @@ export function withPhiRecommendation(snapshot: ServerProviderDraft): ServerProv
   };
 }
 
+/** Phi's `default` model: whichever model Phi's own settings pick. */
+const PHI_DEFAULT_MODEL = "default";
+
+const allowedPhiModels = (summary: ManagedPolicySummary | undefined) =>
+  summary?.limits?.providers?.allowedModels?.[DRIVER_KIND];
+
+/** Equal for policies that offer the same Phi models; lists are never empty. */
+const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
+  (allowedPhiModels(summary) ?? []).join("\n");
+
+/**
+ * exowatt: the Phi models P3 offers under the policy, out of those Phi lists. Phi's `default`
+ * stays only while Phi's own default (`activeModel`) is allowed. When none is left, the allowed
+ * slugs are offered as they are, so a model can still be picked.
+ */
+export function filterPhiModels(
+  models: ReadonlyArray<ServerProviderModel>,
+  summary: ManagedPolicySummary | undefined,
+  activeModel: string | undefined,
+): ReadonlyArray<ServerProviderModel> {
+  const allowed = allowedPhiModels(summary);
+  if (allowed === undefined) return models;
+  const kept = models.filter((model) =>
+    model.slug === PHI_DEFAULT_MODEL
+      ? activeModel !== undefined && allowed.includes(activeModel)
+      : allowed.includes(model.slug),
+  );
+  if (kept.length > 0) return kept;
+  return allowed.map((slug) => {
+    const slash = slug.indexOf("/");
+    return {
+      slug,
+      name: slug,
+      ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
+      isCustom: false,
+      capabilities: EMPTY_PI_MODEL_CAPABILITIES,
+    };
+  });
+}
+
+/**
+ * exowatt: the selection a Phi turn runs: `selection` when the policy allows its model, else the
+ * same selection on the policy's fallback (the organization's default when it is allowed, else
+ * the first allowed model). `default` counts as Phi's own default model, when known.
+ */
+export function allowedPhiSelection(
+  selection: ModelSelection,
+  summary: ManagedPolicySummary | undefined,
+  activeModel: string | undefined,
+): ModelSelection {
+  const model =
+    selection.model === PHI_DEFAULT_MODEL ? (activeModel ?? selection.model) : selection.model;
+  return isManagedModelAllowed(summary, DRIVER_KIND, model)
+    ? selection
+    : { ...selection, model: managedModelFallback(summary, DRIVER_KIND, model) };
+}
+
+/** exowatt: the Phi adapter with every model selection it is handed passed through `resolve`. */
+export function withAllowedPhiModels(
+  adapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  resolve: (selection: ModelSelection) => ModelSelection,
+): ProviderAdapter.ProviderAdapterV2["Service"] {
+  const optional = <I extends { readonly modelSelection?: ModelSelection | undefined }>(
+    input: I,
+  ): I =>
+    input.modelSelection === undefined
+      ? input
+      : { ...input, modelSelection: resolve(input.modelSelection) };
+  const guard = (
+    runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  ): ProviderAdapter.ProviderAdapterV2SessionRuntime => {
+    const { compactThread, setModelSelection } = runtime;
+    return {
+      ...runtime,
+      // Pi replaces its session snapshot as metadata changes.
+      get providerSession() {
+        return runtime.providerSession;
+      },
+      ensureThread: (input) =>
+        runtime.ensureThread({ ...input, modelSelection: resolve(input.modelSelection) }),
+      resumeThread: (input) => runtime.resumeThread(optional(input)),
+      startTurn: (input) =>
+        runtime.startTurn({ ...input, modelSelection: resolve(input.modelSelection) }),
+      ...(compactThread === undefined
+        ? {}
+        : {
+            compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+              compactThread({ ...input, modelSelection: resolve(input.modelSelection) }),
+          }),
+      ...(setModelSelection === undefined
+        ? {}
+        : {
+            setModelSelection: (selection: ModelSelection) => setModelSelection(resolve(selection)),
+          }),
+      forkThread: (input) => runtime.forkThread(optional(input)),
+    };
+  };
+  return {
+    ...adapter,
+    openSession: (input) =>
+      adapter
+        .openSession({ ...input, modelSelection: resolve(input.modelSelection) })
+        .pipe(Effect.map(guard)),
+  };
+}
+
 export type PhiDriverEnv =
   | PhiAdapterV2DriverEnv
   | ProviderHost.ProviderHost
@@ -225,6 +345,19 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       continuationGroupKey: continuationIdentity.continuationKey,
     });
     const effectiveConfig = { ...config, enabled } satisfies PhiSettings;
+    // exowatt: the policy's Phi models, read on every probe and turn (the organization's policy
+    // can change while P3 runs). Tests build the driver without settings: then nothing is limited.
+    const serverSettings = Option.getOrUndefined(
+      yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+    );
+    let activeModel: string | undefined;
+    const flavor: typeof PHI_PROVIDER_FLAVOR = {
+      ...PHI_PROVIDER_FLAVOR,
+      selectModels: (models, context) => {
+        activeModel = context.activeModel ?? activeModel;
+        return filterPhiModels(models, serverSettings?.managedPolicy, activeModel);
+      },
+    };
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
       resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
         binaryPath: effectiveConfig.binaryPath,
@@ -237,7 +370,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       ),
     );
 
-    const orchestrationAdapter = yield* PhiAdapterV2Driver.create({
+    const phiAdapter = yield* PhiAdapterV2Driver.create({
       instanceId,
       displayName,
       accentColor,
@@ -255,14 +388,13 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
           }),
       ),
     );
+    // exowatt: a thread on a model the policy no longer allows runs on its fallback instead.
+    const orchestrationAdapter = withAllowedPhiModels(phiAdapter, (selection) =>
+      allowedPhiSelection(selection, serverSettings?.managedPolicy, activeModel),
+    );
     const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv);
 
-    const checkProvider = checkPiProviderStatus(
-      effectiveConfig,
-      processEnv,
-      cwd,
-      PHI_PROVIDER_FLAVOR,
-    ).pipe(
+    const checkProvider = checkPiProviderStatus(effectiveConfig, processEnv, cwd, flavor).pipe(
       Effect.map((snapshot) => stampIdentity(withPhiRecommendation(snapshot))),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
@@ -274,9 +406,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       initialSnapshot: (settings) =>
-        buildInitialPiProviderSnapshot(settings.provider, PHI_PROVIDER_FLAVOR).pipe(
-          Effect.map(stampIdentity),
-        ),
+        buildInitialPiProviderSnapshot(settings.provider, flavor).pipe(Effect.map(stampIdentity)),
       checkProvider,
       enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
@@ -302,6 +432,20 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
           }),
       ),
     );
+
+    // exowatt: a new Phi model limit re-probes, so the picker offers the models it allows now.
+    if (serverSettings?.managedPolicyChanges !== undefined) {
+      let limit = phiModelLimitKey(serverSettings.managedPolicy);
+      yield* serverSettings.managedPolicyChanges.pipe(
+        Stream.runForEach((summary) => {
+          const next = phiModelLimitKey(summary);
+          if (next === limit) return Effect.void;
+          limit = next;
+          return snapshot.refresh.pipe(Effect.ignoreCause({ log: true }));
+        }),
+        Effect.forkScoped,
+      );
+    }
 
     return {
       instanceId,

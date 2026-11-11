@@ -481,6 +481,30 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     }),
   );
 
+  it.effect("limits Phi's models and refuses a model limit it cannot enforce (exowatt)", () =>
+    Effect.gen(function* () {
+      const withModels = (allowedModels: unknown) =>
+        JSON.stringify({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          limits: { providers: { allowedModels } },
+        });
+      const policy = yield* loadFrom(withModels({ phi: ["exowatt/opus", "exowatt/sonnet"] }));
+      assert.deepEqual<unknown>(policy.summary?.limits, {
+        providers: { allowedModels: { phi: ["exowatt/opus", "exowatt/sonnet"] } },
+      });
+      const settings = policy.providers.applyLimits({
+        ...DEFAULT_SERVER_SETTINGS,
+        defaultModelSelection: { instanceId: ProviderInstanceId.make("phi"), model: "other/x" },
+      });
+      assert.equal(settings.defaultModelSelection?.model, "exowatt/opus");
+
+      const claude = yield* loadFrom(withModels({ claudeAgent: ["opus"] })).pipe(Effect.flip);
+      assert.include(claude.reason, "Claude provider's models cannot be limited");
+      yield* loadFrom(withModels({ phi: [] })).pipe(Effect.flip);
+    }),
+  );
+
   it.effect(
     "tells clients how updates are managed and refuses an update feed it cannot trust",
     () =>

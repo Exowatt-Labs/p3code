@@ -4,6 +4,7 @@ import * as Struct from "effect/Struct";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
 import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
+import { disallowedProviderMessage, orgDisallowedProviderMessage } from "./settings.ts";
 
 /**
  * One server setting an administrator manages, keyed in the policy by its dot path in the
@@ -33,10 +34,21 @@ export const ManagedProviderInstance = Schema.Struct({
 });
 export type ManagedProviderInstance = typeof ManagedProviderInstance.Type;
 
+/**
+ * exowatt: per driver, the only model slugs P3 Code offers and runs. Only `phi` can be limited;
+ * the first slug is where a selection of any other model falls back.
+ */
+export const ManagedAllowedModels = Schema.Record(
+  ProviderDriverKind,
+  Schema.NonEmptyArray(TrimmedNonEmptyString),
+);
+export type ManagedAllowedModels = typeof ManagedAllowedModels.Type;
+
 export const ManagedProviderLimits = Schema.Struct({
   /** Only these drivers run; instances of any other driver show as unavailable. */
   allowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
   instances: Schema.optionalKey(Schema.Record(ProviderDriverKind, ManagedProviderInstance)),
+  allowedModels: Schema.optionalKey(ManagedAllowedModels),
 });
 export type ManagedProviderLimits = typeof ManagedProviderLimits.Type;
 
@@ -108,6 +120,14 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
       lockedInstanceFields: Schema.optionalKey(
         Schema.Record(ProviderDriverKind, Schema.Array(Schema.String)),
       ),
+      /** exowatt: absent means every model; a driver without an entry offers every model. */
+      allowedModels: Schema.optionalKey(ManagedAllowedModels),
+      /**
+       * exowatt: the drivers the organization's P3 Cloud policy turns on (P3's built-in Phi-only
+       * default until one arrives), before the machine policy narrows them. Present only while
+       * "Sign in with <organization>" is on; tells clients who to ask about a missing provider.
+       */
+      orgAllowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
     }),
   ),
   /** No `feedUrl`: it can carry a token, and only the desktop app, which reads the file, uses it. */
@@ -274,6 +294,46 @@ export function isManagedDriverAllowed(
 ): boolean {
   const allowed = summary?.limits?.providers?.allowedDrivers;
   return allowed === undefined || allowed.includes(driver);
+}
+
+/**
+ * exowatt: why the policy keeps `driver` from running, or undefined when it may run. A driver the
+ * organization's P3 Cloud policy leaves out is the organization's choice; any other is the
+ * machine policy's.
+ */
+export function managedDriverDenial(
+  summary: ManagedPolicySummary | undefined,
+  driver: ProviderDriverKind,
+  label: string,
+): string | undefined {
+  if (isManagedDriverAllowed(summary, driver)) return undefined;
+  const org = summary?.limits?.providers?.orgAllowedDrivers;
+  return org !== undefined && !org.includes(driver)
+    ? orgDisallowedProviderMessage(summary?.organization, label)
+    : disallowedProviderMessage(summary?.organization, label);
+}
+
+/** exowatt: whether the policy lets `driver` run `model`; a driver it does not limit runs any. */
+export function isManagedModelAllowed(
+  summary: Pick<ManagedPolicySummary, "limits"> | undefined,
+  driver: ProviderDriverKind,
+  model: string,
+): boolean {
+  const allowed = summary?.limits?.providers?.allowedModels?.[driver];
+  return allowed === undefined || allowed.includes(model);
+}
+
+/**
+ * exowatt: `model` when the policy allows it, else where it falls back: the first allowed slug,
+ * which is the organization's default model whenever the policy allows that one.
+ */
+export function managedModelFallback(
+  summary: Pick<ManagedPolicySummary, "limits"> | undefined,
+  driver: ProviderDriverKind,
+  model: string,
+): string {
+  const allowed = summary?.limits?.providers?.allowedModels?.[driver];
+  return allowed === undefined || allowed.includes(model) ? model : allowed[0];
 }
 
 /** Why updates are unavailable on an environment with `summary`, or undefined when allowed. */

@@ -5,6 +5,7 @@ import {
   type ProviderAuthRespondInput,
   type ProviderAuthStartInput,
   type ProviderAuthState,
+  type ProviderAuthVerification,
   type ProviderInstanceId,
   type ProviderSessionId,
 } from "@t3tools/contracts";
@@ -12,12 +13,15 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
+import * as ManagedProviders from "../policy/managedProviders.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 
 export type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
@@ -64,6 +68,10 @@ export class ProviderAuthService extends Context.Service<
     readonly tryHandlePromptCommand: (
       input: ProviderAuthTarget & { readonly text: string; readonly hasAttachments: boolean },
     ) => Effect.Effect<boolean, ProviderSetupError>;
+    /** exowatt: checks the sign-in with a real request; refused for a driver the policy blocks. */
+    readonly verify: (
+      input: ProviderAuthTarget,
+    ) => Effect.Effect<ProviderAuthVerification, ProviderSetupError>;
   }
 >()("t3/provider/ProviderAuthService") {}
 
@@ -71,6 +79,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const credentialChanges = yield* Semaphore.make(1);
 
   const getController = Effect.fn("ProviderAuthService.getController")(function* (
@@ -300,6 +309,27 @@ export const makeProviderAuthService = Effect.gen(function* () {
       }),
       Stream.unwrap,
     ),
+    verify: Effect.fn("ProviderAuthService.verify")(function* (input) {
+      const failure = (detail: string) =>
+        new ProviderSetupError({ instanceId: input.instanceId, operation: "verify", detail });
+      const instance = yield* registry.getInstance(input.instanceId);
+      if (!instance) {
+        // A provider the policy blocks is listed as unavailable with the policy's reason.
+        const unavailable = (yield* registry.listUnavailable).find(
+          (provider) => provider.instanceId === input.instanceId,
+        );
+        return yield* failure(
+          unavailable?.message ?? "This provider instance is no longer available.",
+        );
+      }
+      const policy = Option.getOrUndefined(serverSettings)?.managedPolicy;
+      const denied = ManagedProviders.disallowedDriverReason(policy, instance.driverKind);
+      if (denied !== undefined) return yield* failure(denied);
+      if (!instance.auth?.verify) {
+        return yield* failure("This provider cannot check its sign-in from T3 Code.");
+      }
+      return yield* instance.auth.verify;
+    }),
     tryHandlePromptCommand: Effect.fn("ProviderAuthService.tryHandlePromptCommand")(
       function* (input) {
         const instance = yield* registry.getInstance(input.instanceId);

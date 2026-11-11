@@ -57,6 +57,36 @@ The setup terminal uses the home directory and environment configured for the
 selected provider instance. Sensitive values remain redacted in Settings and
 terminal metadata while the terminal process can use them.
 
+### Phi and the Claude sign-in check (P3 Code)
+
+In P3 Code, **Phi** is always the first agent and is marked **Default**. It
+shows **Ready** once Phi has models on that computer. Until the organization
+sign-in on the Connect step is done, the Phi card says so and **Back to
+Connect** returns there. By default P3 offers only Phi; Claude Code, Codex and
+the others appear when your organization turns them on in P3 Cloud.
+
+When Claude Code is on, installed and enabled, setup checks its sign-in by
+sending Claude one short prompt (**Checking your Claude sign-in…**). Claude's
+own status check cannot tell when a saved login has expired, so this prompt is
+the only way to know. The prompt uses the instance's Claude home, has no tools
+and saves no session.
+
+- **Ready**: Claude answered. The card shows the account email when Claude
+  reports one.
+- **Sign in to Claude**: the login is missing or has expired. The button runs
+  `claude auth login` on that computer and opens Claude's sign-in page in your
+  browser. Sign in there, paste the code the page shows into the card and select
+  **Sign in**. Setup checks again and the card turns **Ready**. If sign-in does
+  not finish, the card offers **Sign in with a terminal**, which opens a
+  terminal with `claude auth login` ready to run and checks again when you close
+  it.
+- **Try again**: Claude did not answer, for example within 30 seconds. Nothing
+  was changed; check again or continue without it.
+
+The check never blocks setup. A failed check also marks Claude as signed out in
+Settings › Providers, which offers the same sign-in. A Claude thread that fails
+because the login expired shows how to sign in instead of Claude's raw error.
+
 ## Import your projects
 
 T3 Code finds directories that Claude Code, Codex or Pi has used. Git repositories

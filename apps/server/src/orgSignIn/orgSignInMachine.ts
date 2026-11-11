@@ -41,6 +41,24 @@ const CREDENTIAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** A credential only ever sets a key or token variable, never PATH, NODE_OPTIONS and the like. */
 const CREDENTIAL_ENV = /^[A-Z][A-Z0-9_]{0,62}_(?:API_KEY|KEY|TOKEN)$/;
 
+/** An allow list; `null` or a missing key means no restriction. */
+const AllowList = Schema.optional(
+  Schema.NullOr(
+    Schema.Struct({ allowed: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))) }),
+  ),
+);
+
+/** exowatt: the provider and model policy (contract v1); every field may be missing or null. */
+const BootstrapPolicy = Schema.Struct({
+  schema_version: Schema.optional(Schema.NullOr(Schema.Number)),
+  /** P3 Code driver ids; `phi` is always allowed. */
+  providers: AllowList,
+  /** Phi model slugs (`<gateway provider>/<model>`); empty means no restriction. */
+  phi_models: AllowList,
+  default_model: Schema.optional(Schema.NullOr(Schema.String)),
+  fingerprint: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
 const Bootstrap = Schema.Struct({
   status: Schema.Literals(["ready", "pending_approval"]),
   message: Schema.optional(Schema.NullOr(Schema.String)),
@@ -93,12 +111,15 @@ const Bootstrap = Schema.Struct({
     Schema.NullOr(Schema.Struct({ provider: Schema.String, model: Schema.String })),
   ),
   refresh_after_seconds: Schema.optional(Schema.Number),
+  /** exowatt: which providers and Phi models P3 Code offers. Older servers send none. */
+  policy: Schema.optional(Schema.NullOr(BootstrapPolicy)),
 });
 export type Bootstrap = typeof Bootstrap.Type;
 
 const decodeDeviceStart = Schema.decodeUnknownSync(DeviceStart);
 const decodeDevicePoll = Schema.decodeUnknownSync(DevicePoll);
-const decodeBootstrap = Schema.decodeUnknownSync(Bootstrap);
+/** Decodes a bootstrap answer; keys this build does not know are ignored. */
+export const decodeBootstrap = Schema.decodeUnknownSync(Bootstrap);
 
 /** The connect server answered with an HTTP error. 401 means the sign-in is gone. */
 export class ConnectHttpError extends Error {
@@ -281,6 +302,8 @@ export async function readLocalGatewayKey(
     const key = result.stdout.trim();
     return result.code === 0 && key.length > 0 ? key : null;
   }
+  const kept = await host.secrets.get(gatewayKeySecret(provider));
+  if (kept !== null && kept.length > 0) return kept;
   const key = entryKey((await readJsonObject(authPath(host)))[provider]);
   return key !== undefined && !key.startsWith("!") && key.length > 0 ? key : null;
 }
@@ -292,16 +315,20 @@ function isOurAuthEntry(entry: unknown, provider: string, keySha256: string | nu
   return key === keychainKeyRef(provider) || (keySha256 !== null && sha256Hex(key) === keySha256);
 }
 
+/** Where P3 keeps its own key off macOS while phi uses the person's own credential. */
+const gatewayKeySecret = (provider: string) => `org-sign-in-gateway-key-${provider}`;
+
 /**
- * Store a new gateway key and point phi at it. Another key already in `auth.json` for the same
- * provider (one the person pasted themselves) is backed up next to it before it is replaced.
+ * Store a new gateway key and point phi at it. A credential already in `auth.json` for the same
+ * provider that sign-in did not write (one the person set up themselves) stays: phi keeps using
+ * it, and P3's key waits in the keychain or P3's secrets. Returns whether it kept one.
  */
 export async function saveGatewayKey(
   host: OrgSignInHost,
   provider: string,
   key: string,
   previousKeySha256: string | null,
-): Promise<void> {
+): Promise<boolean> {
   if (usesKeychain(host)) {
     // `security -i` reads the command from stdin, so the key never shows up in `ps`.
     const written = await host.run("security", ["-i"], {
@@ -314,23 +341,27 @@ export async function saveGatewayKey(
   const path = authPath(host);
   const auth = await readJsonObject(path);
   const existing = auth[provider];
-  if (existing !== undefined && !isOurAuthEntry(existing, provider, previousKeySha256)) {
-    await NodeFSP.copyFile(path, `${path}.bak-p3-sign-in-${backupStamp()}`);
-  }
+  const keep = existing !== undefined && !isOurAuthEntry(existing, provider, previousKeySha256);
+  if (!usesKeychain(host)) await host.secrets.set(gatewayKeySecret(provider), keep ? key : null);
+  if (keep) return true;
   auth[provider] = { type: "api_key", key: usesKeychain(host) ? keychainKeyRef(provider) : key };
   await writePrivateJson(path, auth);
+  return false;
 }
 
-/** Make sure phi still points at the key this machine holds (someone may have edited auth.json). */
+/**
+ * Make sure phi still points at the key this machine holds (someone may have removed it from
+ * auth.json). Returns whether the person's own credential there was kept instead.
+ */
 export async function repairGatewayKeyRef(
   host: OrgSignInHost,
   provider: string,
   key: string,
   keySha256: string,
-): Promise<void> {
+): Promise<boolean> {
   const auth = await readJsonObject(authPath(host));
-  if (isOurAuthEntry(auth[provider], provider, keySha256)) return;
-  await saveGatewayKey(host, provider, key, keySha256);
+  if (isOurAuthEntry(auth[provider], provider, keySha256)) return false;
+  return saveGatewayKey(host, provider, key, keySha256);
 }
 
 /** Remove the key from the keychain and the entry sign-in wrote; a key the person set stays. */
@@ -341,6 +372,8 @@ export async function removeGatewayKey(
 ): Promise<void> {
   if (usesKeychain(host)) {
     await host.run("security", ["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", provider]);
+  } else {
+    await host.secrets.set(gatewayKeySecret(provider), null);
   }
   const path = authPath(host);
   const auth = await readJsonObject(path);
