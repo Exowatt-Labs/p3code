@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
-    items: [],
+    items: [
+      "The Phi model picker now shows only the models your organization allows in P3 Cloud. Before, it also kept every model Phi had listed before you signed in.",
+    ],
   },
   {
     version: "0.1.8-exowatt.2233",

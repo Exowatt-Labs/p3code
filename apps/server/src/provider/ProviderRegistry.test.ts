@@ -1051,6 +1051,28 @@ it.layer(
         }
       });
 
+      it("drops Phi models a completed discovery no longer offers", () => {
+        // exowatt: the P3 Cloud policy filters Phi's models; the earlier, wider list must not return.
+        const phi = {
+          instanceId: ProviderInstanceId.make("phi"),
+          driver: ProviderDriverKind.make("phi"),
+        };
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(
+            { ...cachedProvider, ...phi },
+            { ...refreshedProvider, ...phi },
+          ).models,
+          [defaultModel, currentModel, customModel],
+        );
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(
+            { ...cachedProvider, ...phi },
+            { ...pendingProvider, ...phi },
+          ).models,
+          [defaultModel, customModel, currentModel, removedModel],
+        );
+      });
+
       it("does not restore disconnected Pi models after a later discovery failure", () => {
         const afterRemoval = ProviderRegistry.mergeProviderSnapshot(
           cachedProvider,
