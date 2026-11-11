@@ -52,8 +52,9 @@ case "${job}" in
     ;;
   test-web)
     node apps/web/node_modules/playwright/cli.js install --only-shell chromium
-    # The PR engine caps all of a run's steps at 7 GiB with no swap, and these Chromium shards start
-    # alongside server 3-4 + the package tests, so the kernel OOM-kills them (exit 137). A SIGKILL
+    # The PR engine caps all of a run's steps at 7 GiB with no swap. The shards wait for server 3-4 +
+    # the package tests (.woodpecker/pr-check.yaml), but any remaining overlap can still get them
+    # OOM-killed (exit 137). A SIGKILL
     # says nothing about the code under test: wait for the heavier steps to finish and run the shard
     # again, up to 4 attempts. Any other failure (assertions, timeouts, exit 1) fails at once.
     attempt=1

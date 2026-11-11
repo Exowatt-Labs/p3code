@@ -20,6 +20,9 @@ const vpBin = NodePath.join(serverRoot, "node_modules", ".bin", "vp");
 // `serve` prints this once the HTTP listener is bound.
 const READY_PATTERN = /server is ready/iu;
 
+// Marks a failed child that was killed rather than one that exited with a build error.
+const killedChildren = new WeakSet<Error>();
+
 function run(command: string, args: ReadonlyArray<string>, cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     NodeChildProcess.execFile(
@@ -28,17 +31,40 @@ function run(command: string, args: ReadonlyArray<string>, cwd: string): Promise
       { cwd, env: process.env, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => {
         if (error) {
-          reject(
-            new Error(
-              `${command} ${args.join(" ")} failed: ${error.message}\n${stdout}\n${stderr}`,
-            ),
+          // execFile's own message is just "Command failed: <cmd>", which hides whether the child
+          // exited non-zero or was killed (a kernel OOM kill leaves no output at all).
+          const { code, signal } = error as Error & {
+            code?: number | string;
+            signal?: NodeJS.Signals | null;
+          };
+          const failure = new Error(
+            `${command} ${args.join(" ")} failed (code=${code} signal=${signal ?? null}): ${error.message}\n${stdout}\n${stderr}`,
           );
+          // A signal, a shell-style 137, or a failure that printed nothing to stderr (the wrapper
+          // survives while a bundler child is killed) all mean "killed", not "bad bundle".
+          if (signal === "SIGKILL" || code === 137 || stderr.trim() === "") {
+            killedChildren.add(failure);
+          }
+          reject(failure);
           return;
         }
         resolve(`${stdout}${stderr}`);
       },
     );
   });
+}
+
+// The bundler is memory-hungry and CI shards share a small cgroup, so the kernel can SIGKILL it
+// mid-build (Roadrunner pipelines 59/60: "ℹ Build start" and then nothing). A kill says nothing
+// about the bundle, so retry that once; a real build failure prints errors and fails at once.
+async function runPack(outDir: string): Promise<void> {
+  try {
+    await run(vpBin, ["pack", "--out-dir", outDir], serverRoot);
+  } catch (cause) {
+    if (!(cause instanceof Error) || !killedChildren.has(cause)) throw cause;
+    NodeFS.rmSync(outDir, { recursive: true, force: true });
+    await run(vpBin, ["pack", "--out-dir", outDir], serverRoot);
+  }
 }
 
 function freePort(): Promise<number> {
@@ -117,7 +143,7 @@ it("packed server bundle boots under the running Node and serves HTTP", async ()
   let child: NodeChildProcess.ChildProcess | undefined;
   let output = "";
   try {
-    await run(vpBin, ["pack", "--out-dir", outDir], serverRoot);
+    await runPack(outDir);
     const entry = NodePath.join(outDir, "bin.mjs");
     assert.isTrue(NodeFS.existsSync(entry), `pack produced no ${entry}`);
 
