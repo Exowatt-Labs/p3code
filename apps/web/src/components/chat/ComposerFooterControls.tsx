@@ -2,6 +2,7 @@ import type {
   ModelSelection,
   ProviderInstanceId,
   ProviderInteractionMode,
+  ProviderOptionSelection,
   RuntimeMode,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -17,6 +18,7 @@ import { focusRequestedPermission, useComposerMenuProps } from "./composerEventS
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ContextWindowMeter, ContextWindowMeterPlaceholder } from "./ContextWindowMeter";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
+import { PHI_THINKING_OPTION_ID, type PhiSimplePicker } from "./phiSimplePicker";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { runtimeModeConfig } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
@@ -345,11 +347,14 @@ export function ComposerModelPicker({
   onMultipleModelSelectionsChange,
   selectedModelSelection,
   onProviderModelSelect,
+  phiSimplePicker,
   ...pickerProps
 }: Omit<
   ComponentProps<typeof ProviderModelPicker>,
-  "selectedModels" | "onToggleModel" | "onInstanceModelChange"
+  "selectedModels" | "onToggleModel" | "onInstanceModelChange" | "phiSimplePicker"
 > & {
+  /** exowatt: the organization's simple Phi picker; a pick sets the model and its tier. */
+  readonly phiSimplePicker?: Omit<PhiSimplePicker, "onSelect"> | undefined;
   readonly multipleModelsEnabled: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly onMultipleModelSelectionsChange: (
@@ -359,7 +364,10 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: {
+      focusComposer?: boolean;
+      modelOptions?: ReadonlyArray<ProviderOptionSelection>;
+    },
   ) => void;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
@@ -404,6 +412,23 @@ export function ComposerModelPicker({
         onMultipleModelSelectionsChange(null);
         onProviderModelSelect(instanceId, model);
       }}
+      {...(phiSimplePicker
+        ? {
+            phiSimplePicker: {
+              ...phiSimplePicker,
+              onSelect: (instanceId, model, thinkingLevel) => {
+                onMultipleModelSelectionsChange(null);
+                onProviderModelSelect(
+                  instanceId,
+                  model,
+                  thinkingLevel === null
+                    ? undefined
+                    : { modelOptions: [{ id: PHI_THINKING_OPTION_ID, value: thinkingLevel }] },
+                );
+              },
+            } satisfies PhiSimplePicker,
+          }
+        : {})}
     />
   );
 }

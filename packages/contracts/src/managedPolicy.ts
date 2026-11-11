@@ -53,6 +53,27 @@ export const ManagedProviderLimits = Schema.Struct({
 export type ManagedProviderLimits = typeof ManagedProviderLimits.Type;
 
 /**
+ * exowatt: the organization's simple Phi model picker: effort tiers (Phi thinking levels, in
+ * order) with the same short-named models under each, in the organization's order.
+ */
+export const ManagedPhiModelPicker = Schema.Struct({
+  efforts: Schema.Array(TrimmedNonEmptyString),
+  models: Schema.Array(
+    Schema.Struct({
+      /** A Phi model slug the policy allows. */
+      slug: TrimmedNonEmptyString,
+      /** A short name without a version, such as `Opus`. */
+      label: TrimmedNonEmptyString,
+      /** Whose logo it shows: `anthropic`, `openai`, or null (and any other value) for Phi's. */
+      vendor: Schema.NullOr(Schema.String),
+      /** Per tier, the effort the gateway gets; null when the model takes none. */
+      efforts: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),
+    }),
+  ),
+});
+export type ManagedPhiModelPicker = typeof ManagedPhiModelPicker.Type;
+
+/**
  * How T3 Code updates itself. `auto` is the default: it checks, and installs only when a user
  * asks. `off` never checks, for machines that get T3 Code through MDM.
  */
@@ -128,6 +149,8 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
        * "Sign in with <organization>" is on; tells clients who to ask about a missing provider.
        */
       orgAllowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
+      /** exowatt: present only when the organization turns the simple Phi picker on. */
+      phiModelPicker: Schema.optionalKey(ManagedPhiModelPicker),
     }),
   ),
   /** No `feedUrl`: it can carry a token, and only the desktop app, which reads the file, uses it. */

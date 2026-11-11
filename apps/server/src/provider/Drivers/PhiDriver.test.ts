@@ -18,6 +18,7 @@ import {
   allowedPhiSelection,
   filterPhiModels,
   PHI_PROVIDER_FLAVOR,
+  phiModelLimitKey,
   withAllowedPhiModels,
   withPhiRecommendation,
 } from "./PhiDriver.ts";
@@ -123,6 +124,22 @@ describe("Phi model policy", () => {
       "exowatt/sonnet",
     ]);
     assert.strictEqual(filterPhiModels(listed, undefined, undefined), listed);
+    // A new simple picker re-probes like a new model list: sign-in changed Phi's effort levels.
+    const withPicker = (efforts: Record<string, string> | null): ManagedPolicySummary => ({
+      ...policy,
+      limits: {
+        providers: {
+          ...policy.limits!.providers!,
+          phiModelPicker: {
+            efforts: ["low", "high"],
+            models: [{ slug: "exowatt/opus", label: "Opus", vendor: "anthropic", efforts }],
+          },
+        },
+      },
+    });
+    const keys = [policy, withPicker(null), withPicker({ high: "high" })].map(phiModelLimitKey);
+    assert.equal(new Set(keys).size, 3);
+    assert.equal(phiModelLimitKey(withPicker(null)), phiModelLimitKey(withPicker(null)));
     // Nothing Phi listed is allowed: the allowed models are offered as they are.
     const offered = filterPhiModels([model("default")], policy, undefined);
     assert.deepEqual(slugs(offered), ["exowatt/sonnet", "exowatt/opus"]);

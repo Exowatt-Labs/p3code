@@ -22,6 +22,8 @@ import {
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
+import { phiModelPickerFromPolicy, phiThinkingLevel } from "./phiSimplePicker";
+import { useManagedPolicy } from "../../state/managedPolicy";
 import {
   ComposerEffortColumn,
   ComposerPickerFooter,
@@ -137,6 +139,7 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
+  const managedPolicy = useManagedPolicy(environmentId);
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
     accessDisplay,
@@ -166,6 +169,15 @@ export function ComposerControlsBar(props: {
     planModeEnabled,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize);
+  // exowatt: the organization's simple Phi picker, when its policy turns it on.
+  const simplePicker = phiModelPickerFromPolicy(managedPolicy);
+  const phiSimplePicker = simplePicker
+    ? {
+        ...simplePicker,
+        // Only a Phi selection runs at a Phi thinking level.
+        thinkingLevel: selectedProvider === "phi" ? phiThinkingLevel(traitsInput) : null,
+      }
+    : undefined;
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -201,6 +213,7 @@ export function ComposerControlsBar(props: {
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
       onProviderModelSelect={onProviderModelSelect}
+      {...(phiSimplePicker ? { phiSimplePicker } : {})}
       activeInstanceId={
         providerCatalogPending
           ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)

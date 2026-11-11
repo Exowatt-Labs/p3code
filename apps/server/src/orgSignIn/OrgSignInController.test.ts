@@ -25,6 +25,7 @@ import {
 import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
 import {
   decodeBootstrap,
+  ensureModelPickerReasoning,
   keychainKeyRef,
   type OrgSignInHost,
   resolveDefaultModel,
@@ -592,6 +593,7 @@ describe("OrgSignInController", () => {
       phiModels: ["exowatt/sonnet", "exowatt/opus"],
       defaultModel: "exowatt/opus",
       fingerprint: "sha256:abc",
+      modelPicker: null,
     });
     // Every field may be missing or null, and an empty model list restricts nothing.
     expect(
@@ -609,12 +611,28 @@ describe("OrgSignInController", () => {
       phi_models: { allowed: ["acme/opus", "acme/sonnet"] },
       default_model: "acme/sonnet",
       fingerprint: "sha256:1",
+      model_picker: {
+        view: "simple",
+        efforts: ["low", "medium", "high", "max"],
+        models: [
+          { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: { high: "high" } },
+          // Not allowed: left out.
+          { slug: "acme/haiku", label: "Haiku", vendor: "anthropic", efforts: null },
+        ],
+      },
+    };
+    const modelPicker = {
+      efforts: ["low", "medium", "high", "max"],
+      models: [
+        { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: { high: "high" } },
+      ],
     };
     const expected: OrgProviderPolicy = {
       providers: ["phi", "claudeAgent"],
       phiModels: ["acme/opus", "acme/sonnet"],
       defaultModel: "acme/sonnet",
       fingerprint: "sha256:1",
+      modelPicker,
     };
     const harness = await makeHarness();
     await harness.controller.init();
@@ -624,6 +642,19 @@ describe("OrgSignInController", () => {
     expect(storedOrgPolicy(harness.saved.value, fake.url)).toEqual(expected);
     // Only for the server it was signed in to.
     expect(storedOrgPolicy(harness.saved.value, "https://other.example")).toBeNull();
+    // The picker's effort reaches Phi.
+    const models = await readJson(NodePath.join(harness.agentDir, "models.json"));
+    expect((models.providers as Record<string, { models: unknown[] }>).acme?.models).toEqual([
+      { id: "opus", reasoning: true, thinkingLevelMap: { high: "high" } },
+      { id: "sonnet" },
+    ]);
+    // A sign-in kept before the simple picker existed reads as having none.
+    const old = JSON.parse(harness.saved.value!) as { policy: Record<string, unknown> };
+    delete old.policy.modelPicker;
+    expect(storedOrgPolicy(JSON.stringify(old), fake.url)).toEqual({
+      ...expected,
+      modelPicker: null,
+    });
 
     // Offline restart: the stored policy applies before (and without) a sync.
     harness.controller.dispose();
@@ -643,6 +674,7 @@ describe("OrgSignInController", () => {
       phiModels: null,
       defaultModel: null,
       fingerprint: null,
+      modelPicker: null,
     });
 
     await restarted.controller.signOut();
@@ -675,6 +707,189 @@ describe("OrgSignInController", () => {
       phiModels: null,
       defaultModel: null,
       fingerprint: null,
+      modelPicker: null,
+    });
+  });
+
+  it("reads the simple model picker, and a malformed one as the regular picker", () => {
+    const policy = (model_picker: unknown, allowed?: ReadonlyArray<string>) =>
+      orgPolicyFromBootstrap(
+        decodeBootstrap({
+          status: "ready",
+          person: { email: "ada@example.com" },
+          policy: {
+            ...(allowed ? { phi_models: { allowed } } : {}),
+            ...(model_picker === undefined ? {} : { model_picker }),
+          },
+        }).policy,
+      )?.modelPicker;
+    const tiers = { low: "low", medium: "medium", high: "high", max: "max" };
+    expect(
+      policy(
+        {
+          view: "simple",
+          efforts: ["low", "medium", "high", "max", "turbo", "low"],
+          models: [
+            { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: tiers },
+            {
+              slug: "acme/sol",
+              label: "Sol",
+              vendor: "openai",
+              efforts: { ...tiers, max: "xhigh" },
+            },
+            { slug: "acme/kimi", label: " Kimi ", vendor: null, efforts: null },
+            // Dropped: a repeat, no provider, a shell-unsafe slug, a missing slug.
+            { slug: "acme/opus", label: "Again", vendor: "anthropic", efforts: tiers },
+            { slug: "opus", label: "Bare" },
+            { slug: "acme/$(rm -rf ~)", label: "Evil" },
+            { label: "No slug" },
+            "not a model",
+            // Kept, with what this build cannot use left out.
+            { slug: "acme/gemini-4", vendor: "google", efforts: { low: "low", max: "no way" } },
+            { slug: "acme/glm", label: "GLM", efforts: { turbo: "fast" } },
+          ],
+          future: "field",
+        },
+        ["acme/opus", "acme/sol", "acme/kimi", "acme/gemini-4", "acme/glm"],
+      ),
+    ).toEqual({
+      efforts: ["low", "medium", "high", "max"],
+      models: [
+        { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: tiers },
+        { slug: "acme/sol", label: "Sol", vendor: "openai", efforts: { ...tiers, max: "xhigh" } },
+        { slug: "acme/kimi", label: "Kimi", vendor: null, efforts: null },
+        { slug: "acme/gemini-4", label: "gemini-4", vendor: null, efforts: { low: "low" } },
+        { slug: "acme/glm", label: "GLM", vendor: null, efforts: null },
+      ],
+    });
+    // Only models the policy allows; tiers default to the four.
+    expect(
+      policy(
+        { view: "simple", models: [{ slug: "acme/opus", label: "Opus" }, { slug: "acme/x" }] },
+        ["acme/opus"],
+      ),
+    ).toEqual({
+      efforts: ["low", "medium", "high", "max"],
+      models: [{ slug: "acme/opus", label: "Opus", vendor: null, efforts: null }],
+    });
+    // Anything else is the regular picker, never a failed sign-in.
+    for (const picker of [
+      undefined,
+      null,
+      "simple",
+      { view: "fancy", models: [{ slug: "acme/opus" }] },
+      { models: [{ slug: "acme/opus" }] },
+      { view: "simple", models: "acme/opus" },
+      { view: "simple", models: [] },
+      { view: "simple", models: [{ slug: "acme/opus" }] },
+    ]) {
+      expect(policy(picker, picker === null ? undefined : ["acme/sonnet"]) ?? null).toBeNull();
+    }
+  });
+
+  it("makes the picker's models reasoning-capable in phi's models.json, once", async () => {
+    const harness = await makeHarness();
+    const host = await harness.deps.host();
+    const modelsPath = NodePath.join(harness.agentDir, "models.json");
+    const tiers = { low: "low", medium: "medium", high: "high", max: "max" };
+    const picker = {
+      efforts: ["low", "medium", "high", "max"],
+      models: [
+        { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: tiers },
+        { slug: "acme/sol", label: "Sol", vendor: "openai", efforts: { ...tiers, max: "xhigh" } },
+        { slug: "acme/haiku", label: "Haiku", vendor: "anthropic", efforts: tiers },
+        { slug: "acme/kimi", label: "Kimi", vendor: null, efforts: null },
+        { slug: "elsewhere/opus", label: "Other", vendor: "anthropic", efforts: tiers },
+      ],
+    };
+
+    // No models.json and no bundle: phi has no `acme` here, so nothing is written.
+    expect(await ensureModelPickerReasoning(host, picker)).toBe(false);
+    await expect(NodeFSP.access(modelsPath)).rejects.toThrow();
+
+    await NodeFSP.mkdir(harness.agentDir, { recursive: true });
+    const original = {
+      providers: {
+        acme: {
+          name: "Acme Gateway",
+          baseUrl: "https://gw.example",
+          models: [
+            { id: "opus", contextWindow: 1_000_000, thinkingLevelMap: { minimal: null } },
+            { id: "kimi" },
+          ],
+        },
+      },
+      other: true,
+    };
+    await NodeFSP.writeFile(modelsPath, JSON.stringify(original));
+    // `haiku` only a hub model bundle defines, with its metadata.
+    const bundleDir = NodePath.join(harness.agentDir, "hub", "bundles", "acme", "models", "v1");
+    await NodeFSP.mkdir(NodePath.join(bundleDir, "models"), { recursive: true });
+    const bundleHaiku = { id: "haiku", contextWindow: 200_000, cost: { input: 1 } };
+    await NodeFSP.writeFile(
+      NodePath.join(bundleDir, "models", "models.json"),
+      JSON.stringify({ providers: { acme: { models: [bundleHaiku] } } }),
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(harness.agentDir, "hub", "state.json"),
+      JSON.stringify({
+        bundles: { "acme/gateway-models": { enabled: true, kinds: ["models"], path: bundleDir } },
+      }),
+    );
+
+    expect(await ensureModelPickerReasoning(host, picker)).toBe(true);
+    expect(await readJson(modelsPath)).toEqual({
+      providers: {
+        acme: {
+          name: "Acme Gateway",
+          baseUrl: "https://gw.example",
+          models: [
+            {
+              id: "opus",
+              contextWindow: 1_000_000,
+              thinkingLevelMap: { minimal: null, ...tiers },
+              reasoning: true,
+            },
+            // No effort: left as it was.
+            { id: "kimi" },
+            { id: "sol", reasoning: true, thinkingLevelMap: { ...tiers, max: "xhigh" } },
+            { ...bundleHaiku, reasoning: true, thinkingLevelMap: tiers },
+          ],
+        },
+      },
+      other: true,
+    });
+    const backups = async () =>
+      (await NodeFSP.readdir(harness.agentDir)).filter((name) =>
+        name.startsWith("models.json.bak-p3-"),
+      );
+    expect(await backups()).toHaveLength(1);
+    expect(await readJson(NodePath.join(harness.agentDir, (await backups())[0]!))).toEqual(
+      original,
+    );
+
+    // Nothing new: no write.
+    const written = (await NodeFSP.stat(modelsPath)).mtimeMs;
+    const before = await NodeFSP.readFile(modelsPath, "utf8");
+    expect(await ensureModelPickerReasoning(host, picker)).toBe(false);
+    expect(await NodeFSP.readFile(modelsPath, "utf8")).toBe(before);
+    expect((await NodeFSP.stat(modelsPath)).mtimeMs).toBe(written);
+
+    // A changed effort updates the map and keeps one backup.
+    const sol = { ...picker.models[1]!, efforts: { ...tiers, max: "max" } };
+    expect(await ensureModelPickerReasoning(host, { ...picker, models: [sol] })).toBe(true);
+    const models = (await readJson(modelsPath)).providers as Record<string, { models: unknown[] }>;
+    expect(models.acme?.models[2]).toEqual({ id: "sol", reasoning: true, thinkingLevelMap: tiers });
+    expect(await backups()).toHaveLength(1);
+
+    // A provider only a bundle defines gets just these models, as `ensureGatewayProvider` does.
+    await NodeFSP.rm(modelsPath);
+    const haiku = picker.models[2]!;
+    expect(await ensureModelPickerReasoning(host, { ...picker, models: [haiku] })).toBe(true);
+    expect(await readJson(modelsPath)).toEqual({
+      providers: {
+        acme: { models: [{ ...bundleHaiku, reasoning: true, thinkingLevelMap: tiers }] },
+      },
     });
   });
 

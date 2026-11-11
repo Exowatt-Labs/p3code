@@ -45,3 +45,33 @@ export function parseModelPickerLegacySectionKey(key: string): ProviderInstanceI
     ? (key.slice(LEGACY_SECTION_KEY_PREFIX.length) as ProviderInstanceId)
     : null;
 }
+
+const TIER_KEY_PREFIX = "tier:";
+
+/** exowatt: one row of the simple Phi picker, a model under an effort tier. */
+export function modelPickerTierKey(
+  instanceId: ProviderInstanceId,
+  tier: string,
+  slug: string,
+): string {
+  return `${TIER_KEY_PREFIX}${modelPickerModelKey(instanceId, `${tier.length}:${tier}${slug}`)}`;
+}
+
+export function parseModelPickerTierKey(
+  key: string,
+): { instanceId: ProviderInstanceId; tier: string; slug: string } | null {
+  if (!key.startsWith(TIER_KEY_PREFIX)) return null;
+  const model = parseModelPickerModelKey(key.slice(TIER_KEY_PREFIX.length));
+  if (!model) return null;
+  const separatorIndex = model.slug.indexOf(":");
+  const tierLengthText = model.slug.slice(0, separatorIndex);
+  if (separatorIndex === -1 || !/^\d+$/.test(tierLengthText)) return null;
+  const rest = model.slug.slice(separatorIndex + 1);
+  const tierLength = Number(tierLengthText);
+  if (tierLength > rest.length) return null;
+  return {
+    instanceId: model.instanceId,
+    tier: rest.slice(0, tierLength),
+    slug: rest.slice(tierLength),
+  };
+}
