@@ -84,8 +84,9 @@ const makeA = (
   descriptor: ExecutionEnvironmentDescriptor,
   secrets?: typeof ServerSecretStore.layer,
   tailnetPeers: ReadonlyArray<string> = [],
+  httpClient?: Layer.Layer<HttpClient.HttpClient>,
 ) =>
-  layerLinkingEnvironment(descriptor, secrets).pipe(
+  layerLinkingEnvironment(descriptor, secrets, undefined, httpClient).pipe(
     Layer.build,
     Effect.provideService(PeerLinks.TailnetPeerCheck, (host) =>
       Effect.succeed(tailnetPeers.includes(host)),
@@ -655,11 +656,28 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const tailnetAddress = "http://100.114.47.109:3773";
+        // Tailscale would carry that address to B; here each request to it goes to B's socket,
+        // and the paths are recorded.
+        const sent: Array<string> = [];
+        const fetch = yield* FetchHttpClient.Fetch;
+        const viaTailnet = FetchHttpClient.layer.pipe(
+          Layer.provide(
+            Layer.succeed(FetchHttpClient.Fetch, (input, init) => {
+              const url = input instanceof Request ? input.url : input.toString();
+              if (!url.startsWith(tailnetAddress)) return fetch(input, init);
+              sent.push(new URL(url).pathname);
+              return fetch(b.url + url.slice(tailnetAddress.length), init);
+            }),
+          ),
+        );
+        const pairing = yield* b.auth.issuePairingCredential();
         const link = (a: Effect.Success<ReturnType<typeof makeA>>) =>
           a.links
             .link({
-              url: "http://100.114.47.109:3773",
-              pairingCode: "unused",
+              url: tailnetAddress,
+              pairingCode: pairing.credential,
               access: "auto",
               expectedEnvironmentId: box.environmentId,
               expectedLabel: "Box",
@@ -667,22 +685,24 @@ it.effect(
             .pipe(Effect.flip);
 
         // Carrier-grade NAT shares the range, so the address alone is not enough.
-        const stranger = yield* link(yield* makeA(laptop));
+        const stranger = yield* link(yield* makeA(laptop, undefined, [], viaTailnet));
         expect(stranger.message).toBe(
           "This environment could not reach Box. http://100.114.47.109:3773 is plain http, and this machine's Tailscale does not list 100.114.47.109 as a peer, so its credentials could travel unencrypted.",
         );
+        expect(sent).toEqual([]);
 
-        // A tailnet peer is probed; here nothing answers before the probe times out.
-        const fiber = yield* link(yield* makeA(laptop, undefined, ["100.114.47.109"])).pipe(
-          Effect.forkChild,
-        );
-        yield* TestClock.adjust(Duration.seconds(11));
-        const peer = yield* Fiber.join(fiber);
-        expect(peer.message).toBe(
-          "This environment could not reach Box. http://100.114.47.109:3773 did not answer.",
-        );
+        // A peer this machine's Tailscale lists is probed and gets the pairing code. (B then
+        // refuses the sign-in: it names the resource by the Host header, which the redirect to
+        // its socket changes and Tailscale would not.)
+        const peer = yield* link(yield* makeA(laptop, undefined, ["100.114.47.109"], viaTailnet));
+        expect(sent).toEqual([
+          "/.well-known/t3/environment",
+          "/oauth/mcp/register",
+          "/oauth/mcp/decision",
+        ]);
+        expect(peer.message).toContain(`only issues tokens for ${b.url}/mcp`);
       }),
-    ),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("a picked machine whose only answers come from this environment says so", () =>
