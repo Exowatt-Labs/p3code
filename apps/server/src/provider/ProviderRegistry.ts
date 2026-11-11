@@ -168,8 +168,16 @@ export function upsertProviderWorkspaceSnapshot(
   };
 }
 
+// exowatt: Phi is a Pi runtime, so a completed Phi discovery is just as authoritative. Without this a
+// Phi snapshot kept every model it ever listed, and the picker showed models the P3 Cloud policy
+// had filtered out.
+const PI_RUNTIME_DRIVERS: ReadonlySet<string> = new Set([
+  ProviderDriverKind.make("pi"),
+  ProviderDriverKind.make("phi"),
+]);
+
 const shouldRetainMissingProviderModels = (provider: ServerProvider): boolean => {
-  if (provider.driver === ProviderDriverKind.make("pi")) {
+  if (PI_RUNTIME_DRIVERS.has(provider.driver)) {
     // Pi auth becomes known only after inventory discovery: empty means unauthenticated; failed/interactive discovery preserves unknown auth and cached models.
     return !(
       provider.installed &&
