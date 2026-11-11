@@ -14,6 +14,8 @@ import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPick
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
+import { phiSimpleTriggerLabel, type PhiSimplePicker } from "./phiSimplePicker";
+import { PhiVendorIcon } from "./PhiTierListRow";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
@@ -112,6 +114,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  /**
+   * exowatt: the organization's simple Phi picker. Phi then lists effort tiers, a pick is a model
+   * and its tier, and the trigger reads `Opus · High`. Absent, nothing changes.
+   */
+  phiSimplePicker?: PhiSimplePicker;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -136,14 +143,27 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
       ? undefined
       : selectedInstanceOptions[0]);
-  const triggerTitle = selectedModel
-    ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
-    : props.model === ANTIGRAVITY_DEFAULT_MODEL
-      ? "Choose model"
-      : props.model || "Choose model";
-  const triggerLabel = selectedModel
-    ? `${getDisplayModelName(selectedModel)}${selectedModel.isUnavailable ? " (Unavailable)" : ""}`
-    : triggerTitle;
+  // exowatt: the tier is the effort, so a Phi selection has no effort column.
+  const simple = props.selectedModels === undefined ? props.phiSimplePicker : undefined;
+  const simpleActive = simple !== undefined && activeEntry?.driverKind === "phi";
+  const simpleTrigger = simpleActive
+    ? phiSimpleTriggerLabel(simple.picker, selectedModel?.slug ?? props.model, simple.thinkingLevel)
+    : null;
+  const showEffortColumn = props.effortColumn !== undefined && !simpleActive;
+  const triggerSuffix = simpleTrigger ? null : props.triggerSuffix;
+  const triggerDetail = simpleTrigger ? null : props.triggerDetail;
+  const triggerTitle = simpleTrigger
+    ? simpleTrigger.label
+    : selectedModel
+      ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
+      : props.model === ANTIGRAVITY_DEFAULT_MODEL
+        ? "Choose model"
+        : props.model || "Choose model";
+  const triggerLabel = simpleTrigger
+    ? simpleTrigger.label
+    : selectedModel
+      ? `${getDisplayModelName(selectedModel)}${selectedModel.isUnavailable ? " (Unavailable)" : ""}`
+      : triggerTitle;
   const showInstanceBadge =
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
@@ -187,7 +207,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
     if (props.disabled) return;
     props.onInstanceModelChange(instanceId, model);
-    if (!docked) {
+    const pickedEntry = props.instanceEntries.find((entry) => entry.instanceId === instanceId);
+    // A simple-picker Phi model has no effort column to move to.
+    if (!docked || (simple !== undefined && pickedEntry?.driverKind === "phi")) {
       setIsMenuOpen(false);
       return;
     }
@@ -230,7 +252,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     : undefined;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? triggerLabel,
-    props.triggerDetail,
+    triggerDetail,
     shortcutLabel,
   ]
     .filter(Boolean)
@@ -274,10 +296,22 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           : (props.getModelDisabledReason?.(instanceId, model) ?? null)
       }
       onInstanceModelChange={handleInstanceModelChange}
+      {...(simple
+        ? {
+            phiSimplePicker: {
+              ...simple,
+              onSelect: (instanceId, model, thinkingLevel) => {
+                if (props.disabled) return;
+                simple.onSelect(instanceId, model, thinkingLevel);
+                setIsMenuOpen(false);
+              },
+            } satisfies PhiSimplePicker,
+          }
+        : {})}
       {...(docked
         ? {
             docked,
-            onFocusEffort: () => void focusEffort("any"),
+            ...(showEffortColumn ? { onFocusEffort: () => void focusEffort("any") } : {}),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
               ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
@@ -308,7 +342,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             ref={triggerRef}
             aria-label={[
               props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
-              props.triggerDetail,
+              triggerDetail,
             ]
               .filter(Boolean)
               .join(", ")}
@@ -367,6 +401,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 </span>
               ) : null}
             </span>
+          ) : simpleTrigger && props.triggerLabel === undefined ? (
+            <span data-chat-provider-model-picker-icon className="contents">
+              <PhiVendorIcon
+                vendor={simpleTrigger.model.vendor}
+                {...(props.activeProviderIconClassName
+                  ? { className: props.activeProviderIconClassName }
+                  : {})}
+              />
+            </span>
           ) : activeEntry && props.triggerLabel === undefined ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
@@ -395,7 +438,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               <TooltipPopup side="top">{triggerTooltipContent}</TooltipPopup>
             </Tooltip>
           )}
-          {props.triggerSuffix}
+          {triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               Unavailable
@@ -431,19 +474,26 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   windows shrink it and keep the footer. */}
               <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
                 {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
+                {showEffortColumn ? (
+                  <div
+                    data-model-picker-effort
+                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowLeft" ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey
+                      )
+                        return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    {props.effortColumn}
+                  </div>
+                ) : null}
               </div>
               {props.footer}
             </div>

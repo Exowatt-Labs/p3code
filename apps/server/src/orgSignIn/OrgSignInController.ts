@@ -7,6 +7,7 @@
  * Plain async with injected effects so tests run it against a fake connect server.
  */
 import {
+  type ManagedPhiModelPicker,
   managedOrganizationConnectUrl,
   managedOrganizationName,
   type ManagedPolicyDocument,
@@ -16,7 +17,9 @@ import {
 import {
   type Bootstrap,
   ConnectHttpError,
+  decodeModelPicker,
   ensureGatewayProvider,
+  ensureModelPickerReasoning,
   ensureHubLogin,
   ensurePhi,
   ensurePhiDefaultModel,
@@ -62,6 +65,8 @@ export interface OrgProviderPolicy {
   readonly phiModels: ReadonlyArray<string> | null;
   readonly defaultModel: string | null;
   readonly fingerprint: string | null;
+  /** The simple Phi picker, with only allowed models; `null` keeps the regular picker. */
+  readonly modelPicker: ManagedPhiModelPicker | null;
 }
 
 // exowatt: what applies while sign-in is on and P3 Cloud has sent no policy (signed out, not yet
@@ -71,6 +76,7 @@ export const BUILT_IN_ORG_POLICY: OrgProviderPolicy = {
   phiModels: null,
   defaultModel: null,
   fingerprint: null,
+  modelPicker: null,
 };
 
 /** Where the sign-in record lives in the server's secret store. */
@@ -84,14 +90,37 @@ const policyEntries = (values: ReadonlyArray<string> | null | undefined) => [
 export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProviderPolicy | null {
   if (policy == null) return null;
   const phiModels = policyEntries(policy.phi_models?.allowed);
+  const picker = decodeModelPicker(policy.model_picker);
+  // Only models the policy allows: every one when it limits none.
+  const pickerModels = (picker?.models ?? []).filter(
+    (model) => phiModels.length === 0 || phiModels.includes(model.slug),
+  );
   return {
     providers: policyEntries(["phi", ...(policy.providers?.allowed ?? [])]),
     // An empty list never locks someone out of every model.
     phiModels: phiModels.length === 0 ? null : phiModels,
     defaultModel: policy.default_model?.trim() || null,
     fingerprint: policy.fingerprint?.trim() || null,
+    modelPicker:
+      picker === null || pickerModels.length === 0
+        ? null
+        : { efforts: picker.efforts, models: pickerModels },
   };
 }
+
+/** A kept policy in today's shape: sign-ins stored before the simple picker lack its key. */
+const normalizeOrgPolicy = (
+  policy: (Omit<OrgProviderPolicy, "modelPicker"> & Partial<OrgProviderPolicy>) | null | undefined,
+): OrgProviderPolicy | null =>
+  policy == null
+    ? null
+    : {
+        providers: policy.providers,
+        phiModels: policy.phiModels,
+        defaultModel: policy.defaultModel,
+        fingerprint: policy.fingerprint,
+        modelPicker: policy.modelPicker ?? null,
+      };
 
 /** Whether two kept policies say the same; `null` is the built-in default. */
 export const sameOrgPolicy = (a: OrgProviderPolicy | null, b: OrgProviderPolicy | null) =>
@@ -108,7 +137,9 @@ export function storedOrgPolicy(
   if (raw === null || connectUrl === null) return null;
   try {
     const stored = JSON.parse(raw) as Partial<StoredOrgSignIn>;
-    return stored.connectUrl === connectUrl && stored.token ? (stored.policy ?? null) : null;
+    return stored.connectUrl === connectUrl && stored.token
+      ? normalizeOrgPolicy(stored.policy)
+      : null;
   } catch {
     return null;
   }
@@ -437,7 +468,7 @@ export class OrgSignInController {
 
   /** Tell the server which policy applies: the stored cloud policy while signed in. */
   private async publishPolicy(): Promise<void> {
-    const policy = this.stored?.token ? (this.stored.policy ?? null) : null;
+    const policy = this.stored?.token ? normalizeOrgPolicy(this.stored.policy) : null;
     await this.deps.setPolicy?.(policy).catch((cause) =>
       this.deps.log("Org sign-in: could not apply the organization's policy", {
         cause: describe(cause),
@@ -612,6 +643,16 @@ export class OrgSignInController {
       }
     }
 
+    // exowatt: after the gateway models exist, so the picker's effort levels reach Phi.
+    const policy = orgPolicyFromBootstrap(bootstrap.policy);
+    if (policy?.modelPicker) {
+      try {
+        await ensureModelPickerReasoning(host, policy.modelPicker);
+      } catch (cause) {
+        problems.push(`Could not set up effort levels in Phi: ${describe(cause)}`);
+      }
+    }
+
     const servers = bootstrap.mcp_servers ?? [];
     if (servers.length > 0) step("Adding tools…");
     for (const server of servers) {
@@ -638,7 +679,7 @@ export class OrgSignInController {
       modelCount: gateway?.models ? gateway.models.length : null,
       wroteHubConfig,
       lastSyncedAt: new Date().toISOString(),
-      policy: orgPolicyFromBootstrap(bootstrap.policy),
+      policy,
     };
     await this.persist();
     await this.publishPolicy();

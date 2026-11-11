@@ -13,6 +13,8 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import type { ManagedPhiModelPicker } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 // Connect server wire (snake_case, the server's convention).
@@ -57,7 +59,86 @@ const BootstrapPolicy = Schema.Struct({
   phi_models: AllowList,
   default_model: Schema.optional(Schema.NullOr(Schema.String)),
   fingerprint: Schema.optional(Schema.NullOr(Schema.String)),
+  /**
+   * The simple Phi model picker, read by `decodeModelPicker`: a malformed one means the regular
+   * picker, never a failed sign-in.
+   */
+  model_picker: Schema.optional(Schema.Unknown),
 });
+
+// exowatt: the simple model picker (contract v1). Only `view: "simple"` exists.
+
+/** Phi thinking levels, the only tiers a picker can show. */
+const PHI_THINKING_LEVELS: ReadonlySet<string> = new Set([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+const DEFAULT_PICKER_EFFORTS = ["low", "medium", "high", "max"] as const;
+/** A gateway `reasoning_effort` value, written into phi's `thinkingLevelMap`. */
+const GATEWAY_EFFORT = /^[a-z][a-z0-9_-]{0,31}$/;
+const PICKER_VENDORS: ReadonlySet<string> = new Set(["anthropic", "openai"]);
+
+const ModelPickerWire = Schema.Struct({
+  view: Schema.optional(Schema.NullOr(Schema.String)),
+  efforts: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+  models: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+});
+
+const ModelPickerModelWire = Schema.Struct({
+  slug: Schema.String.check(Schema.isPattern(MODEL_ID)),
+  label: Schema.optional(Schema.NullOr(Schema.String)),
+  vendor: Schema.optional(Schema.NullOr(Schema.String)),
+  efforts: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
+});
+
+const decodeModelPickerWire = Schema.decodeUnknownOption(ModelPickerWire);
+const decodeModelPickerModelWire = Schema.decodeUnknownOption(ModelPickerModelWire);
+
+/**
+ * The bootstrap's `model_picker` as P3 keeps it, or null for the regular picker: when it is
+ * missing, malformed, another `view`, or lists no usable model. Entries with an unusable slug are
+ * dropped, a missing tier list means Low, Medium, High and Max, and a model whose efforts name no
+ * tier takes no effort.
+ */
+export function decodeModelPicker(raw: unknown): ManagedPhiModelPicker | null {
+  const picker = Option.getOrNull(decodeModelPickerWire(raw));
+  if (picker === null || picker.view !== "simple") return null;
+  const listed = [
+    ...new Set(
+      (picker.efforts ?? []).filter(
+        (level): level is string => typeof level === "string" && PHI_THINKING_LEVELS.has(level),
+      ),
+    ),
+  ];
+  const efforts = listed.length > 0 ? listed : [...DEFAULT_PICKER_EFFORTS];
+  const models: Array<ManagedPhiModelPicker["models"][number]> = [];
+  for (const entry of picker.models ?? []) {
+    const model = Option.getOrNull(decodeModelPickerModelWire(entry));
+    if (model === null) continue;
+    const slash = model.slug.indexOf("/");
+    if (slash <= 0 || slash === model.slug.length - 1) continue;
+    if (!PROVIDER_ID.test(model.slug.slice(0, slash))) continue;
+    if (models.some((kept) => kept.slug === model.slug)) continue;
+    const tiers = efforts.flatMap((tier) => {
+      const value = model.efforts?.[tier];
+      return typeof value === "string" && GATEWAY_EFFORT.test(value)
+        ? [[tier, value] as const]
+        : [];
+    });
+    models.push({
+      slug: model.slug,
+      label: model.label?.trim() || model.slug.slice(slash + 1),
+      vendor: model.vendor != null && PICKER_VENDORS.has(model.vendor) ? model.vendor : null,
+      efforts: tiers.length > 0 ? Object.fromEntries(tiers) : null,
+    });
+  }
+  return models.length > 0 ? { efforts, models } : null;
+}
 
 const Bootstrap = Schema.Struct({
   status: Schema.Literals(["ready", "pending_approval"]),
@@ -426,13 +507,19 @@ export async function removeCredential(host: OrgSignInHost, id: string): Promise
 
 // Phi's models.json and settings.json.
 
-/** Model ids per provider that enabled hub model bundles define, layered beneath models.json. */
-async function bundleModelIds(host: OrgSignInHost, provider: string): Promise<Set<string>> {
+/**
+ * The models enabled hub model bundles define for `provider`, by id (the first bundle wins),
+ * layered beneath models.json.
+ */
+async function bundleModelEntries(
+  host: OrgSignInHost,
+  provider: string,
+): Promise<Map<string, Record<string, unknown>>> {
   const state = await readJsonObject(hubStatePath(host)).catch(
     () => ({}) as Record<string, unknown>,
   );
   const rows = isObject(state.bundles) ? state.bundles : state;
-  const ids = new Set<string>();
+  const entries = new Map<string, Record<string, unknown>>();
   for (const row of Object.values(rows)) {
     if (!isObject(row) || row.enabled !== true || typeof row.path !== "string") continue;
     if (!Array.isArray(row.kinds) || !row.kinds.includes("models")) continue;
@@ -443,10 +530,24 @@ async function bundleModelIds(host: OrgSignInHost, provider: string): Promise<Se
     const entry = providers[provider];
     const models = isObject(entry) && Array.isArray(entry.models) ? entry.models : [];
     for (const model of models) {
-      if (isObject(model) && typeof model.id === "string") ids.add(model.id);
+      if (isObject(model) && typeof model.id === "string" && !entries.has(model.id)) {
+        entries.set(model.id, model);
+      }
     }
   }
-  return ids;
+  return entries;
+}
+
+/** Copies models.json aside before P3's first change to it, so there is one backup ever. */
+async function backUpModelsOnce(
+  host: OrgSignInHost,
+  path: string,
+  config: Record<string, unknown>,
+): Promise<void> {
+  const backups = await NodeFSP.readdir(host.phiAgentDir).catch(() => [] as string[]);
+  if (Object.keys(config).length > 0 && !backups.some((n) => n.startsWith("models.json.bak-p3-"))) {
+    await NodeFSP.copyFile(path, `${path}.bak-p3-sign-in-${backupStamp()}`);
+  }
 }
 
 /**
@@ -471,9 +572,9 @@ export async function ensureGatewayProvider(
   const entry = providers[input.provider];
   const existing = isObject(entry) ? entry : undefined;
   const existingModels: unknown[] = Array.isArray(existing?.models) ? existing.models : [];
-  const fromBundles = await bundleModelIds(host, input.provider);
+  const fromBundles = await bundleModelEntries(host, input.provider);
   const known = new Set([
-    ...fromBundles,
+    ...fromBundles.keys(),
     ...existingModels.flatMap((model) =>
       isObject(model) && typeof model.id === "string" ? [model.id] : [],
     ),
@@ -501,11 +602,68 @@ export async function ensureGatewayProvider(
       ...(missing.length === 0 ? {} : { models: [...existingModels, ...missing] }),
     };
   }
-  const backups = await NodeFSP.readdir(host.phiAgentDir).catch(() => [] as string[]);
-  if (Object.keys(config).length > 0 && !backups.some((n) => n.startsWith("models.json.bak-p3-"))) {
-    await NodeFSP.copyFile(path, `${path}.bak-p3-sign-in-${backupStamp()}`);
-  }
+  await backUpModelsOnce(host, path, config);
   await writePrivateJson(path, { ...config, providers: { ...providers, [input.provider]: next } });
+}
+
+/**
+ * exowatt: Phi sends an effort only for a `reasoning` model, and `max` only through its
+ * `thinkingLevelMap`, so picker models that take effort get both (other map keys stay). A
+ * bundle-only model is copied first, since models.json outranks bundles. Writes only on a change.
+ */
+export async function ensureModelPickerReasoning(
+  host: OrgSignInHost,
+  picker: ManagedPhiModelPicker,
+): Promise<boolean> {
+  const path = modelsPath(host);
+  const config = await readJsonObject(path);
+  const providers = isObject(config.providers) ? { ...config.providers } : {};
+  const wanted = new Map<
+    string,
+    Array<{ id: string; efforts: Readonly<Record<string, string>> }>
+  >();
+  for (const model of picker.models) {
+    if (model.efforts === null) continue;
+    const slash = model.slug.indexOf("/");
+    const provider = model.slug.slice(0, slash);
+    if (slash <= 0 || !PROVIDER_ID.test(provider)) continue;
+    wanted.set(provider, [
+      ...(wanted.get(provider) ?? []),
+      { id: model.slug.slice(slash + 1), efforts: model.efforts },
+    ]);
+  }
+  let changed = false;
+  for (const [provider, targets] of wanted) {
+    const entry = providers[provider];
+    const existing = isObject(entry) ? entry : undefined;
+    const fromBundles = await bundleModelEntries(host, provider);
+    if (existing === undefined && fromBundles.size === 0) continue;
+    const models: unknown[] = Array.isArray(existing?.models) ? [...existing.models] : [];
+    let providerChanged = false;
+    for (const target of targets) {
+      const index = models.findIndex((model) => isObject(model) && model.id === target.id);
+      const current = index >= 0 ? models[index] : undefined;
+      const base = isObject(current) ? current : (fromBundles.get(target.id) ?? { id: target.id });
+      const levels = isObject(base.thinkingLevelMap) ? base.thinkingLevelMap : {};
+      const thinkingLevelMap = { ...levels };
+      for (const tier of picker.efforts) {
+        const effort = target.efforts[tier];
+        if (effort !== undefined) thinkingLevelMap[tier] = effort;
+      }
+      const next = { ...base, reasoning: true, thinkingLevelMap };
+      if (index >= 0 && JSON.stringify(current) === JSON.stringify(next)) continue;
+      if (index >= 0) models[index] = next;
+      else models.push(next);
+      providerChanged = true;
+    }
+    if (!providerChanged) continue;
+    providers[provider] = { ...existing, models };
+    changed = true;
+  }
+  if (!changed) return false;
+  await backUpModelsOnce(host, path, config);
+  await writePrivateJson(path, { ...config, providers });
+  return true;
 }
 
 /**

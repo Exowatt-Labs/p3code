@@ -83,6 +83,40 @@ it.effect("turns on what the cloud policy allows, Phi always, unknown ids ignore
   }),
 );
 
+it.effect("offers the simple picker with the models both policies allow", () =>
+  Effect.gen(function* () {
+    const tiers = { low: "low", medium: "medium", high: "high", max: "max" };
+    const opus = { slug: "exowatt/opus", label: "Opus", vendor: "anthropic", efforts: tiers };
+    const kimi = { slug: "other/kimi", label: "Kimi", vendor: null, efforts: null };
+    const modelPicker = { efforts: ["low", "medium", "high", "max"], models: [opus, kimi] };
+    const signedIn = compose(yield* machinePolicy(), cloud({ modelPicker }));
+    assert.deepEqual(signedIn.summary?.limits?.providers?.phiModelPicker, modelPicker);
+    // The machine policy narrows the list like it narrows the models.
+    const narrowed = compose(
+      yield* machinePolicy({
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: { providers: { allowedModels: { [phi]: ["exowatt/opus"] } } },
+      }),
+      cloud({ modelPicker }),
+    );
+    assert.deepEqual(narrowed.summary?.limits?.providers?.phiModelPicker, {
+      ...modelPicker,
+      models: [opus],
+    });
+    // None left: the regular picker.
+    const none = compose(
+      yield* machinePolicy({
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: { providers: { allowedModels: { [phi]: ["exowatt/haiku"] } } },
+      }),
+      cloud({ modelPicker }),
+    );
+    assert.notProperty(none.summary?.limits?.providers, "phiModelPicker");
+  }),
+);
+
 it.effect("intersects with the machine policy, which keeps its own wording and pins", () =>
   Effect.gen(function* () {
     const machine = yield* machinePolicy({

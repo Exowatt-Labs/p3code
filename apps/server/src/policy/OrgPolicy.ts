@@ -95,6 +95,15 @@ export function composeManagedPolicy(
     phiModels === undefined
       ? limits.allowedModels
       : { ...limits.allowedModels, [PHI]: phiModels as NonEmpty<string> };
+  // The simple picker lists only models both policies allow; with none left, the regular one.
+  const picker = org.policy.modelPicker;
+  const pickerModels = (picker?.models ?? []).filter(
+    (model) => phiModels === undefined || phiModels.includes(model.slug),
+  );
+  const phiModelPicker =
+    picker === null || pickerModels.length === 0
+      ? undefined
+      : { efforts: picker.efforts, models: pickerModels };
 
   // The machine's limits were checked when the policy loaded and the organization's drivers are
   // known ones, so this is valid; the machine's own overlay is the safe answer if it is not.
@@ -122,6 +131,7 @@ export function composeManagedPolicy(
           allowedDrivers,
           ...(allowedModels === undefined ? {} : { allowedModels }),
           orgAllowedDrivers: orgDrivers,
+          ...(phiModelPicker === undefined ? {} : { phiModelPicker }),
         },
       },
     },

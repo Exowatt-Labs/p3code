@@ -185,9 +185,15 @@ const PHI_DEFAULT_MODEL = "default";
 const allowedPhiModels = (summary: ManagedPolicySummary | undefined) =>
   summary?.limits?.providers?.allowedModels?.[DRIVER_KIND];
 
-/** Equal for policies that offer the same Phi models; lists are never empty. */
-const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
-  (allowedPhiModels(summary) ?? []).join("\n");
+/**
+ * Equal for policies that offer the same Phi models and the same simple picker. A new picker
+ * re-probes too: sign-in has just made its models reasoning-capable in Phi's models.json.
+ */
+export const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
+  JSON.stringify([
+    allowedPhiModels(summary) ?? null,
+    summary?.limits?.providers?.phiModelPicker ?? null,
+  ]);
 
 /**
  * exowatt: the Phi models P3 offers under the policy, out of those Phi lists. Phi's `default`
@@ -433,7 +439,8 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       ),
     );
 
-    // exowatt: a new Phi model limit re-probes, so the picker offers the models it allows now.
+    // exowatt: a new Phi model limit or simple picker re-probes, so the picker offers the models
+    // it allows now with the effort levels sign-in set up.
     if (serverSettings?.managedPolicyChanges !== undefined) {
       let limit = phiModelLimitKey(serverSettings.managedPolicy);
       yield* serverSettings.managedPolicyChanges.pipe(

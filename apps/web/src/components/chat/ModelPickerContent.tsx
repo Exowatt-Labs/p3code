@@ -25,9 +25,19 @@ import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
+  isPhiTierRowSelected,
+  phiPickerTierLevel,
+  phiTierLabel,
+  phiTierRows,
+  type PhiSimplePicker,
+  type PhiTierRow,
+} from "./phiSimplePicker";
+import { PhiTierListRow } from "./PhiTierListRow";
+import {
   modelPickerLegacySectionKey,
   modelPickerModelKey,
   parseModelPickerLegacySectionKey,
+  parseModelPickerTierKey,
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
 import { rankModelPickerSearch } from "./modelPickerSearch";
@@ -167,6 +177,8 @@ const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
 const LIST_CHROME_UNITS = 15.5;
+// exowatt: a simple Phi picker tier heading (`PhiTierListRow`).
+const TIER_HEADING_UNITS = 7;
 
 function ModelListSeparator() {
   return <div className="h-0.5" />;
@@ -255,7 +267,10 @@ function ModelPickerList({
   itemKeys,
   extraData,
   renderItem,
+  initialScrollIndex,
 }: {
+  /** exowatt: the simple Phi picker opens on the current tier. */
+  initialScrollIndex?: number | undefined;
   listRef: RefObject<LegendListRef | null>;
   itemKeys: ReadonlyArray<string>;
   extraData: unknown;
@@ -310,6 +325,7 @@ function ModelPickerList({
           extraData={extraData}
           keyExtractor={(modelKey) => modelKey}
           renderItem={renderItem}
+          {...(initialScrollIndex === undefined ? {} : { initialScrollIndex })}
           estimatedItemSize={MODEL_LIST_ESTIMATED_ITEM_SIZE}
           drawDistance={480}
           recycleItems
@@ -368,6 +384,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onFocusEffort?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
+  /** exowatt: the organization's simple Phi picker; absent, the picker is upstream's. */
+  phiSimplePicker?: PhiSimplePicker;
 }) {
   const {
     searchInputRef,
@@ -390,6 +408,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
+  // exowatt: several selected models (Labs) keep the regular list, which can show them all.
+  const simple = props.selectedModels === undefined ? props.phiSimplePicker : undefined;
+  const simpleAllowedDrivers =
+    simple && simple.allowedDrivers.length > 0 ? new Set(simple.allowedDrivers) : null;
+  const isSimpleAllowed = (entry: Pick<ProviderInstanceEntry, "driverKind">) =>
+    simpleAllowedDrivers === null || simpleAllowedDrivers.has(entry.driverKind);
   const activeModel = resolveModelPickerSelectedModel({
     driverKind: activeEntry?.driverKind,
     model: props.model,
@@ -435,7 +459,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       if (
         props.lockedProvider !== null ||
         activeInstanceHasSelectableUnavailableModel ||
-        activeInstanceNeedsSetup
+        activeInstanceNeedsSetup ||
+        // exowatt: the simple picker opens on its tiers.
+        (simple !== undefined && activeEntry?.driverKind === "phi")
       ) {
         return props.activeInstanceId;
       }
@@ -506,6 +532,23 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return resolvedModel;
   };
 
+  /** exowatt: a simple Phi picker row picks its model and, when it takes one, its tier. */
+  const handleTierSelect = (
+    instanceId: ProviderInstanceId,
+    tier: string,
+    modelSlug: string,
+  ): PhiTierRow["model"] | null => {
+    if (!simple || getModelDisabledReason?.(instanceId, modelSlug)) return null;
+    const options = modelOptionsByInstance.get(instanceId);
+    const entry = instanceEntries.find((candidate) => candidate.instanceId === instanceId);
+    const pickerModel = simple.picker.models.find((model) => model.slug === modelSlug);
+    if (!options || !entry || !pickerModel) return null;
+    const resolvedModel = resolveSelectableModel(entry.driverKind, modelSlug, options);
+    if (!resolvedModel) return null;
+    simple.onSelect(instanceId, resolvedModel, phiPickerTierLevel(pickerModel, tier));
+    return pickerModel;
+  };
+
   const modelJumpShortcutContext = {
     terminalFocus: false,
     terminalOpen: props.terminalOpen,
@@ -546,7 +589,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const out: ModelPickerItem[] = [];
     for (const [instanceId, models] of modelOptionsByInstance) {
       const entry = entryByInstanceId.get(instanceId);
-      if (!entry) {
+      if (!entry || !isSimpleAllowed(entry)) {
         continue;
       }
       for (const model of models) {
@@ -585,6 +628,53 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
+  // exowatt: with the simple picker, each Phi instance lists tiers in place of its models.
+  const simplePhiInstanceIds = new Set(
+    simple
+      ? instanceEntries
+          .filter((entry) => entry.driverKind === "phi" && isSimpleAllowed(entry))
+          .map((entry) => entry.instanceId)
+      : [],
+  );
+  const tierRowsFor = (instanceId: ProviderInstanceId, query: string) =>
+    simple
+      ? phiTierRows({
+          picker: simple.picker,
+          instanceId,
+          offered: new Set(
+            flatModels
+              .filter((model) => model.instanceId === instanceId && matchesLockedProvider(model))
+              .map((model) => model.slug),
+          ),
+          query,
+        })
+      : [];
+  const allTierRows = [...simplePhiInstanceIds].flatMap((instanceId) =>
+    tierRowsFor(instanceId, ""),
+  );
+  const isSimpleTab =
+    selectedInstanceId !== "favorites" && simplePhiInstanceIds.has(selectedInstanceId);
+  const visibleTierRows = isSearching
+    ? [...simplePhiInstanceIds].flatMap((instanceId) => tierRowsFor(instanceId, searchQuery))
+    : isSimpleTab
+      ? tierRowsFor(selectedInstanceId, "")
+      : [];
+  const tierRowByKey = new Map(visibleTierRows.map((row) => [row.key, row] as const));
+  const selectedTier = visibleTierRows.find(
+    (row) =>
+      row.instanceId === props.activeInstanceId &&
+      isPhiTierRowSelected(row, activeModelSlug, simple?.thinkingLevel ?? null),
+  )?.tier;
+  const selectedTierStart = visibleTierRows.findIndex((row) => row.tier === selectedTier);
+  const simpleInitialScrollIndex =
+    !isSearching && selectedTierStart > 0 ? selectedTierStart : undefined;
+  const selectedTierKeys = allTierRows
+    .filter(
+      (row) =>
+        row.instanceId === props.activeInstanceId &&
+        isPhiTierRowSelected(row, activeModelSlug, simple?.thinkingLevel ?? null),
+    )
+    .map((row) => row.key);
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
   const tallestTabUnits = (() => {
     const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
@@ -600,6 +690,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       if (!matchesLockedProvider(model)) continue;
       const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
       if (isFavorite) addRow("favorites");
+      if (simplePhiInstanceIds.has(model.instanceId)) continue;
       if (model.isLegacy && !isFavorite) {
         tabsWithLegacyRow.add(model.instanceId);
       } else {
@@ -607,6 +698,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       }
     }
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
+    for (const row of allTierRows) {
+      addRow(row.instanceId);
+      if (row.heading !== null) {
+        unitsByTab.set(row.instanceId, (unitsByTab.get(row.instanceId) ?? 0) + TIER_HEADING_UNITS);
+      }
+    }
     return Math.max(0, ...unitsByTab.values());
   })();
   const lockedDisabledInstanceIds = (() => {
@@ -622,7 +719,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return disabled;
   })();
   const sidebarInstanceEntries = (() => {
-    const enabledEntries = instanceEntries.filter(isProviderInstancePickerVisible);
+    const enabledEntries = instanceEntries.filter(
+      (entry) => isProviderInstancePickerVisible(entry) && isSimpleAllowed(entry),
+    );
     if (!isLocked) {
       return enabledEntries;
     }
@@ -674,7 +773,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       groupFavorites: selectedInstanceId !== "favorites",
       instanceOrder: selectedInstanceId === "favorites" ? instanceOrder : [],
     });
-  })();
+  })().filter(
+    // exowatt: the tier rows stand in for a simple-picker Phi's models, outside Favorites.
+    (model) => !simplePhiInstanceIds.has(model.instanceId) || (!isSearching && !isSimpleTab),
+  );
 
   const legacySection = (() => {
     if (isSearching || selectedInstanceId === "favorites") {
@@ -733,11 +835,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return notice ? [{ instanceId: entry.instanceId, notice }] : [];
   });
 
-  const modelJumpModelKeys = visibleModels
-    .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
-    .slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length)
-    .map((model) => modelPickerModelKey(model.instanceId, model.slug));
+  const modelJumpModelKeys = [
+    ...visibleTierRows
+      .filter((row) => !getModelDisabledReason?.(row.instanceId, row.model.slug))
+      .map((row) => row.key),
+    ...visibleModels
+      .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
+      .map((model) => modelPickerModelKey(model.instanceId, model.slug)),
+  ].slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length);
   const allItemKeys = ((): string[] => [
+    ...allTierRows.map((row) => row.key),
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
     ...new Set(
       flatModels
@@ -749,8 +856,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const modelKeys = visibleModels.map((model) =>
       modelPickerModelKey(model.instanceId, model.slug),
     );
+    const tierKeys = visibleTierRows.map((row) => row.key);
     // The toggle trails the list, so expanding it reveals older models above it.
-    return legacySection ? [...modelKeys, legacySection.key] : modelKeys;
+    return legacySection
+      ? [...tierKeys, ...modelKeys, legacySection.key]
+      : [...tierKeys, ...modelKeys];
   })();
   const filteredModelByKey = ((): ReadonlyMap<string, ModelPickerItem> =>
     new Map(
@@ -775,6 +885,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    ...(simple ? { selectedTierKeys: selectedTierKeys.join("\n") } : {}),
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -819,6 +930,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
     const targetModelKey = modelJumpModelKeys[jumpIndex];
     if (!targetModelKey) {
+      return;
+    }
+    const tierRow = parseModelPickerTierKey(targetModelKey);
+    if (tierRow) {
+      const picked = handleTierSelect(tierRow.instanceId, tierRow.tier, tierRow.slug);
+      if (picked) announce(`Model: ${picked.label}, ${phiTierLabel(tierRow.tier)}`, "model-picker");
       return;
     }
     const model = parseModelPickerModelKey(targetModelKey);
@@ -881,7 +998,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           open
           virtualized
           multiple={onToggleModel !== undefined}
-          value={onToggleModel ? [...selectedModelKeySet] : activeModelKey}
+          value={
+            onToggleModel
+              ? [...selectedModelKeySet, ...selectedTierKeys]
+              : (selectedTierKeys[0] ?? activeModelKey)
+          }
           onItemHighlighted={(modelKey, eventDetails) => {
             highlightedModelKeyRef.current = typeof modelKey === "string" ? modelKey : null;
             if (eventDetails.reason === "keyboard" && eventDetails.index >= 0) {
@@ -893,10 +1014,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           }}
           onValueChange={(value, details) => {
             const modelKey = Array.isArray(value)
-              ? (value.find((key) => !selectedModelKeySet.has(key)) ??
-                [...selectedModelKeySet].find((key) => !value.includes(key)))
+              ? (value.find(
+                  (key) => !selectedModelKeySet.has(key) && !selectedTierKeys.includes(key),
+                ) ?? [...selectedModelKeySet].find((key) => !value.includes(key)))
               : value;
             if (typeof modelKey !== "string") {
+              return;
+            }
+            const tierRow = parseModelPickerTierKey(modelKey);
+            if (tierRow) {
+              handleTierSelect(tierRow.instanceId, tierRow.tier, tierRow.slug);
               return;
             }
             const legacyInstanceId = parseModelPickerLegacySectionKey(modelKey);
@@ -996,6 +1123,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     toggleLegacySection(legacyInstanceId);
                     return;
                   }
+                  const tierRow = parseModelPickerTierKey(highlightedModelKeyRef.current);
+                  if (tierRow) {
+                    handleTierSelect(tierRow.instanceId, tierRow.tier, tierRow.slug);
+                    return;
+                  }
                   const model = parseModelPickerModelKey(highlightedModelKeyRef.current);
                   if (model) {
                     handleModelSelect(model.slug, model.instanceId, e.shiftKey);
@@ -1012,6 +1144,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               listRef={modelListRef}
               itemKeys={filteredItemKeys}
               extraData={modelListExtraData}
+              initialScrollIndex={simpleInitialScrollIndex}
               renderItem={({ item: modelKey, index }) => {
                 if (legacySection?.key === modelKey) {
                   return (
@@ -1026,6 +1159,24 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         {legacySection.isExpanded ? "Show less" : "Show more"}
                       </span>
                     </ComboboxItem>
+                  );
+                }
+                const tierRow = tierRowByKey.get(modelKey);
+                if (tierRow) {
+                  return (
+                    <PhiTierListRow
+                      key={modelKey}
+                      index={index}
+                      itemKey={modelKey}
+                      model={tierRow.model}
+                      tier={tierRow.tier}
+                      heading={tierRow.heading}
+                      isSelected={selectedTierKeys.includes(modelKey)}
+                      jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
+                      disabledReason={
+                        getModelDisabledReason?.(tierRow.instanceId, tierRow.model.slug) ?? null
+                      }
+                    />
                   );
                 }
                 const model = filteredModelByKey.get(modelKey);

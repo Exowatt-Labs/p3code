@@ -3033,6 +3033,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           phiModels: ["exowatt/opus", "exowatt/sonnet"],
           defaultModel: "exowatt/sonnet",
           fingerprint: "sha256:1",
+          modelPicker: null,
         });
         // Settings are published again, so everything built from them follows.
         const [republished] = yield* changes.pipe(Stream.take(1), Stream.runCollect);
@@ -3065,6 +3066,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             phiModels: null,
             defaultModel: null,
             fingerprint: null,
+            modelPicker: null,
           }),
         ),
       ),

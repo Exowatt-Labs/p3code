@@ -26,6 +26,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.8",
     items: [
       "Sign in with Exowatt now shows the sign-in link to open or copy when your browser does not open it. If P3 cannot reach the sign-in server, it says so, points to macOS's Local Network setting and offers Try again.",
+      "A simpler Phi model picker, when your organization turns it on in P3 Cloud: pick an effort (Low, Medium, High or Max), then a model by its short name, such as Opus or Sol. The model button then reads, for example, Opus · High.",
     ],
   },
   {

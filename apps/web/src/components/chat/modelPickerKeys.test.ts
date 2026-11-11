@@ -4,7 +4,9 @@ import {
   modelPickerLegacySectionKey,
   modelPickerModelKey,
   parseModelPickerLegacySectionKey,
+  modelPickerTierKey,
   parseModelPickerModelKey,
+  parseModelPickerTierKey,
 } from "./modelPickerKeys";
 
 describe("model picker item keys", () => {
@@ -27,5 +29,11 @@ describe("model picker item keys", () => {
     const key = modelPickerModelKey(instanceId, slug);
 
     expect(parseModelPickerModelKey(key)).toEqual({ instanceId, slug });
+
+    const tierKey = modelPickerTierKey(instanceId, "max:1", slug);
+    expect(parseModelPickerTierKey(tierKey)).toEqual({ instanceId, tier: "max:1", slug });
+    // A tier row is never read as a model row or a model row as a tier row.
+    expect(parseModelPickerModelKey(tierKey)).toBeNull();
+    expect(parseModelPickerTierKey(key)).toBeNull();
   });
 });
