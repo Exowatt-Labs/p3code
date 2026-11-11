@@ -93,6 +93,24 @@ describe("ElectronShell", () => {
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
 
+  it.effect("opens the Local Network settings pane and no other settings URL", () =>
+    Effect.gen(function* () {
+      openExternalMock.mockResolvedValue(undefined);
+
+      const url = "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork";
+      const electronShell = yield* ElectronShell.ElectronShell;
+      const results = yield* Effect.all([
+        electronShell.openExternal(url),
+        electronShell.openExternal(
+          "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+        ),
+      ]);
+
+      assert.deepEqual(results, [true, false]);
+      assert.deepEqual(openExternalMock.mock.calls, [[url]]);
+    }).pipe(Effect.provide(ElectronShell.layer)),
+  );
+
   it.effect("does not open unsafe external URLs", () =>
     Effect.gen(function* () {
       const electronShell = yield* ElectronShell.ElectronShell;
