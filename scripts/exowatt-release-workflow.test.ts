@@ -33,7 +33,14 @@ const readRepoFile = (path: string) =>
 const readPipeline = (path: string) =>
   Schema.decodeSync(fromYaml(Schema.Unknown))(readRepoFile(path)) as Pipeline;
 
-const pipeline = readPipeline(".woodpecker/release.yaml");
+// Roadrunner's ci-dagger source mount excludes .woodpecker/ (the pipeline definitions are not part
+// of what a CI run builds), so the pipeline-shape tests only run where the files exist (a checkout);
+// the release.sh tests below run everywhere.
+const hasPipelines = NodeFS.existsSync(
+  NodeURL.fileURLToPath(new URL("../.woodpecker/release.yaml", import.meta.url)),
+);
+const itWithPipelines = hasPipelines ? it : it.skip;
+const pipeline = hasPipelines ? readPipeline(".woodpecker/release.yaml") : (undefined as never);
 const script = readRepoFile("exowatt/release.sh");
 
 function whenFor(event: string): WhenClause {
@@ -52,7 +59,7 @@ function before(earlier: string, later: string) {
   assert.isBelow(a, b, `${earlier} must come before ${later}`);
 }
 
-it("releases every exowatt/main push on the macOS agent, without looping on bot commits", () => {
+itWithPipelines("releases every exowatt/main push on the macOS agent, without looping on bot commits", () => {
   assert.deepStrictEqual(pipeline.labels, { platform: "darwin/arm64", tier: "macos" });
   const push = whenFor("push");
   assert.equal(push.branch, "exowatt/main");
@@ -173,7 +180,7 @@ it("never rewrites exowatt/main for a push or a stack already on the upstream ta
   before("render-cask.sh", '[ "${CI_PIPELINE_EVENT}" = push ] && [ "${CHANGED}" = true ]');
 });
 
-it("keeps a publish-nothing DMG check on the macOS agent", () => {
+itWithPipelines("keeps a publish-nothing DMG check on the macOS agent", () => {
   const dmg = readPipeline(".woodpecker/dmg-check.yaml");
   assert.deepStrictEqual(dmg.labels, { platform: "darwin/arm64", tier: "macos" });
   assert.deepStrictEqual(dmg.when, [{ event: "manual", evaluate: 'DMG_CHECK == "1"' }]);
