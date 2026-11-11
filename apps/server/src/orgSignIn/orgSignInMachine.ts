@@ -362,10 +362,17 @@ async function readJsonObject(path: string): Promise<Record<string, unknown>> {
  * Sets `changes` in the JSONC file at `path`, leaving its comments and the rest of its text
  * as they were. Owner-only and atomic, like `writePrivateJson`.
  */
+interface JsonEdit {
+  readonly path: JSONPath;
+  readonly value: unknown;
+  /** Insert at the path's array index instead of replacing what is there. */
+  readonly insert?: boolean;
+}
+
 async function writePrivateJsonEdits(
   path: string,
   raw: string,
-  changes: ReadonlyArray<readonly [JSONPath, unknown]>,
+  changes: ReadonlyArray<JsonEdit>,
 ): Promise<void> {
   let text = raw.trim().length === 0 ? "{}\n" : raw;
   const formattingOptions = {
@@ -373,8 +380,14 @@ async function writePrivateJsonEdits(
     tabSize: 2,
     eol: text.includes("\r\n") ? "\r\n" : "\n",
   };
-  for (const [key, value] of changes) {
-    text = applyEdits(text, modify(text, key, value, { formattingOptions }));
+  for (const change of changes) {
+    text = applyEdits(
+      text,
+      modify(text, change.path, change.value, {
+        formattingOptions,
+        ...(change.insert === true ? { isArrayInsertion: true } : {}),
+      }),
+    );
   }
   await writePrivateText(path, text);
 }
@@ -630,27 +643,43 @@ export async function ensureGatewayProvider(
     .filter((id) => MODEL_ID.test(id) && !known.has(id))
     .map((id) => ({ id }));
 
-  let next: Record<string, unknown>;
-  if (existing === undefined && fromBundles.size === 0) {
+  const at: JSONPath = ["providers", input.provider];
+  // Only the keys and model entries that change are edited, so comments in the file stay.
+  const edits: JsonEdit[] = [];
+  if (existing === undefined) {
     if (missing.length === 0) return;
-    next = {
-      name: input.name,
-      baseUrl: input.baseUrl,
-      api: "openai-completions",
-      authHeader: true,
-      models: missing,
-    };
+    edits.push({
+      path: at,
+      value:
+        fromBundles.size === 0
+          ? {
+              name: input.name,
+              baseUrl: input.baseUrl,
+              api: "openai-completions",
+              authHeader: true,
+              models: missing,
+            }
+          : { models: missing },
+    });
   } else {
-    const sameUrl = existing === undefined || existing.baseUrl === input.baseUrl;
-    if (sameUrl && missing.length === 0) return;
-    next = {
-      ...existing,
-      ...(existing === undefined ? {} : { baseUrl: input.baseUrl }),
-      ...(missing.length === 0 ? {} : { models: [...existingModels, ...missing] }),
-    };
+    if (existing.baseUrl !== input.baseUrl) {
+      edits.push({ path: [...at, "baseUrl"], value: input.baseUrl });
+    }
+    if (missing.length > 0 && !Array.isArray(existing.models)) {
+      edits.push({ path: [...at, "models"], value: missing });
+    } else {
+      missing.forEach((model, offset) =>
+        edits.push({
+          path: [...at, "models", existingModels.length + offset],
+          value: model,
+          insert: true,
+        }),
+      );
+    }
+    if (edits.length === 0) return;
   }
   await backUpModelsOnce(host, path, config);
-  await writePrivateJsonEdits(path, raw, [[["providers", input.provider], next]]);
+  await writePrivateJsonEdits(path, raw, edits);
 }
 
 /**
@@ -665,8 +694,8 @@ export async function ensureModelPickerReasoning(
   const path = modelsPath(host);
   const raw = await readJsonText(path);
   const config = parseJsonObject(path, raw);
-  const providers = isObject(config.providers) ? { ...config.providers } : {};
-  const changedProviders: string[] = [];
+  const providers = isObject(config.providers) ? config.providers : {};
+  const edits: JsonEdit[] = [];
   const wanted = new Map<
     string,
     Array<{ id: string; efforts: Readonly<Record<string, string>> }>
@@ -686,35 +715,54 @@ export async function ensureModelPickerReasoning(
     const existing = isObject(entry) ? entry : undefined;
     const fromBundles = await bundleModelEntries(host, provider);
     if (existing === undefined && fromBundles.size === 0) continue;
-    const models: unknown[] = Array.isArray(existing?.models) ? [...existing.models] : [];
-    let providerChanged = false;
+    const models: unknown[] = Array.isArray(existing?.models) ? existing.models : [];
+    const at: JSONPath = ["providers", provider];
+    const added: unknown[] = [];
     for (const target of targets) {
       const index = models.findIndex((model) => isObject(model) && model.id === target.id);
       const current = index >= 0 ? models[index] : undefined;
-      const base = isObject(current) ? current : (fromBundles.get(target.id) ?? { id: target.id });
-      const levels = isObject(base.thinkingLevelMap) ? base.thinkingLevelMap : {};
-      const thinkingLevelMap = { ...levels };
+      if (isObject(current)) {
+        // Edit the keys inside the entry, so comments around and inside it stay.
+        const entryAt: JSONPath = [...at, "models", index];
+        if (current.reasoning !== true)
+          edits.push({ path: [...entryAt, "reasoning"], value: true });
+        const wantedLevels: Record<string, string> = {};
+        for (const tier of picker.efforts) {
+          const effort = target.efforts[tier];
+          if (effort !== undefined) wantedLevels[tier] = effort;
+        }
+        const levels = current.thinkingLevelMap;
+        if (!isObject(levels)) {
+          edits.push({ path: [...entryAt, "thinkingLevelMap"], value: wantedLevels });
+        } else {
+          for (const [tier, effort] of Object.entries(wantedLevels)) {
+            if (levels[tier] !== effort) {
+              edits.push({ path: [...entryAt, "thinkingLevelMap", tier], value: effort });
+            }
+          }
+        }
+        continue;
+      }
+      const base = fromBundles.get(target.id) ?? { id: target.id };
+      const thinkingLevelMap = isObject(base.thinkingLevelMap) ? { ...base.thinkingLevelMap } : {};
       for (const tier of picker.efforts) {
         const effort = target.efforts[tier];
         if (effort !== undefined) thinkingLevelMap[tier] = effort;
       }
-      const next = { ...base, reasoning: true, thinkingLevelMap };
-      if (index >= 0 && JSON.stringify(current) === JSON.stringify(next)) continue;
-      if (index >= 0) models[index] = next;
-      else models.push(next);
-      providerChanged = true;
+      added.push({ ...base, reasoning: true, thinkingLevelMap });
     }
-    if (!providerChanged) continue;
-    providers[provider] = { ...existing, models };
-    changedProviders.push(provider);
+    if (added.length === 0) continue;
+    if (existing === undefined) edits.push({ path: at, value: { models: added } });
+    else if (!Array.isArray(existing.models)) edits.push({ path: [...at, "models"], value: added });
+    else {
+      added.forEach((model, offset) =>
+        edits.push({ path: [...at, "models", models.length + offset], value: model, insert: true }),
+      );
+    }
   }
-  if (changedProviders.length === 0) return false;
+  if (edits.length === 0) return false;
   await backUpModelsOnce(host, path, config);
-  await writePrivateJsonEdits(
-    path,
-    raw,
-    changedProviders.map((provider) => [["providers", provider], providers[provider]] as const),
-  );
+  await writePrivateJsonEdits(path, raw, edits);
   return true;
 }
 
@@ -752,8 +800,8 @@ export async function ensurePhiDefaultModel(
   const settings = parseJsonObject(path, raw);
   if (settings.defaultProvider !== undefined || settings.defaultModel !== undefined) return;
   await writePrivateJsonEdits(path, raw, [
-    [["defaultProvider"], provider],
-    [["defaultModel"], model],
+    { path: ["defaultProvider"], value: provider },
+    { path: ["defaultModel"], value: model },
   ]);
 }
 

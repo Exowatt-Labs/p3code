@@ -26,6 +26,7 @@ import {
 import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
 import {
   decodeBootstrap,
+  ensureGatewayProvider,
   ensureModelPickerReasoning,
   keychainKeyRef,
   type OrgSignInHost,
@@ -610,6 +611,83 @@ describe("OrgSignInController", () => {
       defaultProvider: "acme",
       defaultModel: "opus",
     });
+  });
+
+  it("keeps comments inside the provider it updates in phi's models.json", async () => {
+    const harness = await makeHarness();
+    const host = await harness.deps.host();
+    await NodeFSP.mkdir(harness.agentDir, { recursive: true });
+    const modelsPath = NodePath.join(harness.agentDir, "models.json");
+    await NodeFSP.writeFile(
+      modelsPath,
+      [
+        "{",
+        '  "providers": {',
+        '    "acme": {',
+        "      // the gateway, moved in October",
+        '      "baseUrl": "https://old.example",',
+        '      "models": [',
+        "        // my long-context opus",
+        '        { "id": "opus", "contextWindow": 1000000 },',
+        '        { "id": "kimi" }, // no effort',
+        "      ],",
+        "    },",
+        "  },",
+        "}",
+        "",
+      ].join("\n"),
+    );
+
+    await ensureGatewayProvider(host, {
+      provider: "acme",
+      name: "Acme Gateway",
+      baseUrl: "https://gw.example",
+      models: ["opus", "kimi", "sonnet"],
+    });
+    const tiers = { low: "low", high: "high" };
+    expect(
+      await ensureModelPickerReasoning(host, {
+        efforts: ["low", "high"],
+        models: [
+          { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: tiers },
+          { slug: "acme/haiku", label: "Haiku", vendor: "anthropic", efforts: tiers },
+        ],
+      }),
+    ).toBe(true);
+
+    const text = await NodeFSP.readFile(modelsPath, "utf8");
+    for (const comment of [
+      "// the gateway, moved in October",
+      "// my long-context opus",
+      "// no effort",
+    ]) {
+      expect(text).toContain(comment);
+    }
+    expect(parseJsonc(text)).toEqual({
+      providers: {
+        acme: {
+          baseUrl: "https://gw.example",
+          models: [
+            {
+              id: "opus",
+              contextWindow: 1_000_000,
+              reasoning: true,
+              thinkingLevelMap: { low: "low", high: "high" },
+            },
+            { id: "kimi" },
+            { id: "sonnet" },
+            { id: "haiku", reasoning: true, thinkingLevelMap: { low: "low", high: "high" } },
+          ],
+        },
+      },
+    });
+    // Nothing left to change: no write.
+    expect(
+      await ensureModelPickerReasoning(host, {
+        efforts: ["low", "high"],
+        models: [{ slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: tiers }],
+      }),
+    ).toBe(false);
   });
 
   it("decodes a bootstrap from a P3 Cloud too old to send a policy", () => {
