@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
+    items: [],
+  },
+  {
+    version: "0.1.8-exowatt.2233",
+    date: "2026-11-11",
+    upstream: "0.1.8",
     items: [
       "P3 now offers Phi only by default. Other agents, such as Claude, appear when your organization turns them on in P3 Cloud.",
       "When Claude is on, setup checks that your Claude sign-in still works and, if it has expired, lets you sign in again without leaving P3. A Claude thread that fails because you are signed out now says how to sign in.",
