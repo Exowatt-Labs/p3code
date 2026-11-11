@@ -52,15 +52,28 @@ case "${job}" in
     ;;
   test-web)
     node apps/web/node_modules/playwright/cli.js install --only-shell chromium
-    # The PR engine caps all of a run's steps at 7 GiB with no swap, and these Chromium shards start
-    # alongside server 3-4 + the package tests, so the kernel OOM-kills them (exit 137). A SIGKILL
-    # says nothing about the code under test: wait for the heavier steps to finish and run the shard
-    # again, up to 4 attempts. Any other failure (assertions, timeouts, exit 1) fails at once.
+    # The PR engine caps all of a run's steps at 7 GiB with no swap. The shards wait for the whole
+    # server/package wave (.woodpecker/pr-check.yaml), but any remaining overlap can still get
+    # Chromium OOM-killed (exit 137) or frozen (vitest: "Failed to connect to the browser session",
+    # "did not respond to a heartbeat ping"). None of that says anything about the code under test:
+    # wait for the heavier steps to finish and run the shard again, up to 4 attempts. A run where
+    # any test reported FAIL is never retried, whatever else the log says, so assertion failures and
+    # test timeouts fail at once.
     attempt=1
-    until vp run --filter @t3tools/web test --shard "${shard:?shard}/3"; do
-      status=$?
-      if [ "${status}" -ne 137 ] || [ "${attempt}" -ge 4 ]; then exit "${status}"; fi
-      echo "rr-ci: test-web shard ${shard} was OOM-killed (attempt ${attempt}/4); retrying in $((attempt * 150))s" >&2
+    log="$(mktemp)"
+    until vp run --filter @t3tools/web test --shard "${shard:?shard}/3" 2>&1 | tee "${log}"; do
+      status=${PIPESTATUS[0]}
+      lost_browser=false
+      if [ "${status}" -eq 137 ]; then
+        lost_browser=true
+      elif grep -qE 'Failed to connect to the browser session|did not respond to a heartbeat ping' "${log}"; then
+        lost_browser=true
+      fi
+      if grep -qE '(^|[[:space:]])FAIL[[:space:]]' "${log}"; then lost_browser=false; fi
+      if [ "${lost_browser}" != true ] || [ "${attempt}" -ge 4 ]; then
+        exit "${status}"
+      fi
+      echo "rr-ci: test-web shard ${shard} lost its browser to load (exit ${status}, attempt ${attempt}/4); retrying in $((attempt * 150))s" >&2
       sleep $((attempt * 150))
       attempt=$((attempt + 1))
     done

@@ -151,8 +151,10 @@ const browserTestProject = {
   test: {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
-    hookTimeout: 15_000,
-    testTimeout: 15_000,
+    // exowatt: Roadrunner PR checks share one small VM across Chromium shards, where a 15 s
+    // budget is missed by tests that finish in about a second on a quiet machine.
+    hookTimeout: 30_000,
+    testTimeout: 30_000,
     setupFiles: ["./test/browserSetup.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {

@@ -4,7 +4,7 @@
 # mobile/marketing/relay/task-cache), server and web sharded as before, plus the Phi floor.
 # Woodpecker gives Dagger no PR diff, so every PR runs all packages. All steps share one engine
 # VM, so they run in three waves (timeouts under load otherwise): typecheck + server 1-2, then
-# server 3-4 + package tests, then the web shards; the browser-heavy steps use one test worker each. Job bodies: exowatt/rr-ci.sh.
+# server 3-4 + package tests, then the web shards once every server shard and the package tests are done; the browser-heavy steps use one test worker each. Job bodies: exowatt/rr-ci.sh.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"
@@ -94,7 +94,12 @@ steps:
         --run='bash exowatt/rr-ci.sh test'
   - name: test-web-1
     image: bash
-    depends_on: [test-server-1, test-server-2]
+    # Wave 3: after ALL of waves 1 and 2 (wave 2 waits only for typecheck, so it can overlap
+    # server 1-2), and even if one of them failed, so every shard still runs but never alongside
+    # a server shard or the package tests.
+    depends_on: [test-server-1, test-server-2, test-server-3, test-server-4, test]
+    when:
+      - status: [success, failure]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
@@ -104,7 +109,12 @@ steps:
         --run='bash exowatt/rr-ci.sh test-web 1'
   - name: test-web-2
     image: bash
-    depends_on: [test-server-1, test-server-2]
+    # Wave 3: after ALL of waves 1 and 2 (wave 2 waits only for typecheck, so it can overlap
+    # server 1-2), and even if one of them failed, so every shard still runs but never alongside
+    # a server shard or the package tests.
+    depends_on: [test-server-1, test-server-2, test-server-3, test-server-4, test]
+    when:
+      - status: [success, failure]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
@@ -114,7 +124,12 @@ steps:
         --run='bash exowatt/rr-ci.sh test-web 2'
   - name: test-web-3
     image: bash
-    depends_on: [test-server-1, test-server-2]
+    # Wave 3: after ALL of waves 1 and 2 (wave 2 waits only for typecheck, so it can overlap
+    # server 1-2), and even if one of them failed, so every shard still runs but never alongside
+    # a server shard or the package tests.
+    depends_on: [test-server-1, test-server-2, test-server-3, test-server-4, test]
+    when:
+      - status: [success, failure]
     environment:
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
