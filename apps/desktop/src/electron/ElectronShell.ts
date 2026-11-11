@@ -13,6 +13,10 @@ import * as Electron from "electron";
 
 // Remote editor deep links must reach the OS handler.
 const SAFE_WEB_PROTOCOLS = new Set(["http:", "https:"]);
+// exowatt: org sign-in points here when macOS's Local Network prompt blocks the sign-in server.
+const SAFE_SETTINGS_URLS = new Set([
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork",
+]);
 const REMOTE_EDITOR_PROTOCOLS = new Set(
   REMOTE_CAPABLE_EDITOR_IDS.flatMap((id) => {
     const scheme = remoteSchemeForEditor(id);
@@ -44,7 +48,9 @@ export function parseSafeExternalUrl(rawUrl: unknown): Option.Option<string> {
 
   try {
     const url = new URL(rawUrl);
-    return SAFE_WEB_PROTOCOLS.has(url.protocol) || isRemoteEditorUrl(url)
+    return SAFE_WEB_PROTOCOLS.has(url.protocol) ||
+      isRemoteEditorUrl(url) ||
+      SAFE_SETTINGS_URLS.has(url.href)
       ? Option.some(url.href)
       : Option.none();
   } catch {

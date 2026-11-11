@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
-    items: [],
+    items: [
+      "Sign in with Exowatt now shows the sign-in link to open or copy when your browser does not open it. If P3 cannot reach the sign-in server, it says so, points to macOS's Local Network setting and offers Try again.",
+    ],
   },
   {
     version: "0.1.8-exowatt.2234",

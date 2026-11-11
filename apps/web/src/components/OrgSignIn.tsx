@@ -4,11 +4,20 @@
  */
 import { ProviderInstanceId, type OrgSignInStatus } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { BuildingIcon, CheckCircle2Icon, ClockIcon, ExternalLinkIcon } from "lucide-react";
+import {
+  BuildingIcon,
+  CheckCircle2Icon,
+  CheckIcon,
+  ClockIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { isElectron } from "../env";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../localApi";
-import { cn } from "../lib/utils";
+import { cn, isMacPlatform } from "../lib/utils";
 import { usePrimaryEnvironment } from "../state/environments";
 import { orgSignInEnvironment } from "../state/orgSignIn";
 import { useEnvironmentQuery } from "../state/query";
@@ -29,6 +38,16 @@ function failureText(cause: Cause.Cause<unknown>): string {
     : "Could not reach the sign-in server.";
 }
 
+/** Node's fetch says "fetch failed" for DNS, refused and unreachable; the server's own timeout aborts. */
+const UNREACHABLE =
+  /aborted due to timeout|timed out|fetch failed|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/i;
+
+/** Only the desktop app on a Mac runs the server that macOS's Local Network prompt can block. */
+const LOCAL_NETWORK_HINT = isElectron && isMacPlatform(navigator.platform);
+const LOCAL_NETWORK_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork";
+const SLOW_START_MS = 8_000;
+
 const openInBrowser = (url: string) => {
   void ensureLocalApi()
     .shell.openExternal(url)
@@ -48,8 +67,11 @@ function useOrgSignIn() {
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
-  const [busy, setBusy] = useState(false);
-  const [commandError, setCommandError] = useState<string | null>(null);
+  const [running, setRunning] = useState<"start" | "other" | null>(null);
+  const [failure, setFailure] = useState<{
+    readonly text: string;
+    readonly unreachable: boolean;
+  } | null>(null);
 
   const status = query.data ?? null;
   const phase = status?.phase ?? null;
@@ -73,18 +95,25 @@ function useOrgSignIn() {
     command: typeof start,
     after?: (status: OrgSignInStatus) => void,
   ): Promise<void> => {
-    setBusy(true);
-    setCommandError(null);
+    const kind = command === start ? "start" : "other";
+    setRunning(kind);
+    setFailure(null);
     const result = await command({ environmentId, input: {} });
-    setBusy(false);
-    if (result._tag === "Failure") setCommandError(failureText(result.cause));
+    setRunning(null);
+    if (result._tag === "Failure") {
+      const text = failureText(result.cause);
+      setFailure({ text, unreachable: kind === "start" && UNREACHABLE.test(text) });
+    }
     if (result._tag === "Success") after?.(result.value);
   };
 
   return {
     status,
-    busy,
-    error: commandError ?? status.error,
+    busy: running !== null,
+    starting: running === "start",
+    /** Starting sign-in could not reach the server; the signed-out body explains it instead. */
+    unreachable: failure?.unreachable === true,
+    error: failure === null ? status.error : failure.unreachable ? null : failure.text,
     organization: status.organization ?? "your organization",
     signIn: () =>
       run(start, (next) => {
@@ -100,6 +129,69 @@ type OrgSignInView = NonNullable<ReturnType<typeof useOrgSignIn>>;
 
 const PENDING_TITLE = "Your access is waiting for approval";
 
+const localNetworkAdvice =
+  "If macOS asks whether P3 Code can find devices on your local network, choose Allow, or turn P3 Code on in Local Network settings.";
+
+function LocalNetworkSettingsButton() {
+  return LOCAL_NETWORK_HINT ? (
+    <Button
+      size="sm"
+      variant="ghost-muted"
+      onClick={() => openInBrowser(LOCAL_NETWORK_SETTINGS_URL)}
+    >
+      <ExternalLinkIcon className="size-3.5" />
+      Open Local Network settings
+    </Button>
+  ) : null;
+}
+
+/** Shown only once the start request has run for a while; mounting starts the clock. */
+function SlowStartHint({ organization }: { readonly organization: string }) {
+  const [slow, setSlow] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a wall-clock delay: the hint appears only when the start request is still running after a few seconds
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_START_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!slow) return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">
+        P3 is still trying to reach {organization}&apos;s sign-in server.
+        {LOCAL_NETWORK_HINT ? ` ${localNetworkAdvice}` : null}
+      </p>
+      <LocalNetworkSettingsButton />
+    </div>
+  );
+}
+
+function SignInLink({ url }: { readonly url: string }) {
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "sign-in link" });
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">
+        Browser didn&apos;t open? Open or copy this link:
+      </p>
+      <div className="flex items-start gap-2">
+        <a
+          href={url}
+          onClick={(event) => {
+            event.preventDefault();
+            openInBrowser(url);
+          }}
+          className="min-w-0 flex-1 break-all py-1 font-mono text-xs text-foreground underline-offset-4 hover:underline"
+        >
+          {url}
+        </a>
+        <Button size="xs" variant="outline" onClick={() => copyToClipboard(url)}>
+          {isCopied ? <CheckIcon /> : <CopyIcon />}
+          {isCopied ? "Copied" : "Copy link"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function WaitingForBrowser({ view }: { readonly view: OrgSignInView }) {
   const { status } = view;
   return (
@@ -113,6 +205,7 @@ function WaitingForBrowser({ view }: { readonly view: OrgSignInView }) {
       >
         {status.userCode}
       </p>
+      {status.verifyUrl ? <SignInLink url={status.verifyUrl} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         {status.verifyUrl ? (
           <Button size="sm" variant="outline" onClick={() => openInBrowser(status.verifyUrl!)}>
@@ -215,6 +308,26 @@ function StatusBody({
         </div>
       );
     default:
+      if (view.unreachable && !view.busy) {
+        return (
+          <div className="space-y-3">
+            <p role="alert" className="text-sm text-foreground">
+              P3 couldn&apos;t reach {view.organization}&apos;s sign-in server.
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {LOCAL_NETWORK_HINT
+                ? `${localNetworkAdvice} Then try again.`
+                : "Check your connection, then try again."}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={view.signIn}>
+                Try again
+              </Button>
+              <LocalNetworkSettingsButton />
+            </div>
+          </div>
+        );
+      }
       return (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
@@ -225,6 +338,7 @@ function StatusBody({
             {view.busy ? <Spinner size="sm" /> : <BuildingIcon className="size-4" />}
             Sign in with {view.organization}
           </Button>
+          {view.starting ? <SlowStartHint organization={view.organization} /> : null}
         </div>
       );
   }
