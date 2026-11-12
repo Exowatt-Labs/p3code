@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
+    items: [],
+  },
+  {
+    version: "0.1.8-exowatt.2238",
+    date: "2026-11-12",
+    upstream: "0.1.8",
     items: [
       "Sign in with Exowatt is one click: P3 Code opens your browser, P3 Cloud signs you in and sends you straight back. No code to approve. The P3 Cloud row in the sidebar now signs you in right there and shows Finish in your browser with Cancel. On a server on another computer, such as a devbox, or with Use a code instead, you approve a code as before.",
       "Your organization can set the default effort for each model in P3 Cloud; P3 Code starts each model at it until you pick another.",
