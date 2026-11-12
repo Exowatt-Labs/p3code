@@ -15,16 +15,23 @@ export interface ExowattPromptCacheFigures {
 }
 
 /**
- * Prompt-cache split of the latest reported request. Phi's `inputTokens` already includes the
- * cache read, so the uncached share is the difference. Null when the provider reports no split.
+ * Prompt-cache split of the latest request. Phi's message usage counts cache reads in
+ * `inputTokens`, so context = input + output; its session-stats fallback breaks that identity
+ * and is not one request's split, so it shows nothing.
  */
 export function deriveExowattPromptCache(
-  usage: Pick<ContextWindowSnapshotWithCost, "inputTokens" | "cachedInputTokens" | "outputTokens">,
+  usage: Pick<
+    ContextWindowSnapshotWithCost,
+    "usedTokens" | "inputTokens" | "cachedInputTokens" | "outputTokens"
+  >,
 ): ExowattPromptCacheFigures | null {
   const input = usage.inputTokens;
   const cached = usage.cachedInputTokens;
-  if (input == null || cached == null || !(input > 0) || !(cached >= 0)) return null;
-  const cachedTokens = Math.min(cached, input);
+  if (input == null || cached == null || !(input > 0) || !(cached >= 0) || cached > input) {
+    return null;
+  }
+  if (usage.usedTokens !== input + (usage.outputTokens ?? 0)) return null;
+  const cachedTokens = cached;
   return {
     hitRate: (cachedTokens / input) * 100,
     cachedTokens,

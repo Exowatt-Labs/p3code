@@ -5,7 +5,7 @@ import { deriveExowattPromptCache, formatExowattCacheHitRate } from "./exowattCo
 
 /**
  * exowatt-context-usage-guard: P3's rows in upstream's context-window hover — the session's
- * estimated cost and this turn's share (Phi), and the latest request's prompt-cache split.
+ * estimated cost and last turn's share (Phi), and the latest request's prompt-cache split.
  * Mounted by one line in `ContextWindowMeter.tsx`; renders nothing for providers that report
  * neither, so the card is upstream's.
  */
@@ -23,7 +23,7 @@ export function ExowattContextUsageDetails(props: { usage: ContextWindowSnapshot
           {usage.lastTurnCost ? (
             <span className="font-normal">
               {" "}
-              · {formatContextWindowCost(usage.lastTurnCost)} this turn
+              · {formatContextWindowCost(usage.lastTurnCost)} last turn
             </span>
           ) : null}
         </Row>

@@ -4,6 +4,7 @@ import { deriveExowattPromptCache, formatExowattCacheHitRate } from "./exowattCo
 describe("deriveExowattPromptCache", () => {
   it("splits the latest request's input into cached and uncached tokens", () => {
     const figures = deriveExowattPromptCache({
+      usedTokens: 346_790,
       inputTokens: 346_097,
       cachedInputTokens: 344_081,
       outputTokens: 693,
@@ -16,25 +17,45 @@ describe("deriveExowattPromptCache", () => {
 
   it("shows nothing when the provider reports no cache split", () => {
     expect(
-      deriveExowattPromptCache({ inputTokens: 1_000, cachedInputTokens: null, outputTokens: 5 }),
+      deriveExowattPromptCache({
+        usedTokens: 1_005,
+        inputTokens: 1_000,
+        cachedInputTokens: null,
+        outputTokens: 5,
+      }),
     ).toBeNull();
     expect(
-      deriveExowattPromptCache({ inputTokens: 0, cachedInputTokens: 0, outputTokens: null }),
+      deriveExowattPromptCache({
+        usedTokens: 0,
+        inputTokens: 0,
+        cachedInputTokens: 0,
+        outputTokens: null,
+      }),
     ).toBeNull();
   });
 
-  it("never reports more cached than total input", () => {
-    const figures = deriveExowattPromptCache({
-      inputTokens: 100,
-      cachedInputTokens: 120,
-      outputTokens: null,
-    });
-    expect(figures?.uncachedTokens).toBe(0);
-    expect(formatExowattCacheHitRate(figures!.hitRate)).toBe("100%");
+  it("ignores Phi's session-stats fallback, whose input excludes cache reads", () => {
+    expect(
+      deriveExowattPromptCache({
+        usedTokens: 150_000,
+        inputTokens: 31_379,
+        cachedInputTokens: 116_950,
+        outputTokens: 1_671,
+      }),
+    ).toBeNull();
+    expect(
+      deriveExowattPromptCache({
+        usedTokens: 150_000,
+        inputTokens: 90_000,
+        cachedInputTokens: 40_000,
+        outputTokens: 2_000,
+      }),
+    ).toBeNull();
   });
 
   it("formats small hit rates with one decimal", () => {
     expect(formatExowattCacheHitRate(4.25)).toBe("4.3%");
     expect(formatExowattCacheHitRate(0)).toBe("0%");
+    expect(formatExowattCacheHitRate(99.7)).toBe("100%");
   });
 });
