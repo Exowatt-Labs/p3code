@@ -4,6 +4,8 @@ import {
   MessageId,
   NodeId,
   ProjectId,
+  type ManagedPolicySummary,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
@@ -32,6 +34,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type { ProviderContinuationRequest } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makePiAdapterV2, type PiRpcRecord } from "@t3tools/provider-pi/server";
 import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
+import { phiTurnSelection, withAllowedPhiModels } from "../../provider/Drivers/PhiDriver.ts";
 import { phiAttributionEnvironment } from "../../provider/phi/PhiFeadsEnvironment.ts";
 import { makePhiAdapterV2Flavor, PhiAdapterV2Driver, PHI_PROVIDER } from "./PhiAdapterV2.ts";
 
@@ -169,7 +172,13 @@ const makeFakePhi = Effect.gen(function* () {
 });
 type FakePhi = Effect.Success<typeof makeFakePhi>;
 
-const openPhi = Effect.fnUntraced(function* (fake: FakePhi) {
+const openPhi = Effect.fnUntraced(function* (
+  fake: FakePhi,
+  /** What the Phi driver lays over the adapter, such as `withAllowedPhiModels`. */
+  wrap: (
+    adapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  ) => ProviderAdapter.ProviderAdapterV2["Service"] = (adapter) => adapter,
+) {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const offers = yield* Queue.unbounded<ProviderContinuationRequest>();
   const adapter = yield* makePiAdapterV2({
@@ -184,7 +193,10 @@ const openPhi = Effect.fnUntraced(function* (fake: FakePhi) {
     driver: PHI_PROVIDER,
     flavor: makePhiAdapterV2Flavor(idAllocator),
     continuationRequests: { offer: (request) => Queue.offer(offers, request).pipe(Effect.asVoid) },
-  }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
+  }).pipe(
+    Effect.map(wrap),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner),
+  );
   const runtime = yield* adapter.openSession({
     threadId: THREAD_ID,
     projectId: PROJECT_ID,
@@ -220,11 +232,16 @@ const startTurn = Effect.fnUntraced(function* (
   input: {
     readonly ordinal: number;
     readonly model?: string;
+    readonly options?: ModelSelection["options"];
     readonly message?: Partial<ProviderAdapterV2TurnMessage>;
   },
 ) {
   const now = yield* DateTime.now;
   const model = input.model ?? "default";
+  const modelSelection: ModelSelection = {
+    ...selection(model),
+    ...(input.options === undefined ? {} : { options: input.options }),
+  };
   const runId = RunId.make(`run:${THREAD_ID}:${input.ordinal}`);
   const appThread: OrchestrationV2AppThread = {
     createdBy: "user",
@@ -233,7 +250,7 @@ const startTurn = Effect.fnUntraced(function* (
     projectId: PROJECT_ID,
     title: "Phi test thread",
     providerInstanceId: PHI_INSTANCE_ID,
-    modelSelection: selection(model),
+    modelSelection,
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
@@ -266,7 +283,7 @@ const startTurn = Effect.fnUntraced(function* (
       creationSource: "web",
       ...input.message,
     },
-    modelSelection: selection(model),
+    modelSelection,
     runtimePolicy,
   });
   return runId;
@@ -649,6 +666,53 @@ describe("PhiAdapterV2", () => {
       assert.equal(fake.requestsOfType("set_thinking_level").at(-1)?.["level"], "high");
       yield* fake.emit({ type: "agent_settled" });
       yield* takeEvent(isTerminal);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("runs a turn at the organization's default effort unless the person picked one", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePhi;
+      const phi = ProviderDriverKind.make("phi");
+      const policy: ManagedPolicySummary = {
+        organization: "Exowatt",
+        lockedSettings: [],
+        limits: {
+          providers: {
+            allowedDrivers: [phi],
+            allowedModels: { [phi]: ["anthropic/claude-opus", "anthropic/claude-luna"] },
+            phiDefaultEfforts: { "anthropic/claude-opus": "max" },
+          },
+        },
+      };
+      const { runtime, providerThread, takeEvent } = yield* openPhi(fake, (adapter) =>
+        withAllowedPhiModels(adapter, (picked) => phiTurnSelection(picked, policy, undefined, [])),
+      );
+      const levels = () =>
+        fake.requestsOfType("set_thinking_level").map((request) => request["level"]);
+      const settle = Effect.gen(function* () {
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent(isTerminal);
+      });
+
+      yield* startTurn(runtime, providerThread, { ordinal: 1, model: "anthropic/claude-opus" });
+      assert.deepEqual(levels(), ["max"]);
+      yield* settle;
+      // The person's pick wins over the default.
+      yield* startTurn(runtime, providerThread, {
+        ordinal: 2,
+        model: "anthropic/claude-opus",
+        options: [{ id: "thinkingLevel", value: "low" }],
+      });
+      assert.deepEqual(levels(), ["max", "low"]);
+      yield* settle;
+      // A model without a default effort runs at Phi's own level for it.
+      yield* startTurn(runtime, providerThread, { ordinal: 3, model: "anthropic/claude-luna" });
+      assert.deepEqual(levels(), ["max", "low"]);
+      yield* settle;
+      yield* startTurn(runtime, providerThread, { ordinal: 4, model: "anthropic/claude-opus" });
+      assert.deepEqual(levels(), ["max", "low", "max"]);
+      yield* settle;
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

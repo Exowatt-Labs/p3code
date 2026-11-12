@@ -3716,7 +3716,7 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
             Stream.concat(Stream.make(latest), changes),
           ),
         ),
-      [WS_METHODS.orgSignInStart]: (_input) => orgSignIn.start(),
+      [WS_METHODS.orgSignInStart]: (input) => orgSignIn.start(input),
       [WS_METHODS.orgSignInCancel]: (_input) => orgSignIn.cancel(),
       [WS_METHODS.orgSignInRefresh]: (_input) => orgSignIn.refresh(),
       [WS_METHODS.orgSignInSignOut]: (_input) => orgSignIn.signOut(),

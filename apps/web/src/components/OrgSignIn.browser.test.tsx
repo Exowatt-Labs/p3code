@@ -88,3 +88,22 @@ it("explains a sign-in server it cannot reach and keeps the server's own reasons
   expect(state.start).toHaveBeenCalledTimes(3);
   expect(screen.container.textContent).not.toContain("fetch failed");
 });
+
+it("offers a code instead while the browser signs in on its own", async () => {
+  const authorizeUrl =
+    "https://p3cloud.apps.exowatt.com/api/auth/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A50123%2Fcallback";
+  setup({ phase: "waiting", flow: "browser", verifyUrl: authorizeUrl });
+  await using screen = await render(<OrgSignInCard />);
+  state.start.mockResolvedValueOnce(AsyncResult.success({ phase: "waiting", verifyUrl: null }));
+
+  await expect
+    .element(screen.getByText("Finish signing in with Exowatt in your browser.", { exact: false }))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("Check that it shows this code");
+  await screen.getByRole("button", { name: "Use a code instead" }).click();
+
+  expect(state.start).toHaveBeenCalledWith({
+    environmentId: "primary",
+    input: { loopback: false },
+  });
+});

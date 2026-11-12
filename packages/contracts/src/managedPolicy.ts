@@ -174,6 +174,11 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
       orgAllowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
       /** exowatt: present only when the organization turns the simple Phi picker on. */
       phiModelPicker: Schema.optionalKey(ManagedPhiModelPicker),
+      /**
+       * exowatt: per allowed Phi model slug, the Phi thinking level the organization starts it
+       * at until the person picks one. Present only when the organization sets one.
+       */
+      phiDefaultEfforts: Schema.optionalKey(Schema.Record(Schema.String, TrimmedNonEmptyString)),
     }),
   ),
   /** No `feedUrl`: it can carry a token, and only the desktop app, which reads the file, uses it. */

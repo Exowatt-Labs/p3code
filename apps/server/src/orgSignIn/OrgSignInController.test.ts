@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - drives the sign-in against a temporary home directory.
+// @effect-diagnostics globalFetch:off - plays the browser that comes back to the loopback listener.
 import * as NodeCrypto from "node:crypto";
 import { parse as parseJsonc } from "jsonc-parser";
 import * as NodeFSP from "node:fs/promises";
@@ -26,6 +27,7 @@ import {
 import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
 import {
   decodeBootstrap,
+  decodeDefaultEfforts,
   ensureGatewayProvider,
   ensureModelPickerReasoning,
   keychainKeyRef,
@@ -748,6 +750,12 @@ describe("OrgSignInController", () => {
           { slug: "acme/haiku", label: "Haiku", vendor: "anthropic", efforts: null },
         ],
       },
+      default_efforts: {
+        "acme/opus": { level: "high", efforts: { low: "low", high: "high", max: "max" } },
+        "acme/sonnet": { level: "medium", efforts: { medium: "medium", max: "xhigh" } },
+        // Not allowed: left out.
+        "acme/haiku": { level: "low", efforts: { low: "low" } },
+      },
     };
     const efforts = ["low", "medium", "high", "max"];
     const modelPicker = {
@@ -764,6 +772,7 @@ describe("OrgSignInController", () => {
       defaultModel: "acme/sonnet",
       fingerprint: "sha256:1",
       modelPicker,
+      defaultEfforts: { "acme/opus": "high", "acme/sonnet": "medium" },
     };
     const harness = await makeHarness();
     await harness.controller.init();
@@ -773,17 +782,23 @@ describe("OrgSignInController", () => {
     expect(storedOrgPolicy(harness.saved.value, fake.url)).toEqual(expected);
     // Only for the server it was signed in to.
     expect(storedOrgPolicy(harness.saved.value, "https://other.example")).toBeNull();
-    // The picker's effort reaches Phi.
+    // The picker's efforts and every level a default effort maps reach Phi.
     const models = await readJson(NodePath.join(harness.agentDir, "models.json"));
     expect((models.providers as Record<string, { models: unknown[] }>).acme?.models).toEqual([
-      { id: "opus", reasoning: true, thinkingLevelMap: { high: "high" } },
-      { id: "sonnet" },
+      {
+        id: "opus",
+        reasoning: true,
+        thinkingLevelMap: { low: "low", high: "high", max: "max" },
+      },
+      { id: "sonnet", reasoning: true, thinkingLevelMap: { medium: "medium", max: "xhigh" } },
     ]);
-    // A sign-in kept before the simple picker existed reads as having none.
+    // A sign-in kept before the simple picker and default efforts existed reads as having none.
     const old = JSON.parse(harness.saved.value!) as { policy: Record<string, unknown> };
     delete old.policy.modelPicker;
+    delete old.policy.defaultEfforts;
+    const { defaultEfforts: _defaultEfforts, ...withoutDefaults } = expected;
     expect(storedOrgPolicy(JSON.stringify(old), fake.url)).toEqual({
-      ...expected,
+      ...withoutDefaults,
       modelPicker: null,
     });
 
@@ -975,6 +990,49 @@ describe("OrgSignInController", () => {
     }
   });
 
+  it("reads the organization's default efforts, leaving out what it cannot use", () => {
+    const tiers = { low: "low", medium: "medium", high: "high", max: "max" };
+    expect(
+      decodeDefaultEfforts({
+        "acme/opus": { level: "high", efforts: { ...tiers, turbo: "fast", minimal: 3 } },
+        "acme/sol": { level: "max", efforts: { max: "xhigh" }, future: true },
+        // Dropped: no effort map, a level Phi does not have, no provider, a shell-unsafe slug,
+        // and malformed entries.
+        "acme/kimi": { level: "high", efforts: null },
+        "acme/glm": { level: "turbo", efforts: tiers },
+        opus: { level: "high", efforts: tiers },
+        "acme/$(rm -rf ~)": { level: "high", efforts: tiers },
+        "acme/haiku": "high",
+        "acme/fable": { efforts: tiers },
+      }),
+    ).toEqual({
+      "acme/opus": { level: "high", efforts: tiers },
+      "acme/sol": { level: "max", efforts: { max: "xhigh" } },
+    });
+    for (const malformed of [undefined, null, "high", 7]) {
+      expect(decodeDefaultEfforts(malformed)).toEqual({});
+    }
+    // Only allowed models; none left (or none sent) leaves the key out.
+    const policy = (default_efforts: unknown) =>
+      orgPolicyFromBootstrap(
+        decodeBootstrap({
+          status: "ready",
+          person: { email: "ada@example.com" },
+          policy: { phi_models: { allowed: ["acme/opus"] }, default_efforts },
+        }).policy,
+      );
+    expect(
+      policy({
+        "acme/opus": { level: "high", efforts: tiers },
+        "acme/sol": { level: "max", efforts: tiers },
+      })?.defaultEfforts,
+    ).toEqual({ "acme/opus": "high" });
+    expect(policy({ "acme/sol": { level: "max", efforts: tiers } })).not.toHaveProperty(
+      "defaultEfforts",
+    );
+    expect(policy(null)).not.toHaveProperty("defaultEfforts");
+  });
+
   it("makes the picker's models reasoning-capable in phi's models.json, once", async () => {
     const harness = await makeHarness();
     const host = await harness.deps.host();
@@ -994,6 +1052,10 @@ describe("OrgSignInController", () => {
     // No models.json and no bundle: phi has no `acme` here, so nothing is written.
     expect(await ensureModelPickerReasoning(host, picker)).toBe(false);
     await expect(NodeFSP.access(modelsPath)).rejects.toThrow();
+    // Neither a picker nor default efforts: models.json is not even read.
+    await NodeFSP.mkdir(modelsPath, { recursive: true });
+    expect(await ensureModelPickerReasoning(host, null, {})).toBe(false);
+    await NodeFSP.rm(modelsPath, { recursive: true });
 
     await NodeFSP.mkdir(harness.agentDir, { recursive: true });
     const original = {
@@ -1077,6 +1139,24 @@ describe("OrgSignInController", () => {
     expect(await readJson(modelsPath)).toEqual({
       providers: {
         acme: { models: [{ ...bundleHaiku, reasoning: true, thinkingLevelMap: tiers }] },
+      },
+    });
+
+    // Default efforts without the simple picker: each such model gets every level mapped.
+    expect(
+      await ensureModelPickerReasoning(host, null, {
+        "acme/haiku": { level: "high", efforts: { high: "high", max: "max" } },
+        "acme/opus": { level: "max", efforts: { high: "high", max: "max" } },
+      }),
+    ).toBe(true);
+    expect(await readJson(modelsPath)).toEqual({
+      providers: {
+        acme: {
+          models: [
+            { ...bundleHaiku, reasoning: true, thinkingLevelMap: tiers },
+            { id: "opus", reasoning: true, thinkingLevelMap: { high: "high", max: "max" } },
+          ],
+        },
       },
     });
   });
@@ -1171,5 +1251,176 @@ describe("OrgSignInController", () => {
     const before = fake.requests.length;
     await waitFor(second.controller, () => fake.requests.length > before);
     second.controller.dispose();
+  });
+});
+
+/** What a browser already signed in to the sign-in server does with the authorize URL. */
+async function browse(authorizeUrl: string, edit?: (callback: URL) => void) {
+  const redirect = await fetch(authorizeUrl, { redirect: "manual" });
+  expect(redirect.status).toBe(302);
+  const callback = new URL(redirect.headers.get("location")!);
+  edit?.(callback);
+  const page = await fetch(callback);
+  return { status: page.status, text: await page.text() };
+}
+
+const listening = (url: string) =>
+  fetch(url).then(
+    () => true,
+    () => false,
+  );
+
+const redirectUriOf = (status: OrgSignInStatus) =>
+  new URL(status.verifyUrl!).searchParams.get("redirect_uri")!;
+
+describe("OrgSignInController one-click sign-in", () => {
+  beforeEach(() => {
+    fake.authorizeUrl = `${fake.url}/api/auth/loopback`;
+  });
+
+  it("signs in when the browser comes straight back with a code only this machine redeems", async () => {
+    const harness = await makeHarness();
+    await harness.controller.init();
+    const waiting = await harness.controller.start({ loopback: true });
+
+    expect(waiting).toMatchObject({ phase: "waiting", flow: "browser", userCode: null });
+    const authorize = new URL(waiting.verifyUrl!);
+    expect(`${authorize.origin}${authorize.pathname}`).toBe(fake.authorizeUrl);
+    const params = Object.fromEntries(authorize.searchParams);
+    expect(params).toMatchObject({
+      response_type: "code",
+      code_challenge_method: "S256",
+      device_name: "P3 Code on test",
+      device_id: "device-1",
+    });
+    expect(params.redirect_uri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+    expect(params.state).toMatch(/^[\w-]{43}$/);
+    expect(params.code_challenge).toMatch(/^[\w-]{43}$/);
+
+    // A callback without this sign-in's state is refused and changes nothing.
+    const forged = await browse(waiting.verifyUrl!, (callback) =>
+      callback.searchParams.set("state", "x".repeat(43)),
+    );
+    expect(forged.status).toBe(400);
+    expect(forged.text).toContain("not from this P3 Code");
+    expect(harness.controller.status().phase).toBe("waiting");
+
+    // The per-IP limit trips once: the unused code is traded again.
+    fake.exchangeSlowDowns = 1;
+    const done = waitFor(harness.controller, settled);
+    const page = await browse(waiting.verifyUrl!);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain("P3 Code is connected");
+    // Self-contained: nothing to load, nothing to run.
+    expect(page.text).not.toMatch(/<script|<link|src=|href=/);
+    expect(await done).toMatchObject({
+      phase: "ready",
+      person: { email: "ada@example.com" },
+      error: null,
+    });
+    expect(harness.controller.status()).not.toHaveProperty("flow");
+    // The device poll endpoint redeemed the code with the verifier; no code was polled.
+    const exchange = expect.objectContaining({
+      body: {
+        grant_type: "authorization_code",
+        code: "p3l_2",
+        code_verifier: expect.stringMatching(/^[\w-]{43}$/),
+        redirect_uri: params.redirect_uri,
+      },
+    });
+    const polls = fake.requests.filter((request) => request.path === "/api/auth/device/poll");
+    expect(polls).toEqual([exchange, exchange]);
+    expect(await listening(params.redirect_uri!)).toBe(false);
+    expect(harness.saved.value).toContain(FAKE_CONNECT_TOKEN);
+  });
+
+  it("uses a code with a server without one-click, another origin's authorize URL, or a remote client", async () => {
+    const harness = await makeHarness();
+    await harness.controller.init();
+    fake.pendingPolls = 1_000;
+    for (const authorizeUrl of [undefined, "https://elsewhere.example/api/auth/loopback"]) {
+      fake.authorizeUrl = authorizeUrl;
+      expect(await harness.controller.start({ loopback: true })).toMatchObject({
+        phase: "waiting",
+        flow: "code",
+        userCode: "ABCD-EFGH",
+        verifyUrl: `${fake.url}/connect?code=ABCD-EFGH`,
+      });
+    }
+    fake.authorizeUrl = `${fake.url}/api/auth/loopback`;
+    expect(await harness.controller.start({})).toMatchObject({ flow: "code" });
+    fake.pendingPolls = 0;
+    expect((await waitFor(harness.controller, settled)).phase).toBe("ready");
+  });
+
+  it("switches to the code device/start began when the person asks for one", async () => {
+    const harness = await makeHarness();
+    await harness.controller.init();
+    const browser = await harness.controller.start({ loopback: true });
+
+    const code = await harness.controller.start({ loopback: false });
+
+    expect(code).toMatchObject({
+      phase: "waiting",
+      flow: "code",
+      userCode: "ABCD-EFGH",
+      verifyUrl: `${fake.url}/connect?code=ABCD-EFGH`,
+    });
+    expect(
+      fake.requests.filter((request) => request.path === "/api/auth/device/start"),
+    ).toHaveLength(1);
+    expect(await listening(redirectUriOf(browser))).toBe(false);
+    expect((await waitFor(harness.controller, settled)).phase).toBe("ready");
+  });
+
+  it("stops listening on cancel and when the browser takes too long", async () => {
+    const harness = await makeHarness();
+    await harness.controller.init();
+    const cancelled = await harness.controller.start({ loopback: true });
+    expect((await harness.controller.cancel()).phase).toBe("signed-out");
+    expect(await listening(redirectUriOf(cancelled))).toBe(false);
+
+    const controller = new OrgSignInController({ ...harness.deps, browserTimeoutMs: 10 });
+    await controller.init();
+    const timedOut = await controller.start({ loopback: true });
+    expect(await waitFor(controller, (status) => status.phase === "signed-out")).toMatchObject({
+      error: "Signing in took too long. Try again, or use a code instead.",
+      verifyUrl: null,
+    });
+    expect(await listening(redirectUriOf(timedOut))).toBe(false);
+    expect(fake.requests.some((request) => request.path === "/api/auth/device/poll")).toBe(false);
+  });
+
+  it("ends the sign-in, in P3 and in the browser, when it is refused or the code is not accepted", async () => {
+    const harness = await makeHarness();
+    await harness.controller.init();
+    fake.authorizeError = "access_denied";
+    const denied = await browse(
+      (await harness.controller.start({ loopback: true })).verifyUrl!,
+      (callback) => callback.searchParams.set("error_description", "<script>alert(1)</script>"),
+    );
+    expect(denied.status).toBe(400);
+    expect(denied.text).toContain("The sign-in was denied.");
+    // The server's own description is untrusted: never on the page.
+    expect(denied.text).not.toContain("alert(1)");
+    expect(harness.controller.status()).toMatchObject({
+      phase: "signed-out",
+      error: "The sign-in was denied.",
+    });
+
+    fake.authorizeError = null;
+    const waiting = await harness.controller.start({ loopback: true });
+    const rejected = await browse(waiting.verifyUrl!, (callback) =>
+      callback.searchParams.set("code", "p3l_unknown"),
+    );
+    expect(rejected.status).toBe(400);
+    expect(rejected.text).toContain("The sign-in expired or was already used.");
+    expect(harness.controller.status()).toMatchObject({
+      phase: "signed-out",
+      person: null,
+      error: "The sign-in expired or was already used.",
+    });
+    expect(await listening(redirectUriOf(waiting))).toBe(false);
+    expect(harness.saved.value).toBeNull();
   });
 });

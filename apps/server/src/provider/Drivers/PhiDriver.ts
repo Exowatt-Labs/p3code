@@ -14,6 +14,7 @@ import {
   type ServerProvider,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { getModelSelectionPiThinkingLevelOptionValue } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -187,14 +188,15 @@ const allowedPhiModels = (summary: ManagedPolicySummary | undefined) =>
   summary?.limits?.providers?.allowedModels?.[DRIVER_KIND];
 
 /**
- * Equal for policies that offer the same Phi models and the same simple picker, tiers included. A
- * new picker re-probes too: sign-in has just made its models reasoning-capable in Phi's
- * models.json, and `selectPhiModels` marks default levels only under a picker.
+ * Equal for policies that offer the same Phi models, simple picker (tiers included) and default
+ * efforts. Either of the last two re-probes: sign-in has just made their models reasoning-capable
+ * in Phi's models.json, and `selectPhiModels` marks default levels from them.
  */
 export const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
   JSON.stringify([
     allowedPhiModels(summary) ?? null,
     summary?.limits?.providers?.phiModelPicker ?? null,
+    summary?.limits?.providers?.phiDefaultEfforts ?? null,
   ]);
 
 /**
@@ -257,11 +259,40 @@ export function clampPhiThinkingLevel(
     .find((id) => available.includes(id));
 }
 
+/** `model` with `level` as its thinking default, or unchanged when it has no such option. */
+function withDefaultThinkingLevel(model: ServerProviderModel, level: string): ServerProviderModel {
+  const descriptor = phiThinkingDescriptor(model);
+  if (descriptor === undefined) return model;
+  const options = descriptor.options.map(({ isDefault: _isDefault, ...option }) =>
+    option.id === level ? { ...option, isDefault: true } : option,
+  );
+  return {
+    ...model,
+    capabilities: {
+      ...model.capabilities,
+      optionDescriptors: model.capabilities?.optionDescriptors?.map((candidate) =>
+        candidate === descriptor ? { ...descriptor, options } : candidate,
+      ),
+    },
+  };
+}
+
+/** The level `model` runs `level` at (Phi clamps it), or undefined when it takes no effort. */
+const phiRunsAt = (model: ServerProviderModel, level: string) => {
+  const descriptor = phiThinkingDescriptor(model);
+  return descriptor === undefined
+    ? undefined
+    : clampPhiThinkingLevel(
+        level,
+        descriptor.options.map((option) => option.id),
+      );
+};
+
 /**
- * exowatt: the Phi models P3 offers (`filterPhiModels`). With the simple picker each also marks
- * the thinking level it runs at before anyone picks one, so the picker shows its tier: Phi has one
- * default level and applies it to every model, clamped to the levels that model has
- * (`clampPhiThinkingLevel`), but discovery marks it only on Phi's own default model.
+ * exowatt: the Phi models P3 offers (`filterPhiModels`), each marking the thinking level it runs
+ * at before anyone picks one. The organization's default effort for a model wins; else, with the
+ * simple picker, Phi's own default level, which Phi applies to every model (clamped, as
+ * `clampPhiThinkingLevel`) but discovery marks only on Phi's own default model.
  */
 export function selectPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
@@ -269,35 +300,71 @@ export function selectPhiModels(
   activeModel: string | undefined,
 ): ReadonlyArray<ServerProviderModel> {
   const offered = filterPhiModels(models, summary, activeModel);
-  if (summary?.limits?.providers?.phiModelPicker === undefined) return offered;
-  const level = phiThinkingDescriptor(
-    models.find((model) => model.slug === activeModel),
-  )?.options.find((option) => option.isDefault)?.id;
-  if (level === undefined) return offered;
+  const providers = summary?.limits?.providers;
+  const phiLevel =
+    providers?.phiModelPicker === undefined
+      ? undefined
+      : phiThinkingDescriptor(models.find((model) => model.slug === activeModel))?.options.find(
+          (option) => option.isDefault,
+        )?.id;
   return offered.map((model) => {
+    const orgLevel = providers?.phiDefaultEfforts?.[model.slug];
+    const runs = orgLevel === undefined ? undefined : phiRunsAt(model, orgLevel);
+    if (runs !== undefined) return withDefaultThinkingLevel(model, runs);
     const descriptor = phiThinkingDescriptor(model);
-    if (descriptor === undefined || descriptor.options.some((option) => option.isDefault)) {
+    if (
+      phiLevel === undefined ||
+      descriptor === undefined ||
+      descriptor.options.some((option) => option.isDefault)
+    ) {
       return model;
     }
-    const runs = clampPhiThinkingLevel(
-      level,
-      descriptor.options.map((option) => option.id),
-    );
-    if (runs === undefined) return model;
-    const options = descriptor.options.map((option) =>
-      option.id === runs ? { ...option, isDefault: true } : option,
-    );
-    return {
-      ...model,
-      capabilities: {
-        ...model.capabilities,
-        optionDescriptors: model.capabilities?.optionDescriptors?.map((candidate) =>
-          candidate === descriptor ? { ...descriptor, options } : candidate,
-        ),
-      },
-    };
+    const phiRuns = phiRunsAt(model, phiLevel);
+    return phiRuns === undefined ? model : withDefaultThinkingLevel(model, phiRuns);
   });
 }
+
+/**
+ * exowatt: `selection` with the organization's default effort for its model when it names no
+ * thinking level, so the turn runs where the picker shows it (`selectPhiModels`); a level the
+ * person picked wins. `models` (the offered ones, when known) clamp it as Phi would.
+ */
+export function phiDefaultEffortSelection(
+  selection: ModelSelection,
+  summary: ManagedPolicySummary | undefined,
+  activeModel: string | undefined,
+  models: ReadonlyArray<ServerProviderModel>,
+): ModelSelection {
+  if (getModelSelectionPiThinkingLevelOptionValue(selection) !== undefined) return selection;
+  const slug = selection.model === PHI_DEFAULT_MODEL ? activeModel : selection.model;
+  const level =
+    slug === undefined ? undefined : summary?.limits?.providers?.phiDefaultEfforts?.[slug];
+  if (level === undefined) return selection;
+  const known = models.find((model) => model.slug === slug);
+  const runs = known === undefined ? level : phiRunsAt(known, level);
+  if (runs === undefined) return selection;
+  return {
+    ...selection,
+    options: [...(selection.options ?? []), { id: PHI_THINKING_OPTION_ID, value: runs }],
+  };
+}
+
+/**
+ * exowatt: what a Phi session or turn runs: a model the policy no longer allows runs on its
+ * fallback, and without a picked level at the organization's default effort for that model.
+ */
+export const phiTurnSelection = (
+  selection: ModelSelection,
+  summary: ManagedPolicySummary | undefined,
+  activeModel: string | undefined,
+  models: ReadonlyArray<ServerProviderModel>,
+): ModelSelection =>
+  phiDefaultEffortSelection(
+    allowedPhiSelection(selection, summary, activeModel),
+    summary,
+    activeModel,
+    models,
+  );
 
 /**
  * exowatt: the selection a Phi turn runs: `selection` when the policy allows its model, else the
@@ -431,11 +498,14 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
     );
     let activeModel: string | undefined;
+    // exowatt: the models the last probe offered, so a turn's default effort clamps as shown.
+    let offeredModels: ReadonlyArray<ServerProviderModel> = [];
     const flavor: typeof PHI_PROVIDER_FLAVOR = {
       ...PHI_PROVIDER_FLAVOR,
       selectModels: (models, context) => {
         activeModel = context.activeModel ?? activeModel;
-        return selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
+        offeredModels = selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
+        return offeredModels;
       },
     };
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
@@ -468,9 +538,8 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
           }),
       ),
     );
-    // exowatt: a thread on a model the policy no longer allows runs on its fallback instead.
     const orchestrationAdapter = withAllowedPhiModels(phiAdapter, (selection) =>
-      allowedPhiSelection(selection, serverSettings?.managedPolicy, activeModel),
+      phiTurnSelection(selection, serverSettings?.managedPolicy, activeModel, offeredModels),
     );
     const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv);
 
