@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
+    items: [],
+  },
+  {
+    version: "0.1.8-exowatt.2240",
+    date: "2026-11-12",
+    upstream: "0.1.8",
     items: [
       "Save a model with its effort, like Opus · High, from the model picker. Saved combos show in Favorites, and picking one sets both the model and the effort.",
       "Set as default makes the model and effort you're on the default for new threads on this computer. Your default stays when your organization changes its own; Use organization default goes back to it.",
