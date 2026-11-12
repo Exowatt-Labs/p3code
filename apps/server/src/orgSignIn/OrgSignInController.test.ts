@@ -749,11 +749,14 @@ describe("OrgSignInController", () => {
         ],
       },
     };
+    const efforts = ["low", "medium", "high", "max"];
     const modelPicker = {
-      efforts: ["low", "medium", "high", "max"],
+      efforts,
       models: [
         { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: { high: "high" } },
       ],
+      // A P3 Cloud without tiers: every model under each effort.
+      tiers: efforts.map((effort) => ({ effort, models: ["acme/opus"] })),
     };
     const expected: OrgProviderPolicy = {
       providers: ["phi", "claudeAgent"],
@@ -852,6 +855,9 @@ describe("OrgSignInController", () => {
         }).policy,
       )?.modelPicker;
     const tiers = { low: "low", medium: "medium", high: "high", max: "max" };
+    // A P3 Cloud without tiers: every model under each effort.
+    const everyTier = (models: ReadonlyArray<string>) =>
+      ["low", "medium", "high", "max"].map((effort) => ({ effort, models }));
     expect(
       policy(
         {
@@ -889,16 +895,62 @@ describe("OrgSignInController", () => {
         { slug: "acme/gemini-4", label: "gemini-4", vendor: null, efforts: { low: "low" } },
         { slug: "acme/glm", label: "GLM", vendor: null, efforts: null },
       ],
+      tiers: everyTier(["acme/opus", "acme/sol", "acme/kimi", "acme/gemini-4", "acme/glm"]),
     });
     // Only models the policy allows; tiers default to the four.
+    for (const noTiers of [{}, { tiers: null }]) {
+      expect(
+        policy(
+          {
+            view: "simple",
+            models: [{ slug: "acme/opus", label: "Opus" }, { slug: "acme/x" }],
+            ...noTiers,
+          },
+          ["acme/opus"],
+        ),
+      ).toEqual({
+        efforts: ["low", "medium", "high", "max"],
+        models: [{ slug: "acme/opus", label: "Opus", vendor: null, efforts: null }],
+        tiers: everyTier(["acme/opus"]),
+      });
+    }
+
+    // The organization's tiers, in its order, each with only its own allowed models.
+    const highMax = { high: "high", max: "max" };
+    const opus = { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: highMax };
+    const sol = { slug: "acme/sol", label: "Sol", vendor: "openai", efforts: { high: "high" } };
+    const fable = { slug: "acme/fable", label: "Fable", vendor: "anthropic", efforts: highMax };
+    const haiku = { slug: "acme/haiku", label: "Haiku", vendor: "anthropic", efforts: null };
+    const kimi = { slug: "acme/kimi", label: "Kimi", vendor: null, efforts: null };
     expect(
       policy(
-        { view: "simple", models: [{ slug: "acme/opus", label: "Opus" }, { slug: "acme/x" }] },
-        ["acme/opus"],
+        {
+          view: "simple",
+          efforts: ["max", "high", "low", "medium"],
+          models: [opus, sol, fable, haiku, kimi],
+          tiers: [
+            { effort: "max", models: ["acme/fable", "acme/opus", "acme/fable", "acme/nope", 7] },
+            { effort: "high", models: ["acme/opus", "acme/sol"] },
+            // Dropped: a repeated effort, one Phi has no level for, malformed ones, an empty one,
+            // and one whose only model the policy leaves out.
+            { effort: "max", models: ["acme/sol"] },
+            { effort: "turbo", models: ["acme/sol"] },
+            { models: ["acme/sol"] },
+            "low",
+            { effort: "medium", models: [] },
+            { effort: "low", models: ["acme/haiku"] },
+          ],
+        },
+        ["acme/opus", "acme/sol", "acme/fable", "acme/kimi"],
       ),
     ).toEqual({
-      efforts: ["low", "medium", "high", "max"],
-      models: [{ slug: "acme/opus", label: "Opus", vendor: null, efforts: null }],
+      efforts: ["max", "high"],
+      // Kimi is in no tier, and Haiku not allowed.
+      models: [opus, sol, fable],
+      tiers: [
+        { effort: "max", models: ["acme/fable", "acme/opus"] },
+        { effort: "high", models: ["acme/opus", "acme/sol"] },
+      ],
     });
     // Anything else is the regular picker, never a failed sign-in.
     for (const picker of [
@@ -910,6 +962,14 @@ describe("OrgSignInController", () => {
       { view: "simple", models: "acme/opus" },
       { view: "simple", models: [] },
       { view: "simple", models: [{ slug: "acme/opus" }] },
+      // No tier with an allowed model, or tiers that are not a list.
+      { view: "simple", models: [{ slug: "acme/sonnet" }], tiers: [] },
+      {
+        view: "simple",
+        models: [{ slug: "acme/sonnet" }, { slug: "acme/opus" }],
+        tiers: [{ effort: "high", models: ["acme/opus"] }],
+      },
+      { view: "simple", models: [{ slug: "acme/sonnet" }], tiers: "high" },
     ]) {
       expect(policy(picker, picker === null ? undefined : ["acme/sonnet"]) ?? null).toBeNull();
     }

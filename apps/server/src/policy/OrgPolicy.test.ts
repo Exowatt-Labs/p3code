@@ -88,21 +88,46 @@ it.effect("offers the simple picker with the models both policies allow", () =>
     const tiers = { low: "low", medium: "medium", high: "high", max: "max" };
     const opus = { slug: "exowatt/opus", label: "Opus", vendor: "anthropic", efforts: tiers };
     const kimi = { slug: "other/kimi", label: "Kimi", vendor: null, efforts: null };
-    const modelPicker = { efforts: ["low", "medium", "high", "max"], models: [opus, kimi] };
+    const efforts = ["low", "medium", "high", "max"];
+    const everyTier = (models: ReadonlyArray<string>) =>
+      efforts.map((effort) => ({ effort, models }));
+    // A sign-in stored before tiers: every model under each effort.
+    const modelPicker = { efforts, models: [opus, kimi] };
     const signedIn = compose(yield* machinePolicy(), cloud({ modelPicker }));
-    assert.deepEqual(signedIn.summary?.limits?.providers?.phiModelPicker, modelPicker);
+    assert.deepEqual(signedIn.summary?.limits?.providers?.phiModelPicker, {
+      ...modelPicker,
+      tiers: everyTier(["exowatt/opus", "other/kimi"]),
+    });
     // The machine policy narrows the list like it narrows the models.
-    const narrowed = compose(
-      yield* machinePolicy({
-        schemaVersion: 1,
-        organization: "Example Corp",
-        limits: { providers: { allowedModels: { [phi]: ["exowatt/opus"] } } },
-      }),
-      cloud({ modelPicker }),
-    );
+    const onlyOpus = yield* machinePolicy({
+      schemaVersion: 1,
+      organization: "Example Corp",
+      limits: { providers: { allowedModels: { [phi]: ["exowatt/opus"] } } },
+    });
+    const narrowed = compose(onlyOpus, cloud({ modelPicker }));
     assert.deepEqual(narrowed.summary?.limits?.providers?.phiModelPicker, {
       ...modelPicker,
       models: [opus],
+      tiers: everyTier(["exowatt/opus"]),
+    });
+    // The organization's tiers keep their order; a tier it leaves empty goes.
+    const tiered = compose(
+      onlyOpus,
+      cloud({
+        modelPicker: {
+          efforts: ["max", "high"],
+          models: [opus, kimi],
+          tiers: [
+            { effort: "max", models: ["other/kimi"] },
+            { effort: "high", models: ["other/kimi", "exowatt/opus"] },
+          ],
+        },
+      }),
+    );
+    assert.deepEqual(tiered.summary?.limits?.providers?.phiModelPicker, {
+      efforts: ["high"],
+      models: [opus],
+      tiers: [{ effort: "high", models: ["exowatt/opus"] }],
     });
     // None left: the regular picker.
     const none = compose(

@@ -37,6 +37,7 @@ import {
   removeHubLogin,
   repairGatewayKeyRef,
   resolveDefaultModel,
+  restrictModelPicker,
   saveCredential,
   saveGatewayKey,
   sha256Hex,
@@ -90,26 +91,24 @@ const policyEntries = (values: ReadonlyArray<string> | null | undefined) => [
 /** The bootstrap's policy as P3 keeps it; `null` when the server sent none. */
 export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProviderPolicy | null {
   if (policy == null) return null;
-  const phiModels = policyEntries(policy.phi_models?.allowed);
+  const listed = policyEntries(policy.phi_models?.allowed);
+  // An empty list never locks someone out of every model.
+  const phiModels = listed.length === 0 ? null : listed;
   const picker = decodeModelPicker(policy.model_picker);
-  // Only models the policy allows: every one when it limits none.
-  const pickerModels = (picker?.models ?? []).filter(
-    (model) => phiModels.length === 0 || phiModels.includes(model.slug),
-  );
   return {
     providers: policyEntries(["phi", ...(policy.providers?.allowed ?? [])]),
-    // An empty list never locks someone out of every model.
-    phiModels: phiModels.length === 0 ? null : phiModels,
+    phiModels,
     defaultModel: policy.default_model?.trim() || null,
     fingerprint: policy.fingerprint?.trim() || null,
-    modelPicker:
-      picker === null || pickerModels.length === 0
-        ? null
-        : { efforts: picker.efforts, models: pickerModels },
+    // Only models the policy allows.
+    modelPicker: picker === null ? null : restrictModelPicker(picker, phiModels),
   };
 }
 
-/** A kept policy in today's shape: sign-ins stored before the simple picker lack its key. */
+/**
+ * A kept policy in today's shape: sign-ins stored before the simple picker lack its key, and
+ * those stored before tiers a picker's `tiers` (read as every model under each effort).
+ */
 const normalizeOrgPolicy = (
   policy: (Omit<OrgProviderPolicy, "modelPicker"> & Partial<OrgProviderPolicy>) | null | undefined,
 ): OrgProviderPolicy | null =>

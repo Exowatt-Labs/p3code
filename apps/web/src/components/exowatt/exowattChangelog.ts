@@ -25,12 +25,14 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
     items: [
+      "The simple Phi model picker now shows the tiers your organization chooses in P3 Cloud, in its order, each with only the models it puts there.",
       "Dictation shows what you're saying as ghost text right in the composer again, where the transcript will land, instead of in a panel below it.",
       'Phonon-2 dictation keeps its live text updating however long you speak, and now follows your dictionary, including terms with numbers said aloud, so "P three code" comes out as P3 Code.',
       "Hovering the context ring shows usage again: the thread's estimated cost and the last turn's share for Phi, and how much of the last request came from the prompt cache. When Phi has no price for the model, the hover now says so instead of leaving the cost out.",
       "The bottom-left corner of the sidebar is now your P3 Cloud: your picture and name once you're signed in, or a button to connect to a P3 Cloud. Click it to sign in, check your approval or sign out.",
       "Fixed: Sign in with Exowatt could not add your models to Phi when Phi's models.json has comments. P3 now reads it as Phi does and keeps your comments when it adds models.",
       'Fixed: asking an agent on a devbox to link your Mac failed with "could not reach" even though the Mac answered over Tailscale. A link now uses the Mac\'s Tailscale address, and when no address works the error says why for each one.',
+      "Fixed: with the simple Phi model picker, the model button could leave out the tier, reading Opus instead of Opus · High, until you picked one. It now shows the tier the model runs at, and the picker opens on it.",
     ],
   },
   {

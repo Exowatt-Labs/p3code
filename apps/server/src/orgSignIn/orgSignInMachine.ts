@@ -13,7 +13,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { ManagedPhiModelPicker } from "@t3tools/contracts";
+import { type ManagedPhiModelPicker, managedPhiModelPickerTiers } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 // The package root, as exowattHarnessConfig.ts explains: the pack config aliases the ESM entry.
@@ -74,7 +74,7 @@ const BootstrapPolicy = Schema.Struct({
   model_picker: Schema.optional(Schema.Unknown),
 });
 
-// exowatt: the simple model picker (contract v1). Only `view: "simple"` exists.
+// exowatt: the simple model picker (contract v1, tiers v2). Only `view: "simple"` exists.
 
 /** Phi thinking levels, the only tiers a picker can show. */
 const PHI_THINKING_LEVELS: ReadonlySet<string> = new Set([
@@ -95,6 +95,12 @@ const ModelPickerWire = Schema.Struct({
   view: Schema.optional(Schema.NullOr(Schema.String)),
   efforts: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
   models: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+  tiers: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
+});
+
+const ModelPickerTierWire = Schema.Struct({
+  effort: Schema.String,
+  models: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))),
 });
 
 const ModelPickerModelWire = Schema.Struct({
@@ -106,12 +112,27 @@ const ModelPickerModelWire = Schema.Struct({
 
 const decodeModelPickerWire = Schema.decodeUnknownOption(ModelPickerWire);
 const decodeModelPickerModelWire = Schema.decodeUnknownOption(ModelPickerModelWire);
+const decodeModelPickerTierWire = Schema.decodeUnknownOption(ModelPickerTierWire);
+
+/** The organization's tiers: each Phi thinking level once, its slugs once each, in order. */
+function decodePickerTiers(
+  raw: ReadonlyArray<unknown>,
+): Array<{ effort: string; models: Array<string> }> {
+  const tiers: Array<{ effort: string; models: Array<string> }> = [];
+  for (const entry of raw) {
+    const tier = Option.getOrNull(decodeModelPickerTierWire(entry));
+    if (tier === null || !PHI_THINKING_LEVELS.has(tier.effort)) continue;
+    if (tiers.some((kept) => kept.effort === tier.effort)) continue;
+    const slugs = (tier.models ?? []).filter((slug): slug is string => typeof slug === "string");
+    tiers.push({ effort: tier.effort, models: [...new Set(slugs)] });
+  }
+  return tiers;
+}
 
 /**
- * The bootstrap's `model_picker` as P3 keeps it, or null for the regular picker: when it is
- * missing, malformed, another `view`, or lists no usable model. Entries with an unusable slug are
- * dropped, a missing tier list means Low, Medium, High and Max, and a model whose efforts name no
- * tier takes no effort.
+ * The bootstrap's `model_picker` as P3 keeps it; null (the regular picker) when missing, malformed,
+ * another `view`, or without a tier holding a usable model. Unusable entries are dropped. Without
+ * `tiers` (an older P3 Cloud) each effort, by default Low to Max, lists every model.
  */
 export function decodeModelPicker(raw: unknown): ManagedPhiModelPicker | null {
   const picker = Option.getOrNull(decodeModelPickerWire(raw));
@@ -123,7 +144,9 @@ export function decodeModelPicker(raw: unknown): ManagedPhiModelPicker | null {
       ),
     ),
   ];
-  const efforts = listed.length > 0 ? listed : [...DEFAULT_PICKER_EFFORTS];
+  const tiers = picker.tiers == null ? null : decodePickerTiers(picker.tiers);
+  const efforts =
+    tiers?.map((tier) => tier.effort) ?? (listed.length > 0 ? listed : [...DEFAULT_PICKER_EFFORTS]);
   const models: Array<ManagedPhiModelPicker["models"][number]> = [];
   for (const entry of picker.models ?? []) {
     const model = Option.getOrNull(decodeModelPickerModelWire(entry));
@@ -132,7 +155,7 @@ export function decodeModelPicker(raw: unknown): ManagedPhiModelPicker | null {
     if (slash <= 0 || slash === model.slug.length - 1) continue;
     if (!PROVIDER_ID.test(model.slug.slice(0, slash))) continue;
     if (models.some((kept) => kept.slug === model.slug)) continue;
-    const tiers = efforts.flatMap((tier) => {
+    const levels = efforts.flatMap((tier) => {
       const value = model.efforts?.[tier];
       return typeof value === "string" && GATEWAY_EFFORT.test(value)
         ? [[tier, value] as const]
@@ -142,10 +165,38 @@ export function decodeModelPicker(raw: unknown): ManagedPhiModelPicker | null {
       slug: model.slug,
       label: model.label?.trim() || model.slug.slice(slash + 1),
       vendor: model.vendor != null && PICKER_VENDORS.has(model.vendor) ? model.vendor : null,
-      efforts: tiers.length > 0 ? Object.fromEntries(tiers) : null,
+      efforts: levels.length > 0 ? Object.fromEntries(levels) : null,
     });
   }
-  return models.length > 0 ? { efforts, models } : null;
+  return restrictModelPicker(
+    tiers === null ? { efforts, models } : { efforts, models, tiers },
+    null,
+  );
+}
+
+/**
+ * The picker with only the models `allowed` lists (all of them when null), in a tier where
+ * `models` has them: each tier keeps them in its order, a tier left empty goes, and with no tier
+ * left it is null, the regular picker. `efforts` and `models` follow what remains.
+ */
+export function restrictModelPicker(
+  picker: ManagedPhiModelPicker,
+  allowed: ReadonlyArray<string> | null,
+): ManagedPhiModelPicker | null {
+  const listed = new Set(picker.models.map((model) => model.slug));
+  const tiers = managedPhiModelPickerTiers(picker).flatMap((tier) => {
+    const models = [...new Set(tier.models)].filter(
+      (slug) => listed.has(slug) && (allowed === null || allowed.includes(slug)),
+    );
+    return models.length === 0 ? [] : [{ effort: tier.effort, models }];
+  });
+  if (tiers.length === 0) return null;
+  const used = new Set(tiers.flatMap((tier) => tier.models));
+  return {
+    efforts: tiers.map((tier) => tier.effort),
+    models: picker.models.filter((model) => used.has(model.slug)),
+    tiers,
+  };
 }
 
 const Bootstrap = Schema.Struct({
