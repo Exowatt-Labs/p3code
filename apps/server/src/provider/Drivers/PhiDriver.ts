@@ -10,6 +10,7 @@ import {
   type ModelSelection,
   PhiSettings,
   ProviderDriverKind,
+  type SelectProviderOptionDescriptor,
   type ServerProvider,
   type ServerProviderModel,
 } from "@t3tools/contracts";
@@ -186,8 +187,9 @@ const allowedPhiModels = (summary: ManagedPolicySummary | undefined) =>
   summary?.limits?.providers?.allowedModels?.[DRIVER_KIND];
 
 /**
- * Equal for policies that offer the same Phi models and the same simple picker. A new picker
- * re-probes too: sign-in has just made its models reasoning-capable in Phi's models.json.
+ * Equal for policies that offer the same Phi models and the same simple picker, tiers included. A
+ * new picker re-probes too: sign-in has just made its models reasoning-capable in Phi's
+ * models.json, and `selectPhiModels` marks default levels only under a picker.
  */
 export const phiModelLimitKey = (summary: ManagedPolicySummary | undefined) =>
   JSON.stringify([
@@ -221,6 +223,56 @@ export function filterPhiModels(
       ...(slash > 0 ? { subProvider: slug.slice(0, slash) } : {}),
       isCustom: false,
       capabilities: EMPTY_PI_MODEL_CAPABILITIES,
+    };
+  });
+}
+
+/** The option Phi's effort control writes (provider-pi `thinkingCapabilities.ts`). */
+const PHI_THINKING_OPTION_ID = "thinkingLevel";
+
+const phiThinkingDescriptor = (model: ServerProviderModel | undefined) =>
+  model?.capabilities?.optionDescriptors?.find(
+    (descriptor): descriptor is SelectProviderOptionDescriptor =>
+      descriptor.id === PHI_THINKING_OPTION_ID && descriptor.type === "select",
+  );
+
+/**
+ * exowatt: the Phi models P3 offers (`filterPhiModels`). With the simple picker each also marks
+ * the thinking level it runs at before anyone picks one, so the picker shows its tier: Phi has one
+ * default level and keeps it on a model switch when the model has it, but discovery marks it only
+ * on Phi's own default model.
+ */
+export function selectPhiModels(
+  models: ReadonlyArray<ServerProviderModel>,
+  summary: ManagedPolicySummary | undefined,
+  activeModel: string | undefined,
+): ReadonlyArray<ServerProviderModel> {
+  const offered = filterPhiModels(models, summary, activeModel);
+  if (summary?.limits?.providers?.phiModelPicker === undefined) return offered;
+  const level = phiThinkingDescriptor(
+    models.find((model) => model.slug === activeModel),
+  )?.options.find((option) => option.isDefault)?.id;
+  if (level === undefined) return offered;
+  return offered.map((model) => {
+    const descriptor = phiThinkingDescriptor(model);
+    if (
+      descriptor === undefined ||
+      descriptor.options.some((option) => option.isDefault) ||
+      !descriptor.options.some((option) => option.id === level)
+    ) {
+      return model;
+    }
+    const options = descriptor.options.map((option) =>
+      option.id === level ? { ...option, isDefault: true } : option,
+    );
+    return {
+      ...model,
+      capabilities: {
+        ...model.capabilities,
+        optionDescriptors: model.capabilities?.optionDescriptors?.map((candidate) =>
+          candidate === descriptor ? { ...descriptor, options } : candidate,
+        ),
+      },
     };
   });
 }
@@ -361,7 +413,7 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
       ...PHI_PROVIDER_FLAVOR,
       selectModels: (models, context) => {
         activeModel = context.activeModel ?? activeModel;
-        return filterPhiModels(models, serverSettings?.managedPolicy, activeModel);
+        return selectPhiModels(models, serverSettings?.managedPolicy, activeModel);
       },
     };
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(

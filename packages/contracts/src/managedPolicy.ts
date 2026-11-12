@@ -54,9 +54,10 @@ export type ManagedProviderLimits = typeof ManagedProviderLimits.Type;
 
 /**
  * exowatt: the organization's simple Phi model picker: effort tiers (Phi thinking levels, in
- * order) with the same short-named models under each, in the organization's order.
+ * order), each with the short-named models the organization puts there, in its order.
  */
 export const ManagedPhiModelPicker = Schema.Struct({
+  /** The tiers' efforts, in order. */
   efforts: Schema.Array(TrimmedNonEmptyString),
   models: Schema.Array(
     Schema.Struct({
@@ -70,8 +71,30 @@ export const ManagedPhiModelPicker = Schema.Struct({
       efforts: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),
     }),
   ),
+  /**
+   * The tiers in order, each with its own models (slugs of `models`) in order. Absent from a
+   * server older than tiers: every model under each effort, as `managedPhiModelPickerTiers` reads.
+   */
+  tiers: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        effort: TrimmedNonEmptyString,
+        models: Schema.Array(TrimmedNonEmptyString),
+      }),
+    ),
+  ),
 });
 export type ManagedPhiModelPicker = typeof ManagedPhiModelPicker.Type;
+
+/** exowatt: the picker's tiers; one from before tiers lists every model under each effort. */
+export const managedPhiModelPickerTiers = (
+  picker: ManagedPhiModelPicker,
+): NonNullable<ManagedPhiModelPicker["tiers"]> =>
+  picker.tiers ??
+  picker.efforts.map((effort) => ({
+    effort,
+    models: picker.models.map((model) => model.slug),
+  }));
 
 /**
  * How T3 Code updates itself. `auto` is the default: it checks, and installs only when a user

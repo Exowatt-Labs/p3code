@@ -1,14 +1,16 @@
 /**
  * exowatt: the organization's simple Phi model picker (`limits.providers.phiModelPicker`). The
- * Phi panel lists effort tiers, each with the same short-named models; a row is a model and a Phi
- * thinking level together. Without it in the policy none of this runs.
+ * Phi panel lists the organization's effort tiers, each with the short-named models it puts
+ * there; a row is a model and a Phi thinking level together. Without it in the policy none of
+ * this runs.
  */
 import { getDescriptorStringValue } from "@t3tools/client-runtime/model-traits";
-import type {
-  ManagedPhiModelPicker,
-  ManagedPolicySummary,
-  ProviderDriverKind,
-  ProviderInstanceId,
+import {
+  type ManagedPhiModelPicker,
+  managedPhiModelPickerTiers,
+  type ManagedPolicySummary,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
 } from "@t3tools/contracts";
 
 import { modelPickerTierKey } from "./modelPickerKeys";
@@ -51,7 +53,9 @@ export function phiModelPickerFromPolicy(
 ): { picker: ManagedPhiModelPicker; allowedDrivers: ReadonlyArray<ProviderDriverKind> } | null {
   const providers = policy?.limits?.providers;
   const picker = providers?.phiModelPicker;
-  if (!picker || picker.models.length === 0 || picker.efforts.length === 0) return null;
+  if (!picker || !managedPhiModelPickerTiers(picker).some((tier) => tier.models.length > 0)) {
+    return null;
+  }
   return { picker, allowedDrivers: providers?.allowedDrivers ?? [] };
 }
 
@@ -69,8 +73,9 @@ export interface PhiTierRow {
 }
 
 /**
- * The rows for one Phi instance: every tier with the picker's models Phi offers, in the
- * organization's order. A search keeps the models whose label matches, under their tiers.
+ * The rows for one Phi instance: the organization's tiers in its order, each with its own models
+ * that Phi offers, in the tier's order. A search keeps the models whose label matches, under
+ * their tiers.
  */
 export function phiTierRows(input: {
   readonly picker: ManagedPhiModelPicker;
@@ -79,17 +84,22 @@ export function phiTierRows(input: {
   readonly query: string;
 }): PhiTierRow[] {
   const query = input.query.trim().toLowerCase();
-  const models = input.picker.models.filter(
-    (model) => input.offered.has(model.slug) && model.label.toLowerCase().includes(query),
-  );
-  return input.picker.efforts.flatMap((tier) =>
-    models.map((model, index) => ({
-      key: modelPickerTierKey(input.instanceId, tier, model.slug),
-      instanceId: input.instanceId,
-      tier,
-      heading: index === 0 ? phiTierLabel(tier) : null,
-      model,
-    })),
+  const bySlug = new Map(input.picker.models.map((model) => [model.slug, model] as const));
+  return managedPhiModelPickerTiers(input.picker).flatMap(({ effort: tier, models: slugs }) =>
+    slugs
+      .flatMap((slug) => {
+        const model = bySlug.get(slug);
+        return model && input.offered.has(slug) && model.label.toLowerCase().includes(query)
+          ? [model]
+          : [];
+      })
+      .map((model, index) => ({
+        key: modelPickerTierKey(input.instanceId, tier, model.slug),
+        instanceId: input.instanceId,
+        tier,
+        heading: index === 0 ? phiTierLabel(tier) : null,
+        model,
+      })),
   );
 }
 
@@ -113,7 +123,7 @@ export function phiSimpleTriggerLabel(
   if (!pickerModel) return null;
   const tier =
     thinkingLevel !== null &&
-    picker.efforts.includes(thinkingLevel) &&
+    managedPhiModelPickerTiers(picker).some((candidate) => candidate.effort === thinkingLevel) &&
     phiPickerTierLevel(pickerModel, thinkingLevel) !== null
       ? thinkingLevel
       : null;
@@ -123,8 +133,22 @@ export function phiSimpleTriggerLabel(
   };
 }
 
-/** The Phi thinking level the composer's model runs at, when Phi offers levels for it. */
-export function phiThinkingLevel(traits: TraitsSelectionInput | null): string | null {
+/**
+ * The Phi thinking level the composer's model runs at, when Phi offers levels for it: the one
+ * picked, else its default (under the simple picker the server marks Phi's own on every model).
+ */
+export function phiThinkingLevel(
+  traits: Pick<
+    TraitsSelectionInput,
+    | "provider"
+    | "instanceId"
+    | "models"
+    | "model"
+    | "modelOptions"
+    | "reportedModelSelection"
+    | "planModeEnabled"
+  > | null,
+): string | null {
   if (!traits?.instanceId || !traits.model) return null;
   const descriptor = getTraitsSectionVisibility(traits).selectDescriptors.find(
     (candidate) => candidate.id === PHI_THINKING_OPTION_ID,

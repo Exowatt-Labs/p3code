@@ -19,6 +19,7 @@ import {
   filterPhiModels,
   PHI_PROVIDER_FLAVOR,
   phiModelLimitKey,
+  selectPhiModels,
   withAllowedPhiModels,
   withPhiRecommendation,
 } from "./PhiDriver.ts";
@@ -107,6 +108,22 @@ describe("Phi model policy", () => {
   const listed = ["default", "exowatt/opus", "exowatt/sonnet", "other/kimi"].map(model);
   const policy = phiPolicy(["exowatt/sonnet", "exowatt/opus"]);
   const slugs = (models: ReadonlyArray<ServerProviderModel>) => models.map((entry) => entry.slug);
+  const withPicker = (
+    efforts: Record<string, string> | null,
+    tiers?: ReadonlyArray<{ effort: string; models: ReadonlyArray<string> }>,
+  ): ManagedPolicySummary => ({
+    ...policy,
+    limits: {
+      providers: {
+        ...policy.limits!.providers!,
+        phiModelPicker: {
+          efforts: ["low", "high"],
+          models: [{ slug: "exowatt/opus", label: "Opus", vendor: "anthropic", efforts }],
+          ...(tiers ? { tiers } : {}),
+        },
+      },
+    },
+  });
 
   it("offers only allowed models, and Phi's default only while it is an allowed one", () => {
     assert.deepEqual(slugs(filterPhiModels(listed, policy, "exowatt/opus")), [
@@ -125,25 +142,60 @@ describe("Phi model policy", () => {
     ]);
     assert.strictEqual(filterPhiModels(listed, undefined, undefined), listed);
     // A new simple picker re-probes like a new model list: sign-in changed Phi's effort levels.
-    const withPicker = (efforts: Record<string, string> | null): ManagedPolicySummary => ({
-      ...policy,
-      limits: {
-        providers: {
-          ...policy.limits!.providers!,
-          phiModelPicker: {
-            efforts: ["low", "high"],
-            models: [{ slug: "exowatt/opus", label: "Opus", vendor: "anthropic", efforts }],
-          },
-        },
-      },
-    });
-    const keys = [policy, withPicker(null), withPicker({ high: "high" })].map(phiModelLimitKey);
-    assert.equal(new Set(keys).size, 3);
+    const keys = [
+      policy,
+      withPicker(null),
+      withPicker({ high: "high" }),
+      withPicker({ high: "high" }, [{ effort: "high", models: ["exowatt/opus"] }]),
+    ].map(phiModelLimitKey);
+    assert.equal(new Set(keys).size, 4);
     assert.equal(phiModelLimitKey(withPicker(null)), phiModelLimitKey(withPicker(null)));
     // Nothing Phi listed is allowed: the allowed models are offered as they are.
     const offered = filterPhiModels([model("default")], policy, undefined);
     assert.deepEqual(slugs(offered), ["exowatt/sonnet", "exowatt/opus"]);
     assert.equal(offered[0]?.subProvider, "exowatt");
+  });
+
+  it("marks Phi's default thinking level on the models that have it, with the simple picker", () => {
+    const levels = (ids: ReadonlyArray<string>, defaultLevel?: string) => ({
+      optionDescriptors: [
+        {
+          id: "thinkingLevel",
+          label: "Thinking",
+          type: "select" as const,
+          options: ids.map((id) => ({
+            id,
+            label: id,
+            ...(id === defaultLevel ? { isDefault: true } : {}),
+          })),
+        },
+      ],
+    });
+    const found: ReadonlyArray<ServerProviderModel> = [
+      model("default"),
+      // Phi's own default model, which discovery marks, even outside the policy.
+      { ...model("other/kimi"), capabilities: levels(["low", "high"], "high") },
+      { ...model("exowatt/opus"), capabilities: levels(["low", "high", "max"]) },
+      { ...model("exowatt/sonnet"), capabilities: levels(["low", "medium"]) },
+    ];
+    const defaults = (summary: ManagedPolicySummary) =>
+      selectPhiModels(found, summary, "other/kimi").map((entry) => [
+        entry.slug,
+        (entry.capabilities?.optionDescriptors ?? []).flatMap((descriptor) =>
+          descriptor.type === "select"
+            ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
+            : [],
+        ),
+      ]);
+    // Opus runs at Phi's level; Sonnet has no High, so Phi picks its level itself.
+    assert.deepEqual(defaults(withPicker({ high: "high" })), [
+      ["exowatt/opus", ["high"]],
+      ["exowatt/sonnet", []],
+    ]);
+    assert.deepEqual(defaults(policy), [
+      ["exowatt/opus", []],
+      ["exowatt/sonnet", []],
+    ]);
   });
 
   it("runs a disallowed selection on the organization's default model", () => {
