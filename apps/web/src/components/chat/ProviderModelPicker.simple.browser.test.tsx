@@ -13,8 +13,16 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
-import { PHI_THINKING_OPTION_ID, phiThinkingLevel, type PhiSimplePicker } from "./phiSimplePicker";
+import { markOpenToEffort } from "./composerEventScope";
+import { ComposerEffortColumn } from "./ComposerModelEffort";
+import {
+  PHI_THINKING_OPTION_ID,
+  phiThinkingLevel,
+  phiTierLabel,
+  type PhiSimplePicker,
+} from "./phiSimplePicker";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import type { TraitsSelectionInput } from "./TraitsPicker";
 
 // exowatt: the organization's simple Phi picker (`limits.providers.phiModelPicker`).
 const phi = ProviderInstanceId.make("phi");
@@ -28,7 +36,7 @@ const thinking: ModelCapabilities = {
       role: "reasoning",
       options: ["off", "low", "medium", "high", "max"].map((id) => ({
         id,
-        label: id,
+        label: phiTierLabel(id),
         ...(id === "high" ? { isDefault: true } : {}),
       })),
     },
@@ -92,18 +100,27 @@ function Picker(props: { simple: boolean }) {
     model: "exowatt/opus",
     level: null,
   });
+  // The composer's effort column writes the level of the model it shows, as here.
+  const traits: TraitsSelectionInput = {
+    provider: phiProvider.driver,
+    instanceId: phi,
+    models: phiProvider.models,
+    model: selection.model,
+    modelOptions:
+      selection.level === null ? [] : [{ id: PHI_THINKING_OPTION_ID, value: selection.level }],
+    planModeEnabled: false,
+    onModelOptionsChange: (next) => {
+      const level = next?.find((option) => option.id === PHI_THINKING_OPTION_ID)?.value;
+      setSelection((current) => ({
+        ...current,
+        level: typeof level === "string" ? level : null,
+      }));
+    },
+  };
   const simple: PhiSimplePicker = {
     picker,
     allowedDrivers: [ProviderDriverKind.make("phi"), ProviderDriverKind.make("claudeAgent")],
-    thinkingLevel: phiThinkingLevel({
-      provider: phiProvider.driver,
-      instanceId: phi,
-      models: phiProvider.models,
-      model: selection.model,
-      modelOptions:
-        selection.level === null ? [] : [{ id: PHI_THINKING_OPTION_ID, value: selection.level }],
-      planModeEnabled: false,
-    }),
+    thinkingLevel: phiThinkingLevel(traits),
     onSelect: (_instanceId, model, level) =>
       setSelection((current) => ({ model, level: level ?? current.level })),
   };
@@ -118,6 +135,7 @@ function Picker(props: { simple: boolean }) {
         instanceEntries={entries}
         modelOptionsByInstance={options}
         triggerSuffix={<span>effort glyph</span>}
+        effortColumn={<ComposerEffortColumn traits={traits} />}
         onInstanceModelChange={(_instanceId, model) =>
           setSelection((current) => ({ ...current, model }))
         }
@@ -185,6 +203,73 @@ it("lists the organization's tiers, each with its own models, and picks a model 
   await userEvent.keyboard("{Enter}");
   await expect.element(selection).toHaveTextContent("exowatt/kimi@max");
   await expect.element(screen.getByRole("button", { name: "Kimi", exact: true })).toBeVisible();
+});
+
+it("keeps the effort column beside the tiers, where a level changes only the effort", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  // The desktop layout, the column beside the list.
+  await page.viewport(1280, 800);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(<Picker simple />);
+  const selection = screen.getByRole("status", { name: "Selection" });
+  await screen.getByRole("button", { name: "Opus · High", exact: true }).click();
+  const search = page.getByPlaceholder("Search models...");
+  await expect.element(search).toHaveFocus();
+  const levels = page.getByRole("radiogroup", { name: "Thinking" });
+  await expect.element(levels).toBeVisible();
+  // The column names the model alone; its levels carry the effort.
+  const column = document.querySelector<HTMLElement>("[data-model-picker-effort]");
+  expect(column?.firstElementChild?.textContent).toBe("ThinkingOpus");
+  await expect
+    .element(levels.getByRole("radio", { name: /^High/ }))
+    .toHaveAttribute("aria-checked", "true");
+  // Beside the list, inside the popup, with nothing to scroll sideways.
+  const content = document.querySelector<HTMLElement>("[data-model-picker-content]");
+  expect(Math.round(column?.getBoundingClientRect().left ?? 0)).toBe(
+    Math.round(content?.getBoundingClientRect().right ?? Infinity),
+  );
+  const popup = column?.closest<HTMLElement>("[data-slot='popover-popup']") ?? column;
+  const box = popup?.getBoundingClientRect();
+  expect(box && box.left >= 0 && box.right <= window.innerWidth).toBe(true);
+  const sideways = Array.from(popup?.querySelectorAll<HTMLElement>("*") ?? []).filter(
+    (element) =>
+      ["auto", "scroll"].includes(getComputedStyle(element).overflowX) &&
+      element.scrollWidth > element.clientWidth,
+  );
+  expect(sideways).toEqual([]);
+
+  // Right from the search reaches the levels; a level off the tiers keeps the model and ticks no
+  // row, and the trigger names it.
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(levels.getByRole("radio", { name: /^High/ })).toHaveFocus();
+  await userEvent.keyboard("{ArrowUp}{ArrowUp}{Enter}");
+  await expect.element(selection).toHaveTextContent("exowatt/opus@low");
+  await expect
+    .element(screen.getByRole("button", { name: "Opus · Low", exact: true }))
+    .toBeVisible();
+  await expect.element(levels.getByRole("radio", { name: /^Low/ })).toHaveFocus();
+  await expect
+    .element(page.getByRole("option", { name: "Opus, High" }))
+    .not.toHaveAttribute("data-selected");
+  await expect
+    .element(page.getByRole("option", { name: "Opus, Max" }))
+    .not.toHaveAttribute("data-selected");
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(search).toHaveFocus();
+
+  // A tier still picks its model and its level, and closes the picker.
+  await page.getByRole("option", { name: "Opus, Max" }).click();
+  await expect.element(selection).toHaveTextContent("exowatt/opus@max");
+  await expect.element(search).not.toBeInTheDocument();
+  const trigger = screen.getByRole("button", { name: "Opus · Max", exact: true });
+  await expect.element(trigger).toBeVisible();
+
+  // The composer's effort shortcut opens the picker on the selected level.
+  markOpenToEffort(trigger.element() as HTMLElement);
+  await trigger.click();
+  await expect.element(page.getByRole("radio", { name: /^Max/ })).toHaveFocus();
 });
 
 it("keeps the regular picker without a simple picker in the policy", async () => {

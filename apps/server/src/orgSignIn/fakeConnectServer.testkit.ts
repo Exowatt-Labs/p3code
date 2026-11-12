@@ -30,6 +30,8 @@ export interface FakeConnectServer {
   credentials: Array<{ readonly id: string; readonly env: string; readonly key: string }>;
   /** The bootstrap's `policy`; undefined leaves the key out, as P3 Cloud before policies did. */
   policy: unknown;
+  /** The organization's default model. */
+  defaults: { readonly provider: string; readonly model: string };
   /** The person's `avatar_url`; undefined leaves the key out, as P3 Cloud before pictures did. */
   avatarUrl: string | undefined;
   /** device/start's `authorize_url`; undefined leaves it out, as P3 Cloud before one-click did. */
@@ -175,7 +177,7 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
             mcp_servers: [
               { name: "tickets", url: "https://tickets.example.com/mcp", auth: "oauth" },
             ],
-            defaults: { provider: "acme", model: "opus" },
+            defaults: fake.defaults,
             refresh_after_seconds: 86_400,
             ...(fake.policy === undefined ? {} : { policy: fake.policy }),
           });
@@ -202,6 +204,7 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
     gatewayModels: ["opus", "sonnet"],
     credentials: [],
     policy: undefined,
+    defaults: { provider: "acme", model: "opus" },
     avatarUrl: undefined,
     authorizeUrl: undefined,
     authorizeError: null,

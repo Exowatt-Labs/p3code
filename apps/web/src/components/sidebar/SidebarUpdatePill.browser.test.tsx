@@ -1,9 +1,11 @@
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState, OrgSignInStatus } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import { toastManager } from "../ui/toast";
 import { resolveSidebarUpdateControlState, SidebarUpdatePill } from "./SidebarUpdatePill";
 
 const mocks = vi.hoisted(() => {
@@ -32,6 +34,24 @@ vi.mock("../../state/desktopUpdate", async (importOriginal) => ({
 vi.mock("../../env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../env")>()),
   isElectron: true,
+}));
+// exowatt: the P3 Cloud sign-in the check also refreshes.
+const org = vi.hoisted(() => ({
+  status: null as unknown,
+  refresh: vi.fn(),
+  noop: vi.fn(),
+}));
+vi.mock(import("../../state/environments"), async (original) => ({
+  ...(await original()),
+  usePrimaryEnvironment: (() => ({ environmentId: "primary" })) as never,
+}));
+vi.mock(import("../../state/orgSignIn"), async (original) => ({
+  ...(await original()),
+  orgSignInEnvironment: { status: () => org.status, refresh: "refresh" } as never,
+}));
+vi.mock(import("../../state/use-atom-command"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: ((command: unknown) => (command === "refresh" ? org.refresh : org.noop)) as never,
 }));
 vi.mock("./useUpdateEverything", () => ({
   useUpdateEverything: () => ({
@@ -69,9 +89,53 @@ const RELEASE_NOTES: DesktopUpdateState["releaseNotes"] = [
   { version: "0.0.50-nightly.2", items: ["Faster sidebar."], totalItems: 1 },
 ];
 
-function setup(update: DesktopUpdateState | null, { hasUpdates = false } = {}) {
+function setup(
+  update: DesktopUpdateState | null,
+  {
+    hasUpdates = false,
+    orgPhase = null,
+  }: { hasUpdates?: boolean; orgPhase?: OrgSignInStatus["phase"] | null } = {},
+) {
   mocks.update = update;
   mocks.hasUpdates = hasUpdates;
+  org.status =
+    orgPhase === null
+      ? null
+      : Atom.make(AsyncResult.success(orgStatus({ phase: orgPhase }))).pipe(Atom.keepAlive);
+  org.refresh.mockReset().mockResolvedValue(AsyncResult.success(orgStatus({ phase: "ready" })));
+  org.noop.mockReset();
+}
+
+function orgStatus(fields: Partial<OrgSignInStatus>): OrgSignInStatus {
+  return {
+    phase: "signed-out",
+    organization: "Exowatt",
+    userCode: null,
+    verifyUrl: null,
+    expiresAt: null,
+    person: null,
+    tier: null,
+    modelCount: null,
+    message: null,
+    progress: null,
+    error: null,
+    lastSyncedAt: null,
+    ...fields,
+  };
+}
+
+/** A desktop bridge whose update check reports P3 Code up to date. */
+function withDesktopBridge(state: DesktopUpdateState) {
+  const previous = window.desktopBridge;
+  const checkForUpdate = vi.fn().mockResolvedValue({ checked: true, state });
+  window.desktopBridge = { checkForUpdate } as unknown as DesktopBridge;
+  return {
+    checkForUpdate,
+    [Symbol.dispose]: () => {
+      if (previous) window.desktopBridge = previous;
+      else delete window.desktopBridge;
+    },
+  };
 }
 
 function publish(update: DesktopUpdateState | null) {
@@ -252,5 +316,57 @@ describe("sidebar updater control", () => {
     await expect
       .element(screen.getByRole("button", { name: "P3 Code is up to date. Check again" }))
       .toBeInTheDocument();
+  });
+});
+
+describe("SidebarUpdatePill check for updates", () => {
+  const upToDate: DesktopUpdateState = { ...baseState, status: "up-to-date" };
+  const checkAgain = "P3 Code is up to date. Check again";
+
+  it("also refreshes the P3 Cloud setup when signed in", async () => {
+    setup(upToDate, { orgPhase: "ready" });
+    await using screen = await render(<SidebarUpdatePill />);
+    using bridge = withDesktopBridge(upToDate);
+    using toast = vi.spyOn(toastManager, "add");
+
+    await screen.getByRole("button", { name: checkAgain }).click();
+
+    await vi.waitFor(() => expect(bridge.checkForUpdate).toHaveBeenCalledTimes(1));
+    expect(org.refresh).toHaveBeenCalledWith({ environmentId: "primary", input: {} });
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("says when the P3 Cloud refresh fails, without holding up the update check", async () => {
+    setup(upToDate, { orgPhase: "ready" });
+    await using screen = await render(<SidebarUpdatePill />);
+    using bridge = withDesktopBridge(upToDate);
+    using toast = vi.spyOn(toastManager, "add");
+    // A sync that fails still answers: its reason is the status's error.
+    org.refresh.mockResolvedValueOnce(
+      AsyncResult.success(orgStatus({ phase: "ready", error: "Could not finish setting up." })),
+    );
+
+    await screen.getByRole("button", { name: checkAgain }).click();
+
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Could not refresh your P3 Cloud setup",
+          description: "Could not finish setting up.",
+        }),
+      ),
+    );
+    expect(bridge.checkForUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("only checks for an app update when not signed in to a P3 Cloud", async () => {
+    setup(upToDate, { orgPhase: "signed-out" });
+    await using screen = await render(<SidebarUpdatePill />);
+    using bridge = withDesktopBridge(upToDate);
+
+    await screen.getByRole("button", { name: checkAgain }).click();
+
+    await vi.waitFor(() => expect(bridge.checkForUpdate).toHaveBeenCalledTimes(1));
+    expect(org.refresh).not.toHaveBeenCalled();
   });
 });

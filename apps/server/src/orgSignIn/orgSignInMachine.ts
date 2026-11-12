@@ -934,17 +934,27 @@ export function resolveDefaultModel(defaults: {
   };
 }
 
-/** Set phi's own default model, only when the person has neither a default provider nor model. */
+/**
+ * Set phi's own default model when the person has neither a default provider nor model, or still
+ * has `previous`, the organization default sign-in wrote before. phi's CLI shares the file, so a
+ * default the person set themselves stays.
+ */
 export async function ensurePhiDefaultModel(
   host: OrgSignInHost,
-  provider: string,
-  model: string,
+  { provider, model }: { readonly provider: string; readonly model: string },
+  previous: { readonly provider: string; readonly model: string } | null,
 ): Promise<void> {
   if (!PROVIDER_ID.test(provider) || !MODEL_ID.test(model)) return;
   const path = settingsPath(host);
   const raw = await readJsonText(path);
   const settings = parseJsonObject(path, raw);
-  if (settings.defaultProvider !== undefined || settings.defaultModel !== undefined) return;
+  const unset = settings.defaultProvider === undefined && settings.defaultModel === undefined;
+  const ours =
+    previous !== null &&
+    settings.defaultProvider === previous.provider &&
+    settings.defaultModel === previous.model;
+  if (!unset && !ours) return;
+  if (settings.defaultProvider === provider && settings.defaultModel === model) return;
   await writePrivateJsonEdits(path, raw, [
     { path: ["defaultProvider"], value: provider },
     { path: ["defaultModel"], value: model },

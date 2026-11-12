@@ -6,7 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import type { OrgSignInStatus } from "@t3tools/contracts";
+import { type OrgSignInStatus, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 
 import {
@@ -20,6 +20,7 @@ import {
   OrgSignInController,
   type OrgSignInControllerDeps,
   type OrgProviderPolicy,
+  orgDefaultModelPatch,
   orgPolicyFromBootstrap,
   resolveOrgSignInServer,
   storedOrgPolicy,
@@ -45,7 +46,8 @@ interface Harness {
   readonly keychain: Map<string, string>;
   readonly secrets: Map<string, string>;
   readonly mcp: Array<{ name: string; url: string }>;
-  readonly defaults: Array<[string, string]>;
+  /** Each default model sign-in set: instance, model and the one it replaced. */
+  readonly defaults: Array<[string, string, string | null]>;
   readonly phiPaths: string[];
   /** Every policy sign-in reported, in order. */
   readonly policies: Array<OrgProviderPolicy | null>;
@@ -165,8 +167,8 @@ async function makeHarness(
     upsertMcpServer: async (server) => {
       mcp.push(server);
     },
-    setDefaultModel: async (instanceId, model) => {
-      defaults.push([instanceId, model]);
+    setDefaultModel: async (instanceId, model, previousModel) => {
+      defaults.push([instanceId, model, previousModel]);
     },
     randomId: () => "device-1",
     log: (message) => {
@@ -304,7 +306,7 @@ describe("OrgSignInController", () => {
       { command: "phi", args: ["-p", "--no-session", "/hub install acme/gateway-models"] },
     ]);
     expect(harness.mcp).toEqual([{ name: "tickets", url: "https://tickets.example.com/mcp" }]);
-    expect(harness.defaults).toEqual([["phi", "acme/opus"]]);
+    expect(harness.defaults).toEqual([["phi", "acme/opus", null]]);
     // The token is kept for the next launch; the key itself is not.
     expect(harness.saved.value).toContain(FAKE_CONNECT_TOKEN);
     expect(harness.saved.value).not.toContain("sk-test-key-0001");
@@ -450,7 +452,7 @@ describe("OrgSignInController", () => {
       defaultProvider: "acme",
       defaultModel: "opus",
     });
-    expect(harness.defaults).toEqual([["phi", "acme/opus"]]);
+    expect(harness.defaults).toEqual([["phi", "acme/opus", null]]);
 
     // P3's own key waits in its secrets, so the next sync re-uses it instead of asking again.
     const issued = fake.issuedKeySha256;
@@ -1234,6 +1236,109 @@ describe("OrgSignInController", () => {
     expect(
       orgCredentialOverlay({ TYPESAFE_API_KEY: "mine", OTHER_TOKEN: "" }, credentials),
     ).toEqual({ OTHER_TOKEN: "org" });
+  });
+
+  it("moves the default only when the organization's changes, and phi's only while it is sign-in's", async () => {
+    const harness = await makeHarness();
+    const settingsPath = NodePath.join(harness.agentDir, "settings.json");
+    const applied = () =>
+      (JSON.parse(harness.saved.value!) as Record<string, unknown>).appliedDefaultModel;
+    fake.defaults = { provider: "acme", model: "sonnet" };
+    await signIn(harness);
+    expect(harness.defaults).toEqual([["phi", "acme/sonnet", null]]);
+    expect(await readJson(settingsPath)).toEqual({
+      defaultProvider: "acme",
+      defaultModel: "sonnet",
+    });
+    expect(applied()).toBe("acme/sonnet");
+
+    // Unchanged at P3 Cloud: whatever the person picked since stays.
+    await harness.controller.refresh();
+    expect(harness.defaults).toHaveLength(1);
+
+    fake.defaults = { provider: "acme", model: "opus" };
+    await harness.controller.refresh();
+    expect(harness.defaults).toEqual([
+      ["phi", "acme/sonnet", null],
+      ["phi", "acme/opus", "acme/sonnet"],
+    ]);
+    expect(await readJson(settingsPath)).toEqual({ defaultProvider: "acme", defaultModel: "opus" });
+    expect(applied()).toBe("acme/opus");
+
+    // The person's own phi default survives the next change.
+    await NodeFSP.writeFile(
+      settingsPath,
+      JSON.stringify({ defaultProvider: "acme", defaultModel: "sol", theme: "dark" }),
+    );
+    fake.defaults = { provider: "acme", model: "haiku" };
+    await harness.controller.refresh();
+    expect(harness.defaults.at(-1)).toEqual(["phi", "acme/haiku", "acme/opus"]);
+    expect(await readJson(settingsPath)).toEqual({
+      defaultProvider: "acme",
+      defaultModel: "sol",
+      theme: "dark",
+    });
+    expect(applied()).toBe("acme/haiku");
+  });
+
+  it("applies the organization's default once to a sign-in stored before P3 recorded it", async () => {
+    const first = await makeHarness();
+    await signIn(first);
+    first.controller.dispose();
+    const { appliedDefaultModel, ...old } = JSON.parse(first.saved.value!) as Record<
+      string,
+      unknown
+    >;
+    expect(appliedDefaultModel).toBe("acme/opus");
+    const second = await makeHarness({ stored: JSON.stringify(old) });
+    const settingsPath = NodePath.join(second.agentDir, "settings.json");
+    await NodeFSP.mkdir(second.agentDir, { recursive: true });
+    await NodeFSP.writeFile(
+      settingsPath,
+      JSON.stringify({ defaultProvider: "exowatt", defaultModel: "sol" }),
+    );
+    await second.controller.init();
+    await second.controller.refresh();
+    await second.controller.refresh();
+    expect(second.defaults).toEqual([["phi", "acme/opus", null]]);
+    // Without a record P3 cannot tell sign-in wrote phi's default, so it stays.
+    expect(await readJson(settingsPath)).toEqual({
+      defaultProvider: "exowatt",
+      defaultModel: "sol",
+    });
+    expect(JSON.parse(second.saved.value!)).toMatchObject({ appliedDefaultModel: "acme/opus" });
+    second.controller.dispose();
+  });
+
+  it("starts new threads on a new organization default, moving project defaults that kept the old one", () => {
+    const phi = ProviderInstanceId.make("phi");
+    const opus = { instanceId: phi, model: "acme/opus" };
+    const settings = {
+      projectSettingsOverrides: {
+        [ProjectId.make("kept-old")]: {
+          defaultModelSelection: { instanceId: phi, model: "acme/sonnet" },
+          defaultRuntimeMode: "auto" as const,
+        },
+        [ProjectId.make("own-pick")]: {
+          defaultModelSelection: { instanceId: phi, model: "acme/sol" },
+        },
+        [ProjectId.make("other-instance")]: {
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "acme/sonnet",
+          },
+        },
+        [ProjectId.make("no-model")]: { newWorktreesStartFromOrigin: true },
+      },
+    };
+    expect(orgDefaultModelPatch(settings, opus, "acme/sonnet")).toEqual({
+      defaultModelSelection: opus,
+      projectSettingsOverrides: {
+        "kept-old": { defaultModelSelection: opus, defaultRuntimeMode: "auto" },
+      },
+    });
+    // No record of the old default: only P3's own default moves.
+    expect(orgDefaultModelPatch(settings, opus, null)).toEqual({ defaultModelSelection: opus });
   });
 
   it("restores a stored sign-in on launch and refreshes it", async () => {
