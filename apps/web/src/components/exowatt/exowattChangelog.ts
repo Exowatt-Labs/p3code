@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
+    items: [],
+  },
+  {
+    version: "0.1.8-exowatt.2237",
+    date: "2026-11-12",
+    upstream: "0.1.8",
     items: [
       "Fixed: with the simple Phi model picker, the model button showed only the model's name, such as Opus, when Phi's default effort is one that model doesn't have. It now shows the effort the model really runs at, such as Opus · Max.",
     ],
