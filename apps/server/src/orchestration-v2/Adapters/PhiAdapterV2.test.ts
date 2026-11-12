@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   MessageId,
   NodeId,
+  ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
@@ -31,6 +32,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type { ProviderContinuationRequest } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makePiAdapterV2, type PiRpcRecord } from "@t3tools/provider-pi/server";
 import * as HarnessLaunchEnvironment from "../../provider/HarnessLaunchEnvironment.ts";
+import { phiAttributionEnvironment } from "../../provider/phi/PhiFeadsEnvironment.ts";
 import { makePhiAdapterV2Flavor, PhiAdapterV2Driver, PHI_PROVIDER } from "./PhiAdapterV2.ts";
 
 type ProviderAdapterV2Event = ProviderAdapter.ProviderAdapterV2Event;
@@ -49,6 +51,7 @@ const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const PHI_INSTANCE_ID = ProviderInstanceId.make("phi");
 const THREAD_ID = ThreadId.make("thread-phi-test");
+const PROJECT_ID = ProjectId.make("project:fixture:phi");
 const SESSION_ID = ProviderSessionId.make("provider-session-phi-test");
 const SESSION_FILE = "/fake/.pi/agent/sessions/--workspace--/0001_phi.jsonl";
 
@@ -173,13 +176,18 @@ const openPhi = Effect.fnUntraced(function* (fake: FakePhi) {
     instanceId: PHI_INSTANCE_ID,
     settings: { enabled: true, binaryPath: "phi", launchArgs: "", customModels: [] },
     environment: {},
-    sessionEnvironment: Effect.succeed({ FEADS_AGENT_TOKEN: "per-session-token" }),
+    sessionEnvironment: (session) =>
+      Effect.succeed({
+        FEADS_AGENT_TOKEN: "per-session-token",
+        ...phiAttributionEnvironment(session),
+      }),
     driver: PHI_PROVIDER,
     flavor: makePhiAdapterV2Flavor(idAllocator),
     continuationRequests: { offer: (request) => Queue.offer(offers, request).pipe(Effect.asVoid) },
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
   const runtime = yield* adapter.openSession({
     threadId: THREAD_ID,
+    projectId: PROJECT_ID,
     providerSessionId: SESSION_ID,
     modelSelection: selection("default"),
     runtimePolicy,
@@ -222,7 +230,7 @@ const startTurn = Effect.fnUntraced(function* (
     createdBy: "user",
     creationSource: "web",
     id: THREAD_ID,
-    projectId: "project:fixture:phi" as OrchestrationV2AppThread["projectId"],
+    projectId: PROJECT_ID,
     title: "Phi test thread",
     providerInstanceId: PHI_INSTANCE_ID,
     modelSelection: selection(model),
@@ -312,6 +320,8 @@ describe("PhiAdapterV2", () => {
       const fake = yield* makeFakePhi;
       yield* openPhi(fake);
       assert.equal(fake.spawnEnv()["FEADS_AGENT_TOKEN"], "per-session-token");
+      assert.equal(fake.spawnEnv()["P3_THREAD_ID"], THREAD_ID);
+      assert.equal(fake.spawnEnv()["P3_PROJECT_ID"], PROJECT_ID);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

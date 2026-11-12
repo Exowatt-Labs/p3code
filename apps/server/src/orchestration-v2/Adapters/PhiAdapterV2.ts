@@ -39,6 +39,7 @@ import {
   FEADS_AGENT_TOKEN_ENV,
   LEGACY_FEADS_TOKEN_ENV,
   phiFeadsDisabled,
+  phiAttributionEnvironment,
   phiFeadsEnvironment,
   type P3FeadsCredential,
 } from "../../provider/phi/PhiFeadsEnvironment.ts";
@@ -242,14 +243,16 @@ export const PhiAdapterV2Driver: ProviderAdapterDriver<PhiSettings, PhiAdapterV2
         environment,
         // Read per session, so re-configuring the feads token in Settings
         // takes effect on the next session instead of at server restart.
-        sessionEnvironment: Effect.all([feadsCredential, orgCredentials]).pipe(
-          Effect.map(([p3Feads, credentials]) => ({
-            ...credentials,
-            ...phiFeadsEnvironment({ environment, p3Feads }),
-            ...phiCompactionEnvironment({ environment }),
-            [PHI_MCP_BROWSER_AUTH_ENV]: "1",
-          })),
-        ),
+        sessionEnvironment: (session) =>
+          Effect.all([feadsCredential, orgCredentials]).pipe(
+            Effect.map(([p3Feads, credentials]) => ({
+              ...credentials,
+              ...phiFeadsEnvironment({ environment, p3Feads }),
+              ...phiCompactionEnvironment({ environment }),
+              ...phiAttributionEnvironment(session),
+              [PHI_MCP_BROWSER_AUTH_ENV]: "1",
+            })),
+          ),
         driver: PHI_PROVIDER,
         flavor: makePhiAdapterV2Flavor(idAllocator),
         continuationRequests,

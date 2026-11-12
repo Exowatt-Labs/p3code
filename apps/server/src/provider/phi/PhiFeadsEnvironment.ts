@@ -65,3 +65,25 @@ export function phiFeadsEnvironment(input: {
   if (baseUrl !== undefined) overlay[FEADS_URL_ENV] = baseUrl;
   return overlay;
 }
+
+/** The P3 thread a Phi process serves; Phi stamps it on gateway requests and telemetry. */
+const P3_THREAD_ID_ENV = "P3_THREAD_ID";
+/** That thread's P3 project. */
+const P3_PROJECT_ID_ENV = "P3_PROJECT_ID";
+
+/**
+ * Spend-attribution overlay for one Phi spawn. A Phi process serves exactly one app thread, so the
+ * ids are per process. Ids only, never titles or paths. Always written (an inherited value from
+ * the shell or a parent P3 thread would stamp the wrong thread), except a missing project id,
+ * which is cleared rather than guessed. The project is the one at session start; the thread id is
+ * the stable attribution key.
+ */
+export function phiAttributionEnvironment(input: {
+  readonly threadId: string;
+  readonly projectId?: string | undefined;
+}): NodeJS.ProcessEnv {
+  return {
+    [P3_THREAD_ID_ENV]: input.threadId,
+    [P3_PROJECT_ID_ENV]: nonEmpty(input.projectId) ?? "",
+  };
+}

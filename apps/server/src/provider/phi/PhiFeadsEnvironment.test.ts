@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { phiFeadsDisabled, phiFeadsEnvironment } from "./PhiFeadsEnvironment.ts";
+import {
+  phiAttributionEnvironment,
+  phiFeadsDisabled,
+  phiFeadsEnvironment,
+} from "./PhiFeadsEnvironment.ts";
 
 describe("Phi feads presence environment", () => {
   it("announces the P3 client even with no feads credential anywhere", () => {
@@ -86,5 +90,21 @@ describe("Phi feads presence environment", () => {
     }
     expect(phiFeadsDisabled({})).toBe(false);
     expect(phiFeadsDisabled({ PI_NO_FEADS: "1" })).toBe(true);
+  });
+});
+
+describe("Phi spend-attribution environment", () => {
+  it("names the thread and project a Phi process serves", () => {
+    expect(phiAttributionEnvironment({ threadId: "thread-1", projectId: "project-1" })).toEqual({
+      P3_THREAD_ID: "thread-1",
+      P3_PROJECT_ID: "project-1",
+    });
+  });
+
+  it("clears an inherited project id rather than stamping another thread's", () => {
+    expect(phiAttributionEnvironment({ threadId: "thread-1" })).toEqual({
+      P3_THREAD_ID: "thread-1",
+      P3_PROJECT_ID: "",
+    });
   });
 });
