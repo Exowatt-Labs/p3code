@@ -246,9 +246,14 @@ describe("withProviderTurnCost", () => {
     expect(windowed?.lastTurnCost).toBeNull();
   });
 
-  it("leaves the snapshot alone when no turn reported a priced cost", () => {
+  it("leaves the snapshot alone when no turn reported a cost", () => {
     expect(withProviderTurnCost(live, [turn("pt-1", 1)])).toBe(live);
-    expect(withProviderTurnCost(live, [turn("pt-1", 1, 0)])).toBe(live);
     expect(withProviderTurnCost(null, [turn("pt-1", 1, 1)])).toBeNull();
+  });
+
+  it("marks a $0 session as unpriced instead of hiding the cost row", () => {
+    const snapshot = withProviderTurnCost(live, [turn("pt-1", 1, 0)]);
+    expect(snapshot?.cost).toBeNull();
+    expect(snapshot?.costUnpriced).toBe(true);
   });
 });
