@@ -1022,6 +1022,58 @@ describe("synchronized model preferences", () => {
       }).favorites,
     ).toEqual([{ provider: otherProvider, model: "sol" }]);
   });
+
+  // exowatt: personal-default.
+  it("keeps saved combos of one model apart from each other and from the model alone", () => {
+    const high = [{ id: "thinkingLevel", value: "high" }];
+    const low = [{ id: "thinkingLevel", value: "low" }];
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      setModelFavorites: [
+        { provider, model: "sol", favorite: true },
+        { provider, model: "sol", options: high, favorite: true },
+        { provider, model: "sol", options: low, favorite: true },
+        { provider, model: "sol", options: [...high], favorite: true },
+      ],
+    });
+    expect(saved.favorites).toEqual([
+      { provider, model: "sol" },
+      { provider, model: "sol", options: high },
+      { provider, model: "sol", options: low },
+    ]);
+    expect(
+      applyServerSettingsPatch(saved, {
+        setModelFavorites: [{ provider, model: "sol", options: high, favorite: false }],
+      }).favorites,
+    ).toEqual([
+      { provider, model: "sol" },
+      { provider, model: "sol", options: low },
+    ]);
+  });
+
+  it("records a default set without a source as the person's", () => {
+    const opus = {
+      instanceId: provider,
+      model: "opus",
+      options: [{ id: "effort", value: "high" }],
+    };
+    const person = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      defaultModelSelection: opus,
+    });
+    expect(person.defaultModelSelectionSource).toBe("person");
+    expect(person.defaultModelSelection).toEqual(opus);
+    const organization = applyServerSettingsPatch(person, {
+      defaultModelSelection: { instanceId: provider, model: "sonnet" },
+      defaultModelSelectionSource: "organization",
+    });
+    expect(organization.defaultModelSelectionSource).toBe("organization");
+    expect(
+      applyServerSettingsPatch(organization, { enableAgentThreadTools: false })
+        .defaultModelSelectionSource,
+    ).toBe("organization");
+    expect(
+      applyServerSettingsPatch(person, { defaultModelSelection: null }).defaultModelSelectionSource,
+    ).toBeNull();
+  });
 });
 
 describe("resolveSpeechPostProcessingModelSelection", () => {

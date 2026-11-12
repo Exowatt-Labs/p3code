@@ -1,4 +1,4 @@
-import type { ModelPreferences } from "@t3tools/contracts/settings";
+import { isSameModelFavorite, type ModelPreferences } from "@t3tools/contracts/settings";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -465,16 +465,18 @@ export function applyServerSettingsPatch(
   const favorites =
     setModelFavorites?.reduce(
       (current, change) => {
-        const exists = current.some(
-          (favorite) => favorite.provider === change.provider && favorite.model === change.model,
-        );
+        // exowatt: personal-default. A combo (model and options) is its own favorite.
+        const exists = current.some((favorite) => isSameModelFavorite(favorite, change));
         if (change.favorite) {
-          if (!exists) current.push({ provider: change.provider, model: change.model });
+          if (!exists)
+            current.push({
+              provider: change.provider,
+              model: change.model,
+              ...(change.options && change.options.length > 0 ? { options: change.options } : {}),
+            });
           return current;
         }
-        return current.filter(
-          (favorite) => favorite.provider !== change.provider || favorite.model !== change.model,
-        );
+        return current.filter((favorite) => !isSameModelFavorite(favorite, change));
       },
       [...(initialFavorites ?? [])],
     ) ?? initialFavorites;
@@ -513,8 +515,19 @@ export function applyServerSettingsPatch(
     };
   }
   const next = deepMerge(current, patchForMerge);
+  // exowatt: personal-default. A default set without a source is the person's own; only P3
+  // Cloud's sign-in names "organization".
+  const defaultModelSelectionSource =
+    patch.defaultModelSelectionSource !== undefined
+      ? patch.defaultModelSelectionSource
+      : patch.defaultModelSelection === undefined
+        ? current.defaultModelSelectionSource
+        : patch.defaultModelSelection === null
+          ? null
+          : "person";
   const nextWithReplacementsBase = {
     ...next,
+    defaultModelSelectionSource,
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

@@ -1251,6 +1251,11 @@ describe("OrgSignInController", () => {
       defaultModel: "sonnet",
     });
     expect(applied()).toBe("acme/sonnet");
+    // exowatt: personal-default. "Use organization default" applies what the status names.
+    expect(harness.controller.status().defaultModel).toEqual({
+      instanceId: "phi",
+      model: "acme/sonnet",
+    });
 
     // Unchanged at P3 Cloud: whatever the person picked since stays.
     await harness.controller.refresh();
@@ -1264,6 +1269,7 @@ describe("OrgSignInController", () => {
     ]);
     expect(await readJson(settingsPath)).toEqual({ defaultProvider: "acme", defaultModel: "opus" });
     expect(applied()).toBe("acme/opus");
+    expect(harness.controller.status().defaultModel?.model).toBe("acme/opus");
 
     // The person's own phi default survives the next change.
     await NodeFSP.writeFile(
@@ -1333,12 +1339,31 @@ describe("OrgSignInController", () => {
     };
     expect(orgDefaultModelPatch(settings, opus, "acme/sonnet")).toEqual({
       defaultModelSelection: opus,
+      defaultModelSelectionSource: "organization",
       projectSettingsOverrides: {
         "kept-old": { defaultModelSelection: opus, defaultRuntimeMode: "auto" },
       },
     });
     // No record of the old default: only P3's own default moves.
-    expect(orgDefaultModelPatch(settings, opus, null)).toEqual({ defaultModelSelection: opus });
+    expect(orgDefaultModelPatch(settings, opus, null)).toEqual({
+      defaultModelSelection: opus,
+      defaultModelSelectionSource: "organization",
+    });
+    // exowatt: personal-default. A default the person set stays; project defaults still move.
+    expect(
+      orgDefaultModelPatch(
+        { ...settings, defaultModelSelectionSource: "person" },
+        opus,
+        "acme/sonnet",
+      ),
+    ).toEqual({
+      projectSettingsOverrides: {
+        "kept-old": { defaultModelSelection: opus, defaultRuntimeMode: "auto" },
+      },
+    });
+    expect(
+      orgDefaultModelPatch({ ...settings, defaultModelSelectionSource: "person" }, opus, null),
+    ).toEqual({});
   });
 
   it("restores a stored sign-in on launch and refreshes it", async () => {

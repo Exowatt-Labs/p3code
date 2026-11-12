@@ -4,12 +4,26 @@ import {
   isReasoningControl,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
-import type { EffortDisplay } from "@t3tools/contracts/settings";
+import type {
+  EnvironmentId,
+  ProviderOptionDescriptor,
+  ProviderOptionSelection,
+  RuntimeMode,
+} from "@t3tools/contracts";
+import { isSameModelFavorite, type EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  PinIcon,
+  StarIcon,
+  Undo2Icon,
+  WorkflowIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
+import { useEnvironmentModelPreferences } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import {
   Menu,
@@ -26,6 +40,12 @@ import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFo
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
 import { DockedPickerContext } from "./ProviderModelPicker";
+import {
+  comboEffortLabel,
+  isSameCombo,
+  useDefaultModel,
+  useToggleFavoriteCombo,
+} from "./personalDefault";
 import {
   getTraitsSectionVisibility,
   type TraitsSelectionInput,
@@ -499,6 +519,101 @@ function NoEffortRow() {
   );
 }
 
+/**
+ * exowatt: personal-default. Under the levels: save the model at its current effort as a
+ * favorite, and make it the default for new threads on this machine.
+ */
+function ComboActions(props: {
+  traits: TraitsSelectionInput;
+  modelLabel: string;
+  environmentId: EnvironmentId | null;
+}) {
+  const traits = useTraitsSelection(props.traits);
+  const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const defaults = useDefaultModel(props.environmentId);
+  const toggleCombo = useToggleFavoriteCombo(props.environmentId);
+  const { instanceId, model } = props.traits;
+  if (!instanceId || !model || traits.modelIsUnavailable || props.environmentId === null) {
+    return null;
+  }
+  const descriptor =
+    columnControls(props.traits.provider, traits.selectDescriptors, traits.booleanDescriptors)
+      .effort?.descriptor ?? null;
+  const value =
+    descriptor?.type === "select"
+      ? traits.selectValue(descriptor)
+      : descriptor?.type === "boolean"
+        ? descriptor.currentValue === true
+        : undefined;
+  // An Ultrathink prompt is not a level a new thread can start on.
+  const options: ReadonlyArray<ProviderOptionSelection> =
+    descriptor && value !== undefined && value !== "" && value !== "ultrathink"
+      ? [{ id: descriptor.id, value }]
+      : [];
+  const combo = { instanceId, model, options };
+  const effortLabel = comboEffortLabel(props.traits.models, model, options);
+  const label = effortLabel ? `${props.modelLabel} · ${effortLabel}` : props.modelLabel;
+  const saved = favorites.some((favorite) =>
+    isSameModelFavorite(favorite, { provider: instanceId, model, options: [...options] }),
+  );
+  const isDefault =
+    defaults.selection !== null && isSameCombo(combo, defaults.selection, descriptor);
+  return (
+    <div
+      data-model-picker-combo-actions
+      className="flex shrink-0 flex-col gap-0.5 border-t border-border/70 px-2 py-1.5"
+    >
+      <button
+        type="button"
+        aria-pressed={saved}
+        aria-label={saved ? `Remove ${label} from favorites` : `Save ${label} to favorites`}
+        className={COLUMN_ROW}
+        onClick={() => toggleCombo(combo, !saved)}
+      >
+        <StarIcon
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground",
+            saved && "fill-current text-warning",
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate">{saved ? "Saved" : `Save ${label}`}</span>
+      </button>
+      {isDefault ? (
+        <div className="flex h-8 shrink-0 items-center gap-2 px-2 text-muted-foreground text-sm">
+          <CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">Default</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label={`Set ${label} as default for new threads`}
+          className={COLUMN_ROW}
+          onClick={() => defaults.setDefault(combo)}
+        >
+          <PinIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">Set as default</span>
+        </button>
+      )}
+      {defaults.personal ? (
+        <button
+          type="button"
+          className={cn(
+            COLUMN_ROW,
+            "h-auto min-h-8 py-1 text-muted-foreground hover:text-foreground",
+          )}
+          onClick={defaults.clearDefault}
+        >
+          <Undo2Icon aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {defaults.orgDefault ? "Use organization default" : "Clear default"}
+          </span>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** The model picker's effort column: the selected model's levels and its other options. */
 export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | null }) {
   const picker = use(DockedPickerContext);
@@ -532,6 +647,13 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
       >
         {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
       </div>
+      {props.traits ? (
+        <ComboActions
+          traits={props.traits}
+          modelLabel={picker.modelLabel}
+          environmentId={picker.environmentId ?? null}
+        />
+      ) : null}
     </>
   );
 }

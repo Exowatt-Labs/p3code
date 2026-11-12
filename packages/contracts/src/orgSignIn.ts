@@ -5,6 +5,7 @@
  * a default model). The status never carries a secret.
  */
 import * as Schema from "effect/Schema";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const OrgSignInPhase = Schema.Literals([
   /** The policy names no sign-in server, so the feature is off. */
@@ -65,6 +66,13 @@ export const OrgSignInStatus = Schema.Struct({
   /** The last failure: a sign-in that did not finish, a sync that did not reach the server. */
   error: Schema.NullOr(Schema.String),
   lastSyncedAt: Schema.NullOr(Schema.String),
+  /**
+   * exowatt: personal-default. The organization's default model for new threads while signed in;
+   * absent from servers before it, null when the organization sets none.
+   */
+  defaultModel: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ instanceId: ProviderInstanceId, model: Schema.String })),
+  ),
 });
 export type OrgSignInStatus = typeof OrgSignInStatus.Type;
 
