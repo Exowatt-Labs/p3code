@@ -87,10 +87,14 @@ it.effect("runs Pi offline, since the process is stopped as soon as it answers",
       branch: "main",
       stagedSummary: "M README.md",
       stagedPatch: "diff --git a/README.md b/README.md",
-      modelSelection: createModelSelection(ProviderInstanceId.make("pi"), "default"),
+      modelSelection: createModelSelection(
+        ProviderInstanceId.make("pi"),
+        "anthropic/claude-3-7-sonnet",
+      ),
     });
 
     assert.equal(result.subject, "Update README");
+    assert.equal(pi.received.find((record) => record["type"] === "set_model")?.["persist"], false);
     assert.deepEqual(
       launches.map((args) => args.filter((arg) => arg === "--offline")),
       [["--offline"]],

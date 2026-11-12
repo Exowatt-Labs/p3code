@@ -71,8 +71,14 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
             detail: `Pi model '${modelSelection.model}' must use provider/model format.`,
           });
         }
+        // exowatt: Phi otherwise persists the helper's model as the global default.
         yield* connection
-          .request({ type: "set_model", provider: parsed.provider, modelId: parsed.modelId })
+          .request({
+            type: "set_model",
+            provider: parsed.provider,
+            modelId: parsed.modelId,
+            persist: false,
+          })
           .pipe(
             // Model discovery loads extensions that this background helper disables.
             Effect.mapError((error) =>
