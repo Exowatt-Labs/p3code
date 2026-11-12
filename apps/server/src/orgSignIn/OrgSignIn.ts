@@ -37,6 +37,7 @@ import {
   BUILT_IN_ORG_SIGN_IN,
   ORG_SIGN_IN_SECRET,
   OrgSignInController,
+  orgDefaultModelPatch,
   resolveOrgSignInServer,
 } from "./OrgSignInController.ts";
 import { OrgSignInEnvironment } from "./OrgSignInEnvironment.ts";
@@ -160,14 +161,17 @@ const make = Effect.gen(function* () {
           env: [],
         }),
       ).then(() => undefined),
-    setDefaultModel: (instanceId, model) =>
+    setDefaultModel: (instanceId, model, previousModel) =>
       runPromise(
         Effect.gen(function* () {
           const current = yield* settings.getSettings;
-          if (current.defaultModelSelection !== null) return;
-          yield* settings.updateSettings({
-            defaultModelSelection: { instanceId: ProviderInstanceId.make(instanceId), model },
-          });
+          yield* settings.updateSettings(
+            orgDefaultModelPatch(
+              current,
+              { instanceId: ProviderInstanceId.make(instanceId), model },
+              previousModel,
+            ),
+          );
         }),
       ),
     randomId: () => NodeCrypto.randomUUID(),

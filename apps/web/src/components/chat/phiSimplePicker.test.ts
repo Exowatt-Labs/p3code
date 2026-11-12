@@ -34,19 +34,17 @@ const tiered: ManagedPhiModelPicker = {
 };
 
 describe("simple Phi picker", () => {
-  it("names the trigger by label and tier, and by label alone off the tiers", () => {
+  it("names the trigger by label and the level it runs at, and by label alone without one", () => {
     const label = (model: string, level: string | null, from: ManagedPhiModelPicker = picker) =>
       phiSimpleTriggerLabel(from, model, level)?.label ?? null;
     expect(label("exowatt/opus", "high")).toBe("Opus · High");
-    expect(label("exowatt/opus", "xhigh")).toBe("Opus");
     expect(label("exowatt/opus", null)).toBe("Opus");
-    // Opus takes no effort under Low here, and Kimi none at all.
-    expect(label("exowatt/opus", "low")).toBe("Opus");
-    expect(label("exowatt/kimi", "high")).toBe("Kimi");
+    // A level the effort column picked off the tiers still shows.
+    expect(label("exowatt/opus", "xhigh")).toBe("Opus · Extra High");
+    expect(label("exowatt/opus", "low")).toBe("Opus · Low");
+    expect(label("exowatt/opus", "medium", tiered)).toBe("Opus · Medium");
+    expect(label("exowatt/kimi", null)).toBe("Kimi");
     expect(label("exowatt/sonnet", "high")).toBeNull();
-    // Any of the organization's tiers, even one it lists other models under; not one it left out.
-    expect(label("exowatt/opus", "low", tiered)).toBe("Opus · Low");
-    expect(label("exowatt/opus", "medium", tiered)).toBe("Opus");
   });
 
   it("lists the organization's tiers in order, each with only its own models", () => {

@@ -113,7 +113,10 @@ export function isPhiTierRowSelected(
   return phiPickerTierLevel(row.model, row.tier) === null || thinkingLevel === row.tier;
 }
 
-/** The trigger's text for a picker model: `Opus · High`, or the label alone off the tiers. */
+/**
+ * The trigger's text for a picker model: `Opus · High` at whatever level it runs at, a tier's or
+ * one the effort column picked, or the label alone when Phi offers it none.
+ */
 export function phiSimpleTriggerLabel(
   picker: ManagedPhiModelPicker,
   model: string,
@@ -121,15 +124,12 @@ export function phiSimpleTriggerLabel(
 ): { readonly model: PhiPickerModel; readonly label: string } | null {
   const pickerModel = picker.models.find((candidate) => candidate.slug === model);
   if (!pickerModel) return null;
-  const tier =
-    thinkingLevel !== null &&
-    managedPhiModelPickerTiers(picker).some((candidate) => candidate.effort === thinkingLevel) &&
-    phiPickerTierLevel(pickerModel, thinkingLevel) !== null
-      ? thinkingLevel
-      : null;
   return {
     model: pickerModel,
-    label: tier ? `${pickerModel.label} · ${phiTierLabel(tier)}` : pickerModel.label,
+    label:
+      thinkingLevel === null
+        ? pickerModel.label
+        : `${pickerModel.label} · ${phiTierLabel(thinkingLevel)}`,
   };
 }
 

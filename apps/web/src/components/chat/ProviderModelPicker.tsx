@@ -143,13 +143,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
       ? undefined
       : selectedInstanceOptions[0]);
-  // exowatt: the tier is the effort, so a Phi selection has no effort column.
+  // exowatt: the trigger names a simple-picker Phi model and its level, in place of the suffix.
   const simple = props.selectedModels === undefined ? props.phiSimplePicker : undefined;
   const simpleActive = simple !== undefined && activeEntry?.driverKind === "phi";
   const simpleTrigger = simpleActive
     ? phiSimpleTriggerLabel(simple.picker, selectedModel?.slug ?? props.model, simple.thinkingLevel)
     : null;
-  const showEffortColumn = props.effortColumn !== undefined && !simpleActive;
   const triggerSuffix = simpleTrigger ? null : props.triggerSuffix;
   const triggerDetail = simpleTrigger ? null : props.triggerDetail;
   const triggerTitle = simpleTrigger
@@ -207,9 +206,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
     if (props.disabled) return;
     props.onInstanceModelChange(instanceId, model);
-    const pickedEntry = props.instanceEntries.find((entry) => entry.instanceId === instanceId);
-    // A simple-picker Phi model has no effort column to move to.
-    if (!docked || (simple !== undefined && pickedEntry?.driverKind === "phi")) {
+    if (!docked) {
       setIsMenuOpen(false);
       return;
     }
@@ -311,7 +308,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(docked
         ? {
             docked,
-            ...(showEffortColumn ? { onFocusEffort: () => void focusEffort("any") } : {}),
+            onFocusEffort: () => void focusEffort("any"),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
               ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
@@ -468,32 +465,25 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+          <DockedPickerContext value={{ modelLabel: simpleTrigger?.model.label ?? triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
               <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
                 {picker}
-                {showEffortColumn ? (
-                  <div
-                    data-model-picker-effort
-                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                    onKeyDown={(event) => {
-                      if (
-                        event.key !== "ArrowLeft" ||
-                        event.altKey ||
-                        event.ctrlKey ||
-                        event.metaKey
-                      )
-                        return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      searchInputRef.current?.focus();
-                    }}
-                  >
-                    {props.effortColumn}
-                  </div>
-                ) : null}
+                <div
+                  data-model-picker-effort
+                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
+                      return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    searchInputRef.current?.focus();
+                  }}
+                >
+                  {props.effortColumn}
+                </div>
               </div>
               {props.footer}
             </div>

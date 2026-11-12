@@ -11,9 +11,12 @@ import {
   managedOrganizationConnectUrl,
   managedOrganizationName,
   type ManagedPolicyDocument,
+  type ModelSelection,
   type OrgSignInPerson,
   type OrgSignInStartInput,
   type OrgSignInStatus,
+  type ServerSettings,
+  type ServerSettingsPatch,
 } from "@t3tools/contracts";
 
 import {
@@ -181,6 +184,36 @@ export function storedOrgPolicy(
   }
 }
 
+/**
+ * exowatt: the settings that make a new organization default P3's model for new threads: P3's
+ * default, and each project default that still names the one sign-in applied before.
+ */
+export function orgDefaultModelPatch(
+  settings: Pick<ServerSettings, "projectSettingsOverrides">,
+  next: ModelSelection,
+  previousModel: string | null,
+): ServerSettingsPatch {
+  const moved = Object.entries(settings.projectSettingsOverrides).filter(
+    ([, overrides]) =>
+      previousModel !== null &&
+      overrides.defaultModelSelection?.instanceId === next.instanceId &&
+      overrides.defaultModelSelection.model === previousModel,
+  );
+  return {
+    defaultModelSelection: next,
+    ...(moved.length === 0
+      ? {}
+      : {
+          projectSettingsOverrides: Object.fromEntries(
+            moved.map(([projectId, overrides]) => [
+              projectId,
+              { ...overrides, defaultModelSelection: next },
+            ]),
+          ),
+        }),
+  };
+}
+
 /** Which organization to sign in to, and where: the policy's server, else the build's. */
 export function resolveOrgSignInServer(
   organization: ManagedPolicyDocument["organization"] | undefined,
@@ -218,6 +251,11 @@ interface StoredOrgSignIn {
   readonly lastSyncedAt: string | null;
   /** exowatt: the last policy P3 Cloud sent; absent in sign-ins stored before P3 kept it. */
   readonly policy?: OrgProviderPolicy | null;
+  /**
+   * exowatt: the organization default P3 last applied, as `provider/model`; absent in sign-ins
+   * stored before P3 kept it. Kept across sign-out, so only a new default moves the person's.
+   */
+  readonly appliedDefaultModel?: string;
 }
 
 export interface OrgSignInControllerDeps {
@@ -237,8 +275,15 @@ export interface OrgSignInControllerDeps {
     readonly name: string;
     readonly url: string;
   }) => Promise<void>;
-  /** Set P3's default model unless the person already picked one. */
-  readonly setDefaultModel: (instanceId: string, model: string) => Promise<void>;
+  /**
+   * Make a new organization default P3's default for new threads, replacing the defaults that
+   * still name `previousModel`, the one applied before (`null` when unknown).
+   */
+  readonly setDefaultModel: (
+    instanceId: string,
+    model: string,
+    previousModel: string | null,
+  ) => Promise<void>;
   readonly randomId: () => string;
   readonly log: (message: string, detail?: Record<string, unknown>) => void;
   /** exowatt: the organization's policy changed; `null` reverts to `BUILT_IN_ORG_POLICY`. */
@@ -624,6 +669,9 @@ export class OrgSignInController {
       modelCount: null,
       wroteHubConfig: false,
       lastSyncedAt: null,
+      ...(this.stored?.appliedDefaultModel === undefined
+        ? {}
+        : { appliedDefaultModel: this.stored.appliedDefaultModel }),
     };
     await this.persist();
     this.phase = "setting-up";
@@ -769,6 +817,7 @@ export class OrgSignInController {
 
     let provider = stored.provider;
     let keySha256 = stored.keySha256;
+    let appliedDefaultModel = stored.appliedDefaultModel;
     const gateway = bootstrap.status === "ready" ? bootstrap.gateway : null;
     if (gateway) {
       step("Saving your model key…");
@@ -791,10 +840,20 @@ export class OrgSignInController {
         if (keptOwnKey) {
           this.deps.log("Org sign-in: kept the existing key in phi's auth.json", { provider });
         }
-        if (bootstrap.defaults) {
-          const defaults = resolveDefaultModel(bootstrap.defaults);
-          await this.deps.setDefaultModel(defaults.p3.instanceId, defaults.p3.model);
-          await ensurePhiDefaultModel(host, defaults.phi.provider, defaults.phi.model);
+        // exowatt: a managed default: only a new one from P3 Cloud moves it, so a person's own
+        // later pick stays. An old stored sign-in has no record and takes the current one once.
+        const defaults = bootstrap.defaults ? resolveDefaultModel(bootstrap.defaults) : null;
+        if (defaults !== null && defaults.p3.model !== appliedDefaultModel) {
+          const previous = appliedDefaultModel ?? null;
+          await this.deps.setDefaultModel(defaults.p3.instanceId, defaults.p3.model, previous);
+          await ensurePhiDefaultModel(
+            host,
+            defaults.phi,
+            previous === null
+              ? null
+              : resolveDefaultModel({ provider: "phi", model: previous }).phi,
+          );
+          appliedDefaultModel = defaults.p3.model;
         }
       } catch (cause) {
         problems.push(describe(cause));
@@ -888,6 +947,7 @@ export class OrgSignInController {
       wroteHubConfig,
       lastSyncedAt: new Date().toISOString(),
       policy,
+      ...(appliedDefaultModel === undefined ? {} : { appliedDefaultModel }),
     };
     await this.persist();
     await this.publishPolicy();

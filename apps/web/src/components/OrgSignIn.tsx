@@ -28,6 +28,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { SettingsRow, SettingsSection } from "./settings/settingsLayout";
 import { Button } from "./ui/button";
 import { Spinner } from "./ui/spinner";
+import { stackedThreadToast, toastManager } from "./ui/toast";
 
 function failureText(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
@@ -159,6 +160,34 @@ export function useOrgSignIn() {
     cancel: () => run(cancel),
     refresh: () => run(refresh),
     signOut: () => run(signOut),
+  };
+}
+
+/**
+ * exowatt: fetch the P3 Cloud setup again (policy, models, default model, tools) when signed in,
+ * for "Check for updates". Only a failure shows. A new policy re-probes Phi on the server.
+ */
+export function useRefreshOrgSetup(): () => void {
+  const environmentId = usePrimaryEnvironment()?.environmentId ?? null;
+  const query = useEnvironmentQuery(
+    environmentId === null ? null : orgSignInEnvironment.status({ environmentId, input: {} }),
+  );
+  const refresh = useAtomCommand(orgSignInEnvironment.refresh, { reportFailure: false });
+  const phase = query.data?.phase;
+  return () => {
+    if (environmentId === null || (phase !== "ready" && phase !== "pending-approval")) return;
+    void refresh({ environmentId, input: {} }).then((result) => {
+      // The server finishes a failed sync with its reason as the status's error.
+      const reason = result._tag === "Success" ? result.value.error : failureText(result.cause);
+      if (reason === null) return;
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not refresh your P3 Cloud setup",
+          description: reason,
+        }),
+      );
+    });
   };
 }
 
