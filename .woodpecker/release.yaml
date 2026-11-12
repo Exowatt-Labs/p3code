@@ -1,10 +1,12 @@
-# Roadrunner P3 Code release on the Roadrunner macOS agent (host being replaced), picked by label
-# only; the only release path (the GitHub Actions exowatt-release and p3-notify workflows were
-# deleted 2026-11-10).
-# Every push to exowatt/main publishes an unsigned arm64 DMG + server tarball as a GitHub
-# Release, bumps Exowatt-Labs/homebrew-exowatt and reports to p3-watch (#p3-code). Release bot
-# commits ("exowatt: changelog: finalize …", "[skip release]") and docs/CI-only pushes do not
-# release.
+# Roadrunner P3 Code release on a Roadrunner macOS agent, picked by label only; the only
+# release path (the GitHub Actions exowatt-release and p3-notify workflows were deleted
+# 2026-11-10).
+# PUSH TRIGGER OFF since 2026-11-12: Roadrunner has no macOS agent (the old host was removed
+# 2026-11-10), so every push's release waited in the queue until the next push killed it.
+# Until an agent with `tier: macos` exists, releases are manual only (and run only once one
+# exists). When it is back, restore the push rule from git history (this commit's parent):
+# every eligible push to exowatt/main then publishes an unsigned arm64 DMG + server tarball,
+# bumps Exowatt-Labs/homebrew-exowatt and reports to p3-watch (#p3-code).
 # Manual release: pipeline on exowatt/main with variable RELEASE=1; add UPSTREAM_TAG=<tag> to
 # rebase onto a new upstream tag first (FORCE=true rebuilds a stack already on it).
 # Script: exowatt/release.sh.
@@ -13,18 +15,6 @@ labels:
   platform: darwin/arm64
   tier: macos
 when:
-  - event: push
-    branch: exowatt/main
-    evaluate: 'not (CI_COMMIT_MESSAGE contains "[skip release]") && not (CI_COMMIT_MESSAGE startsWith "exowatt: changelog: finalize ")'
-    path:
-      exclude:
-        - "docs/**"
-        - "**/*.md"
-        - ".github/**"
-        - ".woodpecker/ci.yaml"
-        - ".woodpecker/pr-check.yaml"
-        - ".woodpecker/dmg-check.yaml"
-        - "exowatt/rr-ci.sh"
   - event: manual
     branch: exowatt/main
     evaluate: 'RELEASE == "1"'
