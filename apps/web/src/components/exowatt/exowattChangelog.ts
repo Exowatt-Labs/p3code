@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
+    items: [],
+  },
+  {
+    version: "0.1.8-exowatt.2236",
+    date: "2026-11-12",
+    upstream: "0.1.8",
     items: [
       "The simple Phi model picker now shows the tiers your organization chooses in P3 Cloud, in its order, each with only the models it puts there.",
       "Dictation shows what you're saying as ghost text right in the composer again, where the transcript will land, instead of in a panel below it.",
