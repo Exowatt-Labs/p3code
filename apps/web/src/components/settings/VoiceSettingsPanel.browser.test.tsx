@@ -173,6 +173,7 @@ it("tests the selected model after download and preserves its transcript across 
           },
           state: { phase: "idle", error: null, errorAction: null },
           preview: null,
+          exowattSpeechGhost: null,
           level: 0,
           preparing: false,
           blocksSubmission: false,

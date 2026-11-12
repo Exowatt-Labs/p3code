@@ -17,6 +17,7 @@ import {
 } from "../../model.ts";
 import { loadNativeSpeechModel } from "../../native.ts";
 import { loadPhononSpeechModel, type LoadedSpeechModel } from "./phononEngine.ts";
+import { markPhononSpeechModel } from "./phononVocabulary.ts";
 import { PhononHelperProcess } from "./PhononHelperProcess.ts";
 import { PHONON_MODEL_FILES, PHONON_MODEL_REVISION } from "./phononModelFiles.ts";
 
@@ -117,7 +118,7 @@ export const makeExowattSpeechCatalog = Effect.gen(function* () {
             modelDir: modelPath,
             signal,
             startHelper: startPhononHelper(helperPath),
-          })
+          }).then(markPhononSpeechModel)
         : loadNativeSpeechModel(modelPath, signal, undefined, acceleration),
     /**
      * The settings default is upstream's Parakeet id, so it cannot tell "never chosen" from

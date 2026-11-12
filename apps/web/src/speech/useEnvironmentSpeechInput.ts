@@ -42,6 +42,7 @@ import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { bindAudioGrant, readCleanupGrant, useAudioChoice } from "./voiceConsent";
 import { useExowattLocalVoiceDefault } from "./exowattLocalVoice";
+import { resolveExowattSpeechGhost } from "./exowattSpeechGhost";
 
 const INITIAL_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 const WAITING_STATE: VoiceInputState = { phase: "preparing", error: null, errorAction: null };
@@ -179,6 +180,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const [queuedStart, setQueuedStart] = useState<PreparedConnection | null>(null);
   const [level, setLevel] = useState(0);
   const [preview, setPreview] = useState<SpeechStreamText | null>(null);
+  // Exowatt: where the preview's transcript will be committed, for the composer's ghost text.
+  const [previewTarget, setPreviewTarget] = useState<VoiceInputController["commitTarget"]>(null);
   const [setup, setSetup] = useState(INITIAL_SETUP);
   const [previousOwner, setPreviousOwner] = useState({
     key: input.ownerKey,
@@ -189,6 +192,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     setSetup(INITIAL_SETUP);
     setQueuedStart(null);
     setPreview(null);
+    setPreviewTarget(null);
     setLevel(0);
   }
   if (previousOwner.key !== input.ownerKey || previousOwner.disabled !== input.disabled) {
@@ -304,7 +308,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       onLevel: setLevel,
       onDurationLimit: () => void controller.stop(),
       onText: (text) => {
-        if (!disposed) setPreview(text);
+        if (disposed) return;
+        setPreview(text);
+        setPreviewTarget(controller.commitTarget);
       },
       onError: (message) => {
         if (!disposed) void controller.interruptRecording(message);
@@ -365,7 +371,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         if (disposed) return;
         if (value.phase === "error") pendingSubmissionRef.current = null;
         setControllerState({ prepared, grantId, value });
-        if (value.phase !== "recording" && value.phase !== "transcribing") setPreview(null);
+        if (value.phase !== "recording" && value.phase !== "transcribing") {
+          setPreview(null);
+          setPreviewTarget(null);
+        }
       },
     });
     controllerRef.current = controller;
@@ -625,6 +634,14 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     },
     state,
     preview: state.phase === "recording" || state.phase === "transcribing" ? preview : null,
+    exowattSpeechGhost:
+      state.phase === "recording" || state.phase === "transcribing"
+        ? resolveExowattSpeechGhost(
+            previewTarget?.draft ?? null,
+            preview,
+            previewTarget?.locale ?? "auto",
+          )
+        : null,
     level,
     preparing: state.phase === "preparing",
     blocksSubmission: voiceInputBlocksSubmission(state),

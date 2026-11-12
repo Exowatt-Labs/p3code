@@ -1893,6 +1893,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
+  // Exowatt: live dictation as ghost text in the frozen composer. A collapsed mobile
+  // composer shows one line, so it keeps upstream's transcript panel.
+  const speechGhost = isComposerCollapsedMobile ? null : speechInput.exowattSpeechGhost;
   const voiceSendDisabledReason =
     sendDisabledReason ?? (speechInput.preparing ? "Preparing voice input" : null);
   const dictationShortcutLabel = useDictationShortcut({
@@ -3524,6 +3527,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isPathQueryActive={isPathQueryActiveStable}
                     value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
                     cursor={composerCursor}
+                    speechGhost={speechGhost}
                     contextRecords={composerContextRecords}
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
@@ -3598,7 +3602,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               message={providerInputSubmissionError ?? composerSubmissionError}
             />
 
-            {speechInput.preview ? (
+            {speechInput.preview && !speechGhost ? (
               <div
                 aria-label="Live transcription"
                 className="mx-3 mb-3 max-h-32 overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap sm:mx-4"

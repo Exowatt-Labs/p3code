@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { makeSpeechTextCorrector, normalizeSpeechCustomWords } from "./customWords.ts";
+import { exowattSpeechDictionary } from "./exowatt/phonon/phononVocabulary.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import { effectiveSpeechLanguage, type SpeechModel } from "./model.ts";
 import { listNativeSpeechGpuDevices, type loadNativeSpeechModel } from "./native.ts";
@@ -668,7 +669,7 @@ const make = Effect.gen(function* () {
             );
             const correct = makeSpeechTextCorrector(
               vocabularyFor(inference).length > 0 ? [] : customWords,
-              dictionary,
+              exowattSpeechDictionary(inference, dictionary),
             );
             return finalizeTranscript(
               correct(result.text),
@@ -772,7 +773,10 @@ const make = Effect.gen(function* () {
         options.speechSilenceFiltering,
         vadPath,
       );
-      correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, dictionary);
+      correct = makeSpeechTextCorrector(
+        vocabulary ? [] : customWords,
+        exowattSpeechDictionary(streamModel, dictionary),
+      );
       started = true;
     };
     // Audio already fed is kept so a CPU restart can replay it; the limit caps it at one recording.

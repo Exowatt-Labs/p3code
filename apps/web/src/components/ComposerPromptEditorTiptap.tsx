@@ -58,6 +58,8 @@ import {
 } from "~/composer-logic";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { caretLineDirection, ComposerTextDirectionExtension } from "~/composer-text-direction";
+import { ExowattComposerSpeechGhost } from "~/components/exowatt/ExowattComposerSpeechGhost";
+import type { ExowattSpeechGhost } from "~/speech/exowattSpeechGhost";
 import {
   collapseShownMarkdownSource,
   ComposerMarkdownSourceExtension,
@@ -168,6 +170,8 @@ export interface ComposerPromptEditorProps {
   containerClassName?: string;
   className?: string;
   placeholderClassName?: string;
+  /** Exowatt: live dictation shown as ghost text in place of the frozen editor's text. */
+  speechGhost?: ExowattSpeechGhost | null | undefined;
   onChange: (
     nextValue: string,
     nextCursor: number,
@@ -234,6 +238,10 @@ const SURROUND_CLOSE: Record<string, string> = {
 function resolvedThemeFromDocument(): "light" | "dark" {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
 }
+
+/** The editor box; the speech ghost mirrors it so dictation does not shift the layout. */
+const COMPOSER_EDITOR_BOX_CLASS_NAME =
+  "composer-tiptap -m-1 block max-h-52 min-h-[calc(2lh+--spacing(2))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none";
 
 const CHIP_NODE_SELECTION_CLASS_NAME =
   "relative inline-flex min-w-0 max-w-full select-none items-baseline data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-sm data-[composer-chip-selected]:after:bg-[Highlight] data-[composer-chip-selected]:after:opacity-30 data-[composer-chip-selected]:after:content-['']";
@@ -876,6 +884,7 @@ function ComposerPromptEditorTiptapInner(
     containerClassName,
     className,
     placeholderClassName,
+    speechGhost,
     onChange,
     onVisibleSelectionChange,
     onCommandKeyDown,
@@ -1008,10 +1017,7 @@ function ComposerPromptEditorTiptapInner(
   };
 
   const editorAttributes = {
-    class: cn(
-      "composer-tiptap -m-1 block max-h-52 min-h-[calc(2lh+--spacing(2))] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none",
-      className,
-    ),
+    class: cn(COMPOSER_EDITOR_BOX_CLASS_NAME, className),
     "data-testid": "composer-editor",
     "data-composer-rich-text": richText ? "true" : "false",
     role: "textbox",
@@ -1735,8 +1741,16 @@ function ComposerPromptEditorTiptapInner(
               containerClassName,
             )}
           >
+            {speechGhost ? (
+              <ExowattComposerSpeechGhost
+                ghost={speechGhost}
+                className={cn(COMPOSER_EDITOR_BOX_CLASS_NAME, className)}
+              />
+            ) : null}
             <EditorContent
               editor={editor}
+              inert={speechGhost ? true : undefined}
+              className={speechGhost ? "pointer-events-none invisible absolute inset-0" : undefined}
               onKeyDown={(event) => {
                 if (
                   event.key === "Control" ||
@@ -1778,7 +1792,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
+            {!speechGhost && isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 className={cn(
                   "pointer-events-none absolute inset-0 leading-relaxed text-placeholder",
