@@ -23,6 +23,8 @@ import {
   type ProviderApprovalDecision,
   type ProviderInstanceId,
   type OrchestrationV2ProviderTurnTokenUsage,
+  type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { PiSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
@@ -209,8 +211,14 @@ export interface PiAdapterV2Options {
    */
   readonly driver?: ProviderDriverKind;
   readonly flavor?: PiAdapterV2Flavor;
-  /** Overlay read at every session open, for credentials that can change while the server runs. */
-  readonly sessionEnvironment?: Effect.Effect<NodeJS.ProcessEnv>;
+  /**
+   * Overlay read at every session open, for credentials that can change while the server runs.
+   * exowatt: receives the opening thread (one Pi process serves one app thread).
+   */
+  readonly sessionEnvironment?: (session: {
+    readonly threadId: ThreadId;
+    readonly projectId?: ProjectId | undefined;
+  }) => Effect.Effect<NodeJS.ProcessEnv>;
 }
 
 /**
@@ -726,7 +734,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const environment =
         options.sessionEnvironment === undefined
           ? options.environment
-          : { ...options.environment, ...(yield* options.sessionEnvironment) };
+          : {
+              ...options.environment,
+              ...(yield* options.sessionEnvironment({
+                threadId: input.threadId,
+                projectId: input.projectId,
+              })),
+            };
       const launch = buildPiRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
         environment,

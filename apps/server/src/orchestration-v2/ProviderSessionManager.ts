@@ -2221,11 +2221,18 @@ export const layerWithOptions = (
                   dropMcpCredentialReservation(input.threadId, mcpCredentialId);
                 }
               });
+              // exowatt: the project id lets a runtime attribute spend per project; a
+              // projection miss only drops attribution, never the session.
+              const projectId = yield* projectionStore.getThreadShell(input.threadId).pipe(
+                Effect.map((shell) => shell?.projectId),
+                Effect.orElseSucceed(() => undefined),
+              );
               const sessionScope = yield* Scope.fork(sessionScopes);
               yield* agentScope.clear(input.threadId);
               const runtime = yield* adapter
                 .openSession({
                   threadId: input.threadId,
+                  ...(projectId === undefined ? {} : { projectId }),
                   providerSessionId: input.providerSessionId,
                   modelSelection: input.modelSelection,
                   runtimePolicy: input.runtimePolicy,

@@ -437,6 +437,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly beforeOpen?: (input: {
       readonly providerSessionId: ProviderSessionId;
       readonly initialProviderItemIdentityVersion?: 2;
+      readonly projectId?: ProjectId;
     }) => Effect.Effect<void>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
@@ -591,6 +592,7 @@ function layerTest(input: {
   readonly beforeOpen?: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly initialProviderItemIdentityVersion?: 2;
+    readonly projectId?: ProjectId;
   }) => Effect.Effect<void>;
   readonly failReleaseEventWrites?: boolean;
   readonly flakyReleaseWrites?: FlakyReleaseWrites;
@@ -2222,6 +2224,44 @@ it.effect("ProviderSessionManagerV2 fails browser access closed for a missing pr
     });
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
+  }),
+);
+
+// exowatt: Phi stamps the project id on gateway spend, so it must reach the adapter.
+it.effect("ProviderSessionManagerV2 opens a session with its thread's project id", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const opened = yield* Ref.make<ReadonlyArray<ProjectId | undefined>>([]);
+    const projectId = ProjectId.make("project-provider-session-manager-attribution");
+    const threadId = ThreadId.make("thread-provider-session-manager-attribution");
+    const missingThreadId = ThreadId.make("thread-provider-session-manager-unprojected");
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now, projectId })],
+      });
+      for (const id of [threadId, missingThreadId]) {
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: id,
+        });
+        yield* manager
+          .open({ threadId: id, providerSessionId, modelSelection, runtimePolicy })
+          .pipe(Effect.ignore);
+      }
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 1_000,
+          beforeOpen: (input) => Ref.update(opened, (ids) => [...ids, input.projectId]),
+        }),
+      ),
+    );
+    assert.deepStrictEqual(yield* Ref.get(opened), [projectId, undefined]);
   }),
 );
 

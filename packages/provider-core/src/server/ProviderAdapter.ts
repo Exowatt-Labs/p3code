@@ -1,4 +1,4 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type { OrchestrationV2HistoricalMessage, ProjectId } from "@t3tools/contracts";
 import {
   ChatAttachment,
   CheckpointId,
@@ -465,6 +465,8 @@ export type ProviderAdapterV2Error = typeof ProviderAdapterV2Error.Type;
 
 export interface ProviderAdapterV2OpenSessionInput {
   readonly threadId: ThreadId;
+  /** exowatt: the thread's project, when the projection has it, for per-session attribution. */
+  readonly projectId?: ProjectId;
   readonly providerSessionId: ProviderSessionId;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
