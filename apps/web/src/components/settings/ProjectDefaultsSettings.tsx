@@ -24,6 +24,8 @@ import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { useOrgDefaultModel } from "../chat/personalDefault";
+import { Button } from "../ui/button";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
 import { TraitsPicker } from "../chat/TraitsPicker";
@@ -129,6 +131,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     updateSettings({ defaultModelSelection: value });
   };
 
+  // exowatt: personal-default. A default set here is the person's own and outlives P3 Cloud's.
+  const orgDefault = useOrgDefaultModel(representative?.environmentId ?? null);
+  const showOrgDefault =
+    !isProjectScope && orgDefault !== null && settings.defaultModelSelectionSource === "person";
+
   const modelRow = (
     <SettingsRow
       serverScoped
@@ -141,7 +148,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           ? "Model for new threads in this project."
           : !unavailable && modelSource !== "project" && automaticModel
             ? "Default model for new threads, selected automatically. Projects can override it."
-            : "Default model for new threads. Projects can override it."
+            : showOrgDefault
+              ? "Your default model and effort for new threads. Projects can override it."
+              : "Default model for new threads. Projects can override it."
       }
       status={
         mixedModel
@@ -178,6 +187,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               onInstanceModelChange={(instanceId, model) =>
                 setModel(createModelSelection(instanceId, model))
               }
+              onComboSelect={(instanceId, model, options) =>
+                setModel(createModelSelection(instanceId, model, options))
+              }
             />
             {!mixedModel && !effortDisabledReason ? (
               <TraitsPicker
@@ -192,6 +204,20 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                   setModel(createModelSelection(selection.instanceId, selection.model, options))
                 }
               />
+            ) : null}
+            {showOrgDefault ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() =>
+                  updateSettings({
+                    defaultModelSelection: orgDefault,
+                    defaultModelSelectionSource: "organization",
+                  })
+                }
+              >
+                Use organization default
+              </Button>
             ) : null}
           </div>
         ) : (

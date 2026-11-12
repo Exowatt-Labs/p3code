@@ -14,6 +14,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
   idleCompactionPatch,
+  isSameModelFavorite,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
@@ -777,5 +778,37 @@ describe("server model preferences", () => {
     const input = { favorites: [], providerModelPreferences: {} };
     expect(encodeServerSettings(decodeServerSettings(input))).toMatchObject(input);
     expect(decodeServerSettingsPatch(input)).toEqual(input);
+  });
+
+  // exowatt: personal-default.
+  it("keeps model favorites and saved combos, and reads an old default as unattributed", () => {
+    const favorites = [
+      { provider: "phi", model: "exowatt/opus" },
+      { provider: "phi", model: "exowatt/opus", options: [{ id: "thinkingLevel", value: "high" }] },
+      { provider: "phi", model: "exowatt/opus", options: [{ id: "thinkingLevel", value: "low" }] },
+    ];
+    const decoded = decodeServerSettings({
+      favorites,
+      defaultModelSelection: { instanceId: "phi", model: "exowatt/opus" },
+    });
+    expect(decoded.favorites).toEqual(favorites);
+    expect(decoded.defaultModelSelectionSource).toBeNull();
+    expect(encodeServerSettings(decoded)).toMatchObject({ favorites });
+    expect(
+      decodeServerSettings({ defaultModelSelectionSource: "person" }).defaultModelSelectionSource,
+    ).toBe("person");
+    expect(
+      decodeServerSettingsPatch({
+        setModelFavorites: [{ ...favorites[1], favorite: true }],
+        defaultModelSelectionSource: null,
+      }),
+    ).toEqual({
+      setModelFavorites: [{ ...favorites[1], favorite: true }],
+      defaultModelSelectionSource: null,
+    });
+    const [model, high, low] = decoded.favorites!;
+    expect(isSameModelFavorite(high!, { ...high!, options: [...high!.options!] })).toBe(true);
+    expect(isSameModelFavorite(high!, low!)).toBe(false);
+    expect(isSameModelFavorite(model!, { ...model!, options: [] })).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId, ProviderOptionSelection } from "@t3tools/contracts";
 
 const MODEL_KEY_PREFIX = "model:";
 const LEGACY_SECTION_KEY_PREFIX = "legacy-models:";
@@ -74,4 +74,35 @@ export function parseModelPickerTierKey(
     tier: rest.slice(0, tierLength),
     slug: rest.slice(tierLength),
   };
+}
+
+const COMBO_KEY_PREFIX = "combo:";
+
+/** exowatt: personal-default. A saved model and effort combo in Favorites. */
+export function modelPickerComboKey(
+  instanceId: ProviderInstanceId,
+  slug: string,
+  options: ReadonlyArray<ProviderOptionSelection>,
+): string {
+  return `${COMBO_KEY_PREFIX}${JSON.stringify([instanceId, slug, options])}`;
+}
+
+export function parseModelPickerComboKey(key: string): {
+  instanceId: ProviderInstanceId;
+  slug: string;
+  options: ReadonlyArray<ProviderOptionSelection>;
+} | null {
+  if (!key.startsWith(COMBO_KEY_PREFIX)) return null;
+  try {
+    const [instanceId, slug, options] = JSON.parse(key.slice(COMBO_KEY_PREFIX.length)) as [
+      ProviderInstanceId,
+      string,
+      ReadonlyArray<ProviderOptionSelection>,
+    ];
+    return typeof instanceId === "string" && typeof slug === "string" && Array.isArray(options)
+      ? { instanceId, slug, options }
+      : null;
+  } catch {
+    return null;
+  }
 }

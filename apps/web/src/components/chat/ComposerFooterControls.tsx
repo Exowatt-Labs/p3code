@@ -351,7 +351,7 @@ export function ComposerModelPicker({
   ...pickerProps
 }: Omit<
   ComponentProps<typeof ProviderModelPicker>,
-  "selectedModels" | "onToggleModel" | "onInstanceModelChange" | "phiSimplePicker"
+  "selectedModels" | "onToggleModel" | "onInstanceModelChange" | "onComboSelect" | "phiSimplePicker"
 > & {
   /** exowatt: the organization's simple Phi picker; a pick sets the model and its tier. */
   readonly phiSimplePicker?: Omit<PhiSimplePicker, "onSelect"> | undefined;
@@ -411,6 +411,10 @@ export function ComposerModelPicker({
       onInstanceModelChange={(instanceId, model) => {
         onMultipleModelSelectionsChange(null);
         onProviderModelSelect(instanceId, model);
+      }}
+      onComboSelect={(instanceId, model, modelOptions) => {
+        onMultipleModelSelectionsChange(null);
+        onProviderModelSelect(instanceId, model, { modelOptions });
       }}
       {...(phiSimplePicker
         ? {

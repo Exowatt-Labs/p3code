@@ -33,6 +33,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
   jumpLabel?: string | null;
   disabledReason?: string | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
+  /** exowatt: personal-default. A saved combo's row: its own key and its effort after the name. */
+  itemKey?: string;
+  effortLabel?: string | null;
+  /** exowatt: personal-default. New threads start on this row's model (and effort). */
+  isDefault?: boolean;
 }) {
   const model = {
     slug: props.slug,
@@ -45,7 +50,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
       hideIndicator
       selectedFill={false}
       index={props.index}
-      value={modelPickerModelKey(props.instanceId, props.slug)}
+      value={props.itemKey ?? modelPickerModelKey(props.instanceId, props.slug)}
       disabled={Boolean(props.disabledReason)}
       className={cn(
         "group relative w-full !min-w-0 max-w-full cursor-pointer",
@@ -76,6 +81,9 @@ export const ModelListRow = memo(function ModelListRow(props: {
           }}
         >
           {getDisplayModelName(model)}
+          {props.effortLabel ? (
+            <span className="text-muted-foreground"> · {props.effortLabel}</span>
+          ) : null}
           {/* The logo is decorative, so name the provider for screen readers. */}
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
@@ -101,6 +109,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {props.isDefault ? (
+          <span className="text-muted-foreground/70 text-xs" data-model-default>
+            Default
+          </span>
+        ) : null}
         <Tooltip>
           <TooltipTrigger
             render={

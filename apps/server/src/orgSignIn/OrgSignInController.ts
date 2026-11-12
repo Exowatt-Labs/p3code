@@ -12,6 +12,7 @@ import {
   managedOrganizationName,
   type ManagedPolicyDocument,
   type ModelSelection,
+  ProviderInstanceId,
   type OrgSignInPerson,
   type OrgSignInStartInput,
   type OrgSignInStatus,
@@ -186,10 +187,12 @@ export function storedOrgPolicy(
 
 /**
  * exowatt: the settings that make a new organization default P3's model for new threads: P3's
- * default, and each project default that still names the one sign-in applied before.
+ * default, unless the person set their own (personal-default), and each project default that
+ * still names the one sign-in applied before.
  */
 export function orgDefaultModelPatch(
-  settings: Pick<ServerSettings, "projectSettingsOverrides">,
+  settings: Pick<ServerSettings, "projectSettingsOverrides"> &
+    Partial<Pick<ServerSettings, "defaultModelSelectionSource">>,
   next: ModelSelection,
   previousModel: string | null,
 ): ServerSettingsPatch {
@@ -200,7 +203,9 @@ export function orgDefaultModelPatch(
       overrides.defaultModelSelection.model === previousModel,
   );
   return {
-    defaultModelSelection: next,
+    ...(settings.defaultModelSelectionSource === "person"
+      ? {}
+      : { defaultModelSelection: next, defaultModelSelectionSource: "organization" as const }),
     ...(moved.length === 0
       ? {}
       : {
@@ -256,6 +261,8 @@ interface StoredOrgSignIn {
    * stored before P3 kept it. Kept across sign-out, so only a new default moves the person's.
    */
   readonly appliedDefaultModel?: string;
+  /** exowatt: personal-default. The instance `appliedDefaultModel` runs on. */
+  readonly appliedDefaultInstanceId?: string;
 }
 
 export interface OrgSignInControllerDeps {
@@ -397,6 +404,13 @@ export class OrgSignInController {
       progress: this.progress,
       error: this.error,
       lastSyncedAt: stored?.token ? stored.lastSyncedAt : null,
+      defaultModel:
+        stored?.token && stored.appliedDefaultModel
+          ? {
+              instanceId: ProviderInstanceId.make(stored.appliedDefaultInstanceId ?? "phi"),
+              model: stored.appliedDefaultModel,
+            }
+          : null,
     };
   }
 
@@ -672,6 +686,9 @@ export class OrgSignInController {
       ...(this.stored?.appliedDefaultModel === undefined
         ? {}
         : { appliedDefaultModel: this.stored.appliedDefaultModel }),
+      ...(this.stored?.appliedDefaultInstanceId === undefined
+        ? {}
+        : { appliedDefaultInstanceId: this.stored.appliedDefaultInstanceId }),
     };
     await this.persist();
     this.phase = "setting-up";
@@ -818,6 +835,7 @@ export class OrgSignInController {
     let provider = stored.provider;
     let keySha256 = stored.keySha256;
     let appliedDefaultModel = stored.appliedDefaultModel;
+    let appliedDefaultInstanceId = stored.appliedDefaultInstanceId;
     const gateway = bootstrap.status === "ready" ? bootstrap.gateway : null;
     if (gateway) {
       step("Saving your model key…");
@@ -842,6 +860,7 @@ export class OrgSignInController {
         }
         // exowatt: a managed default: only a new one from P3 Cloud moves it, so a person's own
         // later pick stays. An old stored sign-in has no record and takes the current one once.
+        // A default the person set (personal-default) never moves: `orgDefaultModelPatch`.
         const defaults = bootstrap.defaults ? resolveDefaultModel(bootstrap.defaults) : null;
         if (defaults !== null && defaults.p3.model !== appliedDefaultModel) {
           const previous = appliedDefaultModel ?? null;
@@ -855,6 +874,7 @@ export class OrgSignInController {
           );
           appliedDefaultModel = defaults.p3.model;
         }
+        if (defaults !== null) appliedDefaultInstanceId = defaults.p3.instanceId;
       } catch (cause) {
         problems.push(describe(cause));
       }
@@ -948,6 +968,7 @@ export class OrgSignInController {
       lastSyncedAt: new Date().toISOString(),
       policy,
       ...(appliedDefaultModel === undefined ? {} : { appliedDefaultModel }),
+      ...(appliedDefaultInstanceId === undefined ? {} : { appliedDefaultInstanceId }),
     };
     await this.persist();
     await this.publishPolicy();

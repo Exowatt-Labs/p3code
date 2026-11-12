@@ -1739,6 +1739,21 @@ describe("composerDraftStore modelSelection", () => {
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionExplicit).toBeUndefined();
   });
 
+  // exowatt: personal-default.
+  it("starts a new thread on the default's effort over the one the model remembers", () => {
+    const store = useComposerDraftStore.getState();
+    store.setStickyModelSelection(
+      modelSelection(CLAUDE_AGENT_DRIVER, "claude-opus-4-6", { effort: "max", fastMode: true }),
+    );
+    const personalDefault = modelSelection(CLAUDE_AGENT_DRIVER, "claude-opus-4-6", {
+      effort: "low",
+    });
+    store.setModelSelection(threadRef, personalDefault, { replaceOptions: true });
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CLAUDE_AGENT_INSTANCE],
+    ).toEqual(personalDefault);
+  });
+
   it("replaces only the targeted provider options on the current model selection", () => {
     const store = useComposerDraftStore.getState();
 

@@ -3,6 +3,7 @@ import {
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
+  type ProviderOptionSelection,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
@@ -34,8 +35,17 @@ import {
 } from "./phiSimplePicker";
 import { PhiTierListRow } from "./PhiTierListRow";
 import {
+  comboEffortLabel,
+  isSameCombo,
+  reasoningDescriptor,
+  useDefaultModel,
+  useToggleFavoriteCombo,
+} from "./personalDefault";
+import {
+  modelPickerComboKey,
   modelPickerLegacySectionKey,
   modelPickerModelKey,
+  parseModelPickerComboKey,
   parseModelPickerLegacySectionKey,
   parseModelPickerTierKey,
   parseModelPickerModelKey,
@@ -376,6 +386,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  /** exowatt: personal-default. A saved combo's row picks its model and effort. */
+  onComboSelect?: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    options: ReadonlyArray<ProviderOptionSelection>,
+  ) => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
   searchInputRef: RefObject<HTMLInputElement | null>;
   /** Sits beside an effort column: fills the shared row, and stacks above it on narrow screens. */
@@ -405,6 +421,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   useLayoutEffect(() => registerModelPickerContent(), []);
   const highlightedModelKeyRef = useRef<string | null>(null);
   const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  // exowatt: personal-default. A favorite with options is a saved combo with its own row; the
+  // row stars keep marking the model alone.
+  const comboFavorites = favorites.filter((favorite) => (favorite.options?.length ?? 0) > 0);
+  const defaultSelection = useDefaultModel(props.environmentId).selection;
+  const toggleCombo = useToggleFavoriteCombo(props.environmentId);
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -468,7 +489,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       return favorites.length > 0 ? "favorites" : props.activeInstanceId;
     },
   );
-  const favoritesSet = new Set(favorites.map((fav) => providerModelKey(fav.provider, fav.model)));
+  const favoritesSet = new Set(
+    favorites
+      .filter((fav) => !fav.options?.length)
+      .map((fav) => providerModelKey(fav.provider, fav.model)),
+  );
   const [expandedLegacyInstances, setExpandedLegacyInstances] = useState(
     () =>
       new Set<ProviderInstanceId>(
@@ -529,6 +554,23 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     } else {
       onInstanceModelChange(instanceId, resolvedModel);
     }
+    return resolvedModel;
+  };
+
+  /** exowatt: personal-default. A saved combo picks its model and its effort. */
+  const handleComboSelect = (combo: {
+    instanceId: ProviderInstanceId;
+    slug: string;
+    options: ReadonlyArray<ProviderOptionSelection>;
+  }): string | null => {
+    if (getModelDisabledReason?.(combo.instanceId, combo.slug)) return null;
+    const options = modelOptionsByInstance.get(combo.instanceId);
+    const entry = instanceEntries.find((candidate) => candidate.instanceId === combo.instanceId);
+    if (!options || !entry) return null;
+    const resolvedModel = resolveSelectableModel(entry.driverKind, combo.slug, options);
+    if (!resolvedModel) return null;
+    if (props.onComboSelect) props.onComboSelect(combo.instanceId, resolvedModel, combo.options);
+    else onInstanceModelChange(combo.instanceId, resolvedModel);
     return resolvedModel;
   };
 
@@ -628,6 +670,39 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
+  const comboRows = comboFavorites.flatMap((favorite) => {
+    const model = flatModels.find(
+      (candidate) =>
+        candidate.instanceId === favorite.provider &&
+        candidate.slug === favorite.model &&
+        matchesLockedProvider(candidate),
+    );
+    if (!model) return [];
+    const options = favorite.options ?? [];
+    const models = entryByInstanceId.get(model.instanceId)?.models ?? [];
+    const combo = { instanceId: model.instanceId, model: model.slug, options };
+    return [
+      {
+        key: modelPickerComboKey(model.instanceId, model.slug, options),
+        model,
+        combo,
+        effortLabel: comboEffortLabel(models, model.slug, options),
+        isDefault:
+          defaultSelection !== null &&
+          isSameCombo(combo, defaultSelection, reasoningDescriptor(models, model.slug)),
+      },
+    ];
+  });
+  const visibleComboRows = selectedInstanceId === "favorites" && !isSearching ? comboRows : [];
+  const comboRowByKey = new Map(visibleComboRows.map((row) => [row.key, row] as const));
+  /** A favorite model alone is the default when the default names no effort. */
+  const isModelDefault = (instanceId: ProviderInstanceId, slug: string) => {
+    if (defaultSelection?.instanceId !== instanceId || defaultSelection.model !== slug) {
+      return false;
+    }
+    const effort = reasoningDescriptor(entryByInstanceId.get(instanceId)?.models ?? [], slug);
+    return !effort || !defaultSelection.options?.some((option) => option.id === effort.id);
+  };
   // exowatt: with the simple picker, each Phi instance lists tiers in place of its models.
   const simplePhiInstanceIds = new Set(
     simple
@@ -698,6 +773,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       }
     }
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
+    comboRows.forEach(() => addRow("favorites"));
     for (const row of allTierRows) {
       addRow(row.instanceId);
       if (row.heading !== null) {
@@ -836,6 +912,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   });
 
   const modelJumpModelKeys = [
+    ...visibleComboRows
+      .filter((row) => !getModelDisabledReason?.(row.model.instanceId, row.model.slug))
+      .map((row) => row.key),
     ...visibleTierRows
       .filter((row) => !getModelDisabledReason?.(row.instanceId, row.model.slug))
       .map((row) => row.key),
@@ -844,6 +923,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       .map((model) => modelPickerModelKey(model.instanceId, model.slug)),
   ].slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length);
   const allItemKeys = ((): string[] => [
+    ...comboRows.map((row) => row.key),
     ...allTierRows.map((row) => row.key),
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
     ...new Set(
@@ -856,7 +936,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const modelKeys = visibleModels.map((model) =>
       modelPickerModelKey(model.instanceId, model.slug),
     );
-    const tierKeys = visibleTierRows.map((row) => row.key);
+    const tierKeys = [
+      ...visibleComboRows.map((row) => row.key),
+      ...visibleTierRows.map((row) => row.key),
+    ];
     // The toggle trails the list, so expanding it reveals older models above it.
     return legacySection
       ? [...tierKeys, ...modelKeys, legacySection.key]
@@ -885,6 +968,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    defaultSelection,
     ...(simple ? { selectedTierKeys: selectedTierKeys.join("\n") } : {}),
   };
 
@@ -930,6 +1014,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
     const targetModelKey = modelJumpModelKeys[jumpIndex];
     if (!targetModelKey) {
+      return;
+    }
+    const comboRow = comboRowByKey.get(targetModelKey);
+    if (comboRow) {
+      if (handleComboSelect(parseModelPickerComboKey(comboRow.key)!) !== null) {
+        announce(
+          `Model: ${comboRow.model.name}${comboRow.effortLabel ? `, ${comboRow.effortLabel}` : ""}`,
+          "model-picker",
+        );
+      }
       return;
     }
     const tierRow = parseModelPickerTierKey(targetModelKey);
@@ -1019,6 +1113,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 ) ?? [...selectedModelKeySet].find((key) => !value.includes(key)))
               : value;
             if (typeof modelKey !== "string") {
+              return;
+            }
+            const combo = parseModelPickerComboKey(modelKey);
+            if (combo) {
+              handleComboSelect(combo);
               return;
             }
             const tierRow = parseModelPickerTierKey(modelKey);
@@ -1123,6 +1222,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     toggleLegacySection(legacyInstanceId);
                     return;
                   }
+                  const combo = parseModelPickerComboKey(highlightedModelKeyRef.current);
+                  if (combo) {
+                    handleComboSelect(combo);
+                    return;
+                  }
                   const tierRow = parseModelPickerTierKey(highlightedModelKeyRef.current);
                   if (tierRow) {
                     handleTierSelect(tierRow.instanceId, tierRow.tier, tierRow.slug);
@@ -1159,6 +1263,38 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         {legacySection.isExpanded ? "Show less" : "Show more"}
                       </span>
                     </ComboboxItem>
+                  );
+                }
+                const comboRow = comboRowByKey.get(modelKey);
+                if (comboRow) {
+                  const { model } = comboRow;
+                  return (
+                    <ModelListRow
+                      key={modelKey}
+                      index={index}
+                      itemKey={modelKey}
+                      slug={model.slug}
+                      name={model.name}
+                      subProvider={model.subProvider}
+                      instanceId={model.instanceId}
+                      driverKind={model.driverKind}
+                      providerDisplayName={model.instanceDisplayName}
+                      providerAccentColor={model.instanceAccentColor}
+                      acpRegistryAgentId={model.acpRegistryAgentId}
+                      acpRegistryIconUrl={model.acpRegistryIconUrl}
+                      effortLabel={comboRow.effortLabel}
+                      isDefault={comboRow.isDefault}
+                      isFavorite
+                      isSelected={false}
+                      favoriteStarOnHover
+                      showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
+                      unavailable={model.isUnavailable === true}
+                      jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
+                      disabledReason={
+                        getModelDisabledReason?.(model.instanceId, model.slug) ?? null
+                      }
+                      onToggleFavorite={() => toggleCombo(comboRow.combo, false)}
+                    />
                   );
                 }
                 const tierRow = tierRowByKey.get(modelKey);
@@ -1205,6 +1341,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                         : modelKey === activeModelKey
                     }
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
+                    isDefault={
+                      selectedInstanceId === "favorites" &&
+                      !isSearching &&
+                      isModelDefault(model.instanceId, model.slug)
+                    }
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}

@@ -407,7 +407,38 @@ export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 export const ModelFavorite = Schema.Struct({
   provider: ProviderInstanceId,
   model: TrimmedNonEmptyString,
+  /** exowatt: personal-default. A saved combo also names its options, such as the effort. */
+  options: Schema.optionalKey(ProviderOptionSelections),
 });
+export type ModelFavorite = typeof ModelFavorite.Type;
+
+/** exowatt: personal-default. A combo's options in one order; empty for a model alone. */
+export function modelFavoriteOptionsKey(
+  options: ReadonlyArray<{ readonly id: string; readonly value: unknown }> | undefined,
+): string {
+  if (!options || options.length === 0) return "";
+  return JSON.stringify(
+    options
+      .map((option) => [option.id, option.value] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
+
+/** exowatt: personal-default. The same saved model, or the same saved combo. */
+export function isSameModelFavorite(
+  a: Pick<ModelFavorite, "provider" | "model" | "options">,
+  b: Pick<ModelFavorite, "provider" | "model" | "options">,
+): boolean {
+  return (
+    a.provider === b.provider &&
+    a.model === b.model &&
+    modelFavoriteOptionsKey(a.options) === modelFavoriteOptionsKey(b.options)
+  );
+}
+
+/** exowatt: personal-default. Who set the default model: the person's own outlives P3 Cloud's. */
+export const DefaultModelSelectionSource = Schema.Literals(["person", "organization"]);
+export type DefaultModelSelectionSource = typeof DefaultModelSelectionSource.Type;
 export const ModelFavorites = Schema.Array(ModelFavorite);
 export const ProviderModelPreferences = Schema.Record(
   ProviderInstanceId,
@@ -1663,6 +1694,10 @@ export const ServerSettings = Schema.Struct({
   defaultModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** exowatt: personal-default. Null in files written before P3 recorded it. */
+  defaultModelSelectionSource: Schema.NullOr(DefaultModelSelectionSource).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   fallbackModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2118,6 +2153,8 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)),
   ),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  /** exowatt: personal-default. Omitted beside `defaultModelSelection`, the person set it. */
+  defaultModelSelectionSource: Schema.optionalKey(Schema.NullOr(DefaultModelSelectionSource)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
