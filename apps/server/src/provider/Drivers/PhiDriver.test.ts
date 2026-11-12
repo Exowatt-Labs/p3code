@@ -19,6 +19,7 @@ import {
   filterPhiModels,
   PHI_PROVIDER_FLAVOR,
   phiModelLimitKey,
+  clampPhiThinkingLevel,
   selectPhiModels,
   withAllowedPhiModels,
   withPhiRecommendation,
@@ -187,15 +188,26 @@ describe("Phi model policy", () => {
             : [],
         ),
       ]);
-    // Opus runs at Phi's level; Sonnet has no High, so Phi picks its level itself.
+    // Opus runs at Phi's level; Sonnet has no High and nothing above it, so Phi drops to Medium.
     assert.deepEqual(defaults(withPicker({ high: "high" })), [
       ["exowatt/opus", ["high"]],
-      ["exowatt/sonnet", []],
+      ["exowatt/sonnet", ["medium"]],
     ]);
     assert.deepEqual(defaults(policy), [
       ["exowatt/opus", []],
       ["exowatt/sonnet", []],
     ]);
+  });
+
+  it("clamps a thinking level the way Phi does", () => {
+    const claude = ["off", "minimal", "low", "medium", "high", "max"];
+    // Phi's default Extra High on a model without it runs at Max, the next level up.
+    assert.equal(clampPhiThinkingLevel("xhigh", claude), "max");
+    assert.equal(clampPhiThinkingLevel("high", claude), "high");
+    assert.equal(clampPhiThinkingLevel("max", ["low", "medium", "high"]), "high");
+    assert.equal(clampPhiThinkingLevel("minimal", ["low", "high"]), "low");
+    assert.equal(clampPhiThinkingLevel("turbo", claude), undefined);
+    assert.equal(clampPhiThinkingLevel("high", []), undefined);
   });
 
   it("runs a disallowed selection on the organization's default model", () => {

@@ -236,11 +236,32 @@ const phiThinkingDescriptor = (model: ServerProviderModel | undefined) =>
       descriptor.id === PHI_THINKING_OPTION_ID && descriptor.type === "select",
   );
 
+/** Phi's thinking levels, lowest to highest (phi `packages/ai/src/models.ts`). */
+const PHI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/**
+ * The level Phi runs a model at when asked for `level`: Phi's `clampThinkingLevel`, which takes
+ * `level` when the model has it, else the nearest higher level it has, else the nearest lower one.
+ */
+export function clampPhiThinkingLevel(
+  level: string,
+  available: ReadonlyArray<string>,
+): string | undefined {
+  if (available.includes(level)) return level;
+  const index = PHI_THINKING_LEVELS.indexOf(level);
+  if (index === -1) return undefined;
+  const higher = PHI_THINKING_LEVELS.slice(index + 1).find((id) => available.includes(id));
+  if (higher !== undefined) return higher;
+  return PHI_THINKING_LEVELS.slice(0, index)
+    .toReversed()
+    .find((id) => available.includes(id));
+}
+
 /**
  * exowatt: the Phi models P3 offers (`filterPhiModels`). With the simple picker each also marks
  * the thinking level it runs at before anyone picks one, so the picker shows its tier: Phi has one
- * default level and keeps it on a model switch when the model has it, but discovery marks it only
- * on Phi's own default model.
+ * default level and applies it to every model, clamped to the levels that model has
+ * (`clampPhiThinkingLevel`), but discovery marks it only on Phi's own default model.
  */
 export function selectPhiModels(
   models: ReadonlyArray<ServerProviderModel>,
@@ -255,15 +276,16 @@ export function selectPhiModels(
   if (level === undefined) return offered;
   return offered.map((model) => {
     const descriptor = phiThinkingDescriptor(model);
-    if (
-      descriptor === undefined ||
-      descriptor.options.some((option) => option.isDefault) ||
-      !descriptor.options.some((option) => option.id === level)
-    ) {
+    if (descriptor === undefined || descriptor.options.some((option) => option.isDefault)) {
       return model;
     }
+    const runs = clampPhiThinkingLevel(
+      level,
+      descriptor.options.map((option) => option.id),
+    );
+    if (runs === undefined) return model;
     const options = descriptor.options.map((option) =>
-      option.id === level ? { ...option, isDefault: true } : option,
+      option.id === runs ? { ...option, isDefault: true } : option,
     );
     return {
       ...model,
