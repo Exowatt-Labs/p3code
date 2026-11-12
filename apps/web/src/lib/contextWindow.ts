@@ -9,6 +9,8 @@ type ContextWindowCost = NonNullable<ContextWindowSnapshot["cost"]>;
 /** exowatt: the meter snapshot plus the cost of the latest priced turn, when the turn before it was priced too. */
 export type ContextWindowSnapshotWithCost = ContextWindowSnapshot & {
   readonly lastTurnCost?: ContextWindowCost | null;
+  /** exowatt: the provider priced the session at exactly $0, i.e. its model has no price table entry. */
+  readonly costUnpriced?: boolean;
 };
 
 /**
@@ -35,8 +37,10 @@ export function withProviderTurnCost(
     if (latest === undefined || usage.updatedAt >= latest.usage.updatedAt) latest = { turn, usage };
   }
   const totalUsd = latest?.usage.costUsd;
-  // A zero total usually means the model has no price table entry, not a free session.
-  if (latest === undefined || totalUsd === undefined || totalUsd === 0) return snapshot;
+  if (latest === undefined || totalUsd === undefined) return snapshot;
+  // A zero total means the model has no price table entry, not a free session. Say so instead
+  // of hiding the line, or the hover looks like the cost feature disappeared.
+  if (totalUsd === 0) return { ...snapshot, costUnpriced: true };
   const { providerThreadId, ordinal } = latest.turn;
   const previousUsd =
     ordinal === 1
