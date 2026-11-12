@@ -83,9 +83,14 @@ const serveB = (descriptor: ExecutionEnvironmentDescriptor) =>
 const makeA = (
   descriptor: ExecutionEnvironmentDescriptor,
   secrets?: typeof ServerSecretStore.layer,
+  tailnetPeers: ReadonlyArray<string> = [],
+  httpClient?: Layer.Layer<HttpClient.HttpClient>,
 ) =>
-  layerLinkingEnvironment(descriptor, secrets).pipe(
+  layerLinkingEnvironment(descriptor, secrets, undefined, httpClient).pipe(
     Layer.build,
+    Effect.provideService(PeerLinks.TailnetPeerCheck, (host) =>
+      Effect.succeed(tailnetPeers.includes(host)),
+    ),
     Effect.map((context) => ({
       links: Context.get(context, PeerLinks.PeerLinks),
       peer: Context.get(context, PeerMcpClient.PeerMcpClient),
@@ -623,8 +628,9 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
         })
         .pipe(Effect.flip);
       expect(failed.reason).toBe("unreachable");
+      // Each address says why it was not Box.
       expect(failed.message).toBe(
-        `This environment could not reach Box at ${impostor.url}, http://192.168.1.20:3773.`,
+        `This environment could not reach Box. ${impostor.url} answered as Impostor, another environment. http://192.168.1.20:3773 is plain http, which would send the link's credentials unencrypted. Use its https address, or its Tailscale address.`,
       );
       expect(yield* a.links.list).toEqual([]);
       expect(yield* linkedSessions(impostor)).toEqual([]);
@@ -641,6 +647,81 @@ it.effect("linking a picked machine that answers nowhere names it and links noth
         .pipe(Effect.flip);
       expect(refused.message).toContain("could not reach Box");
       expect(refused.message).toContain("plain http");
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "sends a pairing code over plain http to a 100.64.0.0/10 address only when this machine's Tailscale lists it as a peer",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const b = yield* serveB(box);
+        const tailnetAddress = "http://100.114.47.109:3773";
+        // Tailscale would carry that address to B; here each request to it goes to B's socket,
+        // and the paths are recorded.
+        const sent: Array<string> = [];
+        const fetch = yield* FetchHttpClient.Fetch;
+        const viaTailnet = FetchHttpClient.layer.pipe(
+          Layer.provide(
+            Layer.succeed(FetchHttpClient.Fetch, (input, init) => {
+              const url = input instanceof Request ? input.url : input.toString();
+              if (!url.startsWith(tailnetAddress)) return fetch(input, init);
+              sent.push(new URL(url).pathname);
+              return fetch(b.url + url.slice(tailnetAddress.length), init);
+            }),
+          ),
+        );
+        const pairing = yield* b.auth.issuePairingCredential();
+        const link = (a: Effect.Success<ReturnType<typeof makeA>>) =>
+          a.links
+            .link({
+              url: tailnetAddress,
+              pairingCode: pairing.credential,
+              access: "auto",
+              expectedEnvironmentId: box.environmentId,
+              expectedLabel: "Box",
+            })
+            .pipe(Effect.flip);
+
+        // Carrier-grade NAT shares the range, so the address alone is not enough.
+        const stranger = yield* link(yield* makeA(laptop, undefined, [], viaTailnet));
+        expect(stranger.message).toBe(
+          "This environment could not reach Box. http://100.114.47.109:3773 is plain http, and this machine's Tailscale does not list 100.114.47.109 as a peer, so its credentials could travel unencrypted.",
+        );
+        expect(sent).toEqual([]);
+
+        // A peer this machine's Tailscale lists is probed and gets the pairing code. (B then
+        // refuses the sign-in: it names the resource by the Host header, which the redirect to
+        // its socket changes and Tailscale would not.)
+        const peer = yield* link(yield* makeA(laptop, undefined, ["100.114.47.109"], viaTailnet));
+        expect(sent).toEqual([
+          "/.well-known/t3/environment",
+          "/oauth/mcp/register",
+          "/oauth/mcp/decision",
+        ]);
+        expect(peer.message).toContain(`only issues tokens for ${b.url}/mcp`);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a picked machine whose only answers come from this environment says so", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const self = yield* serveApart(laptop);
+      const a = yield* makeA(laptop);
+      const failed = yield* a.links
+        .link({
+          url: self.url,
+          pairingCode: "unused",
+          access: "auto",
+          expectedEnvironmentId: box.environmentId,
+          expectedLabel: "Box",
+        })
+        .pipe(Effect.flip);
+      expect(failed.message).toBe(
+        `This environment could not reach Box. ${self.url} is this environment.`,
+      );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

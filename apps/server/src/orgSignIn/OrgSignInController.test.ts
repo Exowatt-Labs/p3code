@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - drives the sign-in against a temporary home directory.
 import * as NodeCrypto from "node:crypto";
+import { parse as parseJsonc } from "jsonc-parser";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -25,6 +26,7 @@ import {
 import { orgCredentialOverlay } from "./OrgSignInEnvironment.ts";
 import {
   decodeBootstrap,
+  ensureGatewayProvider,
   ensureModelPickerReasoning,
   keychainKeyRef,
   type OrgSignInHost,
@@ -562,6 +564,130 @@ describe("OrgSignInController", () => {
       defaultModel: "x",
       theme: "dark",
     });
+  });
+
+  it("reads and edits phi's commented models.json and settings.json, keeping the comments", async () => {
+    const harness = await makeHarness();
+    await NodeFSP.mkdir(harness.agentDir, { recursive: true });
+    const modelsPath = NodePath.join(harness.agentDir, "models.json");
+    const settingsPath = NodePath.join(harness.agentDir, "settings.json");
+    // Phi reads both as JSONC: comments and trailing commas are valid.
+    await NodeFSP.writeFile(
+      modelsPath,
+      [
+        "// Thin local-only overlay over the org catalog.",
+        "{",
+        '  "providers": {',
+        '    "local": { "baseUrl": "http://127.0.0.1:8080", "models": [{ "id": "dsv4" }] }, // test box',
+        "  },",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    await NodeFSP.writeFile(settingsPath, '{\n  // mine\n  "theme": "dark",\n}\n');
+
+    const status = await signIn(harness);
+    expect(status.error).toBeNull();
+
+    const models = await NodeFSP.readFile(modelsPath, "utf8");
+    expect(models).toContain("// Thin local-only overlay over the org catalog.");
+    expect(models).toContain("// test box");
+    expect(parseJsonc(models)).toEqual({
+      providers: {
+        local: { baseUrl: "http://127.0.0.1:8080", models: [{ id: "dsv4" }] },
+        acme: {
+          name: "Acme Gateway",
+          baseUrl: "http://127.0.0.1:9/gateway",
+          api: "openai-completions",
+          authHeader: true,
+          models: [{ id: "opus" }, { id: "sonnet" }],
+        },
+      },
+    });
+    const settings = await NodeFSP.readFile(settingsPath, "utf8");
+    expect(settings).toContain("// mine");
+    expect(parseJsonc(settings)).toEqual({
+      theme: "dark",
+      defaultProvider: "acme",
+      defaultModel: "opus",
+    });
+  });
+
+  it("keeps comments inside the provider it updates in phi's models.json", async () => {
+    const harness = await makeHarness();
+    const host = await harness.deps.host();
+    await NodeFSP.mkdir(harness.agentDir, { recursive: true });
+    const modelsPath = NodePath.join(harness.agentDir, "models.json");
+    await NodeFSP.writeFile(
+      modelsPath,
+      [
+        "{",
+        '  "providers": {',
+        '    "acme": {',
+        "      // the gateway, moved in October",
+        '      "baseUrl": "https://old.example",',
+        '      "models": [',
+        "        // my long-context opus",
+        '        { "id": "opus", "contextWindow": 1000000 },',
+        '        { "id": "kimi" }, // no effort',
+        "      ],",
+        "    },",
+        "  },",
+        "}",
+        "",
+      ].join("\n"),
+    );
+
+    await ensureGatewayProvider(host, {
+      provider: "acme",
+      name: "Acme Gateway",
+      baseUrl: "https://gw.example",
+      models: ["opus", "kimi", "sonnet"],
+    });
+    const tiers = { low: "low", high: "high" };
+    expect(
+      await ensureModelPickerReasoning(host, {
+        efforts: ["low", "high"],
+        models: [
+          { slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: tiers },
+          { slug: "acme/haiku", label: "Haiku", vendor: "anthropic", efforts: tiers },
+        ],
+      }),
+    ).toBe(true);
+
+    const text = await NodeFSP.readFile(modelsPath, "utf8");
+    for (const comment of [
+      "// the gateway, moved in October",
+      "// my long-context opus",
+      "// no effort",
+    ]) {
+      expect(text).toContain(comment);
+    }
+    expect(parseJsonc(text)).toEqual({
+      providers: {
+        acme: {
+          baseUrl: "https://gw.example",
+          models: [
+            {
+              id: "opus",
+              contextWindow: 1_000_000,
+              reasoning: true,
+              thinkingLevelMap: { low: "low", high: "high" },
+            },
+            { id: "kimi" },
+            { id: "sonnet" },
+            { id: "haiku", reasoning: true, thinkingLevelMap: { low: "low", high: "high" } },
+          ],
+        },
+      },
+    });
+    // Nothing left to change: no write.
+    expect(
+      await ensureModelPickerReasoning(host, {
+        efforts: ["low", "high"],
+        models: [{ slug: "acme/opus", label: "Opus", vendor: "anthropic", efforts: tiers }],
+      }),
+    ).toBe(false);
   });
 
   it("decodes a bootstrap from a P3 Cloud too old to send a policy", () => {

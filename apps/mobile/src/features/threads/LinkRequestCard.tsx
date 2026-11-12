@@ -412,8 +412,9 @@ function LinkRequestSheet(props: {
                   spellCheck={false}
                 />
                 <Text className="font-sans text-xs text-foreground-muted">
-                  Create a link on {targetName}: Settings → Connections → Create link, then paste
-                  its code here.
+                  In a T3 Code app already connected to {targetName}, open Settings → Sharing &
+                  access → Create link, then paste its code here. Opening its address in a new
+                  browser asks to pair instead.
                 </Text>
               </View>
             )}

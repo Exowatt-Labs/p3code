@@ -347,6 +347,43 @@ export const readTailscaleExitNode = readTailscaleOutput("status", ["status", "-
   Effect.flatMap(parseTailscaleExitNode),
 );
 
+const TailscalePeersJson = Schema.Struct({
+  Peer: Schema.optional(
+    Schema.Record(Schema.String, Schema.Struct({ TailscaleIPs: Schema.optional(Schema.Unknown) })),
+  ),
+});
+
+const decodeTailscalePeersJson = Schema.decodeEffect(Schema.fromJsonString(TailscalePeersJson));
+
+/**
+ * The Tailscale IPv4 addresses of this node's tailnet peers. Traffic to one of
+ * them travels inside Tailscale's tunnel, which a bare 100.64.0.0/10 address
+ * cannot show on its own: carrier-grade NAT shares that range.
+ */
+export const parseTailscalePeerIpv4Addresses = (
+  rawStatusJson: string,
+): Effect.Effect<ReadonlySet<string>, TailscaleStatusParseError> =>
+  decodeTailscalePeersJson(rawStatusJson).pipe(
+    Effect.mapError((cause) => new TailscaleStatusParseError({ cause })),
+    Effect.map((parsed) => {
+      const addresses = new Set<string>();
+      for (const peer of Object.values(parsed.Peer ?? {})) {
+        if (!Array.isArray(peer.TailscaleIPs)) continue;
+        for (const address of peer.TailscaleIPs) {
+          if (typeof address === "string" && isTailscaleIpv4Address(address)) {
+            addresses.add(address);
+          }
+        }
+      }
+      return addresses;
+    }),
+  );
+
+export const readTailscalePeerIpv4Addresses = readTailscaleOutput("status", [
+  "status",
+  "--json",
+]).pipe(Effect.flatMap(parseTailscalePeerIpv4Addresses));
+
 const TailscalePrefsJson = Schema.Struct({
   RunSSH: Schema.optional(Schema.Unknown),
   WantRunning: Schema.optional(Schema.Unknown),

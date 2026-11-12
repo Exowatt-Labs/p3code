@@ -35,6 +35,7 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
     Effect.flatMap(run),
     Effect.provide(
       PeerLinks.layer.pipe(
+        Layer.provide(PeerLinks.layerTailnetPeerCheck),
         Layer.provide(
           Layer.mergeAll(
             ServerSecretStore.layer,

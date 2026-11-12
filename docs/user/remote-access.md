@@ -354,6 +354,12 @@ and the access, then approve.
   outside agent. Revoke it there to end it. **Forget** on this machine only
   removes it here.
 - Links last 30 days. Link again with a new pairing code to renew one.
+- The pairing code and the link's token go only over https, to this machine, or
+  over Tailscale. A plain-`http` Tailscale IP (`100.x.y.z`) counts when this
+  machine's own Tailscale lists it as a peer. A MagicDNS name (`*.ts.net`) works
+  only where this machine resolves MagicDNS; on a server running Tailscale with
+  `--accept-dns=false`, the link uses the peer's Tailscale IP. When no address
+  works, the error says why for each one.
 
 An agent can also hand a task to a linked machine with `delegate_task`: it runs
 there as an ordinary thread, in the project with the same repository (or the
