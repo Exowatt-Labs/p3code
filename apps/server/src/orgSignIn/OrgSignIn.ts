@@ -7,7 +7,12 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
-import { OrgSignInError, type OrgSignInStatus, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  OrgSignInError,
+  type OrgSignInStartInput,
+  type OrgSignInStatus,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -46,17 +51,20 @@ export class OrgSignIn extends Context.Service<
       never,
       Scope.Scope
     >;
-    readonly start: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
+    readonly start: (input: OrgSignInStartInput) => Effect.Effect<OrgSignInStatus, OrgSignInError>;
     readonly cancel: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
     readonly refresh: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
     readonly signOut: () => Effect.Effect<OrgSignInStatus, OrgSignInError>;
   }
 >()("t3/orgSignIn/OrgSignIn") {}
 
-const command = (operation: string, run: () => Promise<OrgSignInStatus>) =>
-  Effect.fn(`OrgSignIn.${operation}`)(function* () {
+const command = <A extends ReadonlyArray<unknown>>(
+  operation: string,
+  run: (...args: A) => Promise<OrgSignInStatus>,
+) =>
+  Effect.fn(`OrgSignIn.${operation}`)(function* (...args: A) {
     return yield* Effect.tryPromise({
-      try: run,
+      try: () => run(...args),
       catch: (cause) =>
         new OrgSignInError({
           operation,
@@ -182,7 +190,7 @@ const make = Effect.gen(function* () {
   const signIn = OrgSignIn.of({
     status,
     subscribeStatus: subscribeBeforeSnapshotWithoutMutex(changes, status),
-    start: command("start", () => controller.start()),
+    start: command("start", (input: OrgSignInStartInput) => controller.start(input)),
     cancel: command("cancel", () => controller.cancel()),
     refresh: command("refresh", () => controller.refresh()),
     signOut: command("signOut", () => controller.signOut()),

@@ -22,7 +22,7 @@ import {
   sameOrgPolicy,
   storedOrgPolicy,
 } from "../orgSignIn/OrgSignInController.ts";
-import { restrictModelPicker } from "../orgSignIn/orgSignInMachine.ts";
+import { restrictDefaultEfforts, restrictModelPicker } from "../orgSignIn/orgSignInMachine.ts";
 import * as ManagedPolicy from "./ManagedPolicy.ts";
 import * as ManagedProviders from "./managedProviders.ts";
 
@@ -96,9 +96,14 @@ export function composeManagedPolicy(
     phiModels === undefined
       ? limits.allowedModels
       : { ...limits.allowedModels, [PHI]: phiModels as NonEmpty<string> };
-  // The simple picker lists only models both policies allow; with none left, the regular one.
+  // The simple picker (the regular one when none is left) and the default efforts cover only
+  // models both policies allow.
   const picker = org.policy.modelPicker;
   const phiModelPicker = picker === null ? null : restrictModelPicker(picker, phiModels ?? null);
+  const phiDefaultEfforts = restrictDefaultEfforts(
+    org.policy.defaultEfforts ?? {},
+    phiModels ?? null,
+  );
 
   // The machine's limits were checked when the policy loaded and the organization's drivers are
   // known ones, so this is valid; the machine's own overlay is the safe answer if it is not.
@@ -127,6 +132,7 @@ export function composeManagedPolicy(
           ...(allowedModels === undefined ? {} : { allowedModels }),
           orgAllowedDrivers: orgDrivers,
           ...(phiModelPicker === null ? {} : { phiModelPicker }),
+          ...(Object.keys(phiDefaultEfforts).length === 0 ? {} : { phiDefaultEfforts }),
         },
       },
     },

@@ -49,19 +49,22 @@ describe("resolveP3CloudProfile", () => {
     ).toMatchObject({ name: "grace@example.com", initials: "G" });
   });
 
-  it("offers to connect when signed out, and while the browser sign-in is open", () => {
-    expect(resolveP3CloudProfile(status({ phase: "signed-out" }))).toEqual({
-      kind: "signed-out",
-      connecting: false,
-    });
+  it("offers to connect when signed out, and shows the sign-in in progress", () => {
+    expect(resolveP3CloudProfile(status({ phase: "signed-out" }))).toEqual({ kind: "signed-out" });
+    expect(
+      resolveP3CloudProfile(status({ phase: "waiting", flow: "browser", verifyUrl: "https://x" })),
+    ).toEqual({ kind: "waiting", code: null });
+    // The code flow, and a server from before the browser flow.
+    expect(
+      resolveP3CloudProfile(status({ phase: "waiting", flow: "code", userCode: "ABCD-EFGH" })),
+    ).toEqual({ kind: "waiting", code: "ABCD-EFGH" });
     expect(resolveP3CloudProfile(status({ phase: "waiting", userCode: "ABCD-EFGH" }))).toEqual({
-      kind: "signed-out",
-      connecting: true,
+      kind: "waiting",
+      code: "ABCD-EFGH",
     });
-    expect(resolveP3CloudProfile(status({ phase: "setting-up" }))).toEqual({
-      kind: "signed-out",
-      connecting: true,
-    });
+    expect(
+      resolveP3CloudProfile(status({ phase: "setting-up", progress: "Installing bundles…" })),
+    ).toEqual({ kind: "setting-up", progress: "Installing bundles…" });
   });
 
   it("keeps the person and marks pending approval", () => {

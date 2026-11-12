@@ -33,6 +33,8 @@ const DeviceStart = Schema.Struct({
   verify_url: Schema.String,
   interval: Schema.Number,
   expires_in: Schema.Number,
+  /** exowatt: where the browser signs in and comes straight back; absent from older servers. */
+  authorize_url: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const DevicePoll = Schema.Struct({
@@ -72,6 +74,8 @@ const BootstrapPolicy = Schema.Struct({
    * picker, never a failed sign-in.
    */
   model_picker: Schema.optional(Schema.Unknown),
+  /** Per model, the effort it starts at, read by `decodeDefaultEfforts` as leniently. */
+  default_efforts: Schema.optional(Schema.Unknown),
 });
 
 // exowatt: the simple model picker (contract v1, tiers v2). Only `view: "simple"` exists.
@@ -199,6 +203,68 @@ export function restrictModelPicker(
   };
 }
 
+// exowatt: the organization's default effort per model.
+
+/** A model's default Phi thinking level, with the gateway effort per level for phi's models.json. */
+export interface PhiDefaultEffort {
+  readonly level: string;
+  readonly efforts: Readonly<Record<string, string>>;
+}
+
+const DefaultEffortWire = Schema.Struct({
+  level: Schema.String,
+  efforts: Schema.Record(Schema.String, Schema.Unknown),
+});
+const decodeDefaultEffortsWire = Schema.decodeUnknownOption(
+  Schema.Record(Schema.String, Schema.Unknown),
+);
+const decodeDefaultEffortWire = Schema.decodeUnknownOption(DefaultEffortWire);
+
+const isPhiModelSlug = (slug: string) => {
+  const slash = slug.indexOf("/");
+  return (
+    MODEL_ID.test(slug) &&
+    slash > 0 &&
+    slash < slug.length - 1 &&
+    PROVIDER_ID.test(slug.slice(0, slash))
+  );
+};
+
+/**
+ * The bootstrap's `default_efforts`, keeping the models with a Phi level and an efforts map (only
+ * its usable entries). Anything malformed is left out, so it never fails a sign-in.
+ */
+export function decodeDefaultEfforts(raw: unknown): Record<string, PhiDefaultEffort> {
+  const entries = Option.getOrNull(decodeDefaultEffortsWire(raw)) ?? {};
+  const kept: Record<string, PhiDefaultEffort> = {};
+  for (const [slug, value] of Object.entries(entries)) {
+    const entry = Option.getOrNull(decodeDefaultEffortWire(value));
+    if (entry === null || !isPhiModelSlug(slug) || !PHI_THINKING_LEVELS.has(entry.level)) continue;
+    kept[slug] = {
+      level: entry.level,
+      efforts: Object.fromEntries(
+        Object.entries(entry.efforts).filter(
+          (pair): pair is [string, string] =>
+            PHI_THINKING_LEVELS.has(pair[0]) &&
+            typeof pair[1] === "string" &&
+            GATEWAY_EFFORT.test(pair[1]),
+        ),
+      ),
+    };
+  }
+  return kept;
+}
+
+/** The default efforts for only the models `allowed` lists (all of them when null). */
+export function restrictDefaultEfforts<A>(
+  efforts: Readonly<Record<string, A>>,
+  allowed: ReadonlyArray<string> | null,
+): Record<string, A> {
+  return Object.fromEntries(
+    Object.entries(efforts).filter(([slug]) => allowed === null || allowed.includes(slug)),
+  );
+}
+
 const Bootstrap = Schema.Struct({
   status: Schema.Literals(["ready", "pending_approval"]),
   message: Schema.optional(Schema.NullOr(Schema.String)),
@@ -294,8 +360,13 @@ async function connectPost(
   if (!response.ok) {
     let detail = `The sign-in server answered ${response.status}.`;
     try {
-      const parsed = JSON.parse(text) as { detail?: unknown };
-      if (typeof parsed.detail === "string" && parsed.detail.length > 0) detail = parsed.detail;
+      const parsed = JSON.parse(text) as { detail?: unknown; error?: unknown };
+      // FastAPI's `detail`, or an OAuth-style `error` (the code exchange), top level or inside it.
+      const nested = isObject(parsed.detail) ? parsed.detail.error : undefined;
+      const reason = [parsed.detail, parsed.error, nested].find(
+        (value): value is string => typeof value === "string" && value.length > 0,
+      );
+      if (reason !== undefined) detail = reason;
     } catch {
       // Not JSON (an edge's HTML page): the status line says enough.
     }
@@ -312,6 +383,23 @@ export const startDeviceFlow = async (connectUrl: string, deviceName: string) =>
 export const pollDeviceFlow = async (connectUrl: string, deviceCode: string) =>
   decodeDevicePoll(
     await connectPost(connectUrl, "/api/auth/device/poll", { device_code: deviceCode }),
+  );
+
+/**
+ * exowatt: trade the code the browser brought back to this machine's loopback listener for the
+ * token, with the PKCE verifier only this machine holds. Answers like an approved device poll.
+ */
+export const exchangeAuthorizationCode = async (
+  connectUrl: string,
+  input: { readonly code: string; readonly codeVerifier: string; readonly redirectUri: string },
+) =>
+  decodeDevicePoll(
+    await connectPost(connectUrl, "/api/auth/device/poll", {
+      grant_type: "authorization_code",
+      code: input.code,
+      code_verifier: input.codeVerifier,
+      redirect_uri: input.redirectUri,
+    }),
   );
 
 export const fetchBootstrap = async (
@@ -734,32 +822,45 @@ export async function ensureGatewayProvider(
 }
 
 /**
- * exowatt: Phi sends an effort only for a `reasoning` model, and `max` only through its
- * `thinkingLevelMap`, so picker models that take effort get both (other map keys stay). A
- * bundle-only model is copied first, since models.json outranks bundles. Writes only on a change.
+ * exowatt: Phi sends an effort only for a `reasoning` model, and `max` only via `thinkingLevelMap`,
+ * so picker models that take effort and models with a default effort get both (other map keys
+ * stay). A bundle-only model is copied first, since models.json outranks bundles. Writes only on
+ * a change, and reads nothing without a picker or default efforts.
  */
 export async function ensureModelPickerReasoning(
   host: OrgSignInHost,
-  picker: ManagedPhiModelPicker,
+  picker: ManagedPhiModelPicker | null,
+  defaultEfforts: Readonly<Record<string, PhiDefaultEffort>> = {},
 ): Promise<boolean> {
+  const levelsBySlug = new Map<string, Record<string, string>>();
+  const want = (slug: string, levels: Readonly<Record<string, string>>) =>
+    levelsBySlug.set(slug, { ...levelsBySlug.get(slug), ...levels });
+  for (const model of picker?.models ?? []) {
+    if (model.efforts === null) continue;
+    want(
+      model.slug,
+      Object.fromEntries(
+        (picker?.efforts ?? []).flatMap((tier) => {
+          const effort = model.efforts?.[tier];
+          return effort === undefined ? [] : [[tier, effort] as const];
+        }),
+      ),
+    );
+  }
+  for (const [slug, entry] of Object.entries(defaultEfforts)) want(slug, entry.efforts);
+  if (levelsBySlug.size === 0) return false;
+
   const path = modelsPath(host);
   const raw = await readJsonText(path);
   const config = parseJsonObject(path, raw);
   const providers = isObject(config.providers) ? config.providers : {};
   const edits: JsonEdit[] = [];
-  const wanted = new Map<
-    string,
-    Array<{ id: string; efforts: Readonly<Record<string, string>> }>
-  >();
-  for (const model of picker.models) {
-    if (model.efforts === null) continue;
-    const slash = model.slug.indexOf("/");
-    const provider = model.slug.slice(0, slash);
+  const wanted = new Map<string, Array<{ id: string; levels: Readonly<Record<string, string>> }>>();
+  for (const [slug, levels] of levelsBySlug) {
+    const slash = slug.indexOf("/");
+    const provider = slug.slice(0, slash);
     if (slash <= 0 || !PROVIDER_ID.test(provider)) continue;
-    wanted.set(provider, [
-      ...(wanted.get(provider) ?? []),
-      { id: model.slug.slice(slash + 1), efforts: model.efforts },
-    ]);
+    wanted.set(provider, [...(wanted.get(provider) ?? []), { id: slug.slice(slash + 1), levels }]);
   }
   for (const [provider, targets] of wanted) {
     const entry = providers[provider];
@@ -777,16 +878,11 @@ export async function ensureModelPickerReasoning(
         const entryAt: JSONPath = [...at, "models", index];
         if (current.reasoning !== true)
           edits.push({ path: [...entryAt, "reasoning"], value: true });
-        const wantedLevels: Record<string, string> = {};
-        for (const tier of picker.efforts) {
-          const effort = target.efforts[tier];
-          if (effort !== undefined) wantedLevels[tier] = effort;
-        }
         const levels = current.thinkingLevelMap;
         if (!isObject(levels)) {
-          edits.push({ path: [...entryAt, "thinkingLevelMap"], value: wantedLevels });
+          edits.push({ path: [...entryAt, "thinkingLevelMap"], value: target.levels });
         } else {
-          for (const [tier, effort] of Object.entries(wantedLevels)) {
+          for (const [tier, effort] of Object.entries(target.levels)) {
             if (levels[tier] !== effort) {
               edits.push({ path: [...entryAt, "thinkingLevelMap", tier], value: effort });
             }
@@ -795,11 +891,10 @@ export async function ensureModelPickerReasoning(
         continue;
       }
       const base = fromBundles.get(target.id) ?? { id: target.id };
-      const thinkingLevelMap = isObject(base.thinkingLevelMap) ? { ...base.thinkingLevelMap } : {};
-      for (const tier of picker.efforts) {
-        const effort = target.efforts[tier];
-        if (effort !== undefined) thinkingLevelMap[tier] = effort;
-      }
+      const thinkingLevelMap = {
+        ...(isObject(base.thinkingLevelMap) ? base.thinkingLevelMap : {}),
+        ...target.levels,
+      };
       added.push({ ...base, reasoning: true, thinkingLevelMap });
     }
     if (added.length === 0) continue;

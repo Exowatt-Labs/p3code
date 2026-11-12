@@ -1,7 +1,8 @@
 /**
  * "Sign in with <organization>": the managed policy's `organization.connectUrl` names a server
- * that signs a person in with a device code and then hands this machine its setup (a gateway
- * key for Phi, hub bundles, MCP servers, a default model). The status never carries a secret.
+ * that signs a person in through the browser (straight back to this machine, or with a device
+ * code) and then hands this machine its setup (a gateway key for Phi, hub bundles, MCP servers,
+ * a default model). The status never carries a secret.
  */
 import * as Schema from "effect/Schema";
 
@@ -27,13 +28,31 @@ export const OrgSignInPerson = Schema.Struct({
 });
 export type OrgSignInPerson = typeof OrgSignInPerson.Type;
 
+/**
+ * exowatt: how a `waiting` sign-in finishes. `browser`: the sign-in server sends the browser
+ * straight back to this machine, no code. `code`: the person approves a code in the browser.
+ */
+export const OrgSignInFlow = Schema.Literals(["browser", "code"]);
+export type OrgSignInFlow = typeof OrgSignInFlow.Type;
+
+export const OrgSignInStartInput = Schema.Struct({
+  /**
+   * exowatt: the browser the client opens runs on the server's machine (the desktop app and its
+   * own server), so sign-in may finish in one click. Absent or false: the code flow.
+   */
+  loopback: Schema.optionalKey(Schema.Boolean),
+});
+export type OrgSignInStartInput = typeof OrgSignInStartInput.Type;
+
 export const OrgSignInStatus = Schema.Struct({
   phase: OrgSignInPhase,
   organization: Schema.NullOr(Schema.String),
-  /** The code the person checks on the approval page while `waiting`. */
+  /** The code the person checks on the approval page while `waiting`; null in the browser flow. */
   userCode: Schema.NullOr(Schema.String),
-  /** The approval page to open in the system browser while `waiting`. */
+  /** The sign-in page to open in the system browser while `waiting`. */
   verifyUrl: Schema.NullOr(Schema.String),
+  /** exowatt: how the `waiting` sign-in finishes; absent from servers before the browser flow. */
+  flow: Schema.optionalKey(OrgSignInFlow),
   expiresAt: Schema.NullOr(Schema.String),
   person: Schema.NullOr(OrgSignInPerson),
   tier: Schema.NullOr(Schema.String),

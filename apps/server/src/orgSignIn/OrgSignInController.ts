@@ -12,23 +12,34 @@ import {
   managedOrganizationName,
   type ManagedPolicyDocument,
   type OrgSignInPerson,
+  type OrgSignInStartInput,
   type OrgSignInStatus,
 } from "@t3tools/contracts";
 
 import {
+  type LoopbackCallback,
+  type LoopbackListener,
+  type LoopbackOutcome,
+  openLoopbackListener,
+  usableAuthorizeUrl,
+} from "./orgSignInLoopback.ts";
+import {
   type Bootstrap,
   ConnectHttpError,
+  decodeDefaultEfforts,
   decodeModelPicker,
   ensureGatewayProvider,
   ensureModelPickerReasoning,
   ensureHubLogin,
   ensurePhi,
   ensurePhiDefaultModel,
+  exchangeAuthorizationCode,
   fetchBootstrap,
   installBundles,
   isValidCredential,
   isValidMcpServer,
   type OrgSignInHost,
+  type PhiDefaultEffort,
   pollDeviceFlow,
   readCredential,
   readLocalGatewayKey,
@@ -37,6 +48,7 @@ import {
   removeHubLogin,
   repairGatewayKeyRef,
   resolveDefaultModel,
+  restrictDefaultEfforts,
   restrictModelPicker,
   saveCredential,
   saveGatewayKey,
@@ -69,6 +81,8 @@ export interface OrgProviderPolicy {
   readonly fingerprint: string | null;
   /** The simple Phi picker, with only allowed models; `null` keeps the regular picker. */
   readonly modelPicker: ManagedPhiModelPicker | null;
+  /** Per allowed model, the Phi thinking level it starts at; absent when none is set. */
+  readonly defaultEfforts?: Readonly<Record<string, string>>;
 }
 
 // exowatt: what applies while sign-in is on and P3 Cloud has sent no policy (signed out, not yet
@@ -88,13 +102,31 @@ const policyEntries = (values: ReadonlyArray<string> | null | undefined) => [
   ...new Set((values ?? []).map((value) => value.trim()).filter((value) => value.length > 0)),
 ];
 
+const allowedPhiModels = (policy: NonNullable<Bootstrap["policy"]>) => {
+  const listed = policyEntries(policy.phi_models?.allowed);
+  // An empty list never locks someone out of every model.
+  return listed.length === 0 ? null : listed;
+};
+
+/** The bootstrap's default efforts for the models its policy allows, with their effort maps. */
+const bootstrapDefaultEfforts = (
+  policy: Bootstrap["policy"],
+): Readonly<Record<string, PhiDefaultEffort>> =>
+  policy == null
+    ? {}
+    : restrictDefaultEfforts(
+        decodeDefaultEfforts(policy.default_efforts),
+        allowedPhiModels(policy),
+      );
+
 /** The bootstrap's policy as P3 keeps it; `null` when the server sent none. */
 export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProviderPolicy | null {
   if (policy == null) return null;
-  const listed = policyEntries(policy.phi_models?.allowed);
-  // An empty list never locks someone out of every model.
-  const phiModels = listed.length === 0 ? null : listed;
+  const phiModels = allowedPhiModels(policy);
   const picker = decodeModelPicker(policy.model_picker);
+  const defaultEfforts = Object.fromEntries(
+    Object.entries(bootstrapDefaultEfforts(policy)).map(([slug, entry]) => [slug, entry.level]),
+  );
   return {
     providers: policyEntries(["phi", ...(policy.providers?.allowed ?? [])]),
     phiModels,
@@ -102,6 +134,7 @@ export function orgPolicyFromBootstrap(policy: Bootstrap["policy"]): OrgProvider
     fingerprint: policy.fingerprint?.trim() || null,
     // Only models the policy allows.
     modelPicker: picker === null ? null : restrictModelPicker(picker, phiModels),
+    ...(Object.keys(defaultEfforts).length === 0 ? {} : { defaultEfforts }),
   };
 }
 
@@ -120,6 +153,9 @@ const normalizeOrgPolicy = (
         defaultModel: policy.defaultModel,
         fingerprint: policy.fingerprint,
         modelPicker: policy.modelPicker ?? null,
+        ...(policy.defaultEfforts === undefined || Object.keys(policy.defaultEfforts).length === 0
+          ? {}
+          : { defaultEfforts: policy.defaultEfforts }),
       };
 
 /** Whether two kept policies say the same; `null` is the built-in default. */
@@ -209,19 +245,44 @@ export interface OrgSignInControllerDeps {
   readonly setPolicy?: (policy: OrgProviderPolicy | null) => Promise<void>;
   /** Tests shorten the server's poll interval. */
   readonly pollIntervalMs?: (serverSeconds: number) => number;
+  /** How long the one-click browser sign-in waits for the browser; tests shorten it. */
+  readonly browserTimeoutMs?: number;
 }
 
 const DAY_SECONDS = 86_400;
 const RETRY_AFTER_FAILURE_MS = 15 * 60 * 1000;
+const BROWSER_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** What P3 says for each `error` the sign-in server sends the browser back with. */
+const LOOPBACK_ERRORS: Readonly<Record<string, string>> = {
+  access_denied: "The sign-in was denied.",
+  temporarily_unavailable: "P3 Cloud is busy. Try again in a moment.",
+};
 const SIGNED_OUT_MESSAGE = "Your sign-in ended. Sign in again.";
 
-interface Flow {
+/** The device flow: the person approves a code in the browser while P3 polls. */
+interface CodeFlow {
+  readonly kind: "code";
   readonly deviceCode: string;
   readonly userCode: string;
   readonly verifyUrl: string;
   readonly expiresAt: number;
   intervalMs: number;
 }
+
+/** exowatt: the one-click flow: the browser comes back to `listener` on this machine. */
+interface BrowserFlow {
+  readonly kind: "browser";
+  /** The authorize URL the browser opens. */
+  readonly verifyUrl: string;
+  readonly expiresAt: number;
+  readonly deviceId: string;
+  readonly listener: LoopbackListener;
+  /** The code device/start began too, for "Use a code instead". */
+  readonly code: CodeFlow;
+}
+
+type Flow = CodeFlow | BrowserFlow;
 
 // The client renders it as an image source, so only an absolute https URL passes.
 const httpsUrlOrNull = (value: string | null | undefined) =>
@@ -236,7 +297,8 @@ export class OrgSignInController {
   private flow: Flow | null = null;
   private progress: string | null = null;
   private error: string | null = null;
-  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The code flow's next poll, or the browser flow's timeout. */
+  private flowTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(status: OrgSignInStatus) => void>();
@@ -279,9 +341,10 @@ export class OrgSignInController {
     return {
       phase: this.phase,
       organization: this.deps.organization,
-      userCode: this.flow?.userCode ?? null,
+      userCode: this.flow?.kind === "code" ? this.flow.userCode : null,
       verifyUrl: this.flow?.verifyUrl ?? null,
       expiresAt: this.flow ? new Date(this.flow.expiresAt).toISOString() : null,
+      ...(this.flow === null ? {} : { flow: this.flow.kind }),
       person: stored?.token ? stored.person : null,
       tier: stored?.token ? stored.tier : null,
       modelCount: stored?.token ? (stored.modelCount ?? null) : null,
@@ -316,21 +379,41 @@ export class OrgSignInController {
     return () => this.listeners.delete(listener);
   }
 
-  start(): Promise<OrgSignInStatus> {
+  /**
+   * Start signing in. With `loopback` and a sign-in server that offers it, the browser comes
+   * straight back to this machine; otherwise, or when this machine cannot listen, the person
+   * approves a code. Without `loopback` during a browser sign-in: "Use a code instead".
+   */
+  start(input: OrgSignInStartInput = {}): Promise<OrgSignInStatus> {
     return this.serial(async () => {
       const connectUrl = this.requireConnectUrl();
+      const previous = this.flow;
       this.stopPolling();
       this.error = null;
-      const started = await startDeviceFlow(connectUrl, this.deps.deviceName);
-      this.flow = {
-        deviceCode: started.device_code,
-        userCode: started.user_code,
-        verifyUrl: started.verify_url,
-        expiresAt: Date.now() + started.expires_in * 1000,
-        intervalMs: this.intervalMs(started.interval),
-      };
+      let code =
+        input.loopback !== true &&
+        previous?.kind === "browser" &&
+        Date.now() < previous.code.expiresAt
+          ? previous.code
+          : null;
+      let browser: BrowserFlow | null = null;
+      if (code === null) {
+        const started = await startDeviceFlow(connectUrl, this.deps.deviceName);
+        code = {
+          kind: "code",
+          deviceCode: started.device_code,
+          userCode: started.user_code,
+          verifyUrl: started.verify_url,
+          expiresAt: Date.now() + started.expires_in * 1000,
+          intervalMs: this.intervalMs(started.interval),
+        };
+        const authorizeUrl =
+          input.loopback === true ? usableAuthorizeUrl(started.authorize_url, connectUrl) : null;
+        if (authorizeUrl !== null) browser = await this.openBrowserFlow(authorizeUrl, code);
+      }
+      this.flow = browser ?? code;
       this.phase = "waiting";
-      this.schedulePoll();
+      this.scheduleFlowTimer();
       this.emit();
       return this.status();
     });
@@ -402,46 +485,135 @@ export class OrgSignInController {
   }
 
   private stopPolling(): void {
-    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
-    this.pollTimer = null;
+    if (this.flowTimer !== null) clearTimeout(this.flowTimer);
+    this.flowTimer = null;
+    if (this.flow?.kind === "browser") this.flow.listener.close();
     this.flow = null;
   }
 
-  private schedulePoll(): void {
+  private scheduleFlowTimer(): void {
     const flow = this.flow;
     if (flow === null || this.disposed) return;
-    this.pollTimer = setTimeout(() => {
-      this.pollTimer = null;
-      void this.serial(() => this.pollOnce(flow));
-    }, flow.intervalMs);
+    this.flowTimer = setTimeout(
+      () => {
+        this.flowTimer = null;
+        void this.serial(() =>
+          flow.kind === "code" ? this.pollOnce(flow) : this.expireBrowserFlow(flow),
+        );
+      },
+      flow.kind === "code" ? flow.intervalMs : Math.max(0, flow.expiresAt - Date.now()),
+    );
   }
 
-  private async pollOnce(flow: Flow): Promise<void> {
-    if (this.flow !== flow) return;
-    const connectUrl = this.requireConnectUrl();
-    if (Date.now() > flow.expiresAt) return this.endFlow("The code expired. Sign in again.");
-    let polled;
+  /** The browser flow, or null (the code flow then) when this machine cannot listen. */
+  private async openBrowserFlow(authorizeUrl: URL, code: CodeFlow): Promise<BrowserFlow | null> {
+    const deviceId = this.stored?.deviceId ?? this.deps.randomId();
+    let flow: BrowserFlow | null = null;
     try {
-      polled = await pollDeviceFlow(connectUrl, flow.deviceCode);
+      const listener = await openLoopbackListener({
+        authorizeUrl,
+        deviceName: this.deps.deviceName,
+        deviceId,
+        onCallback: (callback) => this.finishBrowserFlow(flow, callback),
+      });
+      flow = {
+        kind: "browser",
+        verifyUrl: listener.authorizeUrl,
+        expiresAt: Date.now() + (this.deps.browserTimeoutMs ?? BROWSER_TIMEOUT_MS),
+        deviceId,
+        listener,
+        code,
+      };
+      return flow;
     } catch (cause) {
-      // A blip while the person is in their browser: keep trying until the code expires.
-      this.deps.log("Org sign-in: poll failed", { cause: describe(cause) });
-      return this.schedulePoll();
+      this.deps.log("Org sign-in: could not listen for the browser, using a code", {
+        cause: describe(cause),
+      });
+      return null;
     }
-    if (polled.status === "pending") return this.schedulePoll();
-    if (polled.status === "slow_down") {
-      flow.intervalMs += 5000;
-      return this.schedulePoll();
+  }
+
+  private async expireBrowserFlow(flow: BrowserFlow): Promise<void> {
+    if (this.flow !== flow) return;
+    this.endFlow("Signing in took too long. Try again, or use a code instead.");
+  }
+
+  /**
+   * The browser came back: trade its code for a token, then set up. Outside the serial queue,
+   * so Cancel still works while the exchange waits out a `slow_down`; the outcome is the tab's page.
+   */
+  private async finishBrowserFlow(
+    flow: BrowserFlow | null,
+    callback: LoopbackCallback,
+  ): Promise<LoopbackOutcome> {
+    const current = () => flow !== null && this.flow === flow;
+    const cancelled = { ok: false, message: "This sign-in was cancelled. Start again in P3 Code." };
+    const fail = (error: string) =>
+      this.serial(async () => {
+        if (!current()) return cancelled;
+        this.endFlow(error);
+        return { ok: false, message: `${error} Go back to P3 Code to try again.` };
+      });
+    if (flow === null || !current()) return cancelled;
+    if (callback.kind === "error") {
+      // `error_description` is the sign-in server's untrusted text: logged, never shown.
+      this.deps.log("Org sign-in: the browser came back with an error", {
+        error: callback.error,
+        description: callback.description,
+      });
+      return fail(LOOPBACK_ERRORS[callback.error] ?? "The sign-in did not finish.");
     }
-    if (polled.status === "denied") return this.endFlow("The sign-in was denied.");
-    if (polled.status !== "approved" || !polled.token) {
-      return this.endFlow("The code expired. Sign in again.");
+    const connectUrl = this.requireConnectUrl();
+    // A `slow_down` leaves the code unused; it lives 120 s.
+    const deadline = Date.now() + 90_000;
+    let token: string | null = null;
+    while (token === null) {
+      let polled;
+      try {
+        polled = await exchangeAuthorizationCode(connectUrl, {
+          code: callback.code,
+          codeVerifier: flow.listener.codeVerifier,
+          redirectUri: flow.listener.redirectUri,
+        });
+      } catch (cause) {
+        this.deps.log("Org sign-in: the browser's code was not accepted", {
+          cause: describe(cause),
+        });
+        return fail(
+          cause instanceof ConnectHttpError && cause.message === "invalid_grant"
+            ? "The sign-in expired or was already used."
+            : "P3 Cloud could not finish signing in.",
+        );
+      }
+      if (polled.status === "approved" && polled.token) token = polled.token;
+      else if (polled.status !== "slow_down" || Date.now() > deadline) {
+        return fail(
+          polled.status === "denied" ? "The sign-in was denied." : "The sign-in did not finish.",
+        );
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, flow.code.intervalMs));
+        if (!current()) return cancelled;
+      }
     }
-    this.stopPolling();
+    const signedIn = await this.serial(async () => {
+      if (!current()) return false;
+      this.stopPolling();
+      await this.beginSession(connectUrl, token, flow.deviceId);
+      return true;
+    });
+    if (!signedIn) return cancelled;
+    void this.serial(() => this.sync()).catch((cause) =>
+      this.deps.log("Org sign-in: setup failed", { cause: describe(cause) }),
+    );
+    return { ok: true, message: "You can close this tab." };
+  }
+
+  /** Keep the token a finished sign-in brought, then set this machine up. */
+  private async beginSession(connectUrl: string, token: string, deviceId: string): Promise<void> {
     this.stored = {
       connectUrl,
-      deviceId: this.stored?.deviceId ?? this.deps.randomId(),
-      token: polled.token,
+      deviceId,
+      token,
       person: null,
       tier: null,
       status: null,
@@ -456,6 +628,35 @@ export class OrgSignInController {
     await this.persist();
     this.phase = "setting-up";
     this.emit();
+  }
+
+  private async pollOnce(flow: CodeFlow): Promise<void> {
+    if (this.flow !== flow) return;
+    const connectUrl = this.requireConnectUrl();
+    if (Date.now() > flow.expiresAt) return this.endFlow("The code expired. Sign in again.");
+    let polled;
+    try {
+      polled = await pollDeviceFlow(connectUrl, flow.deviceCode);
+    } catch (cause) {
+      // A blip while the person is in their browser: keep trying until the code expires.
+      this.deps.log("Org sign-in: poll failed", { cause: describe(cause) });
+      return this.scheduleFlowTimer();
+    }
+    if (polled.status === "pending") return this.scheduleFlowTimer();
+    if (polled.status === "slow_down") {
+      flow.intervalMs += 5000;
+      return this.scheduleFlowTimer();
+    }
+    if (polled.status === "denied") return this.endFlow("The sign-in was denied.");
+    if (polled.status !== "approved" || !polled.token) {
+      return this.endFlow("The code expired. Sign in again.");
+    }
+    this.stopPolling();
+    await this.beginSession(
+      connectUrl,
+      polled.token,
+      this.stored?.deviceId ?? this.deps.randomId(),
+    );
     await this.sync();
   }
 
@@ -647,14 +848,16 @@ export class OrgSignInController {
       }
     }
 
-    // exowatt: after the gateway models exist, so the picker's effort levels reach Phi.
+    // exowatt: after the gateway models exist, so the picker's and default efforts reach Phi.
     const policy = orgPolicyFromBootstrap(bootstrap.policy);
-    if (policy?.modelPicker) {
-      try {
-        await ensureModelPickerReasoning(host, policy.modelPicker);
-      } catch (cause) {
-        problems.push(`Could not set up effort levels in Phi: ${describe(cause)}`);
-      }
+    try {
+      await ensureModelPickerReasoning(
+        host,
+        policy?.modelPicker ?? null,
+        bootstrapDefaultEfforts(bootstrap.policy),
+      );
+    } catch (cause) {
+      problems.push(`Could not set up effort levels in Phi: ${describe(cause)}`);
     }
 
     const servers = bootstrap.mcp_servers ?? [];

@@ -420,7 +420,7 @@ import {
   ExowattFeadsStatus,
   ExowattFeadsTestResult,
 } from "./exowattFeads.ts";
-import { OrgSignInError, OrgSignInStatus } from "./orgSignIn.ts";
+import { OrgSignInError, OrgSignInStartInput, OrgSignInStatus } from "./orgSignIn.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import {
   ExowattThreadHubDeleteInput,
@@ -1081,7 +1081,7 @@ export const WsOrgSignInStatusRpc = Rpc.make(WS_METHODS.orgSignInStatus, {
 });
 
 export const WsOrgSignInStartRpc = Rpc.make(WS_METHODS.orgSignInStart, {
-  payload: Schema.Struct({}),
+  payload: OrgSignInStartInput,
   success: OrgSignInStatus,
   error: Schema.Union([OrgSignInError, EnvironmentAuthorizationError]),
 });

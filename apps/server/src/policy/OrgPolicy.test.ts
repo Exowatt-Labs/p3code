@@ -142,6 +142,25 @@ it.effect("offers the simple picker with the models both policies allow", () =>
   }),
 );
 
+it.effect("offers the default efforts of the models both policies allow", () =>
+  Effect.gen(function* () {
+    const defaultEfforts = { "exowatt/opus": "high", "other/kimi": "max" };
+    const signedIn = compose(yield* machinePolicy(), cloud({ defaultEfforts }));
+    assert.deepEqual(signedIn.summary?.limits?.providers?.phiDefaultEfforts, defaultEfforts);
+    const onlyOpus = yield* machinePolicy({
+      schemaVersion: 1,
+      organization: "Example Corp",
+      limits: { providers: { allowedModels: { [phi]: ["exowatt/opus"] } } },
+    });
+    assert.deepEqual(
+      compose(onlyOpus, cloud({ defaultEfforts })).summary?.limits?.providers?.phiDefaultEfforts,
+      { "exowatt/opus": "high" },
+    );
+    const none = compose(onlyOpus, cloud({ defaultEfforts: { "other/kimi": "max" } }));
+    assert.notProperty(none.summary?.limits?.providers, "phiDefaultEfforts");
+  }),
+);
+
 it.effect("intersects with the machine policy, which keeps its own wording and pins", () =>
   Effect.gen(function* () {
     const machine = yield* machinePolicy({

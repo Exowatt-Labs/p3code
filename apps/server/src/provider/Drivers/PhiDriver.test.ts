@@ -20,6 +20,7 @@ import {
   PHI_PROVIDER_FLAVOR,
   phiModelLimitKey,
   clampPhiThinkingLevel,
+  phiDefaultEffortSelection,
   selectPhiModels,
   withAllowedPhiModels,
   withPhiRecommendation,
@@ -109,6 +110,13 @@ describe("Phi model policy", () => {
   const listed = ["default", "exowatt/opus", "exowatt/sonnet", "other/kimi"].map(model);
   const policy = phiPolicy(["exowatt/sonnet", "exowatt/opus"]);
   const slugs = (models: ReadonlyArray<ServerProviderModel>) => models.map((entry) => entry.slug);
+  const withDefaultEfforts = (
+    phiDefaultEfforts: Record<string, string>,
+    summary: ManagedPolicySummary = policy,
+  ): ManagedPolicySummary => ({
+    ...summary,
+    limits: { providers: { ...summary.limits!.providers!, phiDefaultEfforts } },
+  });
   const withPicker = (
     efforts: Record<string, string> | null,
     tiers?: ReadonlyArray<{ effort: string; models: ReadonlyArray<string> }>,
@@ -142,14 +150,17 @@ describe("Phi model policy", () => {
       "exowatt/sonnet",
     ]);
     assert.strictEqual(filterPhiModels(listed, undefined, undefined), listed);
-    // A new simple picker re-probes like a new model list: sign-in changed Phi's effort levels.
+    // A new simple picker or default effort re-probes like a new model list: sign-in changed
+    // Phi's effort levels.
     const keys = [
       policy,
       withPicker(null),
       withPicker({ high: "high" }),
       withPicker({ high: "high" }, [{ effort: "high", models: ["exowatt/opus"] }]),
+      withDefaultEfforts({ "exowatt/opus": "high" }),
+      withDefaultEfforts({ "exowatt/opus": "max" }),
     ].map(phiModelLimitKey);
-    assert.equal(new Set(keys).size, 4);
+    assert.equal(new Set(keys).size, 6);
     assert.equal(phiModelLimitKey(withPicker(null)), phiModelLimitKey(withPicker(null)));
     // Nothing Phi listed is allowed: the allowed models are offered as they are.
     const offered = filterPhiModels([model("default")], policy, undefined);
@@ -157,7 +168,7 @@ describe("Phi model policy", () => {
     assert.equal(offered[0]?.subProvider, "exowatt");
   });
 
-  it("marks Phi's default thinking level on the models that have it, with the simple picker", () => {
+  it("marks the level each model starts at: the organization's default, else Phi's with the simple picker", () => {
     const levels = (ids: ReadonlyArray<string>, defaultLevel?: string) => ({
       optionDescriptors: [
         {
@@ -197,6 +208,91 @@ describe("Phi model policy", () => {
       ["exowatt/opus", []],
       ["exowatt/sonnet", []],
     ]);
+    // The organization's default effort wins over Phi's, clamped the same way, with or without
+    // the simple picker; a model without one keeps Phi's under the picker and nothing without.
+    assert.deepEqual(
+      defaults(withDefaultEfforts({ "exowatt/opus": "low" }, withPicker({ high: "high" }))),
+      [
+        ["exowatt/opus", ["low"]],
+        ["exowatt/sonnet", ["medium"]],
+      ],
+    );
+    assert.deepEqual(defaults(withDefaultEfforts({ "exowatt/sonnet": "high" })), [
+      ["exowatt/opus", []],
+      ["exowatt/sonnet", ["medium"]],
+    ]);
+    // It replaces the default discovery marked on Phi's own default model.
+    const kimiPolicy = withDefaultEfforts({ "other/kimi": "low" }, phiPolicy(["other/kimi"]));
+    assert.deepEqual(
+      selectPhiModels(found, kimiPolicy, "other/kimi")
+        .find((entry) => entry.slug === "other/kimi")
+        ?.capabilities?.optionDescriptors?.flatMap((descriptor) =>
+          descriptor.type === "select"
+            ? descriptor.options.filter((option) => option.isDefault).map((option) => option.id)
+            : [],
+        ),
+      ["low"],
+    );
+  });
+
+  it("runs a turn without a picked level at the organization's default effort", () => {
+    const thinking = (ids: ReadonlyArray<string>) => ({
+      ...model("exowatt/sonnet"),
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "thinkingLevel",
+            label: "Thinking",
+            type: "select" as const,
+            options: ids.map((id) => ({ id, label: id })),
+          },
+        ],
+      },
+    });
+    const summary = withDefaultEfforts({ "exowatt/opus": "high", "exowatt/sonnet": "max" });
+    const phiInstance = ProviderInstanceId.make("phi");
+    const level = (
+      slug: string,
+      options?: ModelSelection["options"],
+      offered: ReadonlyArray<ServerProviderModel> = [],
+      activeModel?: string,
+    ) =>
+      phiDefaultEffortSelection(
+        { instanceId: phiInstance, model: slug, ...(options ? { options } : {}) },
+        summary,
+        activeModel,
+        offered,
+      ).options;
+    assert.deepEqual(level("exowatt/opus"), [{ id: "thinkingLevel", value: "high" }]);
+    // Other options stay; a level the person picked wins.
+    assert.deepEqual(level("exowatt/opus", [{ id: "fastMode", value: true }]), [
+      { id: "fastMode", value: true },
+      { id: "thinkingLevel", value: "high" },
+    ]);
+    assert.deepEqual(level("exowatt/opus", [{ id: "thinkingLevel", value: "low" }]), [
+      { id: "thinkingLevel", value: "low" },
+    ]);
+    // Phi's default model is the model Phi runs; a model without a default is left alone.
+    assert.deepEqual(level("default", undefined, [], "exowatt/opus"), [
+      { id: "thinkingLevel", value: "high" },
+    ]);
+    assert.isUndefined(level("default"));
+    assert.isUndefined(level("other/kimi"));
+    // Clamped as the picker shows it when the offered models are known.
+    assert.deepEqual(level("exowatt/sonnet", undefined, [thinking(["low", "medium"])]), [
+      { id: "thinkingLevel", value: "medium" },
+    ]);
+    assert.isUndefined(
+      level("exowatt/sonnet", undefined, [{ ...model("exowatt/sonnet"), capabilities: null }]),
+    );
+    assert.isUndefined(
+      phiDefaultEffortSelection(
+        { instanceId: phiInstance, model: "exowatt/opus" },
+        policy,
+        undefined,
+        [],
+      ).options,
+    );
   });
 
   it("clamps a thinking level the way Phi does", () => {
