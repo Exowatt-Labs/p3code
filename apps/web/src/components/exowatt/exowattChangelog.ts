@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
+    items: [],
+  },
+  {
+    version: "0.1.8-exowatt.2239",
+    date: "2026-11-12",
+    upstream: "0.1.8",
     items: [
       "Your organization's default model now follows P3 Cloud: when an admin changes it, new threads start on the new one. A model you pick yourself as your default stays until the admin changes it again.",
       "Check for updates also refreshes your P3 Cloud setup right away (models, efforts, default model and tools), so you don't wait for the hourly refresh.",
