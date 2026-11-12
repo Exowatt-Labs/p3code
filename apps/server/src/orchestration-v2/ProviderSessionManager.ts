@@ -2209,6 +2209,13 @@ export const layerWithOptions = (
                     }),
                 ),
               );
+              // exowatt: the project id lets a runtime attribute spend per project; a
+              // projection miss only drops attribution, never the session.
+              // Read before any MCP credential is issued: nothing here needs cleanup.
+              const projectId = yield* projectionStore.getThreadShell(input.threadId).pipe(
+                Effect.map((shell) => shell?.projectId),
+                Effect.orElseSucceed(() => undefined),
+              );
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
@@ -2221,12 +2228,6 @@ export const layerWithOptions = (
                   dropMcpCredentialReservation(input.threadId, mcpCredentialId);
                 }
               });
-              // exowatt: the project id lets a runtime attribute spend per project; a
-              // projection miss only drops attribution, never the session.
-              const projectId = yield* projectionStore.getThreadShell(input.threadId).pipe(
-                Effect.map((shell) => shell?.projectId),
-                Effect.orElseSucceed(() => undefined),
-              );
               const sessionScope = yield* Scope.fork(sessionScopes);
               yield* agentScope.clear(input.threadId);
               const runtime = yield* adapter
