@@ -259,6 +259,12 @@ export class VoiceInputController {
     return this.state;
   }
 
+  /** Exowatt: the draft and locale this recording's transcript will be committed with. */
+  get commitTarget(): { readonly draft: VoiceDraftSnapshot; readonly locale: string } | null {
+    if (!this.capturedDraft || !this.transcription) return null;
+    return { draft: this.capturedDraft, locale: this.transcription.locale };
+  }
+
   async start(): Promise<void> {
     if (this.state.phase !== "idle" && this.state.phase !== "error") return;
     const initiatingDraft = this.dependencies.readDraft();

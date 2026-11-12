@@ -74,7 +74,9 @@ On an Apple silicon Mac with macOS 15 or later, P3 Code lists **Phonon-2**, the
 recommended English model there. It runs on the Apple Neural Engine and needs about
 a minute of one-time preparation after the download. Its accuracy is not part of
 the catalog's benchmark, so no score is shown for it. Hardware and silence
-filtering settings do not apply to it.
+filtering settings do not apply to it. It shows text while you speak, however long
+you dictate, and applies your dictionary to what it writes, including terms with
+numbers said aloud (for example "P three code" becomes **P3 Code**).
 
 ## Dictate
 

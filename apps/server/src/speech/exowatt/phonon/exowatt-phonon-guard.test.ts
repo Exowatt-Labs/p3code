@@ -128,6 +128,26 @@ it.effect("routes an untouched default to the Phonon engine and saves it once in
   ),
 );
 
+it.effect("corrects Phonon text with the dictionary, including terms said aloud", () =>
+  appleSilicon(
+    Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      ready.add(PHONON_SPEECH_MODEL_ID);
+      engines.phonon.mockImplementationOnce(async () => ({
+        ...(await engines.native("")),
+        backend: "Apple Neural Engine",
+        transcribe: async () => ({ text: "I dictate into P three code" }),
+      }));
+      const pcm = new Uint8Array(new Float32Array([0.25]).buffer);
+      const text = yield* speech.transcribe(pcm, {
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechCustomWords: [{ term: "P3 Code", aliases: [] }],
+      });
+      expect(text).toContain("P3 Code");
+    }).pipe(Effect.provide(speechLayer)),
+  ),
+);
+
 it.effect("keeps an installed Parakeet default and loads it with transcribe-cpp", () =>
   appleSilicon(
     Effect.gen(function* () {
