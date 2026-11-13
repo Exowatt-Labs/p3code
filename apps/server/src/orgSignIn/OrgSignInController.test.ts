@@ -225,6 +225,8 @@ async function signIn(harness: Harness): Promise<OrgSignInStatus> {
   return waitFor(harness.controller, settled);
 }
 
+const ada = { PHI_USER_EMAIL: "ada@example.com" };
+
 describe("OrgSignInController", () => {
   it("is inert without a connect URL", async () => {
     let loaded = false;
@@ -1182,7 +1184,10 @@ describe("OrgSignInController", () => {
     await signIn(harness);
 
     expect(harness.secrets.get("org-sign-in-credential-jev")).toBe("ts-key-0001");
-    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+    expect(await harness.controller.phiEnvironment()).toEqual({
+      ...ada,
+      TYPESAFE_API_KEY: "ts-key-0001",
+    });
     expect(harness.saved.value).not.toContain("ts-key-0001");
 
     // The server sees the hash and sends no key; this machine keeps its own.
@@ -1190,12 +1195,15 @@ describe("OrgSignInController", () => {
     const hash = NodeCrypto.createHash("sha256").update("ts-key-0001").digest("hex");
     expect(bootstraps().at(-1)?.body.credential_sha256).toEqual({ jev: hash });
     expect(harness.controller.status().error).toBeNull();
-    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+    expect(await harness.controller.phiEnvironment()).toEqual({
+      ...ada,
+      TYPESAFE_API_KEY: "ts-key-0001",
+    });
 
     // A restart reads the credential back for sessions before the first sync.
     const restarted = new OrgSignInController(harness.deps);
     await restarted.init();
-    expect(await restarted.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+    expect(await restarted.phiEnvironment()).toEqual({ ...ada, TYPESAFE_API_KEY: "ts-key-0001" });
     restarted.dispose();
 
     // Invalid entries never reach the environment.
@@ -1204,12 +1212,15 @@ describe("OrgSignInController", () => {
       { id: "evil", env: "NODE_OPTIONS", key: "--require=/tmp/x.js" },
     ];
     await harness.controller.refresh();
-    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0002" });
+    expect(await harness.controller.phiEnvironment()).toEqual({
+      ...ada,
+      TYPESAFE_API_KEY: "ts-key-0002",
+    });
 
     fake.credentials = [];
     await harness.controller.refresh();
     expect(harness.secrets.size).toBe(0);
-    expect(await harness.controller.phiEnvironment()).toEqual({});
+    expect(await harness.controller.phiEnvironment()).toEqual(ada);
 
     fake.credentials = [{ id: "jev", env: "TYPESAFE_API_KEY", key: "ts-key-0003" }];
     await harness.controller.refresh();
@@ -1226,7 +1237,10 @@ describe("OrgSignInController", () => {
     const added = harness.commands.find((entry) => entry.input?.includes('-a "jev"'));
     expect(added?.input).toContain('-s "P3 Code organization sign-in: jev"');
     expect(harness.secrets.size).toBe(0);
-    expect(await harness.controller.phiEnvironment()).toEqual({ TYPESAFE_API_KEY: "ts-key-0001" });
+    expect(await harness.controller.phiEnvironment()).toEqual({
+      ...ada,
+      TYPESAFE_API_KEY: "ts-key-0001",
+    });
     await harness.controller.signOut();
     expect(harness.keychain.has("jev")).toBe(false);
   });
