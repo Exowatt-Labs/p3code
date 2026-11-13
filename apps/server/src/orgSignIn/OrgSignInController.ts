@@ -232,6 +232,9 @@ export function resolveOrgSignInServer(
   return { organization: name, connectUrl: null };
 }
 
+/** The signed-in person's email, which phi uses as its canonical user identity. */
+const PHI_USER_EMAIL_ENV = "PHI_USER_EMAIL";
+
 interface StoredCredential {
   readonly id: string;
   readonly env: string;
@@ -419,8 +422,12 @@ export class OrgSignInController {
    * `TYPESAFE_API_KEY`. Empty when signed out.
    */
   async phiEnvironment(): Promise<Readonly<Record<string, string>>> {
+    // exowatt: phi's canonical identity for spend attribution, so telemetry is not split across
+    // git emails. Signed in only; a PHI_USER_EMAIL the person set wins (orgCredentialOverlay).
+    const email = this.stored?.token ? this.stored.person?.email?.trim() : undefined;
+    const identity: Record<string, string> = email ? { [PHI_USER_EMAIL_ENV]: email } : {};
     const credentials = this.stored?.token ? (this.stored.credentials ?? []) : [];
-    if (credentials.length === 0) return {};
+    if (credentials.length === 0) return identity;
     if (this.credentialEnvironment === null) {
       const host = await this.deps.host();
       const environment: Record<string, string> = {};
@@ -430,7 +437,7 @@ export class OrgSignInController {
       }
       this.credentialEnvironment = environment;
     }
-    return this.credentialEnvironment;
+    return { ...identity, ...this.credentialEnvironment };
   }
 
   subscribe(listener: (status: OrgSignInStatus) => void): () => void {
