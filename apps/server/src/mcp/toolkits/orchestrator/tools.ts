@@ -224,7 +224,7 @@ const CreateThreadsTool = Tool.make("create_threads", {
 
 const ThreadListTool = Tool.make("t3_thread_list", {
   description:
-    'List threads newest first, in one project or with `allProjects`. Page with `cursor`. `statuses: ["waiting"]` includes Phi hand-backs waiting on the user (`hasAwaitingHumanHandback`, `awaitingQuestion`).',
+    'List threads newest first, in one project or with `allProjects`. Page with `cursor`. `waiting` includes Phi hand-backs.',
   parameters: OrchestratorMcpThreadListInput,
   success: OrchestratorMcpThreadListResult,
   failure: OrchestratorMcpFailure,
