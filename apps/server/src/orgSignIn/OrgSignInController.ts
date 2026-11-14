@@ -45,21 +45,26 @@ import {
   type OrgSignInHost,
   type PhiDefaultEffort,
   pollDeviceFlow,
+  OTLP_HEADERS,
   readCredential,
   readLocalGatewayKey,
+  readTelemetryHeaders,
   removeCredential,
   removeGatewayKey,
   removeHubLogin,
+  removeTelemetryHeaders,
   repairGatewayKeyRef,
   resolveDefaultModel,
   restrictDefaultEfforts,
   restrictModelPicker,
   saveCredential,
   saveGatewayKey,
+  saveTelemetryHeaders,
   sha256Hex,
   signOutRemote,
   startDeviceFlow,
 } from "./orgSignInMachine.ts";
+import { orgTelemetryVariables, type OrgTelemetry } from "./OrgSignInEnvironment.ts";
 
 /** The organization and sign-in server a build offers when no managed policy names one. */
 export interface OrgSignInServer {
@@ -241,6 +246,15 @@ interface StoredCredential {
   readonly sha256: string;
 }
 
+/** exowatt: the org's OTel settings P3 last applied; the headers themselves are a secret. */
+interface StoredTelemetry {
+  readonly endpoint: string;
+  readonly protocol: string | null;
+  readonly headersSha256: string | null;
+}
+
+const OTLP_PROTOCOLS = new Set(["http/protobuf", "http/json", "grpc"]);
+
 /** What survives a restart. The token is a credential: it lives in the server's secret store. */
 interface StoredOrgSignIn {
   readonly connectUrl: string;
@@ -259,6 +273,8 @@ interface StoredOrgSignIn {
   readonly lastSyncedAt: string | null;
   /** exowatt: the last policy P3 Cloud sent; absent in sign-ins stored before P3 kept it. */
   readonly policy?: OrgProviderPolicy | null;
+  /** exowatt: the org's OTel settings; absent in sign-ins stored before P3 kept them. */
+  readonly telemetry?: StoredTelemetry | null;
   /**
    * exowatt: the organization default P3 last applied, as `provider/model`; absent in sign-ins
    * stored before P3 kept it. Kept across sign-out, so only a new default moves the person's.
@@ -360,6 +376,10 @@ export class OrgSignInController {
   private disposed = false;
   /** Credential variables for Phi sessions; null until read from the keychain or secrets. */
   private credentialEnvironment: Record<string, string> | null = null;
+  /** exowatt: the OTel variables for Phi sessions; null until read from the keychain or secrets. */
+  private telemetryEnvironment: Record<string, string> | null = null;
+  /** Bumped whenever a sync or sign-out sets `telemetryEnvironment`, so a slower read never wins. */
+  private telemetryGeneration = 0;
 
   private readonly deps: OrgSignInControllerDeps;
 
@@ -426,8 +446,9 @@ export class OrgSignInController {
     // git emails. Signed in only; a PHI_USER_EMAIL the person set wins (orgCredentialOverlay).
     const email = this.stored?.token ? this.stored.person?.email?.trim() : undefined;
     const identity: Record<string, string> = email ? { [PHI_USER_EMAIL_ENV]: email } : {};
+    const telemetry = await this.phiTelemetryEnvironment();
     const credentials = this.stored?.token ? (this.stored.credentials ?? []) : [];
-    if (credentials.length === 0) return identity;
+    if (credentials.length === 0) return { ...identity, ...telemetry };
     if (this.credentialEnvironment === null) {
       const host = await this.deps.host();
       const environment: Record<string, string> = {};
@@ -437,7 +458,32 @@ export class OrgSignInController {
       }
       this.credentialEnvironment = environment;
     }
-    return { ...identity, ...this.credentialEnvironment };
+    return { ...identity, ...telemetry, ...this.credentialEnvironment };
+  }
+
+  /** exowatt: the org's OTel variables; empty when signed out or when P3 Cloud sends none. */
+  private async phiTelemetryEnvironment(): Promise<Record<string, string>> {
+    const telemetry = this.stored?.token ? this.stored.telemetry : null;
+    if (!telemetry) return {};
+    if (this.telemetryEnvironment === null) {
+      const generation = this.telemetryGeneration;
+      let headers: string | null = null;
+      if (telemetry.headersSha256 !== null) {
+        const host = await this.deps.host();
+        headers = await readTelemetryHeaders(host).catch(() => null);
+        // A sync or sign-out changed the settings during the read: start over with the new ones.
+        if (generation !== this.telemetryGeneration) return this.phiTelemetryEnvironment();
+        // Without its headers the endpoint refuses every export: set nothing.
+        if (headers === null || sha256Hex(headers) !== telemetry.headersSha256) return {};
+      }
+      const environment = orgTelemetryVariables({
+        endpoint: telemetry.endpoint,
+        protocol: telemetry.protocol,
+        headers,
+      });
+      this.telemetryEnvironment = environment;
+    }
+    return this.telemetryEnvironment;
   }
 
   subscribe(listener: (status: OrgSignInStatus) => void): () => void {
@@ -773,6 +819,8 @@ export class OrgSignInController {
         const value = await readCredential(host, credential.id);
         if (value !== null) localCredentials.set(credential.id, value);
       }
+      // Read even without a recorded hash: a write whose bookkeeping was lost must still go.
+      const localTelemetryHeaders = await readTelemetryHeaders(host);
       let bootstrap: Bootstrap;
       try {
         if (firstSync) this.setProgress("Getting your setup…");
@@ -783,6 +831,8 @@ export class OrgSignInController {
           credentialSha256: Object.fromEntries(
             [...localCredentials].map(([id, value]) => [id, sha256Hex(value)]),
           ),
+          telemetryHeadersSha256:
+            localTelemetryHeaders === null ? null : sha256Hex(localTelemetryHeaders),
         });
       } catch (cause) {
         if (cause instanceof ConnectHttpError && cause.status === 401) {
@@ -797,6 +847,7 @@ export class OrgSignInController {
         bootstrap,
         localKey,
         localCredentials,
+        localTelemetryHeaders,
         firstSync,
       );
       this.error = problems.length === 0 ? null : problems.join(" ");
@@ -818,6 +869,7 @@ export class OrgSignInController {
     bootstrap: Bootstrap,
     localKey: string | null,
     localCredentials: ReadonlyMap<string, string>,
+    localTelemetryHeaders: string | null,
     firstSync: boolean,
   ): Promise<string[]> {
     const problems: string[] = [];
@@ -892,6 +944,14 @@ export class OrgSignInController {
       stored.credentials ?? [],
       bootstrap.status === "ready" ? (bootstrap.credentials ?? []) : [],
       localCredentials,
+      problems,
+    );
+
+    const telemetry = await this.applyTelemetry(
+      host,
+      stored.telemetry ?? null,
+      bootstrap.status === "ready" ? (bootstrap.telemetry ?? null) : null,
+      localTelemetryHeaders,
       problems,
     );
 
@@ -970,6 +1030,7 @@ export class OrgSignInController {
       provider,
       keySha256,
       credentials,
+      telemetry,
       modelCount: gateway?.models ? gateway.models.length : null,
       wroteHubConfig,
       lastSyncedAt: new Date().toISOString(),
@@ -1028,6 +1089,68 @@ export class OrgSignInController {
     return kept;
   }
 
+  /**
+   * exowatt: keep the org's OTel settings P3 Cloud sends; the headers are a secret, saved like a
+   * credential and re-sent only when this machine's copy is out of date. Anything else (disabled,
+   * pending, an older server, a bad value) takes them off this machine.
+   */
+  private async applyTelemetry(
+    host: OrgSignInHost,
+    previous: StoredTelemetry | null,
+    incoming: Bootstrap["telemetry"] | null,
+    localHeaders: string | null,
+    problems: string[],
+  ): Promise<StoredTelemetry | null> {
+    // Always delete the slot (a no-op when empty), so a half-done save or an earlier failed
+    // removal is retried on every sync and at sign-out rather than relying on bookkeeping.
+    const clear = async (): Promise<null> => {
+      await removeTelemetryHeaders(host).catch((cause) =>
+        problems.push(`Could not remove the telemetry headers: ${describe(cause)}`),
+      );
+      this.telemetryEnvironment = {};
+      this.telemetryGeneration += 1;
+      return null;
+    };
+    if (!incoming?.enabled) return clear();
+    const endpoint = incoming.endpoint?.trim() ?? "";
+    const protocol = incoming.protocol?.trim() || null;
+    if (
+      !URL.canParse(endpoint) ||
+      new URL(endpoint).protocol !== "https:" ||
+      (protocol !== null && !OTLP_PROTOCOLS.has(protocol))
+    ) {
+      problems.push("The server sent unusable telemetry settings.");
+      return clear();
+    }
+    let headers: string | null = null;
+    if (incoming.headers_sha256) {
+      try {
+        if (incoming.headers) {
+          if (!OTLP_HEADERS.test(incoming.headers)) {
+            throw new Error("The server sent unusable telemetry headers.");
+          }
+          if (incoming.headers !== localHeaders) await saveTelemetryHeaders(host, incoming.headers);
+          headers = incoming.headers;
+        } else if (localHeaders !== null && sha256Hex(localHeaders) === incoming.headers_sha256) {
+          headers = localHeaders;
+        } else {
+          throw new Error("The server did not send the telemetry headers.");
+        }
+      } catch (cause) {
+        problems.push(describe(cause));
+        return clear();
+      }
+    } else if (previous?.headersSha256 || localHeaders !== null) {
+      await removeTelemetryHeaders(host).catch((cause) =>
+        problems.push(`Could not remove the telemetry headers: ${describe(cause)}`),
+      );
+    }
+    const telemetry: OrgTelemetry = { endpoint, protocol, headers };
+    this.telemetryEnvironment = orgTelemetryVariables(telemetry);
+    this.telemetryGeneration += 1;
+    return { endpoint, protocol, headersSha256: headers === null ? null : sha256Hex(headers) };
+  }
+
   /** Take the key and hub login off this machine; keep the device id for the next sign-in. */
   private async signOutLocally(error: string | null): Promise<void> {
     const stored = this.stored;
@@ -1041,6 +1164,7 @@ export class OrgSignInController {
         for (const credential of stored.credentials ?? []) {
           await removeCredential(host, credential.id);
         }
+        await removeTelemetryHeaders(host);
         if (stored.token && stored.wroteHubConfig) await removeHubLogin(host, stored.token);
       } catch (cause) {
         this.deps.log("Org sign-in: could not remove local credentials", {
@@ -1057,6 +1181,7 @@ export class OrgSignInController {
         provider: null,
         keySha256: null,
         credentials: [],
+        telemetry: null,
         modelCount: null,
         wroteHubConfig: false,
         lastSyncedAt: null,
@@ -1066,6 +1191,8 @@ export class OrgSignInController {
     }
     await this.publishPolicy();
     this.credentialEnvironment = null;
+    this.telemetryEnvironment = null;
+    this.telemetryGeneration += 1;
     this.phase = "signed-out";
     this.error = error;
     this.emit();
