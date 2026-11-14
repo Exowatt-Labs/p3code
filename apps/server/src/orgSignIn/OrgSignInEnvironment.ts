@@ -35,6 +35,14 @@ const OTEL_VARIABLES = [
   "PHI_OTEL",
 ] as const;
 
+/** Any of these set by the person (per-signal ones included) keeps all of the org's out. */
+const OWN_TELEMETRY_VARIABLES: ReadonlyArray<string> = [
+  ...OTEL_VARIABLES,
+  ...["TRACES", "METRICS", "LOGS"].flatMap((signal) =>
+    ["ENDPOINT", "PROTOCOL", "HEADERS"].map((part) => `OTEL_EXPORTER_OTLP_${signal}_${part}`),
+  ),
+];
+
 export const orgTelemetryVariables = (telemetry: OrgTelemetry): Record<string, string> => ({
   OTEL_EXPORTER_OTLP_ENDPOINT: telemetry.endpoint,
   ...(telemetry.protocol ? { OTEL_EXPORTER_OTLP_PROTOCOL: telemetry.protocol } : {}),
@@ -52,7 +60,7 @@ export const orgCredentialOverlay = (
   environment: Readonly<NodeJS.ProcessEnv>,
   credentials: Readonly<Record<string, string>>,
 ): Record<string, string> => {
-  const ownTelemetry = OTEL_VARIABLES.some((name) => environment[name]);
+  const ownTelemetry = OWN_TELEMETRY_VARIABLES.some((name) => environment[name]);
   return Object.fromEntries(
     Object.entries(credentials).filter(
       ([name]) =>

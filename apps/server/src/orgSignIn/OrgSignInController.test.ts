@@ -1338,6 +1338,18 @@ describe("OrgSignInController", () => {
       expect(await harness.controller.phiEnvironment()).toEqual(ada);
     });
 
+    it("removes headers left behind without bookkeeping, at the next sync and at sign-out", async () => {
+      const harness = await makeHarness();
+      await signIn(harness);
+      // A save whose read-back failed: the value is there, the stored sign-in knows nothing.
+      harness.secrets.set("org-sign-in-telemetry-headers", HEADERS);
+      await harness.controller.refresh();
+      expect(harness.secrets.has("org-sign-in-telemetry-headers")).toBe(false);
+      harness.secrets.set("org-sign-in-telemetry-headers", HEADERS);
+      await harness.controller.signOut();
+      expect(harness.secrets.has("org-sign-in-telemetry-headers")).toBe(false);
+    });
+
     it("sets only the endpoint and PHI_OTEL when the org sends no headers", async () => {
       fake.telemetry = { enabled: true, endpoint: "https://otel.example.com" };
       const harness = await makeHarness();
@@ -1370,6 +1382,12 @@ describe("OrgSignInController", () => {
       }
       // An empty value is not a setting.
       expect(orgCredentialOverlay({ OTEL_EXPORTER_OTLP_ENDPOINT: "" }, otel)).toEqual(otel);
+      // A per-signal endpoint of the person's own keeps the org's headers away from it.
+      for (const signal of ["TRACES", "METRICS", "LOGS"]) {
+        expect(
+          orgCredentialOverlay({ [`OTEL_EXPORTER_OTLP_${signal}_ENDPOINT`]: "https://mine" }, otel),
+        ).toEqual({});
+      }
       // Content capture is never part of the org's variables.
       expect(Object.keys(otel).some((name) => name.startsWith("PHI_OTEL_LOG"))).toBe(false);
     });

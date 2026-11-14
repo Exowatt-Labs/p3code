@@ -813,9 +813,8 @@ export class OrgSignInController {
         const value = await readCredential(host, credential.id);
         if (value !== null) localCredentials.set(credential.id, value);
       }
-      const localTelemetryHeaders = stored.telemetry?.headersSha256
-        ? await readTelemetryHeaders(host)
-        : null;
+      // Read even without a recorded hash: a write whose bookkeeping was lost must still go.
+      const localTelemetryHeaders = await readTelemetryHeaders(host);
       let bootstrap: Bootstrap;
       try {
         if (firstSync) this.setProgress("Getting your setup…");
@@ -1096,12 +1095,12 @@ export class OrgSignInController {
     localHeaders: string | null,
     problems: string[],
   ): Promise<StoredTelemetry | null> {
+    // Always delete the slot (a no-op when empty), so a half-done save or an earlier failed
+    // removal is retried on every sync and at sign-out rather than relying on bookkeeping.
     const clear = async (): Promise<null> => {
-      if (previous?.headersSha256 || localHeaders !== null) {
-        await removeTelemetryHeaders(host).catch((cause) =>
-          problems.push(`Could not remove the telemetry headers: ${describe(cause)}`),
-        );
-      }
+      await removeTelemetryHeaders(host).catch((cause) =>
+        problems.push(`Could not remove the telemetry headers: ${describe(cause)}`),
+      );
       this.telemetryEnvironment = {};
       return null;
     };
@@ -1135,7 +1134,9 @@ export class OrgSignInController {
         return clear();
       }
     } else if (previous?.headersSha256 || localHeaders !== null) {
-      await removeTelemetryHeaders(host).catch(() => undefined);
+      await removeTelemetryHeaders(host).catch((cause) =>
+        problems.push(`Could not remove the telemetry headers: ${describe(cause)}`),
+      );
     }
     const telemetry: OrgTelemetry = { endpoint, protocol, headers };
     this.telemetryEnvironment = orgTelemetryVariables(telemetry);
@@ -1155,7 +1156,7 @@ export class OrgSignInController {
         for (const credential of stored.credentials ?? []) {
           await removeCredential(host, credential.id);
         }
-        if (stored.telemetry?.headersSha256) await removeTelemetryHeaders(host);
+        await removeTelemetryHeaders(host);
         if (stored.token && stored.wroteHubConfig) await removeHubLogin(host, stored.token);
       } catch (cause) {
         this.deps.log("Org sign-in: could not remove local credentials", {
