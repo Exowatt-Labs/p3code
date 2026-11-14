@@ -852,6 +852,47 @@ describe("ExowattThreadWatch", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "a watcher archived while the event stream is down loses its watches on reconnect",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const service = yield* h.boot();
+        yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+
+        yield* h.breakStream;
+        yield* h.setShell(shell(STEWARD, { archivedAt: NOW }));
+        yield* PubSub.publish(h.domainEvents, event(STEWARD, "thread.archived"));
+        yield* TestClock.adjust("1 second");
+        yield* service.drain;
+        assert.deepStrictEqual(yield* service.list(STEWARD), []);
+        const store = yield* ExowattThreadWatchStore.ExowattThreadWatchStore.pipe(
+          Effect.provide(h.context),
+        );
+        assert.deepStrictEqual(yield* store.list(), []);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("a failed read at watch time is retried on a timer, so a finish is still seen", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      // Let startup restoration finish first; it baselines whatever is watched by then.
+      yield* TestClock.adjust("1 millis");
+      yield* Ref.set(h.failing, new Set([ALPHA]));
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      // It finishes with no further event; only the timed retry can see it.
+      yield* h.setShell(finished(ALPHA));
+      yield* Ref.set(h.failing, new Set());
+      yield* TestClock.adjust("10 seconds");
+      yield* service.drain;
+      yield* TestClock.adjust("5 seconds");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], `finished: "Worker ${ALPHA}"`);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("thread_watch watches from a thread, lists, and thread_unwatch reverses it", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();

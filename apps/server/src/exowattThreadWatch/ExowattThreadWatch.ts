@@ -832,8 +832,10 @@ export const make = Effect.gen(function* () {
         stallMinutes: stallMinutes ?? existing?.stallMinutes ?? THREADS_WATCH_DEFAULT_STALL_MINUTES,
         watchedAt: existing?.watchedAt ?? watchedAt,
       };
-      yield* store.upsert(row);
-      register(row);
+      // The row and the registry change together; a cancel between them would split them.
+      yield* Effect.uninterruptible(
+        store.upsert(row).pipe(Effect.tap(() => Effect.sync(() => register(row)))),
+      );
       // The target may have been archived after the tool checked it; such a watch never stands.
       const read = yield* readShell(threadId);
       if (isLeaving(read)) {
@@ -844,6 +846,8 @@ export const make = Effect.gen(function* () {
         });
       }
       if (read._tag === "found" && !observed.has(threadId)) yield* observe(read.shell);
+      // No baseline yet: retry on a timer, a hung target may emit no further event.
+      if (read._tag === "failed") yield* retryRead(threadId);
     }
     return rowsOf(watcherThreadId);
   });
@@ -857,8 +861,15 @@ export const make = Effect.gen(function* () {
     const own = watches.get(watcherThreadId);
     if (own === undefined) return [];
     const removed = threadIds === "all" ? [...own.keys()] : threadIds.filter((id) => own.has(id));
-    yield* store.remove(watcherThreadId, removed);
-    for (const threadId of removed) deregister(watcherThreadId, threadId);
+    yield* Effect.uninterruptible(
+      store.remove(watcherThreadId, removed).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            for (const threadId of removed) deregister(watcherThreadId, threadId);
+          }),
+        ),
+      ),
+    );
     forgetUnwatched(removed);
     forgetReports((report) => removed.includes(report.threadId), watcherThreadId);
     return rowsOf(watcherThreadId);
@@ -891,6 +902,9 @@ export const make = Effect.gen(function* () {
               ).pipe(Effect.forkChild({ startImmediately: true }));
               if (failures > 0) {
                 const rereads = yield* serialized(Effect.sync(watchedIds));
+                // A watcher archived during the outage only shows up on its own shell.
+                const watchers = yield* serialized(Effect.sync(() => [...watches.keys()]));
+                for (const threadId of watchers) yield* serialized(restore(threadId));
                 for (const threadId of new Set(rereads)) {
                   yield* Queue.offer(pending, { type: "thread.restored", threadId });
                 }
