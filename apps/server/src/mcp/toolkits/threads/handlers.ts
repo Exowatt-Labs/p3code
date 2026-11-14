@@ -1404,25 +1404,6 @@ const watchResult = Effect.fn("ThreadsToolkit.watchResult")(function* (
   return { watcherThreadId, watches: watches.flat() } satisfies ThreadsWatchResult;
 });
 
-/** Whether following `from`'s watches, transitively, reaches `target`. */
-const watchesReach = Effect.fn("ThreadsToolkit.watchesReach")(function* (
-  service: ExowattThreadWatch.ExowattThreadWatch["Service"],
-  from: ThreadId,
-  target: ThreadId,
-) {
-  const seen = new Set<ThreadId>([from]);
-  const queue = [from];
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-    for (const row of yield* service.list(next)) {
-      if (row.watchedThreadId === target) return true;
-      if (seen.has(row.watchedThreadId)) continue;
-      seen.add(row.watchedThreadId);
-      queue.push(row.watchedThreadId);
-    }
-  }
-  return false;
-});
-
 const threadWatch = Effect.fn("ThreadsToolkit.thread_watch")(function* (
   input: ThreadsWatchInput,
 ): Effect.fn.Return<ThreadsWatchResult, ThreadsToolError, WatchDeps> {
@@ -1437,21 +1418,20 @@ const threadWatch = Effect.fn("ThreadsToolkit.thread_watch")(function* (
     if (shell.archivedAt !== null) {
       return yield* toolError("thread_watch", threadId, "the thread is archived");
     }
-    // Each wake ends in a finished turn, so any watch cycle (A→B→…→A) wakes its threads forever.
-    if (yield* watchesReach(service, threadId, watcher)) {
-      return yield* toolError(
-        "thread_watch",
-        threadId,
-        "that thread already watches this one, directly or through threads it watches; the watches would wake each other in a loop",
-      );
-    }
   }
   const rows =
     threadIds.length === 0
       ? yield* service.list(watcher)
       : yield* service
           .watch({ watcherThreadId: watcher, threadIds, stallMinutes: input.stallMinutes })
-          .pipe(Effect.mapError(failWith("thread_watch", null)));
+          .pipe(
+            // The service refuses watch cycles (A→B→…→A wakes its threads forever) and archived targets.
+            Effect.mapError((cause) =>
+              cause._tag === "ExowattThreadWatchRefusedError"
+                ? toolError("thread_watch", cause.threadId, cause.detail)
+                : failWith("thread_watch", null)(cause),
+            ),
+          );
   return yield* watchResult(watcher, rows);
 });
 

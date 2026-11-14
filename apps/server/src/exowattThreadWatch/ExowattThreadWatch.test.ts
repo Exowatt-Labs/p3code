@@ -11,6 +11,7 @@ import {
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,6 +26,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpInvocationContext, type McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { makeEnvironmentSessionScope } from "../mcp/McpToolVisibility.ts";
 import { threadsHandlers } from "../mcp/toolkits/threads/handlers.ts";
+import {
+  OrchestratorCommandPreviouslyRejectedError,
+  OrchestratorDispatchError,
+} from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 import * as ExowattThreadWatch from "./ExowattThreadWatch.ts";
@@ -98,6 +103,11 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
   /** Wake dispatches that fail before one succeeds. */
   const dispatchFailures = yield* Ref.make(0);
   const dispatchedIds = yield* Ref.make<ReadonlyArray<string>>([]);
+  /** Wake dispatches whose planning fails, recording a rejected receipt as the orchestrator does. */
+  const planningFailures = yield* Ref.make(0);
+  const rejectedIds = yield* Ref.make(new Set<string>());
+  /** When set, the next watch row write waits on it. */
+  const upsertGate = yield* Ref.make<Gate | null>(null);
   /** Live domain events; like production, a subscriber sees only events after it subscribes. */
   const domainEvents = yield* PubSub.unbounded<{ type: string; threadId: ThreadId }>();
   const threads = Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -150,7 +160,33 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
             (command as { commandId: string }).commandId,
           ]),
         ),
-        Effect.andThen(Ref.getAndUpdate(dispatchFailures, (n) => Math.max(0, n - 1))),
+        Effect.andThen(Ref.get(rejectedIds)),
+        Effect.flatMap((rejected) =>
+          rejected.has(command.commandId)
+            ? Effect.fail(
+                new OrchestratorCommandPreviouslyRejectedError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  detail: "planning failed",
+                }) as never,
+              )
+            : Ref.getAndUpdate(planningFailures, (n) => Math.max(0, n - 1)),
+        ),
+        Effect.flatMap((failures) =>
+          failures > 0
+            ? Ref.update(rejectedIds, (ids) => new Set(ids).add(command.commandId)).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new OrchestratorDispatchError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      cause: "planning failed",
+                    }) as never,
+                  ),
+                ),
+              )
+            : Ref.getAndUpdate(dispatchFailures, (n) => Math.max(0, n - 1)),
+        ),
         Effect.flatMap((failures) =>
           failures > 0
             ? Effect.fail(new Error("provider instance disabled") as never)
@@ -167,7 +203,16 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
       Layer.provide(NodeCrypto.layer),
     ),
   );
-  const context = Layer.merge(threads, Layer.succeedContext(store));
+  const realStore = Context.get(store, ExowattThreadWatchStore.ExowattThreadWatchStore);
+  const gatedStore = Layer.succeed(ExowattThreadWatchStore.ExowattThreadWatchStore, {
+    ...realStore,
+    upsert: (row) =>
+      Ref.getAndSet(upsertGate, null).pipe(
+        Effect.flatMap((held) => (held === null ? Effect.void : pass(held))),
+        Effect.andThen(realStore.upsert(row)),
+      ),
+  });
+  const context = Layer.merge(threads, gatedStore);
   /** A reactor as the server builds one; closing `scope` is a server shutdown. */
   const boot = Effect.fn("bootThreadWatch")(function* () {
     const service = yield* ExowattThreadWatch.make;
@@ -204,6 +249,8 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
     shellGate,
     dispatchFailures,
     dispatchedIds,
+    planningFailures,
+    upsertGate,
     domainEvents,
   };
 });
@@ -504,6 +551,127 @@ describe("ExowattThreadWatch", () => {
         Effect.provide(h.context),
       );
       assert.deepStrictEqual(yield* store.list(), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a failed read during evaluation is retried on a timer, without another event", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+
+      // The worker's last event lands while the projection read fails; it emits nothing more.
+      yield* Ref.set(h.failing, new Set([ALPHA]));
+      yield* h.finish(service, ALPHA, "Done.");
+      yield* Ref.set(h.failing, new Set());
+      yield* TestClock.adjust("5 seconds");
+      yield* service.drain;
+      yield* TestClock.adjust("5 seconds");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], "Done.");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a wake whose command was rejected is retried under fresh ids", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      yield* Ref.set(h.planningFailures, 1);
+
+      yield* h.finish(service, ALPHA, "Done.");
+      yield* TestClock.adjust("1 minute");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], "Done.");
+      // The ambiguous failure keeps its id; the replay is refused as rejected, so the next try is new.
+      const ids = yield* Ref.get(h.dispatchedIds);
+      assert.strictEqual(ids.length, 3);
+      assert.strictEqual(ids[0], ids[1]);
+      assert.notStrictEqual(ids[2], ids[1]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a thread that finishes at the stall boundary is reported finished, not stalled", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 15 });
+
+      yield* TestClock.adjust("14 minutes");
+      yield* TestClock.adjust("50 seconds");
+      // It finishes, but its event is not evaluated before the stall check runs.
+      yield* h.setShell(finished(ALPHA));
+      yield* TestClock.adjust("10 seconds");
+      yield* service.handle(event(ALPHA));
+      yield* service.drain;
+      yield* TestClock.adjust("5 seconds");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], `finished: "Worker ${ALPHA}"`);
+      assert.notInclude(texts[0], "stalled");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a watch being registered as its target is archived does not survive it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      const store = yield* ExowattThreadWatchStore.ExowattThreadWatchStore.pipe(
+        Effect.provide(h.context),
+      );
+      const held = yield* makeGate;
+      yield* Ref.set(h.upsertGate, held);
+
+      const watching = yield* Effect.forkChild(
+        Effect.exit(
+          service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 }),
+        ),
+      );
+      yield* Deferred.await(held.entered);
+      yield* h.setShell(shell(ALPHA, { archivedAt: NOW }));
+      const archiving = yield* Effect.forkChild(service.handle(event(ALPHA, "thread.archived")), {
+        startImmediately: true,
+      });
+      yield* Deferred.succeed(held.release, undefined);
+      yield* Fiber.join(watching);
+      yield* Fiber.join(archiving);
+      assert.deepStrictEqual(yield* service.list(STEWARD), []);
+      assert.deepStrictEqual(yield* store.list(), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("watches registered concurrently cannot close a cycle", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      // Both tool calls passed their cycle check before either watch was registered.
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      const refused = yield* service
+        .watch({ watcherThreadId: ALPHA, threadIds: [STEWARD], stallMinutes: 0 })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "ExowattThreadWatchRefusedError");
+      assert.deepStrictEqual(yield* service.list(ALPHA), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("re-watching while a wake's reply is read does not deliver the old report", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      const held = yield* makeGate;
+      yield* Ref.set(h.recordsGate, held);
+
+      yield* h.finish(service, ALPHA, "Done.");
+      yield* TestClock.adjust("5 seconds");
+      yield* Deferred.await(held.entered);
+      yield* service.unwatch({ watcherThreadId: STEWARD, threadIds: [ALPHA] });
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      yield* Deferred.succeed(held.release, undefined);
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* h.wakeTexts, []);
     }).pipe(Effect.scoped),
   );
 
