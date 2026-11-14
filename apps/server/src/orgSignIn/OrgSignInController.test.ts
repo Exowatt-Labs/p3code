@@ -1252,6 +1252,129 @@ describe("OrgSignInController", () => {
     ).toEqual({ OTHER_TOKEN: "org" });
   });
 
+  describe("telemetry (exowatt)", () => {
+    const HEADERS = "CF-Access-Client-Id=abc.access,CF-Access-Client-Secret=0123abcd";
+    const otel = {
+      OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com",
+      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
+      OTEL_EXPORTER_OTLP_HEADERS: HEADERS,
+      PHI_OTEL: "1",
+    };
+    const enabled = {
+      enabled: true,
+      endpoint: "https://otel.example.com",
+      protocol: "http/protobuf",
+      headers: HEADERS,
+    };
+    const sha = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
+
+    it("gives Phi the org's OTel settings, re-uses the headers by hash and removes them on sign-out", async () => {
+      fake.telemetry = enabled;
+      const harness = await makeHarness();
+      const bootstraps = () =>
+        fake.requests.filter((request) => request.path === "/api/connect/bootstrap");
+      await signIn(harness);
+
+      expect(bootstraps().at(-1)?.body.telemetry_headers_sha256).toBeUndefined();
+      expect(harness.secrets.get("org-sign-in-telemetry-headers")).toBe(HEADERS);
+      expect(harness.saved.value).not.toContain("CF-Access-Client-Secret");
+      expect(await harness.controller.phiEnvironment()).toEqual({ ...ada, ...otel });
+
+      await harness.controller.refresh();
+      expect(bootstraps().at(-1)?.body.telemetry_headers_sha256).toBe(sha(HEADERS));
+      expect(harness.controller.status().error).toBeNull();
+      expect(await harness.controller.phiEnvironment()).toEqual({ ...ada, ...otel });
+
+      // A restart reads the headers back for sessions before the first sync.
+      const restarted = new OrgSignInController(harness.deps);
+      await restarted.init();
+      expect(await restarted.phiEnvironment()).toEqual({ ...ada, ...otel });
+      restarted.dispose();
+
+      await harness.controller.signOut();
+      expect(harness.secrets.size).toBe(0);
+      expect(await harness.controller.phiEnvironment()).toEqual({});
+    });
+
+    it("removes everything when the server disables it, sends none, or answers 401", async () => {
+      fake.telemetry = enabled;
+      const harness = await makeHarness();
+      await signIn(harness);
+
+      fake.telemetry = { enabled: false };
+      await harness.controller.refresh();
+      expect(harness.secrets.has("org-sign-in-telemetry-headers")).toBe(false);
+      expect(await harness.controller.phiEnvironment()).toEqual(ada);
+
+      fake.telemetry = enabled;
+      await harness.controller.refresh();
+      expect(await harness.controller.phiEnvironment()).toEqual({ ...ada, ...otel });
+
+      // An older P3 Cloud sends no block: inert.
+      fake.telemetry = undefined;
+      await harness.controller.refresh();
+      expect(harness.secrets.has("org-sign-in-telemetry-headers")).toBe(false);
+      expect(await harness.controller.phiEnvironment()).toEqual(ada);
+
+      fake.telemetry = enabled;
+      await harness.controller.refresh();
+      fake.bootstrapStatus = 401;
+      await harness.controller.refresh();
+      expect(harness.secrets.size).toBe(0);
+      expect(await harness.controller.phiEnvironment()).toEqual({});
+    });
+
+    it("refuses unusable settings and keeps headers without quotes or spaces", async () => {
+      fake.telemetry = { ...enabled, endpoint: "http://otel.example.com" };
+      const harness = await makeHarness();
+      await signIn(harness);
+      expect(harness.controller.status().error).toContain("unusable telemetry settings");
+      expect(await harness.controller.phiEnvironment()).toEqual(ada);
+
+      fake.telemetry = { ...enabled, headers: 'a="b" -w evil' };
+      await harness.controller.refresh();
+      expect(harness.controller.status().error).toContain("unusable telemetry headers");
+      expect(harness.secrets.has("org-sign-in-telemetry-headers")).toBe(false);
+      expect(await harness.controller.phiEnvironment()).toEqual(ada);
+    });
+
+    it("sets only the endpoint and PHI_OTEL when the org sends no headers", async () => {
+      fake.telemetry = { enabled: true, endpoint: "https://otel.example.com" };
+      const harness = await makeHarness();
+      await signIn(harness);
+      expect(await harness.controller.phiEnvironment()).toEqual({
+        ...ada,
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.com",
+        PHI_OTEL: "1",
+      });
+    });
+
+    it("keeps the headers in their own keychain item on macOS", async () => {
+      fake.telemetry = enabled;
+      const harness = await makeHarness({ platform: "darwin" });
+      await signIn(harness);
+      const added = harness.commands.find((entry) => entry.input?.includes('-a "otlp-headers"'));
+      expect(added?.input).toContain('-s "P3 Code organization sign-in telemetry"');
+      expect(harness.secrets.size).toBe(0);
+      expect(await harness.controller.phiEnvironment()).toEqual({ ...ada, ...otel });
+      await harness.controller.signOut();
+      expect(harness.keychain.has("otlp-headers")).toBe(false);
+    });
+
+    it("never overrides OTel settings the person set: any one of them keeps all of the org's out", () => {
+      expect(orgCredentialOverlay({}, otel)).toEqual(otel);
+      for (const name of Object.keys(otel)) {
+        expect(
+          orgCredentialOverlay({ [name]: "mine" }, { ...otel, TYPESAFE_API_KEY: "org" }),
+        ).toEqual({ TYPESAFE_API_KEY: "org" });
+      }
+      // An empty value is not a setting.
+      expect(orgCredentialOverlay({ OTEL_EXPORTER_OTLP_ENDPOINT: "" }, otel)).toEqual(otel);
+      // Content capture is never part of the org's variables.
+      expect(Object.keys(otel).some((name) => name.startsWith("PHI_OTEL_LOG"))).toBe(false);
+    });
+  });
+
   it("moves the default only when the organization's changes, and phi's only while it is sign-in's", async () => {
     const harness = await makeHarness();
     const settingsPath = NodePath.join(harness.agentDir, "settings.json");

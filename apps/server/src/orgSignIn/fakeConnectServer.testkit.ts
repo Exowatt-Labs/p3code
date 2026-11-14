@@ -28,6 +28,18 @@ export interface FakeConnectServer {
   gatewayModels: ReadonlyArray<string> | undefined;
   /** Sent with `api_key: null` when the request's `credential_sha256` already matches. */
   credentials: Array<{ readonly id: string; readonly env: string; readonly key: string }>;
+  /**
+   * exowatt: the bootstrap's `telemetry` (headers sent as `null` when the request's
+   * `telemetry_headers_sha256` matches); undefined leaves the key out, as older P3 Cloud did.
+   */
+  telemetry:
+    | {
+        readonly enabled: boolean;
+        readonly endpoint?: string | null;
+        readonly protocol?: string | null;
+        readonly headers?: string | null;
+      }
+    | undefined;
   /** The bootstrap's `policy`; undefined leaves the key out, as P3 Cloud before policies did. */
   policy: unknown;
   /** The organization's default model. */
@@ -180,6 +192,22 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
             defaults: fake.defaults,
             refresh_after_seconds: 86_400,
             ...(fake.policy === undefined ? {} : { policy: fake.policy }),
+            ...(fake.telemetry === undefined || !ready
+              ? {}
+              : {
+                  telemetry: {
+                    schema_version: 1,
+                    enabled: fake.telemetry.enabled,
+                    endpoint: fake.telemetry.endpoint ?? null,
+                    protocol: fake.telemetry.protocol ?? null,
+                    headers:
+                      fake.telemetry.headers &&
+                      body.telemetry_headers_sha256 !== sha256(fake.telemetry.headers)
+                        ? fake.telemetry.headers
+                        : null,
+                    headers_sha256: fake.telemetry.headers ? sha256(fake.telemetry.headers) : null,
+                  },
+                }),
           });
         }
         case "/api/connect/signout":
@@ -203,6 +231,7 @@ export async function startFakeConnectServer(): Promise<FakeConnectServer> {
     nextKey: "sk-test-key-0001",
     gatewayModels: ["opus", "sonnet"],
     credentials: [],
+    telemetry: undefined,
     policy: undefined,
     defaults: { provider: "acme", model: "opus" },
     avatarUrl: undefined,
