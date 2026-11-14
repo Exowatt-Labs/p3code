@@ -563,6 +563,34 @@ export const ThreadsListenInput = Schema.Struct({
 });
 export type ThreadsListenInput = typeof ThreadsListenInput.Type;
 
+/** Default `stallMinutes` on a thread watch; 0 turns stall reports off. */
+export const THREADS_WATCH_DEFAULT_STALL_MINUTES = 15;
+
+export const ThreadsWatchInput = Schema.Struct({
+  threadIds: Schema.optional(
+    Schema.Array(ThreadId).check(Schema.isMaxLength(50)).annotate({
+      description:
+        "Threads in this environment to watch. Omit or pass [] to list your watches without changing them.",
+    }),
+  ),
+  stallMinutes: Schema.optional(
+    NonNegativeInt.check(Schema.isLessThanOrEqualTo(24 * 60)).annotate({
+      description: `Report a watched thread that is still running with no activity for this long, once per stall. Defaults to ${THREADS_WATCH_DEFAULT_STALL_MINUTES}; 0 turns it off.`,
+    }),
+  ),
+});
+export type ThreadsWatchInput = typeof ThreadsWatchInput.Type;
+
+export const ThreadsUnwatchInput = Schema.Struct({
+  threadIds: Schema.optional(
+    Schema.Array(ThreadId).annotate({ description: "Threads to stop watching." }),
+  ),
+  all: Schema.optional(
+    Schema.Boolean.annotate({ description: "Stop watching every thread you watch." }),
+  ),
+});
+export type ThreadsUnwatchInput = typeof ThreadsUnwatchInput.Type;
+
 /**
  * `confirm` on the destructive tools. Spelled as a literal `true` so a model
  * cannot delete anything by passing the id alone, and so the refusal shows up
@@ -819,6 +847,21 @@ export const ThreadsListenResult = Schema.Struct({
 });
 export type ThreadsListenResult = typeof ThreadsListenResult.Type;
 
+export const ThreadsWatch = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  state: ThreadsThreadState,
+  stallMinutes: NonNegativeInt,
+  watchedAt: IsoDateTime,
+});
+export type ThreadsWatch = typeof ThreadsWatch.Type;
+
+export const ThreadsWatchResult = Schema.Struct({
+  watcherThreadId: ThreadId,
+  watches: Schema.Array(ThreadsWatch),
+});
+export type ThreadsWatchResult = typeof ThreadsWatchResult.Type;
+
 export const ThreadsToolName = Schema.Literals([
   "project_list",
   "project_create",
@@ -845,6 +888,8 @@ export const ThreadsToolName = Schema.Literals([
   "thread_unsnooze",
   "thread_revert",
   "thread_listen",
+  "thread_watch",
+  "thread_unwatch",
   "environment_list",
 ]);
 export type ThreadsToolName = typeof ThreadsToolName.Type;

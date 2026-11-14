@@ -41,7 +41,10 @@ import {
   ThreadsTranscriptInput,
   ThreadsTranscriptResult,
   ThreadsUpdateInput,
+  ThreadsUnwatchInput,
   ThreadsUpdateProjectInput,
+  ThreadsWatchInput,
+  ThreadsWatchResult,
 } from "@t3tools/contracts";
 import { Tool, Toolkit } from "effect/ai";
 
@@ -49,6 +52,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as PeerEnvironments from "../../../exowattPeerEnvironments/PeerEnvironments.ts";
+import * as ExowattThreadWatch from "../../../exowattThreadWatch/ExowattThreadWatch.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -362,6 +366,36 @@ export const ThreadListenTool = Tool.make("thread_listen", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
+const watchDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ThreadManagement.ThreadManagementService,
+  ExowattThreadWatch.ExowattThreadWatch,
+];
+
+const ThreadWatchTool = Tool.make("thread_watch", {
+  description:
+    "Watch threads in this environment instead of blocking in thread_listen: T3 Code wakes you with one batched report when any of them finishes, needs you, fails, or stalls (still running with no activity for stallMinutes). End your turn after calling it. Re-watching updates stallMinutes; call with no threadIds to list your watches. Watches persist across restarts until thread_unwatch, or until a thread is archived or deleted.",
+  parameters: ThreadsWatchInput,
+  success: ThreadsWatchResult,
+  failure: ThreadsToolError,
+  dependencies: watchDependencies,
+})
+  .annotate(Tool.Title, "Watch threads")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
+const ThreadUnwatchTool = Tool.make("thread_unwatch", {
+  description:
+    "Stop watching the given threads (or all: true for every one). Returns the watches that remain.",
+  parameters: ThreadsUnwatchInput,
+  success: ThreadsWatchResult,
+  failure: ThreadsToolError,
+  dependencies: watchDependencies,
+})
+  .annotate(Tool.Title, "Stop watching threads")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 const EnvironmentListTool = Tool.make("environment_list", {
   description: EXOWATT_THREAD_TOOL_DESCRIPTIONS.environmentList,
   parameters: Tool.EmptyParams,
@@ -400,5 +434,7 @@ export const ThreadsToolkit = Toolkit.make(
   ThreadUnsnoozeTool,
   ThreadRevertTool,
   ThreadListenTool,
+  ThreadWatchTool,
+  ThreadUnwatchTool,
   EnvironmentListTool,
 );
