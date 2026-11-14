@@ -5,6 +5,10 @@
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
   tier: "0"
+# Shares one slot with pr-check.yaml; see the note there.
+concurrency:
+  limit: 1
+  group: p3code-ci
 when:
   - event: pull_request
   - event: push

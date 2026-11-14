@@ -52,6 +52,12 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/;
 const CREDENTIAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** A credential only ever sets a key or token variable, never PATH, NODE_OPTIONS and the like. */
 const CREDENTIAL_ENV = /^[A-Z][A-Z0-9_]{0,62}_(?:API_KEY|KEY|TOKEN)$/;
+/**
+ * exowatt: OTLP headers (`name=value,name2=value2`) for `OTEL_EXPORTER_OTLP_HEADERS`. No spaces,
+ * quotes or line breaks: the string goes into a keychain command line. P3 Cloud sends the same set.
+ */
+export const OTLP_HEADERS =
+  /^[A-Za-z0-9-]+=[A-Za-z0-9._~+/=:%-]+(?:,[A-Za-z0-9-]+=[A-Za-z0-9._~+/=:%-]+)*$/;
 
 /** An allow list; `null` or a missing key means no restriction. */
 const AllowList = Schema.optional(
@@ -265,6 +271,19 @@ export function restrictDefaultEfforts<A>(
   );
 }
 
+/**
+ * exowatt: telemetry contract v1. `headers` is a secret, sent only when this machine's
+ * `telemetry_headers_sha256` does not match `headers_sha256`. Content capture is never in it.
+ */
+const BootstrapTelemetry = Schema.Struct({
+  schema_version: Schema.optional(Schema.NullOr(Schema.Number)),
+  enabled: Schema.Boolean,
+  endpoint: Schema.optional(Schema.NullOr(Schema.String)),
+  protocol: Schema.optional(Schema.NullOr(Schema.String)),
+  headers: Schema.optional(Schema.NullOr(Schema.String)),
+  headers_sha256: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
 const Bootstrap = Schema.Struct({
   status: Schema.Literals(["ready", "pending_approval"]),
   message: Schema.optional(Schema.NullOr(Schema.String)),
@@ -320,6 +339,8 @@ const Bootstrap = Schema.Struct({
   refresh_after_seconds: Schema.optional(Schema.Number),
   /** exowatt: which providers and Phi models P3 Code offers. Older servers send none. */
   policy: Schema.optional(Schema.NullOr(BootstrapPolicy)),
+  /** exowatt: the org's OTel export settings for Phi. Older servers send none. */
+  telemetry: Schema.optional(Schema.NullOr(BootstrapTelemetry)),
 });
 export type Bootstrap = typeof Bootstrap.Type;
 
@@ -411,6 +432,8 @@ export const fetchBootstrap = async (
     readonly keySha256: string | null;
     /** Per credential id, the SHA-256 of the value this machine holds. */
     readonly credentialSha256: Readonly<Record<string, string>>;
+    /** exowatt: the SHA-256 of the OTLP headers this machine holds, if any. */
+    readonly telemetryHeadersSha256?: string | null;
   },
 ) =>
   decodeBootstrap(
@@ -424,6 +447,9 @@ export const fetchBootstrap = async (
         ...(Object.keys(input.credentialSha256).length === 0
           ? {}
           : { credential_sha256: input.credentialSha256 }),
+        ...(input.telemetryHeadersSha256
+          ? { telemetry_headers_sha256: input.telemetryHeadersSha256 }
+          : {}),
       },
       token,
     ),
@@ -667,41 +693,78 @@ export async function removeGatewayKey(
 export const isValidCredential = (credential: { readonly id: string; readonly env: string }) =>
   CREDENTIAL_ID.test(credential.id) && CREDENTIAL_ENV.test(credential.env);
 
-const credentialService = (id: string) => `${KEYCHAIN_SERVICE}: ${id}`;
-const credentialSecret = (id: string) => `org-sign-in-credential-${id}`;
+/** Where one secret lives: a keychain item on macOS, a P3 secret elsewhere. */
+interface SecretSlot {
+  readonly service: string;
+  readonly account: string;
+  readonly secret: string;
+}
 
-export async function readCredential(host: OrgSignInHost, id: string): Promise<string | null> {
+const credentialSlot = (id: string): SecretSlot => ({
+  service: `${KEYCHAIN_SERVICE}: ${id}`,
+  account: id,
+  secret: `org-sign-in-credential-${id}`,
+});
+
+/** exowatt: the org's OTLP headers. Its own namespace, so no credential id can collide. */
+const TELEMETRY_SLOT: SecretSlot = {
+  service: `${KEYCHAIN_SERVICE} telemetry`,
+  account: "otlp-headers",
+  secret: "org-sign-in-telemetry-headers",
+};
+
+async function readSecret(host: OrgSignInHost, slot: SecretSlot): Promise<string | null> {
   if (usesKeychain(host)) {
     const result = await host.run("security", [
       "find-generic-password",
       "-s",
-      credentialService(id),
+      slot.service,
       "-a",
-      id,
+      slot.account,
       "-w",
     ]);
     const value = result.stdout.trim();
     return result.code === 0 && value.length > 0 ? value : null;
   }
-  const value = await host.secrets.get(credentialSecret(id));
+  const value = await host.secrets.get(slot.secret);
   return value === null || value.length === 0 ? null : value;
 }
 
-export async function saveCredential(host: OrgSignInHost, id: string, value: string) {
-  if (!GATEWAY_KEY.test(value)) throw new Error(`The server sent an unusable key for ${id}.`);
-  if (!usesKeychain(host)) return host.secrets.set(credentialSecret(id), value);
+/** `value` must already be checked against a pattern with no spaces, quotes or line breaks. */
+async function saveSecret(host: OrgSignInHost, slot: SecretSlot, value: string, label: string) {
+  if (!usesKeychain(host)) return host.secrets.set(slot.secret, value);
   const written = await host.run("security", ["-i"], {
-    input: `add-generic-password -U -s "${credentialService(id)}" -a "${id}" -w "${value}"\n`,
+    input: `add-generic-password -U -s "${slot.service}" -a "${slot.account}" -w "${value}"\n`,
   });
-  if (written.code !== 0 || (await readCredential(host, id)) !== value) {
-    throw new Error(`Could not save the key for ${id} in the macOS keychain.`);
+  if (written.code !== 0 || (await readSecret(host, slot)) !== value) {
+    throw new Error(`Could not save ${label} in the macOS keychain.`);
   }
 }
 
-export async function removeCredential(host: OrgSignInHost, id: string): Promise<void> {
-  if (!usesKeychain(host)) return host.secrets.set(credentialSecret(id), null);
-  await host.run("security", ["delete-generic-password", "-s", credentialService(id), "-a", id]);
+async function removeSecret(host: OrgSignInHost, slot: SecretSlot): Promise<void> {
+  if (!usesKeychain(host)) return host.secrets.set(slot.secret, null);
+  await host.run("security", ["delete-generic-password", "-s", slot.service, "-a", slot.account]);
 }
+
+export const readCredential = (host: OrgSignInHost, id: string) =>
+  readSecret(host, credentialSlot(id));
+
+export async function saveCredential(host: OrgSignInHost, id: string, value: string) {
+  if (!GATEWAY_KEY.test(value)) throw new Error(`The server sent an unusable key for ${id}.`);
+  await saveSecret(host, credentialSlot(id), value, `the key for ${id}`);
+}
+
+export const removeCredential = (host: OrgSignInHost, id: string) =>
+  removeSecret(host, credentialSlot(id));
+
+export const readTelemetryHeaders = (host: OrgSignInHost) => readSecret(host, TELEMETRY_SLOT);
+
+export async function saveTelemetryHeaders(host: OrgSignInHost, value: string) {
+  if (!OTLP_HEADERS.test(value)) throw new Error("The server sent unusable telemetry headers.");
+  await saveSecret(host, TELEMETRY_SLOT, value, "the telemetry headers");
+}
+
+export const removeTelemetryHeaders = (host: OrgSignInHost) => removeSecret(host, TELEMETRY_SLOT);
 
 // Phi's models.json and settings.json.
 

@@ -158,7 +158,7 @@ export const ThreadSummariesTool = Tool.make("thread_summaries", {
 
 export const ThreadStatusTool = Tool.make("thread_status", {
   description:
-    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, or a plan), failed, idle, or archived. `pendingRequests` lists what it is waiting on, in its own words; `latestRun` is the run to pass as thread_interrupt.turnId. Read-only.",
+    "Report where a thread stands: running, finished, needs-you (waiting on the user for an approval, a question, a plan, or a Phi hand-back, whose question is `awaitingQuestion`), failed, idle, or archived. `pendingRequests` lists what it is waiting on, in its own words; `latestRun` is the run to pass as thread_interrupt.turnId. Read-only.",
   parameters: ThreadsThreadReadInput,
   success: ThreadsThreadStatus,
   failure: ThreadsToolError,

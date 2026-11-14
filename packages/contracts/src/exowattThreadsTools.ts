@@ -129,6 +129,10 @@ const threadsThreadSummaryFields = {
   lastError: Schema.NullOr(Schema.String),
   hasPendingApprovals: Schema.Boolean,
   hasPendingUserInput: Schema.Boolean,
+  /** Phi ended its turn handing back to the user (sidebar "Awaiting Input"); state is needs-you. */
+  hasAwaitingHumanHandback: Schema.optional(Schema.Boolean),
+  /** The question Phi handed back with; null without a hand-back. */
+  awaitingQuestion: Schema.optional(Schema.NullOr(Schema.String)),
   hasActionableProposedPlan: Schema.Boolean,
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,

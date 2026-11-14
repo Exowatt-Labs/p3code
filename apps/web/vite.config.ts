@@ -152,9 +152,12 @@ const browserTestProject = {
     name: "browser",
     include: ["src/**/*.browser.test.{ts,tsx}"],
     // exowatt: Roadrunner PR checks share one small VM across Chromium shards, where a 15 s
-    // budget is missed by tests that finish in about a second on a quiet machine.
-    hookTimeout: 30_000,
-    testTimeout: 30_000,
+    // budget is missed by tests that finish in about a second on a quiet machine. Under load
+    // in CI even 30 s times out a different handful of unrelated tests each run, so CI gets
+    // 90 s and one retry; local runs keep 30 s and no retry.
+    hookTimeout: process.env.CI ? 90_000 : 30_000,
+    testTimeout: process.env.CI ? 90_000 : 30_000,
+    retry: process.env.CI ? 1 : 0,
     setupFiles: ["./test/browserSetup.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {
@@ -188,6 +191,8 @@ const renderScenariosProject = {
     // App scenarios mount the whole app per test, which outlasts 15s on a loaded machine.
     hookTimeout: 60_000,
     testTimeout: 60_000,
+    // A retry would write a scenario's render report twice.
+    retry: 0,
     setupFiles: ["./test/renderCounter.ts", ...browserTestProject.test.setupFiles],
     browser: {
       ...browserTestProject.test.browser,

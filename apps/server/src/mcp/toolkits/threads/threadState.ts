@@ -1,15 +1,17 @@
 // Exowatt distro: where a thread stands for an agent, shared by the Threads toolkit
 // (`thread_status`, `thread_listen`) and the thread-watch reactor so both read one definition
 // of "milestone". Pure, so the tests need no orchestrator.
-import type {
-  OrchestrationV2ThreadProjection,
+import {
+  awaitingHumanQuestion,
+  hasAwaitingHumanHandback,
+  type OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-  ThreadsLatestRun,
-  ThreadsMilestone,
-  ThreadsPendingRequest,
-  ThreadsThreadState,
-  ThreadsThreadStatus,
-  ThreadsThreadSummary,
+  type ThreadsLatestRun,
+  type ThreadsMilestone,
+  type ThreadsPendingRequest,
+  type ThreadsThreadState,
+  type ThreadsThreadStatus,
+  type ThreadsThreadSummary,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -35,10 +37,6 @@ const hasPendingApprovals = (shell: Shell) =>
   shell.pendingRuntimeRequest.kind !== "user_input" &&
   shell.pendingRuntimeRequest.kind !== "auth_refresh";
 const hasPendingUserInput = (shell: Shell) => shell.pendingRuntimeRequest?.kind === "user_input";
-const hasPhiHandback = (shell: Shell) =>
-  shell.latestWorkspaceState?.endState === "awaiting-human" &&
-  (shell.activityRunStatus ?? null) === null &&
-  !RUNNING_STATUSES.has(shell.status);
 
 /**
  * Where a thread stands from an agent's point of view. Pure, so the tests and
@@ -49,7 +47,7 @@ export function threadsThreadState(shell: Shell): ThreadsThreadState {
   if (
     hasPendingApprovals(shell) ||
     hasPendingUserInput(shell) ||
-    hasPhiHandback(shell) ||
+    hasAwaitingHumanHandback(shell) ||
     shell.hasActionableProposedPlan
   ) {
     return "needs-you";
@@ -83,6 +81,8 @@ export function threadsThreadSummary(shell: Shell): ThreadsThreadSummary {
     lastError: shell.lastError ?? null,
     hasPendingApprovals: hasPendingApprovals(shell),
     hasPendingUserInput: hasPendingUserInput(shell),
+    hasAwaitingHumanHandback: hasAwaitingHumanHandback(shell),
+    awaitingQuestion: awaitingHumanQuestion(shell),
     hasActionableProposedPlan: shell.hasActionableProposedPlan,
     providerInstanceId: shell.providerInstanceId,
     model: shell.modelSelection.model,
@@ -217,12 +217,11 @@ export function threadsListenSummary(
  */
 export const readThreadsPendingRequests = Effect.fn("ThreadsToolkit.readPendingRequests")(
   function* (shell: Shell) {
-    const handback: ReadonlyArray<ThreadsPendingRequest> = hasPhiHandback(shell)
+    const handback: ReadonlyArray<ThreadsPendingRequest> = hasAwaitingHumanHandback(shell)
       ? [
           {
             kind: "handback",
-            prompt:
-              shell.latestWorkspaceState?.question?.trim() || "Phi is waiting on your decision.",
+            prompt: awaitingHumanQuestion(shell) ?? "Phi is waiting on your decision.",
             options: [],
             questionIds: [],
           },

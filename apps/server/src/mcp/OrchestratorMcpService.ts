@@ -1,5 +1,7 @@
 import {
+  awaitingHumanQuestion,
   CommandId,
+  hasAwaitingHumanHandback,
   type RunId,
   isProviderAvailable,
   MessageId,
@@ -839,6 +841,8 @@ function listItemFromShell(
     createdBy: shell.createdBy,
     creationSource: shell.creationSource,
     status: shell.activityRunStatus ?? shell.status,
+    hasAwaitingHumanHandback: hasAwaitingHumanHandback(shell),
+    awaitingQuestion: awaitingHumanQuestion(shell),
     latestRunId: shell.latestRunId,
     providerInstanceId: shell.modelSelection.instanceId,
     model: shell.modelSelection.model,
@@ -3053,7 +3057,11 @@ const make = Effect.gen(function* () {
       const titleContains = input.titleContains?.toLocaleLowerCase();
       const filtered = projectThreads
         .filter(
-          (thread) => statuses === null || statuses.has(thread.activityRunStatus ?? thread.status),
+          (thread) =>
+            statuses === null ||
+            statuses.has(thread.activityRunStatus ?? thread.status) ||
+            // A Phi hand-back waits on the user even though its run completed.
+            (statuses.has("waiting") && hasAwaitingHumanHandback(thread)),
         )
         .filter(
           (thread) =>

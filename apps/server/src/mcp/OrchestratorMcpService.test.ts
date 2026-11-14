@@ -3873,6 +3873,15 @@ describe("OrchestratorMcpService thread list", () => {
     shell("thread:a-snoozed", "project:a", true),
     shell("thread:a-awake", "project:a", false),
     shell("thread:b-snoozed", "project:b", true),
+    {
+      ...shell("thread:c-handback", "project:c", false),
+      latestWorkspaceState: { endState: "awaiting-human" as const, question: "Which time?" },
+    },
+    {
+      ...shell("thread:c-running", "project:c", false),
+      status: "running" as const,
+      latestWorkspaceState: { endState: "awaiting-human" as const, question: "Stale?" },
+    },
   ];
   const service = layerOrchestratorService.pipe(
     Layer.provide(
@@ -3916,6 +3925,26 @@ describe("OrchestratorMcpService thread list", () => {
           ["thread:b-snoozed", "project:b"],
         ],
       );
+    }).pipe(Effect.provide(service)),
+  );
+
+  it.effect("counts a Phi awaiting-human hand-back as waiting, but not while a run is live", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const listed = yield* mcp.listThreads(client, { allProjects: true, statuses: ["waiting"] });
+      assert.deepStrictEqual(
+        listed.threads.map((thread) => [
+          thread.threadId,
+          thread.hasAwaitingHumanHandback,
+          thread.awaitingQuestion,
+        ]),
+        [["thread:c-handback", true, "Which time?"]],
+      );
+      const running = (yield* mcp.listThreads(client, { allProjects: true })).threads.find(
+        (thread) => thread.threadId === "thread:c-running",
+      );
+      assert.isFalse(running?.hasAwaitingHumanHandback);
+      assert.isNull(running?.awaitingQuestion);
     }).pipe(Effect.provide(service)),
   );
 });
