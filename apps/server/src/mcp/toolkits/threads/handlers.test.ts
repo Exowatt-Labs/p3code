@@ -50,6 +50,7 @@ import {
   threadsPendingRequests,
   threadsTaskCompletions,
   threadsThreadState,
+  threadsThreadSummary,
   threadsThreadStatus,
   threadsTranscriptPage,
 } from "./handlers.ts";
@@ -649,6 +650,11 @@ describe("Threads toolkit handlers", () => {
       );
       assert.strictEqual(status.state, "needs-you");
       assert.isFalse(status.hasPendingUserInput);
+      assert.isTrue(status.hasAwaitingHumanHandback);
+      assert.strictEqual(status.awaitingQuestion, "Ship it to prod?");
+      const running = threadsThreadSummary(makeShell(WORKER, { ...shell, status: "running" }));
+      assert.isFalse(running.hasAwaitingHumanHandback);
+      assert.isNull(running.awaitingQuestion);
       assert.deepStrictEqual(status.pendingRequests, [
         {
           kind: "handback",

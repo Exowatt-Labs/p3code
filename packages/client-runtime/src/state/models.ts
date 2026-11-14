@@ -1,5 +1,6 @@
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestsOf } from "../threadPullRequests.ts";
+import { hasAwaitingHumanHandback } from "@t3tools/contracts";
 import type {
   ThreadLinkedPullRequest,
   EnvironmentId,
@@ -325,9 +326,7 @@ export function presentThreadShell(
         : null,
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
-    hasAwaitingHumanHandback:
-      thread.latestWorkspaceState?.endState === "awaiting-human" &&
-      !threadRunStatusIsActive(thread.activityRunStatus ?? thread.status),
+    hasAwaitingHumanHandback: hasAwaitingHumanHandback(thread),
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     providerInstanceHistory: thread.providerInstanceHistory ?? [],

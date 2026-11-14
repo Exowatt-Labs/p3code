@@ -370,6 +370,10 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   createdBy: OrchestrationV2Actor,
   creationSource: OrchestrationV2CreationSource,
   status: OrchestratorMcpThreadStatus,
+  /** exowatt: Phi handed back to the user (sidebar "Awaiting Input"); matched by `statuses: ["waiting"]`. */
+  hasAwaitingHumanHandback: Schema.optional(Schema.Boolean),
+  /** The question Phi handed back with; null without a hand-back. */
+  awaitingQuestion: Schema.optional(Schema.NullOr(Schema.String)),
   latestRunId: Schema.NullOr(RunId),
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
