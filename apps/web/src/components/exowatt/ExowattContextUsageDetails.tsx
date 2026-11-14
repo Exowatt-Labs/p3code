@@ -1,13 +1,16 @@
 import type { ReactNode } from "react";
 import { type ContextWindowSnapshotWithCost, formatContextWindowTokens } from "~/lib/contextWindow";
-import { formatContextWindowCost } from "../chat/ContextWindowMeter.logic";
-import { deriveExowattPromptCache, formatExowattCacheHitRate } from "./exowattContextUsage";
+import {
+  deriveExowattPromptCache,
+  formatContextWindowCost,
+  formatExowattCacheHitRate,
+} from "./exowattContextUsage";
 
 /**
  * exowatt-context-usage-guard: P3's rows in upstream's context-window hover — the session's
  * estimated cost and last turn's share (Phi), and the latest request's prompt-cache split.
- * Mounted by one line in `ContextWindowMeter.tsx`; renders nothing for providers that report
- * neither, so the card is upstream's.
+ * Mounted by one line in `ThreadDetailsUsage.tsx` (the Thread details context row's tooltip);
+ * renders nothing for providers that report neither, so the row is upstream's.
  */
 export function ExowattContextUsageDetails(props: { usage: ContextWindowSnapshotWithCost }) {
   const { usage } = props;

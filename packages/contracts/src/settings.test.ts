@@ -10,6 +10,7 @@ import {
 import {
   ClientSettingsSchema,
   ClientSettingsPatch,
+  ClientServerSettingsPatch,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
@@ -38,6 +39,7 @@ const decodeStringOnlyEnvironment = Schema.decodeUnknownSync(
   ),
 );
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
+const decodeClientServerSettingsPatch = Schema.decodeUnknownSync(ClientServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
@@ -69,6 +71,18 @@ describe("ServerSettings response streaming", () => {
       expect(() => decodeServerSettingsPatch(input)).toThrow();
     }
   });
+});
+
+it("drops theme defaults from a client's settings patch", () => {
+  expect(
+    decodeClientServerSettingsPatch({
+      newWorktreesStartFromOrigin: false,
+      defaultTheme: "grove",
+      defaultThemeSetAt: "2026-11-13T00:00:00.000Z",
+      defaultAppearance: "dark",
+      defaultAppearanceSetAt: "2026-11-13T00:00:00.000Z",
+    }),
+  ).toEqual({ newWorktreesStartFromOrigin: false });
 });
 
 describe("storage cleanup settings", () => {
@@ -355,10 +369,6 @@ describe("ClientSettings quit confirmation", () => {
 });
 
 describe("ClientSettings sidebar (P3)", () => {
-  it("no longer honours a persisted legacy sidebar opt-in (P3 ships the default sidebar only)", () => {
-    expect(decodeClientSettings({ legacySidebarEnabled: true }).legacySidebarEnabled).toBe(false);
-  });
-
   // exowatt: upstream defaults the Working shelf on (3de45c6254); it would bypass P3's saved sort.
   it("keeps the Working shelf off by default and patchable", () => {
     expect(decodeClientSettings({}).sidebarWorkingShelfEnabled).toBe(false);
@@ -388,11 +398,10 @@ describe("ClientSettings upstream 0.1.3 keys in the P3 patch", () => {
 });
 
 describe("ClientSettings context window meter", () => {
-  it("follows upstream's switch and ignores P3's retired opt-out", () => {
-    expect(decodeClientSettings({}).contextWindowMeterEnabled).toBe(false);
-    expect(
-      decodeClientSettings({ contextWindowMeterEnabled: true }).contextWindowMeterEnabled,
-    ).toBe(true);
+  it("ignores upstream's retired switch and P3's retired opt-out", () => {
+    expect(decodeClientSettings({ contextWindowMeterEnabled: true })).not.toHaveProperty(
+      "contextWindowMeterEnabled",
+    );
     expect(decodeClientSettings({ "exowatt.contextWindowMeterHidden": true })).not.toHaveProperty(
       "exowatt.contextWindowMeterHidden",
     );
@@ -525,7 +534,7 @@ describe("ClientSettings Exowatt customization", () => {
 
   it("retires the legacy sidebar opt-in and keeps that layout project-grouped", () => {
     const migrated = decodeClientSettings({ legacySidebarEnabled: true });
-    expect(migrated.legacySidebarEnabled).toBe(false);
+    expect(migrated).not.toHaveProperty("legacySidebarEnabled");
     expect(migrated["exowatt.sidebarGroupByProject"]).toBe(true);
 
     // An explicit grouping choice for the default sidebar wins over the
@@ -534,7 +543,6 @@ describe("ClientSettings Exowatt customization", () => {
       legacySidebarEnabled: true,
       "exowatt.sidebarGroupByProject": false,
     });
-    expect(alreadyChosen.legacySidebarEnabled).toBe(false);
     expect(alreadyChosen["exowatt.sidebarGroupByProject"]).toBe(false);
 
     // Users who never opted into legacy keep upstream's flat stream.
@@ -758,14 +766,6 @@ describe("voice settings", () => {
     expect(() => decodeClientSettingsPatch({ speechCorrectionWord: "x".repeat(51) })).toThrow();
     expect(DEFAULT_SERVER_SETTINGS.speechProjectCustomWords).toEqual([]);
     expect(PROJECT_SCOPED_SERVER_SETTING_KEYS).toContain("speechProjectCustomWords");
-  });
-
-  it("stores the transcription model and resources on the environment", () => {
-    expect(DEFAULT_SERVER_SETTINGS).toMatchObject({
-      speechModelId: "handy-computer/parakeet-unified-en-0.6b-gguf",
-      speechAcceleration: "auto",
-      speechModelUnloadTimeout: "min_15",
-    });
   });
 });
 

@@ -146,7 +146,7 @@ export function phiThinkingLevel(
     | "model"
     | "modelOptions"
     | "reportedModelSelection"
-    | "planModeEnabled"
+    | "includePlanAgent"
   > | null,
 ): string | null {
   if (!traits?.instanceId || !traits.model) return null;

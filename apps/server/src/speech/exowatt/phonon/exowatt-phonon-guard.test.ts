@@ -53,6 +53,8 @@ const store = Layer.succeed(
     installedPath: (model) =>
       Effect.sync(() => (ready.has(model.id) ? `/state/${model.id}` : undefined)),
     download: (model) => Effect.succeed(`/state/${model.id}`),
+    link: () => Effect.succeed([]),
+    linkedFrom: () => Effect.undefined,
     remove: () => Effect.void,
   }),
 );

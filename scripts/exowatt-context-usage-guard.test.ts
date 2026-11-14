@@ -18,16 +18,12 @@ it("keeps Phi's session cost flowing from the adapter to the provider turn", () 
   assert.include(adapter, "costUsd: statsUsage.costUsd");
 });
 
-it("keeps the composer feeding provider turns into the meter and the meter rendering P3's rows", () => {
+it("keeps ChatView feeding provider turns into Thread details and its context row rendering P3's rows", () => {
+  const chatView = read("apps/web/src/components/ChatView.tsx");
+  assert.include(chatView, "contextWindow: withProviderTurnCost(");
+  assert.include(chatView, "serverProjection?.providerTurns ?? [],");
   assert.include(
-    read("apps/web/src/components/ChatView.tsx"),
-    "contextWindowProviderTurns={serverProjection?.providerTurns ?? []}",
-  );
-  const composer = read("apps/web/src/components/chat/ChatComposer.tsx");
-  assert.include(composer, "withProviderTurnCost(");
-  assert.include(composer, "contextWindowProviderTurns,");
-  assert.include(
-    read("apps/web/src/components/chat/ContextWindowMeter.tsx"),
+    read("apps/web/src/components/chat/ThreadDetailsUsage.tsx"),
     "<ExowattContextUsageDetails usage={usage} />",
   );
 });

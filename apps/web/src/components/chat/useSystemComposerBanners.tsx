@@ -280,8 +280,11 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
       unavailableConnection !== null &&
       (unavailableConnection.phase === "connecting" ||
         unavailableConnection.phase === "reconnecting");
+    const awaitingApproval = unavailableConnection?.awaitingApproval === true;
     const suppressUnavailableBanner =
-      environmentReconnecting && (updateRunning || !reconnectWarningGraceElapsed);
+      environmentReconnecting &&
+      !awaitingApproval &&
+      (updateRunning || !reconnectWarningGraceElapsed);
     const showUnavailableBanner =
       activeEnvironmentUnavailableState !== null &&
       unavailableConnection !== null &&
@@ -292,16 +295,19 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         variant: unavailableConnection.phase === "error" ? "error" : "warning",
         group: "environment",
         icon: <WifiOffIcon />,
-        title: `${activeEnvironmentUnavailableState.label} is ${environmentReconnecting ? "reconnecting" : "offline"}`,
+        title: awaitingApproval
+          ? `${activeEnvironmentUnavailableState.label} is waiting to approve this device`
+          : `${activeEnvironmentUnavailableState.label} is ${environmentReconnecting ? "reconnecting" : "offline"}`,
         // exowatt: a P3 remote refusal explains itself; show it instead of the generic headline.
-        description:
-          unavailableConnection.error &&
+        description: awaitingApproval ? (
+          (unavailableConnection.error ?? undefined)
+        ) : unavailableConnection.error &&
           (isExowattStockRemoteServerError(unavailableConnection.error) ||
             isExowattNoCompatibleRemoteServerError(unavailableConnection.error)) ? (
-            unavailableConnection.error
-          ) : activeEnvironment ? (
-            <ConnectionDiagnosisHeadline environment={activeEnvironment} />
-          ) : undefined,
+          unavailableConnection.error
+        ) : activeEnvironment ? (
+          <ConnectionDiagnosisHeadline environment={activeEnvironment} />
+        ) : undefined,
         actions: (
           <>
             {/* exowatt: stop a stock T3 server / push the dev server on SSH remotes. */}
@@ -331,7 +337,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
                 {exowattPushingDevServer ? "Pushing..." : EXOWATT_PUSH_DEV_SERVER_LABEL}
               </Button>
             ) : null}
-            {!environmentReconnecting ? (
+            {unavailableConnection.phase !== "connecting" ? (
               <Button
                 size="xs"
                 variant={exowattRemoteRecoveryOffered ? "outline" : "ghost"}
@@ -341,7 +347,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
                   )
                 }
               >
-                Reconnect
+                {environmentReconnecting ? "Retry now" : "Reconnect"}
               </Button>
             ) : null}
             {disconnectAction}

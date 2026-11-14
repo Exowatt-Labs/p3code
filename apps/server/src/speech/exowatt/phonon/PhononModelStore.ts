@@ -84,6 +84,16 @@ export const layer = Layer.effect(
         if (!isPhonon(model)) return yield* upstream.installedPath(model);
         return (yield* isPrepared) ? phonon.modelDir : undefined;
       }),
+      // Phonon-2 is a pinned folder this store prepares itself; nothing to link.
+      link: Effect.fn("PhononModelStore.link")(function* (models, source) {
+        return yield* upstream.link(
+          models.filter((model) => !isPhonon(model)),
+          source,
+        );
+      }),
+      linkedFrom: Effect.fn("PhononModelStore.linkedFrom")(function* (model) {
+        return isPhonon(model) ? undefined : yield* upstream.linkedFrom(model);
+      }),
       download: Effect.fn("PhononModelStore.download")(function* (model, progress) {
         if (!isPhonon(model)) return yield* upstream.download(model, progress);
         return yield* Effect.tryPromise({

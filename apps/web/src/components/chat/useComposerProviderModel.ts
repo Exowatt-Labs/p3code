@@ -5,6 +5,7 @@ import {
   useComposerDraftModelState,
   useComposerDraftStore,
 } from "../../composerDraftStore";
+import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
 import {
   type ModelSelection,
   type ProjectId,
@@ -38,6 +39,7 @@ export function useComposerProviderModel(
     readonly threadModelSelection: ModelSelection | null | undefined;
     readonly projectModelSelection: ModelSelection | null | undefined;
     readonly promptInjectionState: ReturnType<typeof getComposerPromptInjectionState>;
+    readonly threadStarted: boolean;
   },
 ) {
   const {
@@ -51,6 +53,7 @@ export function useComposerProviderModel(
     candidateInstanceIds,
     lockedProvider,
     lockedInstanceId,
+    threadStarted,
   } = input;
   const draftModelState = useComposerDraftModelState(threadRef);
   const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
@@ -60,7 +63,12 @@ export function useComposerProviderModel(
   );
   const selection = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
-    candidateInstanceIds,
+    candidateInstanceIds: [
+      draftModelSelectionApplies(draftModelState, threadStarted)
+        ? draftModelState.activeProvider
+        : null,
+      ...candidateInstanceIds,
+    ],
     lockedProvider,
     lockedInstanceId,
   });
@@ -70,6 +78,7 @@ export function useComposerProviderModel(
     selection.selectedProviderEntry?.driverKind ?? selection.requestedDriverKind;
   const modelState = deriveEffectiveComposerModelState({
     draft: draftModelState,
+    threadStarted,
     providers: providerStatuses,
     selectedProvider,
     selectedInstanceId,
@@ -85,13 +94,14 @@ export function useComposerProviderModel(
     models: selectedProviderModels,
     promptInjectionState,
     modelOptions: modelState.modelOptions?.[selectedInstanceId],
-    planModeEnabled: settings.planModeEnabled,
   });
   // exowatt: read the model state from the draft store at send time so a model picked moments
   // before sending is the one dispatched (the render-time values can lag one commit behind).
   const readCurrentModelDispatchState = (prompt: string) => {
     const latestDraft = useComposerDraftStore.getState().getComposerDraft(threadRef);
-    const latestInstanceId = latestDraft?.activeProvider ?? selectedInstanceId;
+    const latestDraftApplies = draftModelSelectionApplies(latestDraft, threadStarted);
+    const latestInstanceId =
+      (latestDraftApplies ? latestDraft?.activeProvider : null) ?? selectedInstanceId;
     const latestProviderEntry =
       providerInstanceEntries.find(
         (entry) => entry.instanceId === latestInstanceId && entry.enabled && entry.isAvailable,
@@ -100,6 +110,7 @@ export function useComposerProviderModel(
     const latestProviderModels = latestProviderEntry?.models ?? selectedProviderModels;
     const latestModelState = readEffectiveComposerModelState({
       threadRef,
+      threadStarted,
       providers: providerStatuses,
       selectedProvider: latestProvider,
       selectedInstanceId: latestInstanceId,
@@ -114,7 +125,6 @@ export function useComposerProviderModel(
       models: latestProviderModels,
       promptInjectionState: getComposerPromptInjectionState(prompt),
       modelOptions: latestModelState.modelOptions?.[latestInstanceId],
-      planModeEnabled: settings.planModeEnabled,
     });
     return {
       selectedPromptEffort: latestProviderState.promptEffort,

@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import type {
   ExowattHarnessId,
@@ -24,7 +23,6 @@ import { cn } from "../../lib/utils";
 import { exowattHarnessConfigEnvironment } from "../../state/exowattHarnessConfig";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
-import { primaryServerAvailableEditorsAtom } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { revealInFileExplorerLabelForOs } from "../preview/fileExplorerLabel";
@@ -57,6 +55,8 @@ import {
 } from "./exowattClaudeMcp.logic";
 import { connectorDisplayName } from "./exowattConnectorIcon.logic";
 import { environmentScopedValue, resolveMcpEnablementControl } from "./exowattMcp.logic";
+
+const NO_EDITORS: ReadonlyArray<never> = [];
 
 const EMPTY_INVENTORY: ExowattHarnessMcpInventoryResult = { harnesses: [] };
 const EMPTY_RUNTIME_STATUSES: ReadonlyMap<string, ExowattMcpRuntimeStatus> = new Map();
@@ -621,7 +621,7 @@ function useEnvironmentQueryState<T>(
 export function ExowattCustomizeMcpPage() {
   const primaryEnvironment = usePrimaryEnvironment();
   const environmentId = primaryEnvironment?.environmentId ?? null;
-  const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
+  const availableEditors = primaryEnvironment?.serverConfig?.availableEditors ?? NO_EDITORS;
   const query = useEnvironmentQuery(
     environmentId === null
       ? null

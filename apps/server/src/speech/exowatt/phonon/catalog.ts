@@ -40,7 +40,7 @@ const PHONON_SPEECH_MODEL: SpeechModel = {
   speed: 0,
   // Handy's benchmark, which scores every other row, has not run Phonon-2. Its 5.21% WER is the
   // Open ASR Leaderboard mean, a different test set, so no score is shown beside Handy's.
-  benchmark: { accuracy: {}, secondsPer30s: null },
+  benchmark: { accuracy: {}, secondsPer30s: { accelerated: null } },
   recommended: true,
   supportsStreaming: false,
   supportsLanguageDetection: false,

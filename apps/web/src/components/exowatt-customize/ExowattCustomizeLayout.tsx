@@ -5,7 +5,7 @@ import {
   PaintbrushIcon,
   PawPrintIcon,
   PuzzleIcon,
-  WandSparklesIcon,
+  BookOpenIcon,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -30,7 +30,7 @@ const EXOWATT_CUSTOMIZE_SECTIONS: ReadonlyArray<CustomizeSection> = [
   { label: "Appearance", to: "/settings/customize", icon: PaintbrushIcon },
   { label: "Pets", to: "/settings/customize/pets", icon: PawPrintIcon },
   { label: "MCP", to: "/settings/customize/mcp", icon: CableIcon },
-  { label: "Skills", to: "/settings/customize/skills", icon: WandSparklesIcon },
+  { label: "Skills", to: "/settings/customize/skills", icon: BookOpenIcon },
   { label: "Plugins", to: "/settings/customize/plugins", icon: BlocksIcon },
   { label: "Extensions", to: "/settings/customize/extensions", icon: PuzzleIcon },
 ];

@@ -18,7 +18,7 @@ import {
   PinIcon,
   PinOffIcon,
   SearchIcon,
-  SparklesIcon,
+  BookOpenIcon,
   StickyNoteIcon,
   Trash2Icon,
   WrenchIcon,
@@ -230,7 +230,7 @@ export function HubArtifactRow({
         <HubRow
           {...shared}
           actions={withOverlay(null)}
-          icon={artifact.kind === "skill" ? <SparklesIcon /> : <SearchIcon />}
+          icon={artifact.kind === "skill" ? <BookOpenIcon /> : <SearchIcon />}
           label={artifact.detail ?? artifact.label}
         />
       );

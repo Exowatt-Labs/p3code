@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { thinkingCapabilitiesForPiModel } from "./thinkingCapabilities.ts";
+import { piModelCapabilities } from "./modelCapabilities.ts";
 
-describe("thinkingCapabilitiesForPiModel", () => {
+describe("piModelCapabilities", () => {
   it("gives every choice its real level id and tags Pi's default", () => {
-    const capabilities = thinkingCapabilitiesForPiModel(
+    const capabilities = piModelCapabilities(
       {
         reasoning: true,
         thinkingLevelMap: { off: null, xhigh: "extra_high", max: null },
@@ -30,7 +30,7 @@ describe("thinkingCapabilitiesForPiModel", () => {
   });
 
   it("clamps Pi's default to each model's supported levels", () => {
-    const capabilities = thinkingCapabilitiesForPiModel(
+    const capabilities = piModelCapabilities(
       {
         reasoning: true,
         thinkingLevelMap: { xhigh: "extra_high", max: null },

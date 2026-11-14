@@ -174,6 +174,7 @@ describe("layerSettingsWatcher", () => {
       const mutator = Layer.succeed(ProviderInstanceRegistryMutator, {
         reconcile: () => Queue.offer(reconciled, undefined),
         reloadSecrets: () => Effect.sync(() => void reloads++),
+        applySecret: () => Effect.succeed([]),
       });
       const registry = Layer.mock(ProviderInstanceRegistry)({ listInstances: Effect.succeed([]) });
       yield* Layer.build(

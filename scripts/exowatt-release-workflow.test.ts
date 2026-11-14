@@ -39,7 +39,7 @@ const readPipeline = (path: string) =>
 const hasPipelines = NodeFS.existsSync(
   NodeURL.fileURLToPath(new URL("../.woodpecker/release.yaml", import.meta.url)),
 );
-const itWithPipelines = hasPipelines ? it : it.skip;
+const itWithPipelines = it.runIf(hasPipelines);
 const pipeline = hasPipelines ? readPipeline(".woodpecker/release.yaml") : (undefined as never);
 const script = readRepoFile("exowatt/release.sh");
 

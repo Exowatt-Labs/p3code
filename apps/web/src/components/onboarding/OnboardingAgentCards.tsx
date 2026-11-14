@@ -1,5 +1,5 @@
 /**
- * exowatt: the welcome wizard's Phi card (the default agent, always first) and the Claude sign-in
+ * exowatt: the Welcome page's Phi card (the default agent, always first) and the Claude sign-in
  * check, which sends Claude one real prompt because its status probe reads an expired login as
  * signed in.
  */
@@ -16,7 +16,7 @@ import {
   type ProviderAuthVerification,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { ArrowLeftIcon, CheckIcon, ExternalLinkIcon, TerminalIcon } from "lucide-react";
+import { CheckIcon, ExternalLinkIcon, TerminalIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { ensureLocalApi } from "../../localApi";
@@ -111,13 +111,11 @@ export function PhiAgentCard({
   environmentId,
   provider,
   hasOrgSignIn,
-  onConnect,
 }: {
   readonly environmentId: EnvironmentId;
   readonly provider: ServerProvider | undefined;
-  /** This computer is the one the Connect step's org sign-in sets up. */
+  /** This computer is the one the Welcome page's org sign-in sets up. */
   readonly hasOrgSignIn: boolean;
-  readonly onConnect: () => void;
 }) {
   const org = useEnvironmentQuery(
     hasOrgSignIn ? orgSignInEnvironment.status({ environmentId, input: {} }) : null,
@@ -127,12 +125,6 @@ export function PhiAgentCard({
   const state = getOnboardingPhiState(provider, orgPhase);
   const displayName = provider?.displayName?.trim() || "Phi";
   const summary = getProviderSummary(provider);
-  const connect = (
-    <Button size="xs" variant="outline" onClick={onConnect}>
-      <ArrowLeftIcon className="size-3.5" />
-      Back to Connect
-    </Button>
-  );
 
   return (
     <AgentRow
@@ -156,18 +148,12 @@ export function PhiAgentCard({
         ) : state.kind === "pending" ? (
           `Waiting for ${organization} to approve your model access.`
         ) : state.kind === "connect" ? (
-          `Sign in with ${organization} on the Connect step to set up Phi.`
+          `Sign in with ${organization} above to set up Phi.`
         ) : (
           [summary.headline, summary.detail].filter(Boolean).join(" · ")
         )
       }
-      trailing={
-        state.kind === "ready" ? (
-          <ReadyMark />
-        ) : state.kind === "connect" || state.kind === "pending" ? (
-          connect
-        ) : null
-      }
+      trailing={state.kind === "ready" ? <ReadyMark /> : null}
     />
   );
 }
@@ -209,7 +195,7 @@ function codeStep(state: ProviderAuthState) {
 
 /**
  * Claude in the Agents step: checks the sign-in on mount, and signs in through `claude auth login`
- * (Claude's page shows a code to paste back) without leaving the wizard.
+ * (Claude's page shows a code to paste back) without leaving the Welcome page.
  */
 export function ClaudeSignInCheck({
   environmentId,
@@ -266,7 +252,7 @@ export function ClaudeSignInCheck({
     recheckToken,
   ]);
 
-  // A sign-in left open when the wizard moves on would keep `claude auth login` waiting.
+  // A sign-in left open when the page moves on would keep `claude auth login` waiting.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels this card's unfinished sign-in on unmount
   useEffect(
     () => () => {

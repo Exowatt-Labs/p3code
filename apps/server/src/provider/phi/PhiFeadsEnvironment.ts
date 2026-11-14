@@ -72,11 +72,9 @@ const P3_THREAD_ID_ENV = "P3_THREAD_ID";
 const P3_PROJECT_ID_ENV = "P3_PROJECT_ID";
 
 /**
- * Spend-attribution overlay for one Phi spawn. A Phi process serves exactly one app thread, so the
- * ids are per process. Ids only, never titles or paths. Always written (an inherited value from
- * the shell or a parent P3 thread would stamp the wrong thread), except a missing project id,
- * which is cleared rather than guessed. The project is the one at session start; the thread id is
- * the stable attribution key.
+ * Spend-attribution ids for one Phi spawn (one process serves one thread). Ids only, never titles
+ * or paths. Always written, since an inherited value would stamp the wrong thread; a missing
+ * project id is cleared rather than guessed.
  */
 export function phiAttributionEnvironment(input: {
   readonly threadId: string;

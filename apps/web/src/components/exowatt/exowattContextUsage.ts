@@ -45,3 +45,13 @@ export function formatExowattCacheHitRate(value: number): string {
   if (value < 10) return `${value.toFixed(1).replace(/\.0$/, "")}%`;
   return `${Math.round(value)}%`;
 }
+
+/** Session and last-turn cost; sub-cent amounts keep four digits so they never read as $0.00. */
+export function formatContextWindowCost(cost: {
+  readonly amount: number;
+  readonly currency: string;
+}): string {
+  const fractionDigits = Math.abs(cost.amount) > 0 && Math.abs(cost.amount) < 0.01 ? 4 : 2;
+  const amount = cost.amount.toFixed(fractionDigits);
+  return cost.currency === "USD" ? `$${amount}` : `${cost.currency} ${amount}`;
+}

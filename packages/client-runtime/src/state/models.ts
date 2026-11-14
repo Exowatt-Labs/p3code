@@ -90,6 +90,12 @@ export interface ThreadRunSummary {
    * generating while the server settles it.
    */
   readonly turnEnded?: boolean;
+  /**
+   * Set while the run is open but its provider has not started a turn, so the
+   * provider is still launching and nothing is generating. Clients show it
+   * instead of "Thinking".
+   */
+  readonly providerStartingLabel?: string;
   readonly sourcePlanRef?: {
     readonly threadId: ThreadId;
     readonly planId: PlanId;
@@ -228,10 +234,6 @@ function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary 
   const parkAtIdle =
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     thread.status !== "failed";
-  // exowatt: threads imported from v1 keep their provider thread but have no
-  // runs. Without a run or a background roster there is no runtime to show;
-  // reporting `idle` here would paint every imported thread as "Waiting".
-  // (Subsumes upstream's "no run and no provider thread" check.)
   if (thread.latestRunId === null && !parkAtIdle) {
     return null;
   }

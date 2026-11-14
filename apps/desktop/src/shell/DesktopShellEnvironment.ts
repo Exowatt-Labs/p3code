@@ -3,6 +3,7 @@ import {
   applyShellEnvironment,
   buildEnvironmentCaptureCommand,
   listLoginShellCandidates,
+  readUserLoginShell,
   setWindowsPath,
 } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
@@ -79,6 +80,8 @@ export class DesktopShellEnvironment extends Context.Service<
     // Desktop owns discovery, including on cache misses; the backend receives updates over fd4.
     readonly installIntoProcess: Effect.Effect<boolean>;
     readonly awaitDiscovery: Effect.Effect<boolean>;
+    /** Whether the user's own login shell, not a fallback, gave the PATH a new terminal gets. */
+    readonly awaitUserShellDiscovery: Effect.Effect<boolean>;
     readonly updates: Stream.Stream<DesktopShellEnvironmentSnapshot>;
     // exowatt: the full login-shell capture for harness children; waits for discovery.
     readonly harnessEnvironment: Effect.Effect<EnvironmentPatch | undefined>;
@@ -87,6 +90,8 @@ export class DesktopShellEnvironment extends Context.Service<
 
 const LOGIN_SHELL_ENV_NAMES = [
   "PATH",
+  "ANDROID_HOME",
+  "ANDROID_SDK_ROOT",
   "DBUS_SESSION_BUS_ADDRESS",
   "DISPLAY",
   "LANG",
@@ -113,9 +118,12 @@ const LOGIN_SHELL_ENV_NAMES = [
 ] as const;
 const WINDOWS_PROFILE_ENV_NAMES = ["PATH", "FNM_DIR", "FNM_MULTISHELL_PATH"] as const;
 const LOCALE_ENV_NAMES = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
+const ANDROID_SDK_ENV_NAMES = ["ANDROID_HOME", "ANDROID_SDK_ROOT"] as const;
 const FALLBACK_LC_CTYPE = "en_US.UTF-8";
 const WINDOWS_SHELL_CANDIDATES = ["pwsh.exe", "powershell.exe"] as const;
 const LOGIN_SHELL_TIMEOUT = Duration.seconds(5);
+// A profile can be slow only while the machine boots; one longer wait covers it.
+const SLOW_LOGIN_SHELL_TIMEOUT = Duration.seconds(20);
 const LAUNCHCTL_TIMEOUT = Duration.seconds(2);
 const PROCESS_TERMINATE_GRACE = Duration.seconds(1);
 
@@ -303,7 +311,11 @@ const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(
   readonly env: NodeJS.ProcessEnv;
   readonly timeout: Duration.Duration;
   readonly shell?: boolean;
-}): Effect.fn.Return<string, never, ChildProcessSpawner.ChildProcessSpawner> {
+}): Effect.fn.Return<
+  string,
+  DesktopShellEnvironmentCommandTimeoutError,
+  ChildProcessSpawner.ChildProcessSpawner
+> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fiber = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -359,14 +371,12 @@ const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(
     return output.value;
   }
 
-  const error = new DesktopShellEnvironmentCommandTimeoutError({
+  return yield* new DesktopShellEnvironmentCommandTimeoutError({
     probe: input.probe,
     executable: executableName(input.command),
     argumentCount: input.args.length,
     timeoutMs: Duration.toMillis(input.timeout),
   });
-  yield* logShellEnvironmentCommandError(error);
-  return "";
 });
 
 interface LoginShellEnvironmentCapture {
@@ -374,19 +384,37 @@ interface LoginShellEnvironmentCapture {
   readonly full: EnvironmentPatch;
 }
 
+const EMPTY_LOGIN_SHELL_CAPTURE: LoginShellEnvironmentCapture = { allowlisted: {}, full: {} };
+
+const orEmptyOnTimeout = <R>(
+  effect: Effect.Effect<string, DesktopShellEnvironmentCommandTimeoutError, R>,
+): Effect.Effect<string, never, R> =>
+  effect.pipe(
+    Effect.catchTags({
+      DesktopShellEnvironmentCommandTimeoutError: (error) =>
+        logShellEnvironmentCommandError(error).pipe(Effect.as("")),
+    }),
+  );
+
 const readLoginShellEnvironment = (
   shell: string,
   names: ReadonlyArray<string>,
   env: NodeJS.ProcessEnv,
-): Effect.Effect<LoginShellEnvironmentCapture, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  timeout: Duration.Duration,
+): Effect.Effect<
+  LoginShellEnvironmentCapture,
+  DesktopShellEnvironmentCommandTimeoutError,
+  ChildProcessSpawner.ChildProcessSpawner
+> =>
+  // exowatt: other shells capture the full environment even without allowlisted names.
   names.length === 0 && isNushell(shell)
-    ? Effect.succeed({ allowlisted: {}, full: {} })
+    ? Effect.succeed(EMPTY_LOGIN_SHELL_CAPTURE)
     : runCommandOutput({
         probe: "login-shell",
         command: shell,
         args: ["-ilc", captureLoginShellEnvironmentCommand(shell, names)],
         env,
-        timeout: LOGIN_SHELL_TIMEOUT,
+        timeout,
       }).pipe(
         Effect.map((output) => ({
           allowlisted: extractEnvironment(output, names),
@@ -401,7 +429,7 @@ const readLaunchctlPath = (env: NodeJS.ProcessEnv) =>
     command: "/bin/launchctl",
     args: ["getenv", "PATH"],
     timeout: LAUNCHCTL_TIMEOUT,
-  }).pipe(Effect.map(trimNonEmpty));
+  }).pipe(orEmptyOnTimeout, Effect.map(trimNonEmpty));
 
 const readWindowsEnvironment = Effect.fn("desktop.shellEnvironment.readWindowsEnvironment")(
   function* (
@@ -426,7 +454,7 @@ const readWindowsEnvironment = Effect.fn("desktop.shellEnvironment.readWindowsEn
         args,
         env,
         timeout: LOGIN_SHELL_TIMEOUT,
-      });
+      }).pipe(orEmptyOnTimeout);
       const environment = extractEnvironment(output, names);
       if (Object.keys(environment).length > 0) {
         return environment;
@@ -472,19 +500,43 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
   function* (
     config: ShellEnvironmentConfig,
   ): Effect.fn.Return<
-    ShellEnvironmentInstallation,
+    ShellDiscovery,
     never,
     ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
   > {
     const fileSystem = yield* FileSystem.FileSystem;
     const shellEnvironment: EnvironmentPatch = {};
     const fullEnvironment: EnvironmentPatch = {};
+    const userShells = [config.env.SHELL?.trim(), readUserLoginShell()];
 
+    let answeredBy: string | undefined;
+    let waitedForSlowShell = false;
     for (const shell of listLoginShellCandidates(config.platform, config.env.SHELL)) {
-      const capture = yield* readLoginShellEnvironment(shell, LOGIN_SHELL_ENV_NAMES, config.env);
+      const read = (timeout: Duration.Duration) =>
+        readLoginShellEnvironment(shell, LOGIN_SHELL_ENV_NAMES, config.env, timeout);
+      const capture = yield* read(LOGIN_SHELL_TIMEOUT).pipe(
+        Effect.catchTags({
+          DesktopShellEnvironmentCommandTimeoutError: (error) => {
+            const retry = !waitedForSlowShell;
+            waitedForSlowShell = true;
+            return logShellEnvironmentCommandError(error).pipe(
+              Effect.andThen(
+                retry ? read(SLOW_LOGIN_SHELL_TIMEOUT) : Effect.succeed(EMPTY_LOGIN_SHELL_CAPTURE),
+              ),
+            );
+          },
+        }),
+        Effect.catchTags({
+          DesktopShellEnvironmentCommandTimeoutError: (error) =>
+            logShellEnvironmentCommandError(error).pipe(Effect.as(EMPTY_LOGIN_SHELL_CAPTURE)),
+        }),
+      );
       Object.assign(shellEnvironment, capture.allowlisted);
       Object.assign(fullEnvironment, capture.full);
-      if (shellEnvironment.PATH) break;
+      if (shellEnvironment.PATH) {
+        answeredBy = shell;
+        break;
+      }
     }
 
     const launchctlPath =
@@ -539,6 +591,17 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       }
     }
 
+    // The device host picks the Android SDK from ANDROID_HOME before ANDROID_SDK_ROOT,
+    // so a profile-only ANDROID_HOME must not shadow an inherited ANDROID_SDK_ROOT.
+    if (ANDROID_SDK_ENV_NAMES.every((name) => Option.isNone(trimNonEmpty(config.env[name])))) {
+      for (const name of ANDROID_SDK_ENV_NAMES) {
+        const value = trimNonEmpty(shellEnvironment[name]);
+        if (Option.isSome(value)) {
+          config.env[name] = value.value;
+        }
+      }
+    }
+
     // Hydrate locale variables together; inherited LC_ALL can override LANG or LC_CTYPE.
     if (
       config.platform === "darwin" &&
@@ -573,9 +636,11 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       }
     }
 
+    const prepared = Option.isSome(trimNonEmpty(shellEnvironment.PATH));
     const harnessEnvironment = reconcileHarnessEnvironment(fullEnvironment, config.env);
     return {
-      installed: Option.isSome(trimNonEmpty(shellEnvironment.PATH)),
+      prepared,
+      fromUserShell: prepared && userShells.includes(answeredBy),
       harnessEnvironment:
         Object.keys(harnessEnvironment).length > 0 ? harnessEnvironment : undefined,
     };
@@ -600,9 +665,10 @@ export const reconcileHarnessEnvironment = (
   return result;
 };
 
-interface ShellEnvironmentInstallation {
-  /** Whether the login/profile environment was discovered; false leaves server hydration enabled. */
-  readonly installed: boolean;
+/** `fromUserShell` is false when only a fallback shell answered, whose PATH can miss folders. */
+interface ShellDiscovery {
+  readonly prepared: boolean;
+  readonly fromUserShell: boolean;
   /** exowatt: the full login-shell capture handed to harness children (MCP credentials). */
   readonly harnessEnvironment: EnvironmentPatch | undefined;
 }
@@ -610,19 +676,23 @@ interface ShellEnvironmentInstallation {
 const installShellEnvironment = (
   config: ShellEnvironmentConfig,
 ): Effect.Effect<
-  ShellEnvironmentInstallation,
+  ShellDiscovery,
   never,
   ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
 > => {
   if (config.platform === "win32") {
     return installWindowsEnvironment(config).pipe(
-      Effect.map((installed) => ({ installed, harnessEnvironment: undefined })),
+      Effect.map((prepared) => ({
+        prepared,
+        fromUserShell: prepared,
+        harnessEnvironment: undefined,
+      })),
     );
   }
   if (config.platform === "darwin" || config.platform === "linux") {
     return installPosixEnvironment(config);
   }
-  return Effect.succeed({ installed: false, harnessEnvironment: undefined });
+  return Effect.succeed({ prepared: false, fromUserShell: false, harnessEnvironment: undefined });
 };
 
 const ShellEnvironmentCache = Schema.fromJsonString(
@@ -665,9 +735,8 @@ export const make = Effect.gen(function* () {
   const cachePath = path.join(environment.stateDir, "shell-environment-cache.json");
   const changes = yield* PubSub.unbounded<DesktopShellEnvironmentSnapshot>();
   const latest = yield* Ref.make<Option.Option<DesktopShellEnvironmentSnapshot>>(Option.none());
-  const discovered = yield* Deferred.make<boolean>();
-  // exowatt: never persisted to the cache file (it holds credentials).
-  const capturedHarnessEnvironment = yield* Ref.make<EnvironmentPatch | undefined>(undefined);
+  // exowatt: holds the harness capture too, which is never persisted to the cache file.
+  const discovered = yield* Deferred.make<ShellDiscovery>();
   const publish = Effect.fn("desktop.shellEnvironment.publish")(function* (
     patch: ShellEnvironmentPatch,
     discovered = false,
@@ -686,12 +755,11 @@ export const make = Effect.gen(function* () {
   const refresh = Effect.gen(function* () {
     // Refresh from the inherited baseline so removed cached paths and values do not survive.
     const fresh = { ...inherited };
-    const installation = yield* installShellEnvironment({
+    const discovery = yield* installShellEnvironment({
       env: fresh,
       platform: environment.platform,
     });
-    const prepared = installation.installed;
-    yield* Ref.set(capturedHarnessEnvironment, installation.harnessEnvironment);
+    const { prepared } = discovery;
     const patch = Object.fromEntries(
       Object.keys(ShellEnvironmentPatch.fields).map((name) => [name, fresh[name] ?? null]),
     );
@@ -710,7 +778,7 @@ export const make = Effect.gen(function* () {
         Effect.catch(() => Effect.logWarning("Could not cache shell environment")),
       );
     }
-    return prepared;
+    return discovery;
   }).pipe(
     Effect.provideService(FileSystem.FileSystem, fileSystem),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -763,13 +831,21 @@ export const make = Effect.gen(function* () {
   );
   return DesktopShellEnvironment.of({
     installIntoProcess,
-    awaitDiscovery: installIntoProcess.pipe(Effect.andThen(Deferred.await(discovered))),
+    awaitDiscovery: installIntoProcess.pipe(
+      Effect.andThen(Deferred.await(discovered)),
+      Effect.map(({ prepared }) => prepared),
+    ),
+    awaitUserShellDiscovery: installIntoProcess.pipe(
+      Effect.andThen(Deferred.await(discovered)),
+      Effect.map(({ fromUserShell }) => fromUserShell),
+    ),
     updates,
     // The backend bootstrap waits for this; the window does not.
     harnessEnvironment: installIntoProcess.pipe(
       Effect.andThen(Deferred.await(discovered)),
-      Effect.andThen(Ref.get(capturedHarnessEnvironment)),
-      Effect.map((captured) => (captured === undefined ? undefined : { ...captured })),
+      Effect.map(({ harnessEnvironment }) =>
+        harnessEnvironment === undefined ? undefined : { ...harnessEnvironment },
+      ),
     ),
   });
 });

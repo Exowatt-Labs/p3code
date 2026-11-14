@@ -142,7 +142,6 @@ function Picker() {
     model: selection.model,
     modelOptions:
       selection.level === null ? [] : [{ id: PHI_THINKING_OPTION_ID, value: selection.level }],
-    planModeEnabled: false,
     onModelOptionsChange: (next) => {
       const level = next?.find((option) => option.id === PHI_THINKING_OPTION_ID)?.value;
       setSelection((current) => ({

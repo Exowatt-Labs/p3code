@@ -9,7 +9,7 @@ import { runSshCommand, baseSshArgs, resolveSshCommand } from "@t3tools/ssh/comm
 import { SshCommandError } from "@t3tools/ssh/errors";
 import * as NetService from "@t3tools/shared/Net";
 import { waitForHttpReady } from "@t3tools/shared/httpReadiness";
-import { SSH_READY_PROBE_TIMEOUT_MS } from "@t3tools/ssh/tunnel";
+import { SSH_TUNNEL_READY_PROBE_TIMEOUT_MS } from "@t3tools/ssh/tunnel";
 import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 import * as Effect from "effect/Effect";
@@ -412,7 +412,7 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
         baseUrl: baseUrl!,
         path: route!,
         timeoutMs: 15000,
-        probeTimeoutMs: SSH_READY_PROBE_TIMEOUT_MS,
+        probeTimeoutMs: SSH_TUNNEL_READY_PROBE_TIMEOUT_MS,
         makeError: () =>
           new DeviceHost.DeviceHostError({
             hostId: config.id,
@@ -475,13 +475,21 @@ export const make = Effect.fn("SshDeviceHost.make")(function* (
     return next;
   });
 
+  const closeConnection = Effect.suspend(() => {
+    const failedScope = connectionScope;
+    connectionScope = null;
+    ready = null;
+    return failedScope ? Scope.close(failedScope, Exit.void) : Effect.void;
+  });
+
   const connect = Effect.fn("SshDeviceHost.connect")(function* () {
     for (let attempt = 0; ; attempt++) {
-      const result = yield* connectOnce().pipe(Effect.result);
+      const result = yield* connectOnce().pipe(
+        Effect.onInterrupt(() => closeConnection),
+        Effect.result,
+      );
       if (result._tag === "Success") return result.success;
-      const failedScope = connectionScope;
-      connectionScope = null;
-      if (failedScope) yield* Scope.close(failedScope, Exit.void);
+      yield* closeConnection;
       // SSH binds after the reservation is released, so a competing bind needs fresh ports.
       if (
         attempt >= 2 ||

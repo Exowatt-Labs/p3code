@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as PlatformError from "effect/PlatformError";
@@ -29,7 +30,7 @@ type FakeRun =
   | "missing";
 
 /** A spawner that answers each spawn with the next scripted run and records what was run. */
-const fakeSpawner = (runs: ReadonlyArray<FakeRun>) => {
+const fakeSpawner = (runs: ReadonlyArray<FakeRun>, onSpawn?: Deferred.Deferred<void>) => {
   const spawned: Array<SpawnedCommand> = [];
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
@@ -51,6 +52,7 @@ const fakeSpawner = (runs: ReadonlyArray<FakeRun>) => {
         env: standard.options.env ?? {},
         prompt,
       });
+      if (onSpawn) yield* Deferred.succeed(onSpawn, undefined);
       const run = runs[spawned.length - 1] ?? { code: 0 };
       if (run === "missing") {
         return yield* PlatformError.systemError({
@@ -84,8 +86,8 @@ const result = (fields: Record<string, unknown>) =>
 
 const settings = { binaryPath: "/opt/claude/bin/claude", homePath: "" };
 
-const check = (runs: ReadonlyArray<FakeRun>, homePath = "") => {
-  const fake = fakeSpawner(runs);
+const check = (runs: ReadonlyArray<FakeRun>, homePath = "", onSpawn?: Deferred.Deferred<void>) => {
+  const fake = fakeSpawner(runs, onSpawn);
   return runClaudeAuthCheck({
     settings: { ...settings, homePath },
     environment: { PATH: "/usr/bin" },
@@ -244,13 +246,11 @@ describe("runClaudeAuthCheck", () => {
 
   it.effect("gives up after the timeout", () =>
     Effect.gen(function* () {
-      const fiber = yield* check(["hang"]).pipe(Effect.forkChild);
-      // The check does real filesystem work before it arms its timeout, so a single clock
-      // jump can land first under load. Advance in steps, with real pauses, until it gives up.
-      for (let step = 0; step < 200 && fiber.pollUnsafe() === undefined; step++) {
-        yield* TestClock.withLive(Effect.sleep("10 millis"));
-        yield* TestClock.adjust(CLAUDE_AUTH_CHECK_TIMEOUT_MS + 1_000);
-      }
+      const spawned = yield* Deferred.make<void>();
+      const fiber = yield* check(["hang"], "", spawned).pipe(Effect.forkChild);
+      // The timeout is armed before Claude spawns; real filesystem work comes first.
+      yield* Deferred.await(spawned);
+      yield* TestClock.adjust(CLAUDE_AUTH_CHECK_TIMEOUT_MS + 1_000);
       const { outcome } = yield* Fiber.join(fiber);
       assert.equal(outcome.status, "unknown");
       assert.equal(outcome.message, "Claude did not answer within 30 seconds.");

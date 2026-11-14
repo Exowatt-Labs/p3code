@@ -11,7 +11,6 @@ import type { CSSProperties } from "react";
 import { IS_DEV_BUILD } from "../../branding";
 import { useTheme } from "../../hooks/useTheme";
 import {
-  useBoringSidebarEnabled,
   useClientSettings,
   updateClientSettings,
   usePrimarySettings,
@@ -206,7 +205,7 @@ export function ExowattStatusLightBlinkRow() {
 function SidebarSection() {
   const settings = useClientSettings(selectExowattCustomization);
   // exowatt: upstream's boring sidebar folders and P3 grouping are never on together.
-  const boringSidebarEnabled = useBoringSidebarEnabled();
+  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const updateDensity = (value: string | null) => {
     if (value === "comfortable" || value === "compact") {
       updateClientSettings({ "exowatt.sidebarDensity": value as ExowattSidebarDensity });

@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import type {
   ExowattHarnessAssetInventory,
   ExowattHarnessAssetInventoryResult,
@@ -11,7 +10,7 @@ import {
   LoaderIcon,
   PuzzleIcon,
   RefreshCwIcon,
-  WandSparklesIcon,
+  BookOpenIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -21,7 +20,6 @@ import { cn } from "../../lib/utils";
 import { exowattHarnessConfigEnvironment } from "../../state/exowattHarnessConfig";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
-import { primaryServerAvailableEditorsAtom } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { revealInFileExplorerLabelForOs } from "../preview/fileExplorerLabel";
@@ -31,9 +29,11 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Switch } from "../ui/switch";
 
+const NO_EDITORS: ReadonlyArray<never> = [];
+
 const CATEGORY_COPY = {
   Skills: {
-    icon: WandSparklesIcon,
+    icon: BookOpenIcon,
     kind: "skills",
     description: "Reusable instructions each harness discovers from its native skill locations.",
   },
@@ -179,7 +179,7 @@ export function ExowattCustomizeCategoryPlaceholder({
   const Icon = copy.icon;
   const primaryEnvironment = usePrimaryEnvironment();
   const environmentId = primaryEnvironment?.environmentId ?? null;
-  const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
+  const availableEditors = primaryEnvironment?.serverConfig?.availableEditors ?? NO_EDITORS;
   const query = useEnvironmentQuery(
     environmentId === null
       ? null

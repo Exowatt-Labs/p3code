@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { deriveExowattPromptCache, formatExowattCacheHitRate } from "./exowattContextUsage";
+import {
+  deriveExowattPromptCache,
+  formatContextWindowCost,
+  formatExowattCacheHitRate,
+} from "./exowattContextUsage";
 
 describe("deriveExowattPromptCache", () => {
   it("splits the latest request's input into cached and uncached tokens", () => {
@@ -57,5 +61,13 @@ describe("deriveExowattPromptCache", () => {
     expect(formatExowattCacheHitRate(4.25)).toBe("4.3%");
     expect(formatExowattCacheHitRate(0)).toBe("0%");
     expect(formatExowattCacheHitRate(99.7)).toBe("100%");
+  });
+});
+
+describe("formatContextWindowCost", () => {
+  it("keeps ordinary and sub-cent costs readable", () => {
+    expect(formatContextWindowCost({ amount: 0.42, currency: "USD" })).toBe("$0.42");
+    expect(formatContextWindowCost({ amount: 0.0042, currency: "USD" })).toBe("$0.0042");
+    expect(formatContextWindowCost({ amount: 1.5, currency: "EUR" })).toBe("EUR 1.50");
   });
 });
