@@ -44,16 +44,18 @@ import {
   deriveThreadTitle,
   threadsDiffRange,
   threadsHandlers,
-  threadsListenSummary,
-  threadsMilestone,
   threadsNormalizeAnswers,
-  threadsPendingRequests,
   threadsTaskCompletions,
-  threadsThreadState,
-  threadsThreadSummary,
-  threadsThreadStatus,
   threadsTranscriptPage,
 } from "./handlers.ts";
+import {
+  threadsListenSummary,
+  threadsMilestone,
+  threadsPendingRequests,
+  threadsThreadState,
+  threadsThreadStatus,
+  threadsThreadSummary,
+} from "./threadState.ts";
 import { ThreadsToolkit } from "./tools.ts";
 
 const NOW = DateTime.makeUnsafe("2026-09-15T12:00:00.000Z");

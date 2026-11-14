@@ -47,6 +47,8 @@ import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 // exowatt: the thread Hub overlay store, shared by the WebSocket and MCP.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
 import * as ExowattThreadSignalStore from "./exowattThreadSignals/ExowattThreadSignalStore.ts";
+import * as ExowattThreadWatch from "./exowattThreadWatch/ExowattThreadWatch.ts";
+import * as ExowattThreadWatchStore from "./exowattThreadWatch/ExowattThreadWatchStore.ts";
 import * as PeerEnvironments from "./exowattPeerEnvironments/PeerEnvironments.ts";
 import * as PeerEnvironmentsHttp from "./exowattPeerEnvironments/http.ts";
 import * as PeerInbound from "./exowattPeerEnvironments/PeerInbound.ts";
@@ -893,6 +895,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ExowattThreadHubStore.layer),
   // exowatt: thread signals the MCP tools read and write.
   Layer.provide(ExowattThreadSignalStore.layer),
+  // exowatt: thread watches; the reactor that wakes watchers starts with the layer.
+  Layer.provide(ExowattThreadWatch.layer.pipe(Layer.provide(ExowattThreadWatchStore.layer))),
   // exowatt: one link store, so a desktop PUT reaches the Threads MCP forwarder.
   Layer.provide(PeerEnvironments.layerFetch),
   Layer.provide(PreviewAutomationBroker.layer),

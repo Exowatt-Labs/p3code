@@ -18,14 +18,11 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   EXOWATT_THREADS_MCP_CAPABILITY,
-  awaitingHumanQuestion,
-  hasAwaitingHumanHandback,
   MessageId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   ProjectId,
   type ProviderUserInputAnswers,
@@ -42,10 +39,8 @@ import {
   type ThreadsForwardInput,
   type ThreadsForwardResult,
   type ThreadsInterruptInput,
-  type ThreadsLatestRun,
   type ThreadsListenInput,
   type ThreadsListenResult,
-  type ThreadsMilestone,
   type ThreadsMutationResult,
   type ThreadsPendingRequest,
   type ThreadsPinInput,
@@ -67,7 +62,6 @@ import {
   type ThreadsThreadListResult,
   type ThreadsThreadState,
   type ThreadsThreadStatus,
-  type ThreadsThreadSummary,
   type ThreadsThreadTargetInput,
   ThreadsToolError,
   type ThreadsToolName,
@@ -75,7 +69,10 @@ import {
   type ThreadsTranscriptMessage,
   type ThreadsTranscriptResult,
   type ThreadsUpdateInput,
+  type ThreadsUnwatchInput,
   type ThreadsUpdateProjectInput,
+  type ThreadsWatchInput,
+  type ThreadsWatchResult,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -87,6 +84,8 @@ import * as Stream from "effect/Stream";
 import * as CheckpointDiffQuery from "../../../checkpointing/CheckpointDiffQuery.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as PeerEnvironments from "../../../exowattPeerEnvironments/PeerEnvironments.ts";
+import * as ExowattThreadWatch from "../../../exowattThreadWatch/ExowattThreadWatch.ts";
+import type { ThreadWatchRow } from "../../../exowattThreadWatch/ExowattThreadWatchStore.ts";
 import * as PeerGate from "../../../exowattPeerEnvironments/PeerGate.ts";
 import {
   DispatchModeLimit,
@@ -100,6 +99,17 @@ import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { forwardable, PEER_LISTEN_GRACE_MS } from "./forwarding.ts";
+import {
+  iso,
+  isoOrNull,
+  readThreadsPendingRequests,
+  threadsListenSummary,
+  threadsMilestone,
+  threadsLatestRun,
+  threadsThreadState,
+  threadsThreadStatus,
+  threadsThreadSummary,
+} from "./threadState.ts";
 import {
   ProjectListTool,
   ThreadCreateTool,
@@ -132,13 +142,6 @@ const ACTIVE_THREAD_STATES: ReadonlyArray<ThreadsThreadState> = [
   "finished",
   "idle",
 ];
-const RUNNING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
-  "preparing",
-  "queued",
-  "starting",
-  "running",
-  "waiting",
-]);
 
 type Deps =
   | McpInvocationContext.McpInvocationContext
@@ -152,84 +155,7 @@ type Deps =
 
 type Shell = OrchestrationV2ThreadShell;
 
-const iso = (value: DateTime.DateTime) => DateTime.formatIso(value);
-const isoOrNull = (value: DateTime.DateTime | null | undefined) =>
-  value === null || value === undefined ? null : DateTime.formatIso(value);
-
 // Pure projections, shared by the tools and their tests.
-
-/** Mirrors the client shell model: any pending request except a user question or auth refresh. */
-const hasPendingApprovals = (shell: Shell) =>
-  shell.pendingRuntimeRequest !== null &&
-  shell.pendingRuntimeRequest.kind !== "user_input" &&
-  shell.pendingRuntimeRequest.kind !== "auth_refresh";
-const hasPendingUserInput = (shell: Shell) => shell.pendingRuntimeRequest?.kind === "user_input";
-
-/**
- * Where a thread stands from an agent's point of view. Pure, so the tests and
- * `thread_listen` share one definition of "milestone".
- */
-export function threadsThreadState(shell: Shell): ThreadsThreadState {
-  if (shell.archivedAt !== null) return "archived";
-  if (
-    hasPendingApprovals(shell) ||
-    hasPendingUserInput(shell) ||
-    hasAwaitingHumanHandback(shell) ||
-    shell.hasActionableProposedPlan
-  ) {
-    return "needs-you";
-  }
-  if ((shell.activityRunStatus ?? null) !== null || RUNNING_STATUSES.has(shell.status)) {
-    return "running";
-  }
-  if (shell.status === "failed") return "failed";
-  if (shell.status === "completed") return "finished";
-  return "idle";
-}
-
-export function threadsLatestRun(shell: Shell): ThreadsLatestRun | null {
-  if (shell.latestRunId === null) return null;
-  return {
-    runId: shell.latestRunId,
-    status: shell.status,
-    requestedAt: isoOrNull(shell.latestRunRequestedAt),
-    startedAt: isoOrNull(shell.latestRunStartedAt),
-    completedAt: isoOrNull(shell.latestRunCompletedAt),
-  };
-}
-
-export function threadsThreadSummary(shell: Shell): ThreadsThreadSummary {
-  return {
-    threadId: shell.id,
-    projectId: shell.projectId,
-    title: shell.title,
-    state: threadsThreadState(shell),
-    latestRun: threadsLatestRun(shell),
-    lastError: shell.lastError ?? null,
-    hasPendingApprovals: hasPendingApprovals(shell),
-    hasPendingUserInput: hasPendingUserInput(shell),
-    hasAwaitingHumanHandback: hasAwaitingHumanHandback(shell),
-    awaitingQuestion: awaitingHumanQuestion(shell),
-    hasActionableProposedPlan: shell.hasActionableProposedPlan,
-    providerInstanceId: shell.providerInstanceId,
-    model: shell.modelSelection.model,
-    createdBy: shell.createdBy,
-    creationSource: shell.creationSource,
-    parentThreadId: shell.lineage.parentThreadId,
-    relationshipToParent: shell.lineage.relationshipToParent,
-    settled: shell.settledOverride === "settled",
-    settledAt: shell.settledOverride === "settled" ? isoOrNull(shell.settledAt) : null,
-    settledOverride: shell.settledOverride,
-    updatedAt: iso(shell.updatedAt),
-  };
-}
-
-export function threadsThreadStatus(
-  shell: Shell,
-  pendingRequests: ReadonlyArray<ThreadsPendingRequest> = [],
-): ThreadsThreadStatus {
-  return { ...threadsThreadSummary(shell), pendingRequests };
-}
 
 /**
  * The shell as the thread header and sidebar row see it. `pinned`, `settled`
@@ -263,58 +189,6 @@ export function truncateText(
   return { text: `${text.slice(0, Math.max(0, maxChars - 1))}…`, truncated: true };
 }
 
-const nonEmpty = (value: string | undefined | null): value is string =>
-  value !== undefined && value !== null && value.trim().length > 0;
-
-/**
- * The approvals and questions a thread is still waiting on, in the words it
- * used: pending runtime requests joined to the request items that carry the
- * prompt. Same join as the client's `derivePendingThreadRequests`.
- */
-export function threadsPendingRequests(
-  projection: Pick<OrchestrationV2ThreadProjection, "runtimeRequests" | "turnItems">,
-): ReadonlyArray<ThreadsPendingRequest> {
-  const requests: ThreadsPendingRequest[] = [];
-  for (const request of projection.runtimeRequests) {
-    if (request.status !== "pending") continue;
-    if (request.kind === "user_input") {
-      const item = projection.turnItems.findLast(
-        (candidate) =>
-          candidate.type === "user_input_request" && candidate.requestId === request.id,
-      );
-      if (item === undefined || item.type !== "user_input_request") continue;
-      requests.push({
-        requestId: request.id,
-        kind: "question",
-        prompt:
-          item.questions.length > 0
-            ? item.questions.map((question) => question.question).join("\n")
-            : "Question asked",
-        options: item.questions.flatMap((question) =>
-          question.options.map((option) => option.label),
-        ),
-        questionIds: item.questions.map((question) => question.id),
-      });
-      continue;
-    }
-    if (request.kind === "auth_refresh" || request.kind === "dynamic_tool_call") continue;
-    const item = projection.turnItems.findLast(
-      (candidate) => candidate.type === "approval_request" && candidate.requestId === request.id,
-    );
-    const approval = item?.type === "approval_request" ? item : undefined;
-    requests.push({
-      requestId: request.id,
-      kind: "approval",
-      prompt:
-        [approval?.prompt, approval?.appName, approval?.title].find(nonEmpty)?.trim() ??
-        `Approval requested (${request.kind})`,
-      options: (approval?.options ?? []).map((option) => option.label),
-      questionIds: [],
-    });
-  }
-  return requests;
-}
-
 /**
  * Re-key an agent's answers onto the question ids the thread actually used.
  * Ids that already match pass through; an unknown key lands on the id it names
@@ -337,62 +211,6 @@ export function threadsNormalizeAnswers(
     normalized[target ?? key] = value;
   }
   return normalized;
-}
-
-/** A listener returns on these; `running`/`idle` keep it attached. */
-export function threadsMilestone(
-  state: ThreadsThreadState,
-): Exclude<ThreadsMilestone, "timeout"> | null {
-  switch (state) {
-    case "finished":
-    case "archived":
-      return "finished";
-    case "needs-you":
-      return "needs-you";
-    case "failed":
-      return "failed";
-    case "running":
-    case "idle":
-      return null;
-  }
-}
-
-/**
- * The one line a listener reports: the milestone first, then the thread, then
- * only what the user needs to act on.
- */
-export function threadsListenSummary(
-  milestone: ThreadsMilestone,
-  status: ThreadsThreadStatus,
-): string {
-  const head = `${milestone}: "${status.title}"`;
-  switch (milestone) {
-    case "needs-you": {
-      const waiting = status.hasPendingApprovals
-        ? "waiting for an approval"
-        : status.hasPendingUserInput
-          ? "waiting for an answer"
-          : status.pendingRequests.some((request) => request.kind === "handback")
-            ? "waiting for your reply (use thread_forward)"
-            : "has a plan to review";
-      const asked = status.pendingRequests
-        .map((request) =>
-          request.options.length > 0
-            ? `${request.prompt} (${request.options.join(" / ")})`
-            : request.prompt,
-        )
-        .join("; ");
-      return asked.length > 0 ? `${head}: ${waiting}: ${asked}` : `${head}: ${waiting}`;
-    }
-    case "failed":
-      return status.lastError
-        ? `${head}: ${status.lastError}`
-        : `${head}: the last run ended in an error`;
-    case "timeout":
-      return `${head}: still ${status.state}, no milestone yet`;
-    case "finished":
-      return head;
-  }
 }
 
 /** First line of the request, trimmed to a sidebar-sized title. */
@@ -634,27 +452,8 @@ const readRecords = Effect.fn("ThreadsToolkit.readRecords")(function* <
     .pipe(Effect.mapError(failWith(tool, shell.id)));
 });
 
-/**
- * The thread's open approvals and questions. Skipped unless the shell says
- * something is pending, so `thread_listen`'s re-reads stay cheap.
- */
-const readPendingRequests = (tool: ThreadsToolName, shell: Shell) => {
-  const handback: ReadonlyArray<ThreadsPendingRequest> = hasAwaitingHumanHandback(shell)
-    ? [
-        {
-          kind: "handback",
-          prompt: awaitingHumanQuestion(shell) ?? "Phi is waiting on your decision.",
-          options: [],
-          questionIds: [],
-        },
-      ]
-    : [];
-  return shell.pendingRuntimeRequest === null
-    ? Effect.succeed(handback)
-    : readRecords(tool, shell, ["runtimeRequests", "turnItems"], {
-        turnItemTypes: ["approval_request", "user_input_request"],
-      }).pipe(Effect.map((projection) => [...threadsPendingRequests(projection), ...handback]));
-};
+const readPendingRequests = (tool: ThreadsToolName, shell: Shell) =>
+  readThreadsPendingRequests(shell).pipe(Effect.mapError(failWith(tool, shell.id)));
 
 const readStatus = Effect.fn("ThreadsToolkit.readStatus")(function* (
   tool: ThreadsToolName,
@@ -1556,6 +1355,103 @@ const threadListen = Effect.fn("ThreadsToolkit.thread_listen")(function* (
   );
 });
 
+// Watching.
+
+type WatchDeps =
+  | McpInvocationContext.McpInvocationContext
+  | ThreadManagement.ThreadManagementService
+  | ExowattThreadWatch.ExowattThreadWatch;
+
+/** Only a thread can watch: the wake lands in its conversation. */
+const requireWatcher = Effect.fn("ThreadsToolkit.requireWatcher")(function* (
+  tool: "thread_watch" | "thread_unwatch",
+) {
+  const invocation = yield* requireCapability(tool);
+  const watcher = McpInvocationContext.callerThreadId(invocation);
+  if (watcher === null) {
+    return yield* toolError(
+      tool,
+      null,
+      "only a thread can watch threads; call this from the coordinating thread, or use thread_listen",
+    );
+  }
+  return watcher;
+});
+
+const watchResult = Effect.fn("ThreadsToolkit.watchResult")(function* (
+  watcherThreadId: ThreadId,
+  rows: ReadonlyArray<ThreadWatchRow>,
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const watches = yield* Effect.forEach(rows, (row) =>
+    threads.getThreadShell(row.watchedThreadId).pipe(
+      Effect.orElseSucceed(() => null),
+      Effect.map((shell) =>
+        shell === null || shell.deletedAt !== null
+          ? []
+          : [
+              {
+                threadId: row.watchedThreadId,
+                title: shell.title,
+                state: threadsThreadState(shell),
+                stallMinutes: row.stallMinutes,
+                watchedAt: row.watchedAt,
+              },
+            ],
+      ),
+    ),
+  );
+  return { watcherThreadId, watches: watches.flat() } satisfies ThreadsWatchResult;
+});
+
+const threadWatch = Effect.fn("ThreadsToolkit.thread_watch")(function* (
+  input: ThreadsWatchInput,
+): Effect.fn.Return<ThreadsWatchResult, ThreadsToolError, WatchDeps> {
+  const watcher = yield* requireWatcher("thread_watch");
+  const service = yield* ExowattThreadWatch.ExowattThreadWatch;
+  const threadIds = input.threadIds ?? [];
+  for (const threadId of threadIds) {
+    if (threadId === watcher) {
+      return yield* toolError("thread_watch", threadId, "a thread cannot watch itself");
+    }
+    const shell = yield* readShell("thread_watch", threadId);
+    if (shell.archivedAt !== null) {
+      return yield* toolError("thread_watch", threadId, "the thread is archived");
+    }
+  }
+  const rows =
+    threadIds.length === 0
+      ? yield* service.list(watcher).pipe(Effect.mapError(failWith("thread_watch", null)))
+      : yield* service
+          .watch({ watcherThreadId: watcher, threadIds, stallMinutes: input.stallMinutes })
+          .pipe(
+            // The service refuses watch cycles (A→B→…→A wakes its threads forever) and archived targets.
+            Effect.mapError((cause) =>
+              cause._tag === "ExowattThreadWatchRefusedError"
+                ? toolError("thread_watch", cause.threadId, cause.detail)
+                : failWith("thread_watch", null)(cause),
+            ),
+          );
+  return yield* watchResult(watcher, rows);
+});
+
+const threadUnwatch = Effect.fn("ThreadsToolkit.thread_unwatch")(function* (
+  input: ThreadsUnwatchInput,
+): Effect.fn.Return<ThreadsWatchResult, ThreadsToolError, WatchDeps> {
+  const watcher = yield* requireWatcher("thread_unwatch");
+  if (input.all !== true && (input.threadIds ?? []).length === 0) {
+    return yield* toolError("thread_unwatch", null, "pass threadIds, or all: true");
+  }
+  const service = yield* ExowattThreadWatch.ExowattThreadWatch;
+  const rows = yield* service
+    .unwatch({
+      watcherThreadId: watcher,
+      threadIds: input.all === true ? "all" : (input.threadIds ?? []),
+    })
+    .pipe(Effect.mapError(failWith("thread_unwatch", null)));
+  return yield* watchResult(watcher, rows);
+});
+
 // Linked environments.
 
 const environmentList = Effect.fn("ThreadsToolkit.environment_list")(function* (
@@ -1717,6 +1613,8 @@ export const threadsHandlers = {
   thread_unsnooze: threadUnsnooze,
   thread_revert: threadRevert,
   thread_listen: forwardableHandlers.thread_listen,
+  thread_watch: threadWatch,
+  thread_unwatch: threadUnwatch,
   environment_list: environmentList,
 } satisfies Parameters<typeof ThreadsToolkit.toLayer>[0];
 
@@ -1787,5 +1685,7 @@ export const ThreadsToolkitHandlersLive = McpToolAccess.toLayer(ThreadsToolkit, 
     refuse("thread_listen"),
     forwardableHandlers.thread_listen,
   ),
+  thread_watch: McpToolAccess.usesCommandCenter(refuse("thread_watch"), threadWatch),
+  thread_unwatch: McpToolAccess.usesCommandCenter(refuse("thread_unwatch"), threadUnwatch),
   environment_list: McpToolAccess.usesCommandCenter(refuse("environment_list"), environmentList),
 } satisfies McpToolAccess.Handlers<typeof ThreadsToolkit.tools>);

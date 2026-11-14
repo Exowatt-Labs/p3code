@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.8",
-    items: [],
+    items: [
+      "Agents coordinating other threads can call `thread_watch` instead of waiting in `thread_listen`: they get one combined update when watched threads finish, need you, fail or go quiet, so a coordinator wakes far less often. `thread_unwatch` stops it.",
+    ],
   },
   {
     version: "0.1.8-exowatt.2240",
