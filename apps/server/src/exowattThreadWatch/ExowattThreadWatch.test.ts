@@ -11,12 +11,14 @@ import {
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -110,6 +112,17 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
   const upsertGate = yield* Ref.make<Gate | null>(null);
   /** Live domain events; like production, a subscriber sees only events after it subscribes. */
   const domainEvents = yield* PubSub.unbounded<{ type: string; threadId: ThreadId }>();
+  /** Completing `broken` fails the current domain-event subscription; `ended` marks it closed. */
+  const makeBreak = Effect.gen(function* () {
+    return {
+      started: yield* Deferred.make<void>(),
+      broken: yield* Deferred.make<void>(),
+      ended: yield* Deferred.make<void>(),
+    };
+  });
+  const streamBreak = yield* Ref.make(yield* makeBreak);
+  /** Stored-watch reads that fail before one succeeds. */
+  const listFailures = yield* Ref.make(0);
   const threads = Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: (threadId) =>
       Ref.get(shellGate).pipe(
@@ -194,7 +207,19 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
         ),
         Effect.as({ sequence: 1, storedEvents: [] } as never),
       ),
-    streamDomainEvents: Stream.fromPubSub(domainEvents) as never,
+    streamDomainEvents: Stream.unwrap(
+      Ref.get(streamBreak).pipe(
+        Effect.tap(({ started }) => Deferred.succeed(started, undefined)),
+        Effect.map(({ broken, ended }) =>
+          Stream.merge(
+            Stream.fromPubSub(domainEvents),
+            Stream.fromEffect(Deferred.await(broken)).pipe(
+              Stream.flatMap(() => Stream.fail(new Error("event stream failed"))),
+            ),
+          ).pipe(Stream.ensuring(Deferred.succeed(ended, undefined))),
+        ),
+      ),
+    ) as never,
   });
   const store = yield* Layer.build(
     ExowattThreadWatchStore.layer.pipe(
@@ -206,6 +231,18 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
   const realStore = Context.get(store, ExowattThreadWatchStore.ExowattThreadWatchStore);
   const gatedStore = Layer.succeed(ExowattThreadWatchStore.ExowattThreadWatchStore, {
     ...realStore,
+    list: () =>
+      Ref.getAndUpdate(listFailures, (n) => Math.max(0, n - 1)).pipe(
+        Effect.flatMap((failures) =>
+          failures > 0
+            ? Effect.fail(
+                new ExowattThreadWatchStore.ExowattThreadWatchStoreError({
+                  operation: "list watches",
+                }),
+              )
+            : realStore.list(),
+        ),
+      ),
     upsert: (row) =>
       Ref.getAndSet(upsertGate, null).pipe(
         Effect.flatMap((held) => (held === null ? Effect.void : pass(held))),
@@ -235,8 +272,17 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
     Ref.update(replies, (map) => new Map(map).set(RunId.make(run), said)).pipe(
       Effect.andThen(transition(service, setShell, finished(id, run))),
     );
+  /** Fails the live subscription; the next one subscribes cleanly. */
+  const breakStream = Effect.gen(function* () {
+    yield* Deferred.await((yield* Ref.get(streamBreak)).started);
+    const current = yield* Ref.getAndSet(streamBreak, yield* makeBreak);
+    yield* Deferred.succeed(current.broken, undefined);
+    yield* Deferred.await(current.ended);
+  });
   return {
     boot,
+    breakStream,
+    listFailures,
     setShell,
     finish,
     wakes,
@@ -646,12 +692,33 @@ describe("ExowattThreadWatch", () => {
     Effect.gen(function* () {
       const h = yield* makeHarness();
       const service = yield* h.boot();
-      // Both tool calls passed their cycle check before either watch was registered.
-      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
-      const refused = yield* service
-        .watch({ watcherThreadId: ALPHA, threadIds: [STEWARD], stallMinutes: 0 })
-        .pipe(Effect.flip);
-      assert.strictEqual(refused._tag, "ExowattThreadWatchRefusedError");
+      const held = yield* makeGate;
+      yield* Ref.set(h.upsertGate, held);
+      // The second call starts while the first is suspended writing its row.
+      const first = yield* Effect.forkChild(
+        Effect.exit(
+          service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 }),
+        ),
+        { startImmediately: true },
+      );
+      yield* Deferred.await(held.entered);
+      const second = yield* Effect.forkChild(
+        Effect.exit(
+          service.watch({ watcherThreadId: ALPHA, threadIds: [STEWARD], stallMinutes: 0 }),
+        ),
+        { startImmediately: true },
+      );
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(held.release, undefined);
+      const won = yield* Fiber.join(first);
+      const lost = yield* Fiber.join(second);
+      assert.strictEqual(won._tag, "Success");
+      assert.strictEqual(lost._tag, "Failure");
+      const refused = lost._tag === "Failure" ? Cause.findErrorOption(lost.cause) : Option.none();
+      assert.strictEqual(
+        Option.map(refused, (error) => error._tag).pipe(Option.getOrUndefined),
+        "ExowattThreadWatchRefusedError",
+      );
       assert.deepStrictEqual(yield* service.list(ALPHA), []);
     }).pipe(Effect.scoped),
   );
@@ -672,6 +739,116 @@ describe("ExowattThreadWatch", () => {
       yield* Deferred.succeed(held.release, undefined);
       yield* TestClock.adjust("1 minute");
       assert.deepStrictEqual(yield* h.wakeTexts, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a wake with an unknown outcome is retried alone under its ids; newer reports wait",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const service = yield* h.boot();
+        yield* service.watch({
+          watcherThreadId: STEWARD,
+          threadIds: [ALPHA, BETA],
+          stallMinutes: 0,
+        });
+        yield* Ref.set(h.dispatchFailures, 1);
+
+        yield* h.finish(service, ALPHA, "First.");
+        yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual(yield* h.wakeTexts, []);
+        // The first dispatch may have committed; a report arriving now must not join it.
+        yield* h.finish(service, BETA, "Second.");
+        yield* TestClock.adjust("5 seconds");
+        const texts = yield* h.wakeTexts;
+        assert.strictEqual(texts.length, 2);
+        assert.include(texts[0], "First.");
+        assert.notInclude(texts[0], "Second.");
+        assert.include(texts[1], "Second.");
+        assert.notInclude(texts[1], "First.");
+        const ids = yield* Ref.get(h.dispatchedIds);
+        assert.strictEqual(ids.length, 3);
+        assert.strictEqual(ids[1], ids[0]);
+        assert.notStrictEqual(ids[2], ids[0]);
+
+        yield* TestClock.adjust("10 minutes");
+        assert.deepStrictEqual(yield* h.wakeTexts, []);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("a failed load of the stored watches is retried; tools say so meanwhile", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      yield* Effect.scoped(
+        h
+          .boot()
+          .pipe(
+            Effect.flatMap((service) =>
+              service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 }),
+            ),
+          ),
+      );
+      yield* Ref.set(h.listFailures, 2);
+      const restarted = yield* h.boot();
+      const listing = yield* Effect.forkChild(Effect.exit(restarted.list(STEWARD)), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("10 seconds");
+      const early = yield* Fiber.join(listing);
+      assert.strictEqual(early._tag, "Failure");
+      const unavailable =
+        early._tag === "Failure" ? Cause.findErrorOption(early.cause) : Option.none();
+      assert.strictEqual(
+        Option.map(unavailable, (error) => error._tag).pipe(Option.getOrUndefined),
+        "ExowattThreadWatchUnavailableError",
+      );
+
+      // Second retry lands 5s + 10s after boot.
+      yield* TestClock.adjust("5 seconds");
+      assert.deepStrictEqual(
+        (yield* restarted.list(STEWARD)).map((row) => row.watchedThreadId),
+        [ALPHA],
+      );
+      yield* restarted.drain;
+      yield* h.setShell(finished(ALPHA));
+      yield* PubSub.publish(h.domainEvents, event(ALPHA));
+      yield* TestClock.adjust("1 second");
+      yield* restarted.drain;
+      yield* TestClock.adjust("5 seconds");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], `finished: "Worker ${ALPHA}"`);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a worker that finishes while the event stream is down is reported on reconnect", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+
+      yield* h.breakStream;
+      // Its only event is published while nothing is subscribed.
+      yield* h.setShell(finished(ALPHA));
+      yield* PubSub.publish(h.domainEvents, event(ALPHA));
+      yield* TestClock.adjust("1 second");
+      yield* service.drain;
+      yield* TestClock.adjust("5 seconds");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], `finished: "Worker ${ALPHA}"`);
+
+      // The new subscription is live.
+      yield* h.setShell(shell(ALPHA, { latestRunId: RunId.make("run-2") }));
+      yield* PubSub.publish(h.domainEvents, event(ALPHA));
+      yield* TestClock.adjust("1 second");
+      yield* h.setShell(finished(ALPHA, "run-2"));
+      yield* PubSub.publish(h.domainEvents, event(ALPHA));
+      yield* TestClock.adjust("1 second");
+      yield* service.drain;
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual((yield* h.wakeTexts).length, 1);
     }).pipe(Effect.scoped),
   );
 

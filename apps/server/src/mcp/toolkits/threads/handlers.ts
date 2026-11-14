@@ -1421,7 +1421,7 @@ const threadWatch = Effect.fn("ThreadsToolkit.thread_watch")(function* (
   }
   const rows =
     threadIds.length === 0
-      ? yield* service.list(watcher)
+      ? yield* service.list(watcher).pipe(Effect.mapError(failWith("thread_watch", null)))
       : yield* service
           .watch({ watcherThreadId: watcher, threadIds, stallMinutes: input.stallMinutes })
           .pipe(

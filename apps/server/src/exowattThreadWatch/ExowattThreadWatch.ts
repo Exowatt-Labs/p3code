@@ -5,7 +5,9 @@
 // Watches persist in `exowatt_thread_watches`; pending batches are in memory only. Every state
 // change (watch, unwatch, archive, evaluation, stall check, batch take and retry) runs under one
 // lock, so none interleaves with another across an await; reply reads and the wake's dispatch run
-// outside it and are re-validated or recorded under it.
+// outside it and are re-validated or recorded under it. A wake whose dispatch outcome is unknown
+// may have committed, so it is retried alone under its own ids until accepted or rejected; newer
+// reports wait in a separate batch with ids of their own.
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- synchronous ids for wake commands and messages.
 import * as NodeCrypto from "node:crypto";
 
@@ -25,7 +27,9 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -59,6 +63,11 @@ const STALL_CHECK_MS = 30_000;
 /** A wake that cannot be delivered, or a shell that cannot be read, is retried this many times. */
 const MAX_ATTEMPTS = 10;
 const RETRY_MAX_MS = 5 * 60_000;
+/** Loading the stored watches and the domain-event tail are retried without limit. */
+const STORE_RETRY_MS = 5_000;
+const TAIL_RETRY_MS = 1_000;
+/** How long a tool call waits for the stored watches before saying they are not loaded. */
+const LOAD_WAIT_MS = 10_000;
 const SNIPPET_LENGTH = 500;
 const LINE_LENGTH = 700;
 
@@ -97,18 +106,20 @@ interface Batch {
   readonly firstAt: number;
   readonly lastAt: number;
   readonly reports: ReadonlyMap<string, QueuedReport>;
-  /** Set once a delivery failed: the wake's id is kept while its reports are unchanged. */
-  readonly retry: Retry | null;
+  /** Set once a delivery failed before any command could commit; the next try gets fresh ids. */
+  readonly retry: { readonly attempts: number; readonly at: number } | null;
 }
 
-interface Retry {
+interface Wake {
+  readonly reports: ReadonlyArray<QueuedReport>;
   readonly id: string;
   readonly attempts: number;
-  readonly at: number;
+  readonly text: string;
+  readonly notification: OrchestrationV2Notification;
 }
 
-const backoffMs = (attempts: number) =>
-  Math.min(THREAD_WATCH_BATCH_QUIET_MS * 2 ** (attempts - 1), RETRY_MAX_MS);
+const backoffMs = (attempts: number, baseMs = THREAD_WATCH_BATCH_QUIET_MS) =>
+  Math.min(baseMs * 2 ** (attempts - 1), RETRY_MAX_MS);
 
 function clip(text: string, length: number): string {
   const flat = text.replaceAll(/\s+/g, " ").trim();
@@ -170,6 +181,16 @@ export class ExowattThreadWatchRefusedError extends Schema.TaggedError<ExowattTh
   }
 }
 
+/** The stored watches have not loaded yet (storage is failing); the call can be retried. */
+export class ExowattThreadWatchUnavailableError extends Schema.TaggedError<ExowattThreadWatchUnavailableError>()(
+  "ExowattThreadWatchUnavailableError",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 export class ExowattThreadWatch extends Context.Service<
   ExowattThreadWatch,
   {
@@ -180,13 +201,20 @@ export class ExowattThreadWatch extends Context.Service<
       readonly stallMinutes: number | undefined;
     }) => Effect.Effect<
       ReadonlyArray<ThreadWatchRow>,
-      ExowattThreadWatchStoreError | ExowattThreadWatchRefusedError
+      | ExowattThreadWatchStoreError
+      | ExowattThreadWatchRefusedError
+      | ExowattThreadWatchUnavailableError
     >;
     readonly unwatch: (input: {
       readonly watcherThreadId: ThreadId;
       readonly threadIds: ReadonlyArray<ThreadId> | "all";
-    }) => Effect.Effect<ReadonlyArray<ThreadWatchRow>, ExowattThreadWatchStoreError>;
-    readonly list: (watcherThreadId: ThreadId) => Effect.Effect<ReadonlyArray<ThreadWatchRow>>;
+    }) => Effect.Effect<
+      ReadonlyArray<ThreadWatchRow>,
+      ExowattThreadWatchStoreError | ExowattThreadWatchUnavailableError
+    >;
+    readonly list: (
+      watcherThreadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<ThreadWatchRow>, ExowattThreadWatchUnavailableError>;
     /** Feed one domain event; `start` feeds the live stream. */
     readonly handle: (event: WatchEvent) => Effect.Effect<void>;
     /** Wait until every handled event has been evaluated. */
@@ -215,6 +243,8 @@ export const make = Effect.gen(function* () {
   let nextRegistration = 0;
   const observed = new Map<ThreadId, Observed>();
   const batches = new Map<ThreadId, Batch>();
+  /** Per watcher, the wake whose dispatch may have committed; retried under its ids, never merged. */
+  const unresolved = new Map<ThreadId, { readonly wake: Wake; readonly at: number }>();
   const flushing = new Set<ThreadId>();
   /** Threads queued for one re-read; a streaming run's burst of events costs one. */
   const dirty = new Set<ThreadId>();
@@ -245,7 +275,35 @@ export const make = Effect.gen(function* () {
     registrations.delete(keyOf(watcherThreadId, threadId));
   };
 
-  for (const row of yield* store.list().pipe(Effect.orElseSucceed(() => []))) register(row);
+  // An empty registry is not a failed read: evaluation and the tools wait until the rows load.
+  const loaded = yield* Deferred.make<void>();
+  const load = Effect.fn("ExowattThreadWatch.load")(function* () {
+    for (let attempts = 1; ; attempts += 1) {
+      const rows = yield* Effect.exit(store.list());
+      if (rows._tag === "Success") {
+        yield* serialized(Effect.sync(() => rows.value.forEach(register)));
+        return yield* Deferred.succeed(loaded, undefined);
+      }
+      if (Cause.hasInterruptsOnly(rows.cause)) return yield* Effect.interrupt;
+      yield* Effect.logWarning("thread watch could not load stored watches; retrying", {
+        attempts,
+        cause: rows.cause,
+      });
+      yield* Effect.sleep(backoffMs(attempts, STORE_RETRY_MS));
+    }
+  });
+  yield* load().pipe(
+    Effect.catchCause(logFailure("thread watch load stopped", {})),
+    Effect.forkIn(scope, { startImmediately: true }),
+  );
+  const awaitLoaded = Effect.gen(function* () {
+    const ready = yield* Deferred.await(loaded).pipe(Effect.timeoutOption(LOAD_WAIT_MS));
+    if (Option.isNone(ready)) {
+      return yield* new ExowattThreadWatchUnavailableError({
+        detail: "thread watches could not be loaded from storage yet; try again in a minute",
+      });
+    }
+  });
 
   const rowsOf = (watcherThreadId: ThreadId): ReadonlyArray<ThreadWatchRow> => [
     ...(watches.get(watcherThreadId)?.values() ?? []),
@@ -326,6 +384,7 @@ export const make = Effect.gen(function* () {
     observed.delete(threadId);
     readFailures.delete(threadId);
     batches.delete(threadId);
+    unresolved.delete(threadId);
     forgetReports((report) => report.threadId === threadId);
     forgetUnwatched(watched);
     if (had) yield* store.removeThread(threadId).pipe(Effect.ignore);
@@ -388,11 +447,13 @@ export const make = Effect.gen(function* () {
       (next) => registrations.get(keyOf(watcherThreadId, next.threadId)) === next.registration,
     );
 
-  /** Puts undelivered reports back with backoff; a report that arrived since wins over its older copy. */
+  /**
+   * Puts reports no command committed back with backoff; a report that arrived since wins over its
+   * older copy, and the next try gets fresh ids.
+   */
   const retryLater = Effect.fn("ExowattThreadWatch.retryLater")(function* (
     watcherThreadId: ThreadId,
     reports: ReadonlyArray<QueuedReport>,
-    id: string,
     attempts: number,
   ) {
     const kept = stillWatched(watcherThreadId, reports);
@@ -413,13 +474,25 @@ export const make = Effect.gen(function* () {
         ...kept.map((next) => [`${next.threadId} ${next.kind}`, next] as const),
         ...(batch?.reports ?? []),
       ]),
-      // Reports that joined meanwhile change the wake, so it needs a new id.
-      retry: {
-        id: batch === undefined ? id : NodeCrypto.randomUUID(),
-        attempts,
-        at: now + backoffMs(attempts),
-      },
+      retry: { attempts, at: now + backoffMs(attempts) },
     });
+  });
+
+  /** A wake that may have committed is retried as it was, under its ids, until resolved. */
+  const retryUnresolved = Effect.fn("ExowattThreadWatch.retryUnresolved")(function* (
+    watcherThreadId: ThreadId,
+    wake: Wake,
+  ) {
+    if (stillWatched(watcherThreadId, wake.reports).length === 0) return;
+    if (wake.attempts >= MAX_ATTEMPTS) {
+      return yield* Effect.logWarning("thread watch wake dropped after repeated failures", {
+        watcherThreadId,
+        attempts: wake.attempts,
+        threadIds: wake.reports.map((next) => next.threadId),
+      });
+    }
+    const now = yield* Clock.currentTimeMillis;
+    unresolved.set(watcherThreadId, { wake, at: now + backoffMs(wake.attempts) });
   });
 
   type Line = {
@@ -432,6 +505,14 @@ export const make = Effect.gen(function* () {
   const takeDue = (watcherThreadId: ThreadId) =>
     serialized(
       Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        // An unresolved wake goes first, and alone; newer reports wait until it is resolved.
+        const pendingWake = unresolved.get(watcherThreadId);
+        if (pendingWake !== undefined) {
+          if (now < pendingWake.at) return { _tag: "wait", ms: pendingWake.at - now } as const;
+          unresolved.delete(watcherThreadId);
+          return { _tag: "redeliver", wake: pendingWake.wake } as const;
+        }
         const batch = batches.get(watcherThreadId);
         if (batch === undefined) {
           // Cleared in the same critical section as the empty check, so no report is stranded.
@@ -445,7 +526,6 @@ export const make = Effect.gen(function* () {
           ),
           batch.retry?.at ?? 0,
         );
-        const now = yield* Clock.currentTimeMillis;
         if (now < due) return { _tag: "wait", ms: due - now } as const;
         batches.delete(watcherThreadId);
         return {
@@ -471,30 +551,47 @@ export const make = Effect.gen(function* () {
     const kept = lines.filter((line) => current.has(line.report));
     if (kept.length === 0) return null;
     const reports = kept.map((line) => line.report);
-    const id = batch.retry?.id ?? NodeCrypto.randomUUID();
     const attempts = (batch.retry?.attempts ?? 0) + 1;
     const watcher = yield* readShell(watcherThreadId);
     if (watcher._tag === "failed") {
-      yield* retryLater(watcherThreadId, reports, id, attempts);
+      yield* retryLater(watcherThreadId, reports, attempts);
       return null;
     }
     if (isLeaving(watcher)) {
       yield* dropThread(watcherThreadId);
       return null;
     }
-    return { reports, id, attempts, ...threadWatchMessage(kept) };
+    return {
+      reports,
+      id: NodeCrypto.randomUUID(),
+      attempts,
+      ...threadWatchMessage(kept),
+    } satisfies Wake;
+  });
+
+  /** Locked: re-validates an unresolved wake; it is re-sent unchanged so a replay matches it. */
+  const prepareRedeliver = Effect.fn("ExowattThreadWatch.prepareRedeliver")(function* (
+    watcherThreadId: ThreadId,
+    wake: Wake,
+  ) {
+    if (stillWatched(watcherThreadId, wake.reports).length === 0) return null;
+    const next = { ...wake, attempts: wake.attempts + 1 } satisfies Wake;
+    const watcher = yield* readShell(watcherThreadId);
+    if (watcher._tag === "failed") {
+      yield* retryUnresolved(watcherThreadId, next);
+      return null;
+    }
+    if (isLeaving(watcher)) {
+      yield* dropThread(watcherThreadId);
+      return null;
+    }
+    return next;
   });
 
   /** Unlocked, so a slow commit holds up no evaluation; its outcome is recorded under the lock. */
   const dispatchWake = Effect.fn("ExowattThreadWatch.dispatchWake")(function* (
     watcherThreadId: ThreadId,
-    wake: {
-      readonly reports: ReadonlyArray<QueuedReport>;
-      readonly id: string;
-      readonly attempts: number;
-      readonly text: string;
-      readonly notification: OrchestrationV2Notification;
-    },
+    wake: Wake,
   ) {
     const { id, attempts } = wake;
     const outcome = yield* threads
@@ -522,13 +619,11 @@ export const make = Effect.gen(function* () {
         }),
       );
     if (outcome === "delivered") return;
+    // Rejected: nothing committed, so its reports rejoin the batch. Unknown: kept apart, same ids.
     yield* serialized(
-      retryLater(
-        watcherThreadId,
-        wake.reports,
-        outcome === "rejected" ? NodeCrypto.randomUUID() : id,
-        attempts,
-      ),
+      outcome === "rejected"
+        ? retryLater(watcherThreadId, wake.reports, attempts)
+        : retryUnresolved(watcherThreadId, wake),
     );
   });
 
@@ -540,6 +635,11 @@ export const make = Effect.gen(function* () {
       if (step._tag === "done") return;
       if (step._tag === "wait") {
         yield* Effect.sleep(step.ms);
+        continue;
+      }
+      if (step._tag === "redeliver") {
+        const again = yield* serialized(prepareRedeliver(watcherThreadId, step.wake));
+        if (again !== null) yield* dispatchWake(watcherThreadId, again);
         continue;
       }
       if (step.reports.length === 0) continue;
@@ -577,8 +677,7 @@ export const make = Effect.gen(function* () {
       firstAt: batch?.firstAt ?? now,
       lastAt: now,
       reports,
-      // A changed wake keeps its backoff but gets a new id.
-      retry: batch?.retry == null ? null : { ...batch.retry, id: NodeCrypto.randomUUID() },
+      retry: batch?.retry ?? null,
     });
     if (flushing.has(watcherThreadId)) return;
     flushing.add(watcherThreadId);
@@ -748,7 +847,8 @@ export const make = Effect.gen(function* () {
     }
     return rowsOf(watcherThreadId);
   });
-  const watch: ExowattThreadWatch["Service"]["watch"] = (input) => serialized(watchLocked(input));
+  const watch: ExowattThreadWatch["Service"]["watch"] = (input) =>
+    awaitLoaded.pipe(Effect.andThen(serialized(watchLocked(input))));
 
   const unwatchLocked = Effect.fn("ExowattThreadWatch.unwatch")(function* ({
     watcherThreadId,
@@ -764,29 +864,52 @@ export const make = Effect.gen(function* () {
     return rowsOf(watcherThreadId);
   });
   const unwatch: ExowattThreadWatch["Service"]["unwatch"] = (input) =>
-    serialized(unwatchLocked(input));
+    awaitLoaded.pipe(Effect.andThen(serialized(unwatchLocked(input))));
 
   const list: ExowattThreadWatch["Service"]["list"] = (watcherThreadId) =>
-    Effect.sync(() => rowsOf(watcherThreadId));
+    awaitLoaded.pipe(Effect.map(() => rowsOf(watcherThreadId)));
 
   const start: ExowattThreadWatch["Service"]["start"] = Effect.fn("ExowattThreadWatch.start")(
     function* () {
       yield* forkParked(
         Effect.gen(function* () {
+          yield* Deferred.await(loaded);
           // `streamDomainEvents` starts at the latest event when subscribed, so subscribe before
           // restoring and hold events until every baseline is read.
           const pending = yield* Queue.unbounded<WatchEvent>();
-          yield* Effect.forkScoped(
-            Stream.runForEach(threads.streamDomainEvents, (event) =>
-              Queue.offer(pending, event),
-            ).pipe(Effect.catchCause(logFailure("thread watch event stream stopped", {}))),
-            { startImmediately: true },
-          );
+          const watchedIds = () => [...watches.values()].flatMap((own) => [...own.keys()]);
+          // The live tail has no replay cursor: after a reconnect every watched thread is re-read
+          // once, behind the new subscription, so a milestone reached during the outage is reported.
+          const tail = Effect.fn("ExowattThreadWatch.tail")(function* () {
+            let failures = 0;
+            while (true) {
+              let received = false;
+              const subscription = yield* Stream.runForEach(threads.streamDomainEvents, (event) =>
+                Effect.sync(() => {
+                  received = true;
+                }).pipe(Effect.andThen(Queue.offer(pending, event))),
+              ).pipe(Effect.forkChild({ startImmediately: true }));
+              if (failures > 0) {
+                const rereads = yield* serialized(Effect.sync(watchedIds));
+                for (const threadId of new Set(rereads)) {
+                  yield* Queue.offer(pending, { type: "thread.restored", threadId });
+                }
+              }
+              const exit = yield* Fiber.await(subscription);
+              if (exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)) {
+                return yield* Effect.interrupt;
+              }
+              failures = received ? 1 : failures + 1;
+              yield* Effect.logWarning("thread watch event stream stopped; reconnecting", {
+                failures,
+                ...(exit._tag === "Failure" ? { cause: exit.cause } : {}),
+              });
+              yield* Effect.sleep(backoffMs(failures, TAIL_RETRY_MS));
+            }
+          });
+          yield* Effect.forkScoped(tail(), { startImmediately: true });
           // Watches restored from the store start their stall clocks now.
-          const restored = new Set([
-            ...watches.keys(),
-            ...[...watches.values()].flatMap((own) => [...own.keys()]),
-          ]);
+          const restored = new Set([...watches.keys(), ...watchedIds()]);
           yield* Effect.forEach(restored, (threadId) => serialized(restore(threadId)), {
             discard: true,
           });
