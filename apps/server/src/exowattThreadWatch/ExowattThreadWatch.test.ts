@@ -14,7 +14,9 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -88,13 +90,25 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
   /** Threads whose shell read fails, as a projection read error. */
   const failing = yield* Ref.make(new Set<ThreadId>());
   /** When set, a wake dispatch signals `entered` and then waits for `release`. */
-  const gate = yield* Ref.make<{
-    readonly entered: Deferred.Deferred<void>;
-    readonly release: Deferred.Deferred<void>;
-  } | null>(null);
+  const gate = yield* Ref.make<Gate | null>(null);
+  /** When set, the next reply read waits on it. */
+  const recordsGate = yield* Ref.make<Gate | null>(null);
+  /** When set, the next shell read of `threadId` waits on it. */
+  const shellGate = yield* Ref.make<(Gate & { readonly threadId: ThreadId }) | null>(null);
+  /** Wake dispatches that fail before one succeeds. */
+  const dispatchFailures = yield* Ref.make(0);
+  const dispatchedIds = yield* Ref.make<ReadonlyArray<string>>([]);
+  /** Live domain events; like production, a subscriber sees only events after it subscribes. */
+  const domainEvents = yield* PubSub.unbounded<{ type: string; threadId: ThreadId }>();
   const threads = Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: (threadId) =>
-      Ref.get(failing).pipe(
+      Ref.get(shellGate).pipe(
+        Effect.flatMap((held) =>
+          held === null || held.threadId !== threadId
+            ? Effect.void
+            : Ref.set(shellGate, null).pipe(Effect.andThen(pass(held))),
+        ),
+        Effect.andThen(Ref.get(failing)),
         Effect.flatMap((ids) =>
           ids.has(threadId)
             ? Effect.fail(new Error("projection read failed") as never)
@@ -110,6 +124,11 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
         ...calls,
         { threadId: input.threadId, fields, runIds: filter?.messageRunIds },
       ]).pipe(
+        Effect.andThen(
+          Ref.getAndSet(recordsGate, null).pipe(
+            Effect.flatMap((held) => (held === null ? Effect.void : pass(held))),
+          ),
+        ),
         Effect.andThen(Ref.get(replies)),
         Effect.map((byRun) => ({
           runtimeRequests: [],
@@ -124,17 +143,22 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
       )) as never,
     dispatch: (command) =>
       Ref.get(gate).pipe(
-        Effect.flatMap((held) =>
-          held === null
-            ? Effect.void
-            : Deferred.succeed(held.entered, undefined).pipe(
-                Effect.andThen(Deferred.await(held.release)),
-              ),
+        Effect.flatMap((held) => (held === null ? Effect.void : pass(held))),
+        Effect.andThen(
+          Ref.update(dispatchedIds, (ids) => [
+            ...ids,
+            (command as { commandId: string }).commandId,
+          ]),
         ),
-        Effect.andThen(Queue.offer(wakes, command)),
+        Effect.andThen(Ref.getAndUpdate(dispatchFailures, (n) => Math.max(0, n - 1))),
+        Effect.flatMap((failures) =>
+          failures > 0
+            ? Effect.fail(new Error("provider instance disabled") as never)
+            : Queue.offer(wakes, command),
+        ),
         Effect.as({ sequence: 1, storedEvents: [] } as never),
       ),
-    streamDomainEvents: Stream.never,
+    streamDomainEvents: Stream.fromPubSub(domainEvents) as never,
   });
   const store = yield* Layer.build(
     ExowattThreadWatchStore.layer.pipe(
@@ -166,7 +190,34 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
     Ref.update(replies, (map) => new Map(map).set(RunId.make(run), said)).pipe(
       Effect.andThen(transition(service, setShell, finished(id, run))),
     );
-  return { boot, setShell, finish, wakes, wakeTexts, context, recordsCalls, failing, gate };
+  return {
+    boot,
+    setShell,
+    finish,
+    wakes,
+    wakeTexts,
+    context,
+    recordsCalls,
+    failing,
+    gate,
+    recordsGate,
+    shellGate,
+    dispatchFailures,
+    dispatchedIds,
+    domainEvents,
+  };
+});
+
+interface Gate {
+  readonly entered: Deferred.Deferred<void>;
+  readonly release: Deferred.Deferred<void>;
+}
+
+const pass = (held: Gate) =>
+  Deferred.succeed(held.entered, undefined).pipe(Effect.andThen(Deferred.await(held.release)));
+
+const makeGate = Effect.gen(function* () {
+  return { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
 });
 
 const transition = (
@@ -322,6 +373,80 @@ describe("ExowattThreadWatch", () => {
       const [wake] = yield* h.wakeTexts;
       assert.include(wake, "Done.");
       assert.strictEqual((yield* store.list()).length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a failed wake is retried under the same ids and delivered exactly once", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      yield* Ref.set(h.dispatchFailures, 1);
+
+      yield* h.finish(service, ALPHA, "Done.");
+      yield* TestClock.adjust("5 seconds");
+      assert.deepStrictEqual(yield* h.wakeTexts, []);
+      yield* TestClock.adjust("5 seconds");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], "Done.");
+      const ids = yield* Ref.get(h.dispatchedIds);
+      assert.strictEqual(ids.length, 2);
+      assert.strictEqual(ids[0], ids[1]);
+
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* h.wakeTexts, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a worker that finishes while watches are being restored is still reported", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      yield* Effect.scoped(
+        h.boot().pipe(
+          Effect.flatMap((service) =>
+            service.watch({
+              watcherThreadId: STEWARD,
+              threadIds: [ALPHA, BETA],
+              stallMinutes: 0,
+            }),
+          ),
+        ),
+      );
+      // Restoration stalls on BETA, after ALPHA's baseline is read.
+      const held = yield* makeGate;
+      yield* Ref.set(h.shellGate, { ...held, threadId: BETA });
+      const restarted = yield* Effect.forkChild(h.boot());
+      yield* Deferred.await(held.entered);
+      yield* h.setShell(finished(ALPHA));
+      yield* PubSub.publish(h.domainEvents, event(ALPHA));
+      yield* Deferred.succeed(held.release, undefined);
+      const service = yield* Fiber.join(restarted);
+      yield* TestClock.adjust("1 second");
+      yield* service.drain;
+      yield* TestClock.adjust("5 seconds");
+      const texts = yield* h.wakeTexts;
+      assert.strictEqual(texts.length, 1);
+      assert.include(texts[0], `finished: "Worker ${ALPHA}"`);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("unwatching while a wake's reply is being read delivers no wake", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      const held = yield* makeGate;
+      yield* Ref.set(h.recordsGate, held);
+
+      yield* h.finish(service, ALPHA, "Done.");
+      yield* TestClock.adjust("5 seconds");
+      yield* Deferred.await(held.entered);
+      yield* service.unwatch({ watcherThreadId: STEWARD, threadIds: [ALPHA] });
+      yield* Deferred.succeed(held.release, undefined);
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* h.wakeTexts, []);
+      assert.deepStrictEqual(yield* Ref.get(h.dispatchedIds), []);
     }).pipe(Effect.scoped),
   );
 
