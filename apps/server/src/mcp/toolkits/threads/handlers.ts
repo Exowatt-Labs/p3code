@@ -18,6 +18,8 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   EXOWATT_THREADS_MCP_CAPABILITY,
+  awaitingHumanQuestion,
+  hasAwaitingHumanHandback,
   MessageId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -162,10 +164,6 @@ const hasPendingApprovals = (shell: Shell) =>
   shell.pendingRuntimeRequest.kind !== "user_input" &&
   shell.pendingRuntimeRequest.kind !== "auth_refresh";
 const hasPendingUserInput = (shell: Shell) => shell.pendingRuntimeRequest?.kind === "user_input";
-const hasPhiHandback = (shell: Shell) =>
-  shell.latestWorkspaceState?.endState === "awaiting-human" &&
-  (shell.activityRunStatus ?? null) === null &&
-  !RUNNING_STATUSES.has(shell.status);
 
 /**
  * Where a thread stands from an agent's point of view. Pure, so the tests and
@@ -176,7 +174,7 @@ export function threadsThreadState(shell: Shell): ThreadsThreadState {
   if (
     hasPendingApprovals(shell) ||
     hasPendingUserInput(shell) ||
-    hasPhiHandback(shell) ||
+    hasAwaitingHumanHandback(shell) ||
     shell.hasActionableProposedPlan
   ) {
     return "needs-you";
@@ -210,6 +208,8 @@ export function threadsThreadSummary(shell: Shell): ThreadsThreadSummary {
     lastError: shell.lastError ?? null,
     hasPendingApprovals: hasPendingApprovals(shell),
     hasPendingUserInput: hasPendingUserInput(shell),
+    hasAwaitingHumanHandback: hasAwaitingHumanHandback(shell),
+    awaitingQuestion: awaitingHumanQuestion(shell),
     hasActionableProposedPlan: shell.hasActionableProposedPlan,
     providerInstanceId: shell.providerInstanceId,
     model: shell.modelSelection.model,
@@ -639,12 +639,11 @@ const readRecords = Effect.fn("ThreadsToolkit.readRecords")(function* <
  * something is pending, so `thread_listen`'s re-reads stay cheap.
  */
 const readPendingRequests = (tool: ThreadsToolName, shell: Shell) => {
-  const handback: ReadonlyArray<ThreadsPendingRequest> = hasPhiHandback(shell)
+  const handback: ReadonlyArray<ThreadsPendingRequest> = hasAwaitingHumanHandback(shell)
     ? [
         {
           kind: "handback",
-          prompt:
-            shell.latestWorkspaceState?.question?.trim() || "Phi is waiting on your decision.",
+          prompt: awaitingHumanQuestion(shell) ?? "Phi is waiting on your decision.",
           options: [],
           questionIds: [],
         },

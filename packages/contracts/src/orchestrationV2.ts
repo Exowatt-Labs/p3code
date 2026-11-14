@@ -2197,6 +2197,29 @@ const LIVE_SHELL_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new S
 ]);
 
 /**
+ * exowatt: Phi ended its last turn handing back to the user (`awaiting-human`) and no run is live.
+ * The sidebar's "Awaiting Input" and the MCP thread tools share this one rule.
+ */
+export function hasAwaitingHumanHandback(
+  thread: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status" | "latestWorkspaceState">,
+): boolean {
+  return (
+    thread.latestWorkspaceState?.endState === "awaiting-human" &&
+    (thread.activityRunStatus ?? null) === null &&
+    !LIVE_SHELL_STATUSES.has(thread.status)
+  );
+}
+
+/** The question Phi handed back with; null when there is no hand-back or it asked none. */
+export function awaitingHumanQuestion(
+  thread: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status" | "latestWorkspaceState">,
+): string | null {
+  return hasAwaitingHumanHandback(thread)
+    ? thread.latestWorkspaceState?.question?.trim() || null
+    : null;
+}
+
+/**
  * A subagent child that can still need the user or hold its parent. Shells that omit idle children
  * keep these, so every reader of live child rows (pending requests, working parents, background
  * work) still finds them.
