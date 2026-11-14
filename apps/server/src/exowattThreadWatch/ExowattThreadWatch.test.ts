@@ -12,6 +12,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -63,18 +64,15 @@ const shell = (
     ...patch,
   }) as unknown as OrchestrationV2ThreadShell;
 
-const finished = (id: ThreadId, said: string, run = `run-${id}`) =>
-  shell(id, {
-    status: "completed",
-    activityRunStatus: null,
-    latestRunId: RunId.make(run),
-    latestVisibleMessage: {
-      id: MessageId.make(`message-${run}`),
-      role: "assistant",
-      text: said,
-      updatedAt: NOW,
-    },
-  } as Partial<OrchestrationV2ThreadShell>);
+/** As production builds it: shells carry no message, the reply lives in the thread records. */
+const finished = (id: ThreadId, run = `run-${id}`) =>
+  shell(id, { status: "completed", activityRunStatus: null, latestRunId: RunId.make(run) });
+
+interface RecordsCall {
+  readonly threadId: ThreadId;
+  readonly fields: ReadonlyArray<string>;
+  readonly runIds: ReadonlyArray<RunId> | undefined;
+}
 
 const event = (threadId: ThreadId, type = "run.updated") => ({ type, threadId });
 
@@ -84,13 +82,58 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
     new Map([STEWARD, ALPHA, BETA].map((id) => [id, shell(id)] as const)),
   );
   const wakes = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+  /** Assistant messages by run, as the projection's message records hold them. */
+  const replies = yield* Ref.make(new Map<RunId, string>());
+  const recordsCalls = yield* Ref.make<ReadonlyArray<RecordsCall>>([]);
+  /** Threads whose shell read fails, as a projection read error. */
+  const failing = yield* Ref.make(new Set<ThreadId>());
+  /** When set, a wake dispatch signals `entered` and then waits for `release`. */
+  const gate = yield* Ref.make<{
+    readonly entered: Deferred.Deferred<void>;
+    readonly release: Deferred.Deferred<void>;
+  } | null>(null);
   const threads = Layer.mock(ThreadManagement.ThreadManagementService)({
     getThreadShell: (threadId) =>
-      Ref.get(shells).pipe(Effect.map((map) => map.get(threadId) ?? null)),
-    getProjectThreadRecords: (() =>
-      Effect.succeed({ runtimeRequests: [], turnItems: [] } as never)) as never,
+      Ref.get(failing).pipe(
+        Effect.flatMap((ids) =>
+          ids.has(threadId)
+            ? Effect.fail(new Error("projection read failed") as never)
+            : Ref.get(shells).pipe(Effect.map((map) => map.get(threadId) ?? null)),
+        ),
+      ),
+    getProjectThreadRecords: ((
+      input: { threadId: ThreadId },
+      fields: ReadonlyArray<string>,
+      filter?: { messageRunIds?: ReadonlyArray<RunId> },
+    ) =>
+      Ref.update(recordsCalls, (calls) => [
+        ...calls,
+        { threadId: input.threadId, fields, runIds: filter?.messageRunIds },
+      ]).pipe(
+        Effect.andThen(Ref.get(replies)),
+        Effect.map((byRun) => ({
+          runtimeRequests: [],
+          turnItems: [],
+          messages: (filter?.messageRunIds ?? []).flatMap((runId) => {
+            const text = byRun.get(runId);
+            return text === undefined
+              ? []
+              : [{ id: MessageId.make(`message-${runId}`), role: "assistant", runId, text }];
+          }),
+        })),
+      )) as never,
     dispatch: (command) =>
-      Queue.offer(wakes, command).pipe(Effect.as({ sequence: 1, storedEvents: [] } as never)),
+      Ref.get(gate).pipe(
+        Effect.flatMap((held) =>
+          held === null
+            ? Effect.void
+            : Deferred.succeed(held.entered, undefined).pipe(
+                Effect.andThen(Deferred.await(held.release)),
+              ),
+        ),
+        Effect.andThen(Queue.offer(wakes, command)),
+        Effect.as({ sequence: 1, storedEvents: [] } as never),
+      ),
     streamDomainEvents: Stream.never,
   });
   const store = yield* Layer.build(
@@ -113,7 +156,17 @@ const makeHarness = Effect.fn("makeThreadWatchHarness")(function* () {
     const taken = yield* Queue.clear(wakes);
     return [...taken].map((command) => (command as { text: string }).text);
   });
-  return { boot, setShell, wakes, wakeTexts, context };
+  /** The thread finishes `run` with `said` as its final assistant message. */
+  const finish = (
+    service: ExowattThreadWatch.ExowattThreadWatch["Service"],
+    id: ThreadId,
+    said: string,
+    run = `run-${id}`,
+  ) =>
+    Ref.update(replies, (map) => new Map(map).set(RunId.make(run), said)).pipe(
+      Effect.andThen(transition(service, setShell, finished(id, run))),
+    );
+  return { boot, setShell, finish, wakes, wakeTexts, context, recordsCalls, failing, gate };
 });
 
 const transition = (
@@ -133,7 +186,7 @@ describe("ExowattThreadWatch", () => {
       const service = yield* h.boot();
       yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA, BETA], stallMinutes: 0 });
 
-      yield* transition(service, h.setShell, finished(ALPHA, "Opened the PR."));
+      yield* h.finish(service, ALPHA, "Opened the PR.");
       yield* TestClock.adjust("4 seconds");
       yield* transition(
         service,
@@ -173,7 +226,7 @@ describe("ExowattThreadWatch", () => {
       const service = yield* h.boot();
       yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
       for (let run = 0; run < 8; run += 1) {
-        yield* transition(service, h.setShell, finished(ALPHA, `Pass ${run}.`, `run-${run}`));
+        yield* h.finish(service, ALPHA, `Pass ${run}.`, `run-${run}`);
         yield* TestClock.adjust("4 seconds");
       }
       const texts = yield* h.wakeTexts;
@@ -181,6 +234,10 @@ describe("ExowattThreadWatch", () => {
       // The latest report per thread and kind wins.
       assert.include(texts[0], "Pass 7.");
       assert.notInclude(texts[0], "Pass 6.");
+      // The reply is read once, at delivery, for the run being reported.
+      assert.deepStrictEqual(yield* Ref.get(h.recordsCalls), [
+        { threadId: ALPHA, fields: ["messages"], runIds: [RunId.make("run-7")] },
+      ]);
     }).pipe(Effect.scoped),
   );
 
@@ -210,6 +267,79 @@ describe("ExowattThreadWatch", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("a report that arrives while a wake is being delivered is delivered next", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA, BETA], stallMinutes: 0 });
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      yield* Ref.set(h.gate, { entered, release });
+
+      yield* h.finish(service, ALPHA, "First.");
+      yield* TestClock.adjust("5 seconds");
+      yield* Deferred.await(entered);
+      yield* h.finish(service, BETA, "Second.");
+      yield* Ref.set(h.gate, null);
+      yield* Deferred.succeed(release, undefined);
+
+      const first = yield* Queue.take(h.wakes);
+      assert.include((first as { text: string }).text, "First.");
+      yield* TestClock.adjust("5 seconds");
+      const second = yield* Queue.take(h.wakes);
+      assert.include((second as { text: string }).text, "Second.");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a failed shell read keeps the watches and is retried, never treated as deleted", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 0 });
+      const store = yield* ExowattThreadWatchStore.ExowattThreadWatchStore.pipe(
+        Effect.provide(h.context),
+      );
+
+      yield* Ref.set(h.failing, new Set([ALPHA]));
+      yield* service.handle(event(ALPHA));
+      yield* service.drain;
+      // A restart while the read still fails keeps them too.
+      const restarted = yield* h.boot();
+      yield* restarted.drain;
+      assert.deepStrictEqual(
+        (yield* restarted.list(STEWARD)).map((row) => row.watchedThreadId),
+        [ALPHA],
+      );
+      assert.strictEqual((yield* store.list()).length, 1);
+
+      // The watcher's read failing at delivery puts the batch back for the next attempt.
+      yield* Ref.set(h.failing, new Set([STEWARD]));
+      yield* h.finish(restarted, ALPHA, "Done.");
+      yield* TestClock.adjust("5 seconds");
+      assert.deepStrictEqual(yield* h.wakeTexts, []);
+      yield* Ref.set(h.failing, new Set());
+      yield* TestClock.adjust("5 seconds");
+      const [wake] = yield* h.wakeTexts;
+      assert.include(wake, "Done.");
+      assert.strictEqual((yield* store.list()).length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("re-watching an unwatched thread starts from a fresh read, not its old state", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const service = yield* h.boot();
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 15 });
+      yield* service.unwatch({ watcherThreadId: STEWARD, threadIds: [ALPHA] });
+      // It finishes while nobody watches it.
+      yield* h.finish(service, ALPHA, "Done.");
+      yield* service.watch({ watcherThreadId: STEWARD, threadIds: [ALPHA], stallMinutes: 15 });
+
+      yield* TestClock.adjust("16 minutes");
+      assert.deepStrictEqual(yield* h.wakeTexts, []);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("watches survive a restart and leave with an archived or deleted thread", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
@@ -233,7 +363,7 @@ describe("ExowattThreadWatch", () => {
           [BETA, 15],
         ],
       );
-      yield* transition(restarted, h.setShell, finished(BETA, "Done."));
+      yield* h.finish(restarted, BETA, "Done.");
       yield* TestClock.adjust("5 seconds");
       assert.strictEqual((yield* h.wakeTexts).length, 1);
 
@@ -310,6 +440,15 @@ describe("ExowattThreadWatch", () => {
         threadsHandlers.thread_watch({ threadIds: [STEWARD] }),
       ).pipe(Effect.flip);
       assert.include(mutual.detail, "wake each other in a loop");
+      // A longer cycle loops just the same: STEWARD → ALPHA → BETA → STEWARD.
+      yield* call(asAlpha, threadsHandlers.thread_watch({ threadIds: [BETA] }));
+      const asBeta = { ...asThread, thread: { ...asThread.thread, threadId: BETA } };
+      const cycle = yield* call(
+        asBeta,
+        threadsHandlers.thread_watch({ threadIds: [STEWARD] }),
+      ).pipe(Effect.flip);
+      assert.include(cycle.detail, "wake each other in a loop");
+      assert.deepStrictEqual(yield* service.list(BETA), []);
       const session = makeEnvironmentSessionScope({
         environmentId: EnvironmentId.make("environment-watch"),
         sessionId: "session-agent" as never,
@@ -326,7 +465,7 @@ describe("ExowattThreadWatch", () => {
       assert.include(empty.detail, "all: true");
       const after = yield* call(asThread, threadsHandlers.thread_unwatch({ all: true }));
       assert.deepStrictEqual(after.watches, []);
-      yield* transition(service, h.setShell, finished(ALPHA, "Done."));
+      yield* h.finish(service, ALPHA, "Done.");
       yield* TestClock.adjust("1 minute");
       assert.deepStrictEqual(yield* h.wakeTexts, []);
     }).pipe(Effect.scoped),

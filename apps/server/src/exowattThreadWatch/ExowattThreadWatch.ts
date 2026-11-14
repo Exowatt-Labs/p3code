@@ -12,6 +12,8 @@ import {
   type OrchestrationV2Notification,
   type OrchestrationV2ThreadShell,
   THREADS_WATCH_DEFAULT_STALL_MINUTES,
+  type ProjectId,
+  type RunId,
   ThreadId,
   type ThreadsThreadState,
 } from "@t3tools/contracts";
@@ -54,9 +56,17 @@ type ThreadWatchReportKind = "finished" | "needs-you" | "failed" | "stalled";
 interface ThreadWatchReport {
   readonly threadId: ThreadId;
   readonly kind: ThreadWatchReportKind;
-  /** One line: kind, title and what the watcher needs to act on. */
-  readonly line: string;
+  /** Kind, title and what the watcher needs to act on; the thread id is appended on delivery. */
+  readonly summary: string;
+  /** A finished run whose final assistant reply is read once, when the batch is delivered. */
+  readonly reply: { readonly projectId: ProjectId; readonly runId: RunId } | null;
 }
+
+/** A failed read is not a missing thread: only a confirmed missing one leaves its watches. */
+type ShellRead =
+  | { readonly _tag: "found"; readonly shell: OrchestrationV2ThreadShell }
+  | { readonly _tag: "gone" }
+  | { readonly _tag: "failed" };
 
 interface Observed {
   readonly state: ThreadsThreadState;
@@ -90,7 +100,9 @@ const signatureOf = (shell: OrchestrationV2ThreadShell, state: ThreadsThreadStat
 };
 
 /** The one wake a watcher gets for a batch. */
-function threadWatchMessage(reports: ReadonlyArray<ThreadWatchReport>): {
+function threadWatchMessage(
+  reports: ReadonlyArray<{ readonly kind: ThreadWatchReportKind; readonly line: string }>,
+): {
   readonly text: string;
   readonly notification: OrchestrationV2Notification;
 } {
@@ -178,16 +190,25 @@ export const make = Effect.gen(function* () {
     });
   const isWatched = (threadId: ThreadId) => [...watches.values()].some((own) => own.has(threadId));
 
-  const readShell = (threadId: ThreadId) =>
+  const readShell = (threadId: ThreadId): Effect.Effect<ShellRead> =>
     threads.getThreadShell(threadId).pipe(
-      Effect.map((shell) => (shell === null || shell.deletedAt !== null ? null : shell)),
-      Effect.orElseSucceed(() => null),
+      Effect.map((shell): ShellRead =>
+        shell === null || shell.deletedAt !== null ? { _tag: "gone" } : { _tag: "found", shell },
+      ),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("thread watch shell read failed", { threadId, cause }).pipe(
+              Effect.as<ShellRead>({ _tag: "failed" }),
+            ),
+      ),
     );
 
   const baseline = Effect.fn("ExowattThreadWatch.baseline")(function* (threadId: ThreadId) {
     if (observed.has(threadId)) return;
-    const shell = yield* readShell(threadId);
-    if (shell === null) return;
+    const read = yield* readShell(threadId);
+    if (read._tag !== "found") return;
+    const shell = read.shell;
     const state = threadsThreadState(shell);
     observed.set(threadId, {
       state,
@@ -223,17 +244,63 @@ export const make = Effect.gen(function* () {
     if (had) yield* store.removeThread(threadId).pipe(Effect.ignore);
   });
 
+  /** The finished run's final assistant message, read through the thread records. */
+  const replyOf = (next: ThreadWatchReport): Effect.Effect<string | null> =>
+    next.reply === null
+      ? Effect.succeed(null)
+      : threads
+          .getProjectThreadRecords(
+            { projectId: next.reply.projectId, threadId: next.threadId },
+            ["messages"],
+            { messageRoles: ["assistant"], messageRunIds: [next.reply.runId] },
+          )
+          .pipe(
+            Effect.map(
+              ({ messages }) =>
+                messages.findLast(
+                  (message) => message.role === "assistant" && message.runId === next.reply?.runId,
+                )?.text ?? null,
+            ),
+            Effect.orElseSucceed(() => null),
+          );
+
+  /** Puts undelivered reports back; a report that arrived since wins over its older copy. */
+  const requeue = Effect.fn("ExowattThreadWatch.requeue")(function* (
+    watcherThreadId: ThreadId,
+    reports: ReadonlyArray<ThreadWatchReport>,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const batch = batches.get(watcherThreadId);
+    batches.set(watcherThreadId, {
+      firstAt: batch?.firstAt ?? now,
+      lastAt: now,
+      reports: new Map([
+        ...reports.map((next) => [`${next.threadId} ${next.kind}`, next] as const),
+        ...(batch?.reports ?? []),
+      ]),
+    });
+  });
+
   const deliver = Effect.fn("ExowattThreadWatch.deliver")(function* (
     watcherThreadId: ThreadId,
     reports: ReadonlyArray<ThreadWatchReport>,
   ) {
     if (reports.length === 0) return;
     const watcher = yield* readShell(watcherThreadId);
-    if (watcher === null || watcher.archivedAt !== null) {
+    if (watcher._tag === "failed") return yield* requeue(watcherThreadId, reports);
+    if (watcher._tag === "gone" || watcher.shell.archivedAt !== null) {
       return yield* dropThread(watcherThreadId);
     }
+    const lines = yield* Effect.forEach(reports, (next) =>
+      replyOf(next).pipe(
+        Effect.map((said) => ({
+          kind: next.kind,
+          line: `${clip(`${next.summary}${said === null ? "" : `: ${clip(said, SNIPPET_LENGTH)}`}`, LINE_LENGTH)} (thread ${next.threadId})`,
+        })),
+      ),
+    );
     const id = NodeCrypto.randomUUID();
-    const { text, notification } = threadWatchMessage(reports);
+    const { text, notification } = threadWatchMessage(lines);
     yield* threads
       .dispatch({
         type: "message.dispatch",
@@ -263,7 +330,9 @@ export const make = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       if (now >= due) {
         batches.delete(watcherThreadId);
-        return yield* deliver(watcherThreadId, [...batch.reports.values()]);
+        // Reports that arrive while this delivers start no flusher of their own, so loop for them.
+        yield* deliver(watcherThreadId, [...batch.reports.values()]);
+        continue;
       }
       yield* Effect.sleep(due - now);
     }
@@ -299,22 +368,24 @@ export const make = Effect.gen(function* () {
       Effect.provideService(ThreadManagement.ThreadManagementService, threads),
       Effect.orElseSucceed(() => []),
     );
-    const summary = threadsListenSummary(milestone, threadsThreadStatus(shell, pending));
-    const said =
-      milestone === "finished" && shell.latestVisibleMessage?.role === "assistant"
-        ? `: ${clip(shell.latestVisibleMessage.text, SNIPPET_LENGTH)}`
-        : "";
     return {
       threadId: shell.id,
       kind: milestone,
-      line: `${clip(`${summary}${said}`, LINE_LENGTH)} (thread ${shell.id})`,
+      summary: threadsListenSummary(milestone, threadsThreadStatus(shell, pending)),
+      reply:
+        milestone === "finished" && shell.latestRunId !== null
+          ? { projectId: shell.projectId, runId: shell.latestRunId }
+          : null,
     } satisfies ThreadWatchReport;
   });
 
   const evaluate = Effect.fn("ExowattThreadWatch.evaluate")(function* (threadId: ThreadId) {
     if (!isWatched(threadId)) return;
-    const shell = yield* readShell(threadId);
-    if (shell === null || shell.archivedAt !== null) return yield* dropThread(threadId);
+    const read = yield* readShell(threadId);
+    // The next event for this thread re-reads it.
+    if (read._tag === "failed") return;
+    if (read._tag === "gone" || read.shell.archivedAt !== null) return yield* dropThread(threadId);
+    const shell = read.shell;
     const state = threadsThreadState(shell);
     const signature = signatureOf(shell, state);
     const before = observed.get(threadId);
@@ -351,12 +422,13 @@ export const make = Effect.gen(function* () {
           ...seen,
           stalledFor: new Set(seen.stalledFor).add(row.watcherThreadId),
         });
-        const shell = yield* readShell(row.watchedThreadId);
+        const read = yield* readShell(row.watchedThreadId);
         const quiet = Math.round((now - seen.lastActivityAt) / 60_000);
         yield* report(row.watcherThreadId, {
           threadId: row.watchedThreadId,
           kind: "stalled",
-          line: `stalled: "${shell?.title ?? row.watchedThreadId}": still running, no activity for ${quiet} minutes (thread ${row.watchedThreadId})`,
+          summary: `stalled: "${read._tag === "found" ? read.shell.title : row.watchedThreadId}": still running, no activity for ${quiet} minutes`,
+          reply: null,
         });
       }
     }
@@ -384,8 +456,9 @@ export const make = Effect.gen(function* () {
 
   /** A thread that went away while the server was down leaves its watches instead. */
   const restore = Effect.fn("ExowattThreadWatch.restore")(function* (threadId: ThreadId) {
-    const shell = yield* readShell(threadId);
-    if (shell === null || shell.archivedAt !== null) return yield* dropThread(threadId);
+    const read = yield* readShell(threadId);
+    if (read._tag === "failed") return;
+    if (read._tag === "gone" || read.shell.archivedAt !== null) return yield* dropThread(threadId);
     if (isWatched(threadId)) yield* baseline(threadId);
   });
 
@@ -420,6 +493,8 @@ export const make = Effect.gen(function* () {
       yield* store.remove(watcherThreadId, removed);
       for (const threadId of removed) own.delete(threadId);
       if (own.size === 0) watches.delete(watcherThreadId);
+      // An unwatched thread's events are ignored, so a later watch must start from a fresh read.
+      for (const threadId of removed) if (!isWatched(threadId)) observed.delete(threadId);
       forgetReports((report) => removed.includes(report.threadId), watcherThreadId);
       return rowsOf(watcherThreadId);
     },

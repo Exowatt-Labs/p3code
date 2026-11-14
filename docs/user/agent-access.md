@@ -90,8 +90,8 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 | `thread_forward`   | Send a message (`text`) to an existing thread; the agent writes a brief for the receiving thread.                                                             |
 | `thread_respond`   | Answer a pending approval or question.                                                                                                                        |
 | `thread_listen`    | Block until a thread finishes its current turn (or times out).                                                                                                |
-| `thread_watch`     | Watch threads without blocking: one batched wake when any finishes, needs you, fails or stalls.                                                               |
-| `thread_unwatch`   | Stop watching some or all of the threads you watch.                                                                                                           |
+| `thread_watch`     | In-app threads only: watch threads without blocking; one batched wake when any finishes, needs you, fails or stalls.                                          |
+| `thread_unwatch`   | In-app threads only: stop watching some or all of the threads you watch.                                                                                      |
 | `thread_interrupt` | Stop the turn a thread is running, the way the composer's stop button does.                                                                                   |
 | `thread_stop`      | Shut down a thread's provider session without archiving it.                                                                                                   |
 
@@ -139,7 +139,7 @@ Every action in the app has a tool: the sidebar's right-click menu, the thread h
 | `feads_status` / `feads_configure` / `feads_clear` / `feads_test`    | The feads integration on Settings › Sharing & access.                                                                                                 |
 | `feads_agentwatch` / `feads_my_issues` / `feads_inbox` / `feads_ack` | Who is active on the board, your in-progress beads, your inbox, and acknowledging notifications.                                                      |
 
-Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` (or `thread_watch` and end the turn, for several threads) → `thread_transcript`, `thread_summaries` or `thread_diff` → `thread_update` with `settled: true` when done.
+Typical flow for an agent: `project_list` → `thread_create` → `thread_listen` (a coordinating thread running inside P3 can instead `thread_watch` several threads and end its turn; a token caller has no thread to wake, so it uses `thread_listen`) → `thread_transcript`, `thread_summaries` or `thread_diff` → `thread_update` with `settled: true` when done.
 
 The tables above are exactly what `tools/list` returns to an agent token, and what P3's own in-app agent sessions get as well. The browser-preview tools (`preview_*`) that in-app sessions use need a provider session bound to a browser tab, so they are the one group an agent token does not get.
 
