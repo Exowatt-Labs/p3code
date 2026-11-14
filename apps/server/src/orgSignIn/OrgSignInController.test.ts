@@ -1350,6 +1350,22 @@ describe("OrgSignInController", () => {
       expect(harness.secrets.has("org-sign-in-telemetry-headers")).toBe(false);
     });
 
+    it("never caches settings a slower keychain read started with after a sync replaced them", async () => {
+      fake.telemetry = enabled;
+      const harness = await makeHarness();
+      await signIn(harness);
+      const restarted = new OrgSignInController(harness.deps);
+      await restarted.init();
+      // A launch reads the headers while the restart's sync moves the collector.
+      fake.telemetry = { ...enabled, endpoint: "https://otel2.example.com" };
+      const [early] = await Promise.all([restarted.phiEnvironment(), restarted.refresh()]);
+      expect(early.OTEL_EXPORTER_OTLP_HEADERS).toBe(HEADERS);
+      expect((await restarted.phiEnvironment()).OTEL_EXPORTER_OTLP_ENDPOINT).toBe(
+        "https://otel2.example.com",
+      );
+      restarted.dispose();
+    });
+
     it("sets only the endpoint and PHI_OTEL when the org sends no headers", async () => {
       fake.telemetry = { enabled: true, endpoint: "https://otel.example.com" };
       const harness = await makeHarness();

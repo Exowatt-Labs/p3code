@@ -378,6 +378,8 @@ export class OrgSignInController {
   private credentialEnvironment: Record<string, string> | null = null;
   /** exowatt: the OTel variables for Phi sessions; null until read from the keychain or secrets. */
   private telemetryEnvironment: Record<string, string> | null = null;
+  /** Bumped whenever a sync or sign-out sets `telemetryEnvironment`, so a slower read never wins. */
+  private telemetryGeneration = 0;
 
   private readonly deps: OrgSignInControllerDeps;
 
@@ -464,18 +466,22 @@ export class OrgSignInController {
     const telemetry = this.stored?.token ? this.stored.telemetry : null;
     if (!telemetry) return {};
     if (this.telemetryEnvironment === null) {
+      const generation = this.telemetryGeneration;
       let headers: string | null = null;
       if (telemetry.headersSha256 !== null) {
         const host = await this.deps.host();
         headers = await readTelemetryHeaders(host).catch(() => null);
+        // A sync or sign-out changed the settings during the read: start over with the new ones.
+        if (generation !== this.telemetryGeneration) return this.phiTelemetryEnvironment();
         // Without its headers the endpoint refuses every export: set nothing.
         if (headers === null || sha256Hex(headers) !== telemetry.headersSha256) return {};
       }
-      this.telemetryEnvironment = orgTelemetryVariables({
+      const environment = orgTelemetryVariables({
         endpoint: telemetry.endpoint,
         protocol: telemetry.protocol,
         headers,
       });
+      this.telemetryEnvironment = environment;
     }
     return this.telemetryEnvironment;
   }
@@ -1102,6 +1108,7 @@ export class OrgSignInController {
         problems.push(`Could not remove the telemetry headers: ${describe(cause)}`),
       );
       this.telemetryEnvironment = {};
+      this.telemetryGeneration += 1;
       return null;
     };
     if (!incoming?.enabled) return clear();
@@ -1140,6 +1147,7 @@ export class OrgSignInController {
     }
     const telemetry: OrgTelemetry = { endpoint, protocol, headers };
     this.telemetryEnvironment = orgTelemetryVariables(telemetry);
+    this.telemetryGeneration += 1;
     return { endpoint, protocol, headersSha256: headers === null ? null : sha256Hex(headers) };
   }
 
@@ -1184,6 +1192,7 @@ export class OrgSignInController {
     await this.publishPolicy();
     this.credentialEnvironment = null;
     this.telemetryEnvironment = null;
+    this.telemetryGeneration += 1;
     this.phase = "signed-out";
     this.error = error;
     this.emit();
