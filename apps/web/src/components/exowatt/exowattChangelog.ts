@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "Thread details now lead with what the thread is doing or waiting on and the newest things it made, and show branch and git rows only once a thread touches git. Open in editor and Initialize Git are gone, and project scripts start hidden.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2241",

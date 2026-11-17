@@ -14,6 +14,7 @@ const SCRATCH_ROOT = "/home/user/.t3/scratch";
 const state = vi.hoisted(() => ({
   workspaceRoot: "",
   folder: "",
+  touchedGit: true,
   pullRequests: [] as unknown[],
   configLoaded: true,
 }));
@@ -38,9 +39,18 @@ vi.mock(import("~/state/entities"), async (importOriginal) => ({
           id: "thread",
           environmentId: "environment",
           projectId: "project",
-          worktreePath: state.folder,
+          worktreePath: state.touchedGit ? state.folder : null,
           branch: null,
           pullRequests: state.pullRequests,
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          hasAwaitingHumanHandback: true,
+          hasActionableProposedPlan: false,
+          runtime: null,
+          latestRun: null,
+          pendingBackgroundTasks: [],
+          snoozedUntil: null,
+          source: { latestWorkspaceState: { endState: "awaiting-human", question: "Ship it?" } },
         }) as never,
   useServerConfigs: (() =>
     new Map(
@@ -110,7 +120,9 @@ function setup(input: {
   folder: string;
   pullRequests?: ThreadPullRequestLink[];
   configLoaded?: boolean;
+  touchedGit?: boolean;
 }) {
+  state.touchedGit = input.touchedGit ?? true;
   state.configLoaded = input.configLoaded ?? true;
   state.workspaceRoot = input.workspaceRoot;
   state.folder = input.folder;
@@ -154,10 +166,6 @@ function Panel({ fixture }: { fixture: ReturnType<typeof setup> }) {
         activeProjectName={state.workspaceRoot === SCRATCH_ROOT ? "No project" : "plain"}
         activeProjectScripts={undefined}
         preferredScriptId={null}
-        keybindings={[]}
-        availableEditors={[]}
-        showOpenInPicker={false}
-        openInShortcutEnabled={false}
         gitCwd={state.folder}
         workspaceMutationId={null}
         isGitRepo={false}
@@ -191,7 +199,7 @@ it("offers no git controls in a No project thread, but shows its linked pull req
     .not.toBeInTheDocument();
 });
 
-it("shows a linked pull request in a folder that is not a git repository", async () => {
+it("shows a linked pull request but offers no Initialize Git in a folder that is not a repository", async () => {
   using fixture = setup({
     workspaceRoot: "/work/plain",
     folder: "/work/plain",
@@ -200,18 +208,15 @@ it("shows a linked pull request in a folder that is not a git repository", async
   await using _screen = await render(<Panel fixture={fixture} />);
   await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
   await expect.element(page.getByText("#27513")).toBeVisible();
-  await expect.element(page.getByRole("button", { name: "Initialize Git" })).toBeVisible();
-});
-
-it("offers no Initialize Git before the server config says where No project lives", async () => {
-  using fixture = setup({
-    workspaceRoot: SCRATCH_ROOT,
-    folder: `${SCRATCH_ROOT}/thread`,
-    configLoaded: false,
-  });
-  await using _screen = await render(<Panel fixture={fixture} />);
-  await expect.element(page.getByRole("region", { name: "Workspace" })).toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "Initialize Git" }))
     .not.toBeInTheDocument();
+});
+
+it("hides workspace and git rows in a thread that never touched git", async () => {
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain", touchedGit: false });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  await expect.element(page.getByText("Waiting on you")).toBeVisible();
+  await expect.element(page.getByText("Ship it?")).toBeVisible();
+  await expect.element(page.getByRole("region", { name: "Workspace" })).not.toBeInTheDocument();
 });
