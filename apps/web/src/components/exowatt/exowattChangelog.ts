@@ -23,7 +23,13 @@ export interface ExowattChangelogRelease {
 export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
-    upstream: "0.1.8",
+    upstream: "0.1.10",
+    items: [],
+  },
+  {
+    version: "0.1.10-exowatt.2241",
+    date: "2026-11-17",
+    upstream: "0.1.10",
     items: [
       "Custom themes: ask an agent to restyle P3 with your own colors and CSS, or edit a theme's CSS in Settings › Customize. P3 now runs on upstream T3 Code 0.1.10.",
       "Agents coordinating other threads can call `thread_watch` instead of waiting in `thread_listen`: they get one combined update when watched threads finish, need you, fail or go quiet, so a coordinator wakes far less often. `thread_unwatch` stops it.",
