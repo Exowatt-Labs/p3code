@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Roadrunner check bodies (.woodpecker/pr-check.yaml, .woodpecker/ci.yaml). Each runs inside
-# ci-dagger's pnpm container (Debian bookworm, root) after `pnpm install --frozen-lockfile`.
+# ci-dagger's pnpm container (Debian bookworm, root) after `pnpm install --frozen-lockfile`, except
+# phi-floor and unaffected, which need no install and also run in a bare node container.
 # Root work (system packages) happens first; the job itself then runs as the image's `node`
 # user, like a GitHub-hosted runner: several tests assert permission errors that root never gets.
 # Usage: exowatt/rr-ci.sh <job> [shard]
@@ -8,6 +9,30 @@ set -euo pipefail
 
 job="${1:?job}"
 shard="${2:-}"
+
+# The PR's changed files: Woodpecker's CI_PIPELINE_FILES (a JSON list) as PR_FILES, its commas made
+# spaces by .woodpecker/pr-check.yaml (dagger splits --env on commas and drops quotes). Unknown
+# (manual run, over 500 files, no PR_FILES) = a root-level change, so everything runs.
+affected() {
+  local files
+  files="$(printf '%s' "${PR_FILES:-}" | tr -d '[]' | tr ' ' '\n' | grep .)" || files=package.json
+  printf '%s\n' "${files}" | node exowatt/affected-packages.mjs
+}
+filters() { affected | sed -n "s/^$1=//p"; }
+
+case "${job}" in
+  phi-floor) exec node exowatt/check-phi-floor.mjs ;;
+  # pr-check.yaml runs a step's pnpm call only when this fails: exit 0 = the PR touches no package
+  # behind <key> (affected-packages.mjs: any, others, server, web).
+  unaffected)
+    if [ "$(filters "${shard:?key}")" = false ]; then
+      echo "rr-ci: this PR changes no ${shard} package; step skipped" >&2
+      exit 0
+    fi
+    echo "rr-ci: this PR changes ${shard} packages; running the step" >&2
+    exit 1
+    ;;
+esac
 
 # ---- as root ---------------------------------------------------------------------------------
 # A newer Debian package than bookworm's, from trixie (the container is thrown away).
@@ -38,19 +63,19 @@ export PATH="${PWD}/node_modules/.bin:${PATH}"
 # Lets a test skip what only fails on this runner (AntigravityInstallation.test.ts).
 export T3_ROADRUNNER_CI=1
 
-# Every package the PR check covers (affected-packages.mjs with a root-level change = all,
-# minus mobile/marketing/relay/task-cache). Woodpecker hands Dagger no diff, so a PR runs all.
-filters() { echo package.json | node exowatt/affected-packages.mjs | sed -n "s/^$1=//p"; }
-
 electron() { vp run --filter @t3tools/desktop ensure:electron; }
 
 case "${job}" in
   typecheck)
-    eval "vp run --concurrency-limit 2 $(filters typecheck_filters) typecheck"
+    f="$(filters typecheck_filters)"
+    [ -n "${f}" ] || exit 0 # no filter would typecheck the whole workspace
+    eval "vp run --concurrency-limit 2 ${f} typecheck"
     ;;
   test)
+    f="$(filters test_filters)"
+    [ -n "${f}" ] || exit 0
     electron
-    eval "vp run --parallel --concurrency-limit 2 $(filters test_filters) test"
+    eval "vp run --parallel --concurrency-limit 2 ${f} test"
     ;;
   test-web)
     node apps/web/node_modules/playwright/cli.js install --only-shell chromium
@@ -88,9 +113,6 @@ case "${job}" in
   test-server)
     node apps/server/node_modules/playwright-core/cli.js install --only-shell chromium
     vp run --filter t3 test --shard "${shard:?shard}/4"
-    ;;
-  phi-floor)
-    node exowatt/check-phi-floor.mjs
     ;;
   build)
     electron

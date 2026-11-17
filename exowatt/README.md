@@ -177,8 +177,9 @@ GitHub Actions. Check builds with `gh rr status|watch|logs|rerun`.
 - [`.woodpecker/pr-check.yaml`](../.woodpecker/pr-check.yaml): typecheck and unit/browser
   tests of every distro package (mobile, marketing, the relay and the task cache are never
   checked; [`affected-packages.mjs`](./affected-packages.mjs) lists them), the server and web
-  suites sharded, plus the Phi floor. Woodpecker hands the Dagger steps no PR diff, so every
-  PR runs all packages. Job bodies: [`rr-ci.sh`](./rr-ci.sh).
+  suites sharded, plus the Phi floor. A step whose packages the PR's files never reach skips
+  its install and tests (a web-only PR runs no server shard); a root-level change, or a diff
+  Woodpecker can't give, runs everything. Job bodies: [`rr-ci.sh`](./rr-ci.sh).
 - `ci/woodpecker/pr/pr-check` is the single required status check on `exowatt/main` (repo
   ruleset, admins may bypass). `gh pr merge --auto --squash` merges as soon as it is green;
   `gh pr merge --admin` skips it.
