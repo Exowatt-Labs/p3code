@@ -28,12 +28,15 @@ const excluded = new Set([
 // files strictly serially, apps/web has ~290 files dominated by import time.
 const serverPackage = "t3";
 const webPackage = "@t3tools/web";
+// apps/server depends on the web package only to bundle its build (vite.config.ts); no server code
+// or test imports it, so a web change leaves the server suites alone.
+const buildOnlyDeps = new Map([[serverPackage, [webPackage]]]);
 
 // Changes here never affect typecheck/test results.
 const ignored = [
   /\.md$/i,
   /^docs\//,
-  /^exowatt\/(?!affected-packages\.mjs$)/,
+  /^exowatt\/(?!affected-packages\.mjs$|rr-ci\.sh$)/,
   /^\.github\//,
   /^\.cursor\//,
   /^\.claude\//,
@@ -63,6 +66,7 @@ function listPackages() {
           ...manifest.optionalDependencies,
         }),
       );
+      for (const dep of buildOnlyDeps.get(manifest.name) ?? []) deps.delete(dep);
       packages.set(manifest.name, { dir, deps });
     }
   }
