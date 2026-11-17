@@ -61,23 +61,28 @@ case "${job}" in
     # wait for the heavier steps to finish and run the shard again, up to 4 attempts. A run where
     # any test reported FAIL is never retried, whatever else the log says, so assertion failures and
     # test timeouts fail at once.
-    attempt=1
+    # Each step runs its third of the suite as two halves (shard 2k-1 and 2k of 6), each in a fresh
+    # Chromium: one browser over ~220 files kept getting killed near the end of its run.
+    : "${shard:?shard}"
     log="$(mktemp)"
-    until vp run --filter @t3tools/web test --shard "${shard:?shard}/4" 2>&1 | tee "${log}"; do
-      status=${PIPESTATUS[0]}
-      lost_browser=false
-      if [ "${status}" -eq 137 ]; then
-        lost_browser=true
-      elif grep -qE 'Failed to connect to the browser session|did not respond to a heartbeat ping|Browser connection was closed while running tests' "${log}"; then
-        lost_browser=true
-      fi
-      if grep -qE '(^|[[:space:]])FAIL[[:space:]]' "${log}"; then lost_browser=false; fi
-      if [ "${lost_browser}" != true ] || [ "${attempt}" -ge 4 ]; then
-        exit "${status}"
-      fi
-      echo "rr-ci: test-web shard ${shard} lost its browser to load (exit ${status}, attempt ${attempt}/4); retrying in $((attempt * 150))s" >&2
-      sleep $((attempt * 150))
-      attempt=$((attempt + 1))
+    for part in $((shard * 2 - 1)) $((shard * 2)); do
+      attempt=1
+      until vp run --filter @t3tools/web test --shard "${part}/6" 2>&1 | tee "${log}"; do
+        status=${PIPESTATUS[0]}
+        lost_browser=false
+        if [ "${status}" -eq 137 ]; then
+          lost_browser=true
+        elif grep -qE 'Failed to connect to the browser session|did not respond to a heartbeat ping|Browser connection was closed while running tests' "${log}"; then
+          lost_browser=true
+        fi
+        if grep -qE '(^|[[:space:]])FAIL[[:space:]]' "${log}"; then lost_browser=false; fi
+        if [ "${lost_browser}" != true ] || [ "${attempt}" -ge 4 ]; then
+          exit "${status}"
+        fi
+        echo "rr-ci: test-web shard ${part}/6 lost its browser to load (exit ${status}, attempt ${attempt}/4); retrying in $((attempt * 150))s" >&2
+        sleep $((attempt * 150))
+        attempt=$((attempt + 1))
+      done
     done
     ;;
   test-server)
