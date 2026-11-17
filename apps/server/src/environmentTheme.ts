@@ -9,6 +9,7 @@ import {
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import { themeCssLoadsRemoteFiles } from "@t3tools/shared/themeCss";
@@ -97,6 +98,8 @@ export class EnvironmentThemeService extends Context.Service<
     readonly read: (themeId?: string) => Effect.Effect<
       {
         readonly current: string;
+        /** exowatt: project id to the theme its threads show instead of `current`. */
+        readonly projects: Readonly<Record<string, string>>;
         readonly themes: ReadonlyArray<EnvironmentTheme>;
         readonly theme?: EnvironmentTheme;
       },
@@ -106,7 +109,8 @@ export class EnvironmentThemeService extends Context.Service<
     /**
      * Makes `themeId` the environment theme and `appearance` its mode, so connected clients
      * switch to them. With `theme`, first publishes that file under the id, replacing one already
-     * there.
+     * there. exowatt: with `projectId`, makes `themeId` that project's theme instead, and a null
+     * `themeId` returns the project to the environment theme.
      */
     readonly apply: (
       input:
@@ -114,6 +118,11 @@ export class EnvironmentThemeService extends Context.Service<
             readonly themeId: string;
             readonly theme?: EnvironmentThemeFile | undefined;
             readonly appearance?: Exclude<DefaultAppearancePreference, ""> | undefined;
+          }
+        | {
+            readonly projectId: ProjectId;
+            readonly themeId: string | null;
+            readonly theme?: EnvironmentThemeFile | undefined;
           }
         | { readonly appearance: Exclude<DefaultAppearancePreference, ""> },
     ) => Effect.Effect<void, EnvironmentThemeRefusedError | EnvironmentThemeNotSelectedError>;
@@ -353,18 +362,40 @@ const make = Effect.gen(function* () {
     return yield* new EnvironmentThemeRefusedError({ themeId, problem: NOT_PUBLISHED });
   });
 
+  /** exowatt: the project's override sits with its other project settings; null removes it. */
+  const selectProjectTheme = Effect.fn("EnvironmentThemeService.selectProjectTheme")(function* (
+    projectId: ProjectId,
+    themeId: string | null,
+  ) {
+    const notSelected = (cause: unknown) =>
+      new EnvironmentThemeNotSelectedError({ themeId: themeId ?? undefined, cause });
+    const { projectSettingsOverrides } = yield* settings.getSettings.pipe(
+      Effect.mapError(notSelected),
+    );
+    const { defaultTheme: _previous, ...rest } = projectSettingsOverrides[projectId] ?? {};
+    const next = themeId === null ? rest : { ...rest, defaultTheme: themeId };
+    yield* settings
+      .updateSettings({
+        projectSettingsOverrides: { [projectId]: Object.keys(next).length > 0 ? next : null },
+      })
+      .pipe(Effect.mapError(notSelected));
+  });
+
   const apply: EnvironmentThemeService["Service"]["apply"] = Effect.fn(
     "EnvironmentThemeService.apply",
   )(function* (input) {
-    const themeId = "themeId" in input ? input.themeId : undefined;
+    if ("projectId" in input && input.themeId === null) {
+      return yield* selectProjectTheme(input.projectId, null);
+    }
+    const themeId = "themeId" in input ? (input.themeId ?? undefined) : undefined;
     const theme = "theme" in input ? input.theme : undefined;
-    const { appearance } = input;
+    const appearance = "appearance" in input ? input.appearance : undefined;
     if (themeId !== undefined && !isEnvironmentThemeId(themeId)) {
       return yield* new EnvironmentThemeRefusedError({ themeId, problem: INVALID_ID });
     }
     // Timestamps make clients apply a set again when its value did not change. Theme and
     // appearance have one each, so setting one does not undo a later local choice of the other.
-    const select = Effect.gen(function* () {
+    const selectEnvironmentTheme = Effect.gen(function* () {
       const setAt = DateTime.formatIso(yield* DateTime.now);
       yield* settings
         .updateSettings({
@@ -375,6 +406,10 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((cause) => new EnvironmentThemeNotSelectedError({ themeId, cause })));
     });
+    const select =
+      "projectId" in input && themeId !== undefined
+        ? selectProjectTheme(input.projectId, themeId)
+        : selectEnvironmentTheme;
     // One at a time, so a selection never sees a file that a failed publish then takes back.
     // If the theme cannot be selected, the file it replaced comes back.
     yield* publishSemaphore.withPermits(1)(
@@ -401,8 +436,13 @@ const make = Effect.gen(function* () {
     "EnvironmentThemeService.read",
   )(function* (themeId) {
     const { themes } = yield* refresh;
-    const { defaultTheme } = yield* settings.getSettings;
-    if (themeId === undefined) return { current: defaultTheme, themes };
+    const { defaultTheme, projectSettingsOverrides } = yield* settings.getSettings;
+    const projects = Object.fromEntries(
+      Object.entries(projectSettingsOverrides).flatMap(([projectId, overrides]) =>
+        overrides.defaultTheme ? [[projectId, overrides.defaultTheme]] : [],
+      ),
+    );
+    if (themeId === undefined) return { current: defaultTheme, projects, themes };
     const theme = themes.find((candidate) => candidate.id === themeId);
     if (theme === undefined) {
       return yield* new EnvironmentThemeRefusedError({
@@ -411,7 +451,7 @@ const make = Effect.gen(function* () {
         known: themes.map(({ id }) => id),
       });
     }
-    return { current: defaultTheme, themes, theme };
+    return { current: defaultTheme, projects, themes, theme };
   });
 
   return {

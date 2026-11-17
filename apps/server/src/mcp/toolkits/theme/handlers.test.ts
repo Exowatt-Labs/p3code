@@ -2,11 +2,13 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   type EnvironmentThemeFile,
+  ProjectId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import {
@@ -15,6 +17,7 @@ import {
 } from "../../../environmentTheme.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -23,6 +26,8 @@ import { ThemeToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment:theme");
 const threadId = ThreadId.make("thread:theme");
+const projectId = ProjectId.make("project:theme");
+const NOW = "2026-11-17T00:00:00.000Z";
 const AGENT_THEME = {
   name: "Agent Look",
   appearance: "dark",
@@ -49,6 +54,23 @@ it.effect("applies the theme through the service and reports a refusal as an inv
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+      }),
+      Layer.mock(ProjectService.ProjectService)({
+        getById: (id) =>
+          Effect.succeed(
+            id === projectId
+              ? Option.some({
+                  id,
+                  title: "Theme",
+                  workspaceRoot: "/tmp/theme",
+                  defaultModelSelection: null,
+                  scripts: [],
+                  createdAt: NOW,
+                  updatedAt: NOW,
+                  deletedAt: null,
+                })
+              : Option.none(),
+          ),
       }),
       Layer.mock(EnvironmentThemeService)({
         apply: (input) =>
@@ -82,6 +104,30 @@ it.effect("applies the theme through the service and reports a refusal as an inv
       });
       expect(yield* call({ theme: AGENT_THEME })).toMatchObject({ code: "invalid_request" });
       expect(yield* call({})).toMatchObject({ code: "invalid_request" });
+      expect(yield* call({ projectId, themeId: "grove" })).toEqual({
+        themeId: "grove",
+        projectId,
+        published: false,
+      });
+      expect(yield* call({ projectId, themeId: null })).toEqual({
+        themeId: null,
+        projectId,
+        published: false,
+      });
+      expect(yield* call({ projectId, themeId: "grove", appearance: "dark" })).toMatchObject({
+        code: "invalid_request",
+      });
+      expect(yield* call({ projectId, themeId: null, theme: AGENT_THEME })).toMatchObject({
+        code: "invalid_request",
+      });
+      expect(yield* call({ projectId })).toMatchObject({ code: "invalid_request" });
+      expect(
+        yield* call({ projectId: ProjectId.make("project:gone"), themeId: "grove" }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringMatching(/does not exist/),
+      });
+      expect(yield* call({ themeId: null })).toMatchObject({ code: "invalid_request" });
       expect(yield* call({ themeId: "missing" })).toMatchObject({
         code: "invalid_request",
         message: 'Theme "missing" is not a built-in or published theme.',

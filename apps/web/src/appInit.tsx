@@ -19,6 +19,7 @@ import { startBackgroundThreadAnnouncements } from "./components/BackgroundThrea
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startExowattRemoteServerEventToasts } from "./components/desktop/ExowattRemoteServerEventToasts";
 import { startExowattCustomization } from "./components/exowatt-customize/ExowattCustomizeSync";
+import { startProjectThemeSync } from "./components/exowatt-customize/exowattProjectTheme";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startLegacyThreadMigrationToast } from "./components/LegacyThreadMigrationToast";
@@ -273,6 +274,8 @@ export function startAppServices(): AppRouter {
   startEnvironmentThemeRepaint();
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
+  // exowatt: the open thread's project theme replaces the client's own while it is open.
+  startProjectThemeSync(router);
   // exowatt: MCP client_settings_apply and thread_focus pushes, mouse history.
   startClientSettingsPushAdoption();
   startThreadFocusRequestAdoption(router);

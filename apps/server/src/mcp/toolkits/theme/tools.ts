@@ -3,6 +3,7 @@ import {
   EnvironmentThemeFile,
   EnvironmentThemeId,
   OrchestratorMcpFailure,
+  ProjectId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
@@ -10,6 +11,7 @@ import * as EnvironmentTheme from "../../../environmentTheme.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 
 const Appearance = Schema.Literals(["light", "dark", "system"]);
 
@@ -21,6 +23,7 @@ const shared = {
     ThreadManagementService.ThreadManagementService,
     EnvironmentTheme.EnvironmentThemeService,
     ThreadCommandExecutor.ThreadCommandExecutor,
+    ProjectService.ProjectService,
   ],
 };
 
@@ -35,6 +38,9 @@ const ThemeReadTool = Tool.make("t3_theme_read", {
   }),
   success: Schema.Struct({
     current: DefaultThemePreference,
+    projects: Schema.Record(ProjectId, EnvironmentThemeId).annotate({
+      description: "Projects whose threads show their own theme instead of `current`.",
+    }),
     builtIn: Schema.Array(Schema.String),
     published: Schema.Array(
       Schema.Struct({
@@ -53,14 +59,16 @@ const ThemeReadTool = Tool.make("t3_theme_read", {
 const ThemeSetTool = Tool.make("t3_theme_set", {
   ...shared,
   description:
-    "Restyle T3 Code itself, only when the user asks. With `theme`, publish it as `themeId` (the same id updates it) and switch this machine's web and desktop clients to it. Without `theme`, switch to a built-in or published `themeId`. `appearance` switches them to light, dark, or system mode, with or without a theme. Live full-access or default caller thread only.",
+    "Restyle T3 Code itself, only when the user asks. With `theme`, publish it as `themeId` (the same id updates it) and switch this machine's web and desktop clients to it. Without `theme`, switch to a built-in or published `themeId`. `appearance` switches them to light, dark, or system mode, with or without a theme. With `projectId`, `themeId` styles only that project's threads (null clears it), without `appearance`. Live full-access or default caller thread only.",
   parameters: Schema.Struct({
-    themeId: Schema.optionalKey(EnvironmentThemeId),
+    themeId: Schema.optionalKey(Schema.NullOr(EnvironmentThemeId)),
     theme: Schema.optionalKey(EnvironmentThemeFile),
     appearance: Schema.optionalKey(Appearance),
+    projectId: Schema.optionalKey(ProjectId),
   }),
   success: Schema.Struct({
-    themeId: Schema.optionalKey(EnvironmentThemeId),
+    themeId: Schema.optionalKey(Schema.NullOr(EnvironmentThemeId)),
+    projectId: Schema.optionalKey(ProjectId),
     appearance: Schema.optionalKey(Appearance),
     published: Schema.Boolean,
   }),

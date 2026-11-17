@@ -73,7 +73,9 @@ describe("ServerSettings response streaming", () => {
   });
 });
 
-it("drops theme defaults from a client's settings patch", () => {
+it("drops theme defaults from a client's settings patch but keeps a project's theme", () => {
+  // exowatt: a project theme is an override a client may set from project settings.
+  const projectSettingsOverrides = { project: { defaultTheme: "ember" } };
   expect(
     decodeClientServerSettingsPatch({
       newWorktreesStartFromOrigin: false,
@@ -81,8 +83,12 @@ it("drops theme defaults from a client's settings patch", () => {
       defaultThemeSetAt: "2026-11-13T00:00:00.000Z",
       defaultAppearance: "dark",
       defaultAppearanceSetAt: "2026-11-13T00:00:00.000Z",
+      projectSettingsOverrides,
     }),
-  ).toEqual({ newWorktreesStartFromOrigin: false });
+  ).toEqual({ newWorktreesStartFromOrigin: false, projectSettingsOverrides });
+  expect(decodeServerSettings({ projectSettingsOverrides }).projectSettingsOverrides).toEqual(
+    projectSettingsOverrides,
+  );
 });
 
 describe("storage cleanup settings", () => {

@@ -51,6 +51,7 @@ import {
 } from "./ProjectFaviconPickerDialog";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { ExowattProjectThemeRow } from "../exowatt-customize/ExowattProjectThemeRow";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
@@ -617,6 +618,8 @@ function ProjectDetail({
               </div>
             }
           />
+          {/* exowatt: per-project theme. */}
+          <ExowattProjectThemeRow />
           {canOrganize ? (
             <>
               <SettingsRow
