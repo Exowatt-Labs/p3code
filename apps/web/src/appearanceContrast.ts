@@ -8,3 +8,4 @@ export function applyAppearanceContrast(root: HTMLElement, contrast: AppearanceC
     `${Math.max(contrast - 100, 0) / 4}%`,
   );
 }
+
