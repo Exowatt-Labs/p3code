@@ -55,7 +55,7 @@ case "${job}" in
     # The PR engine caps all of a run's steps at 7 GiB with no swap. The shards wait for the whole
     # server/package wave (.woodpecker/pr-check.yaml), but any remaining overlap can still get
     # Chromium OOM-killed (exit 137) or frozen (vitest: "Failed to connect to the browser session",
-    # "did not respond to a heartbeat ping"). None of that says anything about the code under test:
+    # "did not respond to a heartbeat ping", "Browser connection was closed while running tests"). None of that says anything about the code under test:
     # wait for the heavier steps to finish and run the shard again, up to 4 attempts. A run where
     # any test reported FAIL is never retried, whatever else the log says, so assertion failures and
     # test timeouts fail at once.
@@ -66,7 +66,7 @@ case "${job}" in
       lost_browser=false
       if [ "${status}" -eq 137 ]; then
         lost_browser=true
-      elif grep -qE 'Failed to connect to the browser session|did not respond to a heartbeat ping' "${log}"; then
+      elif grep -qE 'Failed to connect to the browser session|did not respond to a heartbeat ping|Browser connection was closed while running tests' "${log}"; then
         lost_browser=true
       fi
       if grep -qE '(^|[[:space:]])FAIL[[:space:]]' "${log}"; then lost_browser=false; fi
