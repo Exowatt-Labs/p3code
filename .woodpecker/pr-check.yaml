@@ -4,7 +4,7 @@
 # mobile/marketing/relay/task-cache), server and web sharded as before, plus the Phi floor.
 # Woodpecker gives Dagger no PR diff, so every PR runs all packages. All steps share one engine
 # VM, so they run in three waves (timeouts under load otherwise): typecheck + phi-floor + server 1-2,
-# then server 3-4 + package tests once wave 1 is done, then the web shards once every other step is
+# then server 3-4 + package tests once wave 1 is done, then the four web shards once every other step is
 # done, so the browser shards never share the engine with a heavy step; the browser-heavy steps use one test worker each. Job bodies: exowatt/rr-ci.sh.
 # `$$` escapes `$` for Woodpecker. Docs: https://cicd.docs.exowatt.com/roadrunner/
 labels:
@@ -150,3 +150,17 @@ steps:
       - >-
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 3'
+  - name: test-web-4
+    image: bash
+    # Wave 3: after ALL of waves 1 and 2, and even if one of them failed, so every shard still
+    # runs but never alongside typecheck, phi-floor, a server shard or the package tests.
+    depends_on: [phi-floor, test-server-1, test-server-2, test-server-3, test-server-4, test]
+    when:
+      - status: [success, failure]
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
+        --run='bash exowatt/rr-ci.sh test-web 4'

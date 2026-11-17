@@ -63,7 +63,7 @@ case "${job}" in
     # test timeouts fail at once.
     attempt=1
     log="$(mktemp)"
-    until vp run --filter @t3tools/web test --shard "${shard:?shard}/3" 2>&1 | tee "${log}"; do
+    until vp run --filter @t3tools/web test --shard "${shard:?shard}/4" 2>&1 | tee "${log}"; do
       status=${PIPESTATUS[0]}
       lost_browser=false
       if [ "${status}" -eq 137 ]; then
