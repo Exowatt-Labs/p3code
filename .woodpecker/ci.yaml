@@ -43,7 +43,8 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 rust --src=. --repo=p3code --dir=native/resource-monitor --apt=dbus
+        ci-dagger v0.16.0 rust --src=. --repo=p3code --dir=native/resource-monitor --apt=dbus
+        --kache=file:///etc/woodpecker/kache.env
         --run='for c in resource-monitor kde-snap-shot hyprland-snap-shot; do cargo fmt --manifest-path "../$$c/Cargo.toml" -- --check; cargo test --locked --manifest-path "../$$c/Cargo.toml"; done'
   - name: release-smoke
     image: bash
