@@ -87,7 +87,9 @@ export type RightPanelSurface =
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 // exowatt: v15 re-runs upstream's v14 migration for P3 builds, whose own v14 persisted the
 // removed "agents" surface; their "hub" tabs and `openHubByDefault` carry over.
-const RIGHT_PANEL_STORAGE_VERSION = 15;
+const RIGHT_PANEL_STORAGE_VERSION = 16;
+// exowatt: v16 turned "Open Hub on new threads" off once for everyone; later choices persist.
+const HUB_DEFAULT_RESET_VERSION = 16;
 
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
   EnvironmentId.make("pull-requests-panel"),
@@ -501,7 +503,10 @@ function normalizeRevealLine(line: number | undefined): number | null {
   return Math.max(1, Math.trunc(line));
 }
 
-export function migratePersistedRightPanelState(persistedState: unknown): {
+export function migratePersistedRightPanelState(
+  persistedState: unknown,
+  persistedVersion = RIGHT_PANEL_STORAGE_VERSION,
+): {
   byThreadKey: Record<string, ThreadRightPanelState>;
   threadPanelVisibilityByThreadKey: Record<string, ThreadPanelVisibility>;
   openHubByDefault?: boolean;
@@ -653,7 +658,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
       : {};
   // exowatt: keep P3's "Open Hub on new threads" choice across the bump.
   const openHubByDefault =
-    "openHubByDefault" in persistedState && typeof persistedState.openHubByDefault === "boolean"
+    persistedVersion >= HUB_DEFAULT_RESET_VERSION &&
+    "openHubByDefault" in persistedState &&
+    typeof persistedState.openHubByDefault === "boolean"
       ? persistedState.openHubByDefault
       : undefined;
   return {

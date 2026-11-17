@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      'The Hub panel no longer opens on every new thread. Turn "Open Hub on new threads" back on from the Hub\'s menu if you want it.',
+    ],
   },
   {
     version: "0.1.10-exowatt.2241",
