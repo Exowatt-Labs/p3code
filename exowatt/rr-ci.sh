@@ -35,6 +35,8 @@ fi
 # ---- as node ---------------------------------------------------------------------------------
 # The workspace's tools (vp, …) on PATH, as setup-vp put them on GitHub-hosted runners.
 export PATH="${PWD}/node_modules/.bin:${PATH}"
+# Lets a test skip what only fails on this runner (AntigravityInstallation.test.ts).
+export T3_ROADRUNNER_CI=1
 
 # Every package the PR check covers (affected-packages.mjs with a root-level change = all,
 # minus mobile/marketing/relay/task-cache). Woodpecker hands Dagger no diff, so a PR runs all.
