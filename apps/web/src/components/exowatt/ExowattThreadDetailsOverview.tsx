@@ -6,7 +6,12 @@ import { useOpenLink } from "~/browser/useOpenLink";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useThreadHubOverlay } from "~/hooks/useThreadHubOverlay";
-import { buildHubModel, deriveHubArtifacts, hubArtifactKey } from "~/lib/hubArtifacts";
+import {
+  buildHubModel,
+  deriveHubArtifacts,
+  hubArtifactKey,
+  pullRequestRef,
+} from "~/lib/hubArtifacts";
 import { applyHubOverlay } from "~/lib/hubOverlay";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -112,7 +117,14 @@ export function ExowattThreadDetailsOutputs({
     turnFilter: "all",
     latestRunId: shell?.latestRun?.runId ?? null,
   });
-  const { rows, total } = exowattThreadDetailsOutputs(model.outputs, OUTPUT_ROWS);
+  const linkedPullRequestKeys = new Set(
+    (shell?.pullRequests ?? []).map((link) => pullRequestRef(link).key),
+  );
+  const { rows, total } = exowattThreadDetailsOutputs(
+    model.outputs,
+    OUTPUT_ROWS,
+    linkedPullRequestKeys,
+  );
   if (rows.length === 0) return null;
   return (
     <ThreadDetailsSection headingId="thread-details-outputs-heading" title="Outputs">

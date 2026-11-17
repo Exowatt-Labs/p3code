@@ -158,7 +158,7 @@ describe("exowattThreadDetailsOutputs", () => {
     hidden: [],
   };
 
-  it("keeps pinned first, then newest, and leaves code, commits and pull requests to the Hub", () => {
+  it("keeps pinned first, then newest, and leaves code, commits and linked pull requests out", () => {
     const outputs: HubOutputs = {
       ...empty,
       pinned: [artifact("pinned", "2026-11-01")],
@@ -167,10 +167,10 @@ describe("exowattThreadDetailsOutputs", () => {
       previews: [artifact("preview", "2026-11-03")],
       codeFiles: [artifact("code", "2026-11-09")],
       commits: [artifact("commit", "2026-11-09")],
-      pullRequests: [artifact("pr", "2026-11-09")],
+      pullRequests: [artifact("linked-pr", "2026-11-09"), artifact("mentioned-pr", "2026-11-05")],
     };
-    const result = exowattThreadDetailsOutputs(outputs, 3);
-    expect(result.rows.map((row) => row.key)).toEqual(["pinned", "doc", "preview"]);
-    expect(result.total).toBe(4);
+    const result = exowattThreadDetailsOutputs(outputs, 3, new Set(["linked-pr"]));
+    expect(result.rows.map((row) => row.key)).toEqual(["pinned", "mentioned-pr", "doc"]);
+    expect(result.total).toBe(5);
   });
 });

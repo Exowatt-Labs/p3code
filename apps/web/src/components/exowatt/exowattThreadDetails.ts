@@ -131,14 +131,16 @@ export function exowattThreadTouchedGit(
 }
 
 /**
- * The outputs a reader opens: pinned first, then newest. Code edits and commits live in Diff and
- * pull requests have their own rows, so they stay in the Hub.
+ * The outputs a reader opens: pinned first, then newest. Code edits and commits live in Diff, and
+ * linked pull requests have their own rows; pull requests only mentioned in chat show here.
  */
 export function exowattThreadDetailsOutputs(
   outputs: HubOutputs,
   limit: number,
+  linkedPullRequestKeys: ReadonlySet<string>,
 ): { readonly rows: readonly HubArtifact[]; readonly total: number } {
   const rest = [
+    ...outputs.pullRequests.filter((artifact) => !linkedPullRequestKeys.has(artifact.key)),
     ...outputs.previews,
     ...outputs.files.flatMap((group) => group.artifacts),
     ...outputs.links,
