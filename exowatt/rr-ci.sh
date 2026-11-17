@@ -10,8 +10,9 @@ set -euo pipefail
 job="${1:?job}"
 shard="${2:-}"
 
-# The PR's changed files: Woodpecker's CI_PIPELINE_FILES (a JSON list) as PR_FILES, its commas made
-# spaces by .woodpecker/pr-check.yaml (dagger splits --env on commas and drops quotes). Unknown
+# The PR's changed files: Woodpecker's CI_PIPELINE_FILES (a JSON list) as PR_FILES, its brackets, quotes
+# and commas made spaces by .woodpecker/pr-check.yaml (dagger parses --env as CSV: a comma splits it,
+# a bare quote fails the whole call). Unknown
 # (manual run, over 500 files, no PR_FILES) = a root-level change, so everything runs.
 affected() {
   local files
