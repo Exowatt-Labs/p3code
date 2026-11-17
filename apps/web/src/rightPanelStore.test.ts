@@ -1352,6 +1352,15 @@ describe("hub surface", () => {
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refB)).toBeNull();
   });
 
+  it("turns a saved Hub default off once at v16, then keeps the user's choice", () => {
+    expect(migratePersistedRightPanelState({ openHubByDefault: true }, 15).openHubByDefault).toBe(
+      undefined,
+    );
+    expect(migratePersistedRightPanelState({ openHubByDefault: true }, 16).openHubByDefault).toBe(
+      true,
+    );
+  });
+
   it("respects the user turning the default off", () => {
     useRightPanelStore.getState().setOpenHubByDefault(false);
     useRightPanelStore.getState().openDefaultSurface(refA);
