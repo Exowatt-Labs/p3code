@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
+    items: [],
+  },
+  {
+    version: "0.1.10-exowatt.2242",
+    date: "2026-11-17",
+    upstream: "0.1.10",
     items: [
       'The Hub panel no longer opens on every new thread. Turn "Open Hub on new threads" back on from the Hub\'s menu if you want it.',
       "Give each project its own theme in Settings › Projects › Theme, or ask an agent. Its threads show that theme on web and desktop, and threads in other projects keep yours.",
