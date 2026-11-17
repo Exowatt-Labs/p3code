@@ -39,9 +39,9 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected any' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh typecheck'
   - name: phi-floor
     image: bash
@@ -61,7 +61,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 1'
@@ -73,7 +73,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 2'
@@ -88,7 +88,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 3'
@@ -103,7 +103,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected server' ||
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=2
         --run='bash exowatt/rr-ci.sh test-server 4'
@@ -118,9 +118,9 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected others' ||
-        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh test'
   - name: test-web-1
     image: bash
@@ -134,7 +134,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected web' ||
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 1'
@@ -150,7 +150,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected web' ||
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 2'
@@ -166,7 +166,7 @@ steps:
       OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
     commands:
       - >-
-        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//,/ }"
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 --env="PR_FILES=$${CI_PIPELINE_FILES//[][\",]/ }"
         --run='bash exowatt/rr-ci.sh unaffected web' ||
         ci-dagger v0.10.1 pnpm --src=. --repo=p3code --node=26 --apt=libsecret-1-dev,pkg-config,python3,build-essential,jq,procps,curl --dep-include='apps/mobile/deps/**,apps/mobile/modules/**' --npm-registry=https://npm.dev.exowatt.com/ --dep-cache=registry.dev.exowatt.com/cache --dep-cache-password=file:///etc/woodpecker/zot-ci-cache --test-workers=1
         --run='bash exowatt/rr-ci.sh test-web 3'
