@@ -27,6 +27,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       'The Hub panel no longer opens on every new thread. Turn "Open Hub on new threads" back on from the Hub\'s menu if you want it.',
       "Give each project its own theme in Settings › Projects › Theme, or ask an agent. Its threads show that theme on web and desktop, and threads in other projects keep yours.",
+      "Thread details now lead with what the thread is doing or waiting on and the newest things it made, and show branch and git rows only once a thread touches git. Open in editor and Initialize Git are gone, and project scripts start hidden.",
     ],
   },
   {
