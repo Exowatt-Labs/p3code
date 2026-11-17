@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentThemeFile,
+  ProjectId,
   ServerSettingsError,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -35,6 +36,14 @@ const SHARED_THEME: EnvironmentThemeFile = {
   colors: { canvas: "#eff1f5", accent: "#1e66f5" },
 };
 
+const PROJECT_ID = ProjectId.make("project:themed");
+
+type Selection = {
+  readonly theme?: string;
+  readonly appearance?: string;
+  readonly project?: unknown;
+};
+
 /** The settings mock refuses to make this theme the default, as a managed policy can. */
 const REFUSED_THEME_ID = "refused";
 
@@ -50,7 +59,7 @@ const withEnvironmentThemes = <A, E>(
     | Scope.Scope
   >,
   /** Receives each theme and appearance the service makes the environment default. */
-  selected: Array<{ readonly theme?: string; readonly appearance?: string }> = [],
+  selected: Array<Selection> = [],
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -68,6 +77,12 @@ const withEnvironmentThemes = <A, E>(
           Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
           Layer.provideMerge(
             Layer.mock(ServerSettingsService)({
+              getSettings: Effect.succeed({
+                ...DEFAULT_SERVER_SETTINGS,
+                projectSettingsOverrides: {
+                  [PROJECT_ID]: { defaultRuntimeMode: "full-access", defaultTheme: "ocean" },
+                },
+              }),
               updateSettings: (patch) =>
                 patch.defaultTheme === REFUSED_THEME_ID
                   ? Effect.fail(
@@ -79,6 +94,9 @@ const withEnvironmentThemes = <A, E>(
                   : Effect.sync(() => {
                       selected.push({
                         ...(patch.defaultTheme === undefined ? {} : { theme: patch.defaultTheme }),
+                        ...(patch.projectSettingsOverrides === undefined
+                          ? {}
+                          : { project: patch.projectSettingsOverrides }),
                         ...(patch.defaultAppearance === undefined
                           ? {}
                           : { appearance: patch.defaultAppearance }),
@@ -247,7 +265,7 @@ it.layer(NodeServices.layer)("environment theme", (it) => {
   );
 
   it.effect("publishes and selects a theme, and refuses unsafe CSS and unknown ids", () => {
-    const selected: Array<{ readonly theme?: string; readonly appearance?: string }> = [];
+    const selected: Array<Selection> = [];
     return withEnvironmentThemes(
       {},
       Effect.gen(function* () {
@@ -288,6 +306,41 @@ it.layer(NodeServices.layer)("environment theme", (it) => {
           { theme: "grove" },
           { theme: "grove", appearance: "dark" },
           { appearance: "light" },
+        ]);
+      }),
+      selected,
+    );
+  });
+
+  it.effect("sets and clears a project's theme beside its other overrides", () => {
+    const selected: Array<Selection> = [];
+    return withEnvironmentThemes(
+      {},
+      Effect.gen(function* () {
+        const themes = yield* EnvironmentTheme.EnvironmentThemeService;
+        assert.deepEqual((yield* themes.read()).projects, { [PROJECT_ID]: "ocean" });
+        yield* themes.apply({
+          projectId: PROJECT_ID,
+          themeId: "project-look",
+          theme: NIGHTFALL_THEME,
+        });
+        yield* themes.apply({ projectId: PROJECT_ID, themeId: null });
+        const unknown = yield* themes
+          .apply({ projectId: PROJECT_ID, themeId: "missing" })
+          .pipe(Effect.flip);
+        assert.match(unknown.message, /not a built-in or published theme/);
+        assert.deepEqual(
+          (yield* themes.current).map((theme) => theme.id),
+          ["project-look"],
+        );
+        // The environment theme is left alone.
+        assert.deepEqual(selected, [
+          {
+            project: {
+              [PROJECT_ID]: { defaultRuntimeMode: "full-access", defaultTheme: "project-look" },
+            },
+          },
+          { project: { [PROJECT_ID]: { defaultRuntimeMode: "full-access" } } },
         ]);
       }),
       selected,

@@ -104,6 +104,13 @@ reapply it, even if the name is unchanged.
 `t3 theme clear` removes the default without changing anyone's current theme. `t3 theme show` lists
 the default and published themes.
 
+### Project themes
+
+A project can have its own theme, for example a work theme for work projects. Pick the project in
+**Settings → Projects** and choose its **Theme**. While one of its threads is open, web and desktop
+clients of that server show that theme instead of their own; elsewhere they keep theirs. Choose
+**Same as this app** to undo it. An agent can set it too: ask it to give a project a theme.
+
 ### Publish a theme
 
 Save a theme exported from T3 Code into `~/.t3/userdata/themes/` on the server, or the `themes`

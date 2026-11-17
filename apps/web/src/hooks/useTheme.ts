@@ -129,6 +129,15 @@ let snapshotStale = true;
 let lastDesktopTheme: "light" | "dark" | "system" | null = null;
 let lastAppliedTheme: Omit<ThemeSnapshot, "resolvedTheme"> | null = null;
 let themeStorageReadFailure: ThemeStorageError | null = null;
+// exowatt: the open thread's project theme, shown over the stored preference and never saved.
+let projectThemeId: string | null = null;
+
+/** The project theme to show, once its palette is known; it replaces any light/dark mix. */
+function shownProjectTheme(): Theme | null {
+  return projectThemeId !== null && isKnownThemePreference(projectThemeId)
+    ? canonicalThemePreference(projectThemeId)
+    : null;
+}
 
 function emitChange() {
   snapshotStale = true;
@@ -303,15 +312,20 @@ export function syncBrowserChromeTheme() {
   }
 }
 
-function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview = true } = {}) {
+function applyTheme(
+  storedTheme: Theme,
+  { suppressTransitions = false, preservePreview = true } = {},
+) {
   if (typeof document === "undefined" || typeof window === "undefined") return;
   if (preservePreview && document.documentElement.dataset?.themeId === THEME_PREVIEW_ID) {
     return;
   }
-  const appearanceMode = readAppearanceModePreference(theme);
+  const appearanceMode = readAppearanceModePreference(storedTheme);
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
-  const themeHalves = readStoredThemeHalves();
+  const projectTheme = shownProjectTheme();
+  const themeHalves = projectTheme === null ? readStoredThemeHalves() : null;
+  const theme = projectTheme ?? storedTheme;
   if (
     lastAppliedTheme?.theme === theme &&
     lastAppliedTheme.systemDark === systemDark &&
@@ -368,7 +382,7 @@ function syncDesktopTheme(
 ) {
   if (typeof window === "undefined") return;
   const bridge = window.desktopBridge;
-  const halves = readStoredThemeHalves();
+  const halves = shownProjectTheme() === null ? readStoredThemeHalves() : null;
   const desktopTheme = resolveDesktopTheme(theme, followSystem, appearanceMode, halves);
   if (!bridge || typeof bridge.setTheme !== "function" || lastDesktopTheme === desktopTheme) {
     return;
@@ -406,12 +420,13 @@ function getSnapshot(): ThemeSnapshot {
   const systemDark = followSystem ? getSystemDark() : false;
   const themeHalves = readStoredThemeHalves();
 
+  const projectTheme = shownProjectTheme();
   const resolvedTheme = resolveThemeAppearance(
-    theme,
+    projectTheme ?? theme,
     systemDark,
     followSystem,
     appearanceMode,
-    themeHalves,
+    projectTheme === null ? themeHalves : null,
   );
   if (
     lastSnapshot &&
@@ -630,6 +645,14 @@ function clearThemeHalves(): boolean {
   applyTheme(getStored(), { suppressTransitions: true });
   emitChange();
   return true;
+}
+
+/** exowatt: shows a project's theme until it is set back to null; an unknown id shows none. */
+export function setProjectTheme(themeId: string | null): void {
+  if (typeof window === "undefined" || themeId === projectThemeId) return;
+  projectThemeId = themeId;
+  applyTheme(getStored(), { suppressTransitions: true });
+  emitChange();
 }
 
 export function refreshTheme({ preservePreview = false } = {}): void {

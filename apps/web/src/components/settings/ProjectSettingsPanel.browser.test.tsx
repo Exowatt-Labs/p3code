@@ -126,6 +126,10 @@ vi.mock(import("./ProjectActionsSettings"), async (original) => ({
   ...(await original()),
   ProjectActionsSettings: (() => null) as never,
 }));
+vi.mock(import("../exowatt-customize/ExowattProjectThemeRow"), async (original) => ({
+  ...(await original()),
+  ExowattProjectThemeRow: (() => null) as never,
+}));
 
 vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
   ...(await original()),
