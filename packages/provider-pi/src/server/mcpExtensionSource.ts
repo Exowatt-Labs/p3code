@@ -25,6 +25,14 @@ export const PI_T3_EAGER_TOOLS = [
   "link_pull_request",
 ] as const;
 
+/**
+ * exowatt: Phi's background subagents keep running after their tool call returns, so T3 only saw
+ * them at launch, on status reads and at the end. The bridge forwards Phi's live run feed as this
+ * widget (never rendered); the adapter reads it so child threads stream like other providers'.
+ */
+export const PI_T3_PHI_SUBAGENTS_WIDGET = "t3-phi-subagents";
+export const PI_T3_PHI_SUBAGENTS_PREFIX = "T3_PHI_SUBAGENTS_JSON:";
+
 export const PI_T3_FIND_TOOLS_NAME = "mcp__t3-code__find_tools";
 export const PI_T3_LOADED_TOOL_ENTRY = "t3-code-loaded-tool";
 
@@ -656,9 +664,52 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     applyToolModes();
   };
 
+  // Live Phi subagent runs, sent at most every 2 s and only when changed. Finished runs are left to
+  // Phi's own results message, which also wakes the parent.
+  let liveUi: ExtensionContext["ui"] | undefined;
+  const liveRuns = new Map<string, Record<string, unknown>>();
+  const sentRuns = new Map<string, string>();
+  let liveTimer: ReturnType<typeof setTimeout> | undefined;
+  // Only what the adapter reads, so usage and stderr do not ride along every 2 s.
+  const LIVE_FIELDS = ["id", "runId", "name", "task", "status", "model", "modelLabel", "startedAt",
+    "activity", "inFlightText", "timeline", "timelineDropped"];
+  const flushLiveRuns = () => {
+    liveTimer = undefined;
+    const changed: string[] = [];
+    for (const [id, run] of liveRuns) {
+      let json: string;
+      try {
+        json = JSON.stringify(Object.fromEntries(LIVE_FIELDS.map((key) => [key, run[key]])));
+      } catch {
+        continue;
+      }
+      if (sentRuns.get(id) === json) continue;
+      sentRuns.set(id, json);
+      changed.push(json);
+    }
+    if (changed.length > 0) {
+      const line = ${JSON.stringify(PI_T3_PHI_SUBAGENTS_PREFIX)} + '{"runs":[' + changed.join(",") + "]}";
+      liveUi?.setWidget(${JSON.stringify(PI_T3_PHI_SUBAGENTS_WIDGET)}, [line]);
+    }
+  };
+  pi.events?.on("phi:subagents", (data: unknown) => {
+    const event = data as { type?: unknown; run?: Record<string, unknown> } | undefined;
+    const run = event?.run;
+    const id = run === undefined ? undefined : String(run.runId ?? run.id ?? "");
+    if (!id) return;
+    if (event?.type === "end") {
+      liveRuns.delete(id);
+      sentRuns.delete(id);
+      return;
+    }
+    liveRuns.set(id, run!);
+    liveTimer ??= setTimeout(flushLiveRuns, 2000);
+  });
+
   // Tree navigation restores its saved loadout after session_start.
   pi.on("session_tree", (_event, ctx) => reconcileLoadout(ctx));
   pi.on("session_start", async (_event, ctx) => {
+    liveUi = ctx.ui;
     try {
       await ensureStarted();
       reconcileLoadout(ctx);
