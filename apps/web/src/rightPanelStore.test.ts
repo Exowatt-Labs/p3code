@@ -1361,6 +1361,28 @@ describe("hub surface", () => {
     );
   });
 
+  it("closes panels left open on the Hub once at v17, keeping the tab", () => {
+    const hubPanel = {
+      isOpen: true,
+      activeSurfaceId: "hub",
+      surfaces: [{ id: "hub", kind: "hub" }],
+    };
+    const diffPanel = {
+      isOpen: true,
+      activeSurfaceId: "diff",
+      surfaces: [
+        { id: "hub", kind: "hub" },
+        { id: "diff", kind: "diff" },
+      ],
+    };
+    const byThreadKey = { "env-1:thread-A": hubPanel, "env-1:thread-B": diffPanel };
+    expect(migratePersistedRightPanelState({ byThreadKey }, 16).byThreadKey).toEqual({
+      "env-1:thread-A": { ...hubPanel, isOpen: false },
+      "env-1:thread-B": diffPanel,
+    });
+    expect(migratePersistedRightPanelState({ byThreadKey }, 17).byThreadKey).toEqual(byThreadKey);
+  });
+
   it("respects the user turning the default off", () => {
     useRightPanelStore.getState().setOpenHubByDefault(false);
     useRightPanelStore.getState().openDefaultSurface(refA);
