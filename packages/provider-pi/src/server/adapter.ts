@@ -80,7 +80,12 @@ import {
   materializePiT3McpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
-import { PI_FILE_CHANGE_TOOLS, PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_FILE_CHANGE_TOOLS,
+  PI_T3_PHI_SUBAGENTS_PREFIX,
+  PI_T3_PHI_SUBAGENTS_WIDGET,
+  PI_T3_SERVICE_TIER_COMMAND,
+} from "./mcpExtensionSource.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
 import {
   makeSubagentChildThread,
@@ -297,6 +302,8 @@ function isPhiSubagentEvent(event: PiRpcRecord): boolean {
   return (
     (type === "entry_appended" &&
       recordString(recordField(event, "entry"), "customType") === "subagents-board") ||
+    (type === "extension_ui_request" &&
+      recordString(event, "widgetKey") === PI_T3_PHI_SUBAGENTS_WIDGET) ||
     (type === "message_start" &&
       ["subagent-results", "subagent-lost"].includes(
         recordString(recordField(event, "message"), "customType") ?? "",
@@ -2270,6 +2277,22 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
+      /** Live progress of launched Phi runs; finishing stays with Phi's results message. */
+      const updateLivePhiSubagents = Effect.fnUntraced(function* (event: PiRpcRecord) {
+        const lines = recordField(event, "widgetLines");
+        for (const line of Array.isArray(lines) ? lines : []) {
+          if (typeof line !== "string" || !line.startsWith(PI_T3_PHI_SUBAGENTS_PREFIX)) continue;
+          const runs = recordField(
+            Option.getOrUndefined(decodePiJson(line.slice(PI_T3_PHI_SUBAGENTS_PREFIX.length))),
+            "runs",
+          );
+          if (!Array.isArray(runs)) continue;
+          yield* emitPhiSubagentRuns({
+            runs: runs.filter((run) => recordString(run, "status") === "running"),
+          });
+        }
+      });
+
       const emitPhiSubagentMessage = Effect.fnUntraced(function* (message: unknown) {
         const customType = recordString(message, "customType");
         if (customType === "subagent-results") {
@@ -2440,6 +2463,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
         if (method === "setWidget" && recordString(event, "widgetKey") === "subagent-async") {
           yield* updateAsyncSubagents(event);
+          return;
+        }
+        if (
+          method === "setWidget" &&
+          recordString(event, "widgetKey") === PI_T3_PHI_SUBAGENTS_WIDGET
+        ) {
+          yield* updateLivePhiSubagents(event);
           return;
         }
         if (

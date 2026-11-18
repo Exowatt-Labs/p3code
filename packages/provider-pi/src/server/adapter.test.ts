@@ -64,7 +64,11 @@ import {
   PHI_MCP_BROWSER_AUTH_ENV,
   PHI_MCP_CONFIG_ENV,
 } from "./mcpInjection.ts";
-import { PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import {
+  PI_T3_PHI_SUBAGENTS_PREFIX,
+  PI_T3_PHI_SUBAGENTS_WIDGET,
+  PI_T3_SERVICE_TIER_COMMAND,
+} from "./mcpExtensionSource.ts";
 import { turnItemOutputText } from "../../../client-runtime/src/work-log/itemDetail.ts";
 
 const layerTest = Layer.mergeAll(
@@ -4646,6 +4650,88 @@ describe("PiAdapterV2", () => {
       assert.equal(completed.subagent.id, launched.subagent.id);
       assert.equal(completed.subagent.result, "files read");
       assert.equal(observed.filter((event) => event.type === "subagent.updated").length, 2);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("streams live Phi background runs into their child thread between turns", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent, observed } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      const run = { id: "live-run", name: "digger", task: "dig", status: "running" };
+      yield* fake.emit({
+        type: "tool_execution_end",
+        toolCallId: "launch-live",
+        toolName: "subagent",
+        isError: false,
+        result: { details: { background: true, runs: [run] } },
+      });
+      const launched = yield* takeEvent(
+        (event) => event.type === "subagent.updated" && event.subagent.status === "running",
+      );
+      if (launched.type !== "subagent.updated") return assert.fail("no launch");
+      yield* fake.emit({ type: "agent_settled" });
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      const live = (runs: ReadonlyArray<unknown>) =>
+        fake.emit({
+          type: "extension_ui_request",
+          id: "widget",
+          method: "setWidget",
+          widgetKey: PI_T3_PHI_SUBAGENTS_WIDGET,
+          widgetLines: [`${PI_T3_PHI_SUBAGENTS_PREFIX}${JSON.stringify({ runs })}`],
+        });
+      yield* live([
+        {
+          ...run,
+          activity: "$ ls",
+          timelineDropped: 0,
+          timeline: [{ kind: "tool", name: "bash", detail: "$ ls" }],
+        },
+        // Unlaunched runs and finished runs stay with launch receipts and results.
+        { id: "other", name: "x", task: "y", status: "running" },
+      ]);
+      const childTool = yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.threadId === launched.subagent.childThreadId &&
+          event.turnItem.type === "dynamic_tool",
+      );
+      assert.isTrue(
+        childTool.type === "turn_item.updated" &&
+          childTool.ingestWithoutRun === true &&
+          childTool.turnItem.status === "running" &&
+          childTool.turnItem.title === "$ ls",
+      );
+      yield* live([{ ...run, status: "done", finalText: "early" }]);
+      yield* live([
+        {
+          ...run,
+          timelineDropped: 0,
+          timeline: [
+            { kind: "tool", name: "bash", detail: "$ ls" },
+            { kind: "tool", name: "read", detail: "README.md" },
+          ],
+        },
+      ]);
+      yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.threadId === launched.subagent.childThreadId &&
+          event.turnItem.title === "README.md",
+      );
+      assert.deepEqual(
+        observed
+          .filter((event) => event.type === "subagent.updated")
+          .map((event) => event.subagent.status),
+        ["running", "running", "running"],
+      );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

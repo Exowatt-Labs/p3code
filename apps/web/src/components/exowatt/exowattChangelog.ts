@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "Phi background subagents now update live: their rows and child threads show each step as it happens, instead of only at launch and when they finish.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2242",

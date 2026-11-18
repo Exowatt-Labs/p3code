@@ -12,6 +12,8 @@ import {
   PI_T3_LOADED_TOOL_ENTRY,
   PI_T3_MCP_EXTENSION_SOURCE,
   PI_T3_ORCHESTRATION_INSTRUCTIONS,
+  PI_T3_PHI_SUBAGENTS_PREFIX,
+  PI_T3_PHI_SUBAGENTS_WIDGET,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
@@ -113,6 +115,63 @@ describe("Pi project trust", () => {
     assert.equal(sent.length, notices * 2);
     for (const message of sent)
       assert.include(message, "for /repo because the folder is not trusted");
+  });
+});
+
+describe("Phi live subagent feed", () => {
+  it("forwards changed running runs as a hidden widget and drops finished ones", async () => {
+    let feed: ((event: unknown) => void) | undefined;
+    let flush: (() => void) | undefined;
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    const source = NodeModule.stripTypeScriptTypes(
+      PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
+        "export default async function",
+        "async function",
+      ),
+    );
+    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+      process: { env: { T3_MCP_URL: "http://t3.invalid/mcp", T3_MCP_BEARER_TOKEN: "x" }, argv: [] },
+      setTimeout: (callback: () => void) => (flush = callback),
+      pi: {
+        on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) =>
+          handlers.set(name, handler),
+        events: { on: (_channel: string, handler: (event: unknown) => void) => (feed = handler) },
+        registerCommand: () => {},
+        getCommands: () => [],
+      },
+    });
+    const widgets: Array<[string, ReadonlyArray<string>]> = [];
+    await handlers.get("session_start")!(
+      {},
+      {
+        ui: {
+          notify: () => {},
+          setWidget: (key: string, lines: string[]) => widgets.push([key, lines]),
+        },
+      },
+    );
+    const run = {
+      id: "r1",
+      name: "a",
+      task: "t",
+      status: "running",
+      usage: { cost: 1 },
+      timeline: [],
+    };
+    const sent = () =>
+      widgets.map(([key, [line]]) => {
+        assert.equal(key, PI_T3_PHI_SUBAGENTS_WIDGET);
+        return JSON.parse(line!.slice(PI_T3_PHI_SUBAGENTS_PREFIX.length)).runs;
+      });
+    feed!({ type: "event", run });
+    flush!();
+    flush!(); // unchanged: nothing new
+    assert.deepEqual(sent(), [
+      [{ id: "r1", name: "a", task: "t", status: "running", timeline: [] }],
+    ]);
+    feed!({ type: "end", run: { ...run, status: "done" } });
+    flush!();
+    assert.equal(widgets.length, 1);
   });
 });
 
