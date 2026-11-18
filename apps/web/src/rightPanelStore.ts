@@ -87,9 +87,11 @@ export type RightPanelSurface =
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 // exowatt: v15 re-runs upstream's v14 migration for P3 builds, whose own v14 persisted the
 // removed "agents" surface; their "hub" tabs and `openHubByDefault` carry over.
-const RIGHT_PANEL_STORAGE_VERSION = 16;
+const RIGHT_PANEL_STORAGE_VERSION = 17;
 // exowatt: v16 turned "Open Hub on new threads" off once for everyone; later choices persist.
 const HUB_DEFAULT_RESET_VERSION = 16;
+// exowatt: v17 closes, once, the panels the old default left open on the Hub.
+const HUB_PANEL_CLOSE_VERSION = 17;
 
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
   EnvironmentId.make("pull-requests-panel"),
@@ -612,6 +614,9 @@ export function migratePersistedRightPanelState(
                   : null;
               const isOpen =
                 surfaces.length > 0 &&
+                !(
+                  persistedVersion < HUB_PANEL_CLOSE_VERSION && persistedActiveSurfaceId === "hub"
+                ) &&
                 (typeof validThreadState?.isOpen === "boolean"
                   ? validThreadState.isOpen
                   : persistedActiveSurfaceId !== null);
