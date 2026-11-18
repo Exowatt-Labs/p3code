@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
+    items: [],
+  },
+  {
+    version: "0.1.10-exowatt.2243",
+    date: "2026-11-18",
+    upstream: "0.1.10",
     items: [
       "Phi background subagents now update live: their rows and child threads show each step as it happens, instead of only at launch and when they finish.",
       "Threads the old default left open on the Hub now start with the panel closed (one time). After that the panel stays the way you leave it.",
