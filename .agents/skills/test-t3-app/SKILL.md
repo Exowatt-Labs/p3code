@@ -49,7 +49,11 @@ for a fresh one. Keep using the same tab.
 
 ## Verify and retain
 
-Exercise the affected flow and capture the state that proves it works. Keep
+Exercise the affected flow and capture the state that proves it works.
+Open the [feature file](references/features/README.md) for each area you
+changed and drive every entry point and path it lists. Capture a snapshot,
+screenshot, or assertion as evidence, and report what you ran and what it
+showed. For broad changes, walk the feature map's sweep order. Keep
 the server, state, and panel available while the user inspects or iterates.
 An assistant turn ending is not teardown. Stop only processes you started,
 using retained terminal sessions or captured PIDs.
