@@ -776,13 +776,16 @@ describe("exowatt stop stock server script (executed)", () => {
         home,
         ".t3/p3-server/versions/0.0.37-exowatt.15/node_modules/t3/dist/bin.mjs",
       );
+      // The stand-ins block on the `read` builtin (stdin is a pipe nobody writes) instead of
+      // `sleep`: a forked `sleep` child carries the shell's server-like argv until it execs, so
+      // the stop script's `ps` scan could catch it as a second stock pid.
       for (const file of [stockBin, p3Bin]) {
         NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
-        NodeFS.writeFileSync(file, "#!/bin/sh\necho ready\nsleep 30\n", { mode: 0o755 });
+        NodeFS.writeFileSync(file, "#!/bin/sh\necho ready\nread -r _\n", { mode: 0o755 });
       }
       const serveArgs = ["serve", "--host", "127.0.0.1", "--port", "3774"];
       const spawnStandIn = (bin: string) =>
-        NodeChildProcess.spawn("sh", [bin, ...serveArgs], { stdio: ["ignore", "pipe", "ignore"] });
+        NodeChildProcess.spawn("sh", [bin, ...serveArgs], { stdio: ["pipe", "pipe", "ignore"] });
       // Each stand-in prints once its shell runs with the server-like argv.
       const started = (child: NodeChildProcess.ChildProcess) =>
         new Promise<void>((resolve) => child.stdout?.once("data", () => resolve()));
