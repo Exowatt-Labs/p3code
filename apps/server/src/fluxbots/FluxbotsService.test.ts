@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { FLUXBOTS_CONFIG_SECRET, FLUXBOTS_TOKEN_REJECTED } from "./FluxbotsConfig.ts";
@@ -37,6 +38,18 @@ function makeLayer(options: {
 }
 
 describe("FluxbotsService", () => {
+  it.effect("tells subscribers about every token save and clear, token included", () => {
+    const { layer } = makeLayer({});
+    return Effect.gen(function* () {
+      const fluxbots = yield* FluxbotsService.FluxbotsService;
+      const { latest, changes } = yield* fluxbots.subscribeCredential;
+      expect(latest.token).toBeNull();
+      yield* fluxbots.configure({ token: "fxb_one" });
+      const saved = yield* changes.pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      expect(saved).toMatchObject({ token: "fxb_one", tokenSource: "settings" });
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  });
+
   it.effect("keeps the token in the secret store, never in the status, and clears it", () => {
     const { layer, values } = makeLayer({});
     return Effect.gen(function* () {

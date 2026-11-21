@@ -194,10 +194,12 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattFeadsMyIssues]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFeadsInbox]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFeadsAckNotifications]: AuthOrchestrationOperateScope,
-  // exowatt: FluxBots. Writes (token, chat) need operate; the reads the sidebar polls stay read.
-  // Test needs operate like feads' Test: it is a probe the person runs from Settings.
+  // exowatt: FluxBots. Chat needs operate; the reads the sidebar polls stay read. Test needs
+  // operate like feads' Test: it is a probe the person runs from Settings. The token is also the
+  // local link's, which lets the owner's bots start threads here, so saving it is access
+  // management (access:write), as are the link switch and its grants.
   [WS_METHODS.exowattFluxbotsGetStatus]: AuthOrchestrationReadScope,
-  [WS_METHODS.exowattFluxbotsConfigure]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFluxbotsConfigure]: AuthAccessWriteScope,
   [WS_METHODS.exowattFluxbotsTest]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattFluxbotsListBots]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFluxbotsAttention]: AuthOrchestrationReadScope,
@@ -206,6 +208,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattFluxbotsStartChat]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattFluxbotsSendMessage]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattFluxbotsRunStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFluxbotsLinkStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFluxbotsLinkConfigure]: AuthAccessWriteScope,
+  // Reaches out to FluxBots with the stored token.
+  [WS_METHODS.exowattFluxbotsLinkBots]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFluxbotsLinkSetGrant]: AuthAccessWriteScope,
   [WS_METHODS.exowattThreadHubGet]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubUpsert]: AuthOrchestrationOperateScope,

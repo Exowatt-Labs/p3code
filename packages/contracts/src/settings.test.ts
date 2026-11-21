@@ -18,6 +18,7 @@ import {
   isSameModelFavorite,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -70,6 +71,38 @@ describe("ServerSettings response streaming", () => {
       expect(() => decodeServerSettings(input)).toThrow();
       expect(() => decodeServerSettingsPatch(input)).toThrow();
     }
+  });
+});
+
+describe("ServerSettings FluxBots link (P3)", () => {
+  it("decodes a settings file written before the link existed as off", () => {
+    expect(decodeServerSettings({ exowattPeerInbound: "off" }).exowattFluxbotsLink).toEqual({
+      enabled: false,
+    });
+  });
+
+  it("round-trips the switch and patches it whole", () => {
+    const exowattFluxbotsLink = { enabled: true };
+    expect(encodeServerSettings(decodeServerSettings({ exowattFluxbotsLink }))).toMatchObject({
+      exowattFluxbotsLink,
+    });
+    expect(decodeServerSettingsPatch({ exowattFluxbotsLink })).toEqual({ exowattFluxbotsLink });
+  });
+
+  it("drops a baseUrl an older build wrote: the address is the FluxBots integration's", () => {
+    expect(
+      decodeServerSettings({
+        exowattFluxbotsLink: { enabled: true, baseUrl: "https://fluxbots.apps.exowatt.com" },
+      }).exowattFluxbotsLink,
+    ).toEqual({ enabled: true });
+  });
+
+  it("is not client-writable through a settings patch and needs access:write if it gets there", () => {
+    const exowattFluxbotsLink = { enabled: true };
+    expect(
+      decodeClientServerSettingsPatch({ exowattFluxbotsLink, newWorktreesStartFromOrigin: false }),
+    ).toEqual({ newWorktreesStartFromOrigin: false });
+    expect(requiredScopesForServerSettingsPatch({ exowattFluxbotsLink })).toEqual(["access:write"]);
   });
 });
 

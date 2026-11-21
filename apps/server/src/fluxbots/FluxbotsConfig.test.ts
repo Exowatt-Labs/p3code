@@ -4,6 +4,7 @@ import {
   projectAttention,
   FLUXBOTS_TOKEN_REJECTED,
   fluxbotsHttpFailure,
+  isAllowedFluxbotsRequestUrl,
   projectThreadMessages,
   redactFluxbotsSecrets,
   resolveFluxbotsCredential,
@@ -29,9 +30,41 @@ describe("resolveFluxbotsCredential", () => {
     expect(
       resolveFluxbotsCredential(
         {},
-        { P3_FLUXBOTS_URL: "fluxbots.example/", P3_LIGHTSPEED_URL: "https://ls.example/x" },
+        {
+          P3_FLUXBOTS_URL: "fluxbots.staging.exowatt.com/x",
+          P3_LIGHTSPEED_URL: "https://ls.example/x",
+        },
       ),
-    ).toMatchObject({ baseUrl: "https://fluxbots.example", lightspeedUrl: "https://ls.example" });
+    ).toMatchObject({
+      baseUrl: "https://fluxbots.staging.exowatt.com",
+      lightspeedUrl: "https://ls.example",
+    });
+  });
+
+  it("never sends the token to an address off the exowatt.com allowlist", () => {
+    for (const baseUrl of [
+      "https://evil.example.com",
+      "http://fluxbots.apps.exowatt.com",
+      "https://exowatt.com.evil.example",
+      "https://user:pw@fluxbots.apps.exowatt.com",
+    ]) {
+      expect(resolveFluxbotsCredential({ baseUrl }, { P3_FLUXBOTS_URL: baseUrl }).baseUrl).toBe(
+        "https://fluxbots.dev.exowatt.com",
+      );
+    }
+    expect(resolveFluxbotsCredential({ baseUrl: "http://127.0.0.1:4321/" }, {}).baseUrl).toBe(
+      "http://127.0.0.1:4321",
+    );
+  });
+});
+
+describe("isAllowedFluxbotsRequestUrl", () => {
+  it("allows exowatt.com https and loopback, nothing else", () => {
+    expect(isAllowedFluxbotsRequestUrl("https://fluxbots.apps.exowatt.com/v1/bots")).toBe(true);
+    expect(isAllowedFluxbotsRequestUrl("http://localhost:8080/v1/bots")).toBe(true);
+    expect(isAllowedFluxbotsRequestUrl("https://evil.example.com/v1/bots")).toBe(false);
+    expect(isAllowedFluxbotsRequestUrl("http://fluxbots.apps.exowatt.com/v1/bots")).toBe(false);
+    expect(isAllowedFluxbotsRequestUrl("not a url")).toBe(false);
   });
 });
 

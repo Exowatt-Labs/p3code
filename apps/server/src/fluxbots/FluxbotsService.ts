@@ -1,7 +1,7 @@
 /**
- * FluxbotsService - the person's FluxBots token (secret store, `P3_FLUXBOTS_TOKEN` override) and
- * one request per `exowatt.fluxbots.*` RPC, projected to P3's shapes. No poller; the token never
- * reaches a status, error or log.
+ * FluxbotsService - the one FluxBots token (secret store, `P3_FLUXBOTS_TOKEN` override) and
+ * address per server, plus one request per `exowatt.fluxbots.*` RPC. The token never reaches a
+ * status, error or log; `FluxbotsLink` follows it through `subscribeCredential`.
  *
  * @module FluxbotsService
  */
@@ -26,10 +26,16 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
+import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import {
+  subscribeBeforeSnapshot,
+  type SnapshotSubscription,
+} from "../utils/subscribeBeforeSnapshot.ts";
 import {
   decodeCreatedId,
   decodeFluxbotsStoredConfig,
@@ -63,6 +69,15 @@ export class FluxbotsService extends Context.Service<
      * it so a person connects FluxBots once).
      */
     readonly resolveCredential: Effect.Effect<FluxbotsCredential>;
+    /**
+     * The credential now, then again after every save or clear (token included; server-side
+     * only). Subscribed before the snapshot is read, so no change between the two is lost.
+     */
+    readonly subscribeCredential: Effect.Effect<
+      SnapshotSubscription<FluxbotsCredential>,
+      never,
+      Scope.Scope
+    >;
     readonly configure: (input: ExowattFluxbotsConfigureInput) => Result<ExowattFluxbotsStatus>;
     readonly test: () => Result<ExowattFluxbotsTestResult>;
     readonly listBots: () => Result<ReadonlyArray<ExowattFluxbotsBot>>;
@@ -185,6 +200,12 @@ const make = Effect.fn("FluxbotsService.make")(function* (options: FluxbotsServi
 
   // Concurrent saves from several clients must persist and publish in the same order.
   const configureLock = yield* Semaphore.make(1);
+  const credentialChanges = yield* PubSub.sliding<FluxbotsCredential>(1);
+  const subscribeCredential = subscribeBeforeSnapshot(
+    credentialChanges,
+    resolveCredential,
+    configureLock,
+  );
   const configure: FluxbotsService["Service"]["configure"] = (input) =>
     configureLock.withPermits(1)(configureUnlocked(input));
   const configureUnlocked = Effect.fn("FluxbotsService.configure")(function* (
@@ -222,7 +243,9 @@ const make = Effect.fn("FluxbotsService.make")(function* (options: FluxbotsServi
           }),
       ),
     );
-    return toStatus(yield* Ref.updateAndGet(stateRef, () => ({ stored, lastError: null })));
+    const next = yield* Ref.updateAndGet(stateRef, () => ({ stored, lastError: null }));
+    yield* PubSub.publish(credentialChanges, resolveFluxbotsCredential(next.stored, env));
+    return toStatus(next);
   });
 
   const listBots = () =>
@@ -346,6 +369,7 @@ const make = Effect.fn("FluxbotsService.make")(function* (options: FluxbotsServi
   return FluxbotsService.of({
     status,
     resolveCredential,
+    subscribeCredential,
     configure,
     test,
     listBots,

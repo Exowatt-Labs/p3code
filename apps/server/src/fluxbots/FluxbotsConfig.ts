@@ -41,8 +41,9 @@ export const encodeFluxbotsStoredConfig = Schema.encodeSync(
 );
 
 /**
- * The credential in force. Shared with any other FluxBots client on this server (the local link,
- * feads fb-anv), so there is one token per person, not one per feature.
+ * The credential in force. Shared with every other FluxBots client on this server (the local
+ * link `p3` in `FluxbotsLink`), so there is one token and one address per person, not one per
+ * feature.
  */
 export interface FluxbotsCredential {
   readonly token: string | null;
@@ -56,6 +57,7 @@ const nonEmpty = (value: string | undefined | null): string | null => {
   return trimmed ? trimmed : null;
 };
 
+/** A link target (Lightspeed): any http(s) origin, since no token is sent there. */
 function normalizeFluxbotsUrl(raw: string | undefined | null): string | null {
   const trimmed = raw?.trim() ?? "";
   if (trimmed.length === 0) return null;
@@ -69,6 +71,44 @@ function normalizeFluxbotsUrl(raw: string | undefined | null): string | null {
   }
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+const isExowattHost = (hostname: string) =>
+  hostname === "exowatt.com" || hostname.endsWith(".exowatt.com");
+
+/**
+ * The origin FluxBots is reached at, or `null`. The personal token goes wherever this points
+ * (the sidebar's requests and the local link's), so only https on `exowatt.com` or under it,
+ * plus loopback for a local FluxBots or a test server; credentials in the URL are refused and
+ * paths dropped, since the clients own `/v1/...`.
+ */
+export function normalizeFluxbotsBaseUrl(raw: string | undefined | null): string | null {
+  const trimmed = raw?.trim() ?? "";
+  if (trimmed.length === 0) return null;
+  const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (url.username !== "" || url.password !== "") return null;
+  if (LOOPBACK_HOSTS.has(url.hostname)) {
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  }
+  return url.protocol === "https:" && isExowattHost(url.hostname) ? url.origin : null;
+}
+
+/** Whether a full request URL may carry the token: its origin passes the allowlist above. */
+export function isAllowedFluxbotsRequestUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return normalizeFluxbotsBaseUrl(url.origin) === url.origin;
+  } catch {
+    return false;
+  }
+}
+
 /** The environment token wins, as for feads: a headless server is configured that way. */
 export function resolveFluxbotsCredential(
   stored: FluxbotsStoredConfig,
@@ -79,9 +119,11 @@ export function resolveFluxbotsCredential(
   return {
     token: envToken ?? storedToken,
     tokenSource: envToken ? "environment" : storedToken ? "settings" : "none",
+    // An address off the allowlist (a hand-edited secret, a stray env var) falls back to the
+    // default rather than sending the token there.
     baseUrl:
-      normalizeFluxbotsUrl(stored.baseUrl) ??
-      normalizeFluxbotsUrl(env[FLUXBOTS_URL_ENV]) ??
+      normalizeFluxbotsBaseUrl(stored.baseUrl) ??
+      normalizeFluxbotsBaseUrl(env[FLUXBOTS_URL_ENV]) ??
       EXOWATT_FLUXBOTS_DEFAULT_BASE_URL,
     lightspeedUrl: normalizeFluxbotsUrl(env[LIGHTSPEED_URL_ENV]) ?? EXOWATT_LIGHTSPEED_DEFAULT_URL,
   };

@@ -15,6 +15,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import { isAllowedFluxbotsRequestUrl } from "./FluxbotsConfig.ts";
+
 const FLUXBOTS_HTTP_TIMEOUT = Duration.seconds(15);
 
 export interface FluxbotsHttpRequest {
@@ -62,6 +64,19 @@ const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
 
   const request: FluxbotsHttpClient["Service"]["request"] = (input) =>
+    // The bearer token goes only to an allowlisted origin, and a redirect elsewhere is refused
+    // rather than followed with it.
+    !isAllowedFluxbotsRequestUrl(input.url)
+      ? Effect.fail(
+          new FluxbotsHttpError({
+            url: input.url,
+            reason: "network",
+            detail: "the FluxBots address must be https on exowatt.com",
+          }),
+        )
+      : requestAllowed(input);
+
+  const requestAllowed: FluxbotsHttpClient["Service"]["request"] = (input) =>
     httpClient
       .execute(
         HttpClientRequest.make(input.method)(input.url).pipe(
@@ -97,6 +112,7 @@ const make = Effect.gen(function* () {
             ),
         }),
         Effect.scoped,
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
       );
 
   return FluxbotsHttpClient.of({ request });

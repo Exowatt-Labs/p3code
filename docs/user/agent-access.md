@@ -175,6 +175,12 @@ This control only matters on the machine running the desktop app — a devbox ha
 
 This control is entirely separate from **Agents reach my other environments** above: it never gates that direction, and that direction never gates this one — upgrading changes nothing about your laptop reaching the devbox. If a tool run from the devbox says your laptop does not accept agents from its other environments, turn this control on there.
 
+## Let your FluxBots start threads here
+
+Settings › Sharing & access › FluxBots also connects this server to FluxBots as the local link `p3`, so a bot you own can list projects, start a thread (in the project's main checkout, not a new worktree) and read the status of threads it started (`p3__list_projects`, `p3__thread_status`, `p3__start_thread`) when you ask it to, for example from Slack. It uses the same personal token (`fxb_…`) you save in that card for the Bots sidebar (or `P3_FLUXBOTS_TOKEN` in the server's environment); there is no second token. The link is off until you switch on **Let my FluxBots start threads here**; then switch on each of your bots you want to allow. Only your own bots can be granted. Saving a new token or clearing it reconnects or stops the link.
+
+A bot-started thread uses the project's normal model and runtime mode, and its first message says which bot and run started it, with your request quoted below. Switching the link off disconnects it without revoking it; one P3 server holds the `p3` link at a time, so turning it on elsewhere takes it over. The mobile app does not show this card.
+
 ## 5. Revoke
 
 ```bash
