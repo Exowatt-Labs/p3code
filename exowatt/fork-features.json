@@ -1,0 +1,348 @@
+{
+  "$comment": "P3 features that upstream merges must not drop silently. Checked by exowatt/check-fork-features.mjs on every PR (pr-check step fork-features). Each anchor is a file plus strings that prove the feature is still imported and mounted. Retiring a feature = move it to 'retired' with the PR and who decided. See docs/internals/exowatt-delta.md (Rebase checklist).",
+  "features": [
+    {
+      "id": "composer-context-ring",
+      "title": "Context-window ring beside Send (hover: usage, cost, prompt cache, Compact)",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/chat/ChatComposer.tsx",
+          "contains": ["import { ExowattContextWindowMeter }", "<ExowattContextWindowMeter"]
+        },
+        {
+          "file": "apps/web/src/components/ChatView.tsx",
+          "contains": ["exowattContextWindow={exowattContextWindow}"]
+        }
+      ]
+    },
+    {
+      "id": "thread-details-context-cost",
+      "title": "Thread details › Context window shows Phi cost and prompt-cache rows",
+      "pr": "#318",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/chat/ThreadDetailsUsage.tsx",
+          "contains": ["<ExowattContextUsageDetails usage={usage} />"]
+        },
+        {
+          "file": "packages/provider-pi/src/server/adapter.ts",
+          "contains": ["costUsd: statsUsage.costUsd"]
+        }
+      ]
+    },
+    {
+      "id": "thread-details-overview",
+      "title": "Thread details lead with status and outputs",
+      "pr": "#333",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/chat/ThreadDetailsPanel.tsx",
+          "contains": ["<ExowattThreadDetailsStatus", "<ExowattThreadDetailsOutputs"]
+        }
+      ]
+    },
+    {
+      "id": "whats-new-page",
+      "title": "What's new page (/changelog) from the palette and Settings › About",
+      "anchors": [
+        {
+          "file": "apps/web/src/routes/changelog.tsx",
+          "contains": ["component: ExowattChangelogPage"]
+        },
+        {
+          "file": "apps/web/src/components/CommandPalette.tsx",
+          "contains": ["EXOWATT_CHANGELOG_ROUTE"]
+        },
+        {
+          "file": "apps/web/src/components/settings/SettingsPanels.tsx",
+          "contains": ["<ExowattAboutSettingsRows"]
+        }
+      ]
+    },
+    {
+      "id": "palette-p3-menu",
+      "title": "P3 Code menu in the command palette (Settings, Usage, PRs, What's new, version)",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/CommandPalette.tsx",
+          "contains": ["buildExowattPaletteMenu(", "case \"exowatt-menu\":"]
+        }
+      ]
+    },
+    {
+      "id": "sidebar-footer-p3",
+      "title": "Sidebar footer: P3 Cloud row, P3 update pill, phone More menu, DEV pill",
+      "pr": "#313",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/sidebar/SidebarChrome.tsx",
+          "contains": [
+            "<SidebarP3Cloud />",
+            "<SidebarUpdatePill />",
+            "openCommandPalette({ open: \"exowatt-menu\" })",
+            "<ExowattDevBuildPill />"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sidebar-thread-rows",
+      "title": "Sidebar thread rows: subagent children, relationship chip, compact lead",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+          "contains": [
+            "<ExowattSidebarChildChip",
+            "<ExowattSidebarChildList",
+            "<ExowattSidebarRelationshipChip",
+            "<ExowattSidebarCompactLead"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sidebar-project-shelves",
+      "title": "Sidebar project sections and Working shelf headers",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/Sidebar.tsx",
+          "contains": ["<ExowattSidebarProjectSectionHeader", "<ExowattSidebarProjectShelfHeader"]
+        }
+      ]
+    },
+    {
+      "id": "sidebar-fluxbots",
+      "title": "FluxBots pinned in the sidebar and bot chat",
+      "pr": "#343",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/Sidebar.tsx",
+          "contains": ["<ExowattSidebarBots"]
+        },
+        {
+          "file": "apps/web/src/routes/_chat.bots.$botId.tsx",
+          "contains": ["<ExowattBotChat"]
+        }
+      ]
+    },
+    {
+      "id": "hub-panel",
+      "title": "Hub panel in the right panel",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/chat/RightPanelSurfaceContent.tsx",
+          "contains": ["<HubPanel"]
+        },
+        {
+          "file": "apps/web/src/components/hub/HubConnectors.tsx",
+          "contains": ["<ExowattConnectorIcon"]
+        }
+      ]
+    },
+    {
+      "id": "welcome-org-sign-in",
+      "title": "Welcome page: Sign in with Exowatt, Phi-first agent cards, Claude sign-in check",
+      "pr": "#304",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/onboarding/WelcomePage.tsx",
+          "contains": ["<OrgSignInCard", "PhiAgentCard", "ClaudeSignInCheck"]
+        }
+      ]
+    },
+    {
+      "id": "phi-simple-picker",
+      "title": "Simple Phi model picker from the P3 Cloud policy",
+      "pr": "#314",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/chat/ProviderModelPicker.tsx",
+          "contains": ["phiSimplePicker"]
+        }
+      ]
+    },
+    {
+      "id": "dictation-ghost-text",
+      "title": "Dictation ghost text in the composer",
+      "pr": "#317",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/ComposerPromptEditorTiptap.tsx",
+          "contains": ["<ExowattComposerSpeechGhost"]
+        }
+      ]
+    },
+    {
+      "id": "phonon-speech",
+      "title": "Phonon-2 on-device speech engine",
+      "pr": "#305",
+      "anchors": [
+        {
+          "file": "apps/server/src/speech/SpeechService.ts",
+          "contains": ["makeExowattSpeechCatalog"]
+        },
+        {
+          "file": "apps/web/src/components/settings/VoiceSettingsPanel.tsx",
+          "contains": ["<ExowattPhononDestinationHint"]
+        }
+      ]
+    },
+    {
+      "id": "settings-connections-p3",
+      "title": "Settings › Connections: agent tools, feads, FluxBots sections",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+          "contains": [
+            "<ExowattAgentToolsSection",
+            "<ExowattFeadsSettingsSection",
+            "<ExowattFluxbotsSettingsSection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "peer-links",
+      "title": "Linked P3 environments: inbound gate and peer links",
+      "pr": "#295",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/settings/IntegrationsSettings.tsx",
+          "contains": ["<ExowattPeerInbound"]
+        },
+        {
+          "file": "apps/web/src/components/desktop/peerEnvironmentLinks.ts",
+          "contains": ["<ExowattPeerEnvironmentLink"]
+        }
+      ]
+    },
+    {
+      "id": "appearance-p3",
+      "title": "Appearance: P3 accent, status-light blink, workspace sections",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/settings/AppearanceSettingsPanel.tsx",
+          "contains": [
+            "<ExowattAccentSection",
+            "<ExowattStatusLightBlinkRow",
+            "<ExowattWorkspaceSections"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "project-themes",
+      "title": "Per-project themes",
+      "pr": "#334",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/settings/ProjectSettingsPanel.tsx",
+          "contains": ["<ExowattProjectThemeRow"]
+        }
+      ]
+    },
+    {
+      "id": "customize-mcp",
+      "title": "Settings › Customize: MCP, Skills, Plugins, Extensions",
+      "anchors": [
+        {
+          "file": "apps/web/src/routes/_chat.settings.customize.tsx",
+          "contains": ["<ExowattCustomizeLayout"]
+        }
+      ]
+    },
+    {
+      "id": "phi-provider-settings",
+      "title": "Phi provider card: display toggles and Restart Phi sessions",
+      "pr": "#293",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/settings/ProviderInstanceCard.tsx",
+          "contains": ["<ExowattPhiDisplaySection"]
+        },
+        {
+          "file": "apps/web/src/components/settings/ProviderSettingsPanel.tsx",
+          "contains": ["<ExowattRestartPhiSessionsRow"]
+        }
+      ]
+    },
+    {
+      "id": "labs-experimental",
+      "title": "Labs › P3 experimental section",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/settings/LabsSettingsPanel.tsx",
+          "contains": ["<ExowattExperimentalSection"]
+        }
+      ]
+    },
+    {
+      "id": "remote-server-actions",
+      "title": "Remote P3 server push/stop results",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/chat/exowattRemoteServer.ts",
+          "contains": ["<ExowattPushDevServerResult"]
+        },
+        {
+          "file": "apps/web/src/components/chat/exowattStockRemoteServer.ts",
+          "contains": ["<ExowattRemoteStockServerStopResult"]
+        }
+      ]
+    },
+    {
+      "id": "chunk-load-recovery",
+      "title": "Reload prompt after a stale build chunk fails to load",
+      "anchors": [
+        {
+          "file": "apps/web/src/routes/__root.tsx",
+          "contains": ["<ExowattChunkLoadRecovery"]
+        }
+      ]
+    },
+    {
+      "id": "phi-adapter",
+      "title": "Phi harness: Phi driver and v2 adapter registered",
+      "anchors": [
+        {
+          "file": "apps/server/src/provider/Drivers/PhiDriver.ts",
+          "contains": ["PhiAdapterV2"]
+        }
+      ]
+    },
+    {
+      "id": "fork-feature-guard",
+      "title": "This guard runs on every PR",
+      "anchors": [
+        {
+          "file": ".woodpecker/pr-check.yaml",
+          "contains": ["--run='bash exowatt/rr-ci.sh fork-features'"]
+        },
+        {
+          "file": "exowatt/rr-ci.sh",
+          "contains": ["fork-features) exec node exowatt/check-fork-features.mjs"]
+        }
+      ]
+    }
+  ],
+  "retired": [
+    {
+      "id": "sidebar-footer-whats-new",
+      "title": "What's new / Settings / version buttons in the sidebar footer (moved to the palette's P3 Code menu and Settings › About)",
+      "retiredBy": "dd4c7648b3 (0.1.3 port, 2026-10-26)",
+      "decidedBy": "Collin Rijock"
+    },
+    {
+      "id": "orchestrator-generated-ui",
+      "title": "Orchestrator tab, generated UI (p3-ui) and sidebar Customize entry",
+      "retiredBy": "#300",
+      "decidedBy": "Collin Rijock"
+    },
+    {
+      "id": "new-thread-clouds",
+      "title": "New-thread clouds backdrop",
+      "retiredBy": "#280",
+      "decidedBy": "Collin Rijock"
+    }
+  ]
+}

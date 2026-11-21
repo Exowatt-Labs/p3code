@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Roadrunner check bodies (.woodpecker/pr-check.yaml, .woodpecker/ci.yaml). Each runs inside
 # ci-dagger's pnpm container (Debian bookworm, root) after `pnpm install --frozen-lockfile`, except
-# phi-floor and unaffected, which need no install and also run in a bare node container.
+# phi-floor, fork-features and unaffected, which need no install and also run in a bare node container.
 # Root work (system packages) happens first; the job itself then runs as the image's `node`
 # user, like a GitHub-hosted runner: several tests assert permission errors that root never gets.
 # Usage: exowatt/rr-ci.sh <job> [shard]
@@ -23,6 +23,7 @@ filters() { affected | sed -n "s/^$1=//p"; }
 
 case "${job}" in
   phi-floor) exec node exowatt/check-phi-floor.mjs ;;
+  fork-features) exec node exowatt/check-fork-features.mjs ;;
   # pr-check.yaml runs a step's pnpm call only when this fails: exit 0 = the PR touches no package
   # behind <key> (affected-packages.mjs: any, others, server, web).
   unaffected)

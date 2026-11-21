@@ -213,6 +213,8 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ExowattContextWindowMeter } from "../exowatt/ExowattContextWindowMeter";
+import type { ContextWindowSnapshotWithCost } from "../../lib/contextWindow";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -432,6 +434,8 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  /** exowatt: the context-window ring beside the send button (null hides it). */
+  exowattContextWindow?: ContextWindowSnapshotWithCost | null | undefined;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -3731,6 +3735,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
+                  {/* exowatt-fork-feature composer-context-ring */}
+                  {props.exowattContextWindow && !dictationTakesFooter ? (
+                    <ExowattContextWindowMeter
+                      usage={props.exowattContextWindow}
+                      onCompact={compactThreadContextStable}
+                      compactDisabled={compactDisabled || noProviderAvailable}
+                    />
+                  ) : null}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
