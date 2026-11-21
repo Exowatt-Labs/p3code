@@ -284,6 +284,7 @@ import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-gro
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { EXOWATT_CHANGELOG_LABEL, EXOWATT_CHANGELOG_ROUTE } from "./exowatt/exowattChangelog";
 import { useExowattOpenLogs } from "./exowatt/ExowattLogsButton";
+import { useExowattBotPaletteItems } from "./exowatt/ExowattSidebarBots";
 import {
   buildExowattPaletteMenu,
   EXOWATT_PALETTE_MENU_GROUP,
@@ -439,6 +440,7 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const exowattLogs = useExowattOpenLogs();
+  const exowattBotItems = useExowattBotPaletteItems(); // exowatt: pinned FluxBots
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
   // mount, and closing must not change what the closing palette shows.
@@ -1790,6 +1792,8 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: EXOWATT_CHANGELOG_ROUTE });
     },
   });
+
+  actionItems.push(...exowattBotItems); // exowatt
 
   actionItems.push({
     kind: "action",

@@ -219,6 +219,10 @@
       "types": "./src/state/exowattFeads.ts",
       "default": "./src/state/exowattFeads.ts"
     },
+    "./state/exowatt-fluxbots": {
+      "types": "./src/state/exowattFluxbots.ts",
+      "default": "./src/state/exowattFluxbots.ts"
+    },
     "./state/org-sign-in": {
       "types": "./src/state/orgSignIn.ts",
       "default": "./src/state/orgSignIn.ts"

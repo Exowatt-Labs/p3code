@@ -427,6 +427,23 @@ import {
   ExowattFeadsStatus,
   ExowattFeadsTestResult,
 } from "./exowattFeads.ts";
+// exowatt: FluxBots sidebar + chat.
+import {
+  ExowattFluxbotsAttention,
+  ExowattFluxbotsBot,
+  ExowattFluxbotsConfigureInput,
+  ExowattFluxbotsError,
+  ExowattFluxbotsReadThreadInput,
+  ExowattFluxbotsRunStatus,
+  ExowattFluxbotsSendMessageInput,
+  ExowattFluxbotsSendMessageResult,
+  ExowattFluxbotsStartChatInput,
+  ExowattFluxbotsStartChatResult,
+  ExowattFluxbotsStatus,
+  ExowattFluxbotsTestResult,
+  ExowattFluxbotsThreadList,
+  ExowattFluxbotsThreadMessages,
+} from "./exowattFluxbots.ts";
 import { OrgSignInError, OrgSignInStartInput, OrgSignInStatus } from "./orgSignIn.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import {
@@ -618,6 +635,16 @@ export const WS_METHODS = {
   exowattFeadsMyIssues: "exowatt.feads.myIssues",
   exowattFeadsInbox: "exowatt.feads.inbox",
   exowattFeadsAckNotifications: "exowatt.feads.ackNotifications",
+  exowattFluxbotsGetStatus: "exowatt.fluxbots.getStatus",
+  exowattFluxbotsConfigure: "exowatt.fluxbots.configure",
+  exowattFluxbotsTest: "exowatt.fluxbots.test",
+  exowattFluxbotsListBots: "exowatt.fluxbots.listBots",
+  exowattFluxbotsAttention: "exowatt.fluxbots.attention",
+  exowattFluxbotsListThreads: "exowatt.fluxbots.listThreads",
+  exowattFluxbotsReadThread: "exowatt.fluxbots.readThread",
+  exowattFluxbotsStartChat: "exowatt.fluxbots.startChat",
+  exowattFluxbotsSendMessage: "exowatt.fluxbots.sendMessage",
+  exowattFluxbotsRunStatus: "exowatt.fluxbots.runStatus",
   exowattThreadHubGet: "exowatt.threadHub.get",
   exowattThreadHubSubscribe: "exowatt.threadHub.subscribe",
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
@@ -1073,6 +1100,70 @@ export const WsExowattFeadsAckNotificationsRpc = Rpc.make(WS_METHODS.exowattFead
   payload: ExowattFeadsAckInput,
   success: ExowattFeadsAckResult,
   error: Schema.Union([ExowattFeadsError, EnvironmentAuthorizationError]),
+});
+
+// exowatt: FluxBots sidebar + chat. Unary request/response over the person's
+// own `fxb_` token; the server keeps no poller and pushes nothing.
+const fluxbotsError = Schema.Union([ExowattFluxbotsError, EnvironmentAuthorizationError]);
+
+export const WsExowattFluxbotsGetStatusRpc = Rpc.make(WS_METHODS.exowattFluxbotsGetStatus, {
+  payload: Schema.Struct({}),
+  success: ExowattFluxbotsStatus,
+  error: EnvironmentAuthorizationError,
+});
+
+export const WsExowattFluxbotsConfigureRpc = Rpc.make(WS_METHODS.exowattFluxbotsConfigure, {
+  payload: ExowattFluxbotsConfigureInput,
+  success: ExowattFluxbotsStatus,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsTestRpc = Rpc.make(WS_METHODS.exowattFluxbotsTest, {
+  payload: Schema.Struct({}),
+  success: ExowattFluxbotsTestResult,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsListBotsRpc = Rpc.make(WS_METHODS.exowattFluxbotsListBots, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(ExowattFluxbotsBot),
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsAttentionRpc = Rpc.make(WS_METHODS.exowattFluxbotsAttention, {
+  payload: Schema.Struct({}),
+  success: ExowattFluxbotsAttention,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsListThreadsRpc = Rpc.make(WS_METHODS.exowattFluxbotsListThreads, {
+  payload: Schema.Struct({ botId: Schema.String }),
+  success: ExowattFluxbotsThreadList,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsReadThreadRpc = Rpc.make(WS_METHODS.exowattFluxbotsReadThread, {
+  payload: ExowattFluxbotsReadThreadInput,
+  success: ExowattFluxbotsThreadMessages,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsStartChatRpc = Rpc.make(WS_METHODS.exowattFluxbotsStartChat, {
+  payload: ExowattFluxbotsStartChatInput,
+  success: ExowattFluxbotsStartChatResult,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsSendMessageRpc = Rpc.make(WS_METHODS.exowattFluxbotsSendMessage, {
+  payload: ExowattFluxbotsSendMessageInput,
+  success: ExowattFluxbotsSendMessageResult,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsRunStatusRpc = Rpc.make(WS_METHODS.exowattFluxbotsRunStatus, {
+  payload: Schema.Struct({ runId: Schema.String }),
+  success: ExowattFluxbotsRunStatus,
+  error: fluxbotsError,
 });
 
 // exowatt: the thread Hub overlay. The subscription emits the thread's entries
@@ -2427,6 +2518,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattFeadsMyIssuesRpc,
   WsExowattFeadsInboxRpc,
   WsExowattFeadsAckNotificationsRpc,
+  WsExowattFluxbotsGetStatusRpc, // exowatt
+  WsExowattFluxbotsConfigureRpc, // exowatt
+  WsExowattFluxbotsTestRpc, // exowatt
+  WsExowattFluxbotsListBotsRpc, // exowatt
+  WsExowattFluxbotsAttentionRpc, // exowatt
+  WsExowattFluxbotsListThreadsRpc, // exowatt
+  WsExowattFluxbotsReadThreadRpc, // exowatt
+  WsExowattFluxbotsStartChatRpc, // exowatt
+  WsExowattFluxbotsSendMessageRpc, // exowatt
+  WsExowattFluxbotsRunStatusRpc, // exowatt
   WsExowattThreadHubGetRpc, // exowatt
   WsExowattThreadHubSubscribeRpc, // exowatt
   WsExowattThreadHubUpsertRpc, // exowatt

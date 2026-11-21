@@ -78,6 +78,7 @@ export * from "./exowatt.ts";
 export * from "./exowattConnectorCatalog.ts";
 export * from "./exowattHarnessConfig.ts";
 export * from "./exowattFeads.ts";
+export * from "./exowattFluxbots.ts"; // exowatt
 export * from "./exowattThreadsTools.ts";
 export * from "./exowattPeerEnvironments.ts";
 export * from "./exowattMcpClientSettingsTools.ts";

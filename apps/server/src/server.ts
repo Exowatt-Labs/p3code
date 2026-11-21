@@ -33,6 +33,9 @@ import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsHttp from "./feads/FeadsHttp.ts";
 import * as FeadsPresencePublisher from "./feads/FeadsPresencePublisher.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
+// exowatt: FluxBots sidebar + chat.
+import * as FluxbotsHttp from "./fluxbots/FluxbotsHttp.ts";
+import * as FluxbotsService from "./fluxbots/FluxbotsService.ts";
 import * as OrgSignIn from "./orgSignIn/OrgSignIn.ts";
 import * as OrgPolicy from "./policy/OrgPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
@@ -346,6 +349,12 @@ const layerFeadsService = FeadsService.layer().pipe(
 const layerFeads = Layer.mergeAll(
   layerFeadsService,
   FeadsBridge.layer().pipe(Layer.provide(FeadsHttp.layerFetch), Layer.provide(layerFeadsService)),
+);
+
+// Exowatt: FluxBots token (secret store) for the Bots sidebar; no poller.
+const layerFluxbots = FluxbotsService.layer().pipe(
+  Layer.provide(FluxbotsHttp.layerFetch),
+  Layer.provide(ServerSecretStore.layer),
 );
 
 // "Sign in with <organization>": inert unless the managed policy sets organization.connectUrl.
@@ -854,6 +863,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   Layer.provideMerge(layerFeads), // exowatt
+  Layer.provideMerge(layerFluxbots), // exowatt
   Layer.provideMerge(layerOrgSignIn),
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),

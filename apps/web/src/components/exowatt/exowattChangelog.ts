@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "Chat with your FluxBots in P3: add your Lightspeed token in Settings › Sharing & access › FluxBots, turn on Show Bots in the sidebar, and pin up to two bots. Approvals and bot settings stay in Lightspeed.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2243",

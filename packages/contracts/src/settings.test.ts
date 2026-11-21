@@ -441,6 +441,11 @@ describe("ClientSettings Exowatt customization", () => {
     expect(settings["exowatt.workspaceStateCallouts"]).toBe(true);
     expect(settings["exowatt.sidebarNestDispatched"]).toBe(false);
     expect(settings["exowatt.sidebarProjectSort"]).toBe("activity");
+    expect(settings["exowatt.fluxbotsSidebar"]).toBe(false);
+    expect(settings["exowatt.fluxbotsPinnedBots"]).toEqual([]);
+    expect(() =>
+      decodeClientSettingsPatch({ "exowatt.fluxbotsPinnedBots": ["a", "b", "c"] }),
+    ).toThrow();
   });
 
   it("accepts every section order for the grouped default sidebar", () => {
