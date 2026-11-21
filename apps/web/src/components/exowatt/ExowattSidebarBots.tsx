@@ -1,0 +1,177 @@
+/**
+ * exowatt: the "Bots" sidebar section (off by default, `exowatt.fluxbotsSidebar`). Up to two pinned
+ * FluxBots with a count of what each is waiting on; a row opens `/bots/$botId`. Every request
+ * lives under the enabled branch, so a client that never turns it on asks FluxBots nothing.
+ */
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { BotIcon, PinIcon } from "lucide-react";
+
+import { useExowattFluxbotsStatus } from "../../hooks/useExowattFluxbots";
+import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
+import { exowattFluxbotsEnvironment } from "../../state/exowattFluxbots";
+import { useEnvironmentQuery } from "../../state/query";
+import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../CommandPalette.logic";
+import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
+import { Badge } from "../ui/badge";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
+} from "../ui/menu";
+import { SidebarGroup, SidebarMenuButton } from "../ui/sidebar";
+import {
+  exowattBotStatusTone,
+  type ExowattBotStatusTone,
+  exowattCanPinBot,
+  exowattPinnedBotRows,
+  exowattTogglePinnedBot,
+} from "./exowattSidebarBots";
+
+const STATUS_DOT: Record<ExowattBotStatusTone, string> = {
+  busy: "bg-info",
+  "needs-you": "bg-warning",
+  error: "bg-destructive",
+  paused: "bg-muted-foreground/40",
+  idle: "bg-success",
+};
+
+export function ExowattBotStatusDot(props: { readonly status: string }) {
+  const tone = exowattBotStatusTone(props.status);
+  return (
+    <span
+      aria-label={props.status.replace("_", " ")}
+      className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[tone])}
+    />
+  );
+}
+
+export function ExowattSidebarBots() {
+  const enabled = useClientSettings((settings) => settings["exowatt.fluxbotsSidebar"]);
+  return enabled ? <ExowattSidebarBotsSection /> : null;
+}
+
+function ExowattSidebarBotsSection() {
+  const { environmentId, status, error } = useExowattFluxbotsStatus();
+  // A server without the integration, or no server yet: say nothing rather than a broken row.
+  if (environmentId === null || error !== null || status === null) return null;
+  return (
+    <SidebarGroup data-testid="exowatt-sidebar-bots">
+      {status.configured ? (
+        <ExowattSidebarBotRows environmentId={environmentId} />
+      ) : (
+        <SidebarMenuButton size="sm" render={<Link to="/settings/access" hash="fluxbots" />}>
+          <BotIcon />
+          <span>Connect FluxBots</span>
+        </SidebarMenuButton>
+      )}
+    </SidebarGroup>
+  );
+}
+
+function ExowattSidebarBotRows(props: { readonly environmentId: EnvironmentId }) {
+  const target = { environmentId: props.environmentId, input: {} };
+  const bots = useEnvironmentQuery(exowattFluxbotsEnvironment.bots(target));
+  const attention = useEnvironmentQuery(exowattFluxbotsEnvironment.attention(target));
+  const pins = useClientSettings((settings) => settings["exowatt.fluxbotsPinnedBots"]);
+  const pathname = useLocation({ select: (location) => location.pathname });
+
+  const allBots = bots.data ?? [];
+  const rows = exowattPinnedBotRows(pins, allBots, attention.data?.items ?? []);
+  const visibleIds = new Set(allBots.map((bot) => bot.id));
+  const togglePin = (botId: string) =>
+    updateClientSettings({
+      "exowatt.fluxbotsPinnedBots": exowattTogglePinnedBot(
+        pins,
+        botId,
+        bots.data ? visibleIds : undefined,
+      ),
+    });
+  const livePins = pins.filter((id) => visibleIds.has(id));
+
+  return (
+    <>
+      <div className="flex h-7 items-center gap-1 ps-2 text-xs font-medium text-sidebar-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">Bots</span>
+        <Menu>
+          <MenuTrigger render={<SidebarHeaderIconButton label="Pin bots" />}>
+            <PinIcon className="size-3.5" />
+          </MenuTrigger>
+          <MenuPopup align="end" side="bottom" className="max-h-80 min-w-56">
+            <MenuGroup>
+              <MenuGroupLabel>Pin up to two bots</MenuGroupLabel>
+              {bots.error ? (
+                <MenuItem disabled>{bots.error}</MenuItem>
+              ) : allBots.length === 0 ? (
+                <MenuItem disabled>{bots.isPending ? "Loading…" : "No bots yet"}</MenuItem>
+              ) : (
+                allBots.map((bot) => (
+                  <MenuCheckboxItem
+                    key={bot.id}
+                    checked={livePins.includes(bot.id)}
+                    disabled={!exowattCanPinBot(livePins, bot.id)}
+                    onCheckedChange={() => togglePin(bot.id)}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <ExowattBotStatusDot status={bot.status} />
+                      <span className="truncate">{bot.name}</span>
+                    </span>
+                  </MenuCheckboxItem>
+                ))
+              )}
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
+      </div>
+      {rows.length === 0 && !bots.isPending ? (
+        <p className="px-2 pb-1 text-xs text-sidebar-muted-foreground/80">
+          {bots.error ?? "Pin a bot to chat with it here."}
+        </p>
+      ) : null}
+      {rows.map(({ bot, attentionCount }) => (
+        <SidebarMenuButton
+          key={bot.id}
+          size="sm"
+          isActive={pathname === `/bots/${bot.id}`}
+          render={<Link to="/bots/$botId" params={{ botId: bot.id }} />}
+        >
+          <ExowattBotStatusDot status={bot.status} />
+          <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+          {attentionCount > 0 ? (
+            <Badge size="sm" variant="warning" aria-label={`${attentionCount} waiting on you`}>
+              {attentionCount}
+            </Badge>
+          ) : null}
+        </SidebarMenuButton>
+      ))}
+    </>
+  );
+}
+
+/** "Open bot: <name>" palette rows for the pinned bots; none while the section is off. */
+export function useExowattBotPaletteItems(): CommandPaletteActionItem[] {
+  const navigate = useNavigate();
+  const enabled = useClientSettings((settings) => settings["exowatt.fluxbotsSidebar"]);
+  const pins = useClientSettings((settings) => settings["exowatt.fluxbotsPinnedBots"]);
+  const { environmentId, status } = useExowattFluxbotsStatus(enabled);
+  const bots = useEnvironmentQuery(
+    !enabled || environmentId === null || !status?.configured || pins.length === 0
+      ? null
+      : exowattFluxbotsEnvironment.bots({ environmentId, input: {} }),
+  );
+  return exowattPinnedBotRows(pins, bots.data ?? [], []).map(({ bot }) => ({
+    kind: "action",
+    value: `action:exowatt-bot:${bot.id}`,
+    searchTerms: ["bot", "fluxbots", "chat", bot.name, bot.handle ?? ""].filter(Boolean),
+    title: `Open bot: ${bot.name}`,
+    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/bots/$botId", params: { botId: bot.id } });
+    },
+  }));
+}

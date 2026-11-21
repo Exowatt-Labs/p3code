@@ -1449,6 +1449,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/access",
     searchTerms: ["feads test token actor who am i verify identity"],
   },
+  // exowatt: the FluxBots card (Bots sidebar section) sits beside feads.
+  {
+    id: "fluxbots-token",
+    title: "FluxBots token",
+    to: "/settings/access",
+    searchTerms: ["fluxbots bots lightspeed agents personal token fxb connect secret"],
+  },
+  {
+    id: "fluxbots-connection",
+    title: "FluxBots connection",
+    to: "/settings/access",
+    searchTerms: ["fluxbots test token verify bots lightspeed"],
+  },
+  {
+    id: "fluxbots-sidebar",
+    title: "Show Bots in the sidebar",
+    to: "/settings/access",
+    searchTerms: ["fluxbots bots sidebar pin chat assistant lightspeed"],
+  },
   {
     id: "linked-environments",
     peerLinksOnly: true,

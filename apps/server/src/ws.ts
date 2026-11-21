@@ -118,6 +118,7 @@ import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
+import * as FluxbotsService from "./fluxbots/FluxbotsService.ts"; // exowatt
 import * as OrgSignIn from "./orgSignIn/OrgSignIn.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
@@ -141,6 +142,16 @@ import {
   WsExowattFeadsMyIssuesRpc,
   WsExowattFeadsInboxRpc,
   WsExowattFeadsAckNotificationsRpc,
+  WsExowattFluxbotsGetStatusRpc,
+  WsExowattFluxbotsConfigureRpc,
+  WsExowattFluxbotsTestRpc,
+  WsExowattFluxbotsListBotsRpc,
+  WsExowattFluxbotsAttentionRpc,
+  WsExowattFluxbotsListThreadsRpc,
+  WsExowattFluxbotsReadThreadRpc,
+  WsExowattFluxbotsStartChatRpc,
+  WsExowattFluxbotsSendMessageRpc,
+  WsExowattFluxbotsRunStatusRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -793,6 +804,16 @@ const ExowattWsRpcGroup = RpcGroup.make(
   WsExowattFeadsMyIssuesRpc,
   WsExowattFeadsInboxRpc,
   WsExowattFeadsAckNotificationsRpc,
+  WsExowattFluxbotsGetStatusRpc,
+  WsExowattFluxbotsConfigureRpc,
+  WsExowattFluxbotsTestRpc,
+  WsExowattFluxbotsListBotsRpc,
+  WsExowattFluxbotsAttentionRpc,
+  WsExowattFluxbotsListThreadsRpc,
+  WsExowattFluxbotsReadThreadRpc,
+  WsExowattFluxbotsStartChatRpc,
+  WsExowattFluxbotsSendMessageRpc,
+  WsExowattFluxbotsRunStatusRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -824,6 +845,16 @@ export const WsCoreRpcGroup = WsRpcGroup.omit(
   WsExowattFeadsMyIssuesRpc._tag,
   WsExowattFeadsInboxRpc._tag,
   WsExowattFeadsAckNotificationsRpc._tag,
+  WsExowattFluxbotsGetStatusRpc._tag,
+  WsExowattFluxbotsConfigureRpc._tag,
+  WsExowattFluxbotsTestRpc._tag,
+  WsExowattFluxbotsListBotsRpc._tag,
+  WsExowattFluxbotsAttentionRpc._tag,
+  WsExowattFluxbotsListThreadsRpc._tag,
+  WsExowattFluxbotsReadThreadRpc._tag,
+  WsExowattFluxbotsStartChatRpc._tag,
+  WsExowattFluxbotsSendMessageRpc._tag,
+  WsExowattFluxbotsRunStatusRpc._tag,
   WsExowattThreadHubGetRpc._tag,
   WsExowattThreadHubSubscribeRpc._tag,
   WsExowattThreadHubUpsertRpc._tag,
@@ -3684,6 +3715,7 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
     const exowattAutoConnect = yield* ExowattConnectorAutoConnect.ExowattConnectorAutoConnect;
     const feads = yield* FeadsService.FeadsService;
     const feadsBridge = yield* FeadsBridge.FeadsBridge;
+    const fluxbots = yield* FluxbotsService.FluxbotsService;
     const threadHub = makeThreadHubRpcHandlers(yield* ExowattThreadHubStore.ExowattThreadHubStore);
     const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore;
     const orgSignIn = yield* OrgSignIn.OrgSignIn;
@@ -3752,6 +3784,17 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
           ),
         ),
       [WS_METHODS.exowattFeadsAckNotifications]: (input) => feadsBridge.ackNotifications(input),
+      // exowatt: FluxBots sidebar + chat.
+      [WS_METHODS.exowattFluxbotsGetStatus]: (_input) => fluxbots.status,
+      [WS_METHODS.exowattFluxbotsConfigure]: (input) => fluxbots.configure(input),
+      [WS_METHODS.exowattFluxbotsTest]: (_input) => fluxbots.test(),
+      [WS_METHODS.exowattFluxbotsListBots]: (_input) => fluxbots.listBots(),
+      [WS_METHODS.exowattFluxbotsAttention]: (_input) => fluxbots.attention(),
+      [WS_METHODS.exowattFluxbotsListThreads]: (input) => fluxbots.listThreads(input.botId),
+      [WS_METHODS.exowattFluxbotsReadThread]: (input) => fluxbots.readThread(input),
+      [WS_METHODS.exowattFluxbotsStartChat]: (input) => fluxbots.startChat(input),
+      [WS_METHODS.exowattFluxbotsSendMessage]: (input) => fluxbots.sendMessage(input),
+      [WS_METHODS.exowattFluxbotsRunStatus]: (input) => fluxbots.runStatus(input.runId),
       // exowatt: the thread Hub overlay (pin, hide, add by hand).
       [WS_METHODS.exowattThreadHubGet]: (input) => threadHub[WS_METHODS.exowattThreadHubGet](input),
       [WS_METHODS.exowattThreadHubSubscribe]: (input) =>

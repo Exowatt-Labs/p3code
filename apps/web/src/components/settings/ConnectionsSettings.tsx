@@ -52,6 +52,7 @@ import {
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { ExowattAgentToolsSection } from "./IntegrationsSettings";
 import { ExowattFeadsSettingsSection } from "./ExowattFeadsSettings";
+import { ExowattFluxbotsSettingsSection } from "./ExowattFluxbotsSettings"; // exowatt
 import { OrgSignInSettingsSection } from "../OrgSignIn";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
 import { searchableSetting } from "./settingsSearch";
@@ -1755,6 +1756,7 @@ function ConnectionsSettingsContent({
         {isPrimaryAccess ? <OrgSignInSettingsSection /> : null}
         {isPrimaryAccess ? <ExowattAgentToolsSection /> : null}
         {isPrimaryAccess ? <ExowattFeadsSettingsSection /> : null}
+        {isPrimaryAccess ? <ExowattFluxbotsSettingsSection /> : null}
       </SettingsPageContainer>
     );
 

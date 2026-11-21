@@ -275,6 +275,7 @@ import {
 // exowatt: P3 sidebar sort, filters and nested subagents.
 import { type ExowattSidebarView, useExowattSidebarView } from "./exowatt/useExowattSidebarView";
 import { exowattShowsActiveChild } from "./exowatt/exowattSidebarNesting";
+import { ExowattSidebarBots } from "./exowatt/ExowattSidebarBots"; // exowatt: FluxBots
 import { TooltipProvider } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -3452,6 +3453,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        <ExowattSidebarBots />
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (

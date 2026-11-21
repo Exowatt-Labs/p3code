@@ -194,6 +194,18 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.exowattFeadsMyIssues]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFeadsInbox]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattFeadsAckNotifications]: AuthOrchestrationOperateScope,
+  // exowatt: FluxBots. Writes (token, chat) need operate; the reads the sidebar polls stay read.
+  // Test needs operate like feads' Test: it is a probe the person runs from Settings.
+  [WS_METHODS.exowattFluxbotsGetStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFluxbotsConfigure]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFluxbotsTest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFluxbotsListBots]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFluxbotsAttention]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFluxbotsListThreads]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFluxbotsReadThread]: AuthOrchestrationReadScope,
+  [WS_METHODS.exowattFluxbotsStartChat]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFluxbotsSendMessage]: AuthOrchestrationOperateScope,
+  [WS_METHODS.exowattFluxbotsRunStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubGet]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubUpsert]: AuthOrchestrationOperateScope,
