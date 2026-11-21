@@ -13,7 +13,8 @@
           "file": "apps/web/src/components/ChatView.tsx",
           "contains": ["exowattContextWindow={exowattContextWindow}"]
         }
-      ]
+      ],
+      "pr": "#344"
     },
     {
       "id": "thread-details-context-cost",
@@ -322,7 +323,8 @@
           "file": "exowatt/rr-ci.sh",
           "contains": ["fork-features) exec node exowatt/check-fork-features.mjs"]
         }
-      ]
+      ],
+      "pr": "#344"
     }
   ],
   "retired": [
