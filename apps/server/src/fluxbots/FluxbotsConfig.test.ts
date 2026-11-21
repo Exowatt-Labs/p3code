@@ -138,3 +138,28 @@ describe("projectAttention", () => {
     expect(items.map((item) => item.kind)).toEqual(["ask", "waiting"]);
   });
 });
+
+describe("projectThreadMessages working filter", () => {
+  it("hides working chatter from bots only", () => {
+    const working = { type: "text", text: "[working: reading]" };
+    const page = projectThreadMessages({
+      items: [
+        {
+          id: "m2",
+          seq: 2,
+          authorKind: "bot",
+          blocks: [working],
+          createdAt: "2026-11-21T00:00:01Z",
+        },
+        {
+          id: "m1",
+          seq: 1,
+          authorKind: "user",
+          blocks: [working],
+          createdAt: "2026-11-21T00:00:00Z",
+        },
+      ],
+    });
+    expect(page.items.map((message) => message.id)).toEqual(["m1"]);
+  });
+});

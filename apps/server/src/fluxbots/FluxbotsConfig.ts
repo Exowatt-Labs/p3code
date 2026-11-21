@@ -277,7 +277,9 @@ function projectMessage(row: unknown): ExowattFluxbotsMessage | null {
       chips.push(block.type);
     }
   }
-  const visibleTexts = texts.filter((text) => !WORKING_TEXT.test(text));
+  // Only bots emit working chatter; a person's own text always shows.
+  const visibleTexts =
+    message.authorKind === "bot" ? texts.filter((text) => !WORKING_TEXT.test(text)) : texts;
   if (visibleTexts.length === 0 && asks.length === 0 && chips.length === 0) return null;
   return {
     id: message.id,

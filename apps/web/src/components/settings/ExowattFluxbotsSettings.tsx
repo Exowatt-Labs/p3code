@@ -173,7 +173,7 @@ export function ExowattFluxbotsSettingsSection() {
               <Button
                 size="sm"
                 variant="ghost-muted"
-                disabled={disabled || saving}
+                disabled={disabled || saving || testing}
                 onClick={() => void saveToken(null)}
                 aria-label="Clear the stored FluxBots token"
               >

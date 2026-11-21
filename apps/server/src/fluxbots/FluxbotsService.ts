@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
@@ -182,43 +183,47 @@ const make = Effect.fn("FluxbotsService.make")(function* (options: FluxbotsServi
       Effect.tap(() => Ref.update(stateRef, (state) => ({ ...state, lastError: null }))),
     );
 
-  const configure: FluxbotsService["Service"]["configure"] = Effect.fn("FluxbotsService.configure")(
-    function* (input) {
-      const current = yield* Ref.get(stateRef);
-      if (resolveFluxbotsCredential(current.stored, env).tokenSource === "environment") {
-        return yield* new ExowattFluxbotsError({
-          operation: "configure",
-          reason: `${FLUXBOTS_TOKEN_ENV} is set on the server; unset it to manage the token here.`,
-        });
-      }
-      const token = input.token?.trim() ?? null;
-      if (input.token !== null && !token) {
-        return yield* new ExowattFluxbotsError({
-          operation: "configure",
-          reason: "The token is empty.",
-        });
-      }
-      const { token: _dropped, ...rest } = current.stored;
-      const stored: FluxbotsStoredConfig = token === null ? rest : { ...rest, token };
-      const write =
-        Object.keys(stored).length === 0
-          ? secrets.remove(FLUXBOTS_CONFIG_SECRET)
-          : secrets.set(
-              FLUXBOTS_CONFIG_SECRET,
-              new TextEncoder().encode(encodeFluxbotsStoredConfig(stored)),
-            );
-      yield* write.pipe(
-        Effect.mapError(
-          (error) =>
-            new ExowattFluxbotsError({
-              operation: "configure",
-              reason: redactFluxbotsSecrets(error.message),
-            }),
-        ),
-      );
-      return toStatus(yield* Ref.updateAndGet(stateRef, () => ({ stored, lastError: null })));
-    },
-  );
+  // Concurrent saves from several clients must persist and publish in the same order.
+  const configureLock = yield* Semaphore.make(1);
+  const configure: FluxbotsService["Service"]["configure"] = (input) =>
+    configureLock.withPermits(1)(configureUnlocked(input));
+  const configureUnlocked = Effect.fn("FluxbotsService.configure")(function* (
+    input: Parameters<FluxbotsService["Service"]["configure"]>[0],
+  ) {
+    const current = yield* Ref.get(stateRef);
+    if (resolveFluxbotsCredential(current.stored, env).tokenSource === "environment") {
+      return yield* new ExowattFluxbotsError({
+        operation: "configure",
+        reason: `${FLUXBOTS_TOKEN_ENV} is set on the server; unset it to manage the token here.`,
+      });
+    }
+    const token = input.token?.trim() ?? null;
+    if (input.token !== null && !token) {
+      return yield* new ExowattFluxbotsError({
+        operation: "configure",
+        reason: "The token is empty.",
+      });
+    }
+    const { token: _dropped, ...rest } = current.stored;
+    const stored: FluxbotsStoredConfig = token === null ? rest : { ...rest, token };
+    const write =
+      Object.keys(stored).length === 0
+        ? secrets.remove(FLUXBOTS_CONFIG_SECRET)
+        : secrets.set(
+            FLUXBOTS_CONFIG_SECRET,
+            new TextEncoder().encode(encodeFluxbotsStoredConfig(stored)),
+          );
+    yield* write.pipe(
+      Effect.mapError(
+        (error) =>
+          new ExowattFluxbotsError({
+            operation: "configure",
+            reason: redactFluxbotsSecrets(error.message),
+          }),
+      ),
+    );
+    return toStatus(yield* Ref.updateAndGet(stateRef, () => ({ stored, lastError: null })));
+  });
 
   const listBots = () =>
     call("listBots", { method: "GET", path: "/v1/bots" }, (json) => projectBots(json));

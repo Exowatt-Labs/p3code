@@ -46,12 +46,16 @@ export function createExowattFluxbotsEnvironmentAtoms<R, E>(
       tag: WS_METHODS.exowattFluxbotsListBots,
       refreshIntervalMs: ATTENTION_REFRESH_MS,
       refreshTrigger,
+      // Stop polling as soon as the last reader unmounts (section turned off).
+      idleTtlMs: 0,
     }),
     attention: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:exowatt:fluxbots-attention",
       tag: WS_METHODS.exowattFluxbotsAttention,
       refreshIntervalMs: ATTENTION_REFRESH_MS,
       refreshTrigger,
+      // Stop polling as soon as the last reader unmounts (section turned off).
+      idleTtlMs: 0,
     }),
     threads: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:exowatt:fluxbots-threads",
