@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  projectAttention,
   FLUXBOTS_TOKEN_REJECTED,
   fluxbotsHttpFailure,
   projectThreadMessages,
@@ -123,5 +124,17 @@ describe("projectThreadMessages", () => {
   it("has no older page without a numeric cursor", () => {
     expect(projectThreadMessages({ items: [] }).nextBefore).toBeNull();
     expect(projectThreadMessages("nope")).toEqual({ items: [], nextBefore: null });
+  });
+});
+
+describe("projectAttention", () => {
+  it("keeps an unknown kind as waiting instead of dropping it", () => {
+    const items = projectAttention({
+      items: [
+        { botId: "b1", kind: "ask", requestId: "r1", since: "2026-11-21T00:00:00Z" },
+        { botId: "b1", kind: "brand_new_kind", since: "2026-11-21T00:00:00Z" },
+      ],
+    });
+    expect(items.map((item) => item.kind)).toEqual(["ask", "waiting"]);
   });
 });

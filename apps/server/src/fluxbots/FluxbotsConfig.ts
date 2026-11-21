@@ -162,7 +162,7 @@ const WireBot = Schema.Struct({
 });
 const WireAttention = Schema.Struct({
   botId: Schema.String,
-  kind: Schema.Literals(["ask", "needs_you", "waiting"]),
+  kind: Schema.String,
   threadId: OptionalString,
   summary: OptionalString,
   since: Schema.String,
@@ -230,7 +230,8 @@ export function projectBots(json: unknown): ExowattFluxbotsBot[] {
 export function projectAttention(json: unknown): ExowattFluxbotsAttentionItem[] {
   return pageItems(json, decodeAttention).map((item) => ({
     botId: item.botId,
-    kind: item.kind,
+    // A kind newer than this client still counts as waiting on you rather than vanishing.
+    kind: item.kind === "ask" || item.kind === "needs_you" ? item.kind : "waiting",
     threadId: nonEmpty(item.threadId),
     summary: nonEmpty(item.summary),
     since: item.since,

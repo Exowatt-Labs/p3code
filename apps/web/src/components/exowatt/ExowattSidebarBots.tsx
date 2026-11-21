@@ -45,7 +45,7 @@ export function ExowattBotStatusDot(props: { readonly status: string }) {
   const tone = exowattBotStatusTone(props.status);
   return (
     <span
-      aria-label={props.status.replace("_", " ")}
+      aria-label={props.status.replace(/_/g, " ")}
       className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[tone])}
     />
   );

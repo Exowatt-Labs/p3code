@@ -113,12 +113,17 @@ describe("FluxbotsService", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("maps an unreachable service to a typed error", () =>
+  it.effect("maps an unreachable service to a typed error, and settles a run poll on it", () =>
     Effect.gen(function* () {
       const fluxbots = yield* FluxbotsService.FluxbotsService;
-      const error = yield* Effect.flip(fluxbots.runStatus("run_1"));
-      expect(error.operation).toBe("runStatus");
+      const error = yield* Effect.flip(fluxbots.listBots());
+      expect(error.operation).toBe("listBots");
       expect(error.reason).toBe("Could not reach FluxBots (ECONNREFUSED).");
+      expect(yield* fluxbots.runStatus("run_1")).toEqual({
+        runId: "run_1",
+        status: "unavailable",
+        reason: "Could not reach FluxBots (ECONNREFUSED).",
+      });
     }).pipe(
       Effect.provide(
         makeLayer({

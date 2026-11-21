@@ -140,8 +140,10 @@ export type ExowattFluxbotsSendMessageResult = typeof ExowattFluxbotsSendMessage
 
 export const ExowattFluxbotsRunStatus = Schema.Struct({
   runId: Schema.String,
-  /** FluxBots' run status: `queued`, `running`, `waiting_input`, `waiting_approval`, `done`, `failed`, `cancelled`. */
+  /** FluxBots' run status: `queued`, `running`, `waiting_input`, `waiting_approval`, `done`, `failed`, `cancelled`. P3 adds `unavailable` when the read itself fails. */
   status: Schema.String,
+  /** Why P3 could not read the run (`status: "unavailable"`); polling stops on it. */
+  reason: Schema.optionalKey(Schema.String),
 });
 export type ExowattFluxbotsRunStatus = typeof ExowattFluxbotsRunStatus.Type;
 
@@ -164,6 +166,7 @@ export function exowattFluxbotsRunSettled(status: string): boolean {
     status === "done" ||
     status === "failed" ||
     status === "cancelled" ||
+    status === "unavailable" ||
     status === "waiting_input" ||
     status === "waiting_approval"
   );

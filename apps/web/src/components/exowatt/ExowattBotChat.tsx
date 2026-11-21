@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useExowattFluxbotsStatus } from "../../hooks/useExowattFluxbots";
+import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { exowattFluxbotsEnvironment } from "../../state/exowattFluxbots";
 import { useEnvironmentQuery } from "../../state/query";
@@ -90,9 +91,11 @@ function ExowattBotChatBody(props: {
 }) {
   const { environmentId, botId } = props;
   const lightspeedUrl = props.lightspeedUrl || EXOWATT_LIGHTSPEED_DEFAULT_URL;
+  // The route is reachable by URL with the section off; then skip the attention refresh.
+  const sidebarEnabled = useClientSettings((settings) => settings["exowatt.fluxbotsSidebar"]);
   const bots = useEnvironmentQuery(exowattFluxbotsEnvironment.bots({ environmentId, input: {} }));
   const attention = useEnvironmentQuery(
-    exowattFluxbotsEnvironment.attention({ environmentId, input: {} }),
+    sidebarEnabled ? exowattFluxbotsEnvironment.attention({ environmentId, input: {} }) : null,
   );
   const threads = useEnvironmentQuery(
     exowattFluxbotsEnvironment.threads({ environmentId, input: { botId } }),
@@ -141,7 +144,7 @@ function ExowattBotChatBody(props: {
 
   const send = async () => {
     const text = draft.trim();
-    if (text.length === 0 || sending) return;
+    if (text.length === 0 || sending || (choice.kind === "latest" && threads.isPending)) return;
     setSending(true);
     setSendError(null);
     if (threadId === null) {
@@ -154,6 +157,8 @@ function ExowattBotChatBody(props: {
         refreshThreads();
       } else if (result._tag === "Failure") {
         setSendError(failureReason(result.cause));
+        // The thread may exist even though the message failed; show it so a retry reuses it.
+        refreshThreads();
       }
       return;
     }
@@ -280,7 +285,7 @@ function ExowattBotChatBody(props: {
               )}
               {thinking ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <LoaderIcon className="size-3.5 animate-spin" />
+                  <LoaderIcon className="size-3.5" />
                   Thinking…
                 </p>
               ) : null}
@@ -301,7 +306,7 @@ function ExowattBotChatBody(props: {
                 aria-label={`Message ${bot?.name ?? "the bot"}`}
                 placeholder={`Message ${bot?.name ?? "the bot"}…`}
                 value={draft}
-                disabled={sending}
+                disabled={sending || (choice.kind === "latest" && threads.isPending)}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -310,6 +315,9 @@ function ExowattBotChatBody(props: {
                   }
                 }}
               />
+              {run.data?.status === "unavailable" && run.data.reason ? (
+                <p className="text-xs text-destructive-foreground">{run.data.reason}</p>
+              ) : null}
               {sendError ? (
                 <p className="text-xs text-destructive-foreground">{sendError}</p>
               ) : (

@@ -317,7 +317,16 @@ const make = Effect.fn("FluxbotsService.make")(function* (options: FluxbotsServi
     call("runStatus", { method: "GET", path: `/v1/runs/${encodeURIComponent(runId)}` }, (json) => {
       const value = decodeRunStatus(json);
       return value === null ? null : { runId, status: value };
-    });
+    }).pipe(
+      // A failed read (token rejected, run gone, service down) settles the poll instead of retrying forever.
+      Effect.catch((error) =>
+        Effect.succeed<ExowattFluxbotsRunStatus>({
+          runId,
+          status: "unavailable",
+          reason: error.reason,
+        }),
+      ),
+    );
 
   return FluxbotsService.of({
     status,
