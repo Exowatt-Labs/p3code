@@ -20,7 +20,8 @@ it("keeps Phi's session cost flowing from the adapter to the provider turn", () 
 
 it("keeps ChatView feeding provider turns into Thread details and its context row rendering P3's rows", () => {
   const chatView = read("apps/web/src/components/ChatView.tsx");
-  assert.include(chatView, "contextWindow: withProviderTurnCost(");
+  assert.include(chatView, "const exowattContextWindow = withProviderTurnCost(");
+  assert.include(chatView, "contextWindow: exowattContextWindow,");
   assert.include(chatView, "serverProjection?.providerTurns ?? [],");
   assert.include(
     read("apps/web/src/components/chat/ThreadDetailsUsage.tsx"),

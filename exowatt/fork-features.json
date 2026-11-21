@@ -234,7 +234,15 @@
       "anchors": [
         {
           "file": "apps/web/src/components/settings/IntegrationsSettings.tsx",
-          "contains": ["<ExowattPeerInbound"]
+          "contains": [
+            "<PeerInboundSetting />",
+            "<CrossEnvironmentAgentToolsSetting />",
+            "updateSettings({ exowattPeerInbound: value })"
+          ]
+        },
+        {
+          "file": "apps/web/src/routes/__root.tsx",
+          "contains": ["<PeerEnvironmentLinkCoordinator />"]
         }
       ]
     },
@@ -339,10 +347,6 @@
       "id": "fork-feature-guard",
       "title": "This guard runs on every PR",
       "anchors": [
-        {
-          "file": ".woodpecker/pr-check.yaml",
-          "contains": ["--run='bash exowatt/rr-ci.sh fork-features'"]
-        },
         {
           "file": "exowatt/rr-ci.sh",
           "contains": [

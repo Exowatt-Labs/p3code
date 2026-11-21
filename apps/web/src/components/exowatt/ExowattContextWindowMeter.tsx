@@ -79,7 +79,6 @@ export function ExowattContextWindowMeter(props: {
       />
       <PopoverPopup
         {...composerFloatingLayerProps}
-        tooltipStyle
         side="top"
         align="end"
         padding="none"
