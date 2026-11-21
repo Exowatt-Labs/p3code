@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { ExternalLinkIcon, LoaderIcon, PlusIcon, SettingsIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useExowattFluxbotsStatus } from "../../hooks/useExowattFluxbots";
@@ -31,6 +31,9 @@ import { Textarea } from "../ui/textarea";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ExowattBotStatusDot } from "./ExowattSidebarBots";
+import { exowattFailedChatThreadId } from "./exowattSidebarBots";
+
+const MESSAGES_REFRESH_MS = 10_000;
 
 type ThreadChoice =
   | { readonly kind: "latest" }
@@ -137,9 +140,20 @@ function ExowattBotChatBody(props: {
     if (runSettled) refreshThreads();
   }, [runUpdatedAt, runSettled, refreshMessages, refreshThreads]);
 
+  const thinking = runId !== null && !runSettled && run.error === null;
+  // The run poll above covers our own run; this picks up replies to runs started elsewhere and
+  // asks answered in Lightspeed.
+  const refreshOpenThread = useEffectEvent(() => refreshMessages());
+  const pollThread = threadId !== null && !thinking;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- slow poll of the open FluxBots thread while mounted; FluxBots has no push here
+  useEffect(() => {
+    if (!pollThread) return;
+    const interval = window.setInterval(() => refreshOpenThread(), MESSAGES_REFRESH_MS);
+    return () => window.clearInterval(interval);
+  }, [pollThread]);
+
   const bot = bots.data?.find((candidate) => candidate.id === botId) ?? null;
   const waitingHere = (attention.data?.items ?? []).filter((item) => item.botId === botId);
-  const thinking = runId !== null && !runSettled && run.error === null;
   const parked = run.data?.status === "waiting_input" || run.data?.status === "waiting_approval";
 
   const send = async () => {
@@ -157,7 +171,9 @@ function ExowattBotChatBody(props: {
         refreshThreads();
       } else if (result._tag === "Failure") {
         setSendError(failureReason(result.cause));
-        // The thread may exist even though the message failed; show it so a retry reuses it.
+        // The thread exists even though the message failed; select it so a retry posts there.
+        const createdThreadId = exowattFailedChatThreadId(Cause.squash(result.cause));
+        if (createdThreadId !== null) setChoice({ kind: "thread", id: createdThreadId });
         refreshThreads();
       }
       return;
@@ -173,7 +189,9 @@ function ExowattBotChatBody(props: {
     }
   };
 
+  // A pending send finishes into the conversation it started in, so the picker waits for it.
   const selectThread = (next: ThreadChoice) => {
+    if (sending) return;
     setChoice(next);
     setRunId(null);
     setSendError(null);
@@ -228,7 +246,12 @@ function ExowattBotChatBody(props: {
           aria-label="Recent chats"
           className="hidden w-56 shrink-0 flex-col gap-1 overflow-y-auto border-e border-border p-2 md:flex"
         >
-          <Button size="sm" variant="outline" onClick={() => selectThread({ kind: "new" })}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={sending}
+            onClick={() => selectThread({ kind: "new" })}
+          >
             <PlusIcon />
             New chat
           </Button>
@@ -239,9 +262,10 @@ function ExowattBotChatBody(props: {
             <button
               key={thread.id}
               type="button"
+              disabled={sending}
               onClick={() => selectThread({ kind: "thread", id: thread.id })}
               className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
+                "flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-60",
                 thread.id === threadId && "bg-accent text-foreground",
               )}
             >

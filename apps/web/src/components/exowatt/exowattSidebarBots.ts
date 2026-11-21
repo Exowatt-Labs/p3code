@@ -69,3 +69,10 @@ export function exowattBotStatusTone(status: string): ExowattBotStatusTone {
       return "idle";
   }
 }
+
+/** The thread a failed `startChat` left behind (it was created, the message was not), if any. */
+export function exowattFailedChatThreadId(error: unknown): string | null {
+  if (typeof error !== "object" || error === null || !("threadId" in error)) return null;
+  const threadId = (error as { readonly threadId?: unknown }).threadId;
+  return typeof threadId === "string" && threadId.length > 0 ? threadId : null;
+}

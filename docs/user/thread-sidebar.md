@@ -357,7 +357,8 @@ Pin up to two FluxBots above your threads and chat with them without leaving P3
 Code. It is off until you turn it on, on web and desktop (not yet on mobile).
 
 1. Mint a personal token in **Lightspeed → Agents → Connect**.
-2. Paste it into **Settings → Sharing & access → FluxBots** and choose **Test**.
+2. Paste it into **Settings → Sharing & access → FluxBots** and choose **Save**.
+   Saving tests the connection; **Test** checks it again later.
 3. Turn on **Show Bots in the sidebar**, then use the pin button on the **Bots**
    row to pick your bots.
 

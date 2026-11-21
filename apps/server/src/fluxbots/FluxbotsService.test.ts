@@ -113,6 +113,21 @@ describe("FluxbotsService", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("names the created thread when the first message fails, so a retry reuses it", () => {
+    const { layer } = makeLayer({
+      stored: JSON.stringify({ token: "fxb_saved" }),
+      respond: (input) =>
+        input.url.endsWith("/v1/threads")
+          ? { status: 201, json: { id: "thr_1", title: null, participants: [] } }
+          : { status: 500, json: null },
+    });
+    return Effect.gen(function* () {
+      const fluxbots = yield* FluxbotsService.FluxbotsService;
+      const error = yield* Effect.flip(fluxbots.startChat({ botId: "bot_1", text: "hello" }));
+      expect(error).toMatchObject({ operation: "startChat", threadId: "thr_1" });
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("maps an unreachable service to a typed error, and settles a run poll on it", () =>
     Effect.gen(function* () {
       const fluxbots = yield* FluxbotsService.FluxbotsService;

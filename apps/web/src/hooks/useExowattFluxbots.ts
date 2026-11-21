@@ -1,6 +1,6 @@
 import type { EnvironmentId, ExowattFluxbotsStatus } from "@t3tools/contracts";
 
-import { usePrimaryEnvironment } from "../state/environments";
+import { usePrimaryEnvironmentId } from "../state/environments";
 import { exowattFluxbotsEnvironment } from "../state/exowattFluxbots";
 import { useEnvironmentQuery } from "../state/query";
 
@@ -16,8 +16,8 @@ export interface ExowattFluxbotsStatusView {
 
 /** FluxBots status for the primary server. Pass `false` to read nothing (the section is off). */
 export function useExowattFluxbotsStatus(enabled = true): ExowattFluxbotsStatusView {
-  const primaryEnvironment = usePrimaryEnvironment();
-  const environmentId = primaryEnvironment?.environmentId ?? null;
+  // Only the id: the presentation is not needed, and the off path should read nothing else.
+  const environmentId = usePrimaryEnvironmentId();
   const query = useEnvironmentQuery(
     !enabled || environmentId === null
       ? null

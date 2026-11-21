@@ -153,6 +153,8 @@ export class ExowattFluxbotsError extends Schema.TaggedError<ExowattFluxbotsErro
     operation: Schema.String,
     reason: Schema.String,
     httpStatus: Schema.optionalKey(Schema.Number),
+    /** `startChat` created this thread before the message failed; retry there. */
+    threadId: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {

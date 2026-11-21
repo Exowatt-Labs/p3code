@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   exowattCanPinBot,
+  exowattFailedChatThreadId,
   exowattNormalizePinnedBots,
   exowattPinnedBotRows,
   exowattTogglePinnedBot,
@@ -52,5 +53,14 @@ describe("exowatt sidebar bot pins", () => {
       ["b", 0],
       ["a", 1],
     ]);
+  });
+});
+
+describe("exowatt failed chat retry target", () => {
+  it("reads the thread a failed start left behind, and nothing from other failures", () => {
+    expect(exowattFailedChatThreadId({ reason: "boom", threadId: "thr_1" })).toBe("thr_1");
+    expect(exowattFailedChatThreadId({ reason: "boom" })).toBeNull();
+    expect(exowattFailedChatThreadId({ threadId: "" })).toBeNull();
+    expect(exowattFailedChatThreadId(new Error("offline"))).toBeNull();
   });
 });

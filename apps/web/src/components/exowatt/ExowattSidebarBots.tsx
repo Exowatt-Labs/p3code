@@ -156,7 +156,8 @@ function ExowattSidebarBotRows(props: { readonly environmentId: EnvironmentId })
 /** "Open bot: <name>" palette rows for the pinned bots; none while the section is off. */
 export function useExowattBotPaletteItems(): CommandPaletteActionItem[] {
   const navigate = useNavigate();
-  const enabled = useClientSettings((settings) => settings["exowatt.fluxbotsSidebar"]);
+  // Strictly `true`: with the section off, the palette reads no pins, environment or FluxBots data.
+  const enabled = useClientSettings((settings) => settings["exowatt.fluxbotsSidebar"]) === true;
   const pins = useClientSettings((settings) => settings["exowatt.fluxbotsPinnedBots"]);
   const { environmentId, status } = useExowattFluxbotsStatus(enabled);
   const bots = useEnvironmentQuery(
@@ -164,6 +165,7 @@ export function useExowattBotPaletteItems(): CommandPaletteActionItem[] {
       ? null
       : exowattFluxbotsEnvironment.bots({ environmentId, input: {} }),
   );
+  if (!enabled) return [];
   return exowattPinnedBotRows(pins, bots.data ?? [], []).map(({ bot }) => ({
     kind: "action",
     value: `action:exowatt-bot:${bot.id}`,

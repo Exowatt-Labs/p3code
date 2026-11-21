@@ -301,7 +301,17 @@ const make = Effect.fn("FluxbotsService.make")(function* (options: FluxbotsServi
         },
         decodeCreatedId,
       );
-      const runId = yield* postMessage("startChat", threadId, text);
+      const runId = yield* postMessage("startChat", threadId, text).pipe(
+        Effect.mapError(
+          (error) =>
+            new ExowattFluxbotsError({
+              operation: error.operation,
+              reason: error.reason,
+              ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),
+              threadId,
+            }),
+        ),
+      );
       return { threadId, runId };
     },
   );
