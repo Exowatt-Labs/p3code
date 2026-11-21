@@ -436,6 +436,10 @@ export interface ChatComposerProps {
   compactDisabled: boolean;
   /** exowatt: the context-window ring beside the send button (null hides it). */
   exowattContextWindow?: ContextWindowSnapshotWithCost | null | undefined;
+  /** exowatt: keep the ring's slot while a started thread's detail loads, so the footer doesn't jump. */
+  exowattReserveContextRing?: boolean | undefined;
+  /** exowatt: the selected provider can compact on request (the ring's Compact button). */
+  exowattManualCompaction?: boolean | undefined;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -2268,19 +2272,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setPrompt(savedValue);
   };
   const saveCitationDraftToPromptStable = useStableCallback(saveCitationDraftToPrompt);
+  const compactBlocked =
+    !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+    compactDisabled ||
+    noProviderAvailable ||
+    activePendingApproval !== null ||
+    pendingUserInputs.length > 0 ||
+    phase === "running" ||
+    isSendBusy ||
+    !activeThreadId;
   const compactThreadContext = () => {
-    if (
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
-      compactDisabled ||
-      noProviderAvailable ||
-      activePendingApproval !== null ||
-      pendingUserInputs.length > 0 ||
-      phase === "running" ||
-      isSendBusy ||
-      !activeThreadId
-    ) {
-      return;
-    }
+    if (compactBlocked) return;
     onCompactContext();
   };
   const compactThreadContextStable = useStableCallback(compactThreadContext);
@@ -3736,12 +3738,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     {composerControls}
                   </div>
                   {/* exowatt-fork-feature composer-context-ring */}
-                  {props.exowattContextWindow && !dictationTakesFooter ? (
+                  {dictationTakesFooter ? null : props.exowattContextWindow ? (
                     <ExowattContextWindowMeter
                       usage={props.exowattContextWindow}
-                      onCompact={compactThreadContextStable}
-                      compactDisabled={compactDisabled || noProviderAvailable}
+                      onCompact={
+                        props.exowattManualCompaction ? compactThreadContextStable : undefined
+                      }
+                      compactDisabled={compactBlocked}
                     />
+                  ) : props.exowattReserveContextRing ? (
+                    <span aria-hidden="true" className="size-7 shrink-0" />
                   ) : null}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.

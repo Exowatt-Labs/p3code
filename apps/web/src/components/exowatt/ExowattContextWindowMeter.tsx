@@ -104,7 +104,7 @@ export function ExowattContextWindowMeter(props: {
               )}
             </div>
           </div>
-          {usage.maxTokens != null ? (
+          {(usage.maxTokens ?? 0) > 0 ? (
             <div
               className="h-1.5 w-full overflow-hidden rounded-full bg-muted/60"
               role="progressbar"
@@ -117,6 +117,14 @@ export function ExowattContextWindowMeter(props: {
                 className="h-full rounded-full transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none"
                 style={{ width: `${normalizedPercentage}%`, backgroundColor: usageColor }}
               />
+            </div>
+          ) : null}
+          {(usage.totalProcessedTokens ?? 0) > 0 ? (
+            <div className="flex items-center justify-between gap-3 text-2xs leading-4">
+              <span className="text-secondary-label">Total processed</span>
+              <span className="font-medium tabular-nums text-secondary-label">
+                {formatContextWindowTokens(usage.totalProcessedTokens ?? null)}
+              </span>
             </div>
           ) : null}
           <ExowattContextUsageDetails usage={usage} />

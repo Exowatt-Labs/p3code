@@ -11,7 +11,10 @@
         },
         {
           "file": "apps/web/src/components/ChatView.tsx",
-          "contains": ["exowattContextWindow={exowattContextWindow}"]
+          "contains": [
+            "exowattContextWindow={exowattContextWindow}",
+            "exowattManualCompaction={manualCompactionProviderAvailable}"
+          ]
         }
       ],
       "pr": "#344"
@@ -52,7 +55,7 @@
         },
         {
           "file": "apps/web/src/components/CommandPalette.tsx",
-          "contains": ["EXOWATT_CHANGELOG_ROUTE"]
+          "contains": ["navigate({ to: EXOWATT_CHANGELOG_ROUTE })"]
         },
         {
           "file": "apps/web/src/components/settings/SettingsPanels.tsx",
@@ -147,7 +150,7 @@
       "anchors": [
         {
           "file": "apps/web/src/components/onboarding/WelcomePage.tsx",
-          "contains": ["<OrgSignInCard", "PhiAgentCard", "ClaudeSignInCheck"]
+          "contains": ["<OrgSignInCard", "<PhiAgentCard", "<ClaudeSignInCheck"]
         }
       ]
     },
@@ -158,7 +161,29 @@
       "anchors": [
         {
           "file": "apps/web/src/components/chat/ProviderModelPicker.tsx",
-          "contains": ["phiSimplePicker"]
+          "contains": ["props.phiSimplePicker", "<PhiVendorIcon"]
+        },
+        {
+          "file": "apps/web/src/components/chat/ModelPickerContent.tsx",
+          "contains": ["<PhiTierListRow"]
+        }
+      ]
+    },
+    {
+      "id": "p3-pets",
+      "title": "P3 pets: host, activity from threads, settings page",
+      "anchors": [
+        {
+          "file": "apps/web/src/routes/__root.tsx",
+          "contains": ["<P3PetsHost />"]
+        },
+        {
+          "file": "apps/web/src/components/ChatView.tsx",
+          "contains": ["useP3PetActivity("]
+        },
+        {
+          "file": "apps/web/src/routes/_chat.settings.customize.pets.tsx",
+          "contains": ["component: P3PetsSettings"]
         }
       ]
     },
@@ -180,7 +205,7 @@
       "anchors": [
         {
           "file": "apps/server/src/speech/SpeechService.ts",
-          "contains": ["makeExowattSpeechCatalog"]
+          "contains": ["yield* makeExowattSpeechCatalog"]
         },
         {
           "file": "apps/web/src/components/settings/VoiceSettingsPanel.tsx",
@@ -210,10 +235,6 @@
         {
           "file": "apps/web/src/components/settings/IntegrationsSettings.tsx",
           "contains": ["<ExowattPeerInbound"]
-        },
-        {
-          "file": "apps/web/src/components/desktop/peerEnvironmentLinks.ts",
-          "contains": ["<ExowattPeerEnvironmentLink"]
         }
       ]
     },
@@ -279,15 +300,18 @@
     },
     {
       "id": "remote-server-actions",
-      "title": "Remote P3 server push/stop results",
+      "title": "Remote P3 server: push dev server, stop stock server, update toasts",
       "anchors": [
         {
-          "file": "apps/web/src/components/chat/exowattRemoteServer.ts",
-          "contains": ["<ExowattPushDevServerResult"]
+          "file": "apps/web/src/components/chat/useSystemComposerBanners.tsx",
+          "contains": [
+            "resolveExowattStockRemoteServerAction({",
+            "resolveExowattPushDevServerAction({"
+          ]
         },
         {
-          "file": "apps/web/src/components/chat/exowattStockRemoteServer.ts",
-          "contains": ["<ExowattRemoteStockServerStopResult"]
+          "file": "apps/web/src/appInit.tsx",
+          "contains": ["startExowattRemoteServerEventToasts()"]
         }
       ]
     },
@@ -307,7 +331,7 @@
       "anchors": [
         {
           "file": "apps/server/src/provider/Drivers/PhiDriver.ts",
-          "contains": ["PhiAdapterV2"]
+          "contains": ["PhiAdapterV2Driver.create("]
         }
       ]
     },
@@ -321,7 +345,10 @@
         },
         {
           "file": "exowatt/rr-ci.sh",
-          "contains": ["fork-features) exec node exowatt/check-fork-features.mjs"]
+          "contains": [
+            "fork-features) exec node exowatt/check-fork-features.mjs",
+            "node exowatt/check-fork-features.mjs\n"
+          ]
         }
       ],
       "pr": "#344"

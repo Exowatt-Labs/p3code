@@ -3772,6 +3772,12 @@ export default function ChatView(props: ChatViewProps) {
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
                                 exowattContextWindow={exowattContextWindow}
+                                exowattReserveContextRing={
+                                  threadDetailLoading &&
+                                  activeLatestRun !== null &&
+                                  selectedProviderEntry?.snapshot.reportsContextWindow !== false
+                                }
+                                exowattManualCompaction={manualCompactionProviderAvailable}
                                 resolvedTheme={resolvedTheme}
                                 settings={settings}
                                 keybindings={keybindings}
@@ -3994,10 +4000,7 @@ export default function ChatView(props: ChatViewProps) {
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     // exowatt: Phi's session cost rides on the provider turns.
-                    contextWindow: withProviderTurnCost(
-                      activeContextWindow,
-                      serverProjection?.providerTurns ?? [],
-                    ),
+                    contextWindow: exowattContextWindow,
                   }}
                 />
 

@@ -69,6 +69,8 @@ electron() { vp run --filter @t3tools/desktop ensure:electron; }
 
 case "${job}" in
   typecheck)
+    # Also here, so removing the fork-features step alone does not switch the guard off.
+    node exowatt/check-fork-features.mjs
     f="$(filters typecheck_filters)"
     [ -n "${f}" ] || exit 0 # no filter would typecheck the whole workspace
     eval "vp run --concurrency-limit 2 ${f} typecheck"
