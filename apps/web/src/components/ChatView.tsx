@@ -1537,6 +1537,11 @@ export default function ChatView(props: ChatViewProps) {
     activeProviderThread,
   );
   const pendingBackgroundTasks = deriveThreadPendingBackgroundTasks(serverProjection);
+  // exowatt: Phi's session cost rides on the provider turns (composer ring + Thread details).
+  const exowattContextWindow = withProviderTurnCost(
+    activeContextWindow,
+    serverProjection?.providerTurns ?? [],
+  );
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
     runlessWorkStartedAt;
@@ -3766,6 +3771,13 @@ export default function ChatView(props: ChatViewProps) {
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
+                                exowattContextWindow={exowattContextWindow}
+                                exowattReserveContextRing={
+                                  threadDetailLoading &&
+                                  activeLatestRun !== null &&
+                                  selectedProviderEntry?.snapshot.reportsContextWindow !== false
+                                }
+                                exowattManualCompaction={manualCompactionProviderAvailable}
                                 resolvedTheme={resolvedTheme}
                                 settings={settings}
                                 keybindings={keybindings}
@@ -3988,10 +4000,7 @@ export default function ChatView(props: ChatViewProps) {
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     // exowatt: Phi's session cost rides on the provider turns.
-                    contextWindow: withProviderTurnCost(
-                      activeContextWindow,
-                      serverProjection?.providerTurns ?? [],
-                    ),
+                    contextWindow: exowattContextWindow,
                   }}
                 />
 

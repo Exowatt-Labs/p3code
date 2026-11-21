@@ -25,6 +25,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
     items: [
+      "The context-window ring is back beside the send button. The 0.1.10 update had moved it into Thread details only; hover the ring again for usage, estimated cost, prompt cache and Compact context.",
       "Chat with your FluxBots in P3: add your Lightspeed token in Settings › Sharing & access › FluxBots, turn on Show Bots in the sidebar, and pin up to two bots. Approvals and bot settings stay in Lightspeed.",
     ],
   },

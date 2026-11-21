@@ -4,7 +4,8 @@
 # mobile/marketing/relay/task-cache), server and web sharded as before, plus the Phi floor.
 # Only what the PR touches runs: each step first asks rr-ci.sh, in a bare node container (no
 # install), whether the PR's files (CI_PIPELINE_FILES) reach its packages, and runs its pnpm call
-# only if they do or that check fails. The Phi floor needs only node. All steps share one engine
+# only if they do or that check fails. The Phi floor and fork-features (exowatt/fork-features.json) need
+# only node and always run. All steps share one engine
 # VM, so they run in three waves (timeouts under load otherwise): typecheck + phi-floor + server 1-2,
 # then server 3-4 + package tests once wave 1 is done, then the web shards once every other step is
 # done, so the browser shards never share the engine with a heavy step; the browser-heavy steps use one test worker each. Job bodies: exowatt/rr-ci.sh.
@@ -53,6 +54,17 @@ steps:
       - >-
         ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
         --run='bash exowatt/rr-ci.sh phi-floor'
+  # Always runs (no install): every P3 feature in exowatt/fork-features.json is still wired.
+  - name: fork-features
+    image: bash
+    depends_on: []
+    environment:
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://192.168.56.43:4318/v1/logs
+      OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: http/protobuf
+    commands:
+      - >-
+        ci-dagger v0.10.1 container-run --src=. --repo=p3code --image=public.ecr.aws/docker/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+        --run='bash exowatt/rr-ci.sh fork-features'
   - name: test-server-1
     image: bash
     depends_on: []

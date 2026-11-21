@@ -213,6 +213,8 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ExowattContextWindowMeter } from "../exowatt/ExowattContextWindowMeter";
+import type { ContextWindowSnapshotWithCost } from "../../lib/contextWindow";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -432,6 +434,12 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  /** exowatt: the context-window ring beside the send button (null hides it). */
+  exowattContextWindow?: ContextWindowSnapshotWithCost | null | undefined;
+  /** exowatt: keep the ring's slot while a started thread's detail loads, so the footer doesn't jump. */
+  exowattReserveContextRing?: boolean | undefined;
+  /** exowatt: the selected provider can compact on request (the ring's Compact button). */
+  exowattManualCompaction?: boolean | undefined;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -2264,19 +2272,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setPrompt(savedValue);
   };
   const saveCitationDraftToPromptStable = useStableCallback(saveCitationDraftToPrompt);
+  const compactBlocked =
+    !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+    compactDisabled ||
+    noProviderAvailable ||
+    activePendingApproval !== null ||
+    pendingUserInputs.length > 0 ||
+    phase === "running" ||
+    isSendBusy ||
+    !activeThreadId;
   const compactThreadContext = () => {
-    if (
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
-      compactDisabled ||
-      noProviderAvailable ||
-      activePendingApproval !== null ||
-      pendingUserInputs.length > 0 ||
-      phase === "running" ||
-      isSendBusy ||
-      !activeThreadId
-    ) {
-      return;
-    }
+    if (compactBlocked) return;
     onCompactContext();
   };
   const compactThreadContextStable = useStableCallback(compactThreadContext);
@@ -3731,6 +3737,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
+                  {/* exowatt-fork-feature composer-context-ring */}
+                  {dictationTakesFooter ? null : props.exowattContextWindow ? (
+                    <ExowattContextWindowMeter
+                      usage={props.exowattContextWindow}
+                      onCompact={
+                        props.exowattManualCompaction ? compactThreadContextStable : undefined
+                      }
+                      compactDisabled={compactBlocked}
+                    />
+                  ) : props.exowattReserveContextRing ? (
+                    <span aria-hidden="true" className="size-7 shrink-0" />
+                  ) : null}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
