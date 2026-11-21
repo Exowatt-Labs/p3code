@@ -36,6 +36,7 @@ import * as FeadsService from "./feads/FeadsService.ts";
 // exowatt: FluxBots sidebar + chat.
 import * as FluxbotsHttp from "./fluxbots/FluxbotsHttp.ts";
 import * as FluxbotsService from "./fluxbots/FluxbotsService.ts";
+import * as FluxbotsLink from "./fluxbots/FluxbotsLink.ts";
 import * as OrgSignIn from "./orgSignIn/OrgSignIn.ts";
 import * as OrgPolicy from "./policy/OrgPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
@@ -765,6 +766,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   // exowatt: writes the P3 MCP connector into installed harness configs.
   ExowattConnectorAutoConnect.layer,
+  // exowatt: the FluxBots local link (`p3`), on the sidebar's token; idle unless switched on.
+  FluxbotsLink.layerStarted,
   // exowatt: thread icons. The store is merged out so the WebSocket feed
   // reads the same instance the reactor writes to.
   Layer.effectDiscard(

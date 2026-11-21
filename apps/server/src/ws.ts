@@ -119,6 +119,7 @@ import * as ExowattConnectors from "./exowattConnectors.ts";
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as FluxbotsService from "./fluxbots/FluxbotsService.ts"; // exowatt
+import * as FluxbotsLink from "./fluxbots/FluxbotsLink.ts"; // exowatt
 import * as OrgSignIn from "./orgSignIn/OrgSignIn.ts";
 // exowatt: the thread Hub's pin/hide/add overlay.
 import * as ExowattThreadHubStore from "./exowattThreadHub/ExowattThreadHubStore.ts";
@@ -152,6 +153,10 @@ import {
   WsExowattFluxbotsStartChatRpc,
   WsExowattFluxbotsSendMessageRpc,
   WsExowattFluxbotsRunStatusRpc,
+  WsExowattFluxbotsLinkStatusRpc,
+  WsExowattFluxbotsLinkConfigureRpc,
+  WsExowattFluxbotsLinkBotsRpc,
+  WsExowattFluxbotsLinkSetGrantRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -814,6 +819,10 @@ const ExowattWsRpcGroup = RpcGroup.make(
   WsExowattFluxbotsStartChatRpc,
   WsExowattFluxbotsSendMessageRpc,
   WsExowattFluxbotsRunStatusRpc,
+  WsExowattFluxbotsLinkStatusRpc,
+  WsExowattFluxbotsLinkConfigureRpc,
+  WsExowattFluxbotsLinkBotsRpc,
+  WsExowattFluxbotsLinkSetGrantRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -855,6 +864,10 @@ export const WsCoreRpcGroup = WsRpcGroup.omit(
   WsExowattFluxbotsStartChatRpc._tag,
   WsExowattFluxbotsSendMessageRpc._tag,
   WsExowattFluxbotsRunStatusRpc._tag,
+  WsExowattFluxbotsLinkStatusRpc._tag,
+  WsExowattFluxbotsLinkConfigureRpc._tag,
+  WsExowattFluxbotsLinkBotsRpc._tag,
+  WsExowattFluxbotsLinkSetGrantRpc._tag,
   WsExowattThreadHubGetRpc._tag,
   WsExowattThreadHubSubscribeRpc._tag,
   WsExowattThreadHubUpsertRpc._tag,
@@ -3716,6 +3729,7 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
     const feads = yield* FeadsService.FeadsService;
     const feadsBridge = yield* FeadsBridge.FeadsBridge;
     const fluxbots = yield* FluxbotsService.FluxbotsService;
+    const fluxbotsLink = yield* FluxbotsLink.FluxbotsLink;
     const threadHub = makeThreadHubRpcHandlers(yield* ExowattThreadHubStore.ExowattThreadHubStore);
     const threadIcons = yield* ExowattThreadIconStore.ExowattThreadIconStore;
     const orgSignIn = yield* OrgSignIn.OrgSignIn;
@@ -3795,6 +3809,16 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
       [WS_METHODS.exowattFluxbotsStartChat]: (input) => fluxbots.startChat(input),
       [WS_METHODS.exowattFluxbotsSendMessage]: (input) => fluxbots.sendMessage(input),
       [WS_METHODS.exowattFluxbotsRunStatus]: (input) => fluxbots.runStatus(input.runId),
+      // exowatt: the FluxBots local link (`p3`), on the same token.
+      [WS_METHODS.exowattFluxbotsLinkStatus]: (_input) =>
+        Stream.unwrap(
+          Effect.map(fluxbotsLink.subscribeStatus, ({ latest, changes }) =>
+            Stream.concat(Stream.make(latest), changes),
+          ),
+        ),
+      [WS_METHODS.exowattFluxbotsLinkConfigure]: (input) => fluxbotsLink.configure(input),
+      [WS_METHODS.exowattFluxbotsLinkBots]: (_input) => fluxbotsLink.listBots(),
+      [WS_METHODS.exowattFluxbotsLinkSetGrant]: (input) => fluxbotsLink.setGrant(input),
       // exowatt: the thread Hub overlay (pin, hide, add by hand).
       [WS_METHODS.exowattThreadHubGet]: (input) => threadHub[WS_METHODS.exowattThreadHubGet](input),
       [WS_METHODS.exowattThreadHubSubscribe]: (input) =>

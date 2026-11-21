@@ -1,6 +1,7 @@
 /**
- * Settings › Sharing & access › FluxBots: the personal token, a Test button and the "Show Bots in
- * the sidebar" switch. The token is write-only here: it goes to the server's secret store, and the
+ * Settings › Sharing & access › FluxBots: the personal token, a Test button, the "Show Bots in
+ * the sidebar" switch and the local link rows (`ExowattFluxbotsLinkSettings.tsx`), which use
+ * the same token. The token is write-only here: it goes to the server's secret store, and the
  * status only says whether one is set.
  */
 import { EXOWATT_LIGHTSPEED_DEFAULT_URL, type ExowattFluxbotsStatus } from "@t3tools/contracts";
@@ -15,6 +16,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { ExowattFluxbotsLinkRows } from "./ExowattFluxbotsLinkSettings";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
 
@@ -218,7 +220,7 @@ export function ExowattFluxbotsSettingsSection() {
           />
         }
       />
-      {/* exowatt: fb-anv link toggle goes here */}
+      {statusError === null ? <ExowattFluxbotsLinkRows environmentId={environmentId} /> : null}
     </SettingsSection>
   );
 }

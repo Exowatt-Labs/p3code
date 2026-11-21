@@ -1469,6 +1469,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["fluxbots bots sidebar pin chat assistant lightspeed"],
   },
   {
+    id: "fluxbots-link",
+    title: "Let my FluxBots start threads here",
+    to: "/settings/access",
+    searchTerms: ["fluxbots bots assistant slack link p3 start thread grant tim jr local link"],
+  },
+  {
+    id: "fluxbots-bots",
+    title: "FluxBots allowed to start threads",
+    to: "/settings/access",
+    searchTerms: ["fluxbots bots grant allow revoke permission"],
+  },
+  {
     id: "linked-environments",
     peerLinksOnly: true,
     title: "Linked environments",

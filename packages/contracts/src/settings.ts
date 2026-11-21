@@ -54,6 +54,7 @@ import {
   ProviderDriverKind,
 } from "./providerInstance.ts";
 import { PullRequestMergeMethod } from "./pullRequest.ts";
+import { ExowattFluxbotsLinkSettings } from "./exowattFluxbotsLink.ts";
 import {
   CloudSpeechModelId,
   SpeechAcceleration,
@@ -2031,6 +2032,13 @@ export const ServerSettings = Schema.Struct({
    * other value is the highest runtime mode a peer may start or message a thread at.
    */
   exowattPeerInbound: ExowattPeerInbound.pipe(Schema.withDecodingDefault(Effect.succeed("off"))),
+  /**
+   * Exowatt: hold a FluxBots local link (`p3`) so the owner's granted bots can start threads
+   * here. Off by default; the personal token lives in the secret store, never in this file.
+   */
+  exowattFluxbotsLink: ExowattFluxbotsLinkSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2437,12 +2445,23 @@ export const ServerSettingsPatch = Schema.Struct({
   exowattThreadSignals: Schema.optionalKey(Schema.Boolean),
   exowattCrossEnvironmentAgentTools: Schema.optionalKey(Schema.Boolean),
   exowattPeerInbound: Schema.optionalKey(ExowattPeerInbound),
+  exowattFluxbotsLink: Schema.optionalKey(ExowattFluxbotsLinkSettings),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
-/** The theme service sets theme defaults after it validates them, so clients cannot. */
+/**
+ * The theme service sets theme defaults after it validates them, so clients cannot. The
+ * FluxBots link lets the owner's bots start threads here, so only
+ * `exowatt.fluxbots.link.configure` (access:write) changes it.
+ */
 export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
-  Struct.omit(["defaultTheme", "defaultThemeSetAt", "defaultAppearance", "defaultAppearanceSetAt"]),
+  Struct.omit([
+    "defaultTheme",
+    "defaultThemeSetAt",
+    "defaultAppearance",
+    "defaultAppearanceSetAt",
+    "exowattFluxbotsLink",
+  ]),
 );
 
 export function requiredScopesForServerSettingsPatch(
@@ -2453,7 +2472,7 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval") {
+    if (key === "requireConnectDeviceApproval" || key === "exowattFluxbotsLink") {
       changesAccess = true;
     } else if (
       key === "providers" ||
