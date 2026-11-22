@@ -78,3 +78,11 @@ export const ExowattRemoteStockServerStopResultSchema = Schema.Struct({
 });
 export type ExowattRemoteStockServerStopResult =
   typeof ExowattRemoteStockServerStopResultSchema.Type;
+
+/**
+ * `clientCapabilities` token: this client understands P3's own settings values (the `"token"`
+ * streaming mode, Phi's unconfigured default instance being enabled). A client that omits it —
+ * the stock T3 Code mobile app — gets the nearest values upstream's contract accepts
+ * (`apps/server/src/exowattStockClientSettings.ts`).
+ */
+export const EXOWATT_P3_SETTINGS_VALUES_CAPABILITY = "p3SettingsValues";

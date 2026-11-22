@@ -1,0 +1,67 @@
+// exowatt: stock T3 clients (the App Store mobile app) decode settings with upstream's contract,
+// which rejects P3's "token" streaming mode and reads unconfigured Phi as disabled. Clients
+// without EXOWATT_P3_SETTINGS_VALUES_CAPABILITY get upstream-valid values; saved settings and
+// server behaviour are unchanged. Guarded by the upstream-contract decode in ws.test.ts.
+import {
+  EXOWATT_P3_SETTINGS_VALUES_CAPABILITY,
+  type ProjectSettingsOverrides,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ResponseStreamingMode,
+  type ServerSettings,
+  isUnconfiguredDefaultInstanceEnabled,
+} from "@t3tools/contracts";
+
+/** Whether the socket's client advertised P3's settings values (`clientCapabilities`). */
+export function readsP3SettingsValues(capabilities: ReadonlyArray<string>): boolean {
+  return capabilities.includes(EXOWATT_P3_SETTINGS_VALUES_CAPABILITY);
+}
+
+/** Upstream's `ResponseStreamingMode` literals. */
+type UpstreamResponseStreamingMode = Exclude<ResponseStreamingMode, "token">;
+
+/** `"token"` is P3-only; paragraph streaming is upstream's nearest (and default) mode. */
+function upstreamResponseStreamingMode(
+  mode: ResponseStreamingMode,
+): UpstreamResponseStreamingMode {
+  return mode === "token" ? "paragraph" : mode;
+}
+
+/**
+ * Default instances P3 enables while unconfigured and upstream does not (upstream enables only
+ * `codex` and `claudeAgent`). A stock client sees them as explicit enabled entries instead.
+ */
+export const P3_ONLY_DEFAULT_ENABLED_INSTANCES: ReadonlyArray<{
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderDriverKind;
+}> = [{ instanceId: ProviderInstanceId.make("phi"), driver: ProviderDriverKind.make("phi") }];
+
+function upstreamProjectOverride(override: ProjectSettingsOverrides): ProjectSettingsOverrides {
+  return override.responseStreamingMode === undefined
+    ? override
+    : {
+        ...override,
+        responseStreamingMode: upstreamResponseStreamingMode(override.responseStreamingMode),
+      };
+}
+
+/** The settings a client without `EXOWATT_P3_SETTINGS_VALUES_CAPABILITY` is sent. */
+export function settingsForStockClient(settings: ServerSettings): ServerSettings {
+  const providerInstances = { ...settings.providerInstances };
+  for (const { instanceId, driver } of P3_ONLY_DEFAULT_ENABLED_INSTANCES) {
+    if (Object.hasOwn(providerInstances, instanceId)) continue;
+    if (!isUnconfiguredDefaultInstanceEnabled(instanceId)) continue;
+    providerInstances[instanceId] = { driver, enabled: true };
+  }
+  return {
+    ...settings,
+    responseStreamingMode: upstreamResponseStreamingMode(settings.responseStreamingMode),
+    providerInstances,
+    projectSettingsOverrides: Object.fromEntries(
+      Object.entries(settings.projectSettingsOverrides).map(([projectId, override]) => [
+        projectId,
+        upstreamProjectOverride(override),
+      ]),
+    ) as ServerSettings["projectSettingsOverrides"],
+  };
+}

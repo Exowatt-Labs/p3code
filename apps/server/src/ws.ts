@@ -116,6 +116,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
+import { readsP3SettingsValues } from "./exowattStockClientSettings.ts"; // exowatt
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as FluxbotsService from "./fluxbots/FluxbotsService.ts"; // exowatt
@@ -960,7 +961,10 @@ function hasCompatibleOrchestrationProtocol(url: URL): boolean {
 
 function readSettingsClient(url: URL) {
   const capabilities = url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(",") ?? [];
-  return { secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY) };
+  return {
+    secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
+    p3SettingsValues: readsP3SettingsValues(capabilities), // exowatt
+  };
 }
 
 function shouldUseBoundedThreadSnapshot(input: {
@@ -1593,7 +1597,7 @@ export const layerWsRpc = (
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
-  settingsClient: { readonly secretReferences: boolean },
+  settingsClient: { readonly secretReferences: boolean; readonly p3SettingsValues?: boolean },
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {

@@ -55,6 +55,7 @@ export const loadServerConfigSnapshot = Effect.fn("loadServerConfigSnapshot")(fu
   const providers = yield* providerRegistry.getProviders;
   const settings = ServerSettings.redactServerSettingsForClient(yield* serverSettings.getSettings, {
     secretReferences: true,
+    p3SettingsValues: true,
   });
   const environment = yield* serverEnvironment.getDescriptor;
   const auth = yield* serverAuth.getDescriptor();
