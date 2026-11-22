@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 
 import {
   P3_ONLY_DEFAULT_ENABLED_INSTANCES,
+  patchFromStockClient,
   readsP3SettingsValues,
   settingsForStockClient,
 } from "./exowattStockClientSettings.ts";
@@ -79,6 +80,28 @@ describe("settings for stock T3 clients", () => {
     const forStock = settingsForStockClient(configured);
     assert.equal(forStock.responseStreamingMode, "turn");
     assert.deepEqual(forStock.providerInstances, configured.providerInstances);
+  });
+
+  it("an echoed stock view keeps stored P3 values; real changes go through", () => {
+    const shown = settingsForStockClient(p3Defaults);
+    const echoed = patchFromStockClient(p3Defaults, {
+      responseStreamingMode: shown.responseStreamingMode,
+      projectSettingsOverrides: {
+        [projectId]: { ...shown.projectSettingsOverrides[projectId], defaultAutoPull: true },
+      },
+      providerInstances: shown.providerInstances,
+    });
+    assert.equal(echoed.responseStreamingMode, "token");
+    assert.equal(echoed.projectSettingsOverrides?.[projectId]?.responseStreamingMode, "token");
+    assert.isTrue(echoed.projectSettingsOverrides?.[projectId]?.defaultAutoPull);
+    assert.deepEqual(echoed.providerInstances, {});
+
+    const changed = patchFromStockClient(p3Defaults, {
+      responseStreamingMode: "turn",
+      providerInstances: { [phi]: { driver: ProviderDriverKind.make("phi"), enabled: false } },
+    });
+    assert.equal(changed.responseStreamingMode, "turn");
+    assert.isFalse(changed.providerInstances?.[phi]?.enabled);
   });
 
   it("every P3-only default instance is one P3 enables while unconfigured", () => {

@@ -4,11 +4,13 @@
 // server behaviour are unchanged. Guarded by the upstream-contract decode in ws.test.ts.
 import {
   EXOWATT_P3_SETTINGS_VALUES_CAPABILITY,
+  type ProjectId,
   type ProjectSettingsOverrides,
   ProviderDriverKind,
   ProviderInstanceId,
   type ResponseStreamingMode,
   type ServerSettings,
+  type ServerSettingsPatch,
   isUnconfiguredDefaultInstanceEnabled,
 } from "@t3tools/contracts";
 
@@ -21,9 +23,7 @@ export function readsP3SettingsValues(capabilities: ReadonlyArray<string>): bool
 type UpstreamResponseStreamingMode = Exclude<ResponseStreamingMode, "token">;
 
 /** `"token"` is P3-only; paragraph streaming is upstream's nearest (and default) mode. */
-function upstreamResponseStreamingMode(
-  mode: ResponseStreamingMode,
-): UpstreamResponseStreamingMode {
+function upstreamResponseStreamingMode(mode: ResponseStreamingMode): UpstreamResponseStreamingMode {
   return mode === "token" ? "paragraph" : mode;
 }
 
@@ -64,4 +64,48 @@ export function settingsForStockClient(settings: ServerSettings): ServerSettings
       ]),
     ) as ServerSettings["projectSettingsOverrides"],
   };
+}
+
+/**
+ * A stock client echoes the values it was shown (the mobile app resends a project's whole
+ * override set and the whole `providerInstances` map), so undo the projection before saving:
+ * a `"paragraph"` that stands where `"token"` is stored keeps `"token"`, and the synthesized
+ * `{ driver, enabled: true }` entry for an unconfigured P3 default instance is dropped.
+ */
+export function patchFromStockClient(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+): ServerSettingsPatch {
+  let next = patch;
+  if (patch.responseStreamingMode === "paragraph" && current.responseStreamingMode === "token") {
+    next = { ...next, responseStreamingMode: "token" };
+  }
+  if (patch.projectSettingsOverrides !== undefined) {
+    const overrides = { ...patch.projectSettingsOverrides };
+    for (const [projectId, override] of Object.entries(overrides)) {
+      const stored =
+        current.projectSettingsOverrides[projectId as ProjectId]?.responseStreamingMode;
+      if (override?.responseStreamingMode === "paragraph" && stored === "token") {
+        overrides[projectId as ProjectId] = { ...override, responseStreamingMode: "token" };
+      }
+    }
+    next = { ...next, projectSettingsOverrides: overrides };
+  }
+  if (patch.providerInstances !== undefined) {
+    const instances = { ...patch.providerInstances };
+    for (const { instanceId, driver } of P3_ONLY_DEFAULT_ENABLED_INSTANCES) {
+      const sent = instances[instanceId];
+      if (
+        !Object.hasOwn(current.providerInstances, instanceId) &&
+        sent !== undefined &&
+        Object.keys(sent).length === 2 &&
+        sent.driver === driver &&
+        sent.enabled === true
+      ) {
+        delete instances[instanceId];
+      }
+    }
+    next = { ...next, providerInstances: instances };
+  }
+  return next;
 }

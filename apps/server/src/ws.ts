@@ -116,7 +116,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as ExowattHarnessConfig from "./exowattHarnessConfig.ts";
 import * as ExowattConnectorAutoConnect from "./exowattConnectorAutoConnect.ts";
 import * as ExowattConnectors from "./exowattConnectors.ts";
-import { readsP3SettingsValues } from "./exowattStockClientSettings.ts"; // exowatt
+import { patchFromStockClient, readsP3SettingsValues } from "./exowattStockClientSettings.ts"; // exowatt
 import * as FeadsBridge from "./feads/FeadsBridge.ts";
 import * as FeadsService from "./feads/FeadsService.ts";
 import * as FluxbotsService from "./fluxbots/FluxbotsService.ts"; // exowatt
@@ -2843,7 +2843,12 @@ export const layerWsRpc = (
                   Effect.provide(deviceHostContext),
                 )
               : undefined;
-            const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            const shownPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            // exowatt: a stock client echoes the upstream-valid values it was shown.
+            const nextPatch =
+              settingsClient.p3SettingsValues === true
+                ? shownPatch
+                : patchFromStockClient(yield* serverSettings.getSettings, shownPatch);
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);

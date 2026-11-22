@@ -7,6 +7,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   EnvironmentId,
   EventId,
@@ -2573,15 +2575,25 @@ it.effect.each([
           }),
       }),
     );
-    const server = yield* RpcServer.makeNoSerialization(RpcGroup.make(WsSubscribeServerConfigRpc), {
-      ...WS_RPC_SERVER_OPTIONS,
-      onFromServer: (response) =>
-        response._tag === "Chunk"
-          ? Effect.forEach(response.values, (value) => Queue.offer(responses, value), {
-              discard: true,
-            })
-          : Effect.void,
-    }).pipe(
+    const updateSettingsRpc = WsRpcGroup.requests.get(WS_METHODS.serverUpdateSettings);
+    if (updateSettingsRpc === undefined) return yield* Effect.die("Missing updateSettings RPC");
+    const server = yield* RpcServer.makeNoSerialization(
+      RpcGroup.make(
+        WsSubscribeServerConfigRpc,
+        updateSettingsRpc as typeof WsSubscribeServerConfigRpc,
+      ),
+      {
+        ...WS_RPC_SERVER_OPTIONS,
+        onFromServer: (response) =>
+          response._tag === "Chunk"
+            ? Effect.forEach(response.values, (value) => Queue.offer(responses, value), {
+                discard: true,
+              })
+            : response._tag === "Exit" && response.exit._tag === "Success"
+              ? Queue.offer(responses, response.exit.value as unknown as ServerConfigStreamEvent)
+              : Effect.void,
+      },
+    ).pipe(
       Effect.provide(
         layerWsRpc(
           {
@@ -2594,7 +2606,10 @@ it.effect.each([
           yield* ServerBrowser.ServerBrowser,
           () => Effect.void,
           settingsClient,
-        ).pipe(Layer.provide(configRpcServices)),
+        ).pipe(
+          Layer.merge(RpcAuthorization.layer([AuthSettingsWriteScope, AuthProvidersManageScope])),
+          Layer.provide(configRpcServices),
+        ),
       ),
     );
     const requestId = RpcMessage.RequestId("config");
@@ -2634,6 +2649,37 @@ it.effect.each([
     } else {
       // P3's real values are exactly what upstream rejects, so the guard can see a regression.
       assert.include(upstreamDecodeIssue(snapshot) ?? "", "responseStreamingMode");
+    }
+    if (client === "stock") {
+      // The mobile app resends a project's whole override set and the whole instance map it was
+      // shown; that echo must not overwrite P3's stored "token" or materialize a Phi entry.
+      const shown = updated.payload.settings;
+      yield* server.write(0, { _tag: "Ack", requestId });
+      // The group types only the config RPC; this request is the update-settings one.
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("echo"),
+        tag: WS_METHODS.serverUpdateSettings,
+        payload: {
+          patch: {
+            responseStreamingMode: shown.responseStreamingMode,
+            projectSettingsOverrides: {
+              [projectId]: { ...shown.projectSettingsOverrides[projectId], defaultAutoPull: true },
+            },
+            providerInstances: shown.providerInstances,
+          },
+        },
+        headers: Headers.empty,
+      } as never);
+      let reply = yield* Queue.take(responses);
+      while ((reply as { type?: unknown }).type !== undefined) reply = yield* Queue.take(responses);
+      const replied = reply as unknown as ServerConfig["settings"];
+      assert.equal(replied.projectSettingsOverrides[projectId]?.responseStreamingMode, "paragraph");
+      const stored = yield* settings.getSettings;
+      assert.equal(stored.responseStreamingMode, "token");
+      assert.equal(stored.projectSettingsOverrides[projectId]?.responseStreamingMode, "token");
+      assert.isTrue(stored.projectSettingsOverrides[projectId]?.defaultAutoPull);
+      assert.isUndefined(stored.providerInstances[phi]);
     }
     yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
   }).pipe(
