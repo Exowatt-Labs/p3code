@@ -85,17 +85,27 @@ describe("settings for stock T3 clients", () => {
   it("an echoed stock view keeps stored P3 values; real changes go through", () => {
     const shown = settingsForStockClient(p3Defaults);
     const echoed = patchFromStockClient(p3Defaults, {
-      responseStreamingMode: shown.responseStreamingMode,
       projectSettingsOverrides: {
         [projectId]: { ...shown.projectSettingsOverrides[projectId], defaultAutoPull: true },
       },
       providerInstances: shown.providerInstances,
     });
-    assert.equal(echoed.responseStreamingMode, "token");
     assert.equal(echoed.projectSettingsOverrides?.[projectId]?.responseStreamingMode, "token");
     assert.isTrue(echoed.projectSettingsOverrides?.[projectId]?.defaultAutoPull);
     assert.deepEqual(echoed.providerInstances, {});
 
+    // Explicit picks of the streaming control, globally and for the project, are honoured.
+    assert.equal(
+      patchFromStockClient(p3Defaults, { responseStreamingMode: "paragraph" })
+        .responseStreamingMode,
+      "paragraph",
+    );
+    assert.equal(
+      patchFromStockClient(p3Defaults, {
+        projectSettingsOverrides: { [projectId]: { responseStreamingMode: "paragraph" } },
+      }).projectSettingsOverrides?.[projectId]?.responseStreamingMode,
+      "paragraph",
+    );
     const changed = patchFromStockClient(p3Defaults, {
       responseStreamingMode: "turn",
       providerInstances: { [phi]: { driver: ProviderDriverKind.make("phi"), enabled: false } },

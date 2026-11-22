@@ -66,26 +66,40 @@ export function settingsForStockClient(settings: ServerSettings): ServerSettings
   };
 }
 
+function changesOtherOverrideKeys(stored: object, sent: object): boolean {
+  const keys = new Set([...Object.keys(stored), ...Object.keys(sent)]);
+  keys.delete("responseStreamingMode");
+  return [...keys].some(
+    (key) =>
+      JSON.stringify((stored as Record<string, unknown>)[key]) !==
+      JSON.stringify((sent as Record<string, unknown>)[key]),
+  );
+}
+
 /**
  * A stock client echoes the values it was shown (the mobile app resends a project's whole
  * override set and the whole `providerInstances` map), so undo the projection before saving:
- * a `"paragraph"` that stands where `"token"` is stored keeps `"token"`, and the synthesized
+ * a project override's echoed `"paragraph"` keeps a stored `"token"`, and the synthesized
  * `{ driver, enabled: true }` entry for an unconfigured P3 default instance is dropped.
  */
 export function patchFromStockClient(
   current: ServerSettings,
   patch: ServerSettingsPatch,
 ): ServerSettingsPatch {
+  // A global write carries only the key the person changed, so its streaming mode is a real
+  // choice and passes through. A project write resends the whole override set: a shown
+  // "paragraph" beside some other changed key is an echo, one with nothing else changed a choice.
   let next = patch;
-  if (patch.responseStreamingMode === "paragraph" && current.responseStreamingMode === "token") {
-    next = { ...next, responseStreamingMode: "token" };
-  }
   if (patch.projectSettingsOverrides !== undefined) {
     const overrides = { ...patch.projectSettingsOverrides };
     for (const [projectId, override] of Object.entries(overrides)) {
-      const stored =
-        current.projectSettingsOverrides[projectId as ProjectId]?.responseStreamingMode;
-      if (override?.responseStreamingMode === "paragraph" && stored === "token") {
+      const storedOverride = current.projectSettingsOverrides[projectId as ProjectId];
+      const stored = storedOverride?.responseStreamingMode;
+      if (
+        override?.responseStreamingMode === "paragraph" &&
+        stored === "token" &&
+        changesOtherOverrideKeys(storedOverride ?? {}, override)
+      ) {
         overrides[projectId as ProjectId] = { ...override, responseStreamingMode: "token" };
       }
     }

@@ -2662,7 +2662,6 @@ it.effect.each([
         tag: WS_METHODS.serverUpdateSettings,
         payload: {
           patch: {
-            responseStreamingMode: shown.responseStreamingMode,
             projectSettingsOverrides: {
               [projectId]: { ...shown.projectSettingsOverrides[projectId], defaultAutoPull: true },
             },
