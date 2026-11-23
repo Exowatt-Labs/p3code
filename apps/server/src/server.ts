@@ -63,6 +63,7 @@ import * as PeerEnvironmentsHttp from "./exowattPeerEnvironments/http.ts";
 import * as PeerInbound from "./exowattPeerEnvironments/PeerInbound.ts";
 // exowatt: a Font Awesome icon per thread, picked when its title lands.
 import * as ExowattThreadIconReactor from "./exowattThreadIcons/ExowattThreadIconReactor.ts";
+import * as ExowattPromptSuggestionReactor from "./exowattPromptSuggestions/ExowattPromptSuggestionReactor.ts";
 import * as ExowattThreadIconStore from "./exowattThreadIcons/ExowattThreadIconStore.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import { fixPath } from "./os-jank.ts";
@@ -778,6 +779,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(
     Layer.provide(ExowattThreadIconReactor.layer),
     Layer.provideMerge(ExowattThreadIconStore.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
+  // exowatt: next-prompt chips after each completed run (Labs → prompt suggestions).
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const reactor = yield* ExowattPromptSuggestionReactor.ExowattPromptSuggestionReactor;
+      yield* reactor.start();
+    }),
+  ).pipe(
+    Layer.provide(ExowattPromptSuggestionReactor.layer),
     Layer.provide(ProjectionStoreV2.layer),
   ),
   // exowatt: feads Agentwatch presence for non-Phi threads (Phi publishes its

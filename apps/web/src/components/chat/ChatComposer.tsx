@@ -52,7 +52,12 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { type FolderDropTarget, folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
@@ -189,7 +194,8 @@ import {
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, useProject } from "~/state/entities";
+import { useScratchProject } from "~/hooks/useScratchProject";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
@@ -285,6 +291,8 @@ import {
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { usePromptSuggestion } from "./usePromptSuggestion";
+import { ComposerPromptChips } from "./ComposerPromptChips";
+import { starterPrompts } from "./exowattPromptChips";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -2311,15 +2319,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
   // Escape dismisses the suggestion so Tab moves focus again.
-  const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
-    environmentId,
-    activeThread,
-    activeThreadRuns,
-  );
+  const {
+    enabled: promptSuggestionsEnabled,
+    suggestion: promptSuggestion,
+    chips: promptSuggestionChips,
+    dismiss: dismissPromptSuggestion,
+  } = usePromptSuggestion(environmentId, activeThread, activeThreadRuns);
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
-  const offeredPromptSuggestion =
+  const promptSuggestionsAllowed =
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -2328,9 +2337,40 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isComposerApprovalState &&
     !activePendingProgress &&
     !projectSelectionRequired &&
-    !showProviderUnavailable
-      ? promptSuggestion
-      : null;
+    !showProviderUnavailable;
+  const offeredPromptSuggestion = promptSuggestionsAllowed ? promptSuggestion : null;
+  // exowatt: one-tap prompt chips: the run's suggestions after a turn, starters in a new thread.
+  const chipsProject = useProject(
+    activeProjectId ? scopeProjectRef(environmentId, activeProjectId) : null,
+  );
+  const { scratchWorkspaceRootFor } = useScratchProject();
+  const [startersDismissed, setStartersDismissed] = useState(false);
+  const showStarterChips =
+    promptSuggestionsEnabled && !activeThread?.latestRun && !startersDismissed;
+  const promptChips =
+    !promptSuggestionsAllowed || !canOperateThread || prompt.length > 0
+      ? []
+      : activeThread?.latestRun
+        ? promptSuggestionChips
+        : showStarterChips
+          ? starterPrompts({
+              projectTitle: chipsProject?.title ?? null,
+              scratch:
+                chipsProject !== null &&
+                isScratchProject(chipsProject, scratchWorkspaceRootFor(chipsProject.environmentId)),
+            })
+          : [];
+  // A lone suggestion stays upstream's Tab ghost text where it shows; several become chips, and
+  // Tab then moves focus to them.
+  const ghostPromptSuggestion = promptChips.length > 1 ? null : offeredPromptSuggestion;
+  const visiblePromptChips = ghostPromptSuggestion === null ? promptChips : [];
+  const sendPromptChip = (text: string) => {
+    if (
+      applyPromptReplacement(0, promptRef.current.length, text, { focusEditorAfterReplace: false })
+    ) {
+      submitCitationAndSend();
+    }
+  };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) =>
     composerCommandKeyHandler({
@@ -2367,7 +2407,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readComposerSnapshot,
       applyPromptReplacement,
       submitComposer,
-      promptSuggestion: offeredPromptSuggestion,
+      promptSuggestion: ghostPromptSuggestion,
       dismissPromptSuggestion,
     })(key, event, isTaskItem);
 
@@ -3387,6 +3427,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
+      {visiblePromptChips.length > 0 ? (
+        <ComposerPromptChips
+          prompts={visiblePromptChips}
+          onPick={sendPromptChip}
+          onDismiss={() =>
+            activeThread?.latestRun ? dismissPromptSuggestion() : setStartersDismissed(true)
+          }
+        />
+      ) : null}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
@@ -3648,10 +3697,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? "Choose a project above to start a thread"
                             : showProviderUnavailable
                               ? "Enable a provider in Settings to send a message"
-                              : (offeredPromptSuggestion ?? DEFAULT_COMPOSER_PLACEHOLDER)
+                              : (ghostPromptSuggestion ?? DEFAULT_COMPOSER_PLACEHOLDER)
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null ? (
+                      ghostPromptSuggestion !== null ? (
                         <span className="ml-2 inline-flex align-[1px]">
                           <Kbd variant="outline">⇥ Tab</Kbd>
                         </span>

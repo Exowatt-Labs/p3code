@@ -282,6 +282,11 @@ interface StoredOrgSignIn {
   readonly appliedDefaultModel?: string;
   /** exowatt: personal-default. The instance `appliedDefaultModel` runs on. */
   readonly appliedDefaultInstanceId?: string;
+  /**
+   * exowatt: P3 already turned on prompt suggestions for this machine's sign-in, so a person who
+   * turns them off keeps them off. Kept across sign-out like `appliedDefaultModel`.
+   */
+  readonly enabledPromptSuggestions?: true;
 }
 
 export interface OrgSignInControllerDeps {
@@ -310,6 +315,8 @@ export interface OrgSignInControllerDeps {
     model: string,
     previousModel: string | null,
   ) => Promise<void>;
+  /** exowatt: switch on next-prompt suggestions; signed-in people get them on by default. */
+  readonly enablePromptSuggestions?: () => Promise<void>;
   readonly randomId: () => string;
   readonly log: (message: string, detail?: Record<string, unknown>) => void;
   /** exowatt: the organization's policy changed; `null` reverts to `BUILT_IN_ORG_POLICY`. */
@@ -742,6 +749,7 @@ export class OrgSignInController {
       ...(this.stored?.appliedDefaultInstanceId === undefined
         ? {}
         : { appliedDefaultInstanceId: this.stored.appliedDefaultInstanceId }),
+      ...(this.stored?.enabledPromptSuggestions === true ? { enabledPromptSuggestions: true } : {}),
     };
     await this.persist();
     this.phase = "setting-up";
@@ -939,6 +947,21 @@ export class OrgSignInController {
       }
     }
 
+    // exowatt: once per machine, so a person's own "off" stays.
+    let enabledPromptSuggestions = stored.enabledPromptSuggestions;
+    if (
+      bootstrap.status === "ready" &&
+      enabledPromptSuggestions !== true &&
+      this.deps.enablePromptSuggestions
+    ) {
+      try {
+        await this.deps.enablePromptSuggestions();
+        enabledPromptSuggestions = true;
+      } catch (cause) {
+        problems.push(`Could not turn on prompt suggestions: ${describe(cause)}`);
+      }
+    }
+
     const credentials = await this.applyCredentials(
       host,
       stored.credentials ?? [],
@@ -1037,6 +1060,7 @@ export class OrgSignInController {
       policy,
       ...(appliedDefaultModel === undefined ? {} : { appliedDefaultModel }),
       ...(appliedDefaultInstanceId === undefined ? {} : { appliedDefaultInstanceId }),
+      ...(enabledPromptSuggestions === true ? { enabledPromptSuggestions } : {}),
     };
     await this.persist();
     await this.publishPolicy();

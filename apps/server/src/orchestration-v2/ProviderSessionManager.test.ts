@@ -3245,6 +3245,75 @@ it.effect(
     }),
 );
 
+// exowatt: generated chips merge with the provider's own suggestion for the same run.
+it.effect("ProviderSessionManagerV2 serves generated prompt chips after the provider's own", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-suggestion-chips");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+      const firstRun = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const secondRun = idAllocator.derive.run({ threadId, ordinal: 2 });
+      const received = yield* Queue.unbounded<OrchestrationV2PromptSuggestion>();
+      yield* manager.subscribePromptSuggestion(threadId).pipe(
+        Stream.runForEach((suggestion) => Queue.offer(received, suggestion)),
+        Effect.forkScoped,
+      );
+      assert.isNull(yield* Queue.take(received));
+
+      // Generated first: the chips alone.
+      yield* manager.offerPromptSuggestions({
+        threadId,
+        runId: firstRun,
+        suggestions: ["Run the tests", "Open the PR"],
+      });
+      assert.deepEqual(yield* Queue.take(received), {
+        runId: firstRun,
+        text: "Run the tests",
+        suggestions: ["Run the tests", "Open the PR"],
+      });
+
+      // The provider's own suggestion for the same run goes first, without a duplicate.
+      yield* Queue.offer(queue!, {
+        type: "prompt_suggestion.updated",
+        driver: CODEX_DRIVER,
+        threadId,
+        runId: firstRun,
+        text: "open the PR",
+      });
+      assert.deepEqual(yield* Queue.take(received), {
+        runId: firstRun,
+        text: "open the PR",
+        suggestions: ["open the PR", "Run the tests"],
+      });
+
+      // A newer run replaces the entry; without chips it is the upstream single suggestion.
+      yield* Queue.offer(queue!, {
+        type: "prompt_suggestion.updated",
+        driver: CODEX_DRIVER,
+        threadId,
+        runId: secondRun,
+        text: "ship it",
+      });
+      assert.deepEqual(yield* Queue.take(received), { runId: secondRun, text: "ship it" });
+    });
+
+    yield* effect.pipe(Effect.scoped, Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+  }),
+);
+
 const openSessionWithBackgroundCommand = (fixtureName: string) =>
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;

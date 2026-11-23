@@ -20,6 +20,7 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateReviewGuide",
   "generateTranscriptionPostProcessing",
   "generateThreadIcon", // exowatt
+  "generatePromptSuggestions", // exowatt
 ]);
 
 const openCodeTextGenerationErrorContext = {

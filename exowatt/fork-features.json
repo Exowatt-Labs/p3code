@@ -2,6 +2,29 @@
   "$comment": "P3 features that upstream merges must not drop silently. Checked by exowatt/check-fork-features.mjs on every PR (pr-check step fork-features). Each anchor is a file plus strings that prove the feature is still imported and mounted. Retiring a feature = move it to 'retired' with the PR and who decided. See docs/internals/exowatt-delta.md (Rebase checklist).",
   "features": [
     {
+      "id": "prompt-suggestion-chips",
+      "title": "3-4 one-tap next-prompt chips after each turn (any provider, small model), starters in new threads",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/chat/ChatComposer.tsx",
+          "contains": ["import { ComposerPromptChips }", "<ComposerPromptChips"]
+        },
+        {
+          "file": "apps/server/src/server.ts",
+          "contains": ["ExowattPromptSuggestionReactor.layer"]
+        },
+        {
+          "file": "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+          "contains": ["offerPromptSuggestions: ({ threadId, runId, suggestions })"]
+        },
+        {
+          "file": "apps/server/src/orgSignIn/OrgSignIn.ts",
+          "contains": ["enablePromptSuggestions:"]
+        }
+      ],
+      "pr": "#350"
+    },
+    {
       "id": "composer-context-ring",
       "title": "Context-window ring beside Send (hover: usage, cost, prompt cache, Compact)",
       "anchors": [
