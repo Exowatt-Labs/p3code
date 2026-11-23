@@ -31,7 +31,7 @@ import { Textarea } from "../ui/textarea";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ExowattBotStatusDot } from "./ExowattSidebarBots";
-import { exowattFailedChatThreadId } from "./exowattSidebarBots";
+import { exowattFailedChatThreadId } from "./exowattSidebarBotsLogic";
 
 const MESSAGES_REFRESH_MS = 10_000;
 

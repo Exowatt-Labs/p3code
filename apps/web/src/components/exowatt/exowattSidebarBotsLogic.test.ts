@@ -7,7 +7,7 @@ import {
   exowattNormalizePinnedBots,
   exowattPinnedBotRows,
   exowattTogglePinnedBot,
-} from "./exowattSidebarBots";
+} from "./exowattSidebarBotsLogic";
 
 const bot = (id: string): ExowattFluxbotsBot => ({
   id,

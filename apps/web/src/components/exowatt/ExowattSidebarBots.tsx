@@ -31,7 +31,7 @@ import {
   exowattCanPinBot,
   exowattPinnedBotRows,
   exowattTogglePinnedBot,
-} from "./exowattSidebarBots";
+} from "./exowattSidebarBotsLogic";
 
 const STATUS_DOT: Record<ExowattBotStatusTone, string> = {
   busy: "bg-info",
