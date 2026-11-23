@@ -78,7 +78,7 @@ export class ExowattPromptSuggestionReactor extends Context.Service<
   }
 >()("t3/exowattPromptSuggestions/ExowattPromptSuggestionReactor") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
