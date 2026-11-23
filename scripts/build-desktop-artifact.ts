@@ -4032,7 +4032,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     license: "MIT",
     // Required by the .deb control file.
     homepage: "https://github.com/Exowatt-Labs/p3code",
-    author: "T3 Tools",
+    // electron-builder derives the macOS About copyright (NSHumanReadableCopyright) from this.
+    author: "Exowatt",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,
