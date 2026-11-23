@@ -684,9 +684,10 @@ export const ClientSettingsFields = Schema.Struct({
   ),
   // Phi's MCP connection notices ("✓ MCP connected — …") in the chat timeline.
   "exowatt.phiMcpNotices": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  // exowatt: the FluxBots "Bots" sidebar section. Off by default; pins are bot ids, at most two
-  // shown (a longer stored list is trimmed on read rather than failing the whole decode).
-  "exowatt.fluxbotsSidebar": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // exowatt: the FluxBots "Bots" sidebar section. On by default, so everyone sees "Connect
+  // FluxBots" until a token is set; pins are bot ids, at most two shown (a longer stored list is
+  // trimmed on read rather than failing the whole decode).
+  "exowatt.fluxbotsSidebar": Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   "exowatt.fluxbotsPinnedBots": Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),

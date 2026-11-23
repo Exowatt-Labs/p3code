@@ -1,7 +1,7 @@
 /**
- * exowatt: the "Bots" sidebar section (off by default, `exowatt.fluxbotsSidebar`). Up to two pinned
+ * exowatt: the "Bots" sidebar section (on by default, `exowatt.fluxbotsSidebar`). Up to two pinned
  * FluxBots with a count of what each is waiting on; a row opens `/bots/$botId`. Every request
- * lives under the enabled branch, so a client that never turns it on asks FluxBots nothing.
+ * lives under the enabled branch, so a client that turns it off asks FluxBots nothing.
  */
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";

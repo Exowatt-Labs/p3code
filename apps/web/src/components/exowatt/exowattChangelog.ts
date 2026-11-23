@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "Bots are in the sidebar for everyone now. Click Connect FluxBots, paste your Lightspeed token, then pin up to two bots to chat with them. Turn it off in Settings › Sharing & access › FluxBots.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2244",
