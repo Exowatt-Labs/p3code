@@ -103,7 +103,7 @@ setup_toolchain() {
 # --- Signing (optional) ---------------------------------------------------------------------
 SIGNED=false
 if [ -f "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ] &&
-  { [ -n "${CSC_LINK:-}" ] ||
+  { { [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; } ||
     security find-identity -v -p codesigning 2>/dev/null | grep -q '"Developer ID Application: '; }; then
   SIGNED=true
 elif [ -n "${CSC_LINK:-}${APPLE_API_KEY:-}" ]; then
@@ -122,7 +122,8 @@ build_dmg() { # version
     xcrun notarytool submit "${DMG}" --key "${APPLE_API_KEY}" --key-id "${APPLE_API_KEY_ID}" \
       --issuer "${APPLE_API_ISSUER}" --wait --timeout 1h
     xcrun stapler staple "${DMG}"
-    spctl -a -vv -t install "${DMG}"
+    # A DMG is assessed by its own signature (the install policy is for .pkg installers).
+    spctl -a -vv -t open --context context:primary-signature "${DMG}"
   fi
 }
 

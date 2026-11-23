@@ -192,12 +192,15 @@ it("signs, notarizes and staples only with a Developer ID and notary credentials
     script,
     'if [ -f "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ] &&',
   );
-  assert.include(script, '[ -n "${CSC_LINK:-}" ] ||');
+  assert.include(script, '{ { [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; } ||');
   assert.include(script, '"Developer ID Application: ');
   assert.include(script, 'T3CODE_DESKTOP_SIGNED="${SIGNED}" T3CODE_DESKTOP_DMG_ONLY=true');
   assert.notInclude(script, "T3CODE_DESKTOP_SIGNED=false");
   before('xcrun notarytool submit "${DMG}"', 'xcrun stapler staple "${DMG}"');
-  before('xcrun stapler staple "${DMG}"', 'spctl -a -vv -t install "${DMG}"');
+  before(
+    'xcrun stapler staple "${DMG}"',
+    'spctl -a -vv -t open --context context:primary-signature "${DMG}"',
+  );
   // The DMG check builds (and signs) the same way, so a signed DMG can be checked unpublished.
   before("build_dmg() {", 'build_dmg "0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER}"');
   assert.include(script, '"${PHI_VERSION}" "${SIGNED}" > "${TAP}/Casks/p3-code.rb"');
