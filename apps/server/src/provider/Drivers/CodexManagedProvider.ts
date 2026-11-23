@@ -303,6 +303,18 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
             }),
           ),
       ),
+    // exowatt: next-prompt chips.
+    generatePromptSuggestions: (value) =>
+      protect(
+        "generatePromptSuggestions",
+        nativeGeneration.generatePromptSuggestions?.(value) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generatePromptSuggestions",
+              detail: "Codex text generation cannot suggest prompts.",
+            }),
+          ),
+      ),
   };
   return {
     instanceId,

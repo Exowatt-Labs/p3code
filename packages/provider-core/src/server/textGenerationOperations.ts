@@ -8,6 +8,10 @@ import { extractJsonObject } from "@t3tools/shared/schemaJson";
 import type { ProviderTextGeneration } from "./textGeneration.ts";
 import { buildThreadIconPrompt } from "./exowattThreadIconPrompt.ts";
 import {
+  buildPromptSuggestionsPrompt,
+  sanitizePromptSuggestions,
+} from "./exowattPromptSuggestions.ts";
+import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
@@ -33,6 +37,8 @@ export interface Request<S extends Schema.Top> {
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
   readonly investigate?: { readonly timeoutMs: number } | undefined;
+  /** exowatt: a tiny helper call; a runner may skip project context (AGENTS.md, skills, memory). */
+  readonly bare?: boolean | undefined;
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
@@ -208,6 +214,20 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     return { icon: generated.icon };
   });
 
+  // exowatt: next-prompt chips (see exowattPromptSuggestions.ts).
+  const generatePromptSuggestions: NonNullable<
+    ProviderTextGeneration["generatePromptSuggestions"]
+  > = Effect.fn(`${name}.generatePromptSuggestions`)(function* (input) {
+    const generated = yield* run({
+      operation: "generatePromptSuggestions",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      bare: true,
+      ...buildPromptSuggestionsPrompt(input),
+    });
+    return { suggestions: sanitizePromptSuggestions(generated.suggestions) };
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -216,5 +236,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     generateReviewGuide,
     generateTranscriptionPostProcessing,
     generateThreadIcon,
+    generatePromptSuggestions,
   } satisfies ProviderTextGeneration;
 }

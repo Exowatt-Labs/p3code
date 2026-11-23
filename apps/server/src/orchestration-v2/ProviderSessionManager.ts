@@ -18,6 +18,7 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
+  type RunId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -97,6 +98,36 @@ type ProviderRetryItem = ProviderErrorItem & {
 };
 /** Suggestions outlive their sessions, so keep only the most recently updated threads. */
 const MAX_PROMPT_SUGGESTIONS = 256;
+/** exowatt: one run's provider suggestion and generated chips, merged when served. */
+interface StoredPromptSuggestion {
+  readonly runId: RunId;
+  readonly native?: string;
+  readonly generated?: ReadonlyArray<string>;
+}
+const MAX_PROMPT_SUGGESTION_CHIPS = 4;
+
+/** The wire suggestion: the provider's own first, then generated ones it does not repeat. */
+function servedPromptSuggestion(
+  stored: StoredPromptSuggestion,
+): NonNullable<OrchestrationV2PromptSuggestion> | null {
+  const seen = new Set<string>();
+  const chips: string[] = [];
+  for (const text of [stored.native, ...(stored.generated ?? [])]) {
+    const key = text?.trim().toLowerCase();
+    if (text === undefined || !key || seen.has(key)) continue;
+    seen.add(key);
+    chips.push(text);
+  }
+  const [first] = chips;
+  if (first === undefined) return null;
+  return stored.generated === undefined
+    ? { runId: stored.runId, text: first }
+    : {
+        runId: stored.runId,
+        text: first,
+        suggestions: chips.slice(0, MAX_PROMPT_SUGGESTION_CHIPS),
+      };
+}
 const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "starting",
@@ -283,6 +314,12 @@ export interface ProviderSessionManagerV2Shape {
   readonly subscribePromptSuggestion: (
     threadId: ThreadId,
   ) => Stream.Stream<OrchestrationV2PromptSuggestion>;
+  /** exowatt: generated next prompts for a completed run, shown after the provider's own. */
+  readonly offerPromptSuggestions: (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+    readonly suggestions: ReadonlyArray<string>;
+  }) => Effect.Effect<void>;
 }
 
 export class ProviderSessionManagerV2 extends Context.Service<
@@ -443,8 +480,25 @@ export const layerWithOptions = (
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
-        ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>
+        ReadonlyMap<ThreadId, StoredPromptSuggestion>
       >(new Map());
+      // A newer run replaces the entry; the same run's provider and generated halves merge.
+      const putPromptSuggestion = (
+        threadId: ThreadId,
+        runId: RunId,
+        patch: Pick<StoredPromptSuggestion, "native" | "generated">,
+      ) =>
+        SubscriptionRef.update(promptSuggestionStore, (current) => {
+          const previous = current.get(threadId);
+          const next = new Map(current);
+          next.delete(threadId);
+          next.set(threadId, { ...(previous?.runId === runId ? previous : {}), runId, ...patch });
+          for (const key of next.keys()) {
+            if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
+            next.delete(key);
+          }
+          return next;
+        });
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -2772,18 +2826,8 @@ export const layerWithOptions = (
               return commandOutput.append(nativeEvent);
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
-              return SubscriptionRef.update(promptSuggestionStore, (current) => {
-                const next = new Map(current);
-                next.delete(nativeEvent.threadId);
-                next.set(nativeEvent.threadId, {
-                  runId: nativeEvent.runId,
-                  text: nativeEvent.text,
-                });
-                for (const threadId of next.keys()) {
-                  if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                  next.delete(threadId);
-                }
-                return next;
+              return putPromptSuggestion(nativeEvent.threadId, nativeEvent.runId, {
+                native: nativeEvent.text,
               });
             }
             const tracked = retryStalls.track(nativeEvent);
@@ -3441,7 +3485,9 @@ export const layerWithOptions = (
         subscribePromptSuggestion: (threadId) =>
           SubscriptionRef.changes(promptSuggestionStore).pipe(
             Stream.map((suggestions) => suggestions.get(threadId) ?? null),
+            // Before serving: the stored entry keeps its identity until this thread's changes.
             Stream.changes,
+            Stream.map((stored) => (stored === null ? null : servedPromptSuggestion(stored))),
             Stream.mapEffect((suggestion) =>
               suggestion === null
                 ? Effect.succeed(null)
@@ -3452,6 +3498,8 @@ export const layerWithOptions = (
             ),
             Stream.changes,
           ),
+        offerPromptSuggestions: ({ threadId, runId, suggestions }) =>
+          putPromptSuggestion(threadId, runId, { generated: suggestions }),
       } satisfies ProviderSessionManagerV2Shape);
     }),
   );

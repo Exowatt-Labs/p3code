@@ -581,10 +581,12 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "prompt-suggestions-beta",
-    title: "Suggest next prompt",
+    title: "Suggest next prompts",
     to: "/settings/labs",
     scope: "environment",
-    searchTerms: ["beta tab autocomplete predict next message claude codex ghost text"],
+    searchTerms: [
+      "beta tab autocomplete predict next message claude codex phi ghost text chips starters",
+    ],
   },
   {
     id: "simlock-hosts",

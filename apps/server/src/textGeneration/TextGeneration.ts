@@ -50,7 +50,8 @@ type TextGenerationOp =
   | "generateThreadTitle"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing"
-  | "generateThreadIcon";
+  | "generateThreadIcon"
+  | "generatePromptSuggestions";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -246,6 +247,25 @@ export const make = Effect.gen(function* () {
               ),
       );
     }),
+    // exowatt: next-prompt chips, routed like thread icons.
+    generatePromptSuggestions: Effect.fn("TextGeneration.generatePromptSuggestions")(
+      function (input) {
+        return generate(
+          "generatePromptSuggestions",
+          input.modelSelection,
+          null,
+          (textGeneration, modelSelection) =>
+            textGeneration.generatePromptSuggestions
+              ? textGeneration.generatePromptSuggestions({ ...input, modelSelection })
+              : Effect.fail(
+                  new TextGenerationError({
+                    operation: "generatePromptSuggestions",
+                    detail: `Provider instance '${modelSelection.instanceId}' cannot suggest prompts.`,
+                  }),
+                ),
+        );
+      },
+    ),
   });
 });
 

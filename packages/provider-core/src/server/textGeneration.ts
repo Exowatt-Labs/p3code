@@ -128,6 +128,19 @@ export interface ThreadIconGenerationResult {
   icon: ExowattThreadIconName;
 }
 
+// exowatt: next-prompt chips after a turn (`exowattPromptSuggestions.ts`).
+export interface PromptSuggestionsGenerationInput {
+  cwd: string;
+  projectTitle?: string | undefined;
+  userMessage: string;
+  assistantMessage: string;
+  modelSelection: ModelSelection;
+}
+
+export interface PromptSuggestionsGenerationResult {
+  suggestions: ReadonlyArray<string>;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -161,4 +174,9 @@ export interface ProviderTextGeneration {
   readonly generateThreadIcon?: (
     input: ThreadIconGenerationInput,
   ) => Effect.Effect<ThreadIconGenerationResult, TextGenerationError>;
+
+  /** exowatt: 3–4 next prompts after a turn. Optional like `generateThreadIcon`. */
+  readonly generatePromptSuggestions?: (
+    input: PromptSuggestionsGenerationInput,
+  ) => Effect.Effect<PromptSuggestionsGenerationResult, TextGenerationError>;
 }

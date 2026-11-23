@@ -7,6 +7,7 @@ import { useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { announcedRun } from "@t3tools/client-runtime/state/thread-activity-announcement";
+import { promptSuggestionChips } from "./exowattPromptChips";
 
 // Dismissed suggestions, keyed by environment and run, shared by every mounted composer and kept
 // across remounts. Run ids derive from thread ids, which can repeat across environments.
@@ -50,20 +51,26 @@ export function offeredPromptSuggestion<Suggestion extends { readonly runId: Run
 
 /**
  * The provider's predicted next prompt, while the run that produced it is the thread's latest
- * completed run and Escape has not dismissed it.
+ * completed run and Escape has not dismissed it. exowatt: `chips` holds every suggestion for
+ * one-tap sending, on touch devices too, and `enabled` gates the new-thread starters.
  */
 export function usePromptSuggestion(
   environmentId: EnvironmentId,
   thread: Thread | undefined,
   runs: ReadonlyArray<OrchestrationV2Run>,
-): { readonly suggestion: string | null; readonly dismiss: () => void } {
+): {
+  readonly enabled: boolean;
+  readonly suggestion: string | null;
+  readonly chips: ReadonlyArray<string>;
+  readonly dismiss: () => void;
+} {
   // Older servers decode the missing setting as false, so true also proves the method exists.
   const enabled = useServerConfigs().get(environmentId)?.settings.promptSuggestionsEnabled === true;
-  // Tab is the only way to accept one, so skip devices with no mouse or trackpad at all.
+  // Tab accepts the ghost text, so skip it on devices with no mouse or trackpad at all.
   const hasFinePointer = useMediaQuery("(any-pointer: fine)");
   const { data } = useEnvironmentQuery(
     // A local draft has no run, and so no suggestion, until its first send.
-    enabled && hasFinePointer && thread?.latestRun
+    enabled && thread?.latestRun
       ? orchestrationEnvironment.v2.promptSuggestion({
           environmentId,
           input: { threadId: thread.id },
@@ -72,9 +79,12 @@ export function usePromptSuggestion(
   );
   const dismissed = useSyncExternalStore(subscribeDismissed, readDismissed);
   const offered = offeredPromptSuggestion(data, thread?.latestRun, runs);
+  const visible =
+    offered && !dismissed.has(dismissKey(environmentId, offered.runId)) ? offered : null;
   return {
-    suggestion:
-      offered && !dismissed.has(dismissKey(environmentId, offered.runId)) ? offered.text : null,
+    enabled,
+    suggestion: hasFinePointer && visible ? visible.text : null,
+    chips: promptSuggestionChips(visible),
     dismiss: () => {
       if (offered === null) return;
       dismissedKeys = new Set(dismissedKeys).add(dismissKey(environmentId, offered.runId));

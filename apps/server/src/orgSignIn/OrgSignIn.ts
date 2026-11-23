@@ -174,6 +174,9 @@ const make = Effect.gen(function* () {
           );
         }),
       ),
+    // exowatt: people who sign in with P3 Cloud get next-prompt chips on by default.
+    enablePromptSuggestions: () =>
+      runPromise(settings.updateSettings({ promptSuggestionsEnabled: true })).then(() => undefined),
     randomId: () => NodeCrypto.randomUUID(),
     setPolicy: (policy) =>
       Option.isNone(orgPolicy) ? Promise.resolve() : runPromise(orgPolicy.value.set(policy)),

@@ -1458,6 +1458,43 @@ describe("OrgSignInController", () => {
     expect(applied()).toBe("acme/haiku");
   });
 
+  // exowatt: next-prompt chips are on by default for people who sign in with P3 Cloud.
+  it("turns on prompt suggestions once per machine, and never while access is pending", async () => {
+    const enabled: string[] = [];
+    const pending = await makeHarness();
+    fake.tier = "staff";
+    const pendingController = new OrgSignInController({
+      ...pending.deps,
+      enablePromptSuggestions: async () => {
+        enabled.push("pending");
+      },
+    });
+    await signIn({ ...pending, controller: pendingController });
+    expect(enabled).toEqual([]);
+    pendingController.dispose();
+
+    fake.tier = "engineer";
+    const harness = await makeHarness();
+    const controller = new OrgSignInController({
+      ...harness.deps,
+      enablePromptSuggestions: async () => {
+        enabled.push("ready");
+      },
+    });
+    await signIn({ ...harness, controller });
+    expect(enabled).toEqual(["ready"]);
+    expect(JSON.parse(harness.saved.value!)).toMatchObject({ enabledPromptSuggestions: true });
+
+    // A person who then turns them off keeps them off: later syncs and a new sign-in skip it.
+    await controller.refresh();
+    await controller.signOut();
+    await controller.start();
+    await waitFor(controller, settled);
+    expect(controller.status().phase).toBe("ready");
+    expect(enabled).toEqual(["ready"]);
+    controller.dispose();
+  });
+
   it("applies the organization's default once to a sign-in stored before P3 recorded it", async () => {
     const first = await makeHarness();
     await signIn(first);

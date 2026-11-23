@@ -32,6 +32,8 @@ const piTurnErrorDetail = (errorMessage: string | undefined) => {
 export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* (
   piSettings: PiSettings,
   environment: NodeJS.ProcessEnv = process.env,
+  /** exowatt: flags that drop project context for `bare` requests; the flavor knows which it has. */
+  bareLaunchArgs: ReadonlyArray<string> = [],
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -79,7 +81,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
       });
       const connection = yield* makePiRpcConnection({
         command: piSettings.binaryPath || "pi",
-        args: launch.args,
+        args: request.bare === true ? [...launch.args, ...bareLaunchArgs] : launch.args,
         cwd,
         env: launch.env,
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));

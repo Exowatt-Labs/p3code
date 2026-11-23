@@ -300,6 +300,7 @@ it.effect(
           otherWorkingThreads: () => Effect.succeed([]),
           releaseUnlessBusy: () => Effect.succeed(true),
           subscribePromptSuggestion: () => Stream.empty,
+          offerPromptSuggestions: () => Effect.void,
         }),
       );
       const layerControl = ProviderTurnControlService.layer.pipe(

@@ -541,7 +541,15 @@ export const PhiDriver: ProviderDriver<PhiSettings, PhiDriverEnv> = {
     const orchestrationAdapter = withAllowedPhiModels(phiAdapter, (selection) =>
       phiTurnSelection(selection, serverSettings?.managedPolicy, activeModel, offeredModels),
     );
-    const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv);
+    // exowatt: prompt-suggestion calls skip AGENTS.md, skills, memory and thinking: measured
+    // ~1.3k prompt tokens and ~1.5 s on Haiku, against ~12k tokens and ~13 s without.
+    const textGeneration = yield* makePiTextGeneration(effectiveConfig, processEnv, [
+      "--no-context-files",
+      "--no-skills",
+      "--no-memory",
+      "--thinking",
+      "off",
+    ]);
 
     const checkProvider = checkPiProviderStatus(effectiveConfig, processEnv, cwd, flavor).pipe(
       Effect.map((snapshot) => stampIdentity(withPhiRecommendation(snapshot))),
