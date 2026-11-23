@@ -1,23 +1,29 @@
 #!/usr/bin/env bash
-# P3 Code release on Roadrunner's macOS agent (.woodpecker/release.yaml). The only release path:
-# the GitHub Actions exowatt-release/p3-notify workflows were deleted 2026-11-10.
+# P3 Code release on a Mac: Roadrunner's macOS agent (.woodpecker/release.yaml), GitHub Actions
+# (.github/workflows/exowatt-release.yml, while Roadrunner has no macOS agent) or by hand.
 #
 # A push to exowatt/main builds the merged HEAD on its current upstream base. A manual pipeline
 # builds exowatt/main's HEAD, or with UPSTREAM_TAG=<tag> rebases the patch stack onto that
-# upstream tag first (FORCE=true rebuilds a stack already on it). Publishes an unsigned arm64
-# DMG + the P3 server tarball as a GitHub Release, bumps Exowatt-Labs/homebrew-exowatt, and
-# reports to p3-watch (#p3-code Slack).
+# upstream tag first (FORCE=true rebuilds a stack already on it). Publishes an arm64 DMG + the
+# P3 server tarball as a GitHub Release, bumps Exowatt-Labs/homebrew-exowatt, and reports to
+# p3-watch (#p3-code Slack).
 #
 # Env (Woodpecker): CI_* ; secrets GH_TOKEN (exowatt-woodpecker-bot), EXOWATT_MAIN_DEPLOY_KEY
-# (deploy key, bypasses the exowatt/main ruleset), P3_WATCH_EVENT_SECRET.
+# (deploy key, bypasses the exowatt/main ruleset), P3_WATCH_EVENT_SECRET. Optional: TAP_TOKEN
+# (pushes the cask; default GH_TOKEN), RUN_ID/RUN_URL (default: the Woodpecker pipeline).
+#
+# Signing: with a Developer ID Application identity (CSC_LINK + CSC_KEY_PASSWORD, or one in the
+# keychain) and App Store Connect API credentials (APPLE_API_KEY = path to the .p8,
+# APPLE_API_KEY_ID, APPLE_API_ISSUER), the app and DMG are signed, notarized and stapled.
+# Without both, the build is unsigned (ad-hoc) as before and the cask strips quarantine.
 set -euo pipefail
 
 UPSTREAM_REPO=pingdotgg/t3code
 TAP_REPO=Exowatt-Labs/homebrew-exowatt
 REPO="${CI_REPO:-Exowatt-Labs/p3code}"
 NODE_VERSION="$(jq -r .engines.node package.json)"
-RUN_ID="roadrunner-${CI_PIPELINE_NUMBER}"
-RUN_URL="https://cicd.apps.exowatt.com/pipelines/${CI_REPO_ID:-369}/${CI_PIPELINE_NUMBER}"
+RUN_ID="${RUN_ID:-roadrunner-${CI_PIPELINE_NUMBER}}"
+RUN_URL="${RUN_URL:-https://cicd.apps.exowatt.com/pipelines/${CI_REPO_ID:-369}/${CI_PIPELINE_NUMBER}}"
 REQUESTED_TAG="${UPSTREAM_TAG:-}"
 FORCE="${FORCE:-false}"
 GH_URL="https://x-access-token:${GH_TOKEN:-}@github.com/${REPO}.git"
@@ -94,14 +100,40 @@ setup_toolchain() {
   pnpm install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
 }
 
-# DMG_CHECK=1 (.woodpecker/dmg-check.yaml): build the checked-out commit's DMG, publish nothing.
+# --- Signing (optional) ---------------------------------------------------------------------
+SIGNED=false
+if [ -f "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ] &&
+  { { [ -n "${CSC_LINK:-}" ] && [ -n "${CSC_KEY_PASSWORD:-}" ]; } ||
+    security find-identity -v -p codesigning 2>/dev/null | grep -q '"Developer ID Application: '; }; then
+  SIGNED=true
+elif [ -n "${CSC_LINK:-}${APPLE_API_KEY:-}" ]; then
+  echo "warning: signing needs a Developer ID identity and APPLE_API_KEY/_ID/ISSUER; building unsigned." >&2
+fi
+echo "Developer ID signed: ${SIGNED}"
+
+# Builds the arm64 DMG into $DMG; a signed build is notarized and stapled, app and DMG.
+build_dmg() { # version
+  T3CODE_DESKTOP_SIGNED="${SIGNED}" T3CODE_DESKTOP_DMG_ONLY=true T3CODE_DESKTOP_VERSION="$1" \
+    T3CODE_DESKTOP_VERBOSE=true pnpm exec vp run dist:desktop:dmg:arm64
+  DMG="$(find . -name '*.dmg' -not -path '*/node_modules/*' -not -path './.rr-tools/*' | head -1)"
+  [ -n "${DMG}" ] || { echo "No DMG produced by the build." >&2; exit 1; }
+  if [ "${SIGNED}" = true ]; then
+    # electron-builder notarized and stapled the app and signed the DMG; the DMG gets its own ticket.
+    xcrun notarytool submit "${DMG}" --key "${APPLE_API_KEY}" --key-id "${APPLE_API_KEY_ID}" \
+      --issuer "${APPLE_API_ISSUER}" --wait --timeout 1h
+    xcrun stapler staple "${DMG}"
+    # A DMG is assessed by its own signature (the install policy is for .pkg installers).
+    spctl -a -vv -t open --context context:primary-signature "${DMG}"
+  fi
+}
+
+# DMG_CHECK=1 (.woodpecker/dmg-check.yaml, exowatt-release.yml dmg_check): build the checked-out
+# commit's DMG, publish nothing.
 if [ "${DMG_CHECK:-}" = 1 ]; then
   trap - EXIT
   setup_toolchain
-  T3CODE_DESKTOP_SIGNED=false T3CODE_DESKTOP_DMG_ONLY=true \
-    T3CODE_DESKTOP_VERSION="0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER}" T3CODE_DESKTOP_VERBOSE=true \
-    pnpm exec vp run dist:desktop:dmg:arm64
-  find . -name '*.dmg' -not -path '*/node_modules/*' -not -path './.rr-tools/*' -exec ls -la {} +
+  build_dmg "0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER}"
+  ls -la "${DMG}"
   exit 0
 fi
 
@@ -196,8 +228,7 @@ else
   CHANGED=true
 fi
 
-T3CODE_DESKTOP_SIGNED=false T3CODE_DESKTOP_DMG_ONLY=true T3CODE_DESKTOP_VERSION="${RELVER}" \
-  T3CODE_DESKTOP_VERBOSE=true pnpm exec vp run dist:desktop:dmg:arm64
+build_dmg "${RELVER}"
 
 # An upstream rebase must be persisted before publication.
 if [ "${CI_PIPELINE_EVENT}" != push ] && { [ "${REBASED}" = true ] || [ "${CHANGED}" = true ]; }; then
@@ -206,8 +237,6 @@ if [ "${CI_PIPELINE_EVENT}" != push ] && { [ "${REBASED}" = true ] || [ "${CHANG
 fi
 
 # --- Publish ---------------------------------------------------------------------------------
-DMG="$(find . -name '*.dmg' -not -path '*/node_modules/*' -not -path './.rr-tools/*' | head -1)"
-[ -n "${DMG}" ] || { echo "No DMG produced by the build." >&2; exit 1; }
 OUT="P3-Code-${RELVER}-arm64.dmg"
 cp "${DMG}" "${OUT}"
 SHA256="$(shasum -a 256 "${OUT}" | awk '{print $1}')"
@@ -225,14 +254,15 @@ PHI_VERSION="$(node exowatt/check-phi-floor.mjs --print)"
 # Tag the built checkout (including an unpushed changelog commit), not the branch's newer HEAD.
 git tag "v${RELVER}" HEAD
 git push -q "${GH_URL}" "refs/tags/v${RELVER}"
+if [ "${SIGNED}" = true ]; then BUILD_KIND="Developer ID signed and notarized"; else BUILD_KIND="Unsigned"; fi
 gh release create "v${RELVER}" "${ASSETS[@]}" --verify-tag --title "P3 Code ${RELVER}" \
   --notes "$(printf '%s\n\n%s' \
-    "Based on upstream ${TAG}. Unsigned internal build; install via the Exowatt Homebrew tap. The P3-Code-server tarball is the server build the desktop installs on SSH remote hosts." \
+    "Based on upstream ${TAG}. ${BUILD_KIND} internal build; install via the Exowatt Homebrew tap. The P3-Code-server tarball is the server build the desktop installs on SSH remote hosts." \
     "Built for Phi v${PHI_VERSION}. An older Phi is updated automatically on launch; nothing to do by hand.")"
 
 TAP="${TOOLS}/tap"
-git clone -q "https://x-access-token:${GH_TOKEN}@github.com/${TAP_REPO}.git" "${TAP}"
-./exowatt/render-cask.sh "${RELVER}" "${SHA256}" "${PHI_VERSION}" > "${TAP}/Casks/p3-code.rb"
+git clone -q "https://x-access-token:${TAP_TOKEN:-${GH_TOKEN}}@github.com/${TAP_REPO}.git" "${TAP}"
+./exowatt/render-cask.sh "${RELVER}" "${SHA256}" "${PHI_VERSION}" "${SIGNED}" > "${TAP}/Casks/p3-code.rb"
 git -C "${TAP}" add Casks/p3-code.rb
 git -C "${TAP}" -c user.name=exowatt-t3-bot -c user.email=software@exowatt.com commit -q -m "t3-code-exowatt ${RELVER}"
 git -C "${TAP}" push -q

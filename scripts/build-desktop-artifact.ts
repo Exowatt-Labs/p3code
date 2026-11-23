@@ -2935,6 +2935,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "P3 Code lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
           "P3 Code lets commands run by terminals and coding agents use the microphone.",
+        // Exowatt: the Developer ID build's hardened runtime asks before an agent's osascript
+        // controls another app, and macOS shows that prompt only with a purpose string.
+        NSAppleEventsUsageDescription:
+          "P3 Code lets commands run by terminals and coding agents control other apps.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
@@ -2983,6 +2987,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ],
       iconSize: 120,
       iconTextSize: 12,
+      // Exowatt: release.sh notarizes and staples the DMG itself, so it carries the signature too.
+      ...(signed ? { sign: true } : {}),
     };
   }
 
@@ -3961,8 +3967,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
 
+  // Exowatt: without a provisioning profile a signed build is a plain Developer ID build (no
+  // passkey entitlements), signed with apps/desktop/resources/entitlements.mac.plist.
   const configuredMacPasskeySigning =
-    options.platform === "mac" && options.signed
+    options.platform === "mac" &&
+    options.signed &&
+    loadRepoEnv({ repoRoot }).T3CODE_MACOS_PROVISIONING_PROFILE?.trim()
       ? yield* Effect.try({
           try: () => resolveMacPasskeySigningConfiguration(loadRepoEnv({ repoRoot })),
           catch: MacPasskeySigningConfigurationResolutionError.fromCause,
