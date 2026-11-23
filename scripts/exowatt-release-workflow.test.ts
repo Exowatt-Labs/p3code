@@ -7,8 +7,9 @@ import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 
-// The P3 release runs on Roadrunner (Woodpecker, macOS agent): .woodpecker/release.yaml runs
-// exowatt/release.sh. The GitHub Actions exowatt-release workflow was deleted 2026-11-10.
+// The P3 release body is exowatt/release.sh: run by Roadrunner (Woodpecker, macOS agent,
+// .woodpecker/release.yaml) or, while Roadrunner has no macOS agent, by the manual GitHub Actions
+// workflow .github/workflows/exowatt-release.yml, which also holds the Developer ID secrets.
 
 interface WhenClause {
   readonly event: string;
@@ -140,10 +141,7 @@ it("stamps one version into the bundle, changelog, release and cask", () => {
     script,
     'git commit -q --no-verify --allow-empty -m "exowatt: upstream rebase ${TAG} [skip release]"',
   );
-  before(
-    "scripts/exowatt-changelog-finalize.ts",
-    'T3CODE_DESKTOP_SIGNED=false T3CODE_DESKTOP_DMG_ONLY=true T3CODE_DESKTOP_VERSION="${RELVER}"',
-  );
+  before("scripts/exowatt-changelog-finalize.ts", 'build_dmg "${RELVER}"');
   assert.include(
     script,
     "--filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...",
@@ -185,4 +183,74 @@ itWithPipelines("keeps a publish-nothing DMG check on the macOS agent", () => {
   assert.deepStrictEqual(dmg.labels, { platform: "darwin/arm64", tier: "macos" });
   assert.deepStrictEqual(dmg.when, [{ event: "manual", evaluate: 'DMG_CHECK == "1"' }]);
   before('if [ "${DMG_CHECK:-}" = 1 ]; then', "git fetch -q");
+});
+
+it("signs, notarizes and staples only with a Developer ID and notary credentials", () => {
+  // Both halves or neither: a signed but un-notarized app would not open once the cask stops
+  // stripping quarantine.
+  assert.include(
+    script,
+    'if [ -f "${APPLE_API_KEY:-}" ] && [ -n "${APPLE_API_KEY_ID:-}" ] && [ -n "${APPLE_API_ISSUER:-}" ] &&',
+  );
+  assert.include(script, '[ -n "${CSC_LINK:-}" ] ||');
+  assert.include(script, '"Developer ID Application: ');
+  assert.include(script, 'T3CODE_DESKTOP_SIGNED="${SIGNED}" T3CODE_DESKTOP_DMG_ONLY=true');
+  assert.notInclude(script, "T3CODE_DESKTOP_SIGNED=false");
+  before('xcrun notarytool submit "${DMG}"', 'xcrun stapler staple "${DMG}"');
+  before('xcrun stapler staple "${DMG}"', 'spctl -a -vv -t install "${DMG}"');
+  // The DMG check builds (and signs) the same way, so a signed DMG can be checked unpublished.
+  before("build_dmg() {", 'build_dmg "0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER}"');
+  assert.include(script, '"${PHI_VERSION}" "${SIGNED}" > "${TAP}/Casks/p3-code.rb"');
+
+  const cask = (signed: string) =>
+    NodeChildProcess.execFileSync(
+      "sh",
+      ["exowatt/render-cask.sh", "1.2.3", "abc", "0.9.0", signed],
+      {
+        cwd: NodeURL.fileURLToPath(new URL("..", import.meta.url)),
+        encoding: "utf8",
+      },
+    );
+  assert.include(cask("false"), '"-dr", "com.apple.quarantine"');
+  assert.include(cask("false"), "Internal unsigned build.");
+  assert.notInclude(cask("true"), "com.apple.quarantine");
+  assert.notInclude(cask("true"), "postflight");
+  assert.include(cask("true"), "notarized by Apple");
+});
+
+it("runs the same release on a GitHub-hosted Mac, by hand only, with the signing secrets", () => {
+  const workflow = Schema.decodeSync(fromYaml(Schema.Unknown))(
+    readRepoFile(".github/workflows/exowatt-release.yml"),
+  ) as {
+    readonly on: Record<string, unknown>;
+    readonly jobs: Record<
+      string,
+      {
+        readonly "runs-on": string;
+        readonly steps: ReadonlyArray<{
+          readonly env?: Record<string, string>;
+          readonly run?: string;
+        }>;
+      }
+    >;
+  };
+  assert.deepStrictEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  const job = workflow.jobs.release;
+  assert.equal(job?.["runs-on"], "macos-15");
+  const step = job?.steps.find((candidate) => candidate.run?.includes("bash exowatt/release.sh"));
+  assert.isDefined(step);
+  for (const secret of [
+    "CSC_LINK",
+    "CSC_KEY_PASSWORD",
+    "APPLE_API_KEY",
+    "APPLE_API_KEY_ID",
+    "APPLE_API_ISSUER",
+    "EXOWATT_MAIN_DEPLOY_KEY",
+    "P3_WATCH_EVENT_SECRET",
+    "TAP_PUSH_TOKEN",
+  ]) {
+    assert.include(Object.values(step?.env ?? {}), `\${{ secrets.${secret} }}`);
+  }
+  // release.sh wants the .p8 as a file.
+  assert.include(step?.run, 'export APPLE_API_KEY="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY_ID}.p8"');
 });

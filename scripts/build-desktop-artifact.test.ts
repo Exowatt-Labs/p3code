@@ -1900,6 +1900,50 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
+  // exowatt: a P3 release is a plain Developer ID build: no provisioning profile, electron-builder
+  // picks apps/desktop/resources/entitlements.mac.plist, and the DMG is signed for notarization.
+  it.effect("signs plain Developer ID macOS builds and their DMG", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const signed = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.2.3",
+        true,
+        false,
+        undefined,
+        undefined,
+      );
+      const unsigned = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      const mac = signed.mac as Record<string, unknown>;
+      assert.isUndefined(mac.entitlements);
+      assert.isUndefined(mac.provisioningProfile);
+      assert.equal((signed.dmg as Record<string, unknown>).sign, true);
+      assert.isUndefined((unsigned.dmg as Record<string, unknown>).sign);
+      const entitlements = yield* fs.readFileString(
+        NodePath.join(import.meta.dirname, "../apps/desktop/resources/entitlements.mac.plist"),
+      );
+      for (const key of [
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.disable-library-validation",
+        "com.apple.security.device.audio-input",
+        "com.apple.security.device.camera",
+      ]) {
+        assert.include(entitlements, `<key>${key}</key>`);
+      }
+      assert.notInclude(entitlements, "associated-domains");
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
   it("parses Windows bsdtar member listings with CRLF line endings", () => {
     assert.deepStrictEqual(
       parseWslRuntimeArchiveMembers("./t3-1.2.3-linux-x64/t3\r\nt3-1.2.3-linux-x64/client/\r\n"),
