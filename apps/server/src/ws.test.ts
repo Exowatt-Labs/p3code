@@ -7,6 +7,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   EnvironmentId,
   EventId,
@@ -142,6 +144,7 @@ import * as ServerConfigModule from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import * as ServerSettings from "./serverSettings.ts";
+import { upstreamDecodeIssue } from "./exowattUpstreamClientContract.testkit.ts"; // exowatt
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
 import * as EventStore from "./orchestration-v2/EventStore.ts";
@@ -2479,6 +2482,209 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
     Effect.provide(
       Layer.mergeAll(
         EventSink.layer.pipe(Layer.provideMerge(acpStores)),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+  ),
+);
+
+// exowatt: the stock T3 Code mobile app decodes the config stream with upstream's contract; one
+// P3-only value fails its whole snapshot. Guard: decode what this socket sends with upstream's
+// exported schema (exowattUpstreamClientContract.testkit.ts). Shape new P3-only values in
+// exowattStockClientSettings.ts instead of loosening the fixture.
+it.effect.each([
+  { client: "stock", settingsClient: { secretReferences: false } },
+  { client: "P3", settingsClient: { secretReferences: true, p3SettingsValues: true } },
+] as const)("a $client client's config stream", ({ client, settingsClient }) =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const projectId = ProjectId.make("stock-client-project");
+    yield* settings.updateSettings({
+      projectSettingsOverrides: { [projectId]: { responseStreamingMode: "token" } },
+    });
+    const phiProvider: ServerProvider = {
+      instanceId: ProviderInstanceId.make("phi"),
+      driver: ProviderDriverKind.make("phi"),
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-11-22T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    };
+    const settingsSubscribed = yield* Deferred.make<void>();
+    const settingsChanges = settings.subscribeChanges.pipe(
+      Effect.tap(() => Deferred.succeed(settingsSubscribed, undefined)),
+    );
+    const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+    const configRpcServices = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.succeed(ServerSettings.ServerSettingsService, {
+        ...settings,
+        streamChanges: Stream.unwrap(settingsChanges),
+        subscribeChanges: settingsChanges,
+      }),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({
+        resolveAvailableEditors: () => Effect.succeed([]),
+        resolveFileManagerRevealKind: () => Effect.undefined,
+      }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({
+        getProviders: Effect.succeed([phiProvider]),
+        streamChanges: Stream.never,
+      }),
+      Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        listInstances: Effect.succeed([]),
+      }),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({
+        current: Effect.succeed([]),
+        streamChanges: Stream.never,
+        refresh: Effect.void,
+      }),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
+        resolveTargets: () => Effect.succeed([]),
+      }),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({
+        resolve: () => Effect.succeed([]),
+        resolveAvailable: () => Effect.succeed([]),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        scratchRoot: Effect.succeedNone,
+        namedProjectsRoot: process.cwd(),
+      }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getDescriptor: Effect.succeed({
+          environmentId: EnvironmentId.make("config-test"),
+          label: "Config test",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.0",
+          capabilities: { repositoryIdentity: false },
+        }),
+      }),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+        getDescriptor: () =>
+          Effect.succeed({
+            policy: "loopback-browser",
+            bootstrapMethods: [],
+            sessionMethods: ["browser-session-cookie"],
+            sessionCookieName: "config-test-session",
+          }),
+      }),
+    );
+    const updateSettingsRpc = WsRpcGroup.requests.get(WS_METHODS.serverUpdateSettings);
+    if (updateSettingsRpc === undefined) return yield* Effect.die("Missing updateSettings RPC");
+    const server = yield* RpcServer.makeNoSerialization(
+      RpcGroup.make(
+        WsSubscribeServerConfigRpc,
+        updateSettingsRpc as typeof WsSubscribeServerConfigRpc,
+      ),
+      {
+        ...WS_RPC_SERVER_OPTIONS,
+        onFromServer: (response) =>
+          response._tag === "Chunk"
+            ? Effect.forEach(response.values, (value) => Queue.offer(responses, value), {
+                discard: true,
+              })
+            : response._tag === "Exit" && response.exit._tag === "Success"
+              ? Queue.offer(responses, response.exit.value as unknown as ServerConfigStreamEvent)
+              : Effect.void,
+      },
+    ).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("config-test"),
+            subject: "config-test",
+            method: "browser-session-cookie",
+            scopes: [],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          settingsClient,
+        ).pipe(
+          Layer.merge(RpcAuthorization.layer([AuthSettingsWriteScope, AuthProvidersManageScope])),
+          Layer.provide(configRpcServices),
+        ),
+      ),
+    );
+    const requestId = RpcMessage.RequestId("config");
+    yield* server.write(0, {
+      _tag: "Request",
+      id: requestId,
+      tag: WS_METHODS.subscribeServerConfig,
+      payload: {},
+      headers: Headers.empty,
+    });
+    const snapshot = yield* Queue.take(responses);
+    if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+    yield* server.write(0, { _tag: "Ack", requestId });
+    yield* Deferred.await(settingsSubscribed);
+    yield* settings.updateSettings({ defaultAutoPull: true });
+    const updated = yield* Queue.take(responses);
+    if (updated.type !== "settingsUpdated") return yield* Effect.die("Missing settings update");
+
+    const phi = ProviderInstanceId.make("phi");
+    for (const sent of [snapshot.config.settings, updated.payload.settings]) {
+      if (client === "stock") {
+        assert.equal(sent.responseStreamingMode, "paragraph");
+        assert.equal(sent.projectSettingsOverrides[projectId]?.responseStreamingMode, "paragraph");
+        assert.deepEqual(sent.providerInstances[phi], {
+          driver: ProviderDriverKind.make("phi"),
+          enabled: true,
+        });
+      } else {
+        assert.equal(sent.responseStreamingMode, "token");
+        assert.equal(sent.projectSettingsOverrides[projectId]?.responseStreamingMode, "token");
+        assert.isUndefined(sent.providerInstances[phi]);
+      }
+    }
+    if (client === "stock") {
+      assert.isNull(upstreamDecodeIssue(snapshot));
+      assert.isNull(upstreamDecodeIssue(updated));
+    } else {
+      // P3's real values are exactly what upstream rejects, so the guard can see a regression.
+      assert.include(upstreamDecodeIssue(snapshot) ?? "", "responseStreamingMode");
+    }
+    if (client === "stock") {
+      // The mobile app resends a project's whole override set and the whole instance map it was
+      // shown; that echo must not overwrite P3's stored "token" or materialize a Phi entry.
+      const shown = updated.payload.settings;
+      yield* server.write(0, { _tag: "Ack", requestId });
+      // The group types only the config RPC; this request is the update-settings one.
+      yield* server.write(0, {
+        _tag: "Request",
+        id: RpcMessage.RequestId("echo"),
+        tag: WS_METHODS.serverUpdateSettings,
+        payload: {
+          patch: {
+            projectSettingsOverrides: {
+              [projectId]: { ...shown.projectSettingsOverrides[projectId], defaultAutoPull: true },
+            },
+            providerInstances: shown.providerInstances,
+          },
+        },
+        headers: Headers.empty,
+      } as never);
+      let reply = yield* Queue.take(responses);
+      while ((reply as { type?: unknown }).type !== undefined) reply = yield* Queue.take(responses);
+      const replied = reply as unknown as ServerConfig["settings"];
+      assert.equal(replied.projectSettingsOverrides[projectId]?.responseStreamingMode, "paragraph");
+      const stored = yield* settings.getSettings;
+      assert.equal(stored.responseStreamingMode, "token");
+      assert.equal(stored.projectSettingsOverrides[projectId]?.responseStreamingMode, "token");
+      assert.isTrue(stored.projectSettingsOverrides[projectId]?.defaultAutoPull);
+      assert.isUndefined(stored.providerInstances[phi]);
+    }
+    yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ServerBrowser.ServerBrowser)({}),
       ),

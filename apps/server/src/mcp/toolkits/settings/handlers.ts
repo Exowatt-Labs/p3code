@@ -117,7 +117,10 @@ const settingsGet = Effect.fn("SettingsToolkit.settings_get")(function* (
   const settings = yield* serverSettings.getSettings.pipe(
     Effect.mapError((cause) => toolError("settings_get", cause.message)),
   );
-  return ServerSettings.redactServerSettingsForClient(settings, { secretReferences: true });
+  return ServerSettings.redactServerSettingsForClient(settings, {
+    secretReferences: true,
+    p3SettingsValues: true,
+  });
 });
 
 const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
@@ -140,7 +143,10 @@ const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
   const settings = yield* serverSettings
     .updateSettings(input.patch)
     .pipe(Effect.mapError((cause) => toolError("settings_update", cause.message)));
-  return ServerSettings.redactServerSettingsForClient(settings, { secretReferences: true });
+  return ServerSettings.redactServerSettingsForClient(settings, {
+    secretReferences: true,
+    p3SettingsValues: true,
+  });
 });
 
 const serverConfigGet = Effect.fn("SettingsToolkit.server_config_get")(function* (

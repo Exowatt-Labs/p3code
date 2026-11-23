@@ -22,6 +22,7 @@ import {
   type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import { settingsForStockClient } from "./exowattStockClientSettings.ts"; // exowatt
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -141,9 +142,14 @@ const normalizeServerSettings = (
 
 export function redactServerSettingsForClient(
   settings: ServerSettings,
-  client: { readonly secretReferences: boolean },
+  client: {
+    readonly secretReferences: boolean;
+    /** exowatt: false (or omitted) for stock T3 clients, which get upstream-valid values. */
+    readonly p3SettingsValues?: boolean;
+  },
 ): ServerSettings {
-  const redacted = mapSettingsSecrets(settings, (secret) =>
+  const forClient = client.p3SettingsValues === true ? settings : settingsForStockClient(settings); // exowatt
+  const redacted = mapSettingsSecrets(forClient, (secret) =>
     secret.sensitive
       ? { value: "", redacted: secret.redacted || secret.value.length > 0 }
       : { value: secret.value, redacted: false },
