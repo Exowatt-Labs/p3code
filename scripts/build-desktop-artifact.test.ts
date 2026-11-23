@@ -693,6 +693,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         "P3 Code lets commands run by terminals and coding agents use the microphone.",
       );
       assert.equal(
+        extendInfo.NSAppleEventsUsageDescription,
+        "P3 Code lets commands run by terminals and coding agents control other apps.",
+      );
+      assert.equal(
         extendInfo.NSLocalNetworkUsageDescription,
         "P3 Code connects to devices on your local network for remote environments and commands run by terminals and coding agents.",
       );

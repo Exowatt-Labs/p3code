@@ -2935,6 +2935,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           "P3 Code lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
           "P3 Code lets commands run by terminals and coding agents use the microphone.",
+        // Exowatt: the Developer ID build's hardened runtime asks before an agent's osascript
+        // controls another app, and macOS shows that prompt only with a purpose string.
+        NSAppleEventsUsageDescription:
+          "P3 Code lets commands run by terminals and coding agents control other apps.",
         // macOS lists an app under Default web browser only when it opens web
         // pages as documents as well as http and https links (see protocols).
         CFBundleDocumentTypes: [
