@@ -22,7 +22,7 @@
           "contains": ["enablePromptSuggestions:"]
         }
       ],
-      "pr": "TBD"
+      "pr": "#350"
     },
     {
       "id": "composer-context-ring",
