@@ -20,7 +20,7 @@ export function buildPromptSuggestionsPrompt(input: PromptSuggestionsPromptInput
   const project = input.projectTitle?.trim();
   const prompt = [
     `Suggest what the user will most likely send next to their AI agent${project ? ` in the project "${limitSection(project, 80)}"` : ""}.`,
-    "Write 3 or 4 different messages, each as the user would type it, under 12 words, specific to this conversation.",
+    "Write 3 or 4 different messages, each as the user would type it, under 8 words, specific to this conversation.",
     "Cover the obvious next step, a way to check the result, and one useful alternative. If the agent asked the user a question, answer it in at least one.",
     "No numbering, quotes, greetings or questions about the agent itself.",
     'Reply with only JSON: {"suggestions": ["...", "..."]}',

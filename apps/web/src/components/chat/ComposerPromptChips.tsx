@@ -17,23 +17,24 @@ export function ComposerPromptChips({
       role="group"
       aria-label="Suggested prompts"
       data-chat-composer-prompt-chips="true"
-      className="mb-2 flex flex-wrap items-center gap-1.5 px-1"
+      className="flex flex-wrap items-center gap-1.5 px-3 pt-3"
     >
       {prompts.map((prompt) => (
         <Button
           key={prompt}
-          variant="glass"
-          size="sm-multiline"
-          className="max-w-full text-left"
+          variant="outline"
+          size="xs"
+          className="max-w-full"
+          title={prompt}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => onPick(prompt)}
         >
-          {prompt}
+          <span className="truncate">{prompt}</span>
         </Button>
       ))}
       <Button
         variant="ghost-muted"
-        size="icon-sm-pill"
+        size="icon-xs"
         aria-label="Hide suggested prompts"
         onPointerDown={(event) => event.preventDefault()}
         onClick={onDismiss}

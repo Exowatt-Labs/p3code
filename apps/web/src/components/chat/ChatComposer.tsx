@@ -2360,6 +2360,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 isScratchProject(chipsProject, scratchWorkspaceRootFor(chipsProject.environmentId)),
             })
           : [];
+  // Several chips replace upstream's ghost text, so Tab moves focus to them instead.
+  const ghostPromptSuggestion = promptChips.length > 1 ? null : offeredPromptSuggestion;
   const sendPromptChip = (text: string) => {
     if (
       applyPromptReplacement(0, promptRef.current.length, text, { focusEditorAfterReplace: false })
@@ -2403,7 +2405,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readComposerSnapshot,
       applyPromptReplacement,
       submitComposer,
-      promptSuggestion: offeredPromptSuggestion,
+      promptSuggestion: ghostPromptSuggestion,
       dismissPromptSuggestion,
     })(key, event, isTaskItem);
 
@@ -3693,10 +3695,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? "Choose a project above to start a thread"
                             : showProviderUnavailable
                               ? "Enable a provider in Settings to send a message"
-                              : (offeredPromptSuggestion ?? DEFAULT_COMPOSER_PLACEHOLDER)
+                              : (ghostPromptSuggestion ?? DEFAULT_COMPOSER_PLACEHOLDER)
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null ? (
+                      ghostPromptSuggestion !== null ? (
                         <span className="ml-2 inline-flex align-[1px]">
                           <Kbd variant="outline">⇥ Tab</Kbd>
                         </span>
