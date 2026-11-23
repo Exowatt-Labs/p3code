@@ -2360,8 +2360,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 isScratchProject(chipsProject, scratchWorkspaceRootFor(chipsProject.environmentId)),
             })
           : [];
-  // Several chips replace upstream's ghost text, so Tab moves focus to them instead.
+  // A lone suggestion stays upstream's Tab ghost text where it shows; several become chips, and
+  // Tab then moves focus to them.
   const ghostPromptSuggestion = promptChips.length > 1 ? null : offeredPromptSuggestion;
+  const visiblePromptChips = ghostPromptSuggestion === null ? promptChips : [];
   const sendPromptChip = (text: string) => {
     if (
       applyPromptReplacement(0, promptRef.current.length, text, { focusEditorAfterReplace: false })
@@ -3425,9 +3427,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {promptChips.length > 0 ? (
+      {visiblePromptChips.length > 0 ? (
         <ComposerPromptChips
-          prompts={promptChips}
+          prompts={visiblePromptChips}
           onPick={sendPromptChip}
           onDismiss={() =>
             activeThread?.latestRun ? dismissPromptSuggestion() : setStartersDismissed(true)
