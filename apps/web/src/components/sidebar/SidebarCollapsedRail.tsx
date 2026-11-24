@@ -5,6 +5,7 @@ import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useUiStateStore } from "../../uiStateStore";
+import { ExowattRailBots } from "../exowatt/ExowattSidebarBots"; // exowatt: pinned FluxBots
 import { ProjectFavicon } from "../ProjectFavicon";
 import { scrollSidebarToTop, startSidebarNewThread } from "../Sidebar.logic";
 import { Button } from "../ui/button";
@@ -17,7 +18,7 @@ const RAIL_PROJECT_LIMIT = 8;
 
 /**
  * What the collapsed sidebar keeps on screen below its toggle: one avatar per project, which
- * opens the sidebar scoped to that project, and the New thread button.
+ * opens the sidebar scoped to that project, the New thread button, then the pinned FluxBots.
  */
 export function SidebarCollapsedRailItems() {
   const { setOpen } = useSidebar();
@@ -106,6 +107,7 @@ export function SidebarCollapsedRailItems() {
         </TooltipTrigger>
         <TooltipPopup side="right">New thread</TooltipPopup>
       </Tooltip>
+      <ExowattRailBots />
     </>
   );
 }
