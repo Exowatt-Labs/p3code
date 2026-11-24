@@ -386,8 +386,7 @@ function Sidebar({
           className={cn(
             "relative w-(--sidebar-width) bg-transparent",
             "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
-            // A layout may keep room for a collapsed rail of its own.
-            "group-data-[collapsible=offcanvas]:w-[var(--sidebar-collapsed-width,0px)]",
+            "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[side=right]:rotate-180",
             variant === "floating" || variant === "inset"
               ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"

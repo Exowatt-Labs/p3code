@@ -17,7 +17,6 @@ import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../CommandPalett
 import { ProjectMonogram } from "../ProjectMonogram";
 import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
 import {
   Menu,
   MenuCheckboxItem,
@@ -28,7 +27,6 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { SidebarGroup, SidebarMenuButton } from "../ui/sidebar";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   exowattBotStatusTone,
   type ExowattBotStatusTone,
@@ -183,57 +181,6 @@ function ExowattSidebarBotRows(props: { readonly environmentId: EnvironmentId })
           ) : null}
         </SidebarMenuButton>
       ))}
-    </>
-  );
-}
-
-/**
- * The pinned bots as avatars for the collapsed sidebar's rail, after a divider; each opens its
- * chat like the Bots section's rows. Nothing while the section is off or nothing is pinned.
- */
-export function ExowattRailBots() {
-  const navigate = useNavigate();
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const enabled = useClientSettings((settings) => settings["exowatt.fluxbotsSidebar"]) === true;
-  const pins = useClientSettings((settings) => settings["exowatt.fluxbotsPinnedBots"]);
-  const { environmentId, status } = useExowattFluxbotsStatus(enabled);
-  const target =
-    !enabled || environmentId === null || !status?.configured || pins.length === 0
-      ? null
-      : { environmentId, input: {} };
-  const bots = useEnvironmentQuery(target && exowattFluxbotsEnvironment.bots(target));
-  const attention = useEnvironmentQuery(target && exowattFluxbotsEnvironment.attention(target));
-  if (target === null) return null;
-  const rows = exowattPinnedBotRows(pins, bots.data ?? [], attention.data?.items ?? []);
-  if (rows.length === 0) return null;
-  return (
-    <>
-      <span aria-hidden className="h-px w-4 shrink-0 bg-foreground/10" />
-      {rows.map(({ bot, attentionCount }) => {
-        const current = pathname === `/bots/${bot.id}`;
-        const label =
-          attentionCount > 0 ? `${bot.name}, ${attentionCount} waiting on you` : bot.name;
-        return (
-          <Tooltip key={bot.id}>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="shrink-0"
-                  aria-label={`Open ${label}`}
-                  aria-current={current || undefined}
-                  data-pressed={current || undefined}
-                  onClick={() => void navigate({ to: "/bots/$botId", params: { botId: bot.id } })}
-                />
-              }
-            >
-              <ExowattBotAvatar bot={bot} />
-            </TooltipTrigger>
-            <TooltipPopup side="right">{label}</TooltipPopup>
-          </Tooltip>
-        );
-      })}
     </>
   );
 }

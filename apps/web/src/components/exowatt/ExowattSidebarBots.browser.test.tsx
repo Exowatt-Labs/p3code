@@ -1,5 +1,4 @@
 import type { ExowattFluxbotsAttentionItem, ExowattFluxbotsBot } from "@t3tools/contracts";
-import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
@@ -13,7 +12,7 @@ const ATTENTION: ExowattFluxbotsAttentionItem[] = [
   { botId: "bot-parts", kind: "ask", threadId: null, summary: null, since: "2026-11-24T00:00:00Z" },
 ];
 
-// Pinned in this order: the rail and the section follow pin order, not the bot list's.
+// Pinned in this order: the section follows pin order, not the bot list's.
 vi.mock(import("../../hooks/useSettings"), async (original) => {
   const settings = {
     "exowatt.fluxbotsSidebar": true,
@@ -49,31 +48,10 @@ vi.mock(import("../../state/query"), () => ({
 }));
 
 import { SidebarProvider } from "../ui/sidebar";
-import { ExowattRailBots, ExowattSidebarBots } from "./ExowattSidebarBots";
+import { ExowattSidebarBots } from "./ExowattSidebarBots";
 
 describe("pinned FluxBots", () => {
-  it("shows them as rail avatars after a divider, and a click opens that bot's chat", async () => {
-    await using screen = await render(
-      <nav aria-label="Rail">
-        <ExowattRailBots />
-      </nav>,
-    );
-    const buttons = screen.getByRole("button").all();
-    expect(buttons.map((button) => button.element().getAttribute("aria-label"))).toEqual([
-      "Open Parts Tracker, 1 waiting on you",
-      "Open Olive",
-    ]);
-    expect(screen.container.querySelector("nav > span[aria-hidden]")).not.toBeNull();
-    // The avatar shows the bot's initials and carries its status dot.
-    expect(buttons[0]!.element().textContent).toBe("PT");
-    expect(buttons[1]!.element().textContent).toBe("O");
-    expect(buttons[0]!.element().querySelector('[aria-label="working"]')).not.toBeNull();
-
-    await userEvent.click(buttons[1]!);
-    await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/bots/bot-olive"));
-  });
-
-  it("keeps the expanded Bots section's rows on the same avatars, linking to each chat", async () => {
+  it("shows each as an avatar row linking to its chat", async () => {
     await using screen = await render(
       <SidebarProvider>
         <ExowattSidebarBots />
@@ -84,6 +62,9 @@ describe("pinned FluxBots", () => {
       "/bots/bot-parts",
       "/bots/bot-olive",
     ]);
+    // The avatar shows the bot's initials and carries its status dot.
+    expect(links[0]!.element().textContent).toContain("PT");
+    expect(links[0]!.element().querySelector('[aria-label="working"]')).not.toBeNull();
     expect(links[1]!.element().querySelector('[aria-label="idle"]')).not.toBeNull();
   });
 });
