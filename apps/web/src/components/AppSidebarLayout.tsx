@@ -41,6 +41,10 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import {
+  SidebarCollapsedRailAccount,
+  SidebarCollapsedRailItems,
+} from "./sidebar/SidebarCollapsedRail";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -317,7 +321,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile, open } = useSidebar();
+  // A collapsed desktop sidebar leaves a floating rail; the toggle becomes its first button.
+  const inRail = showSidebar && !isMobile && !open;
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -380,34 +386,45 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   );
 
   return (
-    <div
-      ref={appShellCommandsRef}
-      className={cn(
-        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
-        mobileSidebarSheetMounted && "hidden",
-      )}
-      data-sidebar-control=""
-    >
-      {showSidebar ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <SidebarTrigger
-                variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
-                className={cn(
-                  "pointer-events-auto",
-                  isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
-                )}
-                aria-label="Toggle main sidebar"
-              />
-            }
-          />
-          <TooltipPopup side="bottom">
-            Toggle main sidebar{shortcutLabel ? ` (${shortcutLabel})` : ""}
-          </TooltipPopup>
-        </Tooltip>
-      ) : null}
-    </div>
+    <>
+      <div
+        ref={appShellCommandsRef}
+        className={cn(
+          "fixed flex",
+          inRail
+            ? // Below the sidebar (z-10), so a sliding-out sidebar covers the rail until it is gone.
+              "z-5 top-[calc(var(--workspace-controls-top)+var(--workspace-topbar-height))] left-[calc((var(--sidebar-collapsed-width)-2.75rem)/2)] max-h-[calc(100dvh-var(--workspace-controls-top)-var(--workspace-topbar-height)-4rem)] w-11 flex-col items-center gap-2 rounded-full border border-foreground/12 bg-foreground/6 p-2 shadow-lg/10 backdrop-blur-md"
+            : "pointer-events-none z-50 left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] ml-px h-[var(--workspace-topbar-height)] items-center",
+          mobileSidebarSheetMounted && "hidden",
+        )}
+        data-sidebar-control=""
+        data-collapsed-rail={inRail || undefined}
+        role={inRail ? "navigation" : undefined}
+        aria-label={inRail ? "Collapsed sidebar" : undefined}
+      >
+        {showSidebar ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <SidebarTrigger
+                  variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
+                  className={cn(
+                    "pointer-events-auto shrink-0",
+                    isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
+                  )}
+                  aria-label="Toggle main sidebar"
+                />
+              }
+            />
+            <TooltipPopup side={inRail ? "right" : "bottom"}>
+              Toggle main sidebar{shortcutLabel ? ` (${shortcutLabel})` : ""}
+            </TooltipPopup>
+          </Tooltip>
+        ) : null}
+        {inRail ? <SidebarCollapsedRailItems /> : null}
+      </div>
+      {inRail ? <SidebarCollapsedRailAccount /> : null}
+    </>
   );
 }
 
@@ -453,6 +470,8 @@ export function AppSidebarLayout({
       : {}
   ) as CSSProperties;
   const sidebarProviderStyle = {
+    // The collapsed sidebar keeps this much room for its rail.
+    "--sidebar-collapsed-width": showSidebar ? "4.5rem" : "0px",
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,

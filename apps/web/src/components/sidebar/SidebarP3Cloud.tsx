@@ -26,8 +26,9 @@ type OrgSignInView = NonNullable<ReturnType<typeof useOrgSignIn>>;
 /**
  * exowatt: the footer's P3 Cloud row. Signed out, it starts sign-in and shows its progress in
  * place (Cancel while the browser is open); signed in, it opens Settings › Sharing & access.
+ * `compact` is the collapsed sidebar's avatar alone, with the label in its tooltip.
  */
-export function SidebarP3Cloud() {
+export function SidebarP3Cloud({ compact = false }: { readonly compact?: boolean }) {
   const view = useOrgSignIn();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -61,6 +62,35 @@ export function SidebarP3Cloud() {
       if (view.status.verifyUrl) openInBrowser(view.status.verifyUrl);
     } else openSettings();
   };
+
+  if (compact) {
+    const label = view.starting ? "Connecting to P3 Cloud…" : rowLabel(profile);
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`P3 Cloud: ${label}. ${rowDetail(profile, view)}`}
+              disabled={view.busy || view.starting}
+              onClick={handleClick}
+              className="relative flex size-8 cursor-pointer items-center justify-center rounded-full outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:ring-1 after:ring-inset after:ring-border/70 hover:after:ring-foreground/30 focus-visible:after:ring-2 focus-visible:after:ring-ring disabled:cursor-default"
+            />
+          }
+        >
+          <P3CloudAvatar
+            profile={view.starting ? { kind: "signed-out" } : profile}
+            busy={view.busy || view.starting}
+            large
+          />
+        </TooltipTrigger>
+        <TooltipPopup side="right">
+          {label}
+          <span className="block text-muted-foreground">{rowDetail(profile, view)}</span>
+        </TooltipPopup>
+      </Tooltip>
+    );
+  }
 
   return (
     <SidebarMenuItem className="min-w-0 flex-1">
@@ -157,17 +187,25 @@ function StartingRow({ organization }: { readonly organization: string }) {
 function P3CloudAvatar({
   profile,
   busy,
+  large = false,
 }: {
   readonly profile: P3CloudProfile;
   readonly busy: boolean;
+  /** The collapsed rail's 32px avatar instead of the footer row's 20px one. */
+  readonly large?: boolean;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const circle = "flex size-5 shrink-0 items-center justify-center rounded-full bg-muted";
+  const size = large ? "size-8 text-xs" : "size-5";
+  const circle = cn("flex shrink-0 items-center justify-center rounded-full bg-muted", size);
   if (profile.kind !== "signed-in") {
     const working = busy || profile.kind !== "signed-out";
     return (
       <span aria-hidden className={cn(circle, "text-muted-foreground")}>
-        {working ? <Spinner size="xs" tone="muted" /> : <UserRoundIcon className="size-3" />}
+        {working ? (
+          <Spinner size="xs" tone="muted" />
+        ) : (
+          <UserRoundIcon className={large ? "size-4" : "size-3"} />
+        )}
       </span>
     );
   }
@@ -178,7 +216,7 @@ function P3CloudAvatar({
         alt=""
         src={profile.avatarUrl}
         referrerPolicy="no-referrer"
-        className="size-5 shrink-0 rounded-full bg-muted object-cover"
+        className={cn("shrink-0 rounded-full bg-muted object-cover", size)}
         onError={() => setFailedUrl(profile.avatarUrl)}
       />
     );

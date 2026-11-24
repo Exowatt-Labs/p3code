@@ -82,6 +82,15 @@ it("opens the thread menu on a desktop title click without waiting", async () =>
   expect(openMenu).toHaveBeenCalledOnce();
 });
 
+it("opens the thread menu below the header's ⋯ button", async () => {
+  openMenu.mockClear();
+  await using screen = await render(header("New thread"));
+  const more = screen.getByRole("button", { name: "Open thread menu" });
+  await more.click();
+  const rect = more.element().getBoundingClientRect();
+  expect(openMenu).toHaveBeenCalledWith({ x: rect.left, y: rect.bottom + 4 });
+});
+
 it("keeps the Escape that cancels a rename from also reaching window shortcuts", async () => {
   persisted.title = "New thread";
   await using screen = await render(header(persisted.title));

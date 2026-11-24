@@ -106,3 +106,18 @@ it("says to finish in the browser, reopens it, and cancels from the row", async 
   expect(state.start).not.toHaveBeenCalled();
   expect(screen.router?.state.location.pathname).toBe("/");
 });
+
+it("starts the same sign-in from the collapsed rail's avatar", async () => {
+  setup({ phase: "signed-out" });
+  await using screen = await render(
+    <SidebarProvider>
+      <SidebarP3Cloud compact />
+    </SidebarProvider>,
+    { router: "/" },
+  );
+
+  await screen.getByRole("button", { name: /Click to connect to a P3 Cloud/ }).click();
+
+  await vi.waitFor(() => expect(state.openExternal).toHaveBeenCalledWith(AUTHORIZE_URL));
+  expect(screen.router?.state.location.pathname).toBe("/");
+});

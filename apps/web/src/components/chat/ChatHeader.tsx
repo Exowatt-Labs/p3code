@@ -10,7 +10,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { ChevronDownIcon } from "lucide-react";
+import { EllipsisIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -21,6 +21,7 @@ import {
 } from "react";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -32,7 +33,7 @@ import { WorkspaceEndStateLabel } from "./TimelineWorkspaceStateRow";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../exowatt/ExowattThreadIcon";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -218,7 +219,6 @@ export const ChatHeader = memo(function ChatHeader({
   // A native menu takes the second click, so only the in-page menu lets a double-click reach here.
   const handleTitleDoubleClick = (event: ReactMouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    if ((event.target as HTMLElement).closest("[data-thread-title-chevron]") !== null) return;
     closeMenu();
     startRename();
   };
@@ -252,49 +252,53 @@ export const ChatHeader = memo(function ChatHeader({
       setRenaming(null);
     }
   };
+  const projectItem = activeProject ? (
+    <>
+      <WorkspaceBreadcrumbSeparator className="text-muted-foreground/60">
+        <WorkspaceBreadcrumbText>·</WorkspaceBreadcrumbText>
+      </WorkspaceBreadcrumbSeparator>
+      <WorkspaceBreadcrumbItem className="shrink-0 font-normal">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={`New thread in ${activeProjectName}`}
+                onClick={onNewThreadInProject}
+                className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
+            }
+          >
+            <WorkspaceBreadcrumbText className="max-w-20 sm:max-w-40">
+              {activeProjectName}
+            </WorkspaceBreadcrumbText>
+          </TooltipTrigger>
+          <TooltipPopup side="top">New thread in {activeProjectName}</TooltipPopup>
+        </Tooltip>
+      </WorkspaceBreadcrumbItem>
+    </>
+  ) : null;
   return (
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        "flex min-w-0 flex-1 items-center gap-2 sm:gap-2.5",
+        rightPanelOpen ? "pr-10" : "pr-24 max-sm:pr-30",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      <ThreadAvatar
+        environmentId={activeThreadEnvironmentId}
+        threadId={activeThreadId}
+        title={activeThreadTitle}
+      />
       <WorkspaceBreadcrumb
-        ariaLabel="Thread breadcrumb"
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+        ariaLabel="Thread title"
+        className="flex-1 overflow-clip [overflow-clip-margin:2px] [&>ol]:gap-1.5 [&>ol]:text-sm sm:[&>ol]:text-base"
       >
-        {activeProject ? (
-          <>
-            <WorkspaceBreadcrumbItem className="shrink">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={`New thread in ${activeProjectName}`}
-                      onClick={onNewThreadInProject}
-                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    />
-                  }
-                >
-                  <ProjectFavicon project={activeProject} className="size-3.5" />
-                  <WorkspaceBreadcrumbText className="max-w-40">
-                    {activeProjectName}
-                  </WorkspaceBreadcrumbText>
-                </TooltipTrigger>
-                <TooltipPopup side="top">New thread in {activeProjectName}</TooltipPopup>
-              </Tooltip>
-            </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
-              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-            </WorkspaceBreadcrumbSeparator>
-          </>
-        ) : null}
         {parentThreadLink ? (
           <>
-            <WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbItem className="font-normal">
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -321,18 +325,21 @@ export const ChatHeader = memo(function ChatHeader({
                 <TooltipPopup side="top">{parentThreadLink.title}</TooltipPopup>
               </Tooltip>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator className="text-muted-foreground/60">
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem
+          current
+          className={cn("min-w-10", renamingTitle !== null && "flex-1")}
+        >
           {renamingTitle !== null ? (
             <input
               autoFocus
               dir="auto"
               aria-label="Thread title"
-              className="min-w-0 flex-1 rounded-sm bg-transparent text-sm font-medium text-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
+              className="min-w-0 flex-1 rounded-sm bg-transparent text-sm font-medium text-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring sm:text-base"
               defaultValue={renamingTitle}
               onBlur={(event) => {
                 if (renameCommittedRef.current) return;
@@ -358,18 +365,13 @@ export const ChatHeader = memo(function ChatHeader({
                     aria-haspopup="menu"
                     onClick={openMenuFromTitle}
                     onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
-                    className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   />
                 }
               >
                 <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                   <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
                 </h2>
-                <ChevronDownIcon
-                  aria-hidden
-                  data-thread-title-chevron
-                  className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
-                />
               </TooltipTrigger>
               <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
             </Tooltip>
@@ -379,7 +381,7 @@ export const ChatHeader = memo(function ChatHeader({
                 render={
                   <h2
                     aria-label={activeThreadTitle}
-                    className="min-w-0 flex-1"
+                    className="min-w-0"
                     dir={textDirection(activeThreadTitle)}
                   />
                 }
@@ -389,7 +391,10 @@ export const ChatHeader = memo(function ChatHeader({
               <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
             </Tooltip>
           )}
-          {renamingTitle === null && activeThreadLinkOrigin ? (
+        </WorkspaceBreadcrumbItem>
+        {renamingTitle === null ? projectItem : null}
+        {renamingTitle === null && activeThreadLinkOrigin ? (
+          <WorkspaceBreadcrumbItem className="ms-1">
             <Tooltip>
               <TooltipTrigger render={<Badge variant="info" size="sm" />}>
                 From {activeThreadLinkOrigin}
@@ -398,8 +403,8 @@ export const ChatHeader = memo(function ChatHeader({
                 Started by an agent on {activeThreadLinkOrigin} through a linked environment.
               </TooltipPopup>
             </Tooltip>
-          ) : null}
-        </WorkspaceBreadcrumbItem>
+          </WorkspaceBreadcrumbItem>
+        ) : null}
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
       {showWorkspaceStateCallouts && latestWorkspaceState ? (
@@ -419,6 +424,46 @@ export const ChatHeader = memo(function ChatHeader({
           </span>
         </span>
       ) : null}
+      {isServerThread ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost-muted"
+                size="icon-sm"
+                aria-label="Open thread menu"
+                aria-haspopup="menu"
+                className="me-1.5 shrink-0 max-sm:hidden"
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  openMenu({ x: rect.left, y: rect.bottom + 4 });
+                }}
+              />
+            }
+          >
+            <EllipsisIcon className="size-4" />
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">Thread menu</TooltipPopup>
+        </Tooltip>
+      ) : null}
     </div>
   );
 });
+
+/** The thread's icon in a round avatar, like an agent's face beside its name. */
+function ThreadAvatar(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly title: string;
+}) {
+  const icon = useExowattThreadIconName(props.environmentId, props.threadId, props.title);
+  return (
+    <span
+      aria-hidden
+      data-thread-avatar={icon}
+      className="hidden size-7 shrink-0 items-center justify-center rounded-full bg-muted/70 text-foreground/85 ring-1 ring-border/70 ring-inset sm:flex"
+    >
+      <ExowattFontAwesomeGlyph icon={icon} className="size-3.5" />
+    </span>
+  );
+}

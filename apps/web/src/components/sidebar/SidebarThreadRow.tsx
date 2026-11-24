@@ -1330,7 +1330,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         thread={thread}
                         providerEntryByInstanceId={props.providerEntryByInstanceId}
                       />
-                    ) : props.project ? (
+                    ) : props.project && !props.exowattProjectPrefix ? (
+                      // A row that shows the project avatar after its lead skips it here.
                       <ProjectFavicon project={props.project} className="size-3.5" />
                     ) : null
                   }
@@ -1349,12 +1350,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 </span>
               )}
               {draftIndicator}
-              {props.exowattCompact && props.exowattProjectPrefix ? (
+              {props.exowattCompact && props.exowattProjectPrefix && props.project ? (
+                // The project's avatar, not its name: the name repeated on every row crowded titles out.
                 <span
-                  data-exowatt-project-prefix=""
-                  className="max-w-18 shrink-0 truncate text-3xs font-medium text-sidebar-muted-foreground/65"
+                  data-exowatt-project-prefix={props.exowattProjectPrefix}
+                  className={cn(
+                    "flex shrink-0 transition-opacity",
+                    !props.isActive &&
+                      "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                  )}
                 >
-                  {props.exowattProjectPrefix}
+                  <ProjectFavicon project={props.project} className="size-4" />
                 </span>
               ) : null}
               {title}

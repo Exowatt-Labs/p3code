@@ -39,6 +39,8 @@ import {
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
+import { openCommandPalette } from "../commandPaletteBus";
+import { startNewThreadFromContext, type ChatThreadActionContext } from "../lib/chatThreadActions";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
 import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
@@ -838,6 +840,31 @@ export function shouldCreateNewThreadInCurrentProject(
   projectGroupCount: number,
 ): boolean {
   return shiftKey || openProjectGroupCount === 1 || projectGroupCount === 0;
+}
+
+export function scrollSidebarToTop(content: Element | null | undefined) {
+  content?.closest("[data-slot=scroll-area-viewport]")?.scrollTo({ top: 0 });
+}
+
+/** A sidebar New thread button: the current project when it is the only choice or Shift is held, else the picker. */
+export function startSidebarNewThread(
+  context: ChatThreadActionContext,
+  input: { shiftKey: boolean; pickableProjectCount: number; projectCount: number },
+): void {
+  if (
+    !shouldCreateNewThreadInCurrentProject(
+      input.shiftKey,
+      input.pickableProjectCount,
+      input.projectCount,
+    )
+  ) {
+    openCommandPalette({ open: "new-thread-in" });
+    return;
+  }
+  // With no current or open project, such as when every project is archived, pick one.
+  void startNewThreadFromContext(context).then((started) => {
+    if (!started) openCommandPalette({ open: "new-thread-in" });
+  });
 }
 
 export function orderItemsByPreferredIds<TItem, TId>(input: {

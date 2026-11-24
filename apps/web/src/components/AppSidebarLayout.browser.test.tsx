@@ -38,5 +38,13 @@ describe("sidebar toggle shortcut", () => {
     await userEvent.click(screen.getByRole("button", { name: "Outside" }));
     await userEvent.keyboard("{Control>}b{/Control}");
     await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+
+    // Collapsed on desktop, the toggle leads a rail that stays on screen.
+    const rail = screen.container.querySelector("[data-collapsed-rail]")!;
+    const toggle = screen.getByRole("button", { name: "Toggle main sidebar" });
+    expect(rail.contains(toggle.element())).toBe(true);
+    await userEvent.click(toggle);
+    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("expanded"));
+    expect(screen.container.querySelector("[data-collapsed-rail]")).toBeNull();
   });
 });
