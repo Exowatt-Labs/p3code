@@ -14,7 +14,9 @@ import ProjectScriptsControl, {
 } from "../ProjectScriptsControl";
 import { memo, useState, type ComponentProps } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
-import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { ThreadDetailsGroup, ThreadDetailsSection } from "./ThreadDetailsSection";
+import { ThreadDetailsAgentHeader } from "./ThreadDetailsAgentHeader";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadServersPanel } from "./ThreadServersPanel";
@@ -32,8 +34,10 @@ import { cn } from "../../lib/utils";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
+  THREAD_DETAILS_PANEL_CARD_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
+  THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
 import {
@@ -179,25 +183,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="group/details-items">
-              {show.status ? <ExowattThreadDetailsStatus threadRef={activeThreadRef} /> : null}
-
-              {show.outputs ? (
-                <ExowattThreadDetailsOutputs
-                  threadRef={activeThreadRef}
-                  workspaceRoot={project?.workspaceRoot ?? null}
-                />
-              ) : null}
-
-              {show.environment || show.scripts ? (
-                <ThreadDetailsSection
-                  headingId="thread-details-workspace-heading"
-                  title="Workspace"
-                  separated={show.status || show.outputs}
-                  showHeading={false}
-                >
-                  <div className="flex flex-col">
-                    {show.environment ? (
+            <div className="group/details-items flex flex-col gap-3">
+              {/* Where: machine, project, branch, then the project's actions. */}
+              <ThreadDetailsGroup>
+                {show.environment ? (
+                  <ThreadDetailsSection
+                    headingId="thread-details-workspace-heading"
+                    title="Workspace"
+                    showHeading={false}
+                  >
+                    <div className="flex flex-col">
                       <BranchToolbar
                         layout="panel"
                         panelSection="workspace"
@@ -209,9 +204,62 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                         onAutoEnvironment={props.onAutoEnvironment}
                         {...branchToolbarProps}
                       />
-                    ) : null}
+                      {project ? (
+                        <div
+                          className={cn(THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS, "flex items-center")}
+                        >
+                          <ProjectFavicon
+                            project={project}
+                            className={THREAD_DETAILS_PANEL_ICON_CLASS}
+                          />
+                          <span className="truncate">{project.title}</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  </ThreadDetailsSection>
+                ) : null}
 
-                    {show.scripts && props.activeProjectScripts ? (
+                {show.branch || show.pullRequests || show.git ? (
+                  <ThreadDetailsSection
+                    headingId="thread-details-version-control-heading"
+                    title="Version Control"
+                    showHeading={false}
+                    separated={false}
+                  >
+                    <div className="flex flex-col">
+                      {show.branch ? (
+                        <BranchToolbar
+                          layout="panel"
+                          panelSection="branch"
+                          {...branchToolbarProps}
+                        />
+                      ) : null}
+                      {show.pullRequests ? (
+                        <ThreadDetailsThreadPrRows
+                          threadRef={activeThreadRef}
+                          project={project}
+                          composerTarget={props.composerDraftTarget}
+                        />
+                      ) : null}
+                      {show.git && props.gitCwd ? (
+                        <GitActionsControl
+                          compact={density !== "full"}
+                          showActions={visible.gitActions}
+                          showChanges={visible.changes}
+                          gitCwd={props.gitCwd}
+                          workspaceMutationId={props.workspaceMutationId}
+                          activeThreadRef={activeThreadRef}
+                          {...(props.draftId ? { draftId: props.draftId } : {})}
+                          {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+                        />
+                      ) : null}
+                    </div>
+                  </ThreadDetailsSection>
+                ) : null}
+
+                {show.scripts && props.activeProjectScripts ? (
+                  <ThreadDetailsSection headingId="thread-details-actions-heading" title="Actions">
+                    <div className="flex flex-col">
                       <ProjectScriptsControl
                         environmentId={props.environmentId}
                         displayMode="panel"
@@ -223,73 +271,75 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                         onUpdateScript={props.onUpdateProjectScript}
                         onDeleteScript={props.onDeleteProjectScript}
                       />
-                    ) : null}
-                  </div>
-                </ThreadDetailsSection>
-              ) : null}
+                    </div>
+                  </ThreadDetailsSection>
+                ) : null}
+              </ThreadDetailsGroup>
 
-              {show.branch || show.pullRequests || show.git ? (
-                <ThreadDetailsSection
-                  headingId="thread-details-version-control-heading"
-                  title="Version Control"
-                  showHeading={false}
-                  separated={density === "full" || show.status || show.outputs}
-                >
-                  <div className="flex flex-col">
-                    {show.branch ? (
-                      <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
-                    ) : null}
-                    {show.pullRequests ? (
-                      <ThreadDetailsThreadPrRows
+              {/* The agent, what it waits on, and its team. */}
+              <ThreadDetailsGroup>
+                {show.status ? (
+                  <ExowattThreadDetailsStatus
+                    threadRef={activeThreadRef}
+                    header={
+                      <ThreadDetailsAgentHeader
                         threadRef={activeThreadRef}
-                        project={project}
-                        composerTarget={props.composerDraftTarget}
+                        projectTitle={project?.title}
                       />
-                    ) : null}
-                    {show.git && props.gitCwd ? (
-                      <GitActionsControl
-                        compact={density !== "full"}
-                        showActions={visible.gitActions}
-                        showChanges={visible.changes}
-                        gitCwd={props.gitCwd}
-                        workspaceMutationId={props.workspaceMutationId}
-                        activeThreadRef={activeThreadRef}
-                        {...(props.draftId ? { draftId: props.draftId } : {})}
-                        {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
-                      />
-                    ) : null}
-                  </div>
-                </ThreadDetailsSection>
-              ) : null}
+                    }
+                  />
+                ) : null}
+                {density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
+                  <ThreadRelationshipsPanel
+                    environmentId={props.environmentId}
+                    threadId={props.threadId}
+                    showLineage={visible.lineage}
+                    showSideChats={visible.sideChats}
+                  />
+                ) : null}
+              </ThreadDetailsGroup>
 
-              {density === "full" && !props.draftId && visible.automations ? (
-                <ThreadAutomationsPanel
-                  environmentId={props.environmentId}
-                  threadId={props.threadId}
-                />
-              ) : null}
+              <ThreadDetailsGroup>
+                {density === "full" && !props.draftId && visible.servers ? (
+                  <ThreadServersPanel
+                    environmentId={props.environmentId}
+                    threadId={props.threadId}
+                  />
+                ) : null}
+              </ThreadDetailsGroup>
 
-              {density === "full" && !props.draftId && visible.servers ? (
-                <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
-              ) : null}
+              <ThreadDetailsGroup>
+                {show.outputs ? (
+                  <ExowattThreadDetailsOutputs
+                    threadRef={activeThreadRef}
+                    workspaceRoot={project?.workspaceRoot ?? null}
+                  />
+                ) : null}
+              </ThreadDetailsGroup>
 
-              {density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
-                <ThreadRelationshipsPanel
-                  environmentId={props.environmentId}
-                  threadId={props.threadId}
-                  showLineage={visible.lineage}
-                  showSideChats={visible.sideChats}
-                />
-              ) : null}
+              <ThreadDetailsGroup>
+                {density === "full" && !props.draftId && visible.automations ? (
+                  <ThreadAutomationsPanel
+                    environmentId={props.environmentId}
+                    threadId={props.threadId}
+                  />
+                ) : null}
+              </ThreadDetailsGroup>
 
-              {visible.usage ? <ThreadDetailsUsage {...props.usage} /> : null}
+              <ThreadDetailsGroup>
+                {visible.usage ? <ThreadDetailsUsage {...props.usage} /> : null}
+                {visible.context && props.usage.contextWindow ? (
+                  <ThreadDetailsContext usage={props.usage.contextWindow} />
+                ) : null}
+              </ThreadDetailsGroup>
 
-              {visible.context && props.usage.contextWindow ? (
-                <ThreadDetailsContext usage={props.usage.contextWindow} />
-              ) : null}
-
-              {/* Shown only when no section above has content, so an emptied card can be refilled. */}
-              <div className="p-2 group-has-[>section>:last-child:not(:empty)]/details-items:hidden">
+              {/* Shown only when no card above has content, so an emptied panel can be refilled. */}
+              <div
+                className={cn(
+                  THREAD_DETAILS_PANEL_CARD_CLASS,
+                  "p-1.5 group-has-[[data-thread-details-group]>section>:last-child:not(:empty)]/details-items:hidden",
+                )}
+              >
                 <ThreadDetailsControl
                   size="xs"
                   variant="ghost"

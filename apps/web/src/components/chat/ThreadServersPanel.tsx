@@ -10,13 +10,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  GlobeIcon,
-  LoaderCircleIcon,
-  SquareIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-} from "lucide-react";
+import { GlobeIcon, LoaderCircleIcon, SquareIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
 import { resolveDiscoveredServerUrl } from "../../browser/browserTargetResolver";
@@ -34,7 +28,7 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./threadDetailsPanelStyles";
 
-const SERVER_PAGE_COUNT = 4;
+const SERVER_PAGE_COUNT = 3;
 
 const serverKey = (server: DiscoveredLocalServer) => `${server.pid}:${server.port}`;
 
@@ -110,17 +104,18 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   };
 
   return (
-    <ThreadDetailsSection headingId="thread-details-servers-heading" title="Servers">
+    <ThreadDetailsSection
+      headingId="thread-details-servers-heading"
+      title="Ports"
+      data-thread-servers-panel
+    >
       <ul className="m-0 list-none p-0">
-        {servers.slice(0, visibleCount).map((server, index) => {
+        {servers.slice(0, visibleCount).map((server) => {
           const key = serverKey(server);
           const stoppable = canStop && supportsStop && server.pid !== null;
+          const source = server.terminal === null ? "the agent" : "a terminal";
           return (
-            <li
-              key={key}
-              data-thread-details-server-overflow={index >= SERVER_PAGE_COUNT || undefined}
-              className="group relative flex items-center rounded-lg"
-            >
+            <li key={key} className="group relative flex items-center rounded-lg">
               <Tooltip>
                 <TooltipTrigger
                   delay={200}
@@ -129,7 +124,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                       size="sm"
                       variant="ghost"
                       part="row"
-                      multiline
+                      aria-label={`${server.processName ?? "Server"} on localhost:${server.port}, started by ${source}`}
                       disabled={!canOpen}
                       onClick={(event) => void open(server, event)}
                       onAuxClick={(event) => void open(server, event)}
@@ -137,20 +132,27 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                   }
                 >
                   <GlobeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                  {/* The end padding keeps text clear of the stop button. */}
-                  <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5", stoppable && "pe-6")}>
-                    <span className="truncate text-sm font-medium leading-4 text-foreground/85">
-                      localhost:{server.port}
-                    </span>
-                    <span className="truncate text-2xs font-normal leading-4 text-muted-foreground">
-                      {[server.terminal === null ? "Agent" : "Terminal", server.processName]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {server.processName ?? "localhost"}
+                  </span>
+                  {/* Moves aside while the stop button shows, so the port never hides. */}
+                  <span
+                    className={cn(
+                      "shrink-0 text-xs text-muted-foreground tabular-nums",
+                      stoppable &&
+                        "group-hover:me-6 group-focus-within:me-6 pointer-coarse:me-6 [@media(hover:none)]:me-6",
+                    )}
+                  >
+                    :{server.port}
                   </span>
                 </TooltipTrigger>
                 <TooltipPopup side="left">
-                  Open in the browser panel. {externalClickLabel} for your browser.
+                  <span className="block font-medium">
+                    localhost:{server.port}, started by {source}
+                  </span>
+                  <span className="block text-muted-foreground">
+                    Open in the browser panel. {externalClickLabel} for your browser.
+                  </span>
                 </TooltipPopup>
               </Tooltip>
               {stoppable ? (
@@ -190,15 +192,9 @@ function ThreadServersList(props: ThreadServersPanelProps) {
           onClick={() =>
             setVisibleCount(hiddenCount > 0 ? visibleCount + SERVER_PAGE_COUNT : SERVER_PAGE_COUNT)
           }
-          part="row"
+          part="more"
           tone="muted"
-          className="w-full active:scale-100"
         >
-          {hiddenCount > 0 ? (
-            <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
-          ) : (
-            <ChevronUpIcon aria-hidden className="size-4 shrink-0" />
-          )}
           {hiddenCount > 0 ? `Show ${Math.min(hiddenCount, SERVER_PAGE_COUNT)} more` : "Show less"}
         </ThreadDetailsControl>
       ) : null}

@@ -28,24 +28,28 @@ const panel = (threadId: string) => (
   />
 );
 
-it("pages servers four at a time, collapses back, and resets on thread switch", async () => {
+it("pages ports three at a time, collapses back, and resets on thread switch", async () => {
   await using screen = await render(panel("a"));
   const count = (selector: string) => screen.container.querySelectorAll(selector).length;
   const expectRows = (rows: number) => vi.waitFor(() => expect(count("li")).toBe(rows));
 
-  await expectRows(4);
-  await page.getByRole("button", { name: "Show 4 more" }).click();
-  await expectRows(8);
-  expect(count("[data-thread-details-server-overflow]")).toBe(4);
-  await page.getByRole("button", { name: "Show 2 more" }).click();
+  await expectRows(3);
+  await expect
+    .element(page.getByRole("button", { name: "node on localhost:3000, started by the agent" }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Show 3 more" }).click();
+  await expectRows(6);
+  await page.getByRole("button", { name: "Show 3 more" }).click();
+  await expectRows(9);
+  await page.getByRole("button", { name: "Show 1 more" }).click();
   await expectRows(10);
   await page.getByRole("button", { name: "Show less" }).click();
-  await expectRows(4);
+  await expectRows(3);
 
-  await page.getByRole("button", { name: "Show 4 more" }).click();
-  await expectRows(8);
+  await page.getByRole("button", { name: "Show 3 more" }).click();
+  await expectRows(6);
   await screen.rerender(panel("b"));
-  await expectRows(4);
+  await expectRows(3);
   await screen.rerender(panel("a"));
-  await expectRows(4);
+  await expectRows(3);
 });

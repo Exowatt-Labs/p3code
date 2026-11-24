@@ -1,6 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
 import { BoxesIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -65,8 +66,14 @@ function StatusTime({ time }: { time: NonNullable<ExowattThreadStatus["time"]> }
   );
 }
 
-/** What the thread is doing or waiting on, the first thing Collin looks for. */
-export function ExowattThreadDetailsStatus({ threadRef }: { threadRef: ScopedThreadRef }) {
+/** What the thread is doing or waiting on, the first thing Collin looks for, under its agent. */
+export function ExowattThreadDetailsStatus({
+  threadRef,
+  header,
+}: {
+  threadRef: ScopedThreadRef;
+  header?: ReactNode;
+}) {
   const shell = useQuietThreadShell(threadRef);
   const nowMinute = useNowMinute();
   if (shell === null) return null;
@@ -79,6 +86,7 @@ export function ExowattThreadDetailsStatus({ threadRef }: { threadRef: ScopedThr
       separated={false}
     >
       <div className="flex flex-col pb-1" data-exowatt-thread-status={status.tone}>
+        {header ? <div className="pt-0.5 pb-1">{header}</div> : null}
         <div className={cn("flex items-center", THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS)}>
           <span
             aria-hidden
@@ -88,7 +96,7 @@ export function ExowattThreadDetailsStatus({ threadRef }: { threadRef: ScopedThr
           {status.time ? <StatusTime time={status.time} /> : null}
         </div>
         {status.detail ? (
-          <p className="line-clamp-4 ps-7 pe-2.5 text-xs break-words text-muted-foreground">
+          <p className="line-clamp-4 ps-8 pe-2 text-xs leading-4.5 break-words text-muted-foreground">
             {status.detail}
           </p>
         ) : null}
@@ -153,8 +161,11 @@ export function ExowattThreadDetailsOutputs({
           tone="muted"
           onClick={() => useRightPanelStore.getState().open(threadRef, "hub")}
         >
-          <BoxesIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-          <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          {/* The Hub rows above box their icons, so this label lines up with theirs. */}
+          <span className="-ms-1 me-0.5 flex size-6 shrink-0 items-center justify-center">
+            <BoxesIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+          </span>
+          <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
             {total > rows.length ? `All ${total} in Hub` : "Open Hub"}
           </span>
         </ThreadDetailsControl>
