@@ -69,24 +69,61 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
     const installed = new Map<string, PackageManifest>();
     if (!(yield* isPresent(storeDir))) return installed;
 
-    for (const entry of yield* fileSystem.readDirectory(storeDir)) {
-      const modulesDir = path.join(storeDir, entry, "node_modules");
-      if (!(yield* isPresent(modulesDir))) continue;
+    // The store holds thousands of entries, each linking its dependencies; walking it one await at
+    // a time took over 60 s on a loaded CI engine. List the entries concurrently, then read one
+    // manifest per name, concurrently: the first entry (in store order) with a package.json wins.
+    const concurrency = 32;
 
-      for (const owner of yield* fileSystem.readDirectory(modulesDir)) {
-        const names = owner.startsWith("@")
-          ? (yield* fileSystem.readDirectory(path.join(modulesDir, owner))).map(
-              (scoped) => `${owner}/${scoped}`,
-            )
-          : [owner];
-
-        for (const name of names) {
-          if (installed.has(name)) continue;
-          const manifestPath = path.join(modulesDir, name, "package.json");
-          if (!(yield* isPresent(manifestPath))) continue;
-          installed.set(name, decodeManifest(yield* fileSystem.readFileString(manifestPath)));
+    const listNames = (modulesDir: string) =>
+      Effect.gen(function* () {
+        if (!(yield* isPresent(modulesDir))) return [];
+        const names: string[] = [];
+        for (const owner of yield* fileSystem.readDirectory(modulesDir)) {
+          if (owner.startsWith("@")) {
+            for (const scoped of yield* fileSystem.readDirectory(path.join(modulesDir, owner))) {
+              names.push(`${owner}/${scoped}`);
+            }
+          } else {
+            names.push(owner);
+          }
         }
+        return names;
+      });
+
+    const listings = yield* Effect.forEach(
+      yield* fileSystem.readDirectory(storeDir),
+      (entry) => {
+        const modulesDir = path.join(storeDir, entry, "node_modules");
+        return listNames(modulesDir).pipe(Effect.map((names) => ({ modulesDir, names })));
+      },
+      { concurrency },
+    );
+
+    const candidates = new Map<string, string[]>();
+    for (const { modulesDir, names } of listings) {
+      for (const name of names) {
+        const manifestPath = path.join(modulesDir, name, "package.json");
+        const paths = candidates.get(name);
+        if (paths) paths.push(manifestPath);
+        else candidates.set(name, [manifestPath]);
       }
+    }
+
+    const manifests = yield* Effect.forEach(
+      [...candidates],
+      ([name, paths]) =>
+        Effect.gen(function* () {
+          for (const manifestPath of paths) {
+            if (!(yield* isPresent(manifestPath))) continue;
+            const manifest = decodeManifest(yield* fileSystem.readFileString(manifestPath));
+            return [name, manifest] as const;
+          }
+          return undefined;
+        }),
+      { concurrency },
+    );
+    for (const found of manifests) {
+      if (found) installed.set(found[0], found[1]);
     }
     return installed;
   }).pipe(Effect.cached, Effect.runSync);
