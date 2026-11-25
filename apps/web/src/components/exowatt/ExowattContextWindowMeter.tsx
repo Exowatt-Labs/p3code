@@ -1,6 +1,7 @@
 import { Minimize2Icon } from "lucide-react";
 
 import { type ContextWindowSnapshotWithCost, formatContextWindowTokens } from "~/lib/contextWindow";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { formatContextWindowCompactionMessage } from "../chat/compaction.logic";
@@ -16,8 +17,10 @@ export function ExowattContextWindowMeter(props: {
   usage: ContextWindowSnapshotWithCost;
   onCompact?: (() => void) | undefined;
   compactDisabled?: boolean | undefined;
+  /** The row under the composer shows the percentage beside the ring. */
+  showPercentage?: boolean | undefined;
 }) {
-  const { usage, onCompact, compactDisabled } = props;
+  const { usage, onCompact, compactDisabled, showPercentage } = props;
   const usedPercentage = formatPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
   const radius = 9.75;
@@ -40,13 +43,18 @@ export function ExowattContextWindowMeter(props: {
         closeDelay={onCompact ? 150 : 0}
         render={
           <Button
-            size="icon-sm"
+            size={showPercentage && usedPercentage ? "xs" : "icon-sm"}
             variant="ghost-muted"
-            className="size-7 shrink-0"
+            className={cn("shrink-0", !(showPercentage && usedPercentage) && "size-7")}
             aria-label={label}
             data-exowatt-context-ring=""
           >
-            <span className="relative flex size-5 items-center justify-center">
+            <span
+              className={cn(
+                "relative flex size-5 items-center justify-center",
+                showPercentage && "size-3.5",
+              )}
+            >
               <svg
                 viewBox="0 0 24 24"
                 className="-rotate-90 absolute inset-0 size-full transform-gpu mx-0!"
@@ -74,6 +82,11 @@ export function ExowattContextWindowMeter(props: {
                 />
               </svg>
             </span>
+            {showPercentage && usedPercentage ? (
+              <span aria-hidden="true" className="tabular-nums">
+                {usedPercentage}
+              </span>
+            ) : null}
           </Button>
         }
       />

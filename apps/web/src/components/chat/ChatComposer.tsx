@@ -1039,7 +1039,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     null,
   );
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
-  const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
+  const [hasWrappedPrompt, hasWidePrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
   const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
   // A pending question stays expanded: its card moves into the banner dock,
   // so collapsing would leave the surface empty and squashed beneath it.
@@ -2475,14 +2475,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     panelAnimationsActive,
     panelAnimationDurationMs,
   );
+  // One slim row (attach, prompt, controls) until the prompt or something else needs the room.
+  // Phones and narrow panes stack; dictation's live text needs the full width.
+  const composerSlim =
+    !isMobileViewport &&
+    !isComposerFooterCompact &&
+    speechInput.state.phase === "idle" &&
+    !hasMultilinePrompt &&
+    !hasWidePrompt &&
+    pendingUserInputs.length === 0 &&
+    uncommittedSnapShotIds.length +
+      composerVideos.length +
+      standaloneComposerImages.length +
+      preparingComposerImages.length +
+      composerOtherFiles.length ===
+      0 &&
+    !editingQueuedAttachments?.length &&
+    !(speechInput.preview && !speechGhost) &&
+    !showMobilePendingAnswerActions &&
+    (providerInputSubmissionError ?? composerSubmissionError) === null;
+  // The slim row sizes its controls column to them, so measuring them there would only ever
+  // shrink them; they keep full labels and a long prompt stacks instead.
   const restingHiddenBlockCount = showInlineRestingControls
     ? restingControlsHiddenBlockCount
-    : composerControlsCollapsed
+    : composerControlsCollapsed || composerSlim
       ? 0
       : expandedControlsHiddenBlockCount;
   const iconOnlyBlockCount = showInlineRestingControls
     ? restingControlsIconOnlyBlockCount
-    : composerControlsCollapsed
+    : composerControlsCollapsed || composerSlim
       ? 0
       : expandedControlsIconOnlyBlockCount;
   const composerControls = (
@@ -3481,6 +3502,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
+            data-composer-slim={composerSlim || undefined}
             className={cn(
               "rounded-2xl transition-[background-color] duration-200",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
@@ -3512,7 +3534,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : showProviderUnavailable ? (
                     "Enable a provider in Settings"
                   ) : (
-                    "Ask anything..."
+                    DEFAULT_COMPOSER_PLACEHOLDER
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -3765,7 +3787,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
+                  <div data-chat-composer-attach="true" className="me-2">
+                    {composerAttachButton}
+                  </div>
                 ) : null}
                 <div
                   data-chat-composer-actions="right"
