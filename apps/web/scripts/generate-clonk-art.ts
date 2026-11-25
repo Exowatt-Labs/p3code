@@ -96,15 +96,21 @@ function band(side: "left" | "right", seed: number) {
       const wx = fbm(cx * s * 0.55 + 11.3, cy * s * 0.55 + 4.1);
       const wy = fbm(cx * s * 0.55 + 2.7, cy * s * 0.55 + 19.8);
       const n = fbm(cx * s + wx * 2.8, cy * s * 1.2 + wy * 2.8);
-      // Full a couple of hundred px out from the lane, thinning to nothing just inside its edge,
-      // along a noisy line so the field ends in drifting clouds, not a straight strip.
-      const reach = smooth(-40, 150, outside + (wx - 0.5) * 360);
+      // Full a couple of hundred px out from the lane, thinning to nothing at its edge along a
+      // line that wanders a few hundred px down the band, so the field ends in clouds, not a rail.
+      const drift = fbm(cy * s * 0.35 + 40.2, 3.3 + (side === "left" ? 0 : 17));
+      const reach = smooth(-30, 150, outside + (drift - 0.5) * 220 + (wx - 0.5) * 240);
+      // Large dark gaps between the clouds, so a narrow band never reads as one long rail.
+      const clump = smooth(0.34, 0.6, fbm(cx * s * 0.3 + 71.7, cy * s * 0.3 + 5.9));
       // The right band carries a heavier plume through its lower half.
       const plume = side === "right" ? 0.25 * smooth(0.45, 0.9, v) : 0;
       // Fade in from the top so the field never starts at a hard line under the header.
       const top = smooth(0, 0.12, v);
       fields[cy * CW + cx] =
-        Math.min(1, Math.max(0, (n - 0.4) * 3)) * Math.min(1, reach + plume * (1 - inward)) * top;
+        Math.min(1, Math.max(0, (n - 0.4) * 3)) *
+        Math.min(1, reach + plume * (1 - inward)) *
+        clump *
+        top;
     }
   }
   // A faint gray glow under the dots, so the field reads as a soft cloud rather than speckle.

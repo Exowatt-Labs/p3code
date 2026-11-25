@@ -1644,9 +1644,9 @@ html[data-theme-id="clonk"].dark [data-chat-canvas] {
      image's own %, hence the 480px: half the 960px field.) */
   background-image:
     radial-gradient(
-      ellipse calc(var(--clonk-lane-half) + 3rem) 150% at var(--clonk-lane-x) 50%,
-      var(--background) calc(var(--clonk-lane-half) - 0.5rem),
-      transparent calc(var(--clonk-lane-half) + 3rem)
+      ellipse calc(var(--clonk-lane-half) + 5rem) 150% at var(--clonk-lane-x) 50%,
+      var(--background) calc(var(--clonk-lane-half) + 1rem),
+      transparent calc(var(--clonk-lane-half) + 5rem)
     ),
     url("./assets/clonk-field-left.png"), url("./assets/clonk-field-right.png");
   background-position:
