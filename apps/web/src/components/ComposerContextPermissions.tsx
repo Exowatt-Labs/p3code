@@ -4,7 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { shortcutLabelForCommand } from "../keybindings";
 import { useManagedPolicy } from "../state/managedPolicy";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { ComposerControl } from "./chat/ComposerControl";
+import { ComposerControl, ComposerControlChevron } from "./chat/ComposerControl";
 import { ComposerPermissionsSection } from "./chat/ComposerFooterControls";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import {
@@ -42,7 +42,7 @@ export function ComposerContextPermissions(props: {
               render={
                 <ComposerControl
                   size="xs"
-                  className="ms-auto min-w-0 shrink-0"
+                  className="min-w-0 shrink-0"
                   aria-label={`Permissions: ${label}`}
                   data-composer-context-control
                 />
@@ -50,8 +50,9 @@ export function ComposerContextPermissions(props: {
             />
           }
         >
-          <Icon aria-hidden="true" className="size-3.5" />
+          <Icon aria-hidden="true" className="size-3.5 sm:size-3" />
           <ComposerContextLabel>{label}</ComposerContextLabel>
+          <ComposerControlChevron />
         </TooltipTrigger>
         <TooltipPopup>Permissions{shortcutLabel ? ` · ${shortcutLabel}` : null}</TooltipPopup>
       </Tooltip>

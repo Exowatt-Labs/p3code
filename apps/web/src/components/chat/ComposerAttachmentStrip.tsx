@@ -731,14 +731,15 @@ export function ComposerAttachButton({
             <Button
               type="button"
               variant="ghost-muted"
-              size="icon-sm"
+              // Round like the send circle at the other end of the row.
+              size="icon-sm-pill"
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => inputRef.current?.click()}
               aria-label="Attach files"
             />
           }
         >
-          <PlusIcon />
+          <PlusIcon className="size-4.5" />
         </TooltipTrigger>
         <TooltipPopup>Attach files</TooltipPopup>
       </Tooltip>

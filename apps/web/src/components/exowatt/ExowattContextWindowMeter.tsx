@@ -85,7 +85,8 @@ export function ExowattContextWindowMeter(props: {
               </svg>
             </span>
             {showPercentage && usedPercentage ? (
-              <span aria-hidden="true" className="tabular-nums">
+              // A reading, so a step brighter than the row's labels, like Clonk's meters.
+              <span aria-hidden="true" className="text-foreground/75 tabular-nums">
                 {usedPercentage}
               </span>
             ) : null}

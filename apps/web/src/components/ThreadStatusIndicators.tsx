@@ -327,13 +327,13 @@ function PullRequestBadge({
       <TooltipTrigger render={control}>
         <span
           className={cn(
-            "contents font-normal text-xs tabular-nums",
-            !muted && presentation.toneClassName,
+            "contents text-xs tabular-nums",
+            !muted && cn("font-normal", presentation.toneClassName),
           )}
         >
           <presentation.Icon
             aria-hidden
-            className={cn("shrink-0", muted ? "size-3.5" : "size-3")}
+            className={cn("shrink-0", muted ? "size-3.5 sm:size-3" : "size-3")}
           />
           <span className={muted ? undefined : "text-secondary-label"}>{presentation.text}</span>
         </span>
