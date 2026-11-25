@@ -112,13 +112,13 @@ describe("FluxbotsService", () => {
       ).toEqual([
         {
           method: "POST",
-          url: "https://fluxbots.dev.exowatt.com/v1/threads",
+          url: "https://fluxbots.apps.exowatt.com/v1/threads",
           body: { participants: [{ kind: "bot", subject: "bot_1" }] },
           token: "fxb_saved",
         },
         {
           method: "POST",
-          url: "https://fluxbots.dev.exowatt.com/v1/threads/thr_1/messages",
+          url: "https://fluxbots.apps.exowatt.com/v1/threads/thr_1/messages",
           body: { content: "hello" },
           token: "fxb_saved",
         },

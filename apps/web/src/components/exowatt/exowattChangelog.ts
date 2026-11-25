@@ -26,6 +26,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.10",
     items: [
       "Bots are in the sidebar for everyone now. Click Connect FluxBots, paste your Lightspeed token, then pin up to two bots to chat with them. Turn it off in Settings › Sharing & access › FluxBots.",
+      "Bots chats and the FluxBots link now work on the office network and VPN, which used to show \"Could not reach FluxBots (Transport error)\". P3 talks to fluxbots.apps.exowatt.com now.",
     ],
   },
   {
