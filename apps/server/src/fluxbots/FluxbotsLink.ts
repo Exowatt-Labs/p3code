@@ -9,17 +9,21 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
 import {
+  awaitingHumanQuestion,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_SERVER_SETTINGS,
   EXOWATT_FLUXBOTS_LINK_NAME,
   ExowattFluxbotsError,
+  type ExowattFluxbotsLinkAccess,
   type ExowattFluxbotsLinkBotsResult,
   type ExowattFluxbotsLinkConfigureInput,
   type ExowattFluxbotsLinkSettings,
   type ExowattFluxbotsLinkStatus,
+  type ExowattFluxbotsSetAccessInput,
   type ExowattFluxbotsSetGrantInput,
   MessageId,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -38,9 +42,13 @@ import * as Stream from "effect/Stream";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { threadsThreadState } from "../mcp/toolkits/threads/threadState.ts";
+import {
+  readThreadsPendingRequests,
+  threadsThreadState,
+} from "../mcp/toolkits/threads/threadState.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -64,7 +72,12 @@ import {
   readLinkGrants,
   startLinkClient,
 } from "./FluxbotsLinkClient.ts";
-import type { LinkThreadHost } from "./FluxbotsLinkTools.ts";
+import type {
+  LinkContactEntry,
+  LinkThreadHost,
+  LinkThreadMessage,
+  LinkThreadSummary,
+} from "./FluxbotsLinkTools.ts";
 import * as FluxbotsService from "./FluxbotsService.ts";
 
 /** The registered link id survives restarts so a revoke made while P3 was down holds. */
@@ -73,10 +86,23 @@ const FLUXBOTS_LINK_ID_SECRET = "exowatt-fluxbots-link-id";
 const FLUXBOTS_LINK_THREADS_SECRET = "exowatt-fluxbots-link-threads";
 const LINK_THREADS_KEPT = 1_000;
 const LINK_LEDGERS_KEPT = 8;
+/** How far back contact detection reads a thread's history (messages and activity items). */
+const CONTACT_SCAN_ITEMS = 200;
+/** A tool-call payload longer than this is read only up to here for a mention. */
+const CONTACT_PAYLOAD_MAX = 8_000;
+
+/** A turn item as contact detection reads it; projected items are plain JSON values. */
+const payloadText = (item: unknown) => {
+  try {
+    return (JSON.stringify(item) ?? "").slice(0, CONTACT_PAYLOAD_MAX);
+  } catch {
+    return "";
+  }
+};
 
 type LinkOrchestrationHost = Omit<
   LinkThreadHost,
-  "isLinkThread" | "rememberLinkThread" | "linkThreadWarning"
+  "isLinkThread" | "rememberLinkThread" | "linkThreadWarning" | "accessFor" | "audit"
 >;
 
 export class FluxbotsLink extends Context.Service<
@@ -94,6 +120,10 @@ export class FluxbotsLink extends Context.Service<
     readonly listBots: () => Effect.Effect<ExowattFluxbotsLinkBotsResult, ExowattFluxbotsError>;
     readonly setGrant: (
       input: ExowattFluxbotsSetGrantInput,
+    ) => Effect.Effect<ExowattFluxbotsLinkStatus, ExowattFluxbotsError>;
+    /** The bot's access level here; P3 enforces it on every call, on top of the grant. */
+    readonly setAccess: (
+      input: ExowattFluxbotsSetAccessInput,
     ) => Effect.Effect<ExowattFluxbotsLinkStatus, ExowattFluxbotsError>;
     /** Follow the setting and the shared credential: connect while both say so. */
     readonly start: () => Effect.Effect<void, never, Scope.Scope>;
@@ -167,6 +197,7 @@ const makeLiveHost = Effect.gen(function* () {
     | ProjectService.ProjectService
     | ThreadManagement.ThreadManagementService
     | ThreadLaunch.ThreadLaunchService
+    | ThreadSearch.ThreadSearch
     | ServerSettings.ServerSettingsService
   >();
   const run = Effect.runPromiseWith(services);
@@ -184,34 +215,222 @@ const makeLiveHost = Effect.gen(function* () {
       }),
     );
 
+  const summaryOf = (
+    shell: OrchestrationV2ThreadShell,
+    projectTitle: string | null,
+    question: string | null = awaitingHumanQuestion(shell),
+  ): LinkThreadSummary => ({
+    threadId: shell.id,
+    title: shell.title,
+    projectId: shell.projectId,
+    projectTitle,
+    state: threadsThreadState(shell),
+    settled: shell.settledOverride === "settled" || shell.settledAt !== null,
+    updatedAt: DateTime.formatIso(shell.updatedAt),
+    awaitingQuestion: question,
+  });
+
+  const projectTitles = Effect.gen(function* () {
+    const shells = yield* (yield* ProjectService.ProjectService).listShells();
+    return new Map(shells.map((shell) => [shell.id as string, shell.title]));
+  });
+
+  /** A live thread's shell, `null` once deleted or never here. */
+  const liveShell = Effect.fn("FluxbotsLink.liveShell")(function* (threadId: string) {
+    const shell = yield* (yield* ThreadManagement.ThreadManagementService).getThreadShell(
+      ThreadId.make(threadId),
+    );
+    return shell === null || shell.deletedAt !== null ? null : shell;
+  });
+
+  const viewOf = Effect.fn("FluxbotsLink.viewOf")(function* (shell: OrchestrationV2ThreadShell) {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const project = yield* (yield* ProjectService.ProjectService).getShell(shell.projectId);
+    const messages =
+      shell.latestRunId === null
+        ? []
+        : (yield* threads.getProjectThreadRecords(
+            { projectId: shell.projectId, threadId: shell.id },
+            ["messages"],
+            { messageRoles: ["assistant"], messageRunIds: [shell.latestRunId] },
+          )).messages;
+    const last = messages.findLast((message) => message.role === "assistant");
+    // The first open question or approval, else the hand-back question; cheap when none.
+    const pending = yield* readThreadsPendingRequests(shell);
+    return {
+      ...summaryOf(
+        shell,
+        Option.isSome(project) ? project.value.title : null,
+        pending[0]?.prompt ?? null,
+      ),
+      createdAt: DateTime.formatIso(shell.createdAt),
+      createdBy: shell.createdBy,
+      creationSource: shell.creationSource,
+      lastAssistantMessage: last?.text ?? null,
+    };
+  });
+
   const threadStatus: LinkThreadHost["threadStatus"] = (threadId) =>
     run(
       Effect.gen(function* () {
+        const shell = yield* liveShell(threadId);
+        return shell === null ? null : yield* viewOf(shell);
+      }),
+    );
+
+  const threadContact: LinkThreadHost["threadContact"] = (threadId) =>
+    run(
+      Effect.gen(function* () {
+        const shell = yield* liveShell(threadId);
+        if (shell === null) return null;
         const threads = yield* ThreadManagement.ThreadManagementService;
-        const shell = yield* threads.getThreadShell(ThreadId.make(threadId));
-        if (shell === null || shell.deletedAt !== null) return null;
-        const project = yield* (yield* ProjectService.ProjectService).getShell(shell.projectId);
-        const messages =
-          shell.latestRunId === null
-            ? []
-            : (yield* threads.getProjectThreadRecords(
-                { projectId: shell.projectId, threadId: shell.id },
-                ["messages"],
-                { messageRoles: ["assistant"], messageRunIds: [shell.latestRunId] },
-              )).messages;
-        const last = messages.findLast((message) => message.role === "assistant");
-        return {
-          threadId: shell.id,
-          title: shell.title,
-          projectId: shell.projectId,
-          projectTitle: Option.isSome(project) ? project.value.title : null,
-          state: threadsThreadState(shell),
-          settled: shell.settledOverride === "settled" || shell.settledAt !== null,
-          createdAt: DateTime.formatIso(shell.createdAt),
-          createdBy: shell.createdBy,
-          creationSource: shell.creationSource,
-          lastAssistantMessage: last?.text ?? null,
-        };
+        const page = yield* threads.getTimelinePage(shell.id, {
+          beforePosition: Number.POSITIVE_INFINITY,
+          limit: CONTACT_SCAN_ITEMS,
+          view: "activity",
+        });
+        const entries: Array<LinkContactEntry> = [];
+        const omitted = new Map<ThreadId, Array<MessageId>>();
+        for (const row of page.items) {
+          const { item } = row;
+          if (item.type === "user_message" || item.type === "assistant_message") {
+            if (item.textOmitted === true) {
+              omitted.set(row.sourceThreadId, [
+                ...(omitted.get(row.sourceThreadId) ?? []),
+                item.messageId,
+              ]);
+            } else {
+              entries.push({ kind: "text", text: item.text });
+            }
+          } else if (item.type !== "reasoning") {
+            entries.push({ kind: "payload", text: payloadText(item) });
+          }
+        }
+        for (const [sourceThreadId, messageIds] of omitted) {
+          const { messages } = yield* threads.getThreadRecords(sourceThreadId, ["messages"], {
+            messageIds,
+          });
+          for (const message of messages) entries.push({ kind: "text", text: message.text });
+        }
+        return entries;
+      }),
+    );
+
+  const readThread: LinkThreadHost["readThread"] = (threadId, options) =>
+    run(
+      Effect.gen(function* () {
+        const shell = yield* liveShell(threadId);
+        if (shell === null) return null;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const page = yield* threads.getTimelinePage(shell.id, {
+          beforePosition: options.before ?? Number.POSITIVE_INFINITY,
+          limit: options.limit,
+          view: "messages",
+        });
+        const rows = page.items.flatMap((row) =>
+          row.item.type === "user_message" || row.item.type === "assistant_message"
+            ? [{ row, messageId: row.item.messageId }]
+            : [],
+        );
+        const bySource = new Map<ThreadId, Array<MessageId>>();
+        for (const { row, messageId } of rows) {
+          bySource.set(row.sourceThreadId, [
+            ...(bySource.get(row.sourceThreadId) ?? []),
+            messageId,
+          ]);
+        }
+        const texts = new Map<
+          MessageId,
+          { role: LinkThreadMessage["role"]; text: string; createdAt: string }
+        >();
+        for (const [sourceThreadId, messageIds] of bySource) {
+          const { messages } = yield* threads.getThreadRecords(sourceThreadId, ["messages"], {
+            messageIds,
+          });
+          for (const message of messages) {
+            texts.set(message.id, {
+              role: message.role,
+              text: message.text,
+              createdAt: DateTime.formatIso(message.createdAt),
+            });
+          }
+        }
+        const messages: Array<LinkThreadMessage> = rows
+          .flatMap(({ row, messageId }) => {
+            const message = texts.get(messageId);
+            return message === undefined ? [] : [{ ...message, position: row.position }];
+          })
+          .toSorted((left, right) => left.position - right.position);
+        return { view: yield* viewOf(shell), messages, hasMore: page.hasEarlier };
+      }),
+    );
+
+  const sendMessage: LinkThreadHost["sendMessage"] = (input) =>
+    run(
+      Effect.gen(function* () {
+        const key = `fluxbots:${input.requestKey}`;
+        // `queue` starts the turn on an idle thread and lines it up behind a running one, as
+        // the Threads MCP's thread_forward does; a bot never interrupts the owner's work.
+        const result = yield* (yield* ThreadManagement.ThreadManagementService).sendToThread({
+          projectId: ProjectId.make(input.projectId),
+          commandId: CommandId.make(`fluxbots:send-message:${stableUuid(`${key}:command`)}`),
+          threadId: ThreadId.make(input.threadId),
+          messageId: MessageId.make(stableUuid(`${key}:message`)),
+          text: input.text,
+          attachments: [],
+          mode: "queue",
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        return { messageId: result.message.id, runId: result.run.id, delivery: result.delivery };
+      }),
+      { signal: input.signal },
+    );
+
+  const listThreads: LinkThreadHost["listThreads"] = (projectId) =>
+    run(
+      Effect.gen(function* () {
+        const snapshot = yield* (yield* ThreadManagement.ThreadManagementService).getShellSnapshot(
+          projectId === null ? {} : { projectId: ProjectId.make(projectId) },
+        );
+        const titles = yield* projectTitles;
+        return snapshot.threads
+          .filter(
+            (shell) =>
+              shell.deletedAt === null &&
+              shell.archivedAt === null &&
+              shell.lineage.relationshipToParent !== "subagent",
+          )
+          .map((shell) => summaryOf(shell, titles.get(shell.projectId) ?? null));
+      }),
+    );
+
+  const searchThreads: LinkThreadHost["searchThreads"] = (query, limit) =>
+    run(
+      Effect.gen(function* () {
+        const { matches } = yield* (yield* ThreadSearch.ThreadSearch).searchThreads({
+          query,
+          limit,
+        });
+        if (matches.length === 0) return [];
+        const snapshot = yield* (yield* ThreadManagement.ThreadManagementService).getShellSnapshot({
+          threadIds: matches.map((match) => match.threadId),
+        });
+        const shells = new Map(snapshot.threads.map((shell) => [shell.id, shell]));
+        const titles = yield* projectTitles;
+        return matches.flatMap((match) => {
+          const shell = shells.get(match.threadId);
+          if (shell === undefined || shell.deletedAt !== null || shell.archivedAt !== null) {
+            return [];
+          }
+          return [
+            {
+              ...summaryOf(shell, titles.get(shell.projectId) ?? null),
+              source: match.source,
+              snippet: match.snippet ?? null,
+            },
+          ];
+        });
       }),
     );
 
@@ -263,6 +482,11 @@ const makeLiveHost = Effect.gen(function* () {
     listProjects,
     threadStatus,
     startThread,
+    threadContact,
+    readThread,
+    sendMessage,
+    listThreads,
+    searchThreads,
   } satisfies LinkOrchestrationHost;
 });
 
@@ -298,8 +522,19 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
   /** `linkId\nthreadId` → why the ledger holding it could not be saved; empty once one is. */
   const unsavedLinkThreads = new Map<string, string>();
   const ledgerKey = (linkId: string, threadId: string) => `${linkId}\n${threadId}`;
+  const accessOf = (
+    botAccess: ExowattFluxbotsLinkSettings["botAccess"],
+    botId: string,
+  ): ExowattFluxbotsLinkAccess =>
+    Object.hasOwn(botAccess, botId) ? (botAccess[botId] ?? "start") : "start";
   const host: LinkThreadHost = {
     ...options.host,
+    accessFor: async (botId) =>
+      accessOf((await runPromise(Ref.get(stateRef))).settings.botAccess, botId),
+    // FluxBots audits every call too (`me.links.calls`); this is P3's own line, never a body.
+    audit: (entry) => {
+      runFork(Effect.logInfo("FluxBots link call", entry));
+    },
     isLinkThread: async (linkId, threadId) => linkThreads.get(linkId)?.has(threadId) === true,
     linkThreadWarning: async (linkId, threadId) =>
       unsavedLinkThreads.get(ledgerKey(linkId, threadId)) ?? null,
@@ -353,6 +588,7 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
       linkId: state.client?.linkId ?? state.linkId,
       ownerUserId: state.client?.ownerUserId ?? null,
       grants: state.client?.grants ?? [],
+      botAccess: state.settings.botAccess,
     };
     if (!state.settings.enabled) return { ...base, state: "disabled", lastError: null };
     if (credentials.token === null) {
@@ -485,7 +721,7 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
   const configure: FluxbotsLink["Service"]["configure"] = Effect.fn("FluxbotsLink.configure")(
     function* (input) {
       const current = yield* Ref.get(stateRef);
-      const settings: ExowattFluxbotsLinkSettings = { enabled: input.enabled };
+      const settings: ExowattFluxbotsLinkSettings = { ...current.settings, enabled: input.enabled };
       if (settings.enabled !== current.settings.enabled) {
         yield* settingsService
           .updateSettings({ exowattFluxbotsLink: settings })
@@ -559,6 +795,7 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
               handle: bot["handle"],
               name: bot["name"],
               granted: granted.has(bot["id"]),
+              access: accessOf(current.botAccess, bot["id"]),
             },
           ];
         }),
@@ -606,6 +843,25 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
     },
   );
 
+  const setAccess: FluxbotsLink["Service"]["setAccess"] = Effect.fn("FluxbotsLink.setAccess")(
+    function* (input) {
+      const current = yield* Ref.get(stateRef);
+      if (accessOf(current.settings.botAccess, input.botId) === input.access) {
+        return toStatus(current);
+      }
+      const settings: ExowattFluxbotsLinkSettings = {
+        ...current.settings,
+        botAccess: { ...current.settings.botAccess, [input.botId]: input.access },
+      };
+      yield* settingsService
+        .updateSettings({ exowattFluxbotsLink: settings })
+        .pipe(Effect.mapError((error) => failure("access", error.message)));
+      return toStatus(yield* publish((state) => ({ ...state, settings })));
+    },
+    // Serialised with configure and the settings follower, so neither undoes the other.
+    mutex.withPermits(1),
+  );
+
   const start: FluxbotsLink["Service"]["start"] = Effect.fn("FluxbotsLink.start")(function* () {
     const changes = yield* settingsService.subscribeChanges;
     const credential = yield* fluxbots.subscribeCredential;
@@ -641,7 +897,13 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
           Effect.gen(function* () {
             const current = yield* Ref.get(stateRef);
             const next = settings.exowattFluxbotsLink;
-            if (next.enabled === current.settings.enabled) return;
+            if (next.enabled === current.settings.enabled) {
+              // An access change applies to the next call; the link keeps running.
+              if (next.botAccess !== current.settings.botAccess) {
+                yield* publish((state) => ({ ...state, settings: next }));
+              }
+              return;
+            }
             yield* transition((state) => ({ ...state, settings: next }), false);
           }),
         ),
@@ -655,6 +917,7 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
     configure,
     listBots,
     setGrant,
+    setAccess,
     start,
   });
 });

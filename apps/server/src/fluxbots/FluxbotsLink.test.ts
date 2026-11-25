@@ -28,7 +28,7 @@ import {
   type LinkClientStatus,
   startLinkClient,
 } from "./FluxbotsLinkClient.ts";
-import type { LinkStartThreadInput, LinkThreadHost } from "./FluxbotsLinkTools.ts";
+import type { LinkAccess, LinkStartThreadInput, LinkThreadHost } from "./FluxbotsLinkTools.ts";
 
 const TOKEN = "fxb_good_token";
 /** A second account's token the fake also accepts, for replacement-configuration tests. */
@@ -180,11 +180,20 @@ const caller = {
   runId: "run_1",
 };
 
-function fakeHost(startThread?: LinkThreadHost["startThread"]) {
+function fakeHost(startThread?: LinkThreadHost["startThread"], access: LinkAccess = "start") {
   const started: Array<LinkStartThreadInput> = [];
   const linkThreads = new Set<string>();
   const host: LinkThreadHost = {
     environmentId: "env-here",
+    accessFor: async () => access,
+    threadContact: async () => null,
+    readThread: async () => null,
+    sendMessage: async () => {
+      throw new Error("not in this test");
+    },
+    listThreads: async () => [],
+    searchThreads: async () => [],
+    audit: () => {},
     listProjects: async () => [{ id: "proj-1", title: "Dev tools", workspaceRoot: "/w" }],
     threadStatus: async () => null,
     isLinkThread: async (_linkId, threadId) => linkThreads.has(threadId),
@@ -279,6 +288,39 @@ describe("FluxbotsLinkClient", () => {
         ["thread_status", { readOnlyHint: true }],
         ["start_thread", null],
       ]);
+    } finally {
+      handle.stop();
+      await fake.close();
+    }
+  });
+
+  it.each([
+    ["start", ["list_projects", "thread_status", "start_thread"]],
+    ["reply", ["list_projects", "thread_status", "start_thread", "read_thread", "send_message"]],
+    [
+      "full",
+      [
+        "list_projects",
+        "thread_status",
+        "start_thread",
+        "read_thread",
+        "send_message",
+        "list_threads",
+        "search_threads",
+      ],
+    ],
+  ] as const)("lists only the tools a %s bot may call", async (access, names) => {
+    const fake = await startFakeFluxbots();
+    const { host } = fakeHost(undefined, access);
+    const { handle } = await startClient(fake.baseUrl, host);
+    try {
+      await fake.connections.next(() => true);
+      fake.send(hello);
+      fake.send({ type: "request", id: "req_list", method: "tools/list", params: {}, caller });
+      const reply = await fake.posted.next((frame) => frame["requestId"] === "req_list");
+      const tools = (reply["result"] as { tools: Array<Json> }).tools;
+      expect(tools.map((tool) => tool["name"])).toEqual(names);
+      expect(tools.every((tool) => !("level" in tool))).toBe(true);
     } finally {
       handle.stop();
       await fake.close();
@@ -845,7 +887,7 @@ describe("FluxbotsLink", () => {
 
       const bots = yield* link.listBots();
       expect(bots.bots).toEqual([
-        { id: "bot_mine", handle: "tim-jr", name: "Tim Jr.", granted: true },
+        { id: "bot_mine", handle: "tim-jr", name: "Tim Jr.", granted: true, access: "start" },
       ]);
 
       const off = yield* link.configure({ enabled: false });
@@ -1085,6 +1127,8 @@ describe("FluxbotsLink", () => {
           projectTitle: "Dev tools",
           state: "idle",
           settled: false,
+          updatedAt: "2026-11-21T00:00:00.000Z",
+          awaitingQuestion: null,
           createdAt: "2026-11-21T00:00:00.000Z",
           createdBy: "agent",
           creationSource: "server",
@@ -1123,5 +1167,44 @@ describe("FluxbotsLink", () => {
       const readAgain = yield* ask("req_d", "thread_status", { threadId: "thr_1" });
       expect(readAgain).not.toContain("Failed to persist");
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "keeps a bot's access level across a restart of the link and applies it to the next call",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* withFake;
+        const link = yield* makeLink({
+          baseUrl: fake.baseUrl,
+          enabled: true,
+          secrets: STORED_TOKEN,
+        });
+        yield* link.start();
+        yield* Effect.promise(() => fake.connections.next((id) => id === 1));
+        fake.send(hello);
+        const send = (id: string, method: string, params: Json) =>
+          Effect.promise(() => {
+            fake.send({ type: "request", caller, id, method, params });
+            return fake.posted.next((frame) => frame["requestId"] === id);
+          }).pipe(Effect.map((frame) => frame["result"] as Json));
+        const names = (result: Json) =>
+          (result["tools"] as Array<Json>).map((tool) => tool["name"]);
+
+        expect(names(yield* send("req_1", "tools/list", {}))).toHaveLength(3);
+        const refused = yield* send("req_2", "tools/call", { name: "list_threads", arguments: {} });
+        expect(JSON.stringify(refused)).toContain("Sharing & access");
+        expect(refused["isError"]).toBe(true);
+
+        const status = yield* link.setAccess({ botId: caller.botId, access: "full" });
+        expect(status.botAccess).toEqual({ [caller.botId]: "full" });
+        expect(names(yield* send("req_3", "tools/list", {}))).toContain("search_threads");
+        const listed = yield* send("req_4", "tools/call", { name: "list_threads", arguments: {} });
+        expect(listed["isError"]).toBeUndefined();
+
+        // Switching the link off keeps the levels the owner chose.
+        expect((yield* link.configure({ enabled: false })).botAccess).toEqual({
+          [caller.botId]: "full",
+        });
+      }).pipe(Effect.scoped),
   );
 });
