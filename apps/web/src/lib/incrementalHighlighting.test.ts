@@ -35,12 +35,22 @@ describe.each(["shiki-wasm", "highlights"] as const)(
           ...highlighterOptions,
           preferredHighlighter: engine,
         });
+        // A grammar rule's regex scanner is compiled on first use. On a loaded CI engine that first
+        // pass can exceed shiki's per-line tokenizeTimeLimit (500 ms), which stops the line early
+        // (rest of the line as one token, wrong state for the next line) on whichever side reached
+        // the rule first, so the two renders differ. Compile the sample's rules up front without a
+        // limit, and render the reference without one, so both sides tokenize every line fully.
+        highlighter.codeToTokens(code, {
+          lang: language,
+          theme: "pierre-dark",
+          tokenizeTimeLimit: 0,
+        });
         for (const theme of ["pierre-dark", "pierre-light"] as const) {
           const highlight = createIncrementalHighlightedDocument(highlighter, language, theme);
           for (let end = 0; end <= code.length; end++) {
             const text = code.slice(0, end);
             expect(toHtml(highlight(text)), `${theme}, prefix ${end}`).toBe(
-              highlighter.codeToHtml(text, { lang: language, theme }),
+              highlighter.codeToHtml(text, { lang: language, theme, tokenizeTimeLimit: 0 }),
             );
           }
           highlight.dispose();
