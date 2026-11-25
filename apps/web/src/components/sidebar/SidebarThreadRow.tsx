@@ -1342,7 +1342,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span
                   className={cn(
-                    "flex shrink-0 items-center transition-opacity",
+                    // Desaturation fades with the opacity, so a hovered row's avatar warms up in one step.
+                    "flex shrink-0 items-center transition-[opacity,filter]",
                     (!props.isActive || variantAction === "unsettle") &&
                       "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
                   )}
@@ -1358,7 +1359,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 <span
                   data-exowatt-project-prefix={props.exowattProjectPrefix}
                   className={cn(
-                    "flex shrink-0 transition-opacity",
+                    "flex shrink-0 transition-[opacity,filter]",
                     !props.isActive &&
                       "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
                   )}
@@ -1883,7 +1884,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             <ProjectFavicon
               project={props.project}
               className={cn(
-                "size-4 shrink-0 transition-opacity",
+                "size-4 shrink-0 transition-[opacity,filter]",
                 props.isSettled &&
                   !props.isRouteActive &&
                   !props.isHighlighted &&
