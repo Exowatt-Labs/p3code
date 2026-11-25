@@ -26,6 +26,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.10",
     items: [
       "Bots are in the sidebar for everyone now. Click Connect FluxBots, paste your Lightspeed token, then pin up to two bots to chat with them. Turn it off in Settings › Sharing & access › FluxBots.",
+      "After each turn, P3 can suggest 3–4 next prompts above the composer; tap one to send it. New threads show a few starters. It's on when you sign in with P3 Cloud; switch it in Settings › Labs › Suggest next prompts.",
     ],
   },
   {
