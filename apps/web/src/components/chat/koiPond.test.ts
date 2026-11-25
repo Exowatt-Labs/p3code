@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { KOI_STILL_TIME, runKoiPondLoop } from "./koiPond";
+import { KOI_STILL_TIME, koiBandCapacity, runKoiPondLoop } from "./koiPond";
 
 function stubPage({ reducedMotion = false, focused = true } = {}) {
   const media = Object.assign(new EventTarget(), { matches: reducedMotion });
@@ -74,5 +74,11 @@ describe("runKoiPondLoop", () => {
     const atStop = draw.mock.calls.length;
     vi.advanceTimersByTime(1_000);
     expect(draw.mock.calls.length).toBe(atStop);
+  });
+});
+
+describe("koiBandCapacity", () => {
+  it("puts koi only where a whole fish fits", () => {
+    expect([80, 100, 160, 300].map(koiBandCapacity)).toEqual([0, 1, 2, 4]);
   });
 });
