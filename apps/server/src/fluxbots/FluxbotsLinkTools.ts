@@ -492,7 +492,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 function mentionsBot(entries: ReadonlyArray<LinkContactEntry>, caller: LinkCaller) {
   const handle = caller.botHandle.trim().replace(/^@/, "");
   const atHandle =
-    handle.length === 0 ? null : new RegExp(`@${escapeRegExp(handle)}(?![\\w-])`, "i");
+    handle.length === 0 ? null : new RegExp(`(?<![\\w.])@${escapeRegExp(handle)}(?![\\w-])`, "i");
   const jsonHandle = handle.length === 0 ? null : new RegExp(`"@?${escapeRegExp(handle)}"`, "i");
   const botId = caller.botId.trim();
   return entries.some(

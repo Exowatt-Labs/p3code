@@ -184,11 +184,12 @@ A bot-started thread uses the project's normal model and runtime mode, and its f
 Each granted bot has an access level, chosen beside its switch:
 
 - **Can start threads** (the default): the three tools above.
-- **Can reply to threads it's in**: also read a thread's recent messages and send it a message (`p3__read_thread`, `p3__send_message`), but only in threads the bot started or that mention it, for example a thread that messaged the bot through the FluxBots tools.
+- **Can reply to threads it's in**: also read a thread's recent messages and send it a message (`p3__read_thread`, `p3__send_message`), but only in threads the bot started or that mention it, meaning your own messages in that thread or the thread's calls to the FluxBots tools name it (`@tim-jr`, its handle or its id). A tool result or reply that merely quotes the bot does not count.
 - **Full access**: also list and search all your threads (`p3__list_threads`, `p3__search_threads`) and read and message any of them.
 
 A bot's message arrives as the thread's next turn, quoted under a header naming the bot, and waits behind a running turn rather than interrupting it. Settled and archived threads refuse messages. FluxBots may still ask you to approve each `send_message` unless you pre-approved it there.
 
+The level bounds what the bot asks P3 for directly, not what a thread it starts does next: that thread runs with the project's normal tools, so if its agent has the Threads tools it can read or message other threads on the bot's behalf. Agents can never change a bot's level; only you can, here.
 ## 5. Revoke
 
 ```bash

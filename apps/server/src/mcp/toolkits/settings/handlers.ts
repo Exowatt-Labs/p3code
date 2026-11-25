@@ -131,7 +131,13 @@ const settingsUpdate = Effect.fn("SettingsToolkit.settings_update")(function* (
   // in either direction: an in-app agent holding "command-center" must not widen its own reach.
   const agentCaller =
     invocation.environmentSession === undefined || invocation.environmentSession.peer === true;
-  for (const key of ["exowattCrossEnvironmentAgentTools", "exowattPeerInbound"] as const) {
+  // exowatt: the FluxBots link switch and per-bot access levels are the owner's too; a bot-started
+  // thread's agent must not raise its own bot's level.
+  for (const key of [
+    "exowattCrossEnvironmentAgentTools",
+    "exowattPeerInbound",
+    "exowattFluxbotsLink",
+  ] as const) {
     if (input.patch[key] !== undefined && agentCaller) {
       return yield* toolError(
         "settings_update",

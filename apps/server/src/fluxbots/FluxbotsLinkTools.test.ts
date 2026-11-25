@@ -303,6 +303,7 @@ describe("p3 link tools", () => {
     it.each([
       ["no mention", []],
       ["a longer handle", [{ kind: "text", text: "ping @tim-jr2 and tim-jr" }]],
+      ["an email address", [{ kind: "text", text: "mail ops@tim-jr.dev today" }]],
       ["the bare handle in text", [{ kind: "text", text: "tim-jr said so" }]],
     ] as const)("refuses a reply bot a thread with %s", async (_label, entries) => {
       const { host, sent } = fakeHost({ access: "reply", contact: { other: entries } });

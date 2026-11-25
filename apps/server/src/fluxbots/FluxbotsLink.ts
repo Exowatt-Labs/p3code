@@ -91,10 +91,14 @@ const CONTACT_SCAN_ITEMS = 200;
 /** A tool-call payload longer than this is read only up to here for a mention. */
 const CONTACT_PAYLOAD_MAX = 8_000;
 
-/** A turn item as contact detection reads it; projected items are plain JSON values. */
-const payloadText = (item: unknown) => {
+/** Only a FluxBots MCP tool call (`mcp__fluxbots__chat`, `fluxbots_message_bot`, …) is a thread reaching a bot. */
+const FLUXBOTS_TOOL = /fluxbots/i;
+
+/** A FluxBots tool call's input as contact detection reads it (never its output). */
+const payloadText = (input: unknown) => {
   try {
-    return (JSON.stringify(item) ?? "").slice(0, CONTACT_PAYLOAD_MAX);
+    if (typeof input === "string") return input.slice(0, CONTACT_PAYLOAD_MAX);
+    return (JSON.stringify(input) ?? "").slice(0, CONTACT_PAYLOAD_MAX);
   } catch {
     return "";
   }
@@ -293,7 +297,10 @@ const makeLiveHost = Effect.gen(function* () {
         const omitted = new Map<ThreadId, Array<MessageId>>();
         for (const row of page.items) {
           const { item } = row;
-          if (item.type === "user_message" || item.type === "assistant_message") {
+          // Contact is what the thread itself said: the person's messages and its FluxBots tool
+          // calls. Never assistant text or tool results, which can echo other threads (a steward
+          // listing threads) or a bot's own words.
+          if (item.type === "user_message") {
             if (item.textOmitted === true) {
               omitted.set(row.sourceThreadId, [
                 ...(omitted.get(row.sourceThreadId) ?? []),
@@ -302,8 +309,8 @@ const makeLiveHost = Effect.gen(function* () {
             } else {
               entries.push({ kind: "text", text: item.text });
             }
-          } else if (item.type !== "reasoning") {
-            entries.push({ kind: "payload", text: payloadText(item) });
+          } else if (item.type === "dynamic_tool" && FLUXBOTS_TOOL.test(item.toolName ?? "")) {
+            entries.push({ kind: "payload", text: payloadText(item.input) });
           }
         }
         for (const [sourceThreadId, messageIds] of omitted) {
