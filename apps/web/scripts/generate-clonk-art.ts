@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 
 const outDir = process.argv[2] ?? new URL("../src/assets", import.meta.url).pathname;
-const CW = 180; // cells per band (720 CSS px)
+const CW = 240; // cells per band (960 CSS px)
 const CH = 400; // cells tall (1600 CSS px)
 
 function makeRand(seed: number) {
@@ -78,6 +78,9 @@ function blur(src: Float32Array, radius: number): Float32Array {
   return a;
 }
 
+/** CSS px of the band that lie inside the chat lane; index.css anchors the band's inner edge there. */
+const LANE_OVERLAP = 96;
+
 function band(side: "left" | "right", seed: number) {
   const rand = makeRand(seed);
   const fbm = makeNoise(rand);
@@ -86,13 +89,16 @@ function band(side: "left" | "right", seed: number) {
     for (let cx = 0; cx < CW; cx++) {
       // 0 at the window edge, 1 at the inner edge of the band.
       const inward = side === "left" ? cx / CW : 1 - cx / CW;
+      // CSS px outside the chat lane's edge (negative inside it).
+      const outside = (1 - inward) * CW * 4 - LANE_OVERLAP;
       const v = cy / CH;
       const s = 1 / 30;
       const wx = fbm(cx * s * 0.55 + 11.3, cy * s * 0.55 + 4.1);
       const wy = fbm(cx * s * 0.55 + 2.7, cy * s * 0.55 + 19.8);
       const n = fbm(cx * s + wx * 2.8, cy * s * 1.2 + wy * 2.8);
-      // Solid through the outer half, thinning out toward the chat column.
-      const reach = 1 - smooth(0.3, 0.9, inward + (n - 0.5) * 0.6);
+      // Full a couple of hundred px out from the lane, thinning to nothing just inside its edge,
+      // along a noisy line so the field ends in drifting clouds, not a straight strip.
+      const reach = smooth(-40, 150, outside + (wx - 0.5) * 360);
       // The right band carries a heavier plume through its lower half.
       const plume = side === "right" ? 0.25 * smooth(0.45, 0.9, v) : 0;
       // Fade in from the top so the field never starts at a hard line under the header.
@@ -109,7 +115,7 @@ function band(side: "left" | "right", seed: number) {
   for (let cy = 0; cy < CH; cy++) {
     for (let cx = 0; cx < CW; cx++) {
       const field = fields[cy * CW + cx] ?? 0;
-      const haze = Math.round((glow[cy * CW + cx] ?? 0) * 0.09 * 255);
+      const haze = Math.round((glow[cy * CW + cx] ?? 0) * 0.12 * 255);
       for (const [dx, dy] of [
         [0, 0],
         [1, 0],

@@ -1633,26 +1633,30 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
    and a soft smoke cloud in the middle. Static images on two elements: they paint once and
    scrolling never repaints them. The lane center follows ChatCanvas's panel insets. */
 html[data-theme-id="clonk"].dark [data-chat-canvas] {
-  --clonk-lane-x: calc(
-    50% + (var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)) / 2
+  --clonk-lane-shift: calc(
+    (var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)) / 2
   );
+  --clonk-lane-x: calc(50% + var(--clonk-lane-shift));
   --clonk-lane-half: calc(var(--chat-content-max-width) / 2);
   background-color: var(--background);
+  /* Each field's inner edge sits 6rem inside the lane, where the art has already faded out along a
+     noisy line; the gradient only softens what is left under the text. (A % position aligns the
+     image's own %, hence the 480px: half the 960px field.) */
   background-image:
     radial-gradient(
-      ellipse calc(var(--clonk-lane-half) + 3.5rem) 160% at var(--clonk-lane-x) 50%,
-      var(--background) calc(var(--clonk-lane-half) + 1rem),
-      transparent calc(var(--clonk-lane-half) + 3.5rem)
+      ellipse calc(var(--clonk-lane-half) + 3rem) 150% at var(--clonk-lane-x) 50%,
+      var(--background) calc(var(--clonk-lane-half) - 0.5rem),
+      transparent calc(var(--clonk-lane-half) + 3rem)
     ),
     url("./assets/clonk-field-left.png"), url("./assets/clonk-field-right.png");
   background-position:
     0 0,
-    left top,
-    right top;
+    calc(50% + var(--clonk-lane-shift) - var(--clonk-lane-half) + 6rem - 480px) top,
+    calc(50% + var(--clonk-lane-shift) + var(--clonk-lane-half) - 6rem + 480px) top;
   background-size:
     100% 100%,
-    720px 1600px,
-    720px 1600px;
+    960px 1600px,
+    960px 1600px;
   background-repeat: no-repeat;
   /* The fields are drawn one image pixel per two CSS pixels; keep their dots square. */
   image-rendering: pixelated;
