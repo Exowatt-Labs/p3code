@@ -27,6 +27,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       "Bots are in the sidebar for everyone now. Click Connect FluxBots, paste your Lightspeed token, then pin up to two bots to chat with them. Turn it off in Settings › Sharing & access › FluxBots.",
       "A new Clonk theme: a dark dotted backdrop with a soft haze behind the chat. Pick it in Settings › Customize › Colors & themes.",
+      "A new Koi theme: an animated night pond of koi, ripples and lily pads drawn in dots and ASCII, fading to calm dark behind the chat. It pauses while P3 is in the background and holds still with Reduce Motion.",
       "The message box is one slim bar now, with + to attach, and it grows when you need more room. The row under it shows your branch and context use.",
     ],
   },

@@ -1,7 +1,7 @@
-/** The built-in themes the mobile app offers. Clonk is web-only: its look is the web dot-field art. */
+/** The built-in themes the mobile app offers. Clonk and Koi are web-only: their look is web art. */
 export const MOBILE_BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
 
-export const BUILT_IN_THEME_IDS = [...MOBILE_BUILT_IN_THEME_IDS, "clonk"] as const;
+export const BUILT_IN_THEME_IDS = [...MOBILE_BUILT_IN_THEME_IDS, "clonk", "koi"] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
 
@@ -985,6 +985,77 @@ export const CLONK_THEME: ThemeDefinition = {
   // No light variant: Clonk is a dark look, so choosing it keeps the app dark.
 };
 
+/** A night pond: blue-black water, cool text and a koi-orange action; web draws the pond (KoiPond). */
+export const KOI_THEME: ThemeDefinition = {
+  id: "koi",
+  label: "Koi",
+  appearance: "dark",
+  colors: {
+    canvas: "#0a0e12",
+    chrome: "#0a0e12",
+    toolbar: "#0a0e12",
+    toolbarForeground: "#e2e8ec",
+    toolbarBorder: "#1d252c",
+    toolbarControl: "#121920",
+    toolbarControlForeground: "#e2e8ec",
+    toolbarControlHover: "#19212a",
+    surface: "#10161c",
+    surfaceRaised: "#131a21",
+    surfaceOverlay: "#172029",
+    text: "#e2e8ec",
+    textMuted: "#8b98a5",
+    border: "#202a33",
+    input: "#2a3540",
+    focus: "#f2a76b",
+    accent: "#f2a76b",
+    accentForeground: "#1a1009",
+    secondary: "#172029",
+    secondaryForeground: "#e2e8ec",
+    muted: "#141b22",
+    mutedForeground: "#8b98a5",
+    placeholder: "#8b98a5",
+    secondaryLabel: "#8b98a5",
+    iconMuted: "#8b98a5",
+    error: "#fb414a",
+    errorForeground: "#ff6467",
+    errorSurface: "#301214",
+    warning: "#fe9a00",
+    warningForeground: "#ffb900",
+    warningSurface: "#312108",
+    update: "#f2a76b",
+    updateForeground: "#f6c49b",
+    updateSurface: "#2a1d14",
+    accentSurface: "#1a232c",
+    accentSurfaceForeground: "#e2e8ec",
+    messageSurface: "#1b242d",
+    messageForeground: "#e2e8ec",
+    messageAction: "#f2a76b",
+    messageActionForeground: "#1a1009",
+    messageActionHover: "#f5b88a",
+    codeBackground: "#11171d",
+    codeForeground: "#e2e8ec",
+    searchMatchBackground: "#8c6c1f",
+    searchMatchForeground: "#f5f5f5",
+    searchMatchActiveBackground: "#eea52b",
+    searchMatchActiveForeground: "#21180a",
+    sidebar: "#080b0e",
+    sidebarForeground: "#e2e8ec",
+    sidebarMutedForeground: "#95a1ad",
+    sidebarControlSurface: "#10161c",
+    sidebarRowHover: "#131a21",
+    sidebarRowActive: "#18212a",
+    sidebarRowSelected: "#161e26",
+    sidebarBorder: "#161d24",
+    terminalBackground: "#0a0e12",
+    terminalForeground: "#e2e8ec",
+    terminalCursor: "#f2a76b",
+    terminalSelection: "#2c3a48",
+    terminalScrollbar: "#202a33",
+    terminalScrollbarHover: "#33414e",
+  },
+  // No light variant: the pond is a night scene, so choosing it keeps the app dark.
+};
+
 export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
   T3_CHAT_THEME,
   GROVE_THEME,
@@ -992,6 +1063,7 @@ export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
   EMBER_THEME,
   IRIS_THEME,
   CLONK_THEME,
+  KOI_THEME,
 ];
 
 export function getThemeColorsForAppearance(
