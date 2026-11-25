@@ -1691,9 +1691,8 @@ html[data-theme-id="clonk"].dark {
   }
   /* Clonk's send stays a pale circle while there is nothing to send, just dimmer. */
   & [data-composer-send]:disabled {
-    background-color: var(--message-action);
+    background-color: color-mix(in srgb, var(--message-action) 60%, var(--background));
     color: var(--message-action-foreground);
-    opacity: 0.6;
   }
 }
 
