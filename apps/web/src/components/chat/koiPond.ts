@@ -20,7 +20,7 @@ const ASAGI = 7;
 const PAD = 8;
 const FLOWER = 9;
 const MATERIALS: ReadonlyArray<readonly [color: string, alpha: number]> = [
-  ["#a3b4c6", 0.68],
+  ["#a9bacb", 0.82],
   ["#b9cadb", 0.75],
   ["#efe8dc", 1],
   ["#de5a35", 1],
@@ -185,14 +185,6 @@ function smooth(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** The same [amplitude, rad/s, phase] pairs, each phase moved by `by`. */
-function shiftPhase(
-  path: readonly [number, number, number, number, number, number],
-  by: number,
-): readonly [number, number, number, number, number, number] {
-  return [path[0], path[1], path[2] + by, path[3], path[4], path[5] + by];
-}
-
 /** Half-width of the body (as a share of its length) at s, 0 at the snout to 1 at the tail tip. */
 function bodyRadius(s: number): number {
   if (s < 0.18) return 0.125 * Math.sqrt(Math.max(0, s / 0.18));
@@ -223,7 +215,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
   let cover = Number.POSITIVE_INFINITY;
   /** The open water beside the lane, [left, right] in px, and which koi swim in which. */
   let bands: Array<readonly [number, number]> = [];
-  let swimmers: Array<readonly [Koi, number]> = [];
+  let swimmers: Array<readonly [Koi & { zone: number; zones: number }, number]> = [];
   let atlas: HTMLCanvasElement | null = null;
   let cloud = new Float32Array(0);
   let mask = new Float32Array(0);
@@ -258,7 +250,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
         ctx.clip();
         if (level <= 4) {
           // Dither: one dot per cell that grows and brightens with the level, like a halftone.
-          const dot = Math.max(1, Math.round(cellPx * (0.16 + 0.07 * level)));
+          const dot = Math.max(1, Math.round(cellPx * (0.2 + 0.08 * level)));
           ctx.globalAlpha = alpha * (0.45 + 0.14 * level);
           const at = Math.round((cellPx - dot) / 2);
           ctx.fillRect(x + at, y + at, dot, dot);
@@ -291,6 +283,9 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
       150,
       Math.max(50, (Math.min(width, cover) - laneLeft - laneWidth) * 0.55),
     );
+    // The fade line's wander stays within 30% of the open width, so a narrow side keeps a full core.
+    const pushLeft = Math.min(1, (laneLeft * 0.3) / 132);
+    const pushRight = Math.min(1, ((Math.min(width, cover) - laneLeft - laneWidth) * 0.3) / 132);
     for (let y = 0; y < rows; y++) {
       const py = y * CELL + CELL / 2;
       // No straight cut under the header either.
@@ -306,69 +301,83 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
           Math.abs(px - laneCenter) -
           laneHalf -
           16 -
-          Math.max(0, fbm(py / 260, side + 0.5, 21) - 0.4) * 150 -
-          Math.max(0, fbm(px / 70, py / 70, 9) - 0.4) * 70;
+          (Math.max(0, fbm(py / 260, side + 0.5, 21) - 0.4) * 150 +
+            Math.max(0, fbm(px / 70, py / 70, 9) - 0.4) * 70) *
+            (side ? pushRight : pushLeft);
         mask[i] = smooth(0, 56, outside) * top;
-        // Halftone clouds with dark gaps between them, thinning toward the lane; capped below the
-        // first character level, so the water is all dots.
+        // Halftone clouds with dark gaps between them, thinning toward the lane. Kept under the first
+        // dot level, so the ordered dither switches dots on and off: density carries the fade.
         const grain = 0.85 + 0.3 * hash(i * 0.618);
         water[i] = Math.min(
-          0.36,
-          0.42 * (cloud[i] ?? 0) * grain * smooth(0, side ? thinRight : thinLeft, outside) * top,
+          0.1,
+          0.13 * (cloud[i] ?? 0) * grain * smooth(0, side ? thinRight : thinLeft, outside) * top,
         );
       }
     }
-    // Fish swim where the pond shows: not in the fade beside the lane, under an opaque card or in
-    // a sliver too narrow for a fish.
-    bands = (
-      [
-        [0, laneLeft - 28],
-        [laneLeft + laneWidth + 28, Math.min(width, cover)],
-      ] as const
-    ).filter(([left, right]) => right - left >= 72);
-    const room = bands.reduce((sum, [left, right]) => sum + (right - left), 0) * height;
-    const shown = Math.min(KOI.length, Math.max(bands.length ? 2 : 0, Math.round(room / 38_000)));
+    // The open water beside the lane on each side, short of the fade and of an opaque card.
+    bands = [
+      [0, laneLeft - 28],
+      [laneLeft + laneWidth + 28, Math.min(width, cover)],
+    ];
+    // Fish only where a whole koi fits: a 150px band takes two, a 90px sliver one small one.
+    const capacity = bands.map(([left, right]) =>
+      right - left >= 150 ? Math.floor((right - left) / 75) : right - left >= 90 ? 1 : 0,
+    );
     const perBand = bands.map(() => 0);
-    const chosen = KOI_ORDER.slice(0, shown).toSorted((a, b) => a - b);
-    const bandOf = chosen.map(() => {
-      // Each next fish goes to the band with the most water per fish.
-      let band = 0;
-      for (let b = 1; b < bands.length; b++) {
-        const [l0, r0] = bands[band] ?? [0, 0];
-        const [l1, r1] = bands[b] ?? [0, 0];
-        if ((r1 - l1) / ((perBand[b] ?? 0) + 1) > (r0 - l0) / ((perBand[band] ?? 0) + 1)) band = b;
+    const chosen: Array<readonly [number, number]> = [];
+    for (const index of KOI_ORDER) {
+      // Each next fish goes to the band with the most water per fish that still has room.
+      let band = -1;
+      for (let b = 0; b < bands.length; b++) {
+        if ((perBand[b] ?? 0) >= (capacity[b] ?? 0)) continue;
+        const share = (b: number) =>
+          ((bands[b]?.[1] ?? 0) - (bands[b]?.[0] ?? 0)) / ((perBand[b] ?? 0) + 1);
+        if (band < 0 || share(b) > share(band)) band = b;
       }
+      if (band < 0) break;
       perBand[band] = (perBand[band] ?? 0) + 1;
-      return band;
-    });
+      chosen.push([index, band]);
+    }
     const seen = bands.map(() => 0);
-    swimmers = chosen.map((index, k) => {
-      const band = bandOf[k] ?? 0;
-      const koi = KOI[index] ?? KOI[0]!;
-      const [left, right] = bands[band] ?? [0, 0];
-      // Fish sharing a band start spread along it, so they do not swim nose to tail.
-      const phase = ((seen[band] ?? 0) * 2 * Math.PI) / (perBand[band] ?? 1);
-      seen[band] = (seen[band] ?? 0) + 1;
-      // A narrow band gets smaller fish, so a whole koi fits across it.
-      const length = koi.length * Math.min(1, (right - left) / 130);
-      return [{ ...koi, length, pathY: shiftPhase(koi.pathY, phase) }, band] as const;
-    });
+    swimmers = chosen
+      .toSorted(([a], [b]) => a - b)
+      .map(([index, band]) => {
+        const koi = KOI[index] ?? KOI[0]!;
+        const [left, right] = bands[band] ?? [0, 0];
+        // Fish sharing a band each keep to their own stretch of it, so they never stack up.
+        const zone = seen[band] ?? 0;
+        seen[band] = zone + 1;
+        // A narrow band gets a smaller fish that swims up and down it (see pathAt).
+        const length = Math.min(koi.length, Math.max(100, (right - left) * 0.75));
+        return [{ ...koi, length, zone, zones: perBand[band] ?? 1 }, band] as const;
+      });
   };
 
   /** Each fish swims the length of its band in slow S-curves, turning at the ends. */
-  const pathAt = (koi: Koi, band: number, t: number): readonly [number, number] => {
+  const pathAt = (
+    koi: Koi & { zone: number; zones: number },
+    band: number,
+    t: number,
+  ): readonly [number, number] => {
     const [ax, wx, px, bx, vx, qx] = koi.path;
     const [ay, wy, py, by, vy, qy] = koi.pathY;
     const [left, right] = bands[band] ?? [0, width];
-    const reach = Math.max(0, (right - left) / 2 - koi.length * 0.16);
+    // Swim the band's full-strength middle, leaning away from the fade toward the lane; a fish in
+    // a narrow band mostly swims up and down it, so it never leaves the window or the water.
+    const outer = band === 0 ? left : right;
+    const middle = outer + ((left + right) / 2 - outer) * 0.85;
+    const reach =
+      Math.max(0, (right - left) / 2 - koi.length * 0.25) * (right - left < 150 ? 0.3 : 1);
     return [
-      (left + right) / 2 + (ax * Math.sin(wx * t + px) + bx * Math.sin(vx * t + qx)) * 2 * reach,
-      (0.5 + ay * Math.sin(wy * t + py) + by * Math.sin(vy * t + qy)) * height,
+      middle + (ax * Math.sin(wx * t + px) + bx * Math.sin(vx * t + qx)) * 2 * reach,
+      ((koi.zone + 0.5 + (ay * Math.sin(wy * t + py) + by * Math.sin(vy * t + qy)) * 0.85) /
+        koi.zones) *
+        height,
     ];
   };
 
   /** Lays the spine along the path the head just swam, at equal arc lengths, then undulates it. */
-  const layoutSpine = (koi: Koi, band: number, t: number) => {
+  const layoutSpine = (koi: Koi & { zone: number; zones: number }, band: number, t: number) => {
     const step = koi.length / (SPINE - 1);
     let [hx, hy] = pathAt(koi, band, t);
     spineX[0] = hx;
@@ -416,7 +425,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
     }
   };
 
-  const paintKoi = (koi: Koi, band: number, t: number) => {
+  const paintKoi = (koi: Koi & { zone: number; zones: number }, band: number, t: number) => {
     layoutSpine(koi, band, t);
     const L = koi.length;
     const reach = L * 0.24;
@@ -516,20 +525,24 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
       n <= Math.floor(t / RIPPLE_PERIOD);
       n++
     ) {
-      if (hash(n) > 0.5) continue;
+      if (hash(n) > 0.6) continue;
       const born = (n + hash(n + 0.37) * 0.8) * RIPPLE_PERIOD;
       const age = t - born;
       if (age < 0 || age > RIPPLE_LIFE) continue;
-      // A koi kissing the surface, only where the pond shows.
-      const swimmer = swimmers[Math.floor(hash(n + 0.71) * swimmers.length)];
-      if (!swimmer) continue;
-      const [ox, oy] = pathAt(swimmer[0], swimmer[1], born);
+      // A koi kissing the surface, or a drop anywhere in the open water; only where the pond shows.
+      const swimmer =
+        hash(n + 0.53) < 0.5 ? swimmers[Math.floor(hash(n + 0.71) * swimmers.length)] : undefined;
+      const band = bands[hash(n + 0.19) < 0.5 ? 0 : 1] ?? [0, 0];
+      if (!swimmer && band[1] - band[0] < 60) continue;
+      const [ox, oy] = swimmer
+        ? pathAt(swimmer[0], swimmer[1], born)
+        : [band[0] + (band[1] - band[0]) * hash(n + 0.91), height * (0.1 + 0.8 * hash(n + 0.29))];
       const originCell =
         Math.floor(Math.min(rows - 1, Math.max(0, oy / CELL))) * cols +
         Math.floor(Math.min(cols - 1, Math.max(0, ox / CELL)));
       if ((mask[originCell] ?? 0) < 0.4) continue;
       const radius = 5 + age * 21;
-      const amp = 0.62 * (1 - age / RIPPLE_LIFE) ** 1.5;
+      const amp = 0.85 * (1 - age / RIPPLE_LIFE) ** 1.3;
       const outer = radius + 8;
       const x0 = Math.max(0, Math.floor((ox - outer) / CELL));
       const x1 = Math.min(cols - 1, Math.ceil((ox + outer) / CELL));
@@ -539,7 +552,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
         for (let cx = x0; cx <= x1; cx++) {
           const d = Math.hypot(cx * CELL + CELL / 2 - ox, cy * CELL + CELL / 2 - oy);
           const ring =
-            Math.exp(-(((d - radius) / 4.5) ** 2)) +
+            Math.exp(-(((d - radius) / 5.5) ** 2)) +
             (age > 0.6 ? 0.55 * Math.exp(-(((d - radius * 0.6) / 4) ** 2)) : 0);
           const i = cy * cols + cx;
           const b = amp * ring * (mask[i] ?? 0);
@@ -555,7 +568,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
   const paintPads = (t: number) => {
     for (const [index, [side, share, yShare, size, flower]] of PADS.entries()) {
       const band = bands[side];
-      if (!band) continue;
+      if (!band || band[1] - band[0] < 60) continue;
       const radius = Math.min(size, (band[1] - band[0]) * 0.28);
       const baseX = band[0] + (band[1] - band[0]) * share;
       const ox = baseX + 14 * Math.sin(0.05 * t + index * 1.7);
@@ -646,7 +659,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
         for (let x = 0; x < cols; x++) {
           const i = y * cols + x;
           const caustic = 0.5 + 0.25 * ((colWave[x] ?? 0) * ry + (diagWave[x + y] ?? 0));
-          bright[i] = (water[i] ?? 0) * (0.62 + 0.38 * caustic);
+          bright[i] = (water[i] ?? 0) * (0.8 + 0.2 * caustic);
           material[i] = WATER;
         }
       }
