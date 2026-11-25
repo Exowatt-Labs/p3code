@@ -38,6 +38,15 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 
 const isSlim = () =>
   document.querySelector("[data-chat-composer-surface]")?.hasAttribute("data-composer-slim");
+// The card is a full pill while slim and a 24px rounded card once it grows.
+const isPill = () => {
+  const card = document.querySelector<HTMLElement>("[data-chat-composer-main-surface]");
+  if (!card) return false;
+  return parseFloat(getComputedStyle(card).borderTopLeftRadius) >= card.offsetHeight / 2;
+};
+const cardRadius = () =>
+  getComputedStyle(document.querySelector("[data-chat-composer-main-surface]")!)
+    .borderTopLeftRadius;
 
 // Its own file: it needs a desktop-wide window, which the other ChatView tests don't use.
 it("the composer stays one slim row until a longer prompt, a narrow pane or a question needs the room", async () => {
@@ -62,10 +71,13 @@ it("the composer stays one slim row until a longer prompt, a narrow pane or a qu
   });
   await expect.element(page.getByText("Answer 0 for thread-slim-composer.")).toBeVisible();
   await vi.waitFor(() => expect(isSlim()).toBe(true));
+  expect(isPill()).toBe(true);
 
   await userEvent.click(page.getByTestId("composer-editor"));
   await userEvent.keyboard("first line{Shift>}{Enter}{/Shift}second line");
   await vi.waitFor(() => expect(isSlim()).toBe(false));
+  expect(isPill()).toBe(false);
+  expect(cardRadius()).toBe("24px");
   await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
   await vi.waitFor(() => expect(isSlim()).toBe(true));
 
@@ -80,4 +92,10 @@ it("the composer stays one slim row until a longer prompt, a narrow pane or a qu
   await emitThreadEvent(thread.id, { type: "runtime-request.updated", payload: request });
   await expect.element(page.getByText("Which file should change?")).toBeVisible();
   await vi.waitFor(() => expect(isSlim()).toBe(false));
+  expect(cardRadius()).toBe("24px");
+  // The question card's top follows the composer's, and its header row nests 4px inside it.
+  const banner = document.querySelector("[data-composer-banner-surface=attached]")!;
+  expect(getComputedStyle(banner, "::before").borderTopLeftRadius).toBe("24px");
+  const header = banner.querySelector("[data-composer-banner-row]")!;
+  expect(getComputedStyle(header).borderTopLeftRadius).toBe("20px");
 });

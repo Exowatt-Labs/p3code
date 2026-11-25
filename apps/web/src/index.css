@@ -197,6 +197,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      by the composer, its context strip and attached banners. */
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  /* The composer's corners, and the attached banners' tops: 24px, a full pill while the composer
+     is one row (ComposerSurface.Shell sets --chat-composer-radius). Inline, so it resolves on the
+     element; banners portaled out of the composer keep the 24px. */
+  --radius-composer: var(--chat-composer-radius, 1.5rem);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -1622,13 +1626,17 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
     grid-area: 1 / 3;
   }
 }
-/* Dark composers are lit from above: the hairline is brighter along the top and fades into the
-   sides, so the bar lifts off the page. The ring is the ::after's border box minus its padding box. */
-.dark :is([data-slot="composer-host"], [data-chat-composer-main-surface])::after {
+/* Composers are lit from above, as Clonk's: the hairline runs top tone -> outline at 12px -> bottom
+   tone from 28px, the same at any height. Dark: brightest top, faint bottom. Light: faint top,
+   darkest bottom. The ring is the ::after's border box minus its padding box. */
+:is([data-slot="composer-host"], [data-chat-composer-main-surface])::after {
+  --chat-composer-edge-top: color-mix(in srgb, var(--chat-composer-outline) 60%, transparent);
+  --chat-composer-edge-bottom: color-mix(in srgb, var(--chat-composer-outline), #000 6%);
   border-color: transparent;
   background: linear-gradient(
-      color-mix(in srgb, var(--chat-composer-outline), #fff 7%),
-      var(--chat-composer-outline) 45%
+      var(--chat-composer-edge-top),
+      var(--chat-composer-outline) 12px,
+      var(--chat-composer-edge-bottom) 28px
     )
     border-box;
   -webkit-mask:
@@ -1638,6 +1646,17 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   mask:
     linear-gradient(#000 0 0) padding-box exclude,
     linear-gradient(#000 0 0);
+}
+.dark :is([data-slot="composer-host"], [data-chat-composer-main-surface])::after {
+  --chat-composer-edge-top: color-mix(in srgb, var(--chat-composer-outline), #fff 7%);
+  --chat-composer-edge-bottom: color-mix(in srgb, var(--chat-composer-outline) 78%, transparent);
+}
+/* Forced colors drop the gradient; draw the ring as a plain border. */
+@media (forced-colors: active) {
+  :is([data-slot="composer-host"], [data-chat-composer-main-surface])::after {
+    border-color: CanvasText;
+    background: none;
+  }
 }
 /* Nothing scrolls behind a new thread's composer, so its context row needs no glass. */
 [data-draft-hero] [data-slot="composer-context-strip"] {
