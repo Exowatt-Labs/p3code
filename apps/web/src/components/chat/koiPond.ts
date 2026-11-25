@@ -51,6 +51,8 @@ interface Koi {
 
 /** A koi placed in a band: its own vertical stretch (zone) of that band's water. */
 type Swimmer = Koi & { zone: number; zones: number };
+/** What the swim path needs to know about a koi. */
+export type KoiSwimmer = Pick<Swimmer, "length" | "seed" | "zone" | "zones">;
 
 // Deeper fish first, so nearer ones swim over them. KOI_ORDER is who shows when only a few fit.
 const KOI: ReadonlyArray<Koi> = [
@@ -168,6 +170,68 @@ function smooth(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Distance swum by time t: about 0.2 body lengths a second, gliding a little faster and slower. */
+export function koiSwum(koi: KoiSwimmer, t: number): number {
+  return (
+    0.2 *
+    koi.length *
+    (0.85 + 0.3 * hash(koi.seed + 0.5)) *
+    (t + 2.3 * Math.sin(0.13 * t + koi.seed))
+  );
+}
+
+/**
+ * Where a koi's head is at time t, swimming the open water [left, right] (outward: -1 when the
+ * lane is to its right, 1 when it is to its left). Each fish swims a long rounded loop up and down
+ * its zone at a steady pace. The ends are half circles of at least 0.2 body lengths, so a turning
+ * fish arcs instead of folding; the loop drifts slowly, and the body weaves a gentle S on the way.
+ */
+export function koiSwimPoint(
+  koi: KoiSwimmer,
+  left: number,
+  right: number,
+  height: number,
+  outward: -1 | 1,
+  t: number,
+): readonly [number, number] {
+  const L = koi.length;
+  // Zones start below the pond's faded top edge, so no fish turns in the dim strip under the header.
+  const zoneHeight = (height - 50) / koi.zones;
+  const turn = Math.max(0.2 * L, Math.min(0.35 * L, (right - left) / 2 - 0.08 * L));
+  const half = Math.max(0, Math.min(1.1 * L, zoneHeight / 2 - 30 - turn));
+  const slackX = Math.max(0, (right - left) / 2 - turn - 0.08 * L);
+  const slackY = Math.max(0, zoneHeight / 2 - 30 - turn - half);
+  // Fish sharing a band keep to opposite sides of it; a lone fish leans away from the lane.
+  const lean = koi.zones > 1 ? (koi.zone % 2 ? 0.55 : -0.55) : outward * 0.4;
+  const cx =
+    (left + right) / 2 +
+    slackX * Math.max(-1, Math.min(1, lean + 0.4 * Math.sin(0.021 * t + koi.seed)));
+  const cy = 50 + (koi.zone + 0.5) * zoneHeight + slackY * Math.sin(0.017 * t + koi.seed * 1.3);
+  const swum = koiSwum(koi, t);
+  const loop = 4 * half + 2 * Math.PI * turn;
+  const along = (hash(koi.seed) < 0.5 ? 1 : -1) * swum + hash(koi.seed + 0.2) * loop;
+  const u = ((along % loop) + loop) % loop;
+  const weave = 0.05 * L * Math.sin((2 * Math.PI * swum) / (1.7 * L) + koi.seed);
+  let x: number;
+  let y: number;
+  if (u < 2 * half) {
+    x = cx + turn;
+    y = cy - half + u;
+  } else if (u < 2 * half + Math.PI * turn) {
+    const a = (u - 2 * half) / turn;
+    x = cx + turn * Math.cos(a);
+    y = cy + half + turn * Math.sin(a);
+  } else if (u < 4 * half + Math.PI * turn) {
+    x = cx - turn;
+    y = cy + half - (u - 2 * half - Math.PI * turn);
+  } else {
+    const a = Math.PI + (u - 4 * half - Math.PI * turn) / turn;
+    x = cx + turn * Math.cos(a);
+    y = cy - half + turn * Math.sin(a);
+  }
+  return [x + weave, y];
+}
+
 /** Half-width of the body (as a share of its length) at s, 0 at the snout to 1 at the tail tip. */
 function bodyRadius(s: number): number {
   if (s < 0.18) return 0.125 * Math.sqrt(Math.max(0, s / 0.18));
@@ -269,6 +333,12 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
     // The fade line's wander stays within 30% of the open width, so a narrow side keeps a full core.
     const pushLeft = Math.min(1, (laneLeft * 0.3) / 132);
     const pushRight = Math.min(1, ((Math.min(width, cover) - laneLeft - laneWidth) * 0.3) / 132);
+    // A narrow side fades over a shorter run, so a fish in it stays whole (the water's fade is apart).
+    const rampLeft = Math.min(56, Math.max(28, laneLeft * 0.3));
+    const rampRight = Math.min(
+      56,
+      Math.max(28, (Math.min(width, cover) - laneLeft - laneWidth) * 0.3),
+    );
     for (let y = 0; y < rows; y++) {
       const py = y * CELL + CELL / 2;
       // No straight cut under the header either.
@@ -287,7 +357,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
           (Math.max(0, fbm(py / 260, side + 0.5, 21) - 0.4) * 150 +
             Math.max(0, fbm(px / 70, py / 70, 9) - 0.4) * 70) *
             (side ? pushRight : pushLeft);
-        mask[i] = smooth(0, 56, outside) * top;
+        mask[i] = smooth(0, side ? rampRight : rampLeft, outside) * top;
         // Halftone clouds with dark gaps between them, thinning toward the lane. Kept under the first
         // dot level, so the ordered dither switches dots on and off: density carries the fade.
         const grain = 0.85 + 0.3 * hash(i * 0.618);
@@ -334,56 +404,12 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
       });
   };
 
-  /** Distance swum by time t: about 0.2 body lengths a second, gliding a little faster and slower. */
-  const swumAt = (koi: Swimmer, t: number) =>
-    0.2 *
-    koi.length *
-    (0.85 + 0.3 * hash(koi.seed + 0.5)) *
-    (t + 2.3 * Math.sin(0.13 * t + koi.seed));
-
-  /**
-   * Each fish swims a long rounded loop up and down its stretch of the band at a steady pace. The
-   * ends are half circles of at least 0.2 body lengths, so a turning fish arcs instead of folding;
-   * the loop drifts slowly across and along the band, and the body weaves a gentle S on the way.
-   */
+  /** Each fish keeps 20px clear of the lane side of its band, where the pond fades. */
   const pathAt = (koi: Swimmer, band: number, t: number): readonly [number, number] => {
     const [left, right] = bands[band] ?? [0, width];
-    const L = koi.length;
-    // Zones start below the pond's faded top edge, so no fish turns in the dim strip under the header.
-    const zoneHeight = (height - 50) / koi.zones;
-    const turn = Math.max(0.2 * L, Math.min(0.35 * L, (right - left) / 2 - 0.12 * L));
-    const half = Math.max(0, Math.min(1.1 * L, zoneHeight / 2 - 30 - turn));
-    const slackX = Math.max(0, (right - left) / 2 - turn - 0.12 * L);
-    const slackY = Math.max(0, zoneHeight / 2 - 30 - turn - half);
-    // Fish sharing a band keep to opposite sides of it; a lone fish leans away from the lane.
-    const lean = koi.zones > 1 ? (koi.zone % 2 ? 0.55 : -0.55) : band === 0 ? -0.4 : 0.4;
-    const cx =
-      (left + right) / 2 +
-      slackX * Math.max(-1, Math.min(1, lean + 0.4 * Math.sin(0.021 * t + koi.seed)));
-    const cy = 50 + (koi.zone + 0.5) * zoneHeight + slackY * Math.sin(0.017 * t + koi.seed * 1.3);
-    const swum = swumAt(koi, t);
-    const loop = 4 * half + 2 * Math.PI * turn;
-    const along = (hash(koi.seed) < 0.5 ? 1 : -1) * swum + hash(koi.seed + 0.2) * loop;
-    const u = ((along % loop) + loop) % loop;
-    const weave = 0.05 * L * Math.sin((2 * Math.PI * swum) / (1.7 * L) + koi.seed);
-    let x: number;
-    let y: number;
-    if (u < 2 * half) {
-      x = cx + turn;
-      y = cy - half + u;
-    } else if (u < 2 * half + Math.PI * turn) {
-      const a = (u - 2 * half) / turn;
-      x = cx + turn * Math.cos(a);
-      y = cy + half + turn * Math.sin(a);
-    } else if (u < 4 * half + Math.PI * turn) {
-      x = cx - turn;
-      y = cy + half - (u - 2 * half - Math.PI * turn);
-    } else {
-      const a = Math.PI + (u - 4 * half - Math.PI * turn) / turn;
-      x = cx + turn * Math.cos(a);
-      y = cy - half + turn * Math.sin(a);
-    }
-    return [x + weave, y];
+    return band === 0
+      ? koiSwimPoint(koi, left, right - 20, height, -1, t)
+      : koiSwimPoint(koi, left + 20, right, height, 1, t);
   };
 
   /** Lays the spine along the path the head just swam, at equal arc lengths, then undulates it. */
@@ -419,7 +445,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
       spineY[k] = (spineY[k - 1] ?? 0) + lastDy * step;
     }
     // One tail beat per 0.4 body lengths swum, so the tail never beats faster than the fish moves.
-    const phase = (2 * Math.PI * swumAt(koi, t)) / (0.4 * koi.length) + koi.seed;
+    const phase = (2 * Math.PI * koiSwum(koi, t)) / (0.4 * koi.length) + koi.seed;
     for (let i = 0; i < SPINE; i++) {
       const s = i / (SPINE - 1);
       sway[i] = koi.length * 0.05 * (0.2 + 0.8 * s * s) * Math.sin(phase - s * 5.2);
@@ -457,7 +483,7 @@ export function createKoiPondRenderer(canvas: HTMLCanvasElement): KoiPondRendere
     const y0 = Math.max(0, Math.floor((minY - reach) / CELL));
     const y1 = Math.min(rows - 1, Math.ceil((maxY + reach) / CELL));
     const finFlap =
-      0.75 + 0.25 * Math.sin((0.7 * 2 * Math.PI * swumAt(koi, t)) / (0.4 * L) + koi.seed);
+      0.75 + 0.25 * Math.sin((0.7 * 2 * Math.PI * koiSwum(koi, t)) / (0.4 * L) + koi.seed);
     for (let cy = y0; cy <= y1; cy++) {
       const py = cy * CELL + CELL / 2;
       for (let cx = x0; cx <= x1; cx++) {
