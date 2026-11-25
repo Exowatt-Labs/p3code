@@ -1841,12 +1841,12 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           data-scroll-anchor-ignore
           onClick={toggle}
           aria-busy={loading}
-          className="flex cursor-pointer select-none items-center gap-1.5 rounded-md px-1 text-sm leading-relaxed text-foreground/72 tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          className="group/turn-fold flex cursor-pointer select-none items-center gap-1.5 rounded-md px-1 text-sm leading-relaxed text-foreground/72 tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
           {row.expanded ? (
-            <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+            <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground group-hover/turn-fold:text-foreground" />
           ) : (
-            <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+            <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground group-hover/turn-fold:text-foreground" />
           )}
           <span>
             {row.label}

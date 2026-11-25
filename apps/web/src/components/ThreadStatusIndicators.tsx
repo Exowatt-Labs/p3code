@@ -247,6 +247,7 @@ export function ThreadPullRequestBadgeControl({
   status,
   onOpenList,
   onOpenPullRequest,
+  muted = false,
 }: {
   render: ReactElement<{ render?: useRender.RenderProp }>;
   badge: ThreadPullRequestBadge | null;
@@ -256,6 +257,8 @@ export function ThreadPullRequestBadgeControl({
   status: PrStatusIndicator | null;
   onOpenList: () => void;
   onOpenPullRequest: (event: MouseEvent<HTMLElement>, url?: string) => void;
+  /** Composer footer: takes the row's muted color and meta icon size; state stays in the label and tooltip. */
+  muted?: boolean;
 }) {
   const presentation = resolveThreadPullRequestBadgePresentation({ badge, number, url, status });
   if (presentation === null) return null;
@@ -263,6 +266,7 @@ export function ThreadPullRequestBadgeControl({
     <PullRequestBadge
       render={render}
       presentation={presentation}
+      muted={muted}
       opensList={badge !== null && (badge.kind === "stack" || badge.others > 0)}
       url={url}
       number={number}
@@ -284,9 +288,11 @@ function PullRequestBadge({
   pullRequests,
   onOpenList,
   onOpenPullRequest,
+  muted,
 }: {
   render: ReactElement<{ render?: useRender.RenderProp }>;
   presentation: NonNullable<ReturnType<typeof resolveThreadPullRequestBadgePresentation>>;
+  muted: boolean;
   opensList: boolean;
   url: string | undefined;
   number: number | undefined;
@@ -320,10 +326,16 @@ function PullRequestBadge({
     <Tooltip key={opensList ? "list" : "link"}>
       <TooltipTrigger render={control}>
         <span
-          className={cn("contents font-normal text-xs tabular-nums", presentation.toneClassName)}
+          className={cn(
+            "contents font-normal text-xs tabular-nums",
+            !muted && presentation.toneClassName,
+          )}
         >
-          <presentation.Icon aria-hidden className="size-3 shrink-0" />
-          <span className="text-secondary-label">{presentation.text}</span>
+          <presentation.Icon
+            aria-hidden
+            className={cn("shrink-0", muted ? "size-3.5" : "size-3")}
+          />
+          <span className={muted ? undefined : "text-secondary-label"}>{presentation.text}</span>
         </span>
       </TooltipTrigger>
       <TooltipPopup

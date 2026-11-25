@@ -193,7 +193,7 @@ export function MarkdownCodeBlock({
           />
         }
       >
-        {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
       </TooltipTrigger>
       <TooltipPopup side="top">{copyLabel}</TooltipPopup>
     </Tooltip>
@@ -234,7 +234,7 @@ export function MarkdownCodeBlock({
                   />
                 }
               >
-                <WrapTextIcon className="size-3" />
+                <WrapTextIcon className="size-3.5" />
               </TooltipTrigger>
               <TooltipPopup side="top">{wrapLabel}</TooltipPopup>
             </Tooltip>
@@ -252,7 +252,7 @@ export function MarkdownCodeBlock({
                   />
                 }
               >
-                <PlayIcon className="size-3" />
+                <PlayIcon className="size-3.5" />
               </TooltipTrigger>
               <TooltipPopup side="top">Run in terminal</TooltipPopup>
             </Tooltip>

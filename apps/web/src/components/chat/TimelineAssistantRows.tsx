@@ -169,7 +169,7 @@ function AssistantForkButton({
           />
         }
       >
-        <GitForkIcon className={cn("size-3", busy && "animate-pulse")} />
+        <GitForkIcon className={cn("size-3.5", busy && "animate-pulse")} />
       </TooltipTrigger>
       <TooltipPopup side="top">Fork from this response</TooltipPopup>
     </Tooltip>
@@ -281,7 +281,7 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
           />
         }
       >
-        <ReplyIcon className="size-3" />
+        <ReplyIcon className="size-3.5" />
       </TooltipTrigger>
       <TooltipPopup side="top">Reply to this response</TooltipPopup>
     </Tooltip>

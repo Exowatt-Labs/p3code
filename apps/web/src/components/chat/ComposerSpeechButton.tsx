@@ -104,7 +104,7 @@ export function ComposerSpeechButton(props: {
       <Button
         type="button"
         size={props.size === "compact" ? "icon-xs" : "icon-sm"}
-        variant="ghost"
+        variant="ghost-muted"
         aria-label={label}
         disabled={props.disabled}
         onPointerDown={keepFocus}
