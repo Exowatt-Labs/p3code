@@ -75,7 +75,7 @@ const STATUS_DOTS: Record<ExowattThreadIconStatus, { className: string; label: s
   },
   failed: { className: "bg-red-500 dark:bg-red-300/90", label: "Failed" },
   limited: { className: "bg-amber-500 dark:bg-amber-300/90", label: "Usage limited" },
-  done: { className: "bg-emerald-500 dark:bg-emerald-300/90", label: "Done" },
+  done: { className: "bg-muted-foreground", label: "Done" },
   idle: { className: "bg-muted-foreground/45", label: "Idle" },
 };
 

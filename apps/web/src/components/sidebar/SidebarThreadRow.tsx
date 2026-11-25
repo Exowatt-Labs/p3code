@@ -200,6 +200,8 @@ function terminalProcessLabel(count: number): string {
 function SidebarProviderStack(props: {
   thread: SidebarThreadSummary;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+  /** Row-leading slot: the glyphs take the 16px leading-icon size. */
+  lead?: boolean;
 }) {
   const stack = resolveThreadProviderStack(props.thread);
   const currentInstanceId = stack[stack.length - 1]!;
@@ -218,7 +220,7 @@ function SidebarProviderStack(props: {
       acpRegistryIconUrl={currentEntry.acpRegistryIconUrl}
       showBadge={showInstanceBadge}
       size="compact"
-      iconClassName="opacity-60"
+      iconClassName={cn("opacity-60", props.lead && "size-4")}
     />
   );
   if (stack.length === 1) {
@@ -236,7 +238,7 @@ function SidebarProviderStack(props: {
             displayName={entry.displayName}
             acpRegistryAgentId={entry.acpRegistryAgentId}
             acpRegistryIconUrl={entry.acpRegistryIconUrl}
-            iconClassName="size-3 opacity-35 grayscale"
+            iconClassName={cn("opacity-35 grayscale", props.lead ? "size-4" : "size-3")}
           />
         );
       })}
@@ -424,7 +426,7 @@ function SnoozeMenuButton(props: {
             />
           }
         >
-          <ClockIcon className="size-3" />
+          <ClockIcon className="size-3.5" />
         </TooltipTrigger>
         <TooltipPopup>Snooze thread</TooltipPopup>
       </Tooltip>
@@ -838,7 +840,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       ? {
                           label: "Done",
                           icon: "done" as const,
-                          className: "text-success-foreground",
+                          className: "text-muted-foreground",
                         }
                       : null;
   const isWokeStatus = topStatus?.icon === "woke";
@@ -1185,11 +1187,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         >
           <PinIcon
             aria-hidden
-            className="size-3 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
+            className="size-3.5 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
           />
           <PinOffIcon
             aria-hidden
-            className="hidden size-3 shrink-0 group-hover/unpin:block group-focus-visible/unpin:block"
+            className="hidden size-3.5 shrink-0 group-hover/unpin:block group-focus-visible/unpin:block"
           />
         </TooltipTrigger>
         <TooltipPopup>Unpin thread</TooltipPopup>
@@ -1198,7 +1200,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       <PinIcon
         aria-label="Pinned"
         role="img"
-        className="size-3 shrink-0 text-muted-foreground/65"
+        className="size-3.5 shrink-0 text-muted-foreground/65"
       />
     )
   ) : null;
@@ -1234,7 +1236,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <EnvironmentMachineIcon
             aria-hidden
             kind={props.environmentMachine}
-            className="size-3 shrink-0"
+            className="size-3.5 shrink-0"
           />
           <span className="min-w-0 flex-1 truncate">{props.scratchMachineLabel}</span>
         </>
@@ -1329,10 +1331,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       <SidebarProviderStack
                         thread={thread}
                         providerEntryByInstanceId={props.providerEntryByInstanceId}
+                        lead
                       />
                     ) : props.project && !props.exowattProjectPrefix ? (
                       // A row that shows the project avatar after its lead skips it here.
-                      <ProjectFavicon project={props.project} className="size-3.5" />
+                      <ProjectFavicon project={props.project} className="size-4" />
                     ) : null
                   }
                 />
@@ -1402,7 +1405,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     {variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
                       <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                         {/* The clock tells a wake time from an age at a glance. */}
-                        <AlarmClockIcon aria-hidden className="size-3" />
+                        <AlarmClockIcon aria-hidden className="size-3.5" />
                         {props.snoozeWakeLabelText}
                       </span>
                     ) : (inFolder ? isWokeStatus : isWoke) ? (
@@ -1415,7 +1418,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                               onClick={handleAcknowledgeWokeClick}
                               className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                             >
-                              <AlarmClockIcon aria-hidden className="size-3" />
+                              <AlarmClockIcon aria-hidden className="size-3.5" />
                               <span role="status">Woke</span>
                             </button>
                           }
@@ -1430,7 +1433,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           topStatus.className,
                         )}
                       >
-                        <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                        <TopStatusIcon icon={topStatus.icon} className="size-3.5" />
                         {topStatus.label}
                       </span>
                     ) : (
@@ -1457,7 +1460,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           isWoke && "group-any-hover/sidebar-row:static",
                         )}
                       >
-                        <AlarmClockOffIcon className="mb-px size-3" />
+                        <AlarmClockOffIcon className="mb-px size-3.5" />
                       </button>
                     )
                   ) : !props.settlementSupported ? null : variantAction === "unsettle" ? (
@@ -1496,7 +1499,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           />
                         }
                       >
-                        <CheckIcon className="size-3" />
+                        <CheckIcon className="size-3.5" />
                       </TooltipTrigger>
                       <TooltipPopup side="top">Settle thread</TooltipPopup>
                     </Tooltip>

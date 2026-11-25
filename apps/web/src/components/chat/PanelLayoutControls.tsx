@@ -63,7 +63,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       pressed={threadPanelOpen}
       onPressedChange={threadPanelPresentation === "popover" ? undefined : onToggleThreadPanel}
       aria-label="Toggle thread details panel"
-      variant="ghost"
+      variant="ghost-muted"
       size="sm"
     >
       <SquareMenuIcon className="size-4" />
@@ -99,7 +99,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
               pressed={terminalOpen}
               onPressedChange={onToggleTerminal}
               aria-label="Toggle terminal drawer"
-              variant="ghost"
+              variant="ghost-muted"
               size="sm"
               disabled={!terminalAvailable}
             >
@@ -122,7 +122,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
               onPressedChange={onToggleRightPanel}
               aria-label="Toggle right panel"
               data-right-panel-toggle
-              variant="ghost"
+              variant="ghost-muted"
               size="sm"
               disabled={!rightPanelAvailable}
             >
@@ -157,7 +157,7 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
             pressed={maximized}
             onPressedChange={onToggle}
             aria-label={label}
-            variant="ghost"
+            variant="ghost-muted"
             size="sm"
           >
             {maximized ? (

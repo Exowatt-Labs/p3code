@@ -51,7 +51,7 @@ export function ExowattBotStatusDot(props: {
   return (
     <span
       aria-label={props.status.replace(/_/g, " ")}
-      className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[tone], props.className)}
+      className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[tone], props.className)}
     />
   );
 }
@@ -76,7 +76,7 @@ export function ExowattBotAvatar(props: {
       />
       <ExowattBotStatusDot
         status={props.bot.status}
-        className="absolute -right-px -bottom-px size-[7px] ring-2 ring-sidebar"
+        className="absolute -right-px -bottom-px ring-2 ring-sidebar"
       />
     </span>
   );
