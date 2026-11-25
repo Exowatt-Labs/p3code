@@ -24,6 +24,8 @@ export function ExowattContextWindowMeter(props: {
   const usedPercentage = formatPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
   const radius = 9.75;
+  // The row variant sits among 14px lucide icons, so it takes lucide's stroke weight.
+  const strokeWidth = showPercentage ? 2 : 3;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - normalizedPercentage / 100);
   const usageColor =
@@ -51,8 +53,8 @@ export function ExowattContextWindowMeter(props: {
           >
             <span
               className={cn(
-                "relative flex size-5 items-center justify-center",
-                showPercentage && "size-3.5",
+                "relative flex items-center justify-center",
+                showPercentage ? "size-3.5" : "size-5",
               )}
             >
               <svg
@@ -66,7 +68,7 @@ export function ExowattContextWindowMeter(props: {
                   r={radius}
                   fill="none"
                   className="stroke-muted-foreground/24"
-                  strokeWidth="3"
+                  strokeWidth={strokeWidth}
                 />
                 <circle
                   cx="12"
@@ -74,7 +76,7 @@ export function ExowattContextWindowMeter(props: {
                   r={radius}
                   fill="none"
                   stroke={usageColor}
-                  strokeWidth="3"
+                  strokeWidth={strokeWidth}
                   strokeLinecap="round"
                   strokeDasharray={circumference}
                   strokeDashoffset={dashOffset}
