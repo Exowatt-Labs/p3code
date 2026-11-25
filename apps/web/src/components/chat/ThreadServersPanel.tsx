@@ -172,9 +172,9 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                       }
                     >
                       {stoppingKey === key ? (
-                        <LoaderCircleIcon aria-hidden className="size-3 animate-spin" />
+                        <LoaderCircleIcon aria-hidden className="size-3.5 animate-spin" />
                       ) : (
-                        <SquareIcon aria-hidden className="size-3 fill-current" />
+                        <SquareIcon aria-hidden className="size-3.5 fill-current" />
                       )}
                     </TooltipTrigger>
                     <TooltipPopup side="left">Stop server</TooltipPopup>

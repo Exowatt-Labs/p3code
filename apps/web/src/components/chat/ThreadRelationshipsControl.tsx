@@ -790,7 +790,7 @@ export function ThreadRelationshipsPanel(props: {
         />
         <AgentRowLabel title={threadTitle} task={agent?.prompt} />
         {agent ? null : (
-          <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+          <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}
         {agent && !failed && (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
           <span
@@ -887,7 +887,7 @@ export function ThreadRelationshipsPanel(props: {
                     {busyAction === "merge" ? (
                       <Spinner size="xs" />
                     ) : (
-                      <PullRequestGlyph.merged className="size-3" />
+                      <PullRequestGlyph.merged className="size-3.5" />
                     )}
                   </ThreadDetailsControl>
                 }
@@ -926,7 +926,7 @@ export function ThreadRelationshipsPanel(props: {
                 {stoppingId === threadId ? (
                   <Spinner aria-hidden size="xs" />
                 ) : (
-                  <SquareIcon aria-hidden className="size-3 fill-current" />
+                  <SquareIcon aria-hidden className="size-3.5 fill-current" />
                 )}
               </TooltipTrigger>
               <TooltipPopup side="left">Stop subagent</TooltipPopup>

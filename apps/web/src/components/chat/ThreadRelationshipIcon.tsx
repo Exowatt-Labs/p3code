@@ -62,6 +62,13 @@ export function ThreadRelationshipIcon({
     ? providerEntries.find((candidate) => candidate.instanceId === provider?.instanceId)
     : undefined;
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, providerEntries);
+  // Only live or failed rows get a dot; done and idle rows say so in their label.
+  const dotClassName =
+    status === "running" || status === "in_progress" || status === "pending" || status === "waiting"
+      ? "bg-info"
+      : status === "failed" || status === "error"
+        ? "bg-destructive"
+        : null;
   return (
     <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
       {driver ? (
@@ -79,23 +86,17 @@ export function ThreadRelationshipIcon({
       ) : (
         <FallbackIcon className={iconClassName} />
       )}
-      <span
-        className={cn(
-          THREAD_DETAILS_PANEL_STATUS_DOT_CLASS,
-          "absolute ring-2 ring-card",
-          showInstanceBadge ? "-left-0.5 -top-0.5" : "-right-0.5 -bottom-0.5",
-          status === "running" ||
-            status === "in_progress" ||
-            status === "pending" ||
-            status === "waiting"
-            ? "bg-info"
-            : status === "failed" || status === "error"
-              ? "bg-destructive"
-              : // Done is muted, not green; the row's label says it.
-                "bg-muted-foreground/45",
-        )}
-        aria-hidden="true"
-      />
+      {dotClassName ? (
+        <span
+          className={cn(
+            THREAD_DETAILS_PANEL_STATUS_DOT_CLASS,
+            "absolute ring-2 ring-card",
+            showInstanceBadge ? "-left-0.5 -top-0.5" : "-right-0.5 -bottom-0.5",
+            dotClassName,
+          )}
+          aria-hidden="true"
+        />
+      ) : null}
     </span>
   );
 }
