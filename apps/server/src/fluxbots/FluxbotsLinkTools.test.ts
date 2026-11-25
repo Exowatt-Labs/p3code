@@ -11,6 +11,7 @@ import {
   type LinkStartThreadInput,
   type LinkThreadHost,
   type LinkThreadMessage,
+  type LinkThreadRead,
   type LinkThreadSummary,
   type LinkThreadView,
   READ_MESSAGE_MAX,
@@ -48,12 +49,13 @@ function fakeHost(
     readonly views?: Readonly<Record<string, Partial<LinkThreadView>>>;
     readonly messages?: ReadonlyArray<LinkThreadMessage>;
     readonly threads?: ReadonlyArray<LinkThreadSummary>;
+    readonly read?: Pick<LinkThreadRead, "hasMore" | "before">;
   } = {},
 ) {
   const started: Array<LinkStartThreadInput> = [];
   const sent: Array<LinkSendMessageInput> = [];
   const audits: Array<LinkCallAudit> = [];
-  const linkThreads = new Set<string>();
+  const linkThreads = new Map<string, string | null>();
   const host: LinkThreadHost = {
     environmentId: "env-here",
     listProjects: async () => [
@@ -66,9 +68,10 @@ function fakeHost(
       started.push(input);
       return { threadId: "thread/1", title: input.title };
     },
-    isLinkThread: async (_linkId, threadId) => linkThreads.has(threadId),
-    rememberLinkThread: async (_linkId, threadId) => {
-      linkThreads.add(threadId);
+    linkThreadStarter: async (_linkId, threadId) =>
+      linkThreads.has(threadId) ? { botId: linkThreads.get(threadId) ?? null } : null,
+    rememberLinkThread: async (_linkId, threadId, botId) => {
+      linkThreads.set(threadId, botId);
       return null;
     },
     linkThreadWarning: async () => null,
@@ -82,6 +85,8 @@ function fakeHost(
             view: view(threadId, options.views?.[threadId]),
             messages: options.messages ?? [],
             hasMore: false,
+            before: null,
+            ...options.read,
           },
     sendMessage: async (input) => {
       sent.push(input);
@@ -211,12 +216,12 @@ describe("p3 link tools", () => {
     expect(refused.content[0]?.text).toContain("was not started through this link");
 
     await call(host, "start_thread", { project: "proj-1", brief: "x" });
-    expect([...linkThreads]).toEqual(["thread/1"]);
+    expect([...linkThreads]).toEqual([["thread/1", caller.botId]]);
     const read = await call(host, "thread_status", { threadId: "thread/1" });
     expect(read.isError).toBeUndefined();
     expect(read.structuredContent).toMatchObject({ threadId: "thread/1", state: "idle" });
 
-    linkThreads.add("gone");
+    linkThreads.set("gone", caller.botId);
     expect((await call(host, "thread_status", { threadId: "gone" })).isError).toBe(true);
   });
 
@@ -293,7 +298,7 @@ describe("p3 link tools", () => {
         access: "reply",
         contact: { [threadId]: entries },
       });
-      if (ledger) linkThreads.add(threadId);
+      if (ledger) linkThreads.set(threadId, caller.botId);
       expect((await call(host, "thread_status", { threadId })).isError).toBeUndefined();
       expect((await call(host, "read_thread", { threadId })).isError).toBeUndefined();
       expect((await call(host, "send_message", { threadId, text: "hi" })).isError).toBeUndefined();
@@ -317,6 +322,36 @@ describe("p3 link tools", () => {
         expect(errorText(result)).toContain("not one this bot started or is mentioned in");
       }
       expect(sent).toHaveLength(0);
+    });
+
+    it("keeps one bot's started threads from another bot on the same link", async () => {
+      const { host, linkThreads, sent } = fakeHost({ access: "reply" });
+      linkThreads.set("theirs", "bot_2");
+      for (const [name, args] of [
+        ["thread_status", { threadId: "theirs" }],
+        ["read_thread", { threadId: "theirs" }],
+        ["send_message", { threadId: "theirs", text: "hi" }],
+      ] as const) {
+        expect(errorText(await call(host, name, args))).toContain("not one this bot started");
+      }
+      const start = fakeHost({ access: "start" });
+      start.linkThreads.set("theirs", "bot_2");
+      const status = await call(start.host, "thread_status", { threadId: "theirs" });
+      expect(errorText(status)).toContain("was not started through this link by this bot");
+      expect(sent).toHaveLength(0);
+    });
+
+    it("keeps thread_status, and only that, on a ledger entry that names no bot", async () => {
+      for (const access of ["start", "reply"] as const) {
+        const { host, linkThreads, sent } = fakeHost({ access });
+        linkThreads.set("legacy", null);
+        expect((await call(host, "thread_status", { threadId: "legacy" })).isError).toBeUndefined();
+        expect((await call(host, "read_thread", { threadId: "legacy" })).isError).toBe(true);
+        expect((await call(host, "send_message", { threadId: "legacy", text: "hi" })).isError).toBe(
+          true,
+        );
+        expect(sent).toHaveLength(0);
+      }
     });
 
     it("lets a full bot reach any thread", async () => {
@@ -413,6 +448,12 @@ describe("p3 link tools", () => {
     const positions = body.messages.map((message) => message.position);
     expect(positions).toEqual(positions.toSorted((a, b) => a - b));
     expect((await call(host, "read_thread", { threadId: "t1", limit: 51 })).isError).toBe(true);
+  });
+
+  it("pages on past a page of rows that held no messages", async () => {
+    const { host } = fakeHost({ access: "full", read: { hasMore: true, before: 40 } });
+    const result = await call(host, "read_thread", { threadId: "t1", limit: 2 });
+    expect(result.structuredContent).toMatchObject({ messages: [], hasMore: true, before: 40 });
   });
 
   it("lists threads newest first with state filters and a cursor", async () => {

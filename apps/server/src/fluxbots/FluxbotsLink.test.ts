@@ -3,6 +3,7 @@ import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 
 import { describe, expect, it } from "@effect/vitest";
+import type * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -12,7 +13,12 @@ import * as Stream from "effect/Stream";
 import {
   EXOWATT_FLUXBOTS_DEFAULT_BASE_URL,
   type ExowattFluxbotsLinkStatus,
+  MessageId,
+  type OrchestrationV2ProjectedTurnItem,
+  ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { SecretStorePersistError } from "../auth/ServerSecretStore.ts";
@@ -28,7 +34,13 @@ import {
   type LinkClientStatus,
   startLinkClient,
 } from "./FluxbotsLinkClient.ts";
-import type { LinkAccess, LinkStartThreadInput, LinkThreadHost } from "./FluxbotsLinkTools.ts";
+import {
+  buildFluxbotRequestMessage,
+  callP3LinkTool,
+  type LinkAccess,
+  type LinkStartThreadInput,
+  type LinkThreadHost,
+} from "./FluxbotsLinkTools.ts";
 
 const TOKEN = "fxb_good_token";
 /** A second account's token the fake also accepts, for replacement-configuration tests. */
@@ -182,7 +194,7 @@ const caller = {
 
 function fakeHost(startThread?: LinkThreadHost["startThread"], access: LinkAccess = "start") {
   const started: Array<LinkStartThreadInput> = [];
-  const linkThreads = new Set<string>();
+  const linkThreads = new Map<string, string | null>();
   const host: LinkThreadHost = {
     environmentId: "env-here",
     accessFor: async () => access,
@@ -196,9 +208,10 @@ function fakeHost(startThread?: LinkThreadHost["startThread"], access: LinkAcces
     audit: () => {},
     listProjects: async () => [{ id: "proj-1", title: "Dev tools", workspaceRoot: "/w" }],
     threadStatus: async () => null,
-    isLinkThread: async (_linkId, threadId) => linkThreads.has(threadId),
-    rememberLinkThread: async (_linkId, threadId) => {
-      linkThreads.add(threadId);
+    linkThreadStarter: async (_linkId, threadId) =>
+      linkThreads.has(threadId) ? { botId: linkThreads.get(threadId) ?? null } : null,
+    rememberLinkThread: async (_linkId, threadId, botId) => {
+      linkThreads.set(threadId, botId);
       return null;
     },
     linkThreadWarning: async () => null,
@@ -795,6 +808,8 @@ const makeLinkAndService = (input: {
     readonly writing: Deferred.Deferred<void>;
     readonly release: Deferred.Deferred<void>;
   };
+  /** A settings service built once, so a second link reads what the first one saved. */
+  readonly settings?: Context.Context<ServerSettings.ServerSettingsService>;
 }) => {
   const overrides = { exowattFluxbotsLink: { enabled: input.enabled } };
   const secretsLayer = (input.secretStore ?? memorySecrets(input.secrets)).layer;
@@ -816,9 +831,11 @@ const makeLinkAndService = (input: {
       Layer.mergeAll(
         secretsLayer,
         fluxbotsLayer,
-        input.settingsGate === undefined
-          ? ServerSettings.ServerSettingsService.layerTest(overrides)
-          : gatedSettings(overrides, input.settingsGate.writing, input.settingsGate.release),
+        input.settings !== undefined
+          ? Layer.succeedContext(input.settings)
+          : input.settingsGate === undefined
+            ? ServerSettings.ServerSettingsService.layerTest(overrides)
+            : gatedSettings(overrides, input.settingsGate.writing, input.settingsGate.release),
       ),
     ),
   );
@@ -945,7 +962,7 @@ describe("FluxbotsLink", () => {
       const saved = new TextDecoder().decode(
         secretStore.values.get("exowatt-fluxbots-link-threads"),
       );
-      expect(JSON.parse(saved)).toEqual({ lnk_1: ["thr_1"] });
+      expect(JSON.parse(saved)).toEqual({ lnk_1: { thr_1: caller.botId } });
 
       const status = (threadId: string, id: string) => ({
         id,
@@ -1169,42 +1186,156 @@ describe("FluxbotsLink", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
-    "keeps a bot's access level across a restart of the link and applies it to the next call",
-    () =>
-      Effect.gen(function* () {
-        const fake = yield* withFake;
-        const link = yield* makeLink({
-          baseUrl: fake.baseUrl,
-          enabled: true,
-          secrets: STORED_TOKEN,
+  it.live("keeps a bot's access level across a restart and applies it to the next call", () =>
+    Effect.gen(function* () {
+      const fake = yield* withFake;
+      const secretStore = memorySecrets(STORED_TOKEN);
+      const settings = yield* Layer.build(
+        ServerSettings.ServerSettingsService.layerTest({ exowattFluxbotsLink: { enabled: true } }),
+      );
+      const send = (id: string, method: string, params: Json) =>
+        Effect.promise(() => {
+          fake.send({ type: "request", caller, id, method, params });
+          return fake.posted.next((frame) => frame["requestId"] === id);
+        }).pipe(Effect.map((frame) => frame["result"] as Json));
+      const names = (result: Json) => (result["tools"] as Array<Json>).map((tool) => tool["name"]);
+      const connect = (connection: number) =>
+        Effect.gen(function* () {
+          const link = yield* makeLink({
+            baseUrl: fake.baseUrl,
+            enabled: true,
+            secretStore,
+            settings,
+          });
+          yield* link.start();
+          yield* Effect.promise(() => fake.connections.next((id) => id === connection));
+          fake.send(hello);
+          return link;
         });
-        yield* link.start();
-        yield* Effect.promise(() => fake.connections.next((id) => id === 1));
-        fake.send(hello);
-        const send = (id: string, method: string, params: Json) =>
-          Effect.promise(() => {
-            fake.send({ type: "request", caller, id, method, params });
-            return fake.posted.next((frame) => frame["requestId"] === id);
-          }).pipe(Effect.map((frame) => frame["result"] as Json));
-        const names = (result: Json) =>
-          (result["tools"] as Array<Json>).map((tool) => tool["name"]);
 
-        expect(names(yield* send("req_1", "tools/list", {}))).toHaveLength(3);
-        const refused = yield* send("req_2", "tools/call", { name: "list_threads", arguments: {} });
-        expect(JSON.stringify(refused)).toContain("Sharing & access");
-        expect(refused["isError"]).toBe(true);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const link = yield* connect(1);
+          expect(names(yield* send("req_1", "tools/list", {}))).toHaveLength(3);
+          const refused = yield* send("req_2", "tools/call", {
+            name: "list_threads",
+            arguments: {},
+          });
+          expect(JSON.stringify(refused)).toContain("Sharing & access");
+          expect(refused["isError"]).toBe(true);
+          const status = yield* link.setAccess({ botId: caller.botId, access: "full" });
+          expect(status.botAccess).toEqual({ [caller.botId]: "full" });
+          // Switching the link off keeps the levels the owner chose.
+          expect((yield* link.configure({ enabled: false })).botAccess).toEqual({
+            [caller.botId]: "full",
+          });
+          yield* link.configure({ enabled: true });
+          yield* Effect.promise(() => fake.connections.next((id) => id === 2));
+        }),
+      );
+      yield* Effect.promise(() => fake.closed.next((id) => id === 2));
 
-        const status = yield* link.setAccess({ botId: caller.botId, access: "full" });
-        expect(status.botAccess).toEqual({ [caller.botId]: "full" });
-        expect(names(yield* send("req_3", "tools/list", {}))).toContain("search_threads");
-        const listed = yield* send("req_4", "tools/call", { name: "list_threads", arguments: {} });
-        expect(listed["isError"]).toBeUndefined();
-
-        // Switching the link off keeps the levels the owner chose.
-        expect((yield* link.configure({ enabled: false })).botAccess).toEqual({
-          [caller.botId]: "full",
-        });
-      }).pipe(Effect.scoped),
+      // P3 restarts: a new link over the same saved settings and secrets.
+      const restarted = yield* connect(3);
+      expect((yield* restarted.status).botAccess).toEqual({ [caller.botId]: "full" });
+      expect(names(yield* send("req_3", "tools/list", {}))).toContain("search_threads");
+      const listed = yield* send("req_4", "tools/call", { name: "list_threads", arguments: {} });
+      expect(listed["isError"]).toBeUndefined();
+    }).pipe(Effect.scoped),
   );
+});
+
+const NOW = DateTime.makeUnsafe("2026-11-21T00:00:00.000Z");
+
+/** A projected timeline row; only the fields the link reads matter. */
+function timelineRow(
+  position: number,
+  item:
+    | { readonly type: "user_message"; readonly createdBy: "user" | "agent"; readonly text: string }
+    | { readonly type: "assistant_message"; readonly text: string }
+    | { readonly type: "proposed_plan" },
+): OrchestrationV2ProjectedTurnItem {
+  const id = TurnItemId.make(`item-${position}`);
+  const fields = {
+    id,
+    threadId: ThreadId.make("thr_1"),
+    runId: null,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: position + 1,
+    status: "completed",
+    startedAt: NOW,
+    completedAt: NOW,
+    updatedAt: NOW,
+    creationSource: "server",
+    inputIntent: "turn_start",
+    messageId: MessageId.make(`msg-${position}`),
+    attachments: [],
+    streaming: false,
+  };
+  return {
+    position,
+    visibility: "local",
+    sourceThreadId: ThreadId.make("thr_1"),
+    sourceItemId: id,
+    item: { ...fields, ...item },
+  } as unknown as OrchestrationV2ProjectedTurnItem;
+}
+
+describe("FluxbotsLink timeline reads", () => {
+  it("drops contact the bot only had through its own messages once access is lowered", async () => {
+    // At full access the bot messaged a thread it had no other contact with.
+    const botMessage = buildFluxbotRequestMessage({
+      caller,
+      brief: "status?",
+      sourceUrl: null,
+      kind: "message",
+    });
+    const rows = [timelineRow(1, { type: "user_message", createdBy: "agent", text: botMessage })];
+    expect(botMessage).toContain("@tim-jr");
+    const reach = async (items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) => {
+      const host: LinkThreadHost = {
+        ...fakeHost(undefined, "reply").host,
+        threadContact: async () => FluxbotsLink.contactRowsOf(items).entries,
+      };
+      const result = await callP3LinkTool(
+        host,
+        { name: "read_thread", arguments: { threadId: "thr_1" } },
+        caller,
+        { linkId: "lnk_1", requestId: "req_1", signal: new AbortController().signal },
+      );
+      return result.content[0]?.text ?? "";
+    };
+    expect(await reach(rows)).toContain("not one this bot started or is mentioned in");
+    // The owner naming the bot is contact.
+    const owner = timelineRow(2, { type: "user_message", createdBy: "user", text: "@tim-jr look" });
+    expect(await reach([...rows, owner])).toContain("is not on this server");
+  });
+
+  it("keeps a cursor when every row of a page is a proposed plan", () => {
+    const plans = {
+      items: [timelineRow(7, { type: "proposed_plan" }), timelineRow(9, { type: "proposed_plan" })],
+    };
+    expect(FluxbotsLink.messagePageOf({ ...plans, hasEarlier: true })).toEqual({
+      rows: [],
+      hasMore: true,
+      before: 7,
+    });
+    expect(FluxbotsLink.messagePageOf({ ...plans, hasEarlier: false })).toMatchObject({
+      hasMore: false,
+      before: null,
+    });
+    const mixed = FluxbotsLink.messagePageOf({
+      items: [
+        timelineRow(3, { type: "proposed_plan" }),
+        timelineRow(5, { type: "assistant_message", text: "hi" }),
+      ],
+      hasEarlier: true,
+    });
+    expect(mixed.rows.map(({ messageId }) => messageId)).toEqual(["msg-5"]);
+    expect(mixed.before).toBe(3);
+  });
 });

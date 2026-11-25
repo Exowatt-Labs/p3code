@@ -49,6 +49,7 @@ import {
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
+import type { ProjectionTimelinePage } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -82,7 +83,7 @@ import * as FluxbotsService from "./FluxbotsService.ts";
 
 /** The registered link id survives restarts so a revoke made while P3 was down holds. */
 const FLUXBOTS_LINK_ID_SECRET = "exowatt-fluxbots-link-id";
-/** `{ [linkId]: threadIds }`, newest last: a link's bots read only threads that link started. */
+/** `{ [linkId]: { [threadId]: botId } }`, newest last: a bot reads only threads it started there. */
 const FLUXBOTS_LINK_THREADS_SECRET = "exowatt-fluxbots-link-threads";
 const LINK_THREADS_KEPT = 1_000;
 const LINK_LEDGERS_KEPT = 8;
@@ -90,6 +91,8 @@ const LINK_LEDGERS_KEPT = 8;
 const CONTACT_SCAN_ITEMS = 200;
 /** A tool-call payload longer than this is read only up to here for a mention. */
 const CONTACT_PAYLOAD_MAX = 8_000;
+/** How many threads waiting on user input list/search read for the open question. */
+const PENDING_QUESTION_READS = 50;
 
 /** Only a FluxBots MCP tool call (`mcp__fluxbots__chat`, `fluxbots_message_bot`, …) is a thread reaching a bot. */
 const FLUXBOTS_TOOL = /fluxbots/i;
@@ -106,7 +109,7 @@ const payloadText = (input: unknown) => {
 
 type LinkOrchestrationHost = Omit<
   LinkThreadHost,
-  "isLinkThread" | "rememberLinkThread" | "linkThreadWarning" | "accessFor" | "audit"
+  "linkThreadStarter" | "rememberLinkThread" | "linkThreadWarning" | "accessFor" | "audit"
 >;
 
 export class FluxbotsLink extends Context.Service<
@@ -165,15 +168,31 @@ const decodeText = (bytes: Option.Option<Uint8Array>) =>
     onSome: (value) => new TextDecoder().decode(value).trim() || null,
   });
 
-const parseLinkThreads = (text: string | null): Map<string, Set<string>> => {
-  const ledgers = new Map<string, Set<string>>();
+/** linkId → threadId → the bot that started it; `null` for a record that predates bot ids. */
+type LinkThreadLedgers = Map<string, Map<string, string | null>>;
+
+const parseLinkThreads = (text: string | null): LinkThreadLedgers => {
+  const ledgers: LinkThreadLedgers = new Map();
   if (text === null) return ledgers;
   try {
     const value: unknown = JSON.parse(text);
     if (value === null || typeof value !== "object" || Array.isArray(value)) return ledgers;
-    for (const [linkId, ids] of Object.entries(value)) {
-      if (!Array.isArray(ids)) continue;
-      ledgers.set(linkId, new Set(ids.filter((id): id is string => typeof id === "string")));
+    for (const [linkId, threads] of Object.entries(value)) {
+      if (Array.isArray(threads)) {
+        // The first format listed thread ids only.
+        const ids = threads.filter((id): id is string => typeof id === "string");
+        ledgers.set(linkId, new Map(ids.map((id) => [id, null])));
+      } else if (threads !== null && typeof threads === "object") {
+        ledgers.set(
+          linkId,
+          new Map(
+            Object.entries(threads).map(([id, botId]) => [
+              id,
+              typeof botId === "string" ? botId : null,
+            ]),
+          ),
+        );
+      }
     }
   } catch {
     return ledgers;
@@ -181,10 +200,63 @@ const parseLinkThreads = (text: string | null): Map<string, Set<string>> => {
   return ledgers;
 };
 
-const encodeLinkThreads = (ledgers: ReadonlyMap<string, ReadonlySet<string>>) =>
+const encodeLinkThreads = (ledgers: LinkThreadLedgers) =>
   new TextEncoder().encode(
-    JSON.stringify(Object.fromEntries([...ledgers].map(([linkId, ids]) => [linkId, [...ids]]))),
+    JSON.stringify(
+      Object.fromEntries(
+        [...ledgers].map(([linkId, threads]) => [linkId, Object.fromEntries(threads)]),
+      ),
+    ),
   );
+
+type TimelineRow = ProjectionTimelinePage["items"][number];
+
+/**
+ * Contact is what the thread itself said: the owner's messages and its FluxBots tool calls.
+ * Never assistant text, tool results (they can echo other threads, as a steward listing them
+ * does) or agent-authored messages: a bot's own send_message names it, so counting it would
+ * keep contact after the owner lowered the bot's access.
+ */
+export function contactRowsOf(items: ReadonlyArray<TimelineRow>) {
+  const entries: Array<LinkContactEntry> = [];
+  /** Messages whose text the page left out, to read from their source thread. */
+  const omitted = new Map<ThreadId, Array<MessageId>>();
+  for (const row of items) {
+    const { item } = row;
+    if (item.type === "user_message") {
+      if (item.createdBy !== "user") continue;
+      if (item.textOmitted === true) {
+        omitted.set(row.sourceThreadId, [
+          ...(omitted.get(row.sourceThreadId) ?? []),
+          item.messageId,
+        ]);
+      } else {
+        entries.push({ kind: "text", text: item.text });
+      }
+    } else if (item.type === "dynamic_tool" && FLUXBOTS_TOOL.test(item.toolName ?? "")) {
+      entries.push({ kind: "payload", text: payloadText(item.input) });
+    }
+  }
+  return { entries, omitted };
+}
+
+/**
+ * A `messages` timeline page's message rows and its cursor. Other rows (proposed plans) use up
+ * the page too, so the cursor is the page's oldest position, never the oldest message's.
+ */
+export function messagePageOf(page: Pick<ProjectionTimelinePage, "items" | "hasEarlier">) {
+  const rows = page.items.flatMap((row) =>
+    row.item.type === "user_message" || row.item.type === "assistant_message"
+      ? [{ row, messageId: row.item.messageId }]
+      : [],
+  );
+  const oldest = page.items.reduce<number | null>(
+    (min, row) => (min === null || row.position < min ? row.position : min),
+    null,
+  );
+  const hasMore = page.hasEarlier && oldest !== null;
+  return { rows, hasMore, before: hasMore ? oldest : null };
+}
 
 /** A UUID-shaped id fixed by `key`, so a replayed launch reuses its command and thread ids. */
 const stableUuid = (key: string) => {
@@ -274,6 +346,36 @@ const makeLiveHost = Effect.gen(function* () {
     };
   });
 
+  /**
+   * Summaries carrying an open provider question as `viewOf` does. Only shells waiting on user
+   * input are read, the most recently updated `PENDING_QUESTION_READS` of them.
+   */
+  const summariesOf = Effect.fn("FluxbotsLink.summariesOf")(function* (
+    shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+  ) {
+    const titles = yield* projectTitles;
+    const asking = shells
+      .filter((shell) => shell.pendingRuntimeRequest?.kind === "user_input")
+      .toSorted(
+        (left, right) =>
+          DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
+      )
+      .slice(0, PENDING_QUESTION_READS);
+    const questions = new Map<string, string>();
+    for (const shell of asking) {
+      const pending = yield* readThreadsPendingRequests(shell);
+      const question = pending.find((request) => request.kind === "question");
+      if (question !== undefined) questions.set(shell.id, question.prompt);
+    }
+    return shells.map((shell) =>
+      summaryOf(
+        shell,
+        titles.get(shell.projectId) ?? null,
+        questions.get(shell.id) ?? awaitingHumanQuestion(shell),
+      ),
+    );
+  });
+
   const threadStatus: LinkThreadHost["threadStatus"] = (threadId) =>
     run(
       Effect.gen(function* () {
@@ -293,26 +395,7 @@ const makeLiveHost = Effect.gen(function* () {
           limit: CONTACT_SCAN_ITEMS,
           view: "activity",
         });
-        const entries: Array<LinkContactEntry> = [];
-        const omitted = new Map<ThreadId, Array<MessageId>>();
-        for (const row of page.items) {
-          const { item } = row;
-          // Contact is what the thread itself said: the person's messages and its FluxBots tool
-          // calls. Never assistant text or tool results, which can echo other threads (a steward
-          // listing threads) or a bot's own words.
-          if (item.type === "user_message") {
-            if (item.textOmitted === true) {
-              omitted.set(row.sourceThreadId, [
-                ...(omitted.get(row.sourceThreadId) ?? []),
-                item.messageId,
-              ]);
-            } else {
-              entries.push({ kind: "text", text: item.text });
-            }
-          } else if (item.type === "dynamic_tool" && FLUXBOTS_TOOL.test(item.toolName ?? "")) {
-            entries.push({ kind: "payload", text: payloadText(item.input) });
-          }
-        }
+        const { entries, omitted } = contactRowsOf(page.items);
         for (const [sourceThreadId, messageIds] of omitted) {
           const { messages } = yield* threads.getThreadRecords(sourceThreadId, ["messages"], {
             messageIds,
@@ -334,11 +417,7 @@ const makeLiveHost = Effect.gen(function* () {
           limit: options.limit,
           view: "messages",
         });
-        const rows = page.items.flatMap((row) =>
-          row.item.type === "user_message" || row.item.type === "assistant_message"
-            ? [{ row, messageId: row.item.messageId }]
-            : [],
-        );
+        const { rows, hasMore, before } = messagePageOf(page);
         const bySource = new Map<ThreadId, Array<MessageId>>();
         for (const { row, messageId } of rows) {
           bySource.set(row.sourceThreadId, [
@@ -368,7 +447,7 @@ const makeLiveHost = Effect.gen(function* () {
             return message === undefined ? [] : [{ ...message, position: row.position }];
           })
           .toSorted((left, right) => left.position - right.position);
-        return { view: yield* viewOf(shell), messages, hasMore: page.hasEarlier };
+        return { view: yield* viewOf(shell), messages, hasMore, before };
       }),
     );
 
@@ -400,15 +479,14 @@ const makeLiveHost = Effect.gen(function* () {
         const snapshot = yield* (yield* ThreadManagement.ThreadManagementService).getShellSnapshot(
           projectId === null ? {} : { projectId: ProjectId.make(projectId) },
         );
-        const titles = yield* projectTitles;
-        return snapshot.threads
-          .filter(
+        return yield* summariesOf(
+          snapshot.threads.filter(
             (shell) =>
               shell.deletedAt === null &&
               shell.archivedAt === null &&
               shell.lineage.relationshipToParent !== "subagent",
-          )
-          .map((shell) => summaryOf(shell, titles.get(shell.projectId) ?? null));
+          ),
+        );
       }),
     );
 
@@ -423,20 +501,16 @@ const makeLiveHost = Effect.gen(function* () {
         const snapshot = yield* (yield* ThreadManagement.ThreadManagementService).getShellSnapshot({
           threadIds: matches.map((match) => match.threadId),
         });
-        const shells = new Map(snapshot.threads.map((shell) => [shell.id, shell]));
-        const titles = yield* projectTitles;
+        const live = snapshot.threads.filter(
+          (shell) => shell.deletedAt === null && shell.archivedAt === null,
+        );
+        const summaries = new Map(
+          (yield* summariesOf(live)).map((summary) => [summary.threadId, summary]),
+        );
         return matches.flatMap((match) => {
-          const shell = shells.get(match.threadId);
-          if (shell === undefined || shell.deletedAt !== null || shell.archivedAt !== null) {
-            return [];
-          }
-          return [
-            {
-              ...summaryOf(shell, titles.get(shell.projectId) ?? null),
-              source: match.source,
-              snippet: match.snippet ?? null,
-            },
-          ];
+          const summary = summaries.get(match.threadId);
+          if (summary === undefined) return [];
+          return [{ ...summary, source: match.source, snippet: match.snippet ?? null }];
         });
       }),
     );
@@ -542,15 +616,19 @@ export const make = Effect.fn("FluxbotsLink.make")(function* (options: FluxbotsL
     audit: (entry) => {
       runFork(Effect.logInfo("FluxBots link call", entry));
     },
-    isLinkThread: async (linkId, threadId) => linkThreads.get(linkId)?.has(threadId) === true,
+    linkThreadStarter: async (linkId, threadId) => {
+      const ledger = linkThreads.get(linkId);
+      return ledger?.has(threadId) === true ? { botId: ledger.get(threadId) ?? null } : null;
+    },
     linkThreadWarning: async (linkId, threadId) =>
       unsavedLinkThreads.get(ledgerKey(linkId, threadId)) ?? null,
-    rememberLinkThread: (linkId, threadId) => {
-      const ledger = linkThreads.get(linkId) ?? new Set<string>();
+    rememberLinkThread: (linkId, threadId, botId) => {
+      const ledger = linkThreads.get(linkId) ?? new Map<string, string | null>();
       linkThreads.delete(linkId);
       linkThreads.set(linkId, ledger);
-      ledger.add(threadId);
-      for (const old of ledger) {
+      ledger.delete(threadId);
+      ledger.set(threadId, botId);
+      for (const old of ledger.keys()) {
         if (ledger.size <= LINK_THREADS_KEPT) break;
         ledger.delete(old);
       }

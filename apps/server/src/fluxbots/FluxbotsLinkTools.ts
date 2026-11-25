@@ -58,6 +58,11 @@ export interface LinkThreadRead {
   /** Oldest first. */
   readonly messages: ReadonlyArray<LinkThreadMessage>;
   readonly hasMore: boolean;
+  /**
+   * The page's oldest timeline position while `hasMore`, else `null`. Rows that are not
+   * messages still use up the page, so this can sit below every message, or stand alone.
+   */
+  readonly before: number | null;
 }
 
 export interface LinkSearchHit extends LinkThreadSummary {
@@ -121,13 +126,23 @@ export interface LinkThreadHost {
   readonly startThread: (
     input: LinkStartThreadInput,
   ) => Promise<{ readonly threadId: string; readonly title: string }>;
-  /** Whether `start_thread` on this link started the thread. */
-  readonly isLinkThread: (linkId: string, threadId: string) => Promise<boolean>;
   /**
-   * Record that this link started the thread. Resolves `null` once the record is durable, or
-   * why it is not: the association then holds in memory only, until P3 restarts.
+   * `null` unless `start_thread` on this link started the thread; then the bot that started it,
+   * `botId: null` for a record kept from before P3 noted the bot.
    */
-  readonly rememberLinkThread: (linkId: string, threadId: string) => Promise<string | null>;
+  readonly linkThreadStarter: (
+    linkId: string,
+    threadId: string,
+  ) => Promise<{ readonly botId: string | null } | null>;
+  /**
+   * Record that this bot started the thread through this link. Resolves `null` once the record
+   * is durable, or why it is not: the association then holds in memory only, until P3 restarts.
+   */
+  readonly rememberLinkThread: (
+    linkId: string,
+    threadId: string,
+    botId: string,
+  ) => Promise<string | null>;
   /** Why the link's record of this thread is not durable yet, or `null` when it is. */
   readonly linkThreadWarning: (linkId: string, threadId: string) => Promise<string | null>;
   /** The owner's choice in Settings for this bot; `start` when none was made. */
@@ -513,10 +528,13 @@ async function threadGate(
   tool: string,
 ): Promise<McpToolResult | null> {
   if (access === "full") return null;
-  if (await host.isLinkThread(linkId, threadId)) return null;
+  const starter = await host.linkThreadStarter(linkId, threadId);
+  if (starter !== null && starter.botId === caller.botId) return null;
+  // A record from before P3 noted the bot names none; it keeps thread_status, all it ever gave.
+  if (starter !== null && starter.botId === null && tool === "thread_status") return null;
   if (access === "start") {
     return toolError(
-      `thread ${threadId} was not started through this link; at "${LEVEL_LABEL.start}" ${tool} only reads threads start_thread started. The owner can raise this bot's access in ${ACCESS_SETTING}.`,
+      `thread ${threadId} was not started through this link by this bot; at "${LEVEL_LABEL.start}" ${tool} only reads threads start_thread started. The owner can raise this bot's access in ${ACCESS_SETTING}.`,
     );
   }
   const entries = await host.threadContact(threadId);
@@ -593,7 +611,7 @@ async function startThread(
     signal,
     requestKey: `${request.linkId}:${request.requestId}`,
   });
-  const unsaved = await host.rememberLinkThread(request.linkId, started.threadId);
+  const unsaved = await host.rememberLinkThread(request.linkId, started.threadId, caller.botId);
   return textResult({
     threadId: started.threadId,
     title: started.title,
@@ -654,11 +672,13 @@ async function readThread(
   }
   const messages = kept.toReversed();
   const { view } = read;
+  const cut = messages.length < read.messages.length;
   return textResult({
     ...summaryJson(view),
     messages,
-    hasMore: read.hasMore || messages.length < read.messages.length,
-    before: messages.length === 0 ? null : (messages[0]?.["position"] ?? null),
+    hasMore: read.hasMore || cut,
+    // A budget cut resumes at the oldest message kept; otherwise at the page's own cursor.
+    before: cut ? (messages[0]?.["position"] ?? null) : read.hasMore ? read.before : null,
   });
 }
 
