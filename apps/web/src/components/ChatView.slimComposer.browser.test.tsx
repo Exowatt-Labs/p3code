@@ -2,7 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { AppRoot } from "~/AppRoot";
@@ -98,4 +98,188 @@ it("the composer stays one slim row until a longer prompt, a narrow pane or a qu
   expect(getComputedStyle(banner, "::before").borderTopLeftRadius).toBe("24px");
   const header = banner.querySelector("[data-composer-banner-row]")!;
   expect(getComputedStyle(header).borderTopLeftRadius).toBe("20px");
+});
+
+/** The height animations started on the composer card while `run` runs. */
+async function cardHeightAnimations(run: () => Promise<void>) {
+  const animate = vi.spyOn(HTMLElement.prototype, "animate");
+  try {
+    await run();
+    return animate.mock.contexts.flatMap((card, index) => {
+      const [keyframes, options] = animate.mock.calls[index] ?? [];
+      return card instanceof HTMLElement &&
+        card.hasAttribute("data-chat-composer-main-surface") &&
+        Array.isArray(keyframes) &&
+        keyframes.some((frame) => "height" in frame)
+        ? [typeof options === "object" ? options.duration : options]
+        : [];
+    });
+  } finally {
+    animate.mockRestore();
+  }
+}
+
+it("the pill grows into the card in one 240ms animation, and at once with reduced motion", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("thread-slim-motion", 1);
+  const asking = threadWithQuestion("thread-slim-motion", "Which file should change?");
+  const [request] = asking.runtimeRequests ?? [];
+  const question = asking.items.at(-1);
+  if (!request || !question) throw new Error("threadWithQuestion has no question");
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Answer 0 for thread-slim-motion.")).toBeVisible();
+  await vi.waitFor(() => expect(isSlim()).toBe(true));
+  await userEvent.click(page.getByTestId("composer-editor"));
+
+  const grow = () =>
+    cardHeightAnimations(async () => {
+      await userEvent.keyboard("first line{Shift>}{Enter}{/Shift}second line");
+      await vi.waitFor(() => expect(isSlim()).toBe(false));
+    });
+  const shrink = () =>
+    cardHeightAnimations(async () => {
+      await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}{Backspace}");
+      await vi.waitFor(() => expect(isSlim()).toBe(true));
+    });
+
+  expect(await grow()).toEqual([240]);
+  expect(await shrink()).toEqual([200]);
+
+  // Reversed mid-morph (Shift+Enter, then Backspace at once), the grow's reveal of the new line
+  // goes with it: the one-line prompt is never left masked.
+  const prompt = document.querySelector<HTMLElement>("[data-composer-prompt-surface]")!;
+  const masks = () =>
+    prompt
+      .getAnimations()
+      .filter((animation) =>
+        (animation.effect as KeyframeEffect).getKeyframes().some((frame) => "clipPath" in frame),
+      );
+  await userEvent.keyboard("first line{Shift>}{Enter}{/Shift}");
+  await vi.waitFor(() => expect(isSlim()).toBe(false));
+  const reveal = masks();
+  expect(reveal).toHaveLength(1);
+  await userEvent.keyboard("{Backspace}");
+  await vi.waitFor(() => expect(isSlim()).toBe(true));
+  expect(reveal[0]!.playState).toBe("idle");
+  expect(masks()).toEqual([]);
+  expect(getComputedStyle(prompt).clipPath).toBe("none");
+
+  const session = cdp();
+  await session.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+  });
+  try {
+    expect(await grow()).toEqual([]);
+    expect(cardRadius()).toBe("24px");
+    expect(await shrink()).toEqual([]);
+    expect(isPill()).toBe(true);
+  } finally {
+    await session.send("Emulation.setEmulatedMedia", { features: [] });
+  }
+
+  // A question's drawer rises out of the card while the card grows under it.
+  const rising: string[] = [];
+  const onTransition = (event: TransitionEvent) => {
+    const target = event.target as HTMLElement;
+    if (target.querySelector(":scope > [data-chat-composer-top-drawer]")) {
+      rising.push(event.propertyName);
+    }
+  };
+  document.addEventListener("transitionrun", onTransition);
+  try {
+    const arrival = await cardHeightAnimations(async () => {
+      await emitThreadEvent(thread.id, { type: "turn-item.updated", payload: question });
+      await emitThreadEvent(thread.id, { type: "runtime-request.updated", payload: request });
+      await expect.element(page.getByText("Which file should change?")).toBeVisible();
+    });
+    expect(arrival).toEqual([240]);
+    expect(rising).toEqual(expect.arrayContaining(["opacity", "translate"]));
+  } finally {
+    document.removeEventListener("transitionrun", onTransition);
+  }
+});
+
+it("on a phone with panel animations on, the composer opens and closes in one animation without moving its text onto the controls", async () => {
+  await page.viewport(390, 844);
+  const thread = threadWithHistory("thread-phone-motion", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    panelAnimationDurationMs: 240,
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Answer 0 for thread-phone-motion.")).toBeVisible();
+  const card = document.querySelector<HTMLElement>("[data-chat-composer-main-surface]")!;
+  const collapsed = () =>
+    card.querySelector<HTMLElement>("[data-chat-composer-surface]")?.dataset
+      .chatComposerMobileCollapsed === "true";
+  (document.activeElement as HTMLElement | null)?.blur();
+  await vi.waitFor(() => expect(collapsed()).toBe(true));
+  await vi.waitFor(() => expect(card.getAnimations({ subtree: true })).toEqual([]));
+
+  // Pauses what runs in the card and steps it through its 240ms, checking each frame: the card
+  // between its two sizes, the prompt inside it, and what shows of the editor (the reveal clips
+  // its bottom while the card grows) clear of the footer controls.
+  const problems: string[] = [];
+  const heights: number[] = [];
+  const stepThrough = async (label: string) => {
+    await vi.waitFor(() => expect(card.getAnimations({ subtree: true }).length).toBeGreaterThan(0));
+    const animations = card.getAnimations({ subtree: true });
+    for (const animation of animations) animation.pause();
+    for (const time of [0, 30, 60, 90, 120, 180, 239]) {
+      for (const animation of animations) animation.currentTime = time;
+      const cardRect = card.getBoundingClientRect();
+      heights.push(Math.round(cardRect.height));
+      const prompt = card.querySelector<HTMLElement>("[data-composer-prompt-surface]");
+      const editor = prompt?.querySelector<HTMLElement>("[data-testid=composer-editor]");
+      const controls = card.querySelector<HTMLElement>('[data-chat-composer-controls="footer"]');
+      const promptRect = prompt?.getBoundingClientRect();
+      if (!prompt || !editor || !controls || !promptRect || promptRect.height === 0) continue;
+      const clipped = /inset\(\S+ \S+ ([\d.]+)px/.exec(getComputedStyle(prompt).clipPath);
+      const shownBottom = Math.min(
+        editor.getBoundingClientRect().bottom,
+        promptRect.bottom - (clipped ? Number(clipped[1]) : 0),
+      );
+      if (promptRect.top < cardRect.top - 0.5 || promptRect.bottom > cardRect.bottom + 0.5) {
+        problems.push(`${label} ${String(time)}ms: prompt outside the card`);
+      }
+      if (shownBottom > controls.getBoundingClientRect().top + 0.5) {
+        problems.push(`${label} ${String(time)}ms: text over the controls`);
+      }
+    }
+    for (const animation of animations) animation.finish();
+  };
+
+  const opened = await cardHeightAnimations(async () => {
+    await page.getByRole("button", { name: "Expand composer" }).click();
+    await stepThrough("open");
+    await vi.waitFor(() => expect(collapsed()).toBe(false));
+  });
+  expect(opened).toEqual([240]);
+  expect(heights.at(0)).toBeLessThan(heights.at(-1)!);
+  expect(new Set(heights).size).toBeGreaterThan(3);
+
+  heights.length = 0;
+  const closed = await cardHeightAnimations(async () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await stepThrough("close");
+    await vi.waitFor(() => expect(collapsed()).toBe(true));
+  });
+  expect(closed).toEqual([240]);
+  expect(heights.at(0)).toBeGreaterThan(heights.at(-1)!);
+  expect(problems).toEqual([]);
 });

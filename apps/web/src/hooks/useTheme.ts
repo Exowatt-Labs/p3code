@@ -3,6 +3,7 @@ import type { DesktopBridge } from "@t3tools/contracts";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import {
   applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
@@ -312,14 +313,20 @@ export function syncBrowserChromeTheme() {
   }
 }
 
+let themeTransition: ViewTransition | null = null;
+// Bumped by every apply, so a crossfade's deferred update runs only if nothing was applied after it.
+let themeApplyRequest = 0;
+
+/** True when a crossfade defers the change; its update then notifies subscribers itself. */
 function applyTheme(
   storedTheme: Theme,
-  { suppressTransitions = false, preservePreview = true } = {},
-) {
-  if (typeof document === "undefined" || typeof window === "undefined") return;
+  { suppressTransitions = false, preservePreview = true, crossfade = false } = {},
+): boolean {
+  if (typeof document === "undefined" || typeof window === "undefined") return false;
   if (preservePreview && document.documentElement.dataset?.themeId === THEME_PREVIEW_ID) {
-    return;
+    return false;
   }
+  const request = ++themeApplyRequest;
   const appearanceMode = readAppearanceModePreference(storedTheme);
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
@@ -334,7 +341,34 @@ function applyTheme(
     themeHalvesSignature(lastAppliedTheme.themeHalves) === themeHalvesSignature(themeHalves)
   ) {
     syncDesktopTheme(theme, followSystem, appearanceMode);
-    return;
+    return false;
+  }
+
+  // A theme the user picks crossfades the window once instead of cutting. An OS flip still cuts:
+  // the crossfade holds the page as a still image for its length, which nobody asked for there.
+  const startViewTransition = document.startViewTransition?.bind(document);
+  if (
+    crossfade &&
+    startViewTransition &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    const root = document.documentElement;
+    root.dataset.themeTransition = "";
+    const transition = startViewTransition(() => {
+      if (request !== themeApplyRequest) return;
+      applyTheme(storedTheme, { suppressTransitions, preservePreview });
+      // Subscribers (React, and effects that read the palette back) see the theme with its
+      // colors, and the crossfade's new image holds both.
+      flushSync(emitChange);
+    });
+    themeTransition = transition;
+    // A quick second pick replaces this transition; only the latest one clears the marker.
+    void transition.finished.finally(() => {
+      if (themeTransition !== transition) return;
+      themeTransition = null;
+      delete root.dataset.themeTransition;
+    });
+    return true;
   }
 
   if (suppressTransitions) {
@@ -359,6 +393,7 @@ function applyTheme(
       document.documentElement.classList.remove("no-transitions");
     });
   }
+  return false;
 }
 
 async function syncDesktopThemePreference(
@@ -565,8 +600,7 @@ export function setTheme(next: Theme): boolean {
     });
     return false;
   }
-  applyTheme(next, { suppressTransitions: true });
-  emitChange();
+  if (!applyTheme(next, { suppressTransitions: true, crossfade: true })) emitChange();
   return true;
 }
 
@@ -590,8 +624,7 @@ export function setAppearanceMode(nextAppearanceMode: ThemePreferenceMode): bool
     return false;
   }
   themeStorageReadFailure = null;
-  applyTheme(getStored(), { suppressTransitions: true });
-  emitChange();
+  if (!applyTheme(getStored(), { suppressTransitions: true, crossfade: true })) emitChange();
   return true;
 }
 
@@ -620,8 +653,7 @@ function setThemeHalf(appearance: ThemeAppearance, themeId: string | null): bool
     });
     return false;
   }
-  applyTheme(getStored(), { suppressTransitions: true });
-  emitChange();
+  if (!applyTheme(getStored(), { suppressTransitions: true, crossfade: true })) emitChange();
   return true;
 }
 
@@ -642,8 +674,7 @@ function clearThemeHalves(): boolean {
     });
     return false;
   }
-  applyTheme(getStored(), { suppressTransitions: true });
-  emitChange();
+  if (!applyTheme(getStored(), { suppressTransitions: true, crossfade: true })) emitChange();
   return true;
 }
 

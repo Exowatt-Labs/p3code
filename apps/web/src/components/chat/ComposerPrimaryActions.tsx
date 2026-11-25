@@ -158,7 +158,7 @@ function StopGenerationButton({
             type="button"
             // The send circle's color with a square: one primary action that changes its glyph.
             className={cn(
-              "flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground inset-shadow-control-highlight transition-colors duration-150 hover:bg-message-action-hover active:inset-shadow-control-pressed disabled:cursor-default disabled:opacity-64 disabled:hover:bg-message-action [&_svg]:pointer-events-none",
+              "press flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground inset-shadow-control-highlight hover:bg-message-action-hover active:inset-shadow-control-pressed disabled:cursor-default disabled:opacity-64 disabled:hover:bg-message-action [&_svg]:pointer-events-none",
               sizeClassName,
             )}
             onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
@@ -172,7 +172,14 @@ function StopGenerationButton({
           />
         }
       >
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+        <svg
+          width="10"
+          height="10"
+          viewBox="0 0 10 10"
+          fill="currentColor"
+          className="glyph-in"
+          aria-hidden="true"
+        >
           <rect width="10" height="10" rx="2.5" />
         </svg>
       </TooltipTrigger>
@@ -412,7 +419,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       data-composer-send=""
       type={showResume ? "button" : "submit"}
       className={cn(
-        "relative isolate flex items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 [&_svg]:pointer-events-none",
+        "press relative isolate flex items-center justify-center overflow-hidden rounded-full shadow-xs enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 [&_svg]:pointer-events-none",
         SEND_CIRCLE_SIZE,
         stageBackdropVariant
           ? cn(
@@ -444,15 +451,15 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       {isSendBusy ? (
         <Spinner size="sm" aria-hidden="true" />
       ) : showResume ? (
-        <PlayIcon className="size-4 fill-current" aria-hidden="true" />
+        <PlayIcon className="glyph-in size-4 fill-current" aria-hidden="true" />
       ) : isEditingQueuedMessage ? (
-        <CheckIcon className="size-4" aria-hidden="true" />
+        <CheckIcon className="glyph-in size-4" aria-hidden="true" />
       ) : isRunning && isQueuing ? (
-        <ListPlusIcon className="size-4" aria-hidden="true" />
+        <ListPlusIcon className="glyph-in size-4" aria-hidden="true" />
       ) : isRunning ? (
-        <CornerUpRightIcon className="size-4" aria-hidden="true" />
+        <CornerUpRightIcon className="glyph-in size-4" aria-hidden="true" />
       ) : (
-        <ArrowUpIcon className="size-4" aria-hidden="true" />
+        <ArrowUpIcon className="glyph-in size-4" aria-hidden="true" />
       )}
     </button>
   );

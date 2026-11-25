@@ -112,6 +112,7 @@ import {
   type WorkGroupViewState,
   type TimelineRow,
 } from "./timelineRowContext";
+import { animateArrival, TimelineArrivalsContext, useTimelineArrivals } from "./timelineArrivals";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
   WorkGroupSection,
@@ -762,6 +763,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const rowArrivals = useTimelineArrivals(listIdentityKey, rows);
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1365,7 +1367,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <TimelineArrivalsContext value={rowArrivals}>
+              <TimelineRowContent row={item} />
+            </TimelineArrivalsContext>
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1608,6 +1612,13 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  const arrivals = use(TimelineArrivalsContext);
+  const rowRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a row that just joined the thread rises in once when it mounts (or a recycled container takes it)
+  useLayoutEffect(
+    () => (rowRef.current ? animateArrival(arrivals, row.id, rowRef.current) : undefined),
+    [arrivals, row.id],
+  );
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isSubagentGroup = row.kind === "event" && row.projectedItem.item.type === "subagent";
   const isWorkLogRow =
@@ -1621,6 +1632,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
 
   return (
     <div
+      ref={rowRef}
       className={cn(
         isWorkLogRow || isSubagentGroup
           ? undefined

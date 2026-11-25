@@ -272,7 +272,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { usePanelAnimationSettings } from "../../panelAnimations";
+import { usePanelAnimationSettings, usePanelAnimationsSuppressed } from "../../panelAnimations";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { useComposerRestingTransition } from "./useComposerRestingTransition";
@@ -2468,15 +2468,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
-  const composerMainSurfaceRef = useComposerRestingTransition(
-    composerControlsCollapsed,
-    restingComposerControlsRef,
-    onComposerOverlayHeightChange,
-    panelAnimationsActive,
-    panelAnimationDurationMs,
-  );
   // One slim row (attach, prompt, controls) until the prompt or something else needs the room.
   // Phones and narrow panes stack; dictation's live text needs the full width.
+  const motionHeld = usePanelAnimationsSuppressed();
   const composerSlim =
     !isMobileViewport &&
     !isComposerFooterCompact &&
@@ -2494,6 +2488,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !(speechInput.preview && !speechGhost) &&
     !showMobilePendingAnswerActions &&
     (providerInputSubmissionError ?? composerSubmissionError) === null;
+  const composerMainSurfaceRef = useComposerRestingTransition(
+    composerControlsCollapsed,
+    restingComposerControlsRef,
+    onComposerOverlayHeightChange,
+    panelAnimationsActive,
+    panelAnimationDurationMs,
+    composerSlim,
+  );
   // The slim row sizes its controls column to them, so measuring them there would only ever
   // shrink them; they keep full labels and a long prompt stacks instead.
   const restingHiddenBlockCount = showInlineRestingControls
@@ -3446,6 +3448,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }}
       className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
       data-chat-composer-form="true"
+      // A thread switch remounts the composer: its glyphs, notices and drawer are simply there
+      // (index.css glyph-in, ComposerBanner.Attachment).
+      data-motion-hold={motionHeld || undefined}
       {...threadContextDropTargetProps()}
     >
       {visiblePromptChips.length > 0 ? (
@@ -3504,7 +3509,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             data-composer-slim={composerSlim || undefined}
             className={cn(
-              "rounded-composer transition-[background-color] duration-200",
+              "rounded-composer transition-[background-color] duration-hover",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
@@ -3648,7 +3653,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
               {composerAttachmentFileList}
 
-              <div className="relative">
+              <div className="relative" data-composer-prompt-surface="true">
                 {previewFile ? (
                   <ComposerFilePreviewDialog
                     file={previewFile}
