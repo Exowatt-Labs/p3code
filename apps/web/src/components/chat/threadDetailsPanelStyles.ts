@@ -30,13 +30,16 @@ export const THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS = `h-8.5 w-full min-w-0 justi
 
 // Small caps over a card's rows, like PORTS and ACTIONS.
 export const THREAD_DETAILS_PANEL_HEADING_CLASS =
-  "min-w-0 truncate text-2xs font-medium tracking-widest text-muted-foreground uppercase select-none";
+  "min-w-0 truncate text-2xs font-medium tracking-wide text-muted-foreground uppercase select-none";
 
 // One floating card in the details stack. Opaque: the scroll fade's mask would stop a backdrop blur.
 export const THREAD_DETAILS_PANEL_CARD_CLASS =
   "rounded-2xl border border-border/80 bg-card shadow-xs/5 dark:border-white/[0.07] dark:shadow-none";
 
 export const THREAD_DETAILS_PANEL_ICON_CLASS = "size-4 shrink-0 text-muted-foreground";
+
+// Every status dot in the cards: the Status row's and the agent team's.
+export const THREAD_DETAILS_PANEL_STATUS_DOT_CLASS = "size-1.5 shrink-0 rounded-full";
 
 export const THREAD_DETAILS_PANEL_CHEVRON_CLASS = "size-4 shrink-0 text-muted-foreground";
 

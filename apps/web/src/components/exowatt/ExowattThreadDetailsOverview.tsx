@@ -25,6 +25,7 @@ import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
+  THREAD_DETAILS_PANEL_STATUS_DOT_CLASS,
 } from "../chat/threadDetailsPanelStyles";
 import { HubArtifactRow } from "../hub/HubArtifactRow";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -43,7 +44,7 @@ const DOT_CLASS: Record<ExowattThreadStatusTone, string> = {
   waiting: "bg-muted-foreground",
   failed: "bg-red-500 dark:bg-red-300/90",
   snoozed: "bg-muted-foreground/60",
-  done: "bg-emerald-500 dark:bg-emerald-300/90",
+  done: "bg-muted-foreground/45",
   idle: "bg-muted-foreground/40",
 };
 
@@ -88,10 +89,9 @@ export function ExowattThreadDetailsStatus({
       <div className="flex flex-col pb-1" data-exowatt-thread-status={status.tone}>
         {header ? <div className="pt-0.5 pb-1">{header}</div> : null}
         <div className={cn("flex items-center", THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS)}>
-          <span
-            aria-hidden
-            className={cn("mx-1 size-2 shrink-0 rounded-full", DOT_CLASS[status.tone])}
-          />
+          <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
+            <span className={cn(THREAD_DETAILS_PANEL_STATUS_DOT_CLASS, DOT_CLASS[status.tone])} />
+          </span>
           <span className="truncate">{status.label}</span>
           {status.time ? <StatusTime time={status.time} /> : null}
         </div>

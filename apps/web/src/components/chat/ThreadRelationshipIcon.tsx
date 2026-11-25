@@ -3,6 +3,7 @@ import { BotIcon, type LucideIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { THREAD_DETAILS_PANEL_STATUS_DOT_CLASS } from "./threadDetailsPanelStyles";
 
 export function threadRelationshipStatusLabel(status: string | null): string {
   switch (status) {
@@ -80,8 +81,9 @@ export function ThreadRelationshipIcon({
       )}
       <span
         className={cn(
-          "absolute size-2 rounded-full border-2 border-card",
-          showInstanceBadge ? "-left-1 -top-1" : "-bottom-1 -right-1",
+          THREAD_DETAILS_PANEL_STATUS_DOT_CLASS,
+          "absolute ring-2 ring-card",
+          showInstanceBadge ? "-left-0.5 -top-0.5" : "-right-0.5 -bottom-0.5",
           status === "running" ||
             status === "in_progress" ||
             status === "pending" ||
@@ -89,9 +91,8 @@ export function ThreadRelationshipIcon({
             ? "bg-info"
             : status === "failed" || status === "error"
               ? "bg-destructive"
-              : status === "completed"
-                ? "bg-success"
-                : "bg-muted-foreground/45",
+              : // Done is muted, not green; the row's label says it.
+                "bg-muted-foreground/45",
         )}
         aria-hidden="true"
       />
