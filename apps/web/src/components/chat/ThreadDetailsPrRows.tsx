@@ -120,7 +120,7 @@ function ThreadDetailsPrRows({
     <>
       {currentRow}
       {expanded ? (
-        <div data-thread-details-pr-list className="flex flex-col">
+        <div data-thread-details-pr-list className="expand-in flex flex-col">
           {rest.map((link) => (
             <ThreadDetailsPrLinkRow
               key={threadPullRequestKeyOf(link)}

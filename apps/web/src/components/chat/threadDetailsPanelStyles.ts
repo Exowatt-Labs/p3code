@@ -33,8 +33,9 @@ export const THREAD_DETAILS_PANEL_HEADING_CLASS =
   "min-w-0 truncate text-2xs font-medium tracking-wide text-muted-foreground uppercase select-none";
 
 // One floating card in the details stack. Opaque: the scroll fade's mask would stop a backdrop blur.
+// lit-edge (index.css) lights its hairline from above, as the composer's; the border is the fallback.
 export const THREAD_DETAILS_PANEL_CARD_CLASS =
-  "rounded-2xl border border-border/80 bg-card shadow-xs/5 dark:border-white/[0.07] dark:shadow-none";
+  "lit-edge relative rounded-2xl border border-border/80 bg-card shadow-xs/5 dark:border-white/[0.07] dark:shadow-none";
 
 export const THREAD_DETAILS_PANEL_ICON_CLASS = "size-4 shrink-0 text-muted-foreground";
 

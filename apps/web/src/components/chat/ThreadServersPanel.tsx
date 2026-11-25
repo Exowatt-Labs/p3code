@@ -110,12 +110,19 @@ function ThreadServersList(props: ThreadServersPanelProps) {
       data-thread-servers-panel
     >
       <ul className="m-0 list-none p-0">
-        {servers.slice(0, visibleCount).map((server) => {
+        {servers.slice(0, visibleCount).map((server, index) => {
           const key = serverKey(server);
           const stoppable = canStop && supportsStop && server.pid !== null;
           const source = server.terminal === null ? "the agent" : "a terminal";
           return (
-            <li key={key} className="group relative flex items-center rounded-lg">
+            <li
+              key={key}
+              // Rows past the first page come from Show more and grow open (index.css expand-in).
+              className={cn(
+                "group relative flex items-center rounded-lg",
+                index >= SERVER_PAGE_COUNT && "expand-in",
+              )}
+            >
               <Tooltip>
                 <TooltipTrigger
                   delay={200}

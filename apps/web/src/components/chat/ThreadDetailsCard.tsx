@@ -119,7 +119,7 @@ export function ThreadDetailsCard({
       className={cn(
         "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
         mode === "popover" &&
-          "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))] rounded-3xl border border-border bg-background p-1.5 shadow-lg/20",
+          "lit-edge max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))] rounded-3xl border border-border bg-background p-1.5 shadow-lg/20",
       )}
       style={placement ? { maxHeight: height } : undefined}
       onContextMenu={onContextMenu}

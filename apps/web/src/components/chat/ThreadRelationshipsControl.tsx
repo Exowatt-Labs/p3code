@@ -111,7 +111,9 @@ function ThreadLineageRowList(props: {
       {/* ScrollArea's max-height viewport measures badly inside this scrolling panel. */}
       <ul
         aria-label="Related threads"
-        className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0 has-data-workflow-expanded:max-h-[min(28rem,55dvh)]"
+        // Rows past THREAD_LINEAGE_INITIAL_COUNT (5, so the 6th on) come from Show more and grow
+        // open (index.css expand-in).
+        className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0 has-data-workflow-expanded:max-h-[min(28rem,55dvh)] [&>li:nth-child(n+6)]:expand-in"
       >
         {props.children}
       </ul>

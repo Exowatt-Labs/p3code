@@ -442,9 +442,43 @@ it.each([1, 18])("continues scrolling the panel past a list of %i subagents", as
     .getByTestId("panel")
     .element()
     .querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+  // Rows Show more adds grow open, so the list reaches its full height once they settle.
+  await vi.waitFor(() => expect(list.getAnimations({ subtree: true })).toHaveLength(0));
   list.scrollTop = list.scrollHeight;
   if (count > 6) expect(list.scrollTop).toBeGreaterThan(0);
   viewport.scrollTop = 0;
   await userEvent.wheel(list, { delta: { y: 300 } });
   await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+});
+
+it("rows that Show more adds grow open, and the first page holds still", async () => {
+  setup();
+  state.relatedShells = Array.from({ length: 7 }, (_, index) => ({
+    id: `side-${String(index)}`,
+    title: `Side chat ${String(index + 1)}`,
+    lineage: {
+      parentThreadId: threadId,
+      relationshipToParent: "fork",
+      rootThreadId: threadId,
+      sideChat: true,
+    },
+  }));
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage={false}
+      showSideChats
+    />,
+  );
+
+  await screen.getByRole("button", { name: /^Show \d+ more$/ }).click();
+  await expect.element(screen.getByText("Side chat 7", { exact: true })).toBeVisible();
+  const rows = Array.from(document.querySelectorAll("ul[aria-label='Related threads'] > li"));
+  // Tied to THREAD_LINEAGE_INITIAL_COUNT through the list's nth-child(n+6).
+  expect(rows.map((row) => getComputedStyle(row).overflowY)).toEqual([
+    ...Array(5).fill("visible"),
+    "clip",
+    "clip",
+  ]);
 });
