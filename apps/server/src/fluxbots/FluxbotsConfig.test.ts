@@ -24,7 +24,7 @@ describe("resolveFluxbotsCredential", () => {
     expect(resolveFluxbotsCredential({ token: "  " }, { P3_FLUXBOTS_TOKEN: "" })).toEqual({
       token: null,
       tokenSource: "none",
-      baseUrl: "https://fluxbots.dev.exowatt.com",
+      baseUrl: "https://fluxbots.apps.exowatt.com",
       lightspeedUrl: "https://lightspeed.exowatt.com",
     });
     expect(
@@ -49,7 +49,7 @@ describe("resolveFluxbotsCredential", () => {
       "https://user:pw@fluxbots.apps.exowatt.com",
     ]) {
       expect(resolveFluxbotsCredential({ baseUrl }, { P3_FLUXBOTS_URL: baseUrl }).baseUrl).toBe(
-        "https://fluxbots.dev.exowatt.com",
+        "https://fluxbots.apps.exowatt.com",
       );
     }
     expect(resolveFluxbotsCredential({ baseUrl: "http://127.0.0.1:4321/" }, {}).baseUrl).toBe(

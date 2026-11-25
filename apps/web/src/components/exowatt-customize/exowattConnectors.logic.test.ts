@@ -160,7 +160,7 @@ describe("connectorHarnessActions", () => {
   it("refuses a token-bearing connector on a harness with nowhere to keep the token", () => {
     const actions = connectorHarnessActions({
       entry: entry("fluxbots"),
-      url: "https://fluxbots.dev.exowatt.com/mcp",
+      url: "https://fluxbots.apps.exowatt.com/mcp",
       inventories: [inventory("codex", { supportsHttpHeaders: false })],
     });
 
@@ -233,7 +233,7 @@ describe("buildConnectorAddInput", () => {
     const input = buildConnectorAddInput({
       entry: entry("fluxbots"),
       harness: "phi",
-      url: "https://fluxbots.dev.exowatt.com/mcp",
+      url: "https://fluxbots.apps.exowatt.com/mcp",
       token: "  fxb_secret  ",
     });
 
@@ -241,7 +241,7 @@ describe("buildConnectorAddInput", () => {
       harness: "phi",
       name: "fluxbots",
       transport: "http",
-      url: "https://fluxbots.dev.exowatt.com/mcp",
+      url: "https://fluxbots.apps.exowatt.com/mcp",
       args: [],
       env: [],
       headers: [{ name: "Authorization", value: "Bearer fxb_secret" }],
