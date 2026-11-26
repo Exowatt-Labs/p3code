@@ -112,6 +112,7 @@ import {
   type WorkGroupViewState,
   type TimelineRow,
 } from "./timelineRowContext";
+import { animateArrival, TimelineArrivalsContext, useTimelineArrivals } from "./timelineArrivals";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
   WorkGroupSection,
@@ -762,6 +763,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const rowArrivals = useTimelineArrivals(listIdentityKey, rows);
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1365,7 +1367,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <TimelineArrivalsContext value={rowArrivals}>
+              <TimelineRowContent row={item} />
+            </TimelineArrivalsContext>
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1608,6 +1612,13 @@ function getItemType(item: MessagesTimelineRow) {
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+  const arrivals = use(TimelineArrivalsContext);
+  const rowRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a row that just joined the thread rises in once when it mounts (or a recycled container takes it)
+  useLayoutEffect(
+    () => (rowRef.current ? animateArrival(arrivals, row.id, rowRef.current) : undefined),
+    [arrivals, row.id],
+  );
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isSubagentGroup = row.kind === "event" && row.projectedItem.item.type === "subagent";
   const isWorkLogRow =
@@ -1621,6 +1632,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
 
   return (
     <div
+      ref={rowRef}
       className={cn(
         isWorkLogRow || isSubagentGroup
           ? undefined
@@ -1833,7 +1845,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   );
 
   return (
-    <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
+    <div className="group/timeline-row pb-1 pe-0.5 pt-1">
       <div className="relative flex items-center gap-1">
         <button
           type="button"
@@ -1841,17 +1853,17 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           data-scroll-anchor-ignore
           onClick={toggle}
           aria-busy={loading}
-          className="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          className="group/turn-fold flex cursor-pointer select-none items-center gap-1.5 rounded-md px-1 text-sm leading-relaxed text-foreground/72 tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
+          {row.expanded ? (
+            <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground group-hover/turn-fold:text-foreground" />
+          ) : (
+            <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground group-hover/turn-fold:text-foreground" />
+          )}
           <span>
             {row.label}
             {error ? ` · ${error}` : ""}
           </span>
-          {row.expanded ? (
-            <ChevronDownIcon className="size-3.5" />
-          ) : (
-            <ChevronRightIcon className="size-3.5" />
-          )}
         </button>
         <TimelineRowTimestamp
           createdAt={row.createdAt}

@@ -465,14 +465,14 @@ export function AppearanceSettingsPanel() {
             {...searchableSetting("composer-context")}
             description="Keep branch and worktree controls below the composer after a thread starts."
             resetAction={
-              settings.persistComposerContextStrip !==
-              DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip ? (
+              settings.composerContextStripInThreads !==
+              DEFAULT_UNIFIED_SETTINGS.composerContextStripInThreads ? (
                 <SettingResetButton
                   label="composer context"
                   onClick={() =>
                     updateSettings({
-                      persistComposerContextStrip:
-                        DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
+                      composerContextStripInThreads:
+                        DEFAULT_UNIFIED_SETTINGS.composerContextStripInThreads,
                     })
                   }
                 />
@@ -480,9 +480,9 @@ export function AppearanceSettingsPanel() {
             }
             control={
               <Switch
-                checked={settings.persistComposerContextStrip}
+                checked={settings.composerContextStripInThreads}
                 onCheckedChange={(checked) =>
-                  updateSettings({ persistComposerContextStrip: Boolean(checked) })
+                  updateSettings({ composerContextStripInThreads: Boolean(checked) })
                 }
                 aria-label="Keep composer context visible in active threads"
               />

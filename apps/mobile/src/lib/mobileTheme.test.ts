@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  BUILT_IN_THEME_IDS,
+  MOBILE_BUILT_IN_THEME_IDS,
   BUILT_IN_THEMES,
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
@@ -20,6 +20,7 @@ import {
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
   getMobileThemeVariables,
+  MOBILE_THEME_OPTIONS,
   resolveMobileThemeIds,
   themeColorWithAlpha,
   themeColorToNativeColor,
@@ -252,6 +253,20 @@ describe("mobile themes", () => {
     });
   });
 
+  it("offers only themes it can draw in both appearances", () => {
+    // Clonk and Koi have one appearance and their look is web art, so the app leaves them out.
+    for (const webOnly of ["clonk", "koi"]) {
+      expect(MOBILE_THEME_IDS).not.toContain(webOnly);
+      expect(MOBILE_THEME_OPTIONS.map((option) => option.id)).not.toContain(webOnly);
+    }
+    for (const themeId of MOBILE_BUILT_IN_THEME_IDS) {
+      const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId)!;
+      for (const appearance of ["light", "dark"] as const) {
+        expect(getThemeColorsForAppearance(theme, appearance)).not.toBeNull();
+      }
+    }
+  });
+
   it("converts OKLCH colors to React Native sRGB ColorValues", () => {
     expect(themeColorToNativeColor("oklch(1 0 0)")).toBe("#ffffff");
     expect(themeColorToNativeColor("oklch(0 0 0)")).toBe("#000000");
@@ -259,7 +274,7 @@ describe("mobile themes", () => {
   });
 
   it("keeps placeholders and selected-row labels readable on their mobile surfaces", () => {
-    for (const themeId of BUILT_IN_THEME_IDS) {
+    for (const themeId of MOBILE_BUILT_IN_THEME_IDS) {
       for (const appearance of ["light", "dark"] as const) {
         const variables = getMobileThemeVariables(themeId, appearance);
         expect(
@@ -268,7 +283,7 @@ describe("mobile themes", () => {
       }
     }
 
-    for (const themeId of BUILT_IN_THEME_IDS) {
+    for (const themeId of MOBILE_BUILT_IN_THEME_IDS) {
       for (const appearance of ["light", "dark"] as const) {
         const variables = getMobileThemeVariables(themeId, appearance);
         expect(

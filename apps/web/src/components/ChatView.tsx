@@ -369,6 +369,7 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useComposerHandleContext } from "../composerHandleContext";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { ExowattContextWindowMeter } from "./exowatt/ExowattContextWindowMeter";
 import { assetEnvironment } from "../state/assets";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -1809,11 +1810,15 @@ export default function ChatView(props: ChatViewProps) {
           providerSubagentModels,
           reportedModelSelection,
         );
+  const reserveContextRing =
+    threadDetailLoading &&
+    activeLatestRun !== null &&
+    selectedProviderEntry?.snapshot.reportsContextWindow !== false;
   const showComposerContextStrip =
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
-      persistInActiveThreads: settings.persistComposerContextStrip,
+      persistInActiveThreads: settings.composerContextStripInThreads,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
       isGitRepo,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
@@ -3587,6 +3592,7 @@ export default function ChatView(props: ChatViewProps) {
               }}
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
+              data-draft-hero={isDraftHeroState || undefined}
               className={
                 isDraftHeroState
                   ? "pointer-events-none absolute inset-0 z-20 flex items-center [@media(max-height:34rem)]:items-end"
@@ -3759,11 +3765,15 @@ export default function ChatView(props: ChatViewProps) {
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
-                                exowattContextWindow={exowattContextWindow}
+                                // The row under the composer carries the ring when it shows.
+                                exowattContextWindow={
+                                  showComposerContextStrip && isServerThread
+                                    ? null
+                                    : exowattContextWindow
+                                }
                                 exowattReserveContextRing={
-                                  threadDetailLoading &&
-                                  activeLatestRun !== null &&
-                                  selectedProviderEntry?.snapshot.reportsContextWindow !== false
+                                  !(showComposerContextStrip && isServerThread) &&
+                                  reserveContextRing
                                 }
                                 exowattManualCompaction={manualCompactionProviderAvailable}
                                 resolvedTheme={resolvedTheme}
@@ -3872,7 +3882,26 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
                                   {...(isServerThread
-                                    ? {}
+                                    ? {
+                                        trailing: exowattContextWindow ? (
+                                          <ExowattContextWindowMeter
+                                            usage={exowattContextWindow}
+                                            onCompact={
+                                              manualCompactionProviderAvailable
+                                                ? onComposerCompactContextStable
+                                                : undefined
+                                            }
+                                            compactDisabled={compactDisabled}
+                                            showPercentage
+                                          />
+                                        ) : reserveContextRing ? (
+                                          // Holds the ring's place while the thread loads.
+                                          <span
+                                            aria-hidden="true"
+                                            className="h-6 w-15.5 shrink-0"
+                                          />
+                                        ) : undefined,
+                                      }
                                     : {
                                         trailing: (
                                           <ComposerContextPermissions

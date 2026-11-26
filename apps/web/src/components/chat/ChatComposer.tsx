@@ -246,7 +246,7 @@ import { observeResize } from "~/lib/observeResize";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
-import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { ArrowUpIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
@@ -272,7 +272,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { usePanelAnimationSettings } from "../../panelAnimations";
+import { usePanelAnimationSettings, usePanelAnimationsSuppressed } from "../../panelAnimations";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { useComposerRestingTransition } from "./useComposerRestingTransition";
@@ -1039,7 +1039,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     null,
   );
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
-  const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
+  const [hasWrappedPrompt, hasWidePrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
   const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
   // A pending question stays expanded: its card moves into the banner dock,
   // so collapsing would leave the surface empty and squashed beneath it.
@@ -2468,21 +2468,44 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
+  // One slim row (attach, prompt, controls) until the prompt or something else needs the room.
+  // Phones and narrow panes stack; dictation's live text needs the full width.
+  const motionHeld = usePanelAnimationsSuppressed();
+  const composerSlim =
+    !isMobileViewport &&
+    !isComposerFooterCompact &&
+    speechInput.state.phase === "idle" &&
+    !hasMultilinePrompt &&
+    !hasWidePrompt &&
+    pendingUserInputs.length === 0 &&
+    uncommittedSnapShotIds.length +
+      composerVideos.length +
+      standaloneComposerImages.length +
+      preparingComposerImages.length +
+      composerOtherFiles.length ===
+      0 &&
+    !editingQueuedAttachments?.length &&
+    !(speechInput.preview && !speechGhost) &&
+    !showMobilePendingAnswerActions &&
+    (providerInputSubmissionError ?? composerSubmissionError) === null;
   const composerMainSurfaceRef = useComposerRestingTransition(
     composerControlsCollapsed,
     restingComposerControlsRef,
     onComposerOverlayHeightChange,
     panelAnimationsActive,
     panelAnimationDurationMs,
+    composerSlim,
   );
+  // The slim row sizes its controls column to them, so measuring them there would only ever
+  // shrink them; they keep full labels and a long prompt stacks instead.
   const restingHiddenBlockCount = showInlineRestingControls
     ? restingControlsHiddenBlockCount
-    : composerControlsCollapsed
+    : composerControlsCollapsed || composerSlim
       ? 0
       : expandedControlsHiddenBlockCount;
   const iconOnlyBlockCount = showInlineRestingControls
     ? restingControlsIconOnlyBlockCount
-    : composerControlsCollapsed
+    : composerControlsCollapsed || composerSlim
       ? 0
       : expandedControlsIconOnlyBlockCount;
   const composerControls = (
@@ -3425,6 +3448,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }}
       className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
       data-chat-composer-form="true"
+      // A thread switch remounts the composer: its glyphs, notices and drawer are simply there
+      // (index.css glyph-in, ComposerBanner.Attachment).
+      data-motion-hold={motionHeld || undefined}
       {...threadContextDropTargetProps()}
     >
       {visiblePromptChips.length > 0 ? (
@@ -3481,8 +3507,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
+            data-composer-slim={composerSlim || undefined}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
+              "rounded-composer transition-[background-color] duration-hover",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
@@ -3512,7 +3539,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : showProviderUnavailable ? (
                     "Enable a provider in Settings"
                   ) : (
-                    "Ask anything..."
+                    DEFAULT_COMPOSER_PLACEHOLDER
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
@@ -3543,21 +3570,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     {showResumeAction ? (
                       <PlayIcon className="size-4 fill-current" aria-hidden="true" />
                     ) : (
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M8 3L8 13M8 3L4 7M8 3L12 7"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
+                      <ArrowUpIcon className="size-4" aria-hidden="true" />
                     )}
                   </button>
                 </CollapsedComposerStopAction>
@@ -3640,7 +3653,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
               {composerAttachmentFileList}
 
-              <div className="relative">
+              <div className="relative" data-composer-prompt-surface="true">
                 {previewFile ? (
                   <ComposerFilePreviewDialog
                     file={previewFile}
@@ -3765,7 +3778,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
+                  <div data-chat-composer-attach="true" className="me-2">
+                    {composerAttachButton}
+                  </div>
                 ) : null}
                 <div
                   data-chat-composer-actions="right"
@@ -3773,7 +3788,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   data-chat-composer-primary-actions-compact={
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
-                  className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
+                  className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-1"
                 >
                   <div
                     ref={attachExpandedComposerControls}

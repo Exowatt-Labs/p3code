@@ -23,7 +23,9 @@ import {
   type ThemeDefinition,
   type ThemeHalves,
   T3_CHAT_THEME,
+  CLONK_THEME,
   EMBER_THEME,
+  KOI_THEME,
   GROVE_THEME,
   IRIS_THEME,
   OCEAN_THEME,
@@ -60,6 +62,8 @@ const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
   OCEAN_THEME,
   EMBER_THEME,
   IRIS_THEME,
+  CLONK_THEME,
+  KOI_THEME,
 ];
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {

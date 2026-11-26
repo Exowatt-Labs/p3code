@@ -30,7 +30,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { ExowattBotStatusDot } from "./ExowattSidebarBots";
+import { ExowattBotAvatar } from "./ExowattSidebarBots";
 import { exowattFailedChatThreadId } from "./exowattSidebarBotsLogic";
 
 const MESSAGES_REFRESH_MS = 10_000;
@@ -204,7 +204,7 @@ function ExowattBotChatBody(props: {
           <WorkspaceBreadcrumb ariaLabel="Bot breadcrumb" className="min-w-0">
             <WorkspaceBreadcrumbItem current>
               <h1 className="flex items-center gap-2">
-                {bot ? <ExowattBotStatusDot status={bot.status} /> : null}
+                {bot ? <ExowattBotAvatar bot={bot} className="size-6" /> : null}
                 <span className="truncate">{bot?.name ?? (bots.isPending ? "Bot" : botId)}</span>
               </h1>
             </WorkspaceBreadcrumbItem>
@@ -327,6 +327,7 @@ function ExowattBotChatBody(props: {
           <div className="border-t border-border px-5 py-3">
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-1.5">
               <Textarea
+                variant="lit"
                 aria-label={`Message ${bot?.name ?? "the bot"}`}
                 placeholder={`Message ${bot?.name ?? "the bot"}…`}
                 value={draft}

@@ -1,5 +1,7 @@
 import type { ContextMenuItem } from "@t3tools/contracts";
 
+import { motionDuration, motionEasing } from "./lib/motion";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<string, string> }>> = {
@@ -387,7 +389,7 @@ export function showContextMenuFallback<T extends string>(
 
       const menu = document.createElement("div");
       menu.className =
-        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none";
+        "dropdown-glass lit-edge fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none";
       menu.style.cssText =
         "position:fixed;z-index:10000;min-width:8rem;max-width:24rem;overflow:hidden;border-radius:var(--radius-lg);background-clip:padding-box;color:var(--contrast-popover-foreground);outline:none;pointer-events:auto;";
       menu.style.left = `${preferredLeft}px`;
@@ -593,10 +595,29 @@ export function showContextMenuFallback<T extends string>(
       document.body.appendChild(menu);
       menuStack[level] = menu;
       submenuTriggerStack[level] = parentTrigger;
+      // Grows from the point it opened at, or from the edge nearest it when clamping or a flip moved
+      // the menu (a flipped submenu grows from the side facing its parent), as the app's other menus
+      // do (index.css popup-motion). Runs in the frame that places it, before it first paints.
+      const grow = () => {
+        const duration = motionDuration("popup");
+        if (duration === 0) return;
+        const { left, top, width, height } = menu.getBoundingClientRect();
+        const originX = Math.min(Math.max(preferredLeft - left, 0), width);
+        const originY = Math.min(Math.max(preferredTop - top, 0), height);
+        menu.style.transformOrigin = `${String(originX)}px ${String(originY)}px`;
+        menu.animate(
+          [
+            { opacity: 0, scale: "0.97" },
+            { opacity: 1, scale: "1" },
+          ],
+          { duration, easing: motionEasing("ui") },
+        );
+      };
 
       requestAnimationFrame(() => {
         if (!parentTrigger) {
           clampMenuPosition(menu, preferredLeft, preferredTop);
+          grow();
           return;
         }
         // A fixed menu near the right edge shrinks to the space left; measure its real width.
@@ -607,6 +628,7 @@ export function showContextMenuFallback<T extends string>(
         const roomRight = window.innerWidth - preferredLeft;
         const flipLeft = width > roomRight && roomLeft > roomRight;
         clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop);
+        grow();
       });
     };
 

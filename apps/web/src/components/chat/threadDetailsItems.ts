@@ -1,19 +1,19 @@
 import type { ClientSettings } from "@t3tools/contracts";
 
-// Ids are stored in client settings, so never rename one.
-// exowatt: Status and Outputs lead; Open in editor (`openIn`) is gone and scripts start hidden.
+// Ids are stored in client settings, so never rename one. The order follows the cards.
+// exowatt: Open in editor (`openIn`) is gone and scripts start hidden.
 export const THREAD_DETAILS_ITEMS = [
-  { id: "status", label: "Status", defaultVisible: true },
-  { id: "outputs", label: "Outputs", defaultVisible: true },
-  { id: "environment", label: "Environment and worktree", defaultVisible: true },
-  { id: "scripts", label: "Project scripts", defaultVisible: false },
+  { id: "environment", label: "Machine, project and worktree", defaultVisible: true },
   { id: "branch", label: "Branch and pull request", defaultVisible: true },
   { id: "gitActions", label: "Git actions", defaultVisible: true },
   { id: "changes", label: "Changes", defaultVisible: true },
-  { id: "servers", label: "Servers", defaultVisible: true },
-  { id: "automations", label: "Automations", defaultVisible: true },
-  { id: "lineage", label: "Lineage", defaultVisible: true },
+  { id: "scripts", label: "Project actions", defaultVisible: false },
+  { id: "status", label: "Agent and status", defaultVisible: true },
+  { id: "lineage", label: "Agent team and lineage", defaultVisible: true },
   { id: "sideChats", label: "Side chats", defaultVisible: true },
+  { id: "servers", label: "Ports", defaultVisible: true },
+  { id: "outputs", label: "Outputs", defaultVisible: true },
+  { id: "automations", label: "Automations", defaultVisible: true },
   { id: "usage", label: "Usage limits", defaultVisible: false },
   { id: "context", label: "Context window", defaultVisible: true },
 ] as const;

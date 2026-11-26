@@ -203,9 +203,10 @@ it("opens an idle child from Lineage when its shell has not been loaded", async 
       showSideChats
     />,
   );
-  await screen.getByRole("button", { name: /Previous agents/ }).click();
   const child = screen.getByRole("button", { name: /Idle child/ });
   await expect.element(child).toBeEnabled();
+  // The team row names the agent, then the task it was given.
+  await expect.element(screen.getByText("Inspect the change")).toBeVisible();
   await child.click();
   await vi.waitFor(() =>
     expect(screen.router?.state.location.pathname).toBe("/local/omitted-child"),
@@ -316,11 +317,9 @@ it("shows a remote subagent's full title in its tooltip even when its environmen
     { router: "/environment/fork" },
   );
 
-  // A finished remote task sits with the other finished agents, not in its own list.
-  await expect
-    .element(screen.getByRole("button", { name: new RegExp(longTitle) }))
-    .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  // A finished remote task is one more member of the agent team.
+  await expect.element(screen.getByRole("heading", { name: "Agent team 1" })).toBeVisible();
+  await expect.element(screen.getByText("Run remote task")).toBeVisible();
   const row = screen.getByRole("button", { name: new RegExp(longTitle) });
   // A long environment label must not squeeze the title out of the row.
   expect(
@@ -443,9 +442,43 @@ it.each([1, 18])("continues scrolling the panel past a list of %i subagents", as
     .getByTestId("panel")
     .element()
     .querySelector<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+  // Rows Show more adds grow open, so the list reaches its full height once they settle.
+  await vi.waitFor(() => expect(list.getAnimations({ subtree: true })).toHaveLength(0));
   list.scrollTop = list.scrollHeight;
   if (count > 6) expect(list.scrollTop).toBeGreaterThan(0);
   viewport.scrollTop = 0;
   await userEvent.wheel(list, { delta: { y: 300 } });
   await vi.waitFor(() => expect(viewport.scrollTop).toBeGreaterThan(0));
+});
+
+it("rows that Show more adds grow open, and the first page holds still", async () => {
+  setup();
+  state.relatedShells = Array.from({ length: 7 }, (_, index) => ({
+    id: `side-${String(index)}`,
+    title: `Side chat ${String(index + 1)}`,
+    lineage: {
+      parentThreadId: threadId,
+      relationshipToParent: "fork",
+      rootThreadId: threadId,
+      sideChat: true,
+    },
+  }));
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage={false}
+      showSideChats
+    />,
+  );
+
+  await screen.getByRole("button", { name: /^Show \d+ more$/ }).click();
+  await expect.element(screen.getByText("Side chat 7", { exact: true })).toBeVisible();
+  const rows = Array.from(document.querySelectorAll("ul[aria-label='Related threads'] > li"));
+  // Tied to THREAD_LINEAGE_INITIAL_COUNT through the list's nth-child(n+6).
+  expect(rows.map((row) => getComputedStyle(row).overflowY)).toEqual([
+    ...Array(5).fill("visible"),
+    "clip",
+    "clip",
+  ]);
 });

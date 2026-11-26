@@ -1,6 +1,7 @@
 import { Minimize2Icon } from "lucide-react";
 
 import { type ContextWindowSnapshotWithCost, formatContextWindowTokens } from "~/lib/contextWindow";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { formatContextWindowCompactionMessage } from "../chat/compaction.logic";
@@ -16,11 +17,15 @@ export function ExowattContextWindowMeter(props: {
   usage: ContextWindowSnapshotWithCost;
   onCompact?: (() => void) | undefined;
   compactDisabled?: boolean | undefined;
+  /** The row under the composer shows the percentage beside the ring. */
+  showPercentage?: boolean | undefined;
 }) {
-  const { usage, onCompact, compactDisabled } = props;
+  const { usage, onCompact, compactDisabled, showPercentage } = props;
   const usedPercentage = formatPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
   const radius = 9.75;
+  // The row variant sits among 14px lucide icons, so it takes lucide's stroke weight.
+  const strokeWidth = showPercentage ? 2 : 3;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - normalizedPercentage / 100);
   const usageColor =
@@ -40,13 +45,18 @@ export function ExowattContextWindowMeter(props: {
         closeDelay={onCompact ? 150 : 0}
         render={
           <Button
-            size="icon-sm"
+            size={showPercentage && usedPercentage ? "xs" : "icon-sm"}
             variant="ghost-muted"
-            className="size-7 shrink-0"
+            className={cn("shrink-0", !(showPercentage && usedPercentage) && "size-7")}
             aria-label={label}
             data-exowatt-context-ring=""
           >
-            <span className="relative flex size-5 items-center justify-center">
+            <span
+              className={cn(
+                "relative flex items-center justify-center",
+                showPercentage ? "size-3.5" : "size-5",
+              )}
+            >
               <svg
                 viewBox="0 0 24 24"
                 className="-rotate-90 absolute inset-0 size-full transform-gpu mx-0!"
@@ -58,7 +68,7 @@ export function ExowattContextWindowMeter(props: {
                   r={radius}
                   fill="none"
                   className="stroke-muted-foreground/24"
-                  strokeWidth="3"
+                  strokeWidth={strokeWidth}
                 />
                 <circle
                   cx="12"
@@ -66,7 +76,7 @@ export function ExowattContextWindowMeter(props: {
                   r={radius}
                   fill="none"
                   stroke={usageColor}
-                  strokeWidth="3"
+                  strokeWidth={strokeWidth}
                   strokeLinecap="round"
                   strokeDasharray={circumference}
                   strokeDashoffset={dashOffset}
@@ -74,6 +84,12 @@ export function ExowattContextWindowMeter(props: {
                 />
               </svg>
             </span>
+            {showPercentage && usedPercentage ? (
+              // A reading, so a step brighter than the row's labels, like Clonk's meters.
+              <span aria-hidden="true" className="text-foreground/75 tabular-nums">
+                {usedPercentage}
+              </span>
+            ) : null}
           </Button>
         }
       />

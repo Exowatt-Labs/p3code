@@ -41,14 +41,14 @@ export function ExowattSidebarCompactLead(props: {
         aria-label="Plan Ready"
         className="inline-flex shrink-0 text-warning-foreground"
       >
-        <MessageCircleQuestionIcon aria-hidden className="size-3.5" />
+        <MessageCircleQuestionIcon aria-hidden className="size-4" />
       </span>
     );
   }
   if (status === null) {
     return (
       <span className="inline-flex shrink-0">
-        {props.harness ?? <MessageSquareIcon aria-hidden className="size-3.5" />}
+        {props.harness ?? <MessageSquareIcon aria-hidden className="size-4" />}
       </span>
     );
   }
@@ -76,7 +76,7 @@ export function ExowattSidebarCompactLead(props: {
       aria-label={status.label}
       className={cn("inline-flex shrink-0", status.className)}
     >
-      <Icon aria-hidden className="size-3.5" />
+      <Icon aria-hidden className="size-4" />
     </span>
   );
 }
