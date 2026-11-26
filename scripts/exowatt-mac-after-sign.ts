@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - electron-builder loads this hook by path, outside Effect.
-// Exowatt: signs, notarizes and staples a P3 Developer ID build with exo-macsign
-// (exowatt/exo-macsign: rcodesign and a .p12 file, never a keychain). Signed mac builds set
-// mac.identity to null, so electron-builder signs nothing itself and this afterSign hook does it
-// before the DMG is made. Credentials come from EXO_MACSIGN_* or ~/.config/exowatt-apple-signing;
-// any failure fails the build.
+// Exowatt: signs a P3 Developer ID build with exo-macsign (exowatt/exo-macsign: rcodesign and a
+// .p12 file, never a keychain). Signed mac builds set mac.identity to null, so electron-builder
+// signs nothing itself and this afterSign hook does it before the DMG is made. Notarization is not
+// done here: exowatt/release.sh notarizes and staples the app inside the DMG after the build, so a
+// build lock is never held through Apple's wait. Credentials come from EXO_MACSIGN_* or
+// ~/.config/exowatt-apple-signing; any failure fails the build.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -39,7 +40,6 @@ export const MAC_HELPER_ENTITLEMENTS = [
 
 export interface MacSigningPlan {
   readonly sign: ReadonlyArray<string>;
-  readonly notarize: ReadonlyArray<string>;
   readonly verify: ReadonlyArray<string>;
 }
 
@@ -61,8 +61,7 @@ export function planMacSigning(input: {
         `Contents/Frameworks/${input.productFilename} Helper${suffix}.app=${NodePath.join(resourcesDir, file)}`,
       ]),
     ],
-    notarize: ["notarize", input.appPath, "--staple"],
-    verify: ["verify", input.appPath, "--notarized"],
+    verify: ["verify", input.appPath],
   };
 }
 
@@ -100,6 +99,5 @@ export default async function afterSign(context: MacAfterSignContext): Promise<v
     mainEntitlements: options.entitlements,
   });
   run(exoMacsign, plan.sign);
-  run(exoMacsign, plan.notarize);
   run(exoMacsign, plan.verify);
 }
