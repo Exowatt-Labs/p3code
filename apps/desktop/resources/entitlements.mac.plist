@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Exowatt: hardened-runtime entitlements of a plain Developer ID P3 build (no provisioning
-     profile). electron-builder uses this file when mac.entitlements is unset; upstream's passkey
+<!-- Exowatt: hardened-runtime entitlements of the main executable in a plain Developer ID P3
+     build (no provisioning profile), signed by exo-macsign (scripts/exowatt-mac-after-sign.ts;
+     the helper apps take entitlements.mac.{helper,renderer,gpu,plugin}.plist). Upstream's passkey
      builds render their own (renderMacPasskeyEntitlements in scripts/build-desktop-artifact.ts).
      Terminals and coding agents inherit the app's TCC identity, so the hardened runtime would deny
      them camera, microphone, calendars and Apple Events with no prompt unless the app claims them. -->

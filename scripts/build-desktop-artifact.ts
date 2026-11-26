@@ -72,6 +72,21 @@ const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 // Keep P3's native app identity distinct from stock T3 Code. User data and
 // deep-link schemes intentionally remain on their existing `t3code` names.
 const DESKTOP_APP_ID = "com.exowatt.p3code";
+// Exowatt: keychain signing and electron-builder's notarization inputs; exo-macsign replaces both.
+const MAC_KEYCHAIN_SIGNING_ENV = [
+  "CSC_LINK",
+  "CSC_KEY_PASSWORD",
+  "CSC_NAME",
+  "CSC_KEYCHAIN",
+  "APPLE_API_KEY",
+  "APPLE_API_KEY_ID",
+  "APPLE_API_ISSUER",
+  "APPLE_ID",
+  "APPLE_APP_SPECIFIC_PASSWORD",
+  "APPLE_TEAM_ID",
+  "APPLE_KEYCHAIN",
+  "APPLE_KEYCHAIN_PROFILE",
+] as const;
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -2961,14 +2976,23 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
-      ...(macPasskeySigning
+      // Exowatt: electron-builder signs nothing (no keychain); the afterSign hook signs,
+      // notarizes and staples with exo-macsign before the DMG is made.
+      ...(signed
         ? {
-            entitlements: macPasskeySigning.entitlementsPath,
-            provisioningProfile: macPasskeySigning.provisioningProfilePath,
+            identity: null,
+            entitlements:
+              macPasskeySigning?.entitlementsPath ??
+              path.join(repoRoot, "apps/desktop/resources/entitlements.mac.plist"),
+            ...(macPasskeySigning
+              ? { provisioningProfile: macPasskeySigning.provisioningProfilePath }
+              : {}),
           }
         : {}),
     };
+    if (signed) {
+      buildConfig.afterSign = path.join(repoRoot, "scripts/exowatt-mac-after-sign.ts");
+    }
   }
 
   if (platform === "mac" && target === "dmg") {
@@ -2987,8 +3011,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ],
       iconSize: 120,
       iconTextSize: 12,
-      // Exowatt: release.sh notarizes and staples the DMG itself, so it carries the signature too.
-      ...(signed ? { sign: true } : {}),
     };
   }
 
@@ -3968,7 +3990,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
 
   // Exowatt: without a provisioning profile a signed build is a plain Developer ID build (no
-  // passkey entitlements), signed with apps/desktop/resources/entitlements.mac.plist.
+  // passkey entitlements), signed with apps/desktop/resources/entitlements.mac.plist by
+  // scripts/exowatt-mac-after-sign.ts.
   const configuredMacPasskeySigning =
     options.platform === "mac" &&
     options.signed &&
@@ -4153,6 +4176,14 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     // certificate) as a Windows certificate.
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
+  }
+  if (options.platform === "mac") {
+    // Exowatt: exo-macsign signs from EXO_MACSIGN_* or ~/.config/exowatt-apple-signing. With a
+    // certificate here electron-builder would import it into a temporary keychain.
+    buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+    for (const key of MAC_KEYCHAIN_SIGNING_ENV) {
+      delete buildEnv[key];
+    }
   }
   if (!options.signed) {
     buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
