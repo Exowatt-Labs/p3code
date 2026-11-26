@@ -646,7 +646,7 @@ describe("connector_add", () => {
         .connector_add({ connector: "fluxbots", harness: "cursor", token: "fxb_secret" })
         .pipe(Effect.provide(harness.layer));
 
-      assert.strictEqual(result.url, "https://fluxbots.dev.exowatt.com/mcp");
+      assert.strictEqual(result.url, "https://fluxbots.apps.exowatt.com/mcp");
       assert.strictEqual(result.tokenSessionId, null);
       const written = yield* Effect.promise(() =>
         NodeFSP.readFile(NodePath.join(home, ".cursor", "mcp.json"), "utf8"),

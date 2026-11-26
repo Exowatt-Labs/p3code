@@ -352,6 +352,7 @@ describe("settingsHandlers authorization", () => {
       for (const patch of [
         { exowattCrossEnvironmentAgentTools: true },
         { exowattPeerInbound: "full-access" as const },
+        { exowattFluxbotsLink: { enabled: true, botAccess: { bot_x: "full" as const } } },
       ]) {
         for (const invocation of [providerSessionScope(), peerSessionScope()]) {
           const harness = yield* makeHarness({ invocation });
