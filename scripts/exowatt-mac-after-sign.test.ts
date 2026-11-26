@@ -18,7 +18,7 @@ const entitlementKeys = (file: string) =>
   ].map((match) => match[1]);
 
 describe("exowatt-mac-after-sign", () => {
-  it("signs each Electron helper with its own entitlements, then notarizes, staples and verifies", () => {
+  it("signs each Electron helper with its own entitlements, then verifies the signatures", () => {
     const plan = planMacSigning({
       appPath: "/out/mac-arm64/P3 Code.app",
       productFilename: "P3 Code",
@@ -39,8 +39,8 @@ describe("exowatt-mac-after-sign", () => {
       "--entitlements-for",
       "Contents/Frameworks/P3 Code Helper (Plugin).app=/repo/apps/desktop/resources/entitlements.mac.plugin.plist",
     ]);
-    expect(plan.notarize).toEqual(["notarize", "/out/mac-arm64/P3 Code.app", "--staple"]);
-    expect(plan.verify).toEqual(["verify", "/out/mac-arm64/P3 Code.app", "--notarized"]);
+    expect(plan.verify).toEqual(["verify", "/out/mac-arm64/P3 Code.app"]);
+    expect(Object.keys(plan)).not.toContain("notarize");
   });
 
   it("gives the helpers @electron/osx-sign's per-process entitlements", () => {

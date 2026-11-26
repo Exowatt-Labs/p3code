@@ -10,14 +10,18 @@
 # Env (Woodpecker): CI_* ; secrets GH_TOKEN (exowatt-woodpecker-bot), EXOWATT_MAIN_DEPLOY_KEY
 # (deploy key, bypasses the exowatt/main ruleset; a hand run without it pushes with GH_TOKEN,
 # which must then be an admin's), P3_WATCH_EVENT_SECRET. Optional: TAP_TOKEN (pushes the cask;
-# default GH_TOKEN), RUN_ID/RUN_URL (default: the Woodpecker pipeline).
+# default GH_TOKEN), RUN_ID/RUN_URL (default: the Woodpecker pipeline), RELEASE_BUILD_LOCK
+# (a lock file: on a Mac that runs other builds too, the install and the build wait for it with
+# lockf and hold it only while they run, never through Apple's notarization waits).
 #
 # Signing: exowatt/exo-macsign signs with rcodesign and the Developer ID .p12 file, never a
 # keychain. Credentials come from EXO_MACSIGN_P12_BASE64, EXO_MACSIGN_P12_PASSWORD,
 # EXO_MACSIGN_ASC_KEY_P8_BASE64, EXO_MACSIGN_ASC_KEY_ID, EXO_MACSIGN_ASC_ISSUER and
 # EXO_MACSIGN_TEAM_ID (Woodpecker secrets), else from ~/.config/exowatt-apple-signing
-# (EXO_MACSIGN_CONFIG_DIR). A release is always signed, notarized and stapled, app and DMG, and
-# any signing or notarization failure fails it. A DMG check signs only when credentials exist.
+# (EXO_MACSIGN_CONFIG_DIR). The build signs the app (scripts/exowatt-mac-after-sign.ts); after it,
+# the app is notarized and stapled inside the DMG, then the DMG is signed, notarized and stapled.
+# A release is always signed, and any signing or notarization failure fails it. A DMG check signs
+# only when credentials exist.
 set -euo pipefail
 
 UPSTREAM_REPO=pingdotgg/t3code
@@ -69,6 +73,15 @@ next_release_number() {
 
 trap 'status=$?; if [ "${status}" -ne 0 ] && [ "${CONFLICT}" != true ]; then notify build_failed; fi' EXIT
 
+# Runs a heavy step (install, build) under RELEASE_BUILD_LOCK when it is set.
+locked() {
+  if [ -n "${RELEASE_BUILD_LOCK:-}" ]; then
+    /usr/bin/lockf -t 10800 "${RELEASE_BUILD_LOCK}" "$@"
+  else
+    "$@"
+  fi
+}
+
 push_main() { # extra git push args...; pushes HEAD to exowatt/main
   if [ -z "${EXOWATT_MAIN_DEPLOY_KEY:-}" ]; then
     # A hand run has no deploy key; an admin's GH_TOKEN bypasses the ruleset too.
@@ -104,11 +117,11 @@ setup_toolchain() {
   cargo --version
 
   # The desktop graph: desktop + server + web + their workspace deps (no mobile/marketing/infra).
-  pnpm install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+  locked pnpm install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
 }
 
 # --- Signing ---------------------------------------------------------------------------------
-# The build's afterSign hook (scripts/exowatt-mac-after-sign.ts) runs the same exo-macsign.
+# The build's afterSign hook (scripts/exowatt-mac-after-sign.ts) signs with the same exo-macsign.
 export EXO_MACSIGN="${PWD}/exowatt/exo-macsign"
 SIGNED=false
 if [ -n "${EXO_MACSIGN_P12_BASE64:-}" ] ||
@@ -123,14 +136,44 @@ elif [ "${DMG_CHECK:-}" != 1 ]; then
 fi
 echo "Developer ID signed: ${SIGNED}"
 
-# Builds the arm64 DMG into $DMG. Signed: the hook notarized and stapled the app, and the DMG is
-# signed, notarized and stapled here.
+# Notarizes the signed app inside $DMG and staples its ticket there, so the app opens offline
+# once copied out. The DMG is opened writable with room for the ticket, the app is submitted from
+# it and stapled in place, and the DMG is written back in its own format with electron-builder's
+# layout. Runs after the build, so RELEASE_BUILD_LOCK is not held through Apple's wait.
+notarize_app_in_dmg() {
+  local work format sectors app status=0
+  work="$(mktemp -d)"
+  format="$(hdiutil imageinfo "${DMG}" 2> /dev/null | awk '$1 == "Format:" { print $2; exit }')"
+  hdiutil convert -quiet "${DMG}" -format UDRW -o "${work}/rw.dmg"
+  # dmgbuild shrinks the volume to its contents; 10 MB more holds the ticket.
+  sectors="$(hdiutil resize -limits "${work}/rw.dmg" | awk 'NR == 1 { print $2 }')"
+  hdiutil resize -quiet -sectors "$((sectors + 20480))" "${work}/rw.dmg"
+  mkdir "${work}/mnt"
+  hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "${work}/mnt" "${work}/rw.dmg"
+  app="$(find "${work}/mnt" -maxdepth 1 -name '*.app' | head -1)"
+  { "${EXO_MACSIGN}" notarize "${app}" --staple && "${EXO_MACSIGN}" verify "${app}" --notarized; } ||
+    status=$?
+  rm -rf "${work}/mnt/.fseventsd"
+  hdiutil detach -quiet "${work}/mnt"
+  [ "${status}" = 0 ] || exit "${status}"
+  rm -f "${DMG}"
+  if [ "${format}" = UDZO ]; then
+    hdiutil convert -quiet "${work}/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "${DMG}"
+  else
+    hdiutil convert -quiet "${work}/rw.dmg" -format "${format:-UDZO}" -o "${DMG}"
+  fi
+  rm -rf "${work}"
+}
+
+# Builds the arm64 DMG into $DMG. Signed: the build signed the app; here the app is notarized and
+# stapled inside the DMG, and the DMG is signed, notarized and stapled.
 build_dmg() { # version
-  T3CODE_DESKTOP_SIGNED="${SIGNED}" T3CODE_DESKTOP_DMG_ONLY=true T3CODE_DESKTOP_VERSION="$1" \
+  locked env T3CODE_DESKTOP_SIGNED="${SIGNED}" T3CODE_DESKTOP_DMG_ONLY=true T3CODE_DESKTOP_VERSION="$1" \
     T3CODE_DESKTOP_VERBOSE=true pnpm exec vp run dist:desktop:dmg:arm64
   DMG="$(find . -name '*.dmg' -not -path '*/node_modules/*' -not -path './.rr-tools/*' | head -1)"
   [ -n "${DMG}" ] || { echo "No DMG produced by the build." >&2; exit 1; }
   if [ "${SIGNED}" = true ]; then
+    notarize_app_in_dmg
     "${EXO_MACSIGN}" sign "${DMG}"
     "${EXO_MACSIGN}" notarize "${DMG}" --staple
     "${EXO_MACSIGN}" verify "${DMG}" --notarized
@@ -148,7 +191,7 @@ build_dmg() { # version
 if [ "${DMG_CHECK:-}" = 1 ]; then
   trap - EXIT
   setup_toolchain
-  build_dmg "0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER}"
+  build_dmg "0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER:-local}"
   ls -la "${DMG}"
   exit 0
 fi

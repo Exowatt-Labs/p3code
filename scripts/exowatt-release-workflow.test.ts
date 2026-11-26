@@ -200,7 +200,16 @@ it("signs, notarizes and staples every release with exo-macsign, never a keychai
   before('"${EXO_MACSIGN}" doctor', 'elif [ "${DMG_CHECK:-}" != 1 ]; then');
   before('elif [ "${DMG_CHECK:-}" != 1 ]; then', "a release must be signed");
   assert.include(script, 'T3CODE_DESKTOP_SIGNED="${SIGNED}" T3CODE_DESKTOP_DMG_ONLY=true');
-  // The app is signed, notarized and stapled by the build's afterSign hook; the DMG here.
+  // The build's afterSign hook signs the app; after the build, outside the build lock, the app is
+  // notarized and stapled inside the DMG, then the DMG is signed, notarized and stapled.
+  before("locked pnpm install --frozen-lockfile", "build_dmg() {");
+  before('locked env T3CODE_DESKTOP_SIGNED="${SIGNED}"', "    notarize_app_in_dmg\n");
+  before(
+    '"${EXO_MACSIGN}" notarize "${app}" --staple',
+    '"${EXO_MACSIGN}" verify "${app}" --notarized',
+  );
+  assert.notInclude(script, 'locked "${EXO_MACSIGN}"');
+  before("    notarize_app_in_dmg\n", '"${EXO_MACSIGN}" sign "${DMG}"');
   before('"${EXO_MACSIGN}" sign "${DMG}"', '"${EXO_MACSIGN}" notarize "${DMG}" --staple');
   before(
     '"${EXO_MACSIGN}" notarize "${DMG}" --staple',
@@ -210,7 +219,7 @@ it("signs, notarizes and staples every release with exo-macsign, never a keychai
     '"${EXO_MACSIGN}" verify "${DMG}" --notarized',
     "hdiutil attach -quiet -nobrowse -readonly",
   );
-  before("build_dmg() {", 'build_dmg "0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER}"');
+  before("build_dmg() {", 'build_dmg "0.0.0-dev.dmgcheck.${CI_PIPELINE_NUMBER:-local}"');
   assert.include(script, '"${PHI_VERSION}" > "${TAP}/Casks/p3-code.rb"');
 
   const cask = NodeChildProcess.execFileSync(
