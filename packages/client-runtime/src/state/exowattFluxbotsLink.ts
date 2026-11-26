@@ -44,5 +44,9 @@ export function createExowattFluxbotsLinkEnvironmentAtoms<R, E>(
       "environment-data:exowatt:fluxbots-link-set-grant",
       WS_METHODS.exowattFluxbotsLinkSetGrant,
     ),
+    setAccess: command(
+      "environment-data:exowatt:fluxbots-link-set-access",
+      WS_METHODS.exowattFluxbotsLinkSetAccess,
+    ),
   };
 }

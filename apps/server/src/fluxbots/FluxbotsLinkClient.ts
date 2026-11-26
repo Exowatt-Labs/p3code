@@ -12,7 +12,7 @@ import {
   callP3LinkTool,
   type LinkCaller,
   type LinkThreadHost,
-  P3_LINK_TOOLS,
+  p3LinkToolsFor,
   toolError,
 } from "./FluxbotsLinkTools.ts";
 
@@ -282,7 +282,12 @@ export function startLinkClient(options: LinkClientOptions): LinkClientHandle {
     try {
       const method = frame["method"];
       if (method === "tools/list") {
-        reply = { type: "reply", requestId, result: { tools: P3_LINK_TOOLS } };
+        // Per caller: a bot sees only the tools its access level in P3 Settings allows.
+        const tools = await options.host
+          .accessFor(caller.botId)
+          .then(p3LinkToolsFor)
+          .catch(() => p3LinkToolsFor("start"));
+        reply = { type: "reply", requestId, result: { tools } };
       } else if (method === "tools/call") {
         const params = isRecord(frame["params"]) ? frame["params"] : {};
         const request = { linkId: status.linkId ?? "", requestId, signal: controller.signal };
