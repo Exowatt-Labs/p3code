@@ -195,15 +195,15 @@
     },
     {
       "id": "p3-pets",
-      "title": "P3 pets: host, activity from threads, settings page",
+      "title": "P3 pets: host, watches every thread, settings page",
       "anchors": [
         {
           "file": "apps/web/src/routes/__root.tsx",
           "contains": ["<P3PetsHost />"]
         },
         {
-          "file": "apps/web/src/components/ChatView.tsx",
-          "contains": ["useP3PetActivity("]
+          "file": "apps/web/src/components/ThreadNotificationCoordinator.tsx",
+          "contains": ["reportP3PetThreads("]
         },
         {
           "file": "apps/web/src/routes/_chat.settings.customize.pets.tsx",
