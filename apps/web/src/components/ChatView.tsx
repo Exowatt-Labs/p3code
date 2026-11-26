@@ -369,8 +369,6 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useComposerHandleContext } from "../composerHandleContext";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-// exowatt: P3 pets follow the active thread's activity.
-import { useP3PetActivity } from "./exowatt-pets/useP3PetActivity";
 import { assetEnvironment } from "../state/assets";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -1520,16 +1518,6 @@ export default function ChatView(props: ChatViewProps) {
     isSendBusy,
     isCompacting,
     runlessWorkStartedAt,
-  });
-  // exowatt: drive the P3 pet from the v2 run/runtime state.
-  useP3PetActivity({
-    threadKey: routeThreadKey,
-    isWorking,
-    hasPendingApproval: pendingApprovals.length > 0,
-    hasPendingUserInput: pendingUserInputs.length > 0,
-    latestTurnOutcome: activeLatestRun?.status ?? null,
-    completedAt: activeLatestRun?.completedAt ?? null,
-    hasThreadError: Boolean(threadError),
   });
   const activeContextWindow = deriveLatestContextWindowSnapshot(
     serverVisibleTurnItems ?? [],

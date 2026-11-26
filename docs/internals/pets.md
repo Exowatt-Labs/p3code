@@ -10,8 +10,11 @@ The license is preserved under `apps/web/src/components/exowatt-pets/vendor/LICE
 The runtime is checked in under `apps/web/src/components/exowatt-pets/vendor`,
 with upstream core/react tests. Package imports are relative and formatting follows
 P3. P3 changes to the vendored implementation: `usePetAnimation` schedules at
-100 ms rather than display-refresh requestAnimationFrame frequency. Hidden-window
-and reduced-motion handling remain upstream behavior. Keep this delta when updating.
+100 ms rather than display-refresh requestAnimationFrame frequency; `animation`
+maps waiting-for-user to the waving row (Romeo's "waiting" row reads as asleep) and
+success to the jumping row; `PetHost` defaults to bottom-right above the composer and
+takes a `renderAccessory` prop for the speech bubble. Hidden-window and
+reduced-motion handling remain upstream behavior. Keep this delta when updating.
 
 `romeo.t3pet` contains upstream's four unmodified files from `pets/romeo`, zipped
 with a fixed 2000-01-01 timestamp. Vite emits the archive with a content hash and
@@ -19,10 +22,16 @@ resolves its URL relative to the app, so desktop and remote web clients load it
 without localhost addresses or CDN dependencies. Archive validation runs before
 installation, with size, manifest, path, file-type, and image-dimension checks.
 
-P3 owns `petRuntime`, `P3PetsHost`, `PetsOverlay`, `P3PetsSettings`, `activity`, and
-`useP3PetActivity`. The host is lazy loaded behind an error boundary. The only
-thread integration is a hook call using ChatView's existing provider-independent
-signals. The remaining integration points are the root host and Customize route and navigation, plus a redirect for the old Settings URL. No server protocol or provider adapter changes are needed.
+P3 owns `petRuntime`, `P3PetsHost`, `PetsOverlay`, `P3PetsSettings`, `petSignals`,
+and `P3PetBubble`. The host is lazy loaded behind an error boundary. Thread signals
+come from `ThreadNotificationCoordinator`, which already watches every environment's
+thread shells: while a pet is shown it reports each visible thread's sidebar status
+to `petSignals` (needs you > error > working > success > idle; archived, snoozed and
+hidden threads never count) and turns its needs-you and completion events into
+bubbles in place of the in-app toast. With no pet shown the coordinator does no pet
+work. On load, `petRuntime` selects the bundled pet whenever nothing is selected, so
+"enabled" always shows a pet; an explicit choice and the off switch are kept. The
+remaining integration points are the root host and Customize route and navigation, plus a redirect for the old Settings URL. No server protocol or provider adapter changes are needed.
 
 These are ordinary files in P3's Exowatt patch stack, included in every build.
 Do not run the upstream exact-commit installer or `t3-update` against P3. An upstream
@@ -40,7 +49,7 @@ not a silently skipped installation. Pet imports are data, never executable plug
 4. Rebuild the bundled archive if Romeo changed; update exact dependency versions
    in the web package and regenerate the lockfile if required.
 5. From `apps/web`, run `../../node_modules/.bin/vp test run --project unit
-   src/components/exowatt-pets src/components/settings/settingsSearch.test.ts`,
+src/components/exowatt-pets src/components/settings/settingsSearch.test.ts`,
    `../../node_modules/.bin/tsgo --noEmit`, and the production web build.
 
 The existing web CI automatically includes these tests and sources. The bundle
