@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { observeResize } from "../../lib/observeResize";
-import { createKoiPondRenderer, runKoiPondLoop, type KoiPondRenderer } from "./koiPond";
+import { createKoiPondRenderer, runKoiPondLoop, type KoiPondRenderer } from "./koiPondRenderer";
 
 function subscribeToRootTheme(onChange: () => void): () => void {
   const observer = new MutationObserver(onChange);

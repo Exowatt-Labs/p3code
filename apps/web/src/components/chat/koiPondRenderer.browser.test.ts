@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { KOI_STILL_TIME, createKoiPondRenderer } from "./koiPond";
+import { KOI_STILL_TIME, createKoiPondRenderer } from "./koiPondRenderer";
 
 function inkShare(context: CanvasRenderingContext2D, x: number, width: number): number {
   const { data } = context.getImageData(x, 0, width, context.canvas.height);
