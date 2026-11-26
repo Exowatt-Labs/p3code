@@ -158,6 +158,7 @@ import {
   WsExowattFluxbotsLinkConfigureRpc,
   WsExowattFluxbotsLinkBotsRpc,
   WsExowattFluxbotsLinkSetGrantRpc,
+  WsExowattFluxbotsLinkSetAccessRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -824,6 +825,7 @@ const ExowattWsRpcGroup = RpcGroup.make(
   WsExowattFluxbotsLinkConfigureRpc,
   WsExowattFluxbotsLinkBotsRpc,
   WsExowattFluxbotsLinkSetGrantRpc,
+  WsExowattFluxbotsLinkSetAccessRpc,
   WsExowattThreadHubGetRpc,
   WsExowattThreadHubSubscribeRpc,
   WsExowattThreadHubUpsertRpc,
@@ -869,6 +871,7 @@ export const WsCoreRpcGroup = WsRpcGroup.omit(
   WsExowattFluxbotsLinkConfigureRpc._tag,
   WsExowattFluxbotsLinkBotsRpc._tag,
   WsExowattFluxbotsLinkSetGrantRpc._tag,
+  WsExowattFluxbotsLinkSetAccessRpc._tag,
   WsExowattThreadHubGetRpc._tag,
   WsExowattThreadHubSubscribeRpc._tag,
   WsExowattThreadHubUpsertRpc._tag,
@@ -3828,6 +3831,7 @@ const layerExowattWsRpc = ServerExowattWsRpcGroup.toLayer(
       [WS_METHODS.exowattFluxbotsLinkConfigure]: (input) => fluxbotsLink.configure(input),
       [WS_METHODS.exowattFluxbotsLinkBots]: (_input) => fluxbotsLink.listBots(),
       [WS_METHODS.exowattFluxbotsLinkSetGrant]: (input) => fluxbotsLink.setGrant(input),
+      [WS_METHODS.exowattFluxbotsLinkSetAccess]: (input) => fluxbotsLink.setAccess(input),
       // exowatt: the thread Hub overlay (pin, hide, add by hand).
       [WS_METHODS.exowattThreadHubGet]: (input) => threadHub[WS_METHODS.exowattThreadHubGet](input),
       [WS_METHODS.exowattThreadHubSubscribe]: (input) =>

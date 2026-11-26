@@ -96,11 +96,27 @@ describe("ServerSettings FluxBots link (P3)", () => {
   it("decodes a settings file written before the link existed as off", () => {
     expect(decodeServerSettings({ exowattPeerInbound: "off" }).exowattFluxbotsLink).toEqual({
       enabled: false,
+      botAccess: {},
     });
   });
 
+  it("keeps per-bot access levels, defaults to none, and rejects an unknown level", () => {
+    expect(
+      decodeServerSettings({ exowattFluxbotsLink: { enabled: true } }).exowattFluxbotsLink,
+    ).toEqual({ enabled: true, botAccess: {} });
+    const exowattFluxbotsLink = { enabled: true, botAccess: { bot_1: "full", bot_2: "reply" } };
+    expect(decodeServerSettings({ exowattFluxbotsLink }).exowattFluxbotsLink).toEqual(
+      exowattFluxbotsLink,
+    );
+    expect(() =>
+      decodeServerSettings({
+        exowattFluxbotsLink: { enabled: true, botAccess: { bot_1: "root" } },
+      }),
+    ).toThrow();
+  });
+
   it("round-trips the switch and patches it whole", () => {
-    const exowattFluxbotsLink = { enabled: true };
+    const exowattFluxbotsLink = { enabled: true, botAccess: { bot_1: "reply" as const } };
     expect(encodeServerSettings(decodeServerSettings({ exowattFluxbotsLink }))).toMatchObject({
       exowattFluxbotsLink,
     });
@@ -112,11 +128,11 @@ describe("ServerSettings FluxBots link (P3)", () => {
       decodeServerSettings({
         exowattFluxbotsLink: { enabled: true, baseUrl: "https://fluxbots.apps.exowatt.com" },
       }).exowattFluxbotsLink,
-    ).toEqual({ enabled: true });
+    ).toEqual({ enabled: true, botAccess: {} });
   });
 
   it("is not client-writable through a settings patch and needs access:write if it gets there", () => {
-    const exowattFluxbotsLink = { enabled: true };
+    const exowattFluxbotsLink = { enabled: true, botAccess: { bot_1: "full" as const } };
     expect(
       decodeClientServerSettingsPatch({ exowattFluxbotsLink, newWorktreesStartFromOrigin: false }),
     ).toEqual({ newWorktreesStartFromOrigin: false });
