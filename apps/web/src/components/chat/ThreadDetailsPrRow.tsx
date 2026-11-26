@@ -251,16 +251,11 @@ export function ThreadDetailsPrRow({
           state: detail.state,
           isDraft: detail.isDraft,
         });
+  // Muted like every row icon; the state reads in the tooltip.
   const icon = statePresentation ? (
-    <statePresentation.Icon
-      aria-hidden
-      className={cn("size-4 shrink-0", statePresentation.toneClassName)}
-    />
+    <statePresentation.Icon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
   ) : pr && status ? (
-    <ChangeRequestStatusIcon
-      state={pr.state}
-      className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, status.colorClass)}
-    />
+    <ChangeRequestStatusIcon state={pr.state} className={THREAD_DETAILS_PANEL_ICON_CLASS} />
   ) : (
     <PullRequestGlyph.pullRequest className={THREAD_DETAILS_PANEL_ICON_CLASS} />
   );

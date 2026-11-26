@@ -39,6 +39,9 @@ vi.mock(import("~/state/entities"), async (importOriginal) => ({
           id: "thread",
           environmentId: "environment",
           projectId: "project",
+          title: "Ship the fix",
+          providerInstanceId: "codex",
+          modelSelection: { instanceId: "codex", model: "gpt-5.4" },
           worktreePath: state.touchedGit ? state.folder : null,
           branch: null,
           pullRequests: state.pullRequests,
@@ -102,8 +105,9 @@ const threadRef: ScopedThreadRef = {
   environmentId: EnvironmentId.make("environment"),
   threadId: ThreadId.make("thread"),
 };
-const container = { width: 1200, height: 800 };
-const placement = { x: 908, y: 0, right: 12, width: 280, height: 400 } as const;
+const container = { width: 1200, height: 1200 };
+// Tests load no CSS, so the cards stack unstyled; this keeps them at full density.
+const placement = { x: 908, y: 0, right: 12, width: 280, height: 1100 } as const;
 const linkedPullRequest: ThreadPullRequestLink = {
   host: "github.com",
   repository: "pingdotgg/t3code",
@@ -218,5 +222,8 @@ it("hides workspace and git rows in a thread that never touched git", async () =
   await using _screen = await render(<Panel fixture={fixture} />);
   await expect.element(page.getByText("Waiting on you")).toBeVisible();
   await expect.element(page.getByText("Ship it?")).toBeVisible();
+  // The Agent card leads with the thread's agent: its title, then model and project.
+  await expect.element(page.getByText("Ship the fix")).toBeVisible();
+  await expect.element(page.getByText(/· plain$/)).toBeVisible();
   await expect.element(page.getByRole("region", { name: "Workspace" })).not.toBeInTheDocument();
 });

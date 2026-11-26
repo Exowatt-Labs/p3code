@@ -78,10 +78,10 @@ export function ThreadDetailsCard({
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
-      // PR lists, servers, lineage, side chats and automations scroll as they grow. Counting them
+      // PR lists, ports, lineage, side chats and automations scroll as they grow. Counting them
       // toward density would hide the section and workspace controls when the user asks to see more.
       const lists = element.querySelectorAll<HTMLElement>(
-        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-automations-panel], [data-thread-details-server-overflow]",
+        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-automations-panel], [data-thread-servers-panel]",
       );
       const fittingHeight =
         next - Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0);
@@ -112,12 +112,14 @@ export function ThreadDetailsCard({
     environmentId,
     threadId,
   ]);
+  // A transparent column; each group inside draws its own card. Over the chat, as a popover, it
+  // gets the page color behind it so text never shows between the cards.
   const card = (
     <div
       className={cn(
-        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
+        "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
         mode === "popover" &&
-          "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
+          "lit-edge max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))] rounded-3xl border border-border bg-background p-1.5 shadow-lg/20",
       )}
       style={placement ? { maxHeight: height } : undefined}
       onContextMenu={onContextMenu}
@@ -189,7 +191,13 @@ export function ThreadDetailsCard({
         padding="none"
       >
         {mode === "popover" ? (
-          <div data-density={density} data-thread-details-panel="popover">
+          // Base UI measures the popup with --available-height unset, which drops the card's cap;
+          // this one keeps a tall stack from sizing the positioner past the window and over the header.
+          <div
+            className="max-h-[calc(100dvh-6.5rem)]"
+            data-density={density}
+            data-thread-details-panel="popover"
+          >
             {card}
           </div>
         ) : null}

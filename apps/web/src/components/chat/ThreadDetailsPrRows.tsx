@@ -13,7 +13,6 @@ import {
   threadPullRequestKeyOf,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useState, type ComponentProps, type MouseEvent as ReactMouseEvent } from "react";
 
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -121,7 +120,7 @@ function ThreadDetailsPrRows({
     <>
       {currentRow}
       {expanded ? (
-        <div data-thread-details-pr-list className="flex flex-col">
+        <div data-thread-details-pr-list className="expand-in flex flex-col">
           {rest.map((link) => (
             <ThreadDetailsPrLinkRow
               key={threadPullRequestKeyOf(link)}
@@ -139,16 +138,9 @@ function ThreadDetailsPrRows({
         variant="ghost"
         size="sm"
         onClick={() => setExpanded(!expanded)}
-        part="row"
+        part="more"
         tone="muted"
-        className="w-full active:scale-100"
       >
-        {/* Chevrons, not plus and minus: the plus already means "add" in this card. */}
-        {expanded ? (
-          <ChevronUpIcon aria-hidden className="size-4 shrink-0" />
-        ) : (
-          <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
-        )}
         {expanded ? "Show less" : `Show ${rest.length} more`}
       </ThreadDetailsControl>
     </>
