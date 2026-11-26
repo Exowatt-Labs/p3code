@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "Calmer sidebar: thread rows from your other machines no longer get a colored stripe on the left, and the Phi status line above the message box is gone.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2246",

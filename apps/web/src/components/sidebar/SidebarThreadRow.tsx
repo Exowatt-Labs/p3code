@@ -1,7 +1,6 @@
 import { useAtomMount } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { resolveEnvironmentStripeColor } from "./environmentStripe";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { requestCustomSnooze } from "../CustomSnoozeDialog";
@@ -866,18 +865,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     : thread.modelSelection.model;
 
   const isRemote = thread.environmentId !== props.currentEnvironmentId;
-  const environmentStripeColor = resolveEnvironmentStripeColor(
-    thread.environmentId,
-    props.currentEnvironmentId,
-  );
-  const environmentStripe = environmentStripeColor ? (
-    <span
-      aria-hidden
-      data-testid="sidebar-row-environment-stripe"
-      className="pointer-events-none absolute inset-y-0 left-0 z-20 w-0.5"
-      style={{ backgroundColor: environmentStripeColor }}
-    />
-  ) : null;
   const showsScratchMachine = !checkoutThread.branch && props.scratchMachineLabel !== null;
 
   const detailsTooltip = (
@@ -1319,7 +1306,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               />
             }
           >
-            {environmentStripe}
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
               {inFolder ? null : props.exowattCompact ? (
@@ -1556,7 +1542,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             />
           }
         >
-          {environmentStripe}
           <div
             className={cn(
               "relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
