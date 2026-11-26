@@ -24,7 +24,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
-    items: [],
+    items: [
+      "P3 Code is now signed by Exowatt and notarized by Apple, so macOS opens it like any other trusted app. A download from the release page opens without the security warning too.",
+    ],
   },
   {
     version: "0.1.10-exowatt.2246",

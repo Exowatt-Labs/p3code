@@ -19,16 +19,16 @@ This repo is Exowatt's internal distribution of
   `pipeline-conflict` issue for the maintainer agent; a base move the pipeline cannot rebase is
   resolved locally and pushed (see
   [Exowatt P3 releases](../docs/operations/release.md#exowatt-p3-releases)). Every build
-  publishes an arm64 DMG `P3-Code-<version>-arm64.dmg` (Developer ID signed, notarized and
-  stapled when the signing secrets are present, else unsigned/ad-hoc) and the server
+  publishes an arm64 DMG `P3-Code-<version>-arm64.dmg` (always Developer ID signed, notarized
+  and stapled by [`exo-macsign`](./exo-macsign), never a keychain) and the server
   tarball `P3-Code-server-<version>.tgz` as a GitHub Release `v<upstream-base>-exowatt.<N>`,
   bumps the cask in `Exowatt-Labs/homebrew-exowatt` and reports to p3-watch (`#p3-code`). `N`
   is one above the highest existing `v*-exowatt.N` tag, so versions only move forward whichever
   CI built the last one (GitHub Actions built up to `0.1.8-exowatt.2232`). Upstream nightly
   tags contribute their `X.Y.Z` base, not the nightly suffix. While Roadrunner has no macOS
-  agent, the same `release.sh` runs by hand on a Mac or from the manual GitHub Actions workflow
-  [`exowatt-release`](../.github/workflows/exowatt-release.yml) (macos-15), the one place that
-  holds the Developer ID secrets ([Exowatt P3 releases](../docs/operations/release.md#exowatt-p3-releases)).
+  agent, the same `release.sh` runs by hand on a Mac, signing from
+  `~/.config/exowatt-apple-signing`
+  ([Exowatt P3 releases](../docs/operations/release.md#exowatt-p3-releases)).
 
 ## Installing
 
@@ -193,8 +193,8 @@ GitHub Actions. Check builds with `gh rr status|watch|logs|rerun`.
   ([`.woodpecker/dmg-check.yaml`](../.woodpecker/dmg-check.yaml), same `release.sh`) builds an
   unsigned arm64 DMG on the Roadrunner macOS agent and publishes nothing. Use it for base moves
   and packaging changes; it is not a gate.
-- The P3 release and the DMG check run on Roadrunner's macOS agent, or (no agent today) from the
-  manual `exowatt-release` workflow on a GitHub-hosted Mac. The rest of
+- The P3 release and the DMG check run on Roadrunner's macOS agent, or (no agent today) by hand
+  on a Mac. The `exowatt-release` GitHub Actions workflow is deleted. The rest of
   `.github/workflows` is upstream's (the manual mobile lint in `ci.yml`, the macOS preview and
   desktop release workflows, `release.yml`), unused by P3. Upstream's `release.yml` remains on
   disk because an upstream test reads it, but is disabled in the Actions UI — leave it disabled
@@ -218,11 +218,15 @@ Woodpecker repo secrets (Roadrunner, available to `push` and `manual` events), h
   the events `release.sh` POSTs straight to p3-watch
   (`https://p3-watch.apps.exowatt.com/api/pipeline-event`, `#p3-code` Slack updates). If unset
   or p3-watch is down, the release is unaffected (notifies never fail the run).
+- `exo_macsign_p12_base64`, `exo_macsign_p12_password`, `exo_macsign_asc_key_p8_base64`,
+  `exo_macsign_asc_key_id`, `exo_macsign_asc_issuer`, `exo_macsign_team_id` →
+  `EXO_MACSIGN_*`: the Developer ID Application `.p12` and its password, the App Store Connect
+  API key (`.p8`, key id, issuer) and the team, for [`exo-macsign`](./exo-macsign) (pushed by
+  `tools/rr-secrets.sh` in `Exowatt-Labs/exo-macsign`). A release without them fails; by hand
+  they come from `~/.config/exowatt-apple-signing`.
 
-GitHub Actions secrets for `exowatt-release` (`.github/workflows/exowatt-release.yml`):
-`TAP_PUSH_TOKEN` (cask push), `EXOWATT_MAIN_DEPLOY_KEY`, `P3_WATCH_EVENT_SECRET`, and the
-Developer ID set `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`,
-`APPLE_API_ISSUER` (without the last five the release is unsigned).
+[`exo-macsign`](./exo-macsign) is a verbatim copy of `Exowatt-Labs/exo-macsign` (commit
+`a663466`); to update it, copy the file from that repo and run its `tests/selftest.sh` first.
 
 ## Remote hosts
 

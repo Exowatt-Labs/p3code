@@ -1,7 +1,9 @@
 # Roadrunner DMG check on the macOS agent: builds an unsigned arm64 DMG of a branch and
 # publishes nothing (was the `dmg-check` PR label on GitHub Actions; PR pipelines cannot run
-# host steps, so it is a manual pipeline). Run: Woodpecker/cicd "Run pipeline" on the PR's
-# branch with variable DMG_CHECK=1. Script: exowatt/release.sh.
+# host steps, so it is a manual pipeline). It gets no signing secrets; a hand run of
+# `DMG_CHECK=1 bash exowatt/release.sh` with exo-macsign credentials signs and notarizes.
+# Run: Woodpecker/cicd "Run pipeline" on the PR's branch with variable DMG_CHECK=1.
+# Script: exowatt/release.sh.
 labels:
   platform: darwin/arm64
   tier: macos
