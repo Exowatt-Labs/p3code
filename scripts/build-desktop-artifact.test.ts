@@ -1896,7 +1896,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.equal(config.appId, "com.exowatt.p3code");
       assert.equal(mac.entitlements, "/tmp/entitlements.mac.plist");
       assert.equal(mac.provisioningProfile, "/tmp/t3code.provisionprofile");
-      assert.match(String(mac.sign), /[\\/]scripts[\\/]sign-macos\.ts$/);
+      assert.isNull(mac.identity);
+      assert.isUndefined(mac.sign);
+      assert.match(String(config.afterSign), /[\\/]scripts[\\/]exowatt-mac-after-sign\.ts$/);
       assert.deepStrictEqual(mac.protocols, [
         { name: "P3 Code", schemes: ["t3code", "t3code-dev"] },
         { name: "Web site URL", schemes: ["http", "https"], role: "Viewer" },
@@ -1904,9 +1906,10 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
-  // exowatt: a P3 release is a plain Developer ID build: no provisioning profile, electron-builder
-  // picks apps/desktop/resources/entitlements.mac.plist, and the DMG is signed for notarization.
-  it.effect("signs plain Developer ID macOS builds and their DMG", () =>
+  // exowatt: a P3 release is a plain Developer ID build: no provisioning profile, and
+  // electron-builder signs nothing (no keychain). exo-macsign signs the app in the afterSign hook
+  // with apps/desktop/resources/entitlements.mac.plist; release.sh signs the DMG.
+  it.effect("signs plain Developer ID macOS builds with exo-macsign, not a keychain", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const signed = yield* createBuildConfig(
@@ -1929,9 +1932,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       const mac = signed.mac as Record<string, unknown>;
-      assert.isUndefined(mac.entitlements);
+      assert.isNull(mac.identity);
+      assert.match(
+        String(mac.entitlements),
+        /[\\/]apps[\\/]desktop[\\/]resources[\\/]entitlements\.mac\.plist$/,
+      );
       assert.isUndefined(mac.provisioningProfile);
-      assert.equal((signed.dmg as Record<string, unknown>).sign, true);
+      assert.match(String(signed.afterSign), /[\\/]scripts[\\/]exowatt-mac-after-sign\.ts$/);
+      assert.isUndefined((signed.dmg as Record<string, unknown>).sign);
+      const unsignedMac = unsigned.mac as Record<string, unknown>;
+      assert.isUndefined(unsignedMac.identity);
+      assert.isUndefined(unsignedMac.entitlements);
+      assert.isUndefined(unsigned.afterSign);
       assert.isUndefined((unsigned.dmg as Record<string, unknown>).sign);
       const entitlements = yield* fs.readFileString(
         NodePath.join(import.meta.dirname, "../apps/desktop/resources/entitlements.mac.plist"),
