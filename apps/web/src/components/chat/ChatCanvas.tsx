@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { useStore } from "zustand";
 import { ChatCanvasContext } from "./ChatCanvasContext";
+import { KoiPond } from "./KoiPond";
 import type { ChatCanvasPreview } from "./chatCanvasLayout";
 import { resolveChatCanvasModel, type ChatCanvasStore } from "./canvasStore";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
@@ -107,6 +108,15 @@ export function ChatCanvas({
           } as CSSProperties
         }
       >
+        <KoiPond
+          laneLeft={layout.chat.left}
+          laneWidth={layout.chat.width}
+          coverLeft={
+            detailsCardInlineOpen && model.detailsCardPlacement
+              ? model.detailsCardPlacement.x
+              : null
+          }
+        />
         <div
           ref={widthProbeRef}
           aria-hidden
