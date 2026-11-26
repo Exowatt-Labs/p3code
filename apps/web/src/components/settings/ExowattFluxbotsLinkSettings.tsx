@@ -5,6 +5,7 @@
  */
 import type {
   EnvironmentId,
+  ExowattFluxbotsLinkAccess,
   ExowattFluxbotsLinkBot,
   ExowattFluxbotsLinkStatus,
 } from "@t3tools/contracts";
@@ -14,6 +15,7 @@ import { useEffect, useState } from "react";
 import { exowattFluxbotsLinkEnvironment } from "../../state/exowattFluxbotsLink";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingsRow } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
@@ -50,6 +52,21 @@ function fluxbotsLinkStatusText(status: ExowattFluxbotsLinkStatus): string {
   }
 }
 
+const ACCESS_LABELS: Record<ExowattFluxbotsLinkAccess, string> = {
+  start: "Can start threads",
+  reply: "Can reply to threads it's in",
+  full: "Full access: read, search and message any thread",
+};
+
+const ACCESS_SHORT_LABELS: Record<ExowattFluxbotsLinkAccess, string> = {
+  start: "Can start threads",
+  reply: "Can reply in its threads",
+  full: "Full access",
+};
+
+const isAccess = (value: unknown): value is ExowattFluxbotsLinkAccess =>
+  value === "start" || value === "reply" || value === "full";
+
 function BotsRow({
   environmentId,
   status,
@@ -59,6 +76,9 @@ function BotsRow({
 }) {
   const loadBots = useAtomCommand(exowattFluxbotsLinkEnvironment.bots, { reportFailure: false });
   const setGrant = useAtomCommand(exowattFluxbotsLinkEnvironment.setGrant, {
+    reportFailure: false,
+  });
+  const setAccess = useAtomCommand(exowattFluxbotsLinkEnvironment.setAccess, {
     reportFailure: false,
   });
   const [bots, setBots] = useState<ReadonlyArray<ExowattFluxbotsLinkBot> | null>(null);
@@ -93,11 +113,17 @@ function BotsRow({
     setBusy(null);
     setError(result._tag === "Failure" ? describeCommandFailure(result.cause) : null);
   };
+  const changeAccess = async (botId: string, access: ExowattFluxbotsLinkAccess) => {
+    setBusy(botId);
+    const result = await setAccess({ environmentId, input: { botId, access } });
+    setBusy(null);
+    setError(result._tag === "Failure" ? describeCommandFailure(result.cause) : null);
+  };
 
   return (
     <SettingsRow
       {...searchableSetting("fluxbots-bots")}
-      description="Only your own bots can be granted; bots act only on your own requests."
+      description="Only your own bots can be granted; bots act only on your own requests. Full access lets a bot read and message all your P3 threads."
       status={
         error ? (
           <span className="text-destructive-foreground">{error}</span>
@@ -112,19 +138,48 @@ function BotsRow({
     >
       {connected && bots !== null && bots.length > 0 ? (
         <ul className="flex flex-col gap-2 px-3 pb-3 sm:px-4">
-          {bots.map((bot) => (
-            <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
-              <span>
-                {bot.name} <span className="text-muted-foreground">@{bot.handle}</span>
-              </span>
-              <Switch
-                checked={granted.has(bot.id)}
-                disabled={busy !== null}
-                aria-label={`Let ${bot.name} start threads here`}
-                onCheckedChange={(checked) => void toggle(bot.id, Boolean(checked))}
-              />
-            </li>
-          ))}
+          {bots.map((bot) => {
+            const access = status.botAccess[bot.id] ?? "start";
+            return (
+              <li key={bot.id} className="flex items-center justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate">
+                  {bot.name} <span className="text-muted-foreground">@{bot.handle}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {granted.has(bot.id) ? (
+                    <Select
+                      value={access}
+                      onValueChange={(value) => {
+                        if (isAccess(value)) void changeAccess(bot.id, value);
+                      }}
+                      disabled={busy !== null}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        className="w-48"
+                        aria-label={`What ${bot.name} may do here`}
+                      >
+                        <SelectValue>{ACCESS_SHORT_LABELS[access]}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup align="end" alignItemWithTrigger={false}>
+                        {(["start", "reply", "full"] as const).map((level) => (
+                          <SelectItem hideIndicator key={level} value={level}>
+                            {ACCESS_LABELS[level]}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  ) : null}
+                  <Switch
+                    checked={granted.has(bot.id)}
+                    disabled={busy !== null}
+                    aria-label={`Let ${bot.name} start threads here`}
+                    onCheckedChange={(checked) => void toggle(bot.id, Boolean(checked))}
+                  />
+                </span>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </SettingsRow>
@@ -164,7 +219,7 @@ export function ExowattFluxbotsLinkRows({
     <>
       <SettingsRow
         {...searchableSetting("fluxbots-link")}
-        description="Let your own FluxBots list projects, read thread status and start threads on this server (link p3), with each project's normal model and runtime mode. Uses the token above."
+        description="Let your own FluxBots start threads here (link p3) with each project's normal model and runtime mode; choose per bot whether it may also reply or have full access. Uses the token above."
         status={
           formError ? (
             <span className="text-destructive-foreground">{formError}</span>

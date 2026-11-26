@@ -265,6 +265,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.exowattFluxbotsLinkConfigure]: "server",
   [WS_METHODS.exowattFluxbotsLinkBots]: "server",
   [WS_METHODS.exowattFluxbotsLinkSetGrant]: "server",
+  [WS_METHODS.exowattFluxbotsLinkSetAccess]: "server",
   [WS_METHODS.exowattThreadHubGet]: "orchestration",
   [WS_METHODS.exowattThreadHubSubscribe]: "orchestration",
   [WS_METHODS.exowattThreadHubUpsert]: "orchestration",
