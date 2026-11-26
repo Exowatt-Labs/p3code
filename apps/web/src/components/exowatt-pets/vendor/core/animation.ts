@@ -30,8 +30,9 @@ const slowIdleFrames: readonly PetFrame[] = [280, 110, 110, 140, 140, 320].map(
 
 const activityStates: Readonly<Record<Exclude<PetActivity, "idle">, ActivePetAnimationState>> = {
   working: "running",
-  "waiting-for-user": "waiting",
-  success: "waving",
+  // P3: needs-you sits up and waves (the "waiting" row reads as asleep); a finish jumps.
+  "waiting-for-user": "waving",
+  success: "jumping",
   error: "failed",
 };
 
@@ -103,8 +104,15 @@ export function resolveAnimationSequence(activity: PetActivity): PetAnimationSeq
 
   const state = activityStates[activity];
   const stateFrames = framesForState(state);
+  if (activity === "waiting-for-user") {
+    // P3: needs-you never rests on the (sleepy-looking) idle loop: wave twice, then sit up and look.
+    return {
+      frames: [...stateFrames, ...stateFrames, { ...stateFrames[0]!, durationMs: 2_000 }],
+      loopStartIndex: 0,
+    };
+  }
   const repeatedStateFrames = Array.from({ length: 3 }, () => stateFrames).flat();
-  const repeatsWhileSteady = activity === "working" || activity === "waiting-for-user";
+  const repeatsWhileSteady = activity === "working";
   return {
     frames: [...repeatedStateFrames, ...slowIdleFrames],
     loopStartIndex: repeatsWhileSteady ? 0 : repeatedStateFrames.length,

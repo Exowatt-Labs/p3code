@@ -1,5 +1,12 @@
 import { clampPetPosition, resolvePetSide, type PetPosition, type PetSide } from "../core/index.js";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 import { getPetActivitySnapshot, subscribePetActivity } from "./activityStore.js";
 import { ensureBundledPet } from "./indexedDbPetStore.js";
@@ -8,9 +15,21 @@ import { PetSprite } from "./PetSprite.js";
 import type { InstalledPet, PetPreferences, PetStore } from "./petStore.js";
 import { usePetAnimation } from "./usePetAnimation.js";
 
+/** Where the pet is drawn, for UI that follows it (P3's speech bubble). */
+export interface PetAnchor {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+}
+
 export interface PetHostProps {
   readonly store: PetStore;
   readonly bundledPet?: Uint8Array;
+  /** Rendered only while a pet is shown. */
+  readonly renderAccessory?: (anchor: PetAnchor) => ReactNode;
 }
 
 interface LoadedPet {
@@ -18,7 +37,7 @@ interface LoadedPet {
   readonly preferences: PetPreferences;
 }
 
-export function PetHost({ store, bundledPet }: PetHostProps) {
+export function PetHost({ store, bundledPet, renderAccessory }: PetHostProps) {
   const [loaded, setLoaded] = useState<LoadedPet | null>(null);
 
   useEffect(() => {
@@ -48,15 +67,22 @@ export function PetHost({ store, bundledPet }: PetHostProps) {
   }, [bundledPet, store]);
 
   return loaded ? (
-    <ActivePetHost key={loaded.pet.manifest.id} loaded={loaded} store={store} />
+    <ActivePetHost
+      key={loaded.pet.manifest.id}
+      loaded={loaded}
+      renderAccessory={renderAccessory}
+      store={store}
+    />
   ) : null;
 }
 
 function ActivePetHost({
   loaded,
+  renderAccessory,
   store,
 }: {
   readonly loaded: LoadedPet;
+  readonly renderAccessory: PetHostProps["renderAccessory"];
   readonly store: PetStore;
 }) {
   const [atlasUrls, setAtlasUrls] = useState<Readonly<Record<PetSide, string>> | null>(null);
@@ -105,7 +131,12 @@ function ActivePetHost({
         height: window.innerHeight,
       };
       setViewport(nextViewport);
-      setPosition((current) => clampForViewport(current, nextViewport, metrics));
+      // P3: an unmoved pet stays parked bottom-right as the window resizes.
+      setPosition((current) =>
+        preferencesRef.current.position === null
+          ? initialPosition(preferencesRef.current, nextViewport, metrics)
+          : clampForViewport(current, nextViewport, metrics),
+      );
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
@@ -155,22 +186,34 @@ function ActivePetHost({
 
   if (!atlasUrls) return null;
   return (
-    <PetSprite
-      atlasUrls={atlasUrls}
-      dragDirection={dragDirection}
-      frame={frame}
-      name={loaded.pet.manifest.displayName}
-      onActivate={() => setActivationRequestId((current) => current + 1)}
-      onDragDirectionChange={setDragDirection}
-      onHoverChange={setHovered}
-      onPositionChange={changePosition}
-      onPositionCommit={commitPosition}
-      petSize={loaded.preferences.petSize}
-      position={position}
-      side={side}
-    />
+    <>
+      <PetSprite
+        atlasUrls={atlasUrls}
+        dragDirection={dragDirection}
+        frame={frame}
+        name={loaded.pet.manifest.displayName}
+        onActivate={() => setActivationRequestId((current) => current + 1)}
+        onDragDirectionChange={setDragDirection}
+        onHoverChange={setHovered}
+        onPositionChange={changePosition}
+        onPositionCommit={commitPosition}
+        petSize={loaded.preferences.petSize}
+        position={position}
+        side={side}
+      />
+      {renderAccessory?.({
+        ...position,
+        width: metrics.width,
+        height: metrics.height,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
+      })}
+    </>
   );
 }
+
+const DEFAULT_INSET_RIGHT = 24;
+const DEFAULT_INSET_BOTTOM = 168;
 
 function initialPosition(
   preferences: PetPreferences,
@@ -178,9 +221,10 @@ function initialPosition(
   metrics: PetSizeMetrics,
 ): PetPosition {
   return clampForViewport(
+    // P3: bottom-right, above the composer and off the sidebar's bottom buttons.
     preferences.position ?? {
-      x: 24,
-      y: viewport.height - metrics.height - 24,
+      x: viewport.width - metrics.width - DEFAULT_INSET_RIGHT,
+      y: viewport.height - metrics.height - DEFAULT_INSET_BOTTOM,
     },
     viewport,
     metrics,

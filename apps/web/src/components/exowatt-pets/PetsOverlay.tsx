@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { PetHost } from "./vendor/react/PetHost";
+import { P3PetBubble } from "./P3PetBubble";
+import { PetHost, type PetAnchor } from "./vendor/react/PetHost";
 import { getP3PetStore, loadP3Pets, subscribeP3Pets } from "./petRuntime";
 import "./vendor/react/pets.css";
 
@@ -11,5 +12,7 @@ export default function PetsOverlay() {
       /* Settings exposes failures and offers retry. */
     });
   }, []);
-  return store ? <PetHost store={store} /> : null;
+  return store ? <PetHost renderAccessory={renderBubble} store={store} /> : null;
 }
+
+const renderBubble = (anchor: PetAnchor) => <P3PetBubble anchor={anchor} />;

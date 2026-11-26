@@ -32,8 +32,7 @@ describe("pet animation", () => {
   it.each([
     ["idle", 0, 6, 0],
     ["working", 7, 24, 0],
-    ["waiting-for-user", 6, 24, 0],
-    ["success", 3, 18, 12],
+    ["success", 4, 21, 15],
     ["error", 5, 30, 24],
   ] as const)(
     "maps %s to row %i and then the standard idle loop",
@@ -47,11 +46,23 @@ describe("pet animation", () => {
 
   it.each([
     ["working", 9_060, 7],
-    ["waiting-for-user", 9_630, 6],
+    ["waiting-for-user", 3_400, 3],
   ] as const)("returns to the %s reaction after its idle break", (activity, elapsedMs, row) => {
     expect(resolveAnimationFrame({ activity, elapsedMs })).toMatchObject({
       row,
       column: 0,
+    });
+  });
+
+  it("keeps needs-you awake: waves twice, then sits up, never the idle loop", () => {
+    const sequence = resolveAnimationSequence("waiting-for-user");
+    expect(sequence.frames.every((frame) => frame.row === 3)).toBe(true);
+    expect(sequence.frames).toHaveLength(9);
+    expect(sequence.loopStartIndex).toBe(0);
+    expect(resolveAnimationFrame({ activity: "waiting-for-user", elapsedMs: 2_000 })).toEqual({
+      row: 3,
+      column: 0,
+      durationMs: 2_000,
     });
   });
 
