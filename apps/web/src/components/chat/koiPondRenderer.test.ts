@@ -6,7 +6,7 @@ import {
   koiBandCapacity,
   koiSwimPoint,
   runKoiPondLoop,
-} from "./koiPond";
+} from "./koiPondRenderer";
 
 function stubPage({ reducedMotion = false, focused = true } = {}) {
   const media = Object.assign(new EventTarget(), { matches: reducedMotion });
