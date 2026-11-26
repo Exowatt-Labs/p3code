@@ -449,6 +449,7 @@ import {
   ExowattFluxbotsLinkBotsResult,
   ExowattFluxbotsLinkConfigureInput,
   ExowattFluxbotsLinkStatus,
+  ExowattFluxbotsSetAccessInput,
   ExowattFluxbotsSetGrantInput,
 } from "./exowattFluxbotsLink.ts";
 import { OrgSignInError, OrgSignInStartInput, OrgSignInStatus } from "./orgSignIn.ts";
@@ -656,6 +657,7 @@ export const WS_METHODS = {
   exowattFluxbotsLinkConfigure: "exowatt.fluxbots.link.configure",
   exowattFluxbotsLinkBots: "exowatt.fluxbots.link.bots",
   exowattFluxbotsLinkSetGrant: "exowatt.fluxbots.link.setGrant",
+  exowattFluxbotsLinkSetAccess: "exowatt.fluxbots.link.setAccess",
   exowattThreadHubGet: "exowatt.threadHub.get",
   exowattThreadHubSubscribe: "exowatt.threadHub.subscribe",
   exowattThreadHubUpsert: "exowatt.threadHub.upsert",
@@ -1200,6 +1202,12 @@ export const WsExowattFluxbotsLinkBotsRpc = Rpc.make(WS_METHODS.exowattFluxbotsL
 
 export const WsExowattFluxbotsLinkSetGrantRpc = Rpc.make(WS_METHODS.exowattFluxbotsLinkSetGrant, {
   payload: ExowattFluxbotsSetGrantInput,
+  success: ExowattFluxbotsLinkStatus,
+  error: fluxbotsError,
+});
+
+export const WsExowattFluxbotsLinkSetAccessRpc = Rpc.make(WS_METHODS.exowattFluxbotsLinkSetAccess, {
+  payload: ExowattFluxbotsSetAccessInput,
   success: ExowattFluxbotsLinkStatus,
   error: fluxbotsError,
 });
@@ -2570,6 +2578,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsExowattFluxbotsLinkConfigureRpc, // exowatt
   WsExowattFluxbotsLinkBotsRpc, // exowatt
   WsExowattFluxbotsLinkSetGrantRpc, // exowatt
+  WsExowattFluxbotsLinkSetAccessRpc, // exowatt
   WsExowattThreadHubGetRpc, // exowatt
   WsExowattThreadHubSubscribeRpc, // exowatt
   WsExowattThreadHubUpsertRpc, // exowatt

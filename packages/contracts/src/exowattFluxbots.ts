@@ -4,7 +4,13 @@
 // on fields the FluxBots service may rename or add.
 import * as Schema from "effect/Schema";
 
-export const EXOWATT_FLUXBOTS_DEFAULT_BASE_URL = "https://fluxbots.dev.exowatt.com";
+/**
+ * The platform edge, not the AWS host `fluxbots.dev.exowatt.com`: the office resolver and VPN
+ * shadow the dev name with a proxy that serves a self-signed certificate, so laptops on the
+ * office network got "Transport error" (fluxbots `docs/runbook.md`). The edge answers both
+ * inside and outside the office and carries the link's SSE stream.
+ */
+export const EXOWATT_FLUXBOTS_DEFAULT_BASE_URL = "https://fluxbots.apps.exowatt.com";
 export const EXOWATT_LIGHTSPEED_DEFAULT_URL = "https://lightspeed.exowatt.com";
 /** Pinned bots the sidebar shows at most. */
 export const EXOWATT_FLUXBOTS_MAX_PINNED = 2;

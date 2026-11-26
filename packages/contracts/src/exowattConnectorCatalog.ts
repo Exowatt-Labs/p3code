@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ExowattHarnessId } from "./exowattHarnessConfig.ts";
+import { EXOWATT_FLUXBOTS_DEFAULT_BASE_URL } from "./exowattFluxbots.ts";
 
 export const ExowattConnectorId = Schema.Literals(["p3", "feads", "team-activity", "fluxbots"]);
 export type ExowattConnectorId = typeof ExowattConnectorId.Type;
@@ -78,7 +79,7 @@ export const EXOWATT_CONNECTOR_CATALOG: ReadonlyArray<ExowattConnectorCatalogEnt
     title: "FluxBots",
     description:
       "Talk to your FluxBots, read their threads, and create tickets and routines from a coding session.",
-    url: "https://fluxbots.dev.exowatt.com/mcp",
+    url: `${EXOWATT_FLUXBOTS_DEFAULT_BASE_URL}/mcp`,
     auth: {
       kind: "user-token",
       fieldLabel: "FluxBots personal token",

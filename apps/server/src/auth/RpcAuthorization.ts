@@ -213,6 +213,7 @@ export const RPC_REQUIRED_SCOPES = {
   // Reaches out to FluxBots with the stored token.
   [WS_METHODS.exowattFluxbotsLinkBots]: AuthOrchestrationOperateScope,
   [WS_METHODS.exowattFluxbotsLinkSetGrant]: AuthAccessWriteScope,
+  [WS_METHODS.exowattFluxbotsLinkSetAccess]: AuthAccessWriteScope,
   [WS_METHODS.exowattThreadHubGet]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.exowattThreadHubUpsert]: AuthOrchestrationOperateScope,

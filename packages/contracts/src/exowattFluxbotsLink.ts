@@ -10,8 +10,21 @@ import { ExowattFluxbotsTokenSource } from "./exowattFluxbots.ts";
 /** The link name; bots see its tools as `p3__<tool>`. */
 export const EXOWATT_FLUXBOTS_LINK_NAME = "p3";
 
+/**
+ * What a granted bot may do through the link; P3 enforces it, on top of the FluxBots grant.
+ * `start`: list projects, start threads, read the ones it started. `reply`: also read and message
+ * threads it is in contact with. `full`: also list, search, read and message any thread.
+ */
+export const ExowattFluxbotsLinkAccess = Schema.Literals(["start", "reply", "full"]);
+export type ExowattFluxbotsLinkAccess = typeof ExowattFluxbotsLinkAccess.Type;
+
+export const ExowattFluxbotsLinkBotAccess = Schema.Record(Schema.String, ExowattFluxbotsLinkAccess);
+export type ExowattFluxbotsLinkBotAccess = typeof ExowattFluxbotsLinkBotAccess.Type;
+
 export const ExowattFluxbotsLinkSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Per bot id; a bot absent here has `start`. */
+  botAccess: ExowattFluxbotsLinkBotAccess.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ExowattFluxbotsLinkSettings = typeof ExowattFluxbotsLinkSettings.Type;
 
@@ -48,6 +61,8 @@ export const ExowattFluxbotsLinkStatus = Schema.Struct({
   /** A short, token-free reason for `offline`, `token_rejected` and the like. */
   lastError: Schema.NullOr(Schema.String),
   grants: Schema.Array(ExowattFluxbotsGrant),
+  /** Per bot id; a bot absent here has `start`. */
+  botAccess: ExowattFluxbotsLinkBotAccess.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ExowattFluxbotsLinkStatus = typeof ExowattFluxbotsLinkStatus.Type;
 
@@ -61,6 +76,7 @@ export const ExowattFluxbotsLinkBot = Schema.Struct({
   handle: Schema.String,
   name: Schema.String,
   granted: Schema.Boolean,
+  access: ExowattFluxbotsLinkAccess.pipe(Schema.withDecodingDefault(Effect.succeed("start"))),
 });
 export type ExowattFluxbotsLinkBot = typeof ExowattFluxbotsLinkBot.Type;
 
@@ -75,3 +91,10 @@ export const ExowattFluxbotsSetGrantInput = Schema.Struct({
   granted: Schema.Boolean,
 });
 export type ExowattFluxbotsSetGrantInput = typeof ExowattFluxbotsSetGrantInput.Type;
+
+/** Kept when the grant is cleared, so re-granting a bot restores its level. */
+export const ExowattFluxbotsSetAccessInput = Schema.Struct({
+  botId: Schema.String,
+  access: ExowattFluxbotsLinkAccess,
+});
+export type ExowattFluxbotsSetAccessInput = typeof ExowattFluxbotsSetAccessInput.Type;
