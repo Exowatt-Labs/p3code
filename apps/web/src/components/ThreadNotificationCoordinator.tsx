@@ -32,6 +32,16 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+// exowatt: the P3 pet watches every thread and bubbles in place of the in-app toast.
+import {
+  dropP3PetBubblesFor,
+  isP3PetNeedsYouStatus,
+  isP3PetShown,
+  p3PetBubbles,
+  reportP3PetEvent,
+  reportP3PetThreads,
+  subscribeP3PetShown,
+} from "./exowatt-pets/petSignals";
 import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "./Sidebar.logic";
 import {
   createThreadNotificationGate,
@@ -104,6 +114,7 @@ export function startThreadNotifications(
     if (environmentId === undefined || threadId === undefined) return;
     const opened = threadKey({ environmentId, threadId });
     closeToasts((key) => key === opened);
+    dropP3PetBubblesFor(environmentId, threadId);
   };
   // A notification shown before the tag filter turned on must not stay on screen. While hiding,
   // one whose thread left the live list (archived) cannot be judged, so it closes too.
@@ -142,6 +153,29 @@ export function startThreadNotifications(
       return;
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
     const active = activeThread();
+    const isActive = active.environmentId === environmentId && active.threadId === thread.id;
+    // exowatt: the pet reacts to every thread; its bubble replaces the in-app toast.
+    let bubbled = false;
+    if (isP3PetShown()) {
+      if (kind === "completion") reportP3PetEvent("success");
+      else if (status === "failed" || status === "limited") reportP3PetEvent("error");
+      const bubbleKind =
+        kind === "completion" ? "finished" : isP3PetNeedsYouStatus(status) ? "needs-you" : null;
+      if (bubbleKind !== null && !isActive && document.visibilityState === "visible") {
+        p3PetBubbles.push({
+          environmentId,
+          threadId: thread.id,
+          name: thread.title,
+          kind: bubbleKind,
+          open: () =>
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: { environmentId, threadId: thread.id },
+            }),
+        });
+        bubbled = true;
+      }
+    }
     const title =
       kind === "completion"
         ? "Thread completed"
@@ -161,9 +195,10 @@ export function startThreadNotifications(
     }
     if (
       inAppNotificationsEnabled &&
+      !bubbled &&
       document.visibilityState === "visible" &&
       document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
+      !isActive
     ) {
       const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
@@ -302,6 +337,7 @@ export function startThreadNotifications(
     entry.previous = next;
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
+    reportPet(environmentId, entry, now);
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, prior, state, {
         archived: state.thread.archivedAt !== null,
@@ -309,6 +345,23 @@ export function startThreadNotifications(
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
+  };
+
+  // exowatt: every visible thread's status feeds the pet's activity.
+  const reportPet = (environmentId: EnvironmentId, entry: WatchedEnvironment, now: number) => {
+    if (!isP3PetShown()) return;
+    const hidden = registry.get(environmentThreadShells.hiddenThreadKeysAtom);
+    reportP3PetThreads(
+      environmentId,
+      [...entry.previous.values()].map(({ thread, status }) => ({
+        threadId: thread.id,
+        status,
+        quiet:
+          thread.archivedAt !== null ||
+          isSnoozedForNotification(thread, null, now) ||
+          hidden.has(threadKey({ environmentId, threadId: thread.id })),
+      })),
+    );
   };
 
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
@@ -354,13 +407,14 @@ export function startThreadNotifications(
       unsubscribeRequests();
       unsubscribeDelegated();
       entry.gate.clear();
+      reportP3PetThreads(environmentId, []);
     };
     return entry;
   };
 
   const syncEnvironments = () => {
     const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
-    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
+    const enabled = notificationMode !== "off" || inAppNotificationsEnabled || isP3PetShown();
     if (!enabled) closeToasts(() => true);
     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
     const activeIds = new Set(environmentIds);
@@ -436,6 +490,10 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
   const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadToasts);
+  const unsubscribePet = subscribeP3PetShown(() => {
+    syncEnvironments();
+    for (const [environmentId, entry] of watched) reportPet(environmentId, entry, Date.now());
+  });
   onSettings();
 
   return () => {
@@ -443,6 +501,7 @@ export function startThreadNotifications(
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     unsubscribeRoute();
+    unsubscribePet();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
     stopModeListeners();

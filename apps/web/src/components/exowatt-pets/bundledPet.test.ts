@@ -1,8 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFSP from "node:fs/promises";
 import { IDBFactory } from "fake-indexeddb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { validatePetArchive } from "./vendor/core/archive";
+import { selectBundledPetByDefault } from "./petRuntime";
 import { createIndexedDbPetStore, ensureBundledPet } from "./vendor/react/indexedDbPetStore";
 
 const bundledPet = () => NodeFSP.readFile(new URL("./romeo.t3pet", import.meta.url));
@@ -31,5 +32,25 @@ describe("P3 bundled pet lifecycle", () => {
     await ensureBundledPet(reopened, bytes);
     expect(await reopened.readPreferences()).toEqual(preferences);
     expect(await reopened.list()).toHaveLength(1);
+  });
+  it("shows the bundled pet on a fresh install and keeps an explicit choice or the off switch", async () => {
+    const bytes = await bundledPet();
+    const fresh = createIndexedDbPetStore(new IDBFactory());
+    const romeo = await ensureBundledPet(fresh, bytes);
+    expect((await fresh.readPreferences()).selectedPetId).toBeNull();
+    await selectBundledPetByDefault(fresh, romeo.id);
+    expect(await fresh.readPreferences()).toMatchObject({ enabled: true, selectedPetId: romeo.id });
+
+    const disabled = createIndexedDbPetStore(new IDBFactory());
+    await ensureBundledPet(disabled, bytes);
+    const off = { ...(await disabled.readPreferences()), enabled: false, position: { x: 5, y: 6 } };
+    await disabled.writePreferences(off);
+    await selectBundledPetByDefault(disabled, romeo.id);
+    expect(await disabled.readPreferences()).toEqual({ ...off, selectedPetId: romeo.id });
+
+    const chosen = { ...off, enabled: true, selectedPetId: "someone-else" };
+    const store = { readPreferences: async () => chosen, writePreferences: vi.fn() };
+    await selectBundledPetByDefault(store as never, romeo.id);
+    expect(store.writePreferences).not.toHaveBeenCalled();
   });
 });

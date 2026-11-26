@@ -6,6 +6,8 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
+import { getPetActivitySnapshot } from "./exowatt-pets/vendor/react/activityStore";
+import { p3PetBubbles, setP3PetShown } from "./exowatt-pets/petSignals";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
@@ -452,4 +454,44 @@ it("opening a thread or removing its environment closes only its in-app toasts, 
   state.inApp = false;
   app.changeSettings();
   expect(state.closeToast.mock.calls.slice(3)).toEqual([["one-other"]]);
+});
+
+it("with a pet shown, other threads bubble instead of toasting, the open one never does, and the pet ranks them", async () => {
+  await using app = setup();
+  state.inApp = true;
+  focused = true;
+  state.mode = "off";
+  setP3PetShown(true);
+  using _shown = { [Symbol.dispose]: () => setP3PetShown(false) };
+  const completed = {
+    latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:01:00Z" },
+  };
+  state.shells.set("one", shell({}, { id: "open" }));
+  state.shells.set("two", shell(completed));
+  app.start();
+  app.openThread("one", "open");
+  expect(getPetActivitySnapshot()).toBe("working");
+
+  state.shells.set("one", shell({ hasPendingUserInput: true }, { id: "open", ...completed }));
+  expect(state.toast).not.toHaveBeenCalled();
+  expect(getPetActivitySnapshot()).toBe("waiting-for-user");
+  expect(p3PetBubbles.snapshot().map(({ name, kind }) => [name, kind])).toEqual([
+    ["Test thread", "needs-you"],
+  ]);
+
+  p3PetBubbles.snapshot()[0]!.open();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+  });
+  // Answered elsewhere: the bubble goes and the pet stops waving.
+  state.shells.set("one", shell({}, { id: "open", ...completed }));
+  expect(p3PetBubbles.snapshot()).toEqual([]);
+  expect(getPetActivitySnapshot()).toBe("working");
+  // Opening a thread drops its bubble.
+  state.shells.set("one", shell({ ...completed }, { id: "open", ...completed }));
+  expect(p3PetBubbles.snapshot().map(({ kind }) => kind)).toEqual(["finished"]);
+  expect(getPetActivitySnapshot()).toBe("success");
+  app.openThread("one", "thread");
+  expect(p3PetBubbles.snapshot()).toEqual([]);
 });

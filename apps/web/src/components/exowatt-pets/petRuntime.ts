@@ -13,16 +13,27 @@ export const subscribeP3Pets = (listener: () => void) => {
 };
 let initialization: Promise<PetStore> | undefined;
 
+/** Enabled with nothing selected shows no pet, so the bundled one fills that gap; a chosen pet or the off switch stays. */
+export async function selectBundledPetByDefault(petStore: PetStore, bundledId: string) {
+  const preferences = await petStore.readPreferences();
+  if (preferences.selectedPetId === null) {
+    await petStore.writePreferences({ ...preferences, selectedPetId: bundledId });
+  }
+}
+
 /** One store per renderer; its database name and schema survive P3 releases. */
 export function loadP3Pets(): Promise<PetStore> {
   initialization ??= (async () => {
-    store ??= createIndexedDbPetStore();
+    const petStore = (store ??= createIndexedDbPetStore());
     const response = await fetch(new URL("./romeo.t3pet", import.meta.url));
     if (!response.ok) throw new Error(`Could not load Romeo (${response.status}).`);
-    await ensureBundledPet(store, new Uint8Array(await response.arrayBuffer()));
-    readyStore = store;
+    const bundled = await ensureBundledPet(petStore, new Uint8Array(await response.arrayBuffer()));
+    await selectBundledPetByDefault(petStore, bundled.id);
+    // Removing the selected pet falls back to the bundled one (which cannot be removed).
+    petStore.subscribe(() => void selectBundledPetByDefault(petStore, bundled.id).catch(() => {}));
+    readyStore = petStore;
     for (const listener of listeners) listener();
-    return store;
+    return petStore;
   })().catch((error: unknown) => {
     initialization = undefined;
     throw error;

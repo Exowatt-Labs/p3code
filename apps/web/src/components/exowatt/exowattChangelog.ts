@@ -32,6 +32,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.10",
     items: [
       "P3 Code is now signed by Exowatt and notarized by Apple, so macOS opens it like any other trusted app. A download from the release page opens without the security warning too.",
+      "Romeo the pet now shows up as soon as Pets is on, sits bottom-right out of the way, and watches all your threads: he waves when one needs you and a small bubble says which (click it to open that thread).",
     ],
   },
   {
