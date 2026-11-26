@@ -100,6 +100,85 @@ it("the composer stays one slim row until a longer prompt, a narrow pane or a qu
   expect(getComputedStyle(header).borderTopLeftRadius).toBe("20px");
 });
 
+/** Each slim<->card switch while `run` runs, and the heights each card height animation spans. */
+async function composerMorphs(run: () => Promise<void>) {
+  const card = document.querySelector<HTMLElement>("[data-chat-composer-main-surface]")!;
+  const switches: ("slim" | "card")[] = [];
+  // From the records, not the live attribute, so two switches inside one task both count.
+  const observer = new MutationObserver((records) => {
+    for (const record of records) switches.push(record.oldValue === null ? "slim" : "card");
+  });
+  observer.observe(card, {
+    subtree: true,
+    attributeFilter: ["data-composer-slim"],
+    attributeOldValue: true,
+  });
+  const animate = vi.spyOn(HTMLElement.prototype, "animate");
+  try {
+    await run();
+    observer.takeRecords().forEach((record) => {
+      switches.push(record.oldValue === null ? "slim" : "card");
+    });
+    const heights = animate.mock.calls.flatMap(([keyframes], index) =>
+      animate.mock.contexts[index] === card && Array.isArray(keyframes)
+        ? [keyframes.map((frame) => Math.round(Number.parseFloat(String(frame.height))))]
+        : [],
+    );
+    return { switches, heights };
+  } finally {
+    observer.disconnect();
+    animate.mockRestore();
+  }
+}
+
+it("typing across the slim row's edge grows the pill into the card once, and fixing a typo there never flips it back", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("thread-slim-edge", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Answer 0 for thread-slim-edge.")).toBeVisible();
+  await vi.waitFor(() => expect(isSlim()).toBe(true));
+  await userEvent.click(page.getByTestId("composer-editor"));
+  const card = document.querySelector<HTMLElement>("[data-chat-composer-main-surface]")!;
+  const pillHeight = Math.round(card.getBoundingClientRect().height);
+
+  const sentence =
+    "Can you look at why the deploy job keeps timing out on the staging cluster and also check whether the retry logic handles partial chunk failures";
+  const typing = await composerMorphs(async () => {
+    // Key by key up to the edge, then a typo fixed right there: the last word out and back in.
+    let typed = 0;
+    while (isSlim() && typed < sentence.length) {
+      await userEvent.keyboard(sentence[typed]!);
+      typed += 1;
+    }
+    await vi.waitFor(() => expect(isSlim()).toBe(false));
+    const word = sentence.slice(typed - 6, typed);
+    await userEvent.keyboard(`${"{Backspace}".repeat(6)}${word}${sentence.slice(typed)}`);
+  });
+  expect(typing.switches).toEqual(["card"]);
+  // One grow, from the one-line pill: the pill never paints the prompt wrapped onto a second line
+  // (a line taller) before it grows.
+  expect(typing.heights).toHaveLength(1);
+  expect(typing.heights[0]![0]).toBe(pillHeight);
+  expect(typing.heights[0]![1]).toBeGreaterThan(pillHeight);
+
+  const deleting = await composerMorphs(async () => {
+    await userEvent.keyboard(`{Backspace>${String(sentence.length)}/}`);
+    await vi.waitFor(() => expect(isSlim()).toBe(true));
+  });
+  expect(deleting.switches).toEqual(["slim"]);
+  expect(deleting.heights).toHaveLength(1);
+  expect(deleting.heights[0]!.at(-1)).toBe(pillHeight);
+});
+
 /** The height animations started on the composer card while `run` runs. */
 async function cardHeightAnimations(run: () => Promise<void>) {
   const animate = vi.spyOn(HTMLElement.prototype, "animate");

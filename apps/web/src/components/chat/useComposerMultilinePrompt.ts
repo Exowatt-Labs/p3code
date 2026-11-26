@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { observeResize } from "../../lib/observeResize";
 
-// What the slim grid adds around its body: 0.375rem surface padding per side, and the body's own
-// 0.125rem + 0.5rem side padding (index.css, [data-composer-slim]).
-const SLIM_ROW_CHROME_PX = 6 + 6 + 2 + 8;
-// The stacked layout returns to the slim row only with this much room to spare, so a prompt
-// right at the edge cannot flip the layout back and forth.
-const SLIM_ROW_HYSTERESIS_PX = 16;
+// What the slim grid adds around its body's text: 0.5rem surface padding and the body's 0.5rem
+// side padding, on each side (index.css, [data-composer-slim]).
+const SLIM_ROW_CHROME_PX = 4 * 8;
+// The stacked layout returns to the slim row only once the prompt is about a word shorter than the
+// row, so fixing a typo at the edge never flips the layout back and forth.
+const SLIM_ROW_HYSTERESIS_PX = 64;
 
 /** One line's width, or Infinity once the text wraps. */
 function lineWidth(node: Node, range: Range, lineHeight: number): number {
@@ -88,8 +89,12 @@ export function useComposerMultilinePrompt(): readonly [
         frame = null;
         const next = measureComposerMultilinePrompt(body);
         if (next === null) return;
-        setIsMultiline(next.multiline);
-        setIsWide(next.wide);
+        // Commits a layout switch before this frame paints, so the slim pill never shows a prompt
+        // wrapped onto a second line (and jumps a line taller) before it grows into the card.
+        flushSync(() => {
+          setIsMultiline(next.multiline);
+          setIsWide(next.wide);
+        });
       });
     };
     measure();
