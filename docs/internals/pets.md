@@ -11,9 +11,10 @@ The runtime is checked in under `apps/web/src/components/exowatt-pets/vendor`,
 with upstream core/react tests. Package imports are relative and formatting follows
 P3. P3 changes to the vendored implementation: `usePetAnimation` schedules at
 100 ms rather than display-refresh requestAnimationFrame frequency; `animation`
-maps waiting-for-user to the waving row (Romeo's "waiting" row reads as asleep) and
-success to the jumping row; `PetHost` defaults to bottom-right above the composer and
-takes a `renderAccessory` prop for the speech bubble. Hidden-window and
+maps waiting-for-user to the waving row (Romeo's "waiting" row reads as asleep),
+looped without the idle break, and success to the jumping row; `PetHost` defaults to
+bottom-right above the composer (an unmoved pet stays there on resize) and takes a
+`renderAccessory` prop for the speech bubble. Hidden-window and
 reduced-motion handling remain upstream behavior. Keep this delta when updating.
 
 `romeo.t3pet` contains upstream's four unmodified files from `pets/romeo`, zipped
@@ -49,7 +50,7 @@ not a silently skipped installation. Pet imports are data, never executable plug
 4. Rebuild the bundled archive if Romeo changed; update exact dependency versions
    in the web package and regenerate the lockfile if required.
 5. From `apps/web`, run `../../node_modules/.bin/vp test run --project unit
-src/components/exowatt-pets src/components/settings/settingsSearch.test.ts`,
+   src/components/exowatt-pets src/components/settings/settingsSearch.test.ts`,
    `../../node_modules/.bin/tsgo --noEmit`, and the production web build.
 
 The existing web CI automatically includes these tests and sources. The bundle

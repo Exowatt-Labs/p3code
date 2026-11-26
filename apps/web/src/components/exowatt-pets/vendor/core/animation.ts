@@ -112,7 +112,7 @@ export function resolveAnimationSequence(activity: PetActivity): PetAnimationSeq
     };
   }
   const repeatedStateFrames = Array.from({ length: 3 }, () => stateFrames).flat();
-  const repeatsWhileSteady = activity === "working" || activity === "waiting-for-user";
+  const repeatsWhileSteady = activity === "working";
   return {
     frames: [...repeatedStateFrames, ...slowIdleFrames],
     loopStartIndex: repeatsWhileSteady ? 0 : repeatedStateFrames.length,
