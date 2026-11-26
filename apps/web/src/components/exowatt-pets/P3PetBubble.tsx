@@ -59,7 +59,7 @@ function BubbleButton({
   const below = anchor.y + headroom < 56;
   const onRight = anchor.x + anchor.width / 2 > anchor.viewportWidth / 2;
   const style: CSSProperties = {
-    maxWidth: Math.min(260, anchor.viewportWidth - 16),
+    maxWidth: Math.min(300, anchor.viewportWidth - 16),
     ...(below
       ? { top: anchor.y + anchor.height + 4 }
       : { bottom: anchor.viewportHeight - anchor.y - headroom }),
@@ -68,11 +68,13 @@ function BubbleButton({
       : { left: Math.max(8, anchor.x + 8) }),
   };
   const label = bubble.kind === "needs-you" ? "needs you" : "finished";
+  // The tail points at the pet's middle, which sits half a sprite in from the bubble's near edge.
+  const tailInset = Math.max(10, anchor.width / 2 - 8 - 4);
   return (
     <button
       aria-label={`${bubble.name} ${label}. Open thread`}
       className={cn(
-        "pointer-events-auto absolute flex items-center gap-1.5 rounded-xl border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg/10",
+        "group pointer-events-auto absolute flex items-center gap-1.5 rounded-xl border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg/10",
         "transition-[opacity,translate] duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none",
         "hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
       )}
@@ -88,6 +90,14 @@ function BubbleButton({
       style={style}
       type="button"
     >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute size-2 rotate-45 bg-popover group-hover:bg-accent",
+          below ? "-top-[5px] border-t border-l" : "-bottom-[5px] border-r border-b",
+        )}
+        style={onRight ? { right: tailInset } : { left: tailInset }}
+      />
       <span
         aria-hidden
         className={cn(
