@@ -28,13 +28,18 @@ export function usePanelNavigationSuppression(navigationKey: string): boolean {
   return suppressed;
 }
 
+/** True for the frames a route change takes to paint; motion holds off until then. */
+export function usePanelAnimationsSuppressed(): boolean {
+  return useContext(PanelAnimationSuppressionContext);
+}
+
 export function usePanelAnimationSettings(): {
   active: boolean;
   durationMs: PanelAnimationDurationMs;
 } {
   const durationMs = useClientSettings((settings) => settings.panelAnimationDurationMs);
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const suppressed = useContext(PanelAnimationSuppressionContext);
+  const suppressed = usePanelAnimationsSuppressed();
   return { active: durationMs > 0 && !prefersReducedMotion && !suppressed, durationMs };
 }
 

@@ -457,6 +457,46 @@ describe("MessagesTimeline work rows", () => {
 });
 
 describe("MessagesTimeline messages", () => {
+  it("rises in a message that joins the open thread once, and leaves the rest still", async () => {
+    const props = baseProps();
+    const opened = [
+      message("First", {}, "first"),
+      message("Reply", { role: "assistant" }, "reply"),
+    ];
+    const timeline = (entries: Entry[]) => (
+      <MessagesTimeline {...props} timelineEntries={entries} />
+    );
+    const rises = () =>
+      animate.mock.contexts.filter(
+        (row, index) =>
+          row instanceof HTMLElement &&
+          row.closest("[data-timeline-root]") !== null &&
+          JSON.stringify(animate.mock.calls[index]?.[0]).includes("translateY(6px)"),
+      ) as HTMLElement[];
+    const animate = vi.spyOn(HTMLElement.prototype, "animate");
+    try {
+      await using screen = await renderElement(timeline(opened));
+      await expect.element(screen.getByText("Reply")).toBeVisible();
+      expect(rises(), "rows the thread opened with").toHaveLength(0);
+
+      await screen.rerender(timeline([...opened, message("Sent now", {}, "sent")]));
+      await expect.element(screen.getByText("Sent now")).toBeVisible();
+      await vi.waitFor(() =>
+        expect(rises().map((row) => row.textContent)).toEqual([
+          expect.stringContaining("Sent now"),
+        ]),
+      );
+
+      // A batch of rows that lands at once (a thread loading) stays still.
+      const batch = ["b1", "b2", "b3", "b4"].map((id) => message(id, {}, id));
+      await screen.rerender(timeline([...opened, message("Sent now", {}, "sent"), ...batch]));
+      await expect.element(screen.getByText("b4")).toBeVisible();
+      expect(rises()).toHaveLength(1);
+    } finally {
+      animate.mockRestore();
+    }
+  });
+
   it("settles when equally long messages have very different rendered heights", async () => {
     const props = baseProps();
     const tall = message("a\n\n".repeat(6000), { role: "assistant" }, "tall");

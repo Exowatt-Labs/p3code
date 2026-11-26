@@ -63,7 +63,7 @@ export function MarkdownCodeBlockFrame({
   return (
     <Wrapper
       dir="ltr"
-      className="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
+      className="chat-markdown-codeblock lit-edge relative my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
       data-language={language}
       data-wrap={wrapped ? "true" : "false"}
     >
@@ -193,7 +193,7 @@ export function MarkdownCodeBlock({
           />
         }
       >
-        {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
       </TooltipTrigger>
       <TooltipPopup side="top">{copyLabel}</TooltipPopup>
     </Tooltip>
@@ -234,7 +234,7 @@ export function MarkdownCodeBlock({
                   />
                 }
               >
-                <WrapTextIcon className="size-3" />
+                <WrapTextIcon className="size-3.5" />
               </TooltipTrigger>
               <TooltipPopup side="top">{wrapLabel}</TooltipPopup>
             </Tooltip>
@@ -252,7 +252,7 @@ export function MarkdownCodeBlock({
                   />
                 }
               >
-                <PlayIcon className="size-3" />
+                <PlayIcon className="size-3.5" />
               </TooltipTrigger>
               <TooltipPopup side="top">Run in terminal</TooltipPopup>
             </Tooltip>

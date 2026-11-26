@@ -227,7 +227,10 @@ export function ComposerControlsBar(props: {
       triggerClassName={cn(
         "group/model-trigger",
         MODEL_TRIGGER_STATES,
-        composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
+        composerControlsCollapsed
+          ? "min-w-13 shrink text-xs!"
+          : // Clonk's chip: a bright semibold name, the effort quieter after it.
+            "min-w-13 [&_[data-chat-provider-model-picker-label]]:font-semibold [&_[data-chat-provider-model-picker-label]]:text-foreground",
       )}
       triggerSuffix={effort.suffix}
       triggerDetail={effort.detail}

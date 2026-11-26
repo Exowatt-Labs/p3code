@@ -327,6 +327,7 @@ function ExowattBotChatBody(props: {
           <div className="border-t border-border px-5 py-3">
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-1.5">
               <Textarea
+                variant="lit"
                 aria-label={`Message ${bot?.name ?? "the bot"}`}
                 placeholder={`Message ${bot?.name ?? "the bot"}…`}
                 value={draft}

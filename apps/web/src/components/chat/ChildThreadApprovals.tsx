@@ -21,7 +21,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   return (
     <section
       aria-label={`Approval from ${entry.title}`}
-      className="rounded-lg border border-border bg-background p-3 text-xs"
+      className="lit-edge relative rounded-lg border border-border bg-background p-3 text-xs"
     >
       <p className="mb-2 font-medium">Approval needed from {entry.title}</p>
       <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono">

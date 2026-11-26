@@ -18,7 +18,11 @@ interface AgentMessage {
       readonly status?: string;
     };
   };
-  readonly result?: { readonly sessionId?: string; readonly stopReason?: string };
+  readonly result?: {
+    readonly sessionId?: string;
+    readonly stopReason?: string;
+    readonly configOptions?: ReadonlyArray<{ readonly id: string; readonly currentValue: string }>;
+  };
   readonly error?: { readonly code?: number };
 }
 
@@ -118,6 +122,24 @@ describe("dev replay agent", () => {
       (sessionId) => ({ method: "session/set_model", params: { sessionId, modelId: "typo" } }),
     ]);
     expect(received.at(-1)?.error?.code).toBe(-32602);
+  });
+
+  it("offers an effort select and answers a change with the new value", async () => {
+    const { received } = await talkToAgent([
+      () => ({ method: "session/new", params: { cwd: "/tmp" } }),
+      (sessionId) => ({
+        method: "session/set_config_option",
+        params: { sessionId, configId: "effort", type: "id", value: "low" },
+      }),
+      (sessionId) => ({
+        method: "session/set_config_option",
+        params: { sessionId, configId: "effort", type: "id", value: "max" },
+      }),
+    ]);
+    const [created, changed, rejected] = received;
+    expect(created?.result?.configOptions).toMatchObject([{ id: "effort", currentValue: "high" }]);
+    expect(changed?.result?.configOptions).toMatchObject([{ id: "effort", currentValue: "low" }]);
+    expect(rejected?.error?.code).toBe(-32602);
   });
 
   it("ends the turn with a failed tool call when the user rejects an approval", async () => {

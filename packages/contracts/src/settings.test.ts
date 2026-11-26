@@ -45,6 +45,24 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+describe("composer context row in threads", () => {
+  it("is on for everyone, including installs that stored the old key's default", () => {
+    expect(decodeClientSettings({}).composerContextStripInThreads).toBe(true);
+    // The old key's persisted `false` was only ever its default, so it no longer applies.
+    expect(
+      decodeClientSettings({ persistComposerContextStrip: false }).composerContextStripInThreads,
+    ).toBe(true);
+  });
+
+  it("keeps a choice to turn it off", () => {
+    const off = decodeClientSettings({ composerContextStripInThreads: false });
+    expect(off.composerContextStripInThreads).toBe(false);
+    expect(decodeClientSettings(encodeClientSettings(off)).composerContextStripInThreads).toBe(
+      false,
+    );
+  });
+});
+
 describe("ServerSettings response streaming", () => {
   // exowatt: P3 keeps token streaming and makes it the default.
   it("defaults to token streaming", () => {

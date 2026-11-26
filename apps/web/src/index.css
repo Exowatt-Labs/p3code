@@ -174,6 +174,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
+/* Motion: one set of curves and durations for the whole app. Utilities read them as variables
+   (ease-ui, duration-popup, ...) and JS reads them through lib/motion.ts, so reduced motion (below)
+   zeroes all of them at once. ui is a strong ease-out for presses, popups and entrances; drawer,
+   iOS's sheet curve, is for surfaces that grow or slide. Static: JS reads tokens no class uses. */
+@theme static {
+  --ease-ui: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --transition-duration-press: 120ms;
+  --transition-duration-hover: 150ms;
+  --transition-duration-popup: 180ms;
+  --transition-duration-exit: 120ms;
+  --transition-duration-grow: 240ms;
+  --transition-duration-shrink: 200ms;
+  --default-transition-duration: var(--transition-duration-hover);
+  --default-transition-timing-function: var(--ease-ui);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --transition-duration-press: 0ms;
+    --transition-duration-hover: 0ms;
+    --transition-duration-popup: 0ms;
+    --transition-duration-exit: 0ms;
+    --transition-duration-grow: 0ms;
+    --transition-duration-shrink: 0ms;
+  }
+}
+
 @theme inline {
   /* Two steps below Tailwind's text-xs (12px) for dense UI: metadata rows,
      badges, counters, keyboard hints and diagnostics tables. 2xs is 11px,
@@ -188,15 +216,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
   --text-5xs--line-height: 1;
-  /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
-     (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  /* The composer's corners, and the attached banners' tops: 24px, a full pill while the composer
+     is one row (ComposerSurface.Shell sets --chat-composer-radius). Inline, so it resolves on the
+     element; banners portaled out of the composer keep the 24px. */
+  --radius-composer: var(--chat-composer-radius, 1.5rem);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -463,6 +492,136 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--popover) !important;
+  }
+}
+
+/* The lit edge's tones from one base color, --lit-edge-base: a brighter top and a quieter bottom.
+   Surfaces that draw their own edge (the composer's attached cards) read them too. */
+@utility lit-edge-tones {
+  --lit-edge-top: color-mix(in srgb, var(--lit-edge-base) 60%, transparent);
+  --lit-edge-bottom: color-mix(in srgb, var(--lit-edge-base), #000 6%);
+
+  @variant dark {
+    --lit-edge-top: color-mix(in srgb, var(--lit-edge-base), #fff 7%);
+    --lit-edge-bottom: color-mix(in srgb, var(--lit-edge-base) 78%, transparent);
+  }
+}
+
+/* Lit from above, as Clonk's surfaces: a hairline brightest at the top that fades down the sides to
+   almost nothing at the bottom; light themes invert it to a faint top and a darker, shadowed bottom.
+   It draws on ::after inside the padding box (so overflow never clips it) and hides the surface's
+   own border, so put it on a positioned surface. --lit-edge sets the hairline's base color. */
+@utility lit-edge {
+  @apply lit-edge-tones;
+  --lit-edge-base: var(--lit-edge, color-mix(in srgb, var(--contrast-foreground) 10%, transparent));
+  border-color: transparent !important;
+  /* Keeps a solid fill out from under the hidden border; glass surfaces reset it with their own
+     background shorthand, which is fine: the ring covers that 1px. */
+  background-clip: padding-box;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid transparent;
+    border-radius: inherit;
+    background: linear-gradient(
+        var(--lit-edge-top),
+        var(--lit-edge-base) 12px,
+        var(--lit-edge-bottom) 28px
+      )
+      border-box;
+    -webkit-mask:
+      linear-gradient(#000 0 0) padding-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) padding-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+
+  /* Windows high contrast: one plain 1px line in the system's text color, drawn over where a
+     border would sit so bordered and borderless surfaces match. */
+  @media (forced-colors: active) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+    /* Over any variant that shows the ring (the composer card shows it under an attached card). */
+    &::after {
+      display: none !important;
+    }
+  }
+}
+
+/* Menus, popovers, selects and tooltips scale and fade from their trigger (Base UI's
+   --transform-origin); they leave faster than they arrive. */
+@utility popup-motion {
+  transform-origin: var(--transform-origin);
+  transition-property: scale, opacity, width, height;
+  transition-duration: var(--transition-duration-popup);
+  transition-timing-function: var(--ease-ui);
+
+  &:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    scale: 0.97;
+  }
+  &[data-ending-style] {
+    transition-duration: var(--transition-duration-exit);
+  }
+  &[data-instant] {
+    transition-duration: 0ms;
+  }
+}
+
+/* Rows a list shows on demand (Show N more) grow open from nothing. Put it on what mounts. */
+@utility expand-in {
+  interpolate-size: allow-keywords;
+  overflow-y: clip;
+  transition-property: height, opacity;
+  transition-duration: var(--transition-duration-grow);
+  transition-timing-function: var(--ease-ui);
+
+  @starting-style {
+    height: 0;
+    opacity: 0;
+  }
+
+  /* The clip only matters while it grows; a focus ring that reaches past the row stays whole. */
+  &:has(:focus-visible) {
+    overflow-y: visible;
+  }
+}
+
+/* A glyph that takes another's place (send and stop) blurs in from smaller, so the swap reads as
+   one shape changing. Key the glyph so each state mounts its own. */
+@utility glyph-in {
+  transition-property: opacity, scale, filter;
+  transition-duration: var(--transition-duration-popup);
+  transition-timing-function: var(--ease-ui);
+
+  /* Only a swap in place arrives; a glyph mounted by a route change is simply there. */
+  :not([data-motion-hold] *)& {
+    @starting-style {
+      opacity: 0;
+      scale: 0.5;
+      filter: blur(2px);
+    }
+  }
+}
+
+/* A switch thumb slides on the shared timing; held down, it stretches a beat after the press lands. */
+@utility switch-thumb-motion {
+  transition:
+    translate var(--transition-duration-hover) var(--ease-ui),
+    border-radius var(--transition-duration-hover) var(--ease-ui),
+    scale var(--transition-duration-press) var(--ease-ui) var(--transition-duration-press),
+    transform-origin var(--transition-duration-hover) var(--ease-ui);
+}
+
+/* Custom pressables sink under the pointer, as <Button> does; the base layer transitions scale. */
+@utility press {
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    scale: 0.97;
   }
 }
 
@@ -1596,6 +1755,103 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   }
 }
 
+/* The slim composer: attach, prompt and controls share one row while the prompt fits there.
+   ChatComposer sets data-composer-slim and drops it as soon as anything needs the room. */
+[data-composer-slim] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 0.5rem;
+
+  & > [data-chat-composer-body] {
+    grid-area: 1 / 2;
+    padding: 0.25rem 0.5rem;
+  }
+  & .composer-tiptap {
+    min-height: calc(1lh + 0.5rem);
+  }
+  & > [data-chat-composer-footer] {
+    display: contents;
+  }
+  & [data-chat-composer-attach] {
+    grid-area: 1 / 1;
+    margin: 0;
+  }
+  & [data-chat-composer-actions] {
+    grid-area: 1 / 3;
+  }
+}
+/* Nothing scrolls behind a new thread's composer, so its context row needs no glass. */
+[data-draft-hero] [data-slot="composer-context-strip"] {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Clonk: a dithered dot field down both sides of the chat, kept out from under the text lane,
+   and a soft smoke cloud in the middle. Static images on two elements: they paint once and
+   scrolling never repaints them. The lane center follows ChatCanvas's panel insets. */
+html[data-theme-id="clonk"].dark [data-chat-canvas] {
+  --clonk-lane-shift: calc(
+    (var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)) / 2
+  );
+  --clonk-lane-x: calc(50% + var(--clonk-lane-shift));
+  --clonk-lane-half: calc(var(--chat-content-max-width) / 2);
+  background-color: var(--background);
+  /* Each field's inner edge sits 6rem inside the lane, where the art has already faded out along a
+     noisy line; the gradient only softens what is left under the text. (A % position aligns the
+     image's own %, hence the 480px: half the 960px field.) */
+  background-image:
+    radial-gradient(
+      ellipse calc(var(--clonk-lane-half) + 5rem) 150% at var(--clonk-lane-x) 50%,
+      var(--background) calc(var(--clonk-lane-half) + 1rem),
+      transparent calc(var(--clonk-lane-half) + 5rem)
+    ),
+    url("./assets/clonk-field-left.png"), url("./assets/clonk-field-right.png");
+  background-position:
+    0 0,
+    calc(50% + var(--clonk-lane-shift) - var(--clonk-lane-half) + 6rem - 480px) top,
+    calc(50% + var(--clonk-lane-shift) + var(--clonk-lane-half) - 6rem + 480px) top;
+  background-size:
+    100% 100%,
+    960px 1600px,
+    960px 1600px;
+  background-repeat: no-repeat;
+  /* The fields are drawn one image pixel per two CSS pixels; keep their dots square. */
+  image-rendering: pixelated;
+
+  & > * {
+    image-rendering: auto;
+  }
+  & > [data-workspace-area="conversation"] {
+    background-color: transparent;
+    background-image: url("./assets/clonk-haze.png");
+    background-position: var(--clonk-lane-x) center;
+    background-size: min(100%, calc(var(--chat-content-max-width) + 14rem)) 100%;
+    background-repeat: no-repeat;
+  }
+  /* The empty-thread filler paints the page color; the canvas behind it already does. */
+  & [data-timeline-loading] {
+    background-color: transparent;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    &,
+    & > [data-workspace-area="conversation"] {
+      background-image: none;
+    }
+  }
+}
+html[data-theme-id="clonk"].dark {
+  /* A faint side edge under the lit top, as Clonk's; the / and @ menus and banners keep a firmer one. */
+  & [data-slot="composer-shell"] {
+    --chat-composer-outline: rgb(255 255 255 / 6%);
+  }
+  & [data-composer-banner-surface] {
+    --chat-composer-outline: rgb(255 255 255 / 9%);
+  }
+}
+
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
 [data-app-sidebar] {
@@ -1729,6 +1985,41 @@ body {
   :where(svg.lucide[stroke-width="2"]) {
     stroke-width: 1.75;
   }
+
+  /* Controls share one timing for hover, press and state changes. A highlight lands at once under
+     the pointer and fades as it leaves, as iOS cells do, so running down a list never lags; a
+     utility that sets its own transition wins. */
+  :where(button, a, summary, [role="button"], [role="tab"], [role="switch"], [data-slot="button"]) {
+    transition-property:
+      color, background-color, border-color, text-decoration-color, fill, stroke, opacity,
+      box-shadow, scale;
+    transition-duration: var(--transition-duration-hover);
+    transition-timing-function: var(--ease-ui);
+  }
+  :where(
+    button,
+    a,
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="switch"],
+    [data-slot="button"]
+  ):hover {
+    transition-duration:
+      0ms, 0ms, 0ms, 0ms, 0ms, 0ms, var(--transition-duration-hover),
+      var(--transition-duration-hover), var(--transition-duration-press);
+  }
+  /* The row a click or a shortcut makes current lights at once; the one it leaves fades out. */
+  :where([aria-current]:not([aria-current="false"])) {
+    transition-duration: 0ms;
+  }
+}
+
+/* A theme change crossfades the window once (useTheme starts the view transition). */
+html[data-theme-transition]::view-transition-old(root),
+html[data-theme-transition]::view-transition-new(root) {
+  animation-duration: var(--transition-duration-grow);
+  animation-timing-function: var(--ease-ui);
 }
 
 html,

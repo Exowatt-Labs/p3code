@@ -71,6 +71,20 @@ export const SCENARIOS = [
   },
 ] as const;
 
+/** A reasoning select like real agents advertise, so UI checks see the composer's effort label. */
+function effortConfigOptions(currentValue: string) {
+  return [
+    {
+      id: "effort",
+      name: "Effort",
+      category: "thought_level",
+      type: "select",
+      currentValue,
+      options: ["Low", "Medium", "High"].map((name) => ({ value: name.toLowerCase(), name })),
+    },
+  ];
+}
+
 // Session setup and vendor state stay out: they would replace the replay agent's own models.
 const REPLAYED_UPDATES = new Set([
   "agent_message_chunk",
@@ -299,6 +313,7 @@ function runAgent(): void {
         sessions.set(sessionId, { cwd, model: SCENARIOS[0].id, promptCount: 0, cancel: undefined });
         return {
           ...(message.method === "session/new" ? { sessionId } : {}),
+          configOptions: effortConfigOptions("high"),
           models: {
             currentModelId: SCENARIOS[0].id,
             availableModels: SCENARIOS.map((scenario) => ({
@@ -347,6 +362,16 @@ function runAgent(): void {
         sessions.get(String(params.sessionId))?.cancel?.();
         sessions.delete(String(params.sessionId));
         return {};
+      case "session/set_config_option": {
+        // Effort only labels the replay; it does not change what plays.
+        const value = String(params.value);
+        if (params.configId !== "effort" || !["low", "medium", "high"].includes(value)) {
+          throw Object.assign(new Error(`Unknown config option ${String(params.configId)}`), {
+            code: -32602,
+          });
+        }
+        return { configOptions: effortConfigOptions(value) };
+      }
       case "authenticate":
       case "session/set_mode":
         return {};
