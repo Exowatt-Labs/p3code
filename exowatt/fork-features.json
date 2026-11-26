@@ -26,7 +26,7 @@
     },
     {
       "id": "composer-context-ring",
-      "title": "Context-window ring beside Send (hover: usage, cost, prompt cache, Compact)",
+      "title": "Context-window ring beside Send, or with its % in the row under the composer when that row shows (hover: usage, cost, prompt cache, Compact)",
       "anchors": [
         {
           "file": "apps/web/src/components/chat/ChatComposer.tsx",
@@ -35,7 +35,8 @@
         {
           "file": "apps/web/src/components/ChatView.tsx",
           "contains": [
-            "exowattContextWindow={exowattContextWindow}",
+            "<ExowattContextWindowMeter",
+            "usage={exowattContextWindow}",
             "exowattManualCompaction={manualCompactionProviderAvailable}"
           ]
         }

@@ -12,7 +12,7 @@ export type ComposerBannerVariant = "default" | "error" | "info" | "success" | "
 const surfaceColors = cn(
   "[--chat-composer-attached-surface:var(--chat-composer-glass-surface,var(--card))]",
   "dark:[--chat-composer-attached-surface:var(--chat-composer-glass-surface,var(--surface-raised))]",
-  "[html[data-theme-id]_&]:[--chat-composer-attached-surface:var(--app-theme-surface-raised)]",
+  "[html[data-theme-id]_&]:[--chat-composer-attached-surface:var(--chat-composer-glass-surface,var(--app-theme-surface-raised))]",
 );
 
 const neutralOutline = cn(
@@ -57,8 +57,10 @@ function Surface({
         detached
           ? "[--chat-composer-attachment-overlap:0px] before:rounded-2xl"
           : // Bleed the mask 1px past the seam to cover Chromium's fractional-pixel backdrop loss.
-            "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-2xl before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-black before:mask-t-to-4",
+            "[--chat-composer-attachment-overlap:calc(1rem+1px)] before:rounded-t-composer before:mask-t-from-transparent before:mask-t-from-4 before:mask-t-to-black before:mask-t-to-4",
         "before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:border before:border-(--chat-composer-attached-outline)",
+        // Lit from above like the composer, on lit-edge's own top tone (index.css lit-edge-tones).
+        "lit-edge-tones [--lit-edge-base:var(--chat-composer-attached-outline)] before:border-t-(--lit-edge-top)",
         "before:bg-(--chat-composer-attached-surface)/(--glass-opacity) before:bg-linear-to-b before:from-(--chat-composer-attached-tint) before:to-(--chat-composer-attached-tint) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation)",
         "before:shadow-composer dark:before:shadow-composer-dark",
         !detached &&
@@ -77,6 +79,9 @@ function Attachment({ className, ...props }: ComponentProps<"div">) {
       data-slot="composer-banner-attachment"
       className={cn(
         "mx-auto -mb-[calc(1rem+1px)] w-[calc(100%-2*var(--chat-composer-drawer-inset))]",
+        // Notices and the question drawer rise out of the card as they arrive, not when a thread
+        // switch mounts them (ChatComposer's data-motion-hold).
+        "transition-[opacity,translate] duration-grow ease-ui starting:translate-y-2 starting:opacity-0 in-data-motion-hold:transition-none",
         "[&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:before:rounded-none [&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:before:border-t-0 [&+[data-slot=composer-banner-attachment]_[data-composer-banner-surface=attached]]:[--composer-banner-corner-top:var(--control-radius)]",
         "[&+*_[data-chat-composer-form]>[data-slot=composer-banner-attachment]:first-child_[data-composer-banner-surface=attached]]:before:rounded-none [&+*_[data-chat-composer-form]>[data-slot=composer-banner-attachment]:first-child_[data-composer-banner-surface=attached]]:before:border-t-0 [&+*_[data-chat-composer-form]>[data-slot=composer-banner-attachment]:first-child_[data-composer-banner-surface=attached]]:[--composer-banner-corner-top:var(--control-radius)]",
         className,
@@ -90,7 +95,8 @@ function Dock({ className, ...props }: ComponentProps<"div">) {
   return (
     <Attachment
       className={cn(
-        "flex items-end gap-1 not-has-data-[composer-banner-surface=attached]:hidden",
+        // The cards inside rise in on their own; the dock around them holds still.
+        "flex items-end gap-1 not-has-data-[composer-banner-surface=attached]:hidden transition-none",
         className,
       )}
       {...props}
@@ -113,6 +119,7 @@ function Column({ className, ...props }: ComponentProps<"div">) {
 
 function Root({
   className,
+  detached = false,
   density = "default",
   variant = "default",
   width = "fill",
@@ -124,17 +131,25 @@ function Root({
   return (
     <Surface
       className={cn(
-        "min-w-0 px-1 py-(--composer-banner-padding-block) after:block after:h-(--chat-composer-attachment-overlap) text-xs/4 [--composer-banner-corner-top:var(--radius-xl)] [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
+        "min-w-0 px-1 py-(--composer-banner-padding-block) after:block after:h-(--chat-composer-attachment-overlap) text-xs/4 [--composer-banner-icon-column:--spacing(7)] [--composer-banner-padding-block:--spacing(1)] sm:[--composer-banner-icon-column:--spacing(6)]",
         density === "comfortable" && "[--composer-banner-padding-block:--spacing(1.25)]",
         density === "spacious" && "px-3 [--composer-banner-padding-block:--spacing(3)]",
         width === "content" ? "w-fit max-w-full flex-none" : "@container",
+        // A full-width attached card takes the composer's 24px top, so the corner inside it is 20px;
+        // tabs and detached cards keep a 16px top and a 12px corner.
+        detached || width === "content"
+          ? "[--composer-banner-corner-top:var(--radius-xl)]"
+          : "[--composer-banner-corner-top:--spacing(5)]",
+        width === "content" && "before:rounded-t-2xl",
         // A corner button nests inside the banner's radius only when the padding
         // is tight; spacious padding already leaves the default radius concentric.
         // Joined cards have a square top, and only detached cards round the bottom.
         density !== "spacious" && [
           "[&>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-se-(--composer-banner-corner-top)",
           "[&>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-se-(--composer-banner-corner-top)",
-          "[&>:first-child>[data-composer-banner-row]:first-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-se-(--composer-banner-corner-top)",
+          // A clickable header row (question, stash) fills the top, so its top corners nest too.
+          "[&>[data-composer-banner-row]:first-child]:rounded-t-(--composer-banner-corner-top)",
+          "[&>:first-child>[data-composer-banner-row]:first-child]:rounded-t-(--composer-banner-corner-top)",
           "data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>[data-slot=button]:last-child]:rounded-ee-xl",
           "data-[composer-banner-surface=detached]:[&>[data-composer-banner-row]:only-child>[data-slot=composer-banner-actions]>:last-child>[data-slot=button]:last-of-type]:rounded-ee-xl",
         ],
@@ -142,6 +157,7 @@ function Root({
       )}
       data-slot="composer-banner"
       data-composer-banner-width={width}
+      detached={detached}
       variant={variant}
       {...props}
     />

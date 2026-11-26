@@ -1,8 +1,11 @@
-export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
+/** The built-in themes the mobile app offers. Clonk is web-only: its look is the web dot-field art. */
+export const MOBILE_BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
+
+export const BUILT_IN_THEME_IDS = [...MOBILE_BUILT_IN_THEME_IDS, "clonk"] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "t3-code";
 
-export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...BUILT_IN_THEME_IDS] as const;
+export const MOBILE_THEME_IDS = [MOBILE_DEFAULT_THEME_ID, ...MOBILE_BUILT_IN_THEME_IDS] as const;
 
 /** Reserve appearance keywords, built-ins, and legacy aliases so custom themes cannot capture stored preferences. */
 export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
@@ -24,6 +27,7 @@ export const UNPUBLISHABLE_THEME_IDS: ReadonlySet<string> = new Set([
 ]);
 
 export type BuiltInThemeId = (typeof BUILT_IN_THEME_IDS)[number];
+export type MobileBuiltInThemeId = (typeof MOBILE_BUILT_IN_THEME_IDS)[number];
 export type MobileThemeId = (typeof MOBILE_THEME_IDS)[number];
 export type ThemeAppearance = "light" | "dark";
 
@@ -910,12 +914,84 @@ export const IRIS_THEME: ThemeDefinition = {
   sidebarArtwork: true,
 };
 
+/** Near-black, cool gray text and a pale periwinkle action; web adds its dot-field art in index.css. */
+export const CLONK_THEME: ThemeDefinition = {
+  id: "clonk",
+  label: "Clonk",
+  appearance: "dark",
+  colors: {
+    canvas: "#0e0f13",
+    chrome: "#0e0f13",
+    toolbar: "#0e0f13",
+    toolbarForeground: "#e1e2f2",
+    toolbarBorder: "#202128",
+    toolbarControl: "#16171c",
+    toolbarControlForeground: "#e1e2f2",
+    toolbarControlHover: "#1e1f25",
+    surface: "#14151a",
+    surfaceRaised: "#16171c",
+    surfaceOverlay: "#1a1b21",
+    text: "#e1e2f2",
+    textMuted: "#9093ab",
+    border: "#24252c",
+    input: "#2c2d35",
+    focus: "#aab1ee",
+    accent: "#aab1ee",
+    accentForeground: "#101116",
+    secondary: "#1a1b21",
+    secondaryForeground: "#e1e2f2",
+    muted: "#18191e",
+    mutedForeground: "#9093ab",
+    placeholder: "#9093ab",
+    secondaryLabel: "#9093ab",
+    iconMuted: "#9093ab",
+    error: "#fb414a",
+    errorForeground: "#ff6467",
+    errorSurface: "#301214",
+    warning: "#fe9a00",
+    warningForeground: "#ffb900",
+    warningSurface: "#312108",
+    update: "#aab1ee",
+    updateForeground: "#c3c9f1",
+    updateSurface: "#1d1f33",
+    accentSurface: "#1e1f26",
+    accentSurfaceForeground: "#e1e2f2",
+    messageSurface: "#222228",
+    messageForeground: "#e1e2f2",
+    messageAction: "#c3c9f1",
+    messageActionForeground: "#101116",
+    messageActionHover: "#d3d7f6",
+    codeBackground: "#15161b",
+    codeForeground: "#e1e2f2",
+    searchMatchBackground: "#8c6c1f",
+    searchMatchForeground: "#f5f5f5",
+    searchMatchActiveBackground: "#eea52b",
+    searchMatchActiveForeground: "#21180a",
+    sidebar: "#0b0c0f",
+    sidebarForeground: "#e1e2f2",
+    sidebarMutedForeground: "#9a9db3",
+    sidebarControlSurface: "#121318",
+    sidebarRowHover: "#16171c",
+    sidebarRowActive: "#1c1d23",
+    sidebarRowSelected: "#191a20",
+    sidebarBorder: "#1a1b21",
+    terminalBackground: "#0e0f13",
+    terminalForeground: "#e1e2f2",
+    terminalCursor: "#c3c9f1",
+    terminalSelection: "#33364a",
+    terminalScrollbar: "#24252c",
+    terminalScrollbarHover: "#383a44",
+  },
+  // No light variant: Clonk is a dark look, so choosing it keeps the app dark.
+};
+
 export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,
   EMBER_THEME,
   IRIS_THEME,
+  CLONK_THEME,
 ];
 
 export function getThemeColorsForAppearance(
