@@ -27,6 +27,7 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     items: [
       "Romeo the pet now shows up as soon as Pets is on, sits bottom-right out of the way, and watches all your threads: he waves when one needs you and a small bubble says which (click it to open that thread).",
       "Calmer sidebar: thread rows from your other machines no longer get a colored stripe on the left, and the Phi status line above the message box is gone.",
+      "The message box no longer bounces while you type: it grows into the full box once when your message outgrows the slim bar, stays put while you fix a typo there, and slims back only after you delete about a word.",
     ],
   },
   {
