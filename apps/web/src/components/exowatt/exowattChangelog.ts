@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
+    items: [],
+  },
+  {
+    version: "0.1.10-exowatt.2246",
+    date: "2026-11-26",
+    upstream: "0.1.10",
     items: [
       "A new Clonk theme: a dark dotted backdrop with a soft haze behind the chat. Pick it in Settings › Customize › Colors & themes.",
       "A new Koi theme: an animated night pond of koi, ripples and lily pads drawn in dots and ASCII, fading to calm dark behind the chat. It pauses while P3 is in the background and holds still with Reduce Motion.",
