@@ -4,15 +4,17 @@
  * lives under the enabled branch, so a client that turns it off asks FluxBots nothing.
  */
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ExowattFluxbotsBot } from "@t3tools/contracts";
 import { BotIcon, PinIcon } from "lucide-react";
 
 import { useExowattFluxbotsStatus } from "../../hooks/useExowattFluxbots";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { deriveProjectIdentity } from "../../projectIdentity";
 import { exowattFluxbotsEnvironment } from "../../state/exowattFluxbots";
 import { useEnvironmentQuery } from "../../state/query";
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../CommandPalette.logic";
+import { ProjectMonogram } from "../ProjectMonogram";
 import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import { Badge } from "../ui/badge";
 import {
@@ -41,13 +43,42 @@ const STATUS_DOT: Record<ExowattBotStatusTone, string> = {
   idle: "bg-success",
 };
 
-export function ExowattBotStatusDot(props: { readonly status: string }) {
+export function ExowattBotStatusDot(props: {
+  readonly status: string;
+  readonly className?: string | undefined;
+}) {
   const tone = exowattBotStatusTone(props.status);
   return (
     <span
       aria-label={props.status.replace(/_/g, " ")}
-      className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[tone])}
+      className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[tone], props.className)}
     />
+  );
+}
+
+/** A bot's round avatar (its initials, in the colors project avatars use) with its status dot on the corner. */
+export function ExowattBotAvatar(props: {
+  readonly bot: Pick<ExowattFluxbotsBot, "name" | "status">;
+  readonly className?: string | undefined;
+}) {
+  const identity = deriveProjectIdentity(props.bot.name);
+  // A person-style initial ("O", "PT"), not the project monogram's first-and-last letter ("OE").
+  const initials = (props.bot.name.match(/[\p{L}\p{N}]+/gu) ?? [identity.monogram])
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0]!.toUpperCase())
+    .join("");
+  return (
+    <span className={cn("relative inline-flex size-5 shrink-0", props.className)}>
+      <ProjectMonogram
+        text={initials}
+        color={identity.color}
+        className="size-full [&>svg]:rounded-full"
+      />
+      <ExowattBotStatusDot
+        status={props.bot.status}
+        className="absolute -right-px -bottom-px ring-2 ring-sidebar"
+      />
+    </span>
   );
 }
 
@@ -136,11 +167,12 @@ function ExowattSidebarBotRows(props: { readonly environmentId: EnvironmentId })
       {rows.map(({ bot, attentionCount }) => (
         <SidebarMenuButton
           key={bot.id}
-          size="sm"
           isActive={pathname === `/bots/${bot.id}`}
+          // Thread rows' inset, gap and weight, so bots read as part of the same list.
+          className="gap-2 px-2.5 font-normal"
           render={<Link to="/bots/$botId" params={{ botId: bot.id }} />}
         >
-          <ExowattBotStatusDot status={bot.status} />
+          <ExowattBotAvatar bot={bot} />
           <span className="min-w-0 flex-1 truncate">{bot.name}</span>
           {attentionCount > 0 ? (
             <Badge size="sm" variant="warning" aria-label={`${attentionCount} waiting on you`}>

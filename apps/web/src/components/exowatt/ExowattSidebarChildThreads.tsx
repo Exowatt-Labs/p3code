@@ -77,14 +77,14 @@ export function ExowattSidebarChildChip(props: { readonly nesting: ExowattSideba
     >
       <ChevronRightIcon
         aria-hidden
-        className={cn("size-3 shrink-0 transition-transform", expanded && "rotate-90")}
+        className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")}
       />
       {summary.needsUser > 0 ? (
-        <ShieldQuestionIcon aria-hidden className="size-3 shrink-0" />
+        <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
       ) : summary.running > 0 ? (
-        <CircleDashedIcon aria-hidden className="size-3 shrink-0" />
+        <CircleDashedIcon aria-hidden className="size-3.5 shrink-0" />
       ) : (
-        <BotIcon aria-hidden className="size-3 shrink-0" />
+        <BotIcon aria-hidden className="size-3.5 shrink-0" />
       )}
       <span>+{summary.count}</span>
     </button>
@@ -209,7 +209,7 @@ export function ExowattSidebarChildList(props: {
                     status.className,
                   )}
                 >
-                  {StatusIcon ? <StatusIcon aria-hidden className="size-3 shrink-0" /> : null}
+                  {StatusIcon ? <StatusIcon aria-hidden className="size-3.5 shrink-0" /> : null}
                   <span role="status">{status.label}</span>
                 </span>
               ) : (
