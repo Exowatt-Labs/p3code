@@ -572,9 +572,7 @@ export const make = Effect.gen(function* () {
             url: environmentEndpointUrl(connection.httpBaseUrl, "/oauth/token"),
           })
           .pipe(
-            Effect.mapError(
-              proofError("Could not create the environment authorization proof."),
-            ),
+            Effect.mapError(proofError("Could not create the environment authorization proof.")),
           );
         const access = yield* exchangeRemoteDpopAccessToken({
           httpBaseUrl: connection.httpBaseUrl,
@@ -626,9 +624,7 @@ export const make = Effect.gen(function* () {
             signer
               .createProof(proof)
               .pipe(
-                Effect.mapError(
-                  proofError("Could not create the websocket authorization proof."),
-                ),
+                Effect.mapError(proofError("Could not create the websocket authorization proof.")),
               ),
           clientMetadata: presentation.metadata,
           connectionMethod: "direct",

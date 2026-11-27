@@ -573,6 +573,71 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect("slides a pairing-link bearer session once under 15 days remain", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const day = Duration.toMillis(Duration.days(1));
+      const issued = yield* sessions.issue({
+        method: "bearer-access-token",
+        subject: "one-time-token",
+      });
+      const start = issued.expiresAt.epochMilliseconds - 30 * day;
+
+      yield* TestClock.adjust(Duration.days(14));
+      expect((yield* sessions.verify(issued.token)).expiresAt?.epochMilliseconds).toBe(
+        issued.expiresAt.epochMilliseconds,
+      );
+
+      yield* TestClock.adjust(Duration.days(2));
+      expect((yield* sessions.verify(issued.token)).expiresAt?.epochMilliseconds).toBe(
+        start + 46 * day,
+      );
+
+      // Past the token's own exp, the slid row keeps it valid and slides again.
+      yield* TestClock.adjust(Duration.days(24));
+      expect((yield* sessions.verify(issued.token)).expiresAt?.epochMilliseconds).toBe(
+        start + 70 * day,
+      );
+      expect(
+        (yield* sessions.listActive()).find((s) => s.sessionId === issued.sessionId)?.expiresAt
+          .epochMilliseconds,
+      ).toBe(start + 70 * day);
+    }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
+  it.effect("never slides an expired, revoked or non-pairing session", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const pairing = { method: "bearer-access-token", subject: "one-time-token" } as const;
+      const idle = yield* sessions.issue(pairing);
+      const revoked = yield* sessions.issue(pairing);
+      const cli = yield* sessions.issue({
+        method: "bearer-access-token",
+        subject: "cli-issued-session",
+      });
+
+      yield* TestClock.adjust(Duration.days(20));
+      yield* sessions.revoke(revoked.sessionId);
+      expect((yield* Effect.flip(sessions.verify(revoked.token)))._tag).toBe(
+        "SessionTokenRevokedError",
+      );
+      expect((yield* sessions.verify(cli.token)).expiresAt?.epochMilliseconds).toBe(
+        cli.expiresAt.epochMilliseconds,
+      );
+
+      yield* TestClock.adjust(Duration.days(11));
+      expect((yield* Effect.flip(sessions.verify(idle.token)))._tag).toBe(
+        "SessionTokenExpiredError",
+      );
+      expect((yield* Effect.flip(sessions.verify(revoked.token)))._tag).toBe(
+        "SessionTokenRevokedError",
+      );
+      expect((yield* Effect.flip(sessions.verify(cli.token)))._tag).toBe(
+        "SessionTokenExpiredError",
+      );
+    }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
   it.effect("lists active sessions, tracks connectivity, and revokes other sessions", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

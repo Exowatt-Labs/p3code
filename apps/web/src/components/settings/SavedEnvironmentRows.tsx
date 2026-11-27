@@ -70,6 +70,7 @@ import {
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
+import { repairPairingHost } from "./ConnectionsSettings.logic";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 
 type SavedBackendListRowProps = {
@@ -78,6 +79,7 @@ type SavedBackendListRowProps = {
   onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   onRemove: (environment: EnvironmentPresentation) => void;
   onAddRoute: (environment: EnvironmentPresentation) => void;
+  onRepair: (environment: EnvironmentPresentation, host: string) => void;
 };
 
 function savedBackendStatus(environment: EnvironmentPresentation): {
@@ -120,6 +122,7 @@ export function SavedBackendListRow({
   onSetEnabled,
   onRemove,
   onAddRoute,
+  onRepair,
 }: SavedBackendListRowProps) {
   const [routesOpen, setRoutesOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
@@ -196,7 +199,14 @@ export function SavedBackendListRow({
     state: connectionState,
     relayOnly,
   } = useConnectionDiagnosis(environment);
-  const diagnosis = resumingServerUpdate ? null : currentDiagnosis;
+  const failureDiagnosis = resumingServerUpdate ? null : currentDiagnosis;
+  const repairHost = failureDiagnosis
+    ? repairPairingHost(environment.entry, connectionState.lastFailure)
+    : null;
+  const diagnosis =
+    failureDiagnosis && repairHost
+      ? { ...failureDiagnosis, headline: "Pairing expired" }
+      : failureDiagnosis;
   const prepared = usePreparedConnection(environmentId);
   const connectedTarget = isConnected && prepared._tag === "Some" ? prepared.value.target : null;
   const mcpUrl = environmentMcpUrl({
@@ -376,6 +386,11 @@ export function SavedBackendListRow({
             label={serverUpdateState.status === "failed" ? "Retry update" : "Update"}
           />
         )
+      ) : null}
+      {repairHost ? (
+        <Button size="xs" variant="outline" onClick={() => onRepair(environment, repairHost)}>
+          Re-pair
+        </Button>
       ) : null}
       {showUpdateAction ? (
         <ServerUpdateAction

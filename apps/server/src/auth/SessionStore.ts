@@ -480,6 +480,11 @@ export class SessionStore extends Context.Service<
 
 const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
+// exowatt: a bearer from a plain pairing link slides: once under this much is left, a use moves
+// its expiry a full TTL out. Upstream renews only DPoP pairings, so bearers paired before them
+// would all lapse 30 days in.
+const SLIDING_RENEW_BELOW = Duration.days(15);
+const PAIRING_LINK_SUBJECT = "one-time-token";
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 
 const SessionClaims = Schema.Struct({
@@ -872,7 +877,12 @@ const make = Effect.gen(function* () {
           expirationClaim: claims.exp,
         });
       }
-      if (claims.exp <= observedAt.epochMilliseconds) {
+      // A sliding token's own exp is its first deadline only; its row's expiry decides below.
+      const slides =
+        claims.method === "bearer-access-token" &&
+        claims.sub === PAIRING_LINK_SUBJECT &&
+        claims.plk !== 1;
+      if (!slides && claims.exp <= observedAt.epochMilliseconds) {
         return yield* new SessionTokenExpiredError({
           sessionId: claims.sid,
           expiresAt: expiresAt.value,
@@ -897,12 +907,42 @@ const make = Effect.gen(function* () {
         });
       }
 
+      let sessionExpiresAt = expiresAt.value;
+      if (slides) {
+        sessionExpiresAt = row.value.expiresAt;
+        const remaining = sessionExpiresAt.epochMilliseconds - observedAt.epochMilliseconds;
+        if (remaining <= 0) {
+          return yield* new SessionTokenExpiredError({
+            sessionId: claims.sid,
+            expiresAt: sessionExpiresAt,
+            observedAt,
+          });
+        }
+        if (remaining < Duration.toMillis(SLIDING_RENEW_BELOW)) {
+          const renewed = DateTime.add(observedAt, {
+            milliseconds: Duration.toMillis(DEFAULT_SESSION_TTL),
+          });
+          // The update skips revoked and expired rows; a failed write must not fail the request.
+          const extended = yield* authSessions
+            .extend({ sessionId: claims.sid, expiresAt: renewed, now: observedAt })
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not slide a pairing session's expiry.", {
+                  sessionId: claims.sid,
+                  cause,
+                }).pipe(Effect.as(false)),
+              ),
+            );
+          if (extended) sessionExpiresAt = renewed;
+        }
+      }
+
       return {
         sessionId: claims.sid,
         token,
         method: claims.method,
         client: toClientMetadata(row.value.client),
-        expiresAt: expiresAt.value,
+        expiresAt: sessionExpiresAt,
         subject: claims.sub,
         scopes: row.value.scopes,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),

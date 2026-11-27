@@ -1,4 +1,10 @@
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import {
+  type ConnectionAttemptError,
+  type ConnectionCatalogEntry,
+  connectionRoutes,
+} from "@t3tools/client-runtime/connection";
 
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
@@ -283,6 +289,33 @@ export function parseRemotePairingFields(input: {
     throw new Error("Enter a pairing code.");
   }
   return { host, pairingCode };
+}
+
+/**
+ * exowatt: the address to pair again with when the host refused this device's saved pairing
+ * (it expired or was revoked), or null when pairing again would not fix the failure.
+ */
+export function repairPairingHost(
+  entry: ConnectionCatalogEntry,
+  failure: ConnectionAttemptError | null,
+): string | null {
+  if (
+    failure?.reason !== "authentication" ||
+    failure.hop !== "server" ||
+    failure.via === "relay" ||
+    failure.failureCause === "clock_skew"
+  )
+    return null;
+  for (const route of connectionRoutes(entry)) {
+    const profile = Option.getOrNull(route.profile);
+    if (
+      profile?._tag === "BearerConnectionProfile" &&
+      profile.learned !== true &&
+      profile.authorization !== "t3-connect"
+    )
+      return profile.httpBaseUrl;
+  }
+  return null;
 }
 
 export function formatDesktopSshConnectionError(error: unknown): string {

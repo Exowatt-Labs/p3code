@@ -74,6 +74,7 @@ const sshHostSuggestionValue = (target: DesktopDiscoveredSshHost) =>
 export function AddEnvironmentDialog({
   open,
   routeTarget,
+  repairHost = null,
   error,
   savedEnvironments,
   onOpenChange,
@@ -81,6 +82,8 @@ export function AddEnvironmentDialog({
 }: {
   readonly open: boolean;
   readonly routeTarget: EnvironmentPresentation | null;
+  /** exowatt: pairs `routeTarget` again at this address after its host refused the old pairing. */
+  readonly repairHost?: string | null;
   readonly error: string | null;
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
   readonly onOpenChange: (open: boolean) => void;
@@ -122,6 +125,13 @@ export function AddEnvironmentDialog({
   const [sshHostSuggestionsOpen, setSshHostSuggestionsOpen] = useState(false);
   const highlightedSshHostRef = useRef<DesktopDiscoveredSshHost | undefined>(undefined);
   const [isAddingSavedBackend, setIsAddingSavedBackend] = useState(false);
+  const [prefilledHost, setPrefilledHost] = useState<string | null>(null);
+  if (open && repairHost !== null && repairHost !== prefilledHost) {
+    setPrefilledHost(repairHost);
+    setSavedBackendMode("remote");
+    setSavedBackendHost(repairHost);
+  }
+  const repairing = repairHost !== null && routeTarget !== null;
   const savedBackendSessionRef = useRef(0);
   const isSshDiscoveryActive = desktopBridge !== undefined && open && savedBackendMode === "ssh";
   const desktopSshHosts = useEnvironmentQuery(
@@ -154,6 +164,7 @@ export function AddEnvironmentDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       savedBackendSessionRef.current += 1;
+      setPrefilledHost(null);
       setSavedBackendMode("remote");
       setSavedBackendHost("");
       setSavedBackendPairingCode("");
@@ -254,17 +265,23 @@ export function AddEnvironmentDialog({
 
     handleOpenChange(false);
     toastManager.add(
-      routeTarget
+      repairing
         ? {
             type: "success",
-            title: "Route added",
-            description: `${routeTarget.label} now has another way to connect.`,
+            title: "Paired again",
+            description: `${routeTarget.label} accepts this device again.`,
           }
-        : {
-            type: "success",
-            title: "Backend added",
-            description: "The environment is saved and will reconnect on app startup.",
-          },
+        : routeTarget
+          ? {
+              type: "success",
+              title: "Route added",
+              description: `${routeTarget.label} now has another way to connect.`,
+            }
+          : {
+              type: "success",
+              title: "Backend added",
+              description: "The environment is saved and will reconnect on app startup.",
+            },
     );
     setIsAddingSavedBackend(false);
   };
@@ -483,7 +500,13 @@ export function AddEnvironmentDialog({
         onClick={() => void handleAddSavedBackend()}
       >
         <PlusIcon className="size-3.5" />
-        {isAddingSavedBackend ? "Adding…" : routeTarget ? "Add route" : "Add environment"}
+        {isAddingSavedBackend
+          ? "Adding…"
+          : repairing
+            ? "Pair again"
+            : routeTarget
+              ? "Add route"
+              : "Add environment"}
       </Button>
     </div>
   );
@@ -632,12 +655,18 @@ export function AddEnvironmentDialog({
       <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
-            {routeTarget ? `Add a route to ${routeTarget.label}` : "Add Environment"}
+            {repairing
+              ? `Pair ${routeTarget.label} again`
+              : routeTarget
+                ? `Add a route to ${routeTarget.label}`
+                : "Add Environment"}
           </DialogTitle>
           <DialogDescription>
-            {routeTarget
-              ? "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine."
-              : "Pair another environment to this client."}
+            {repairing
+              ? `${routeTarget.label} no longer accepts this device's pairing. Run \`t3 pair\` there and enter the new code. This replaces the old pairing.`
+              : routeTarget
+                ? "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine."
+                : "Pair another environment to this client."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

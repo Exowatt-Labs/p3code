@@ -1,9 +1,17 @@
+import {
+  BearerConnectionProfile,
+  BearerConnectionTarget,
+  ConnectionBlockedError,
+  RelayConnectionTarget,
+} from "@t3tools/client-runtime/connection";
 import { type DesktopWslState, EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   applyWslEnableSelection,
   isServerNetworkAccessible,
   parseManualDesktopSshTarget,
+  repairPairingHost,
   resolveAccessEnvironmentId,
   resolveTailscaleServeBaseUrl,
   selectQrEndpointOption,
@@ -222,5 +230,52 @@ describe("isServerNetworkAccessible", () => {
     { authPolicy: null, directEndpoints: served, expected: false },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
+  });
+});
+
+describe("repairPairingHost", () => {
+  const environmentId = EnvironmentId.make("devbox");
+  const base = { environmentId, label: "devbox", connectionId: "bearer:devbox" };
+  const paired = {
+    target: new BearerConnectionTarget(base),
+    profile: Option.some(
+      new BearerConnectionProfile({
+        ...base,
+        httpBaseUrl: "http://devbox.tail.ts.net:3773/",
+        wsBaseUrl: "ws://devbox.tail.ts.net:3773/",
+      }),
+    ),
+    enabled: true,
+  };
+  const refused = (fields: Partial<ConstructorParameters<typeof ConnectionBlockedError>[0]>) =>
+    new ConnectionBlockedError({
+      reason: "authentication",
+      detail: "The environment credential is invalid.",
+      hop: "server",
+      via: "direct",
+      ...fields,
+    });
+
+  it("offers the paired address when the host refuses the saved pairing", () => {
+    expect(repairPairingHost(paired, refused({}))).toBe("http://devbox.tail.ts.net:3773/");
+  });
+
+  it.each([
+    ["no failure", paired, null],
+    ["a missing scope", paired, refused({ reason: "permission" })],
+    ["a T3 Connect sign-in", paired, refused({ hop: "relay" })],
+    ["a refusal over the relay", paired, refused({ via: "relay" })],
+    ["a clock off on either side", paired, refused({ failureCause: "clock_skew" })],
+    [
+      "an environment with only a relay route",
+      {
+        target: new RelayConnectionTarget({ environmentId, label: "devbox" }),
+        profile: Option.none(),
+        enabled: true,
+      },
+      refused({}),
+    ],
+  ])("offers nothing for %s", (_name, entry, failure) => {
+    expect(repairPairingHost(entry, failure)).toBeNull();
   });
 });

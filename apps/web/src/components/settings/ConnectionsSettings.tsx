@@ -417,11 +417,20 @@ function ConnectionsSettingsContent({
   const [isRevokingOtherDesktopClients, setIsRevokingOtherDesktopClients] = useState(false);
   const [addBackendDialogOpen, setAddBackendDialogOpen] = useState(false);
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
+  // exowatt: the address a refused pairing pairs again with, prefilled in the dialog.
+  const [repairHost, setRepairHost] = useState<string | null>(null);
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
+  const openRouteDialog = (target: EnvironmentPresentation, host: string | null) => {
+    setRouteTarget(target);
+    setRepairHost(host);
+    setSavedBackendError(null);
+    setAddBackendDialogOpen(true);
+  };
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
     if (open) {
       setRouteTarget(null);
+      setRepairHost(null);
     } else {
       setSavedBackendError(null);
     }
@@ -1778,6 +1787,7 @@ function ConnectionsSettingsContent({
             <AddEnvironmentDialog
               open={addBackendDialogOpen}
               routeTarget={routeTarget}
+              repairHost={repairHost}
               error={savedBackendError}
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}
@@ -1794,11 +1804,8 @@ function ConnectionsSettingsContent({
             removingEnvironmentId={removingSavedEnvironmentId}
             onSetEnabled={handleSetSavedBackendEnabled}
             onRemove={handleRemoveSavedBackend}
-            onAddRoute={(target) => {
-              setRouteTarget(target);
-              setSavedBackendError(null);
-              setAddBackendDialogOpen(true);
-            }}
+            onAddRoute={(target) => openRouteDialog(target, null)}
+            onRepair={openRouteDialog}
           />
         ))}
         <CloudRemoteEnvironmentRows

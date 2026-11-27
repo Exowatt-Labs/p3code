@@ -42,6 +42,7 @@ vi.mock(import("~/state/server"), async (original) => ({
 }));
 
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
+import type { EnvironmentPresentation } from "~/state/environments";
 
 function Owner() {
   const [open, setOpen] = useState(false);
@@ -95,6 +96,30 @@ describe("AddEnvironmentDialog", () => {
     expect(mocks.connectSshEnvironment).toHaveBeenCalledOnce();
 
     await expectDefaultModeAfterReopen();
+  });
+
+  it("pairs a refused environment again at its saved address", async () => {
+    using _bridge = setup();
+    const devbox = { environmentId: "devbox", label: "devbox", relayManaged: false };
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AddEnvironmentDialog
+          open
+          routeTarget={devbox as unknown as EnvironmentPresentation}
+          repairHost="http://devbox.tail.ts.net:3773/"
+          error={null}
+          savedEnvironments={[]}
+          onOpenChange={() => {}}
+          onErrorChange={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    await expect.element(page.getByRole("heading", { name: "Pair devbox again" })).toBeVisible();
+    await expect
+      .element(page.getByPlaceholder("backend.example.com"))
+      .toHaveValue("http://devbox.tail.ts.net:3773/");
+    await expect.element(page.getByRole("button", { name: "Pair again" })).toBeEnabled();
   });
 
   it("clears the form after dismissing it on SSH", async () => {

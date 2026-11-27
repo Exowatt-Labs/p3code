@@ -6,11 +6,7 @@ import {
 import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  isHostCredentialRefusal,
-  mapManagedRelayError,
-  mapRemoteDpopEnvironmentError,
-} from "./errors.ts";
+import { mapManagedRelayError, mapRemoteDpopEnvironmentError } from "./errors.ts";
 import { DPOP_UNKNOWN_HINT } from "../relay/errorPresentation.ts";
 import { ManagedRelayRequestFailedError } from "../relay/managedRelay.ts";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
@@ -121,6 +117,5 @@ describe("mapRemoteDpopEnvironmentError", () => {
       "direct",
     );
     expect(mapped).toMatchObject({ via: "direct", failureCause: "clock_skew" });
-    expect(isHostCredentialRefusal(mapped)).toBe(false);
   });
 });
