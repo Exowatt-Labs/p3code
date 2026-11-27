@@ -12,6 +12,24 @@ export interface PiCompactCommand {
   readonly customInstructions?: string;
 }
 
+/** The fields of a turn message that say who wrote it. */
+export interface PiPromptAuthorSource {
+  readonly createdBy: "user" | "agent" | "system";
+  readonly scheduledTaskId?: string | undefined;
+  readonly senderThreadId?: string | undefined;
+}
+
+/**
+ * RPC `author` for a prompt: "human" only for a person typing in this thread. Messages from
+ * another thread, scheduled tasks, or agents are "agent", so phi's Feads-off guard ignores
+ * trigger phrases a forwarded brief quotes. Builds without the field ignore it.
+ */
+export function piPromptAuthor(message: PiPromptAuthorSource): "human" | "agent" {
+  if (message.createdBy !== "user") return "agent";
+  if (message.senderThreadId !== undefined || message.scheduledTaskId !== undefined) return "agent";
+  return "human";
+}
+
 export function parsePiCompactCommand(text: string): PiCompactCommand | null {
   const trimmed = text.trim();
   if (trimmed === "/compact") return {};

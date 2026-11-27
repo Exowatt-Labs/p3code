@@ -1,6 +1,15 @@
 import { expect, it } from "@effect/vitest";
 
-import { parsePiDiscoveredCommands } from "./commands.ts";
+import { parsePiDiscoveredCommands, piPromptAuthor } from "./commands.ts";
+
+it("marks only a person typing in this thread as the prompt's human author", () => {
+  expect(piPromptAuthor({ createdBy: "user" })).toBe("human");
+  expect(piPromptAuthor({ createdBy: "agent" })).toBe("agent");
+  expect(piPromptAuthor({ createdBy: "system" })).toBe("agent");
+  // thread_send / thread_forward from another thread, and scheduled-task prompts.
+  expect(piPromptAuthor({ createdBy: "user", senderThreadId: "thread:other" })).toBe("agent");
+  expect(piPromptAuthor({ createdBy: "user", scheduledTaskId: "task:daily" })).toBe("agent");
+});
 
 it("maps current Pi skill metadata to T3's user and project skill scopes", () => {
   expect(

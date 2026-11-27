@@ -1095,6 +1095,7 @@ describe("PiAdapterV2", () => {
       const prompt = yield* fake.takeRequest("prompt");
       assert.include(String(prompt["message"]), path);
       assert.deepEqual(prompt["images"], [{ type: "image", data: "AQID", mimeType: "image/png" }]);
+      assert.equal(prompt["author"], "human");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

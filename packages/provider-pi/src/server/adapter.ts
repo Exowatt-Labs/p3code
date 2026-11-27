@@ -50,7 +50,7 @@ import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { parsePiCompactCommand, type PiCompactCommand } from "./commands.ts";
+import { parsePiCompactCommand, piPromptAuthor, type PiCompactCommand } from "./commands.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -4233,6 +4233,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                       type: "prompt",
                       message: payload.message,
                       streamingBehavior: "steer",
+                      author: piPromptAuthor(turnInput.message),
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },
                   });
@@ -4337,6 +4338,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
                       type: "prompt",
                       message: payload.message,
                       streamingBehavior: "steer",
+                      author: piPromptAuthor(steerInput.message),
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
                     },
                   });
