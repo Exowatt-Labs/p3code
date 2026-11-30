@@ -232,7 +232,9 @@ export function useComposerRestingTransition(
           ?.style.setProperty("--chat-composer-radius", "1.5rem");
       }
 
-      if (overlay && overlayHeight !== null) {
+      // A new thread's overlay fills the pane and centers the composer; pinning it to flex-end would
+      // drop the composer to the bottom for the whole morph. Nothing scrolls behind it to hold.
+      if (overlay && overlayHeight !== null && !overlay.hasAttribute("data-draft-hero")) {
         overlay.style.height = `${String(overlayHeight + shrinkHeld)}px`;
         overlay.style.display = "flex";
         overlay.style.flexDirection = "column";

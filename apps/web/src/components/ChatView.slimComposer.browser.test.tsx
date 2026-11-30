@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -10,9 +11,11 @@ import { AppRoot } from "~/AppRoot";
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
+  PROJECT_ID,
   emitThreadEvent,
   installFakeEnvironment,
   threadWithHistory,
@@ -177,6 +180,48 @@ it("typing across the slim row's edge grows the pill into the card once, and fix
   expect(deleting.switches).toEqual(["slim"]);
   expect(deleting.heights).toHaveLength(1);
   expect(deleting.heights[0]!.at(-1)).toBe(pillHeight);
+});
+
+it("on a new thread, the centered pill grows into the card in place instead of dropping to the bottom", async () => {
+  await page.viewport(1400, 900);
+  using _environment = installFakeEnvironment([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-slim-hero");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId);
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  // The shell snapshot has arrived once the sidebar lists the project.
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await vi.waitFor(() => expect(isSlim()).toBe(true));
+  await userEvent.click(page.getByTestId("composer-editor"));
+  const card = document.querySelector<HTMLElement>("[data-chat-composer-main-surface]")!;
+
+  const sentence =
+    "Can you look at why the deploy job keeps timing out on the staging cluster and also check whether the retry logic handles partial chunk failures and then tell me";
+  // Key by key, so the morph is still running when the prompt outgrows the pill.
+  for (let typed = 0; isSlim() && typed < sentence.length; typed += 1) {
+    await userEvent.keyboard(sentence[typed]!);
+  }
+  expect(isSlim()).toBe(false);
+  // Steps the paused morph through its 240ms, recording where the card sits each step.
+  await vi.waitFor(() => expect(card.getAnimations({ subtree: true }).length).toBeGreaterThan(0));
+  const animations = card.getAnimations({ subtree: true });
+  for (const animation of animations) animation.pause();
+  const bottoms: number[] = [];
+  for (const time of [0, 60, 120, 180, 239]) {
+    for (const animation of animations) animation.currentTime = time;
+    bottoms.push(card.getBoundingClientRect().bottom);
+  }
+  for (const animation of animations) animation.finish();
+  await vi.waitFor(() => expect(card.getAnimations({ subtree: true })).toEqual([]));
+  // The card grows out from the middle of the pane: it never sits lower than where it settles.
+  expect(Math.max(...bottoms)).toBeLessThanOrEqual(card.getBoundingClientRect().bottom + 1);
 });
 
 /** The height animations started on the composer card while `run` runs. */
