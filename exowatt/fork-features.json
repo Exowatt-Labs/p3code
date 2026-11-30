@@ -115,15 +115,15 @@
     },
     {
       "id": "sidebar-thread-rows",
-      "title": "Sidebar thread rows: subagent children, relationship chip, compact lead",
+      "title": "Sidebar thread rows: thread icon lead, subagent children, origin in the tooltip",
       "anchors": [
         {
           "file": "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
           "contains": [
+            "<ExowattThreadIcon",
             "<ExowattSidebarChildChip",
             "<ExowattSidebarChildList",
-            "<ExowattSidebarRelationshipChip",
-            "<ExowattSidebarCompactLead"
+            "origin={props.exowattOrigin}"
           ]
         }
       ]
@@ -383,6 +383,12 @@
     }
   ],
   "retired": [
+    {
+      "id": "sidebar-row-meta",
+      "title": "Sidebar row clutter: card rows, project avatar, provider/harness lead, PR badge, terminal icon, \"via\" chip and \"+N\" count (details moved to the hover tooltip)",
+      "retiredBy": "#369",
+      "decidedBy": "Collin Rijock"
+    },
     {
       "id": "sidebar-footer-whats-new",
       "title": "What's new / Settings / version buttons in the sidebar footer (moved to the palette's P3 Code menu and Settings › About)",

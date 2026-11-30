@@ -246,10 +246,11 @@ html[data-exowatt-sidebar-density="compact"] [data-sidebar="menu"] {
   gap: 0.125rem;
 }
 
-/* Compact rows use a single 28px line, including live and pinned threads.
+/* Compact rows start at 28px and grow when a title wraps to its second line.
    Retain a one-pixel list gap and trim project/shelf header spacing. */
 html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid="sidebar-row-slim"] {
-  height: 1.75rem;
+  min-height: 1.75rem;
+  padding-block: 0.25rem;
   gap: 0.5rem;
 }
 
@@ -263,10 +264,6 @@ html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-exowatt-pr
 
 html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-exowatt-sidebar-project-section] button[draggable] {
   margin-top: 0.375rem;
-}
-
-html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-exowatt-compact-row] [data-exowatt-relationship-chip] {
-  max-width: 4rem;
 }
 
 html[data-exowatt-sidebar-density="compact"] [data-app-sidebar] [data-testid$="-shelf-toggle"],

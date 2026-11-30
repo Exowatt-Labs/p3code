@@ -268,10 +268,6 @@ import { ExowattSidebarProjectSectionHeader } from "./exowatt/ExowattSidebarProj
 import { EXOWATT_SIDEBAR_OTHER_SECTION_KEY } from "./exowatt/exowattSidebarSections";
 import { ExowattSidebarProjectShelfHeader } from "./exowatt/ExowattSidebarProjectShelfHeader";
 import { useExowattSidebarProjects } from "./exowatt/useExowattSidebarProjects";
-import {
-  resolveExowattSidebarRowProjectPrefix,
-  resolveExowattSidebarRowVariant,
-} from "./exowatt/exowattSidebarDensity";
 // exowatt: P3 sidebar sort, filters and nested subagents.
 import { type ExowattSidebarView, useExowattSidebarView } from "./exowatt/useExowattSidebarView";
 import { exowattShowsActiveChild } from "./exowatt/exowattSidebarNesting";
@@ -1080,7 +1076,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const reorderProjects = useUiStateStore((store) => store.reorderProjects);
   const exowattProjectSort = useClientSettings((s) => s["exowatt.sidebarProjectSort"]);
-  const exowattDensity = useClientSettings((s) => s["exowatt.sidebarDensity"]);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
     settleThread,
@@ -3629,12 +3624,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         const threadKey = scopedThreadKey(
                           scopeThreadRef(thread.environmentId, thread.id),
                         );
-                        // exowatt: P3 density picks card/slim; upstream's folder rows keep their own.
+                        // exowatt: every P3 row is the slim row; upstream's folder rows keep their own.
                         const rowVariant = folderRow
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
-                          : resolveExowattSidebarRowVariant(section, exowattDensity);
+                          : "slim";
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -3658,16 +3653,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 ? `shelf:${section}`
                                 : undefined)
                             }
-                            exowattCompact={exowattDensity === "compact" && folderRow === undefined}
-                            exowattProjectPrefix={resolveExowattSidebarRowProjectPrefix({
-                              density: exowattDensity,
-                              grouped: exowattProjects.grouped || folderRow !== undefined,
-                              scopedToOneProject: scopedProjectKeys !== null,
-                              projectTitle:
-                                projectDisplayNameByKey.get(
-                                  `${thread.environmentId}:${thread.projectId}`,
-                                ) ?? null,
-                            })}
                             variantAction={
                               section === "snoozed"
                                 ? "unsnooze"
@@ -3713,7 +3698,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             jumpLabel={
                               showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null
                             }
-                            currentEnvironmentId={primaryEnvironmentId}
                             environmentLabel={
                               environmentLabelById.get(thread.environmentId) ?? null
                             }
