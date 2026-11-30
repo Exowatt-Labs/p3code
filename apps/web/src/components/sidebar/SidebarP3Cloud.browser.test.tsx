@@ -78,18 +78,12 @@ const row = () => (
   </SidebarProvider>
 );
 
-it("starts the one-click sign-in from the row, in place, and opens the browser", async () => {
+it("hides the row while signed out; sign-in lives in Settings", async () => {
   setup({ phase: "signed-out" });
   await using screen = await render(row(), { router: "/" });
 
-  await screen.getByRole("button", { name: /Click to connect to a P3 Cloud/ }).click();
-
-  await vi.waitFor(() => expect(state.openExternal).toHaveBeenCalledWith(AUTHORIZE_URL));
-  expect(state.start).toHaveBeenCalledWith({
-    environmentId: "primary",
-    input: { loopback: true },
-  });
-  expect(screen.router?.state.location.pathname).toBe("/");
+  await expect.element(screen.getByRole("button", { name: /P3 Cloud/ })).not.toBeInTheDocument();
+  expect(state.start).not.toHaveBeenCalled();
 });
 
 it("says to finish in the browser, reopens it, and cancels from the row", async () => {

@@ -3,29 +3,21 @@ import { ClockIcon, UserRoundIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
-import {
-  LOCAL_NETWORK_HINT,
-  localNetworkAdvice,
-  openInBrowser,
-  slowStartMessage,
-  useOrgSignIn,
-  useSlowStart,
-} from "../OrgSignIn";
+import { openInBrowser, slowStartMessage, useOrgSignIn, useSlowStart } from "../OrgSignIn";
 import { Button } from "../ui/button";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
-import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { type P3CloudProfile, resolveP3CloudProfile } from "./p3Cloud.logic";
 
-const CONNECT_LABEL = "Click to connect to a P3 Cloud";
 const WAITING_LABEL = "Finish in your browser";
 
 type OrgSignInView = NonNullable<ReturnType<typeof useOrgSignIn>>;
 
 /**
- * exowatt: the footer's P3 Cloud row. Signed out, it starts sign-in and shows its progress in
- * place (Cancel while the browser is open); signed in, it opens Settings › Sharing & access.
+ * exowatt: the footer's P3 Cloud row. Signed out it is hidden (sign-in lives in Settings ›
+ * Sharing & access); while signing in it shows progress (Cancel while the browser is open); signed
+ * in, it opens those settings.
  */
 export function SidebarP3Cloud() {
   const view = useOrgSignIn();
@@ -33,31 +25,14 @@ export function SidebarP3Cloud() {
   const { isMobile, setOpenMobile } = useSidebar();
   const profile = resolveP3CloudProfile(view?.status ?? null);
   if (view === null || profile === null) return null;
+  if (profile.kind === "signed-out" && !view.starting) return null;
 
   const openSettings = () => {
     if (isMobile) setOpenMobile(false);
     void navigate({ to: "/settings/access" });
   };
-  const signIn = async () => {
-    const failure = await view.signIn();
-    if (failure === null) return;
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: failure.unreachable
-          ? `P3 couldn't reach ${view.organization}'s sign-in server`
-          : "Could not connect to P3 Cloud",
-        description: failure.unreachable
-          ? LOCAL_NETWORK_HINT
-            ? `${localNetworkAdvice} Then try again.`
-            : "Check your connection, then try again."
-          : failure.text,
-      }),
-    );
-  };
   const handleClick = () => {
-    if (profile.kind === "signed-out") void signIn();
-    else if (profile.kind === "waiting") {
+    if (profile.kind === "waiting") {
       if (view.status.verifyUrl) openInBrowser(view.status.verifyUrl);
     } else openSettings();
   };
@@ -108,7 +83,7 @@ export function SidebarP3Cloud() {
 function rowLabel(profile: P3CloudProfile): string {
   switch (profile.kind) {
     case "signed-out":
-      return CONNECT_LABEL;
+      return "Connecting to P3 Cloud…";
     case "waiting":
       return WAITING_LABEL;
     case "setting-up":
