@@ -386,7 +386,7 @@
     {
       "id": "sidebar-row-meta",
       "title": "Sidebar row clutter: card rows, project avatar, provider/harness lead, PR badge, terminal icon, \"via\" chip and \"+N\" count (details moved to the hover tooltip)",
-      "retiredBy": "exowatt/sidebar-row-cleanup",
+      "retiredBy": "#369",
       "decidedBy": "Collin Rijock"
     },
     {
