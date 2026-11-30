@@ -21,10 +21,7 @@ import {
   resolveThreadActivityTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
-import {
-  formatWorkingDurationLabel,
-  resolveThreadProviderStack,
-} from "@t3tools/client-runtime/state/models";
+import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
@@ -123,15 +120,14 @@ import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger }
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
-// exowatt: P3 row additions (compact density, nested subagents, lineage provenance).
-import { ExowattSidebarCompactLead } from "../exowatt/ExowattSidebarCompactLead";
+// exowatt: P3 row additions (thread icon lead, nested subagents, lineage provenance).
+import { ExowattThreadIcon, type ExowattThreadIconStatus } from "../exowatt/ExowattThreadIcon";
 import { exowattCompactPullRequestCount } from "../exowatt/exowattSidebarDensity";
 import {
   ExowattSidebarChildChip,
   ExowattSidebarChildList,
   type ExowattSidebarRowNesting,
 } from "../exowatt/ExowattSidebarChildThreads";
-import { ExowattSidebarRelationshipChip } from "../exowatt/ExowattSidebarRelationshipChip";
 import type { ExowattSidebarOrigin } from "../exowatt/exowattSidebarProvenance";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -196,56 +192,6 @@ function terminalProcessLabel(count: number): string {
   return `${count} terminal ${count === 1 ? "process" : "processes"} running`;
 }
 
-function SidebarProviderStack(props: {
-  thread: SidebarThreadSummary;
-  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
-  /** Row-leading slot: the glyphs take the 16px leading-icon size. */
-  lead?: boolean;
-}) {
-  const stack = resolveThreadProviderStack(props.thread);
-  const currentInstanceId = stack[stack.length - 1]!;
-  const currentEntry = props.providerEntryByInstanceId.get(currentInstanceId) ?? null;
-  if (currentEntry === null) return null;
-  const showInstanceBadge = shouldShowInstanceBadge(
-    currentEntry,
-    props.providerEntryByInstanceId.values(),
-  );
-  const current = (
-    <ProviderInstanceIcon
-      driverKind={currentEntry.driverKind}
-      displayName={currentEntry.displayName}
-      accentColor={currentEntry.accentColor}
-      acpRegistryAgentId={currentEntry.acpRegistryAgentId}
-      acpRegistryIconUrl={currentEntry.acpRegistryIconUrl}
-      showBadge={showInstanceBadge}
-      size="compact"
-      iconClassName={cn("opacity-60", props.lead && "size-4")}
-    />
-  );
-  if (stack.length === 1) {
-    return <span className="inline-flex shrink-0 items-center">{current}</span>;
-  }
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1.5">
-      {stack.slice(0, -1).map((instanceId) => {
-        const entry = props.providerEntryByInstanceId.get(instanceId);
-        if (entry === undefined) return null;
-        return (
-          <ProviderInstanceIcon
-            key={instanceId}
-            driverKind={entry.driverKind}
-            displayName={entry.displayName}
-            acpRegistryAgentId={entry.acpRegistryAgentId}
-            acpRegistryIconUrl={entry.acpRegistryIconUrl}
-            iconClassName={cn("opacity-35 grayscale", props.lead ? "size-4" : "size-3")}
-          />
-        );
-      })}
-      <span className="relative z-10 inline-flex items-center">{current}</span>
-    </span>
-  );
-}
-
 function SidebarThreadTooltip({
   thread,
   project,
@@ -261,9 +207,12 @@ function SidebarThreadTooltip({
   terminalStatus,
   terminalProcessCount,
   compactPullRequestCount,
+  origin,
 }: {
   thread: SidebarThreadSummary;
   compactPullRequestCount?: number | undefined;
+  // exowatt: the row no longer carries the "via" chip, so its origin is named here.
+  origin?: ExowattSidebarOrigin | undefined;
   project: ProjectFaviconProject | null;
   projectDisplayName: string | null;
   environmentLabel: string | null;
@@ -324,6 +273,11 @@ function SidebarThreadTooltip({
         {compactPullRequestCount !== undefined && compactPullRequestCount > 0 ? (
           <div className="text-foreground/75">
             {compactPullRequestCount} pull request{compactPullRequestCount === 1 ? "" : "s"}
+          </div>
+        ) : null}
+        {origin ? (
+          <div className="min-w-0 truncate text-foreground/75">
+            via {origin.title ?? "another thread"}
           </div>
         ) : null}
         {branchMismatch ? (
@@ -574,8 +528,6 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's branch and PR line under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   navigationParent?: string | undefined;
-  exowattCompact: boolean;
-  exowattProjectPrefix: string | null;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -595,7 +547,6 @@ type SidebarThreadRowProps = {
   isRouteThread: boolean;
   openPullRequestsInRightPanel: boolean;
   jumpLabel: string | null;
-  currentEnvironmentId: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
   scratchMachineLabel: string | null;
@@ -843,6 +794,27 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         }
                       : null;
   const isWokeStatus = topStatus?.icon === "woke";
+  // exowatt: the thread icon's status light is the row's one status glyph; a state that
+  // needs the person also names itself in the time slot.
+  const planReady = resolveThreadStatusPill({ thread })?.label === "Plan Ready";
+  const iconStatus: ExowattThreadIconStatus = planReady
+    ? "plan"
+    : status === "approval"
+      ? "approval"
+      : status === "input" || status === "request"
+        ? "input"
+        : status === "preparing" || status === "working"
+          ? "working"
+          : status === "failed" || status === "limited"
+            ? status
+            : isUnread
+              ? "done"
+              : "idle";
+  const needsYouLabel = planReady
+    ? { label: "Plan ready", className: "text-warning-foreground" }
+    : topStatus !== null && (status === "approval" || status === "input" || status === "request")
+      ? topStatus
+      : null;
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -864,7 +836,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
     : thread.modelSelection.model;
 
-  const isRemote = thread.environmentId !== props.currentEnvironmentId;
   const showsScratchMachine = !checkoutThread.branch && props.scratchMachineLabel !== null;
 
   const detailsTooltip = (
@@ -882,11 +853,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
-      compactPullRequestCount={
-        props.exowattCompact
-          ? exowattCompactPullRequestCount(thread, pr || currentLinkedPr ? 1 : 0)
-          : undefined
-      }
+      compactPullRequestCount={exowattCompactPullRequestCount(
+        thread,
+        pr || currentLinkedPr ? 1 : 0,
+      )}
+      origin={props.exowattOrigin}
     />
   );
 
@@ -1096,7 +1067,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   : "text-foreground",
             )
           : cn(
-              "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
+              // exowatt: titles wrap to two lines instead of truncating.
+              "line-clamp-2 wrap-break-word group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
               shouldRecede
                 ? "text-secondary-label"
                 : props.isActive || isWoke || status === "input" || status === "request"
@@ -1192,12 +1164,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     )
   ) : null;
 
-  const remoteMachineIcon =
-    isRemote && !showsScratchMachine ? (
-      <span className="inline-flex shrink-0 items-center text-sidebar-muted-foreground/70">
-        <EnvironmentMachineIcon aria-hidden kind={props.environmentMachine} className="size-3.5" />
-      </span>
-    ) : null;
   const diff = latestRunDiff(thread);
   // Only the trailing icons would remain, so the row moves them to the title line instead.
   const metaLineEmpty =
@@ -1205,10 +1171,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     !showsScratchMachine &&
     prBadge === null &&
     diff === null &&
-    runningTerminalIds.length === 0 &&
-    // exowatt: the "+N" chip and the "via" chip sit on the meta line.
-    props.exowattNesting === undefined &&
-    props.exowattOrigin === undefined;
+    runningTerminalIds.length === 0;
   const metaLine = metaLineEmpty ? null : (
     <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
       {checkoutThread.branch ? (
@@ -1230,9 +1193,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       ) : (
         <span className="flex-1" />
       )}
-      {/* exowatt: nested subagents and lineage provenance. */}
-      {props.exowattNesting ? <ExowattSidebarChildChip nesting={props.exowattNesting} /> : null}
-      <ExowattSidebarRelationshipChip origin={props.exowattOrigin} onNavigate={onThreadActivate} />
       {terminalStatusIcon}
       {prBadge}
       {diff ? (
@@ -1241,26 +1201,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <span className="text-diff-deletion-foreground">−{formatDiffCount(diff.deletions)}</span>
         </span>
       ) : null}
-      <span
-        aria-hidden
-        className="pointer-events-none ml-auto inline-flex shrink-0 items-center gap-1"
-      >
-        {remoteMachineIcon}
-        <SidebarProviderStack
-          thread={thread}
-          providerEntryByInstanceId={props.providerEntryByInstanceId}
-        />
-      </span>
     </div>
   );
-  const titleLineIcons = metaLineEmpty ? (
-    <span aria-hidden className="inline-flex shrink-0 items-center gap-1">
-      {remoteMachineIcon}
-      <SidebarProviderStack
-        thread={thread}
-        providerEntryByInstanceId={props.providerEntryByInstanceId}
-      />
-    </span>
+  // exowatt: nested subagents' disclosure (rides the title line in every variant).
+  const childChip = props.exowattNesting ? (
+    <ExowattSidebarChildChip nesting={props.exowattNesting} />
   ) : null;
 
   if (variant !== "card") {
@@ -1289,13 +1234,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 aria-label={accessibility.label}
                 aria-current={accessibility.current}
                 data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
-                data-exowatt-compact-row={props.exowattCompact || undefined}
                 aria-busy={isRegeneratingTitle || undefined}
                 className={cn(
                   rowSurfaceClassName,
                   multiline
                     ? "flex flex-col justify-center px-2.5 py-1.5"
-                    : "flex h-9 items-center gap-2.5 px-2.5",
+                    : // exowatt: a wrapped title grows the row; its first line stays aligned with the lead.
+                      "flex min-h-9 items-start gap-2.5 px-2.5 py-2",
                   // Lines titles up with the folder name, past its chevron and icon.
                   inFolder && "ps-9",
                 )}
@@ -1308,192 +1253,161 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           >
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-              {inFolder ? null : props.exowattCompact ? (
-                <ExowattSidebarCompactLead
-                  status={topStatus}
-                  planReady={resolveThreadStatusPill({ thread })?.label === "Plan Ready"}
-                  harness={
-                    providerEntry ? (
-                      <SidebarProviderStack
-                        thread={thread}
-                        providerEntryByInstanceId={props.providerEntryByInstanceId}
-                        lead
-                      />
-                    ) : props.project && !props.exowattProjectPrefix ? (
-                      // A row that shows the project avatar after its lead skips it here.
-                      <ProjectFavicon project={props.project} className="size-4" />
-                    ) : null
-                  }
-                />
-              ) : (
-                <span
-                  className={cn(
-                    // Desaturation fades with the opacity, so a hovered row's avatar warms up in one step.
-                    "flex shrink-0 items-center transition-[opacity,filter]",
-                    (!props.isActive || variantAction === "unsettle") &&
-                      "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                  )}
-                >
-                  {props.project ? (
-                    <ProjectFavicon project={props.project} className="size-4" />
-                  ) : null}
+              {/* exowatt: the thread's own icon leads; its light carries the status. */}
+              {inFolder ? null : (
+                <span className="flex h-5 shrink-0 items-center">
+                  <ExowattThreadIcon
+                    environmentId={thread.environmentId}
+                    threadId={thread.id}
+                    title={thread.title}
+                    status={iconStatus}
+                    className={cn(
+                      "transition-colors group-hover/sidebar-row:text-foreground",
+                      props.isActive ? "text-foreground" : "text-icon-muted",
+                    )}
+                  />
                 </span>
               )}
-              {draftIndicator}
-              {props.exowattCompact && props.exowattProjectPrefix && props.project ? (
-                // The project's avatar, not its name: the name repeated on every row crowded titles out.
-                <span
-                  data-exowatt-project-prefix={props.exowattProjectPrefix}
-                  className={cn(
-                    "flex shrink-0 transition-[opacity,filter]",
-                    !props.isActive &&
-                      "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                  )}
-                >
-                  <ProjectFavicon project={props.project} className="size-4" />
-                </span>
+              {draftIndicator ? (
+                <span className="flex h-5 shrink-0 items-center">{draftIndicator}</span>
               ) : null}
               {title}
-              {/* exowatt: lineage provenance; multiline folder rows carry it on the meta line. */}
-              {multiline ? null : (
-                <ExowattSidebarRelationshipChip
-                  origin={props.exowattOrigin}
-                  onNavigate={onThreadActivate}
-                />
-              )}
-              {multiline ? titleLineIcons : null}
-              {pinIndicator}
-              {multiline ? null : terminalStatusIcon}
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
                   Regenerating title
                 </span>
               ) : null}
-              {/* exowatt: nested subagents. */}
-              {props.exowattNesting && !multiline ? (
-                <ExowattSidebarChildChip nesting={props.exowattNesting} />
-              ) : null}
-              {sortable?.isDragging ? (
-                dragDestination
-              ) : (
-                <span
-                  className={cn(
-                    "relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
-                    props.sweepAction !== null && "hidden",
-                    jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
-                  )}
-                >
+              {/* exowatt: pin, subagent chevron and time sit together at the end of the first line. */}
+              <span className="ml-auto flex h-5 shrink-0 items-center gap-1">
+                {pinIndicator}
+                {childChip}
+                {sortable?.isDragging ? (
+                  dragDestination
+                ) : (
                   <span
                     className={cn(
-                      "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
-                      !isWoke && "group-any-hover/sidebar-row:opacity-0",
+                      "relative ml-auto flex h-5 min-w-8 shrink-0 items-center justify-end",
+                      props.sweepAction !== null && "hidden",
+                      jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                     )}
                   >
-                    {variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
-                        {/* The clock tells a wake time from an age at a glance. */}
-                        <AlarmClockIcon aria-hidden className="size-3.5" />
-                        {props.snoozeWakeLabelText}
-                      </span>
-                    ) : (inFolder ? isWokeStatus : isWoke) ? (
+                    <span
+                      className={cn(
+                        "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                        !isWoke && "group-any-hover/sidebar-row:opacity-0",
+                      )}
+                    >
+                      {variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
+                        <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
+                          {/* The clock tells a wake time from an age at a glance. */}
+                          <AlarmClockIcon aria-hidden className="size-3.5" />
+                          {props.snoozeWakeLabelText}
+                        </span>
+                      ) : (inFolder ? isWokeStatus : isWoke) ? (
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                aria-label="Dismiss Woke notification"
+                                onClick={handleAcknowledgeWokeClick}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              >
+                                <AlarmClockIcon aria-hidden className="size-3.5" />
+                                <span role="status">Woke</span>
+                              </button>
+                            }
+                          />
+                          <TooltipPopup side="top">Dismiss Woke notification</TooltipPopup>
+                        </Tooltip>
+                      ) : inFolder && topStatus ? (
+                        // Folder rows have no status line, so the status takes the time slot.
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 text-xs font-medium",
+                            topStatus.className,
+                          )}
+                        >
+                          <TopStatusIcon icon={topStatus.icon} className="size-3.5" />
+                          {topStatus.label}
+                        </span>
+                      ) : needsYouLabel ? (
+                        // exowatt: what waits on the person takes the time slot.
+                        <span className={cn("text-xs font-medium", needsYouLabel.className)}>
+                          {needsYouLabel.label}
+                        </span>
+                      ) : (
+                        <span className="text-xs">
+                          <RelativeTimeLabel
+                            timestamp={
+                              variantAction === "unsettle"
+                                ? resolveSettledThreadTimestamp(thread)
+                                : resolveThreadActivityTimestamp(thread)
+                            }
+                          />
+                        </span>
+                      )}
+                    </span>
+                    {variantAction === "unsnooze" ? (
+                      !props.snoozeSupported ? null : (
+                        <button
+                          type="button"
+                          aria-label="Wake thread now"
+                          onClick={handleUnsnoozeClick}
+                          onPointerDown={handleActionPointerDown}
+                          className={cn(
+                            "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                            isWoke && "group-any-hover/sidebar-row:static",
+                          )}
+                        >
+                          <AlarmClockOffIcon className="mb-px size-3.5" />
+                        </button>
+                      )
+                    ) : !props.settlementSupported ? null : variantAction === "unsettle" ? (
                       <Tooltip>
                         <TooltipTrigger
                           render={
                             <button
                               type="button"
-                              aria-label="Dismiss Woke notification"
-                              onClick={handleAcknowledgeWokeClick}
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                            >
-                              <AlarmClockIcon aria-hidden className="size-3.5" />
-                              <span role="status">Woke</span>
-                            </button>
+                              aria-label="Un-settle thread"
+                              onClick={handleUnsettleClick}
+                              onPointerDown={handleActionPointerDown}
+                              className={cn(
+                                "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                                isWoke && "group-any-hover/sidebar-row:static",
+                              )}
+                            />
                           }
-                        />
-                        <TooltipPopup side="top">Dismiss Woke notification</TooltipPopup>
+                        >
+                          <Undo2Icon className="mb-px size-3.5" />
+                        </TooltipTrigger>
+                        <TooltipPopup side="top">Un-settle thread</TooltipPopup>
                       </Tooltip>
-                    ) : inFolder && topStatus ? (
-                      // Folder rows have no status line, so the status takes the time slot.
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1 text-xs font-medium",
-                          topStatus.className,
-                        )}
-                      >
-                        <TopStatusIcon icon={topStatus.icon} className="size-3.5" />
-                        {topStatus.label}
-                      </span>
                     ) : (
-                      <span className="text-xs">
-                        <RelativeTimeLabel
-                          timestamp={
-                            variantAction === "unsettle"
-                              ? resolveSettledThreadTimestamp(thread)
-                              : resolveThreadActivityTimestamp(thread)
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              aria-label="Settle thread"
+                              onClick={handleSettleClick}
+                              onPointerDown={handleActionPointerDown}
+                              className={cn(
+                                "pointer-events-none absolute inset-y-0 right-0 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                                isWoke && "group-any-hover/sidebar-row:static",
+                              )}
+                            />
                           }
-                        />
-                      </span>
+                        >
+                          <CheckIcon className="size-3.5" />
+                        </TooltipTrigger>
+                        <TooltipPopup side="top">Settle thread</TooltipPopup>
+                      </Tooltip>
                     )}
+                    {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
                   </span>
-                  {variantAction === "unsnooze" ? (
-                    !props.snoozeSupported ? null : (
-                      <button
-                        type="button"
-                        aria-label="Wake thread now"
-                        onClick={handleUnsnoozeClick}
-                        onPointerDown={handleActionPointerDown}
-                        className={cn(
-                          "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                          isWoke && "group-any-hover/sidebar-row:static",
-                        )}
-                      >
-                        <AlarmClockOffIcon className="mb-px size-3.5" />
-                      </button>
-                    )
-                  ) : !props.settlementSupported ? null : variantAction === "unsettle" ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label="Un-settle thread"
-                            onClick={handleUnsettleClick}
-                            onPointerDown={handleActionPointerDown}
-                            className={cn(
-                              "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                              isWoke && "group-any-hover/sidebar-row:static",
-                            )}
-                          />
-                        }
-                      >
-                        <Undo2Icon className="mb-px size-3.5" />
-                      </TooltipTrigger>
-                      <TooltipPopup side="top">Un-settle thread</TooltipPopup>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label="Settle thread"
-                            onClick={handleSettleClick}
-                            onPointerDown={handleActionPointerDown}
-                            className={cn(
-                              "pointer-events-none absolute inset-y-0 right-0 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                              isWoke && "group-any-hover/sidebar-row:static",
-                            )}
-                          />
-                        }
-                      >
-                        <CheckIcon className="size-3.5" />
-                      </TooltipTrigger>
-                      <TooltipPopup side="top">Settle thread</TooltipPopup>
-                    </Tooltip>
-                  )}
-                  {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
-                </span>
-              )}
+                )}
+              </span>
               {props.sweepAction !== null ? dragDestination : null}
             </div>
             {multiline ? metaLine : null}
@@ -1706,7 +1620,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   Regenerating title
                 </span>
               ) : null}
-              {titleLineIcons}
+              {childChip}
             </div>
             {metaLine}
           </div>

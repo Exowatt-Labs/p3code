@@ -1,13 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import {
-  BotIcon,
-  ChevronRightIcon,
-  CircleAlertIcon,
-  CircleDashedIcon,
-  MessageCircleQuestionIcon,
-  ShieldQuestionIcon,
-} from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -41,7 +34,10 @@ function stopRowEvent(event: ReactPointerEvent | ReactMouseEvent | ReactKeyboard
   event.stopPropagation();
 }
 
-/** "+N" chip on a parent row; carries the children's rolled-up status. */
+/**
+ * A bare chevron on a parent row that shows or hides its subagents. The count and
+ * rolled-up status stay in its label; the chevron turns amber while a child needs you.
+ */
 export function ExowattSidebarChildChip(props: { readonly nesting: ExowattSidebarRowNesting }) {
   const { summary, expanded, onToggle } = props.nesting;
   if (summary.count === 0) return null;
@@ -67,58 +63,30 @@ export function ExowattSidebarChildChip(props: { readonly nesting: ExowattSideba
         onToggle();
       }}
       className={cn(
-        "inline-flex h-5 shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 text-2xs font-medium tabular-nums outline-none transition-colors hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        summary.needsUser > 0
-          ? "text-warning-foreground"
-          : summary.running > 0
-            ? "text-info-foreground"
-            : "text-secondary-label",
+        "inline-flex h-5 shrink-0 cursor-pointer items-center rounded-sm outline-none transition-colors hover:bg-sidebar-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        summary.needsUser > 0 ? "text-warning-foreground" : "text-icon-muted",
       )}
     >
       <ChevronRightIcon
         aria-hidden
         className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")}
       />
-      {summary.needsUser > 0 ? (
-        <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />
-      ) : summary.running > 0 ? (
-        <CircleDashedIcon aria-hidden className="size-3.5 shrink-0" />
-      ) : (
-        <BotIcon aria-hidden className="size-3.5 shrink-0" />
-      )}
-      <span>+{summary.count}</span>
     </button>
   );
 }
 
+// Only what waits on the person gets a label; the icon's light already shows the rest.
 function childStatus(thread: SidebarThreadSummary): {
   readonly label: string;
   readonly className: string;
-  readonly icon: typeof CircleDashedIcon | null;
 } | null {
   const status = resolveSidebarThreadStatus(thread);
-  if (status === "approval") {
-    return { label: "Approval", className: "text-warning-foreground", icon: ShieldQuestionIcon };
-  }
+  if (status === "approval") return { label: "Approval", className: "text-warning-foreground" };
   if (status === "input") {
-    return {
-      label: "Input",
-      className: "text-indigo-600 dark:text-indigo-300",
-      icon: MessageCircleQuestionIcon,
-    };
+    return { label: "Input", className: "text-indigo-600 dark:text-indigo-300" };
   }
   if (exowattSidebarThreadNeedsUser(thread)) {
-    return { label: "Plan ready", className: "text-warning-foreground", icon: null };
-  }
-  if (status === "working") {
-    return { label: "Working", className: "text-info-foreground", icon: CircleDashedIcon };
-  }
-  if (status === "failed" || status === "limited") {
-    return {
-      label: status === "limited" ? "Limited" : "Failed",
-      className: status === "limited" ? "text-warning-foreground" : "text-error-foreground",
-      icon: CircleAlertIcon,
-    };
+    return { label: "Plan ready", className: "text-warning-foreground" };
   }
   return null;
 }
@@ -159,7 +127,6 @@ export function ExowattSidebarChildList(props: {
         const threadRef = scopeThreadRef(child.environmentId, child.id);
         const key = scopedThreadKey(threadRef);
         const status = childStatus(child);
-        const StatusIcon = status?.icon ?? null;
         const isActive = key === activeChildKey;
         const delegated = child.source.creationSource === "mcp";
         const kindLabel = delegated ? "Delegated task" : "Subagent";
@@ -204,12 +171,8 @@ export function ExowattSidebarChildList(props: {
               />
               {status ? (
                 <span
-                  className={cn(
-                    "inline-flex shrink-0 items-center gap-1 font-medium",
-                    status.className,
-                  )}
+                  className={cn("inline-flex shrink-0 items-center font-medium", status.className)}
                 >
-                  {StatusIcon ? <StatusIcon aria-hidden className="size-3.5 shrink-0" /> : null}
                   <span role="status">{status.label}</span>
                 </span>
               ) : (
