@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { SidebarThreadStatus } from "../Sidebar.logic";
 import {
   createP3PetBubbleQueue,
+  dropP3PetBubblesFor,
+  latestP3PetNeedsYou,
+  rememberP3PetNeedsYou,
+  reportP3PetThreads,
+  setP3PetShown,
   resolveP3PetActivity,
   type P3PetBubble,
   type P3PetTransient,
@@ -82,5 +87,32 @@ describe("P3 pet bubble queue", () => {
     const before = queue.snapshot();
     queue.drop(() => false);
     expect(queue.snapshot()).toBe(before);
+  });
+});
+
+describe("P3 pet click target", () => {
+  it("opens the newest thread still waiting on you, until it is answered or opened", () => {
+    setP3PetShown(true);
+    const local = EnvironmentId.make("local");
+    const waiting = (threadId: string) => ({
+      environmentId: local,
+      threadId: ThreadId.make(threadId),
+      name: threadId,
+      kind: "needs-you" as const,
+      open: () => {},
+    });
+    rememberP3PetNeedsYou(waiting("diana"));
+    rememberP3PetNeedsYou(waiting("ares"));
+    rememberP3PetNeedsYou({ ...waiting("tyr"), kind: "finished" });
+    expect(latestP3PetNeedsYou()?.name).toBe("ares");
+    dropP3PetBubblesFor(local, ThreadId.make("ares"));
+    expect(latestP3PetNeedsYou()?.name).toBe("diana");
+    reportP3PetThreads(local, [
+      { threadId: ThreadId.make("diana"), status: "ready", quiet: false },
+    ]);
+    expect(latestP3PetNeedsYou()).toBeUndefined();
+    rememberP3PetNeedsYou(waiting("diana"));
+    setP3PetShown(false);
+    expect(latestP3PetNeedsYou()).toBeUndefined();
   });
 });

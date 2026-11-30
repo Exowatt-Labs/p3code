@@ -1,15 +1,15 @@
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from "react";
 
 import { cn } from "~/lib/utils";
 import { p3PetBubbles, setP3PetShown, type P3PetBubble as Bubble } from "./petSignals";
 import type { PetAnchor } from "./vendor/react/PetHost";
 
-/** How long a bubble stays when not hovered or focused; needs-you waits longer. */
+/** How long a bubble stays; hovering or focusing it restarts the count once, never holds it. */
 export const P3_PET_BUBBLE_MS = { "needs-you": 12_000, finished: 6_000 } as const;
 
 /**
  * A small speech bubble over the pet for another thread that needs you or finished.
- * One at a time, queued, auto-dismissed (paused while hovered), never focused by itself.
+ * One at a time, queued, always auto-dismissed, never focused by itself.
  */
 export function P3PetBubble({ anchor }: { readonly anchor: PetAnchor }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the thread watcher a pet is on screen.
@@ -47,19 +47,32 @@ function BubbleButton({
   readonly bubble: Bubble;
   readonly more: number;
 }) {
-  const [held, setHeld] = useState(false);
+  // A pointer that leaves without a pointerleave (window switch, the bubble moving) must not pin
+  // the bubble open, so hover only restarts the count, once.
+  const timer = useRef<{ id?: ReturnType<typeof setTimeout>; restarted: boolean }>({
+    restarted: false,
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismiss timer for the external bubble queue.
   useEffect(() => {
-    if (held) return;
-    const timer = setTimeout(() => p3PetBubbles.dismiss(bubble), P3_PET_BUBBLE_MS[bubble.kind]);
-    return () => clearTimeout(timer);
-  }, [bubble, held]);
+    const current = timer.current;
+    current.id = setTimeout(() => p3PetBubbles.dismiss(bubble), P3_PET_BUBBLE_MS[bubble.kind]);
+    return () => clearTimeout(current.id);
+  }, [bubble]);
+  const restart = () => {
+    if (timer.current.restarted) return;
+    timer.current.restarted = true;
+    clearTimeout(timer.current.id);
+    timer.current.id = setTimeout(
+      () => p3PetBubbles.dismiss(bubble),
+      P3_PET_BUBBLE_MS[bubble.kind],
+    );
+  };
   // The sprite cell has a little transparent headroom, so the bubble sits just above the ears.
   const headroom = anchor.height * 0.04;
   const below = anchor.y + headroom < 56;
   const onRight = anchor.x + anchor.width / 2 > anchor.viewportWidth / 2;
   const style: CSSProperties = {
-    maxWidth: Math.min(300, anchor.viewportWidth - 16),
+    maxWidth: Math.min(240, anchor.viewportWidth - 16),
     ...(below
       ? { top: anchor.y + anchor.height + 4 }
       : { bottom: anchor.viewportHeight - anchor.y - headroom }),
@@ -79,14 +92,12 @@ function BubbleButton({
         "hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
       )}
       data-testid="p3-pet-bubble"
-      onBlur={() => setHeld(false)}
       onClick={() => {
         p3PetBubbles.dismiss(bubble);
         bubble.open();
       }}
-      onFocus={() => setHeld(true)}
-      onPointerEnter={() => setHeld(true)}
-      onPointerLeave={() => setHeld(false)}
+      onFocus={restart}
+      onPointerEnter={restart}
       style={style}
       type="button"
     >

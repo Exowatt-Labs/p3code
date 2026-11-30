@@ -1,6 +1,21 @@
 import { createIndexedDbPetStore, ensureBundledPet } from "./vendor/react/indexedDbPetStore";
 import type { PetStore } from "./vendor/react/petStore";
 
+/** Pets that ship with P3 and cannot be removed. */
+export const P3_BUNDLED_PETS = {
+  romeo: "romeo-golden-british-shorthair",
+  koi: "koi",
+} as const;
+
+const BUNDLED_ARCHIVES = [
+  new URL("./romeo.t3pet", import.meta.url),
+  new URL("./koi.t3pet", import.meta.url),
+];
+
+/** The pet shown while none is chosen: the Koi theme brings its koi, every other theme Romeo. */
+export const p3DefaultPetId = (themeId: string | undefined) =>
+  themeId === "koi" ? P3_BUNDLED_PETS.koi : P3_BUNDLED_PETS.romeo;
+
 let store: PetStore | undefined;
 let readyStore: PetStore | null = null;
 const listeners = new Set<() => void>();
@@ -13,24 +28,15 @@ export const subscribeP3Pets = (listener: () => void) => {
 };
 let initialization: Promise<PetStore> | undefined;
 
-/** Enabled with nothing selected shows no pet, so the bundled one fills that gap; a chosen pet or the off switch stays. */
-export async function selectBundledPetByDefault(petStore: PetStore, bundledId: string) {
-  const preferences = await petStore.readPreferences();
-  if (preferences.selectedPetId === null) {
-    await petStore.writePreferences({ ...preferences, selectedPetId: bundledId });
-  }
-}
-
 /** One store per renderer; its database name and schema survive P3 releases. */
 export function loadP3Pets(): Promise<PetStore> {
   initialization ??= (async () => {
     const petStore = (store ??= createIndexedDbPetStore());
-    const response = await fetch(new URL("./romeo.t3pet", import.meta.url));
-    if (!response.ok) throw new Error(`Could not load Romeo (${response.status}).`);
-    const bundled = await ensureBundledPet(petStore, new Uint8Array(await response.arrayBuffer()));
-    await selectBundledPetByDefault(petStore, bundled.id);
-    // Removing the selected pet falls back to the bundled one (which cannot be removed).
-    petStore.subscribe(() => void selectBundledPetByDefault(petStore, bundled.id).catch(() => {}));
+    for (const url of BUNDLED_ARCHIVES) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Could not load a bundled pet (${response.status}).`);
+      await ensureBundledPet(petStore, new Uint8Array(await response.arrayBuffer()));
+    }
     readyStore = petStore;
     for (const listener of listeners) listener();
     return petStore;

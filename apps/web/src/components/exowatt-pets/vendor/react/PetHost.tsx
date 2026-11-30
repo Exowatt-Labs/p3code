@@ -30,6 +30,12 @@ export interface PetHostProps {
   readonly bundledPet?: Uint8Array;
   /** Rendered only while a pet is shown. */
   readonly renderAccessory?: (anchor: PetAnchor) => ReactNode;
+  /** P3: shown while no pet is selected (or the selected one is gone). */
+  readonly defaultPetId?: string;
+  /** P3: where an unmoved pet sits; null hides it, undefined uses the bottom-right default. */
+  readonly park?: (metrics: PetSizeMetrics) => PetPosition | null | undefined;
+  /** P3: a click on the pet, after its own reaction. */
+  readonly onActivate?: () => void;
 }
 
 interface LoadedPet {
@@ -37,7 +43,14 @@ interface LoadedPet {
   readonly preferences: PetPreferences;
 }
 
-export function PetHost({ store, bundledPet, renderAccessory }: PetHostProps) {
+export function PetHost({
+  store,
+  bundledPet,
+  renderAccessory,
+  defaultPetId,
+  park,
+  onActivate,
+}: PetHostProps) {
   const [loaded, setLoaded] = useState<LoadedPet | null>(null);
 
   useEffect(() => {
@@ -48,7 +61,10 @@ export function PetHost({ store, bundledPet, renderAccessory }: PetHostProps) {
     const load = async () => {
       await initialize;
       const preferences = await store.readPreferences();
-      const pet = preferences.selectedPetId ? await store.get(preferences.selectedPetId) : null;
+      const selected = preferences.selectedPetId
+        ? await store.get(preferences.selectedPetId)
+        : null;
+      const pet = selected ?? (defaultPetId ? await store.get(defaultPetId) : null);
       if (!cancelled) {
         setLoaded(preferences.enabled && pet ? { pet, preferences } : null);
       }
@@ -64,12 +80,14 @@ export function PetHost({ store, bundledPet, renderAccessory }: PetHostProps) {
       cancelled = true;
       unsubscribe();
     };
-  }, [bundledPet, store]);
+  }, [bundledPet, defaultPetId, store]);
 
   return loaded ? (
     <ActivePetHost
       key={loaded.pet.manifest.id}
       loaded={loaded}
+      onActivate={onActivate}
+      park={park}
       renderAccessory={renderAccessory}
       store={store}
     />
@@ -78,10 +96,14 @@ export function PetHost({ store, bundledPet, renderAccessory }: PetHostProps) {
 
 function ActivePetHost({
   loaded,
+  onActivate,
+  park,
   renderAccessory,
   store,
 }: {
   readonly loaded: LoadedPet;
+  readonly onActivate: PetHostProps["onActivate"];
+  readonly park: PetHostProps["park"];
   readonly renderAccessory: PetHostProps["renderAccessory"];
   readonly store: PetStore;
 }) {
@@ -146,15 +168,26 @@ function ActivePetHost({
     setPosition((current) => clampForViewport(current, viewport, metrics));
   }, [metrics.height, metrics.width, viewport]);
 
+  // P3: an unmoved pet sits where `park` says (null hides it) until it is dragged.
+  const [heldFor, setHeldFor] = useState<PetPreferences | null>(null);
+  const parked = park?.(metrics);
+  const shown =
+    loaded.preferences.position === null && heldFor !== loaded.preferences
+      ? parked === undefined
+        ? initialPosition(loaded.preferences, viewport, metrics)
+        : parked
+      : position;
+  const shownX = shown?.x ?? position.x;
+
   useEffect(() => {
     setSide((previous) =>
       resolvePetSide({
         previous,
-        petCenterX: position.x + metrics.width / 2,
+        petCenterX: shownX + metrics.width / 2,
         viewportWidth: viewport.width,
       }),
     );
-  }, [metrics.width, position.x, viewport.width]);
+  }, [metrics.width, shownX, viewport.width]);
 
   const frame = usePetAnimation({
     activationRequestId,
@@ -163,13 +196,16 @@ function ActivePetHost({
     dragDirection,
     enabled: true,
     hovered,
-    position,
+    position: shown ?? position,
     reducedMotion,
     spriteWidth: metrics.width,
     spriteHeight: metrics.height,
   });
   const changePosition = useCallback(
-    (next: PetPosition) => setPosition(clampForViewport(next, viewport, metrics)),
+    (next: PetPosition) => {
+      setHeldFor(preferencesRef.current);
+      setPosition(clampForViewport(next, viewport, metrics));
+    },
     [metrics, viewport],
   );
   const commitPosition = useCallback(
@@ -184,7 +220,7 @@ function ActivePetHost({
     [metrics, store, viewport],
   );
 
-  if (!atlasUrls) return null;
+  if (!atlasUrls || !shown) return null;
   return (
     <>
       <PetSprite
@@ -192,17 +228,20 @@ function ActivePetHost({
         dragDirection={dragDirection}
         frame={frame}
         name={loaded.pet.manifest.displayName}
-        onActivate={() => setActivationRequestId((current) => current + 1)}
+        onActivate={() => {
+          setActivationRequestId((current) => current + 1);
+          onActivate?.();
+        }}
         onDragDirectionChange={setDragDirection}
         onHoverChange={setHovered}
         onPositionChange={changePosition}
         onPositionCommit={commitPosition}
         petSize={loaded.preferences.petSize}
-        position={position}
+        position={shown}
         side={side}
       />
       {renderAccessory?.({
-        ...position,
+        ...shown,
         width: metrics.width,
         height: metrics.height,
         viewportWidth: viewport.width,

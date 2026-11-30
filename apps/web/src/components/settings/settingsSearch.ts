@@ -22,6 +22,8 @@ export type SettingsPath =
   | "/settings/diagnostics"
   | "/settings/voice"
   | "/settings/customize"
+  // exowatt: Customize › Pets.
+  | "/settings/customize/pets"
   | "/settings/chat"
   | "/settings/diffs"
   | "/settings/keybindings"
@@ -97,6 +99,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
   "/settings/customize": msg("Customize"),
+  "/settings/customize/pets": msg("Pets"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
@@ -1451,12 +1454,51 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/access",
     searchTerms: ["feads test token actor who am i verify identity"],
   },
+  // exowatt: Customize › Pets (the pet is per device).
+  {
+    id: "pets-enabled",
+    title: "Show a pet",
+    to: "/settings/customize/pets",
+    searchTerms: ["pets pet koi romeo cat fish companion mascot on off enable"],
+  },
+  {
+    id: "pets-size",
+    title: "Pet size",
+    to: "/settings/customize/pets",
+    searchTerms: ["pets pet size small medium large bigger smaller"],
+  },
+  {
+    id: "pets-cursor",
+    title: "Pet watches the pointer",
+    to: "/settings/customize/pets",
+    searchTerms: ["pets pet cursor curiosity pointer mouse look"],
+  },
+  {
+    id: "pets-position",
+    title: "Pet position",
+    to: "/settings/customize/pets",
+    searchTerms: ["pets pet position move drag reset put back corner"],
+  },
+  {
+    id: "pets-match-theme",
+    title: "Pet matches the theme",
+    to: "/settings/customize/pets",
+    searchTerms: ["pets pet koi romeo choose select theme default"],
+  },
+  {
+    id: "pets-install",
+    title: "Install a pet",
+    to: "/settings/customize/pets",
+    searchTerms: ["pets pet import t3pet package add remove"],
+  },
   // exowatt: the FluxBots card (Bots sidebar section) sits beside feads.
   {
     id: "fluxbots-token",
     title: "FluxBots token",
     to: "/settings/access",
-    searchTerms: ["fluxbots bots lightspeed agents personal token fxb connect secret"],
+    searchTerms: [
+      "fluxbots bots lightspeed agents personal token fxb connect secret connect fluxbots",
+    ],
   },
   {
     id: "fluxbots-connection",
@@ -1469,6 +1511,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Show Bots in the sidebar",
     to: "/settings/access",
     searchTerms: ["fluxbots bots sidebar pin chat assistant lightspeed"],
+  },
+  {
+    id: "fluxbots-pins",
+    title: "Pinned bots",
+    to: "/settings/access",
+    searchTerms: ["fluxbots bots pin pinned sidebar favorite chat"],
   },
   {
     id: "fluxbots-link",
@@ -1552,6 +1600,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/general": null,
   "/settings/voice": null,
   "/settings/customize": null,
+  "/settings/customize/pets": null,
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,

@@ -16,6 +16,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { ExowattBotPinMenu } from "../exowatt/ExowattSidebarBots";
 import { ExowattFluxbotsLinkRows } from "./ExowattFluxbotsLinkSettings";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
@@ -49,6 +50,7 @@ type TestOutcome =
 export function ExowattFluxbotsSettingsSection() {
   const { environmentId, status, error: statusError, refresh } = useExowattFluxbotsStatus();
   const sidebarOn = useClientSettings((settings) => settings["exowatt.fluxbotsSidebar"]);
+  const pins = useClientSettings((settings) => settings["exowatt.fluxbotsPinnedBots"]);
   const configure = useAtomCommand(exowattFluxbotsEnvironment.configure, { reportFailure: false });
   const test = useAtomCommand(exowattFluxbotsEnvironment.test, { reportFailure: false });
 
@@ -220,6 +222,20 @@ export function ExowattFluxbotsSettingsSection() {
           />
         }
       />
+      {environmentId !== null && status?.configured && sidebarOn ? (
+        <SettingsRow
+          {...searchableSetting("fluxbots-pins")}
+          description="The bots shown in the sidebar. With none pinned the sidebar shows no Bots group."
+          control={
+            <ExowattBotPinMenu
+              environmentId={environmentId}
+              trigger={<Button size="sm" variant="outline" />}
+            >
+              {pins.length === 0 ? "Pin bots…" : `${pins.length} pinned`}
+            </ExowattBotPinMenu>
+          }
+        />
+      ) : null}
       {statusError === null ? <ExowattFluxbotsLinkRows environmentId={environmentId} /> : null}
     </SettingsSection>
   );

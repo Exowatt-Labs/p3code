@@ -37,7 +37,8 @@ import {
   dropP3PetBubblesFor,
   isP3PetNeedsYouStatus,
   isP3PetShown,
-  p3PetBubbles,
+  pushP3PetBubble,
+  rememberP3PetNeedsYou,
   reportP3PetEvent,
   reportP3PetThreads,
   subscribeP3PetShown,
@@ -161,8 +162,8 @@ export function startThreadNotifications(
       else if (status === "failed" || status === "limited") reportP3PetEvent("error");
       const bubbleKind =
         kind === "completion" ? "finished" : isP3PetNeedsYouStatus(status) ? "needs-you" : null;
-      if (bubbleKind !== null && !isActive && document.visibilityState === "visible") {
-        p3PetBubbles.push({
+      if (bubbleKind !== null && !isActive) {
+        const bubble = {
           environmentId,
           threadId: thread.id,
           name: thread.title,
@@ -172,8 +173,12 @@ export function startThreadNotifications(
               to: "/$environmentId/$threadId",
               params: { environmentId, threadId: thread.id },
             }),
-        });
-        bubbled = true;
+        } as const;
+        // A click on the pet opens it later even if no bubble showed (hidden window).
+        if (document.visibilityState === "visible") {
+          pushP3PetBubble(bubble);
+          bubbled = true;
+        } else rememberP3PetNeedsYou(bubble);
       }
     }
     const title =

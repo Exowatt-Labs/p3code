@@ -26,6 +26,9 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
     upstream: "0.1.10",
     items: [
       "Romeo the pet now shows up as soon as Pets is on, sits bottom-right out of the way, and watches all your threads: he waves when one needs you and a small bubble says which (click it to open that thread).",
+      "Meet Koi, a pet koi drawn in the Koi theme's dots and glyphs. It shows up by itself with the Koi theme (Romeo with the others), surfaces with ripples when a thread needs you, and a click on it opens that thread.",
+      "Pets keep out of your way: the pet sits in the empty space beside the chat and never over messages or the box you type in, and its bubbles always fade on their own. Settings › Customize › Pets is simpler too.",
+      "No more Connect FluxBots button at the top of the sidebar. Connect and pin bots in Settings › Sharing & access › FluxBots; pinned bots still show in the sidebar.",
       "Calmer sidebar: thread rows from your other machines no longer get a colored stripe on the left, and the Phi status line above the message box is gone.",
       "The message box no longer bounces while you type: it grows into the full box once when your message outgrows the slim bar, stays put while you fix a typo there, and slims back only after you delete about a word.",
       "On a new thread, the message box stays centered when a long message wraps it into the full box, instead of dropping to the bottom of the window and jumping back.",
