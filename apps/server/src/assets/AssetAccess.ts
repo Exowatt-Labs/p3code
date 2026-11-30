@@ -484,6 +484,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
     if (!canonicalFile) {
       return yield* new AssetWorkspaceAssetNotFoundError({
         resource: input.resource,
+        checkedPath: resolved.absolutePath,
       });
     }
     if (isDraftMedia) {

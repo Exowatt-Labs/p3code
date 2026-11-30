@@ -3,6 +3,7 @@ import {
   type AssetCreateUrlResult,
   type AssetImageDimensions,
   AssetResource,
+  AssetWorkspaceAssetNotFoundError,
   EnvironmentId,
   type ProjectCloneSnapshot,
   WS_METHODS,
@@ -73,7 +74,9 @@ export type AssetUrlState =
   | { readonly _tag: "Loading" }
   | {
       readonly _tag: "Failure";
-      readonly reason?: "missing-file-access";
+      readonly reason?: "missing-file-access" | "not-found";
+      // Absolute path the server looked up, when it reported one.
+      readonly checkedPath?: string;
     }
   | {
       readonly _tag: "Success";
@@ -111,11 +114,23 @@ export function blockedAssetUrlState(
     : { _tag: "Failure" };
 }
 
+const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
+
 export function assetUrlStateFromResult(
   result: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>,
   httpBaseUrl: string | null,
 ): AssetUrlState {
-  if (result._tag === "Failure") return { _tag: "Failure" };
+  if (result._tag === "Failure") {
+    const error = Cause.squash(result.cause);
+    if (!isAssetNotFoundError(error)) return { _tag: "Failure" };
+    const checkedPath =
+      error.checkedPath ?? ("path" in error.resource ? error.resource.path : undefined);
+    return {
+      _tag: "Failure",
+      reason: "not-found",
+      ...(checkedPath !== undefined ? { checkedPath } : {}),
+    };
+  }
   if (httpBaseUrl === null || result._tag !== "Success") return { _tag: "Loading" };
   const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
   if (url === null) return { _tag: "Failure" };

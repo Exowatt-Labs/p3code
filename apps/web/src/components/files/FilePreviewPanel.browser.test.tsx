@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
   mintUrl: vi.fn<() => Promise<string | null>>(),
+  environmentLabel: null as string | null,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
@@ -56,6 +57,11 @@ vi.mock(import("~/remoteOpen"), async (original) => ({
 vi.mock(import("~/hooks/useTheme"), async (original) => ({
   ...(await original()),
   useTheme: () => ({ resolvedTheme: "dark" }) as never,
+}));
+vi.mock(import("~/state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironment: () =>
+    (state.environmentLabel === null ? null : { label: state.environmentLabel }) as never,
 }));
 vi.mock(import("~/hooks/useWorkspaceMutationRefresh"), () => ({
   useWorkspaceMutationRefresh: vi.fn(),
@@ -120,6 +126,7 @@ function setup() {
   localStorage.setItem(keys[1]!, "true");
   state.file = null;
   state.optimistic = null;
+  state.environmentLabel = null;
   state.assetUrl = { _tag: "Loading" };
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
@@ -386,5 +393,37 @@ describe("rendered Markdown select all", () => {
     // A toggled checkbox keeps focus on an input inside the preview.
     await userEvent.click(screen.getByRole("checkbox"));
     await expectFileOnlySelection();
+  });
+});
+
+describe("workspace media previews", () => {
+  it("names the machine and path when the file is not found, and retries", async () => {
+    using _settings = setup();
+    state.environmentLabel = "devbox-tchild";
+    state.assetUrl = {
+      _tag: "Failure",
+      reason: "not-found",
+      checkedPath: "/workspace/zip/shot.png",
+    };
+    await using screen = await render(filePreview("zip/shot.png"));
+
+    await expect.element(screen.getByText("File not found on devbox-tchild")).toBeVisible();
+    await expect.element(screen.getByText("/workspace/zip/shot.png")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(state.mintUrl).toHaveBeenCalledOnce();
+  });
+
+  it("offers a visible save button once the media loads", async () => {
+    using _settings = setup();
+    state.assetUrl = {
+      _tag: "Success",
+      url: "/assets/shot.png",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+    };
+    await using screen = await render(filePreview("zip/shot.png"));
+    await expect.element(screen.getByRole("button", { name: "Save file" })).toBeVisible();
+
+    await screen.rerender(filePreview("clip.wav"));
+    await expect.element(screen.getByRole("button", { name: "Save file" })).toBeVisible();
   });
 });

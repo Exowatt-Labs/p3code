@@ -130,6 +130,7 @@ export function FileSurfaceLoading(props: { readonly className?: string }) {
 
 export function FileSurfaceFailure(props: {
   readonly message: string;
+  readonly path?: string | undefined;
   readonly onRetry?: () => void;
 }) {
   return (
@@ -138,6 +139,11 @@ export function FileSurfaceFailure(props: {
       className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-xs leading-relaxed"
     >
       <p className="text-destructive">{props.message}</p>
+      {props.path ? (
+        <code className="max-w-full select-text break-all font-mono text-2xs text-muted-foreground">
+          {props.path}
+        </code>
+      ) : null}
       {props.onRetry ? (
         <button
           type="button"

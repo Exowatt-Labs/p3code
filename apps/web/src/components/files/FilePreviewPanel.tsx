@@ -45,6 +45,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
+import { MISSING_FILE_ACCESS_MESSAGE } from "@t3tools/client-runtime/state/assets";
 import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
@@ -57,10 +58,14 @@ import {
 } from "react";
 
 import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
-import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+import { type AssetUrlState, useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
-import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
+import {
+  MediaActions,
+  type MediaActionSource,
+  useMediaActions,
+} from "~/components/media/MediaActions";
 import { useRemoteOpenState } from "~/remoteOpen";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
@@ -79,7 +84,11 @@ import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { buildFileReviewComment } from "~/reviewCommentContext";
 import { assetEnvironment } from "~/state/assets";
 import { usePreviewAvailable } from "~/browser/previewRuntime";
-import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
+import {
+  useEnvironment,
+  useEnvironmentHttpBaseUrl,
+  usePrimaryEnvironmentId,
+} from "~/state/environments";
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { previewEnvironment } from "~/state/preview";
 import { serverEnvironment } from "~/state/server";
@@ -176,6 +185,61 @@ type FilePostRender = <LAnnotation>(
   phase: PostRenderPhase,
 ) => void;
 
+function WorkspaceAssetFailure(props: {
+  readonly environmentId: EnvironmentId;
+  readonly failure: Extract<AssetUrlState, { readonly _tag: "Failure" }>;
+  readonly absolutePath: string;
+  readonly message: string;
+  readonly onRetry: () => void;
+}) {
+  const environmentLabel = useEnvironment(props.environmentId)?.label;
+  const message =
+    props.failure.reason === "not-found"
+      ? environmentLabel
+        ? `File not found on ${environmentLabel}`
+        : "File not found"
+      : props.failure.reason === "missing-file-access"
+        ? MISSING_FILE_ACCESS_MESSAGE
+        : props.message;
+  return (
+    <FileSurfaceFailure
+      message={message}
+      path={props.failure.checkedPath ?? props.absolutePath}
+      onRetry={props.onRetry}
+    />
+  );
+}
+
+function WorkspaceMediaSaveBar(props: { readonly source: MediaActionSource }) {
+  const { save } = useMediaActions(props.source);
+  const [saving, setSaving] = useState(false);
+  return (
+    <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
+      <span className="min-w-0 flex-1 text-xs text-muted-foreground capitalize">
+        {props.source.kind}
+      </span>
+      <FileSurfaceAction
+        label={saving ? "Preparing file…" : "Save file"}
+        disabled={saving}
+        onPress={() => {
+          setSaving(true);
+          void save()
+            .catch((cause: unknown) => {
+              toastManager.add({
+                type: "error",
+                title: "Could not save file",
+                description: cause instanceof Error ? cause.message : "Try again.",
+              });
+            })
+            .finally(() => setSaving(false));
+        }}
+      >
+        <DownloadIcon className="size-3.5" />
+      </FileSurfaceAction>
+    </div>
+  );
+}
+
 function WorkspaceImagePreview(props: {
   readonly environmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef;
@@ -196,6 +260,7 @@ function WorkspaceImagePreview(props: {
     absolutePath: props.absolutePath,
   });
   const assetUrl = useAssetUrlState(props.environmentId, resource);
+  const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
   const revisionSuffix =
     props.workspaceMutationId === null
       ? ""
@@ -212,19 +277,26 @@ function WorkspaceImagePreview(props: {
   if (assetUrl._tag === "Failure") {
     return (
       <MediaActions source={actionsSource}>
-        <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-destructive">
-          Unable to load workspace image.
-        </div>
+        <WorkspaceAssetFailure
+          environmentId={props.environmentId}
+          failure={assetUrl}
+          absolutePath={props.absolutePath}
+          message="Unable to load workspace image."
+          onRetry={() => void refreshAssetUrl().catch(() => undefined)}
+        />
       </MediaActions>
     );
   }
 
   return assetUrl._tag === "Success" && imageUrl !== null ? (
-    <MediaActions source={actionsSource}>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <PreviewImage key={imageUrl} src={imageUrl} name={props.alt} />
-      </div>
-    </MediaActions>
+    <>
+      <WorkspaceMediaSaveBar source={actionsSource} />
+      <MediaActions source={actionsSource}>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <PreviewImage key={imageUrl} src={imageUrl} name={props.alt} />
+        </div>
+      </MediaActions>
+    </>
   ) : (
     <div className="flex min-h-0 flex-1 items-center justify-center text-muted-foreground">
       <Spinner size="lg" />
@@ -252,6 +324,7 @@ export function WorkspaceBrowserPreview(props: {
   // Each workspace mutation re-mints the URL: a file outside the workspace is signed by its
   // inode, which an atomic replace changes.
   const assetUrl = useAssetUrlState(props.environmentId, resource, props.workspaceMutationId);
+  const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
   // The HTML frame keeps its first URL per key, so the key moves only once the re-minted URL arrives.
   const [settledMutationId, setSettledMutationId] = useState(props.workspaceMutationId);
   if (
@@ -270,9 +343,13 @@ export function WorkspaceBrowserPreview(props: {
 
   if (assetUrl._tag === "Failure") {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-destructive">
-        Unable to load file preview.
-      </div>
+      <WorkspaceAssetFailure
+        environmentId={props.environmentId}
+        failure={assetUrl}
+        absolutePath={props.absolutePath}
+        message="Unable to load file preview."
+        onRetry={() => void refreshAssetUrl().catch(() => undefined)}
+      />
     );
   }
   if (
@@ -329,27 +406,42 @@ function WorkspaceVideoPreview(props: {
       ? ""
       : `${assetUrl._tag === "Success" && assetUrl.url.includes("?") ? "&" : "?"}${fileRevision !== undefined ? "file" : "workspace"}-revision=${encodeURIComponent(revision)}`;
   const latestUrl = assetUrl._tag === "Success" ? `${assetUrl.url}${revisionSuffix}` : null;
+  const actionsSource: MediaActionSource = {
+    kind: "video",
+    name: props.name,
+    src: latestUrl,
+    reference: mediaFileReference(props.absolutePath, props.workspaceRoot),
+    asset: { environmentId: props.environmentId, resource },
+  };
 
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
-      <MediaVideoPlayer
-        src={latestUrl}
-        sourceFailed={assetUrl._tag === "Failure"}
-        label={props.name}
-        revision={revision}
-        preload="metadata"
-        className="flex h-full min-h-0 w-full max-w-5xl items-center justify-center"
-        videoClassName="aspect-auto max-h-full w-auto max-w-full"
-        onRetry={refreshAssetUrl}
-        actionsSource={{
-          kind: "video",
-          name: props.name,
-          src: latestUrl,
-          reference: mediaFileReference(props.absolutePath, props.workspaceRoot),
-          asset: { environmentId: props.environmentId, resource },
-        }}
+  if (assetUrl._tag === "Failure") {
+    return (
+      <WorkspaceAssetFailure
+        environmentId={props.environmentId}
+        failure={assetUrl}
+        absolutePath={props.absolutePath}
+        message="Unable to load video."
+        onRetry={() => void refreshAssetUrl().catch(() => undefined)}
       />
-    </div>
+    );
+  }
+  return (
+    <>
+      {latestUrl !== null ? <WorkspaceMediaSaveBar source={actionsSource} /> : null}
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
+        <MediaVideoPlayer
+          src={latestUrl}
+          sourceFailed={false}
+          label={props.name}
+          revision={revision}
+          preload="metadata"
+          className="flex h-full min-h-0 w-full max-w-5xl items-center justify-center"
+          videoClassName="aspect-auto max-h-full w-auto max-w-full"
+          onRetry={refreshAssetUrl}
+          actionsSource={actionsSource}
+        />
+      </div>
+    </>
   );
 }
 
@@ -383,25 +475,49 @@ function WorkspaceAudioPreview(props: {
       ? ""
       : `${assetUrl._tag === "Success" && assetUrl.url.includes("?") ? "&" : "?"}${fileRevision !== undefined ? "file" : "workspace"}-revision=${encodeURIComponent(revision)}`;
   const url = assetUrl._tag === "Success" ? `${assetUrl.url}${revisionSuffix}` : null;
-  if (assetUrl._tag === "Failure" || (url !== null && failedUrl === url)) {
+  const retry = () => {
+    setFailedUrl(null);
+    void refreshAssetUrl().catch(() => undefined);
+  };
+  if (assetUrl._tag === "Failure") {
+    return (
+      <WorkspaceAssetFailure
+        environmentId={props.environmentId}
+        failure={assetUrl}
+        absolutePath={props.absolutePath}
+        message="Unable to load audio."
+        onRetry={retry}
+      />
+    );
+  }
+  if (url !== null && failedUrl === url) {
     return (
       <FileSurfaceFailure
         message="Unable to load audio."
-        onRetry={() => {
-          setFailedUrl(null);
-          void refreshAssetUrl().catch(() => undefined);
-        }}
+        path={props.absolutePath}
+        onRetry={retry}
       />
     );
   }
   if (url === null) return <FileSurfaceLoading />;
   return (
-    <AudioPreview
-      src={url}
-      name={props.name}
-      revision={revision}
-      onError={() => setFailedUrl(url)}
-    />
+    <>
+      <WorkspaceMediaSaveBar
+        source={{
+          kind: "audio",
+          name: props.name,
+          src: url,
+          reference: mediaFileReference(props.absolutePath, props.workspaceRoot),
+          asset: { environmentId: props.environmentId, resource },
+        }}
+      />
+      <AudioPreview
+        src={url}
+        name={props.name}
+        revision={revision}
+        onError={() => setFailedUrl(url)}
+      />
+    </>
   );
 }
 
@@ -1789,7 +1905,10 @@ export function WorkspaceLargeTextPreview(props: {
   }
   if (assetUrl._tag === "Failure")
     return (
-      <FileSurfaceFailure
+      <WorkspaceAssetFailure
+        environmentId={props.environmentId}
+        failure={assetUrl}
+        absolutePath={props.absolutePath}
         message="Unable to load file preview."
         onRetry={() => {
           setRevision((value) => value + 1);
