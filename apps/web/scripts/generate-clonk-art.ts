@@ -180,7 +180,11 @@ for (const [side, seed] of [
 }
 
 // A soft smoke cloud for the middle of the chat: low-res fbm, upscaled smoothly by the browser.
-{
+// Koi's is a third as strong: over its empty center the full one read as a heavy blur.
+for (const [name, strength] of [
+  ["clonk-haze", 0.09],
+  ["koi-haze", 0.03],
+] as const) {
   const W = 160;
   const H = 120;
   const rand = makeRand(91);
@@ -197,10 +201,10 @@ for (const [side, seed] of [
       const a = mask * (0.55 + 0.45 * smooth(0.25, 0.8, n));
       const i = (y * W + x) * 2;
       px[i] = 255;
-      px[i + 1] = Math.round(a * 0.09 * 255);
+      px[i + 1] = Math.round(a * strength * 255);
     }
   }
   const png = encode(W, H, px);
-  NodeFS.writeFileSync(`${outDir}/clonk-haze.png`, png);
-  console.log(`${outDir}/clonk-haze.png`, png.length, "bytes");
+  NodeFS.writeFileSync(`${outDir}/${name}.png`, png);
+  console.log(`${outDir}/${name}.png`, png.length, "bytes");
 }
