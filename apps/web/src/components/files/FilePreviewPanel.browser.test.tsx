@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
   mintUrl: vi.fn<() => Promise<string | null>>(),
   environmentLabel: null as string | null,
+  downloadMedia: vi.fn<(src: string, name: string) => Promise<void>>(),
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
@@ -58,6 +59,10 @@ vi.mock(import("~/hooks/useTheme"), async (original) => ({
   ...(await original()),
   useTheme: () => ({ resolvedTheme: "dark" }) as never,
 }));
+vi.mock(import("~/components/media/mediaContent"), async (original) => ({
+  ...(await original()),
+  downloadMedia: state.downloadMedia,
+}));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironment: () =>
@@ -75,6 +80,8 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
 vi.mock(import("./OfficeFilePreview"), () => ({
   OfficeFilePreview: ({ src }: { src: string }) => <div data-testid="office-preview">{src}</div>,
 }));
+// The fixture URLs 404, and a failed <audio> swaps the preview for its error.
+vi.mock(import("./AudioPreview"), () => ({ AudioPreview: () => <div /> }));
 vi.mock(import("./FileBreadcrumbs"), () => ({ FileBreadcrumbs: () => <></> }));
 vi.mock(import("./FileBrowserPanel"), () => ({
   default: () => (
@@ -127,6 +134,7 @@ function setup() {
   state.file = null;
   state.optimistic = null;
   state.environmentLabel = null;
+  state.downloadMedia.mockReset().mockResolvedValue(undefined);
   state.assetUrl = { _tag: "Loading" };
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
@@ -413,17 +421,25 @@ describe("workspace media previews", () => {
     expect(state.mintUrl).toHaveBeenCalledOnce();
   });
 
-  it("offers a visible save button once the media loads", async () => {
+  it("saves the loaded image, video or audio from a visible button", async () => {
     using _settings = setup();
-    state.assetUrl = {
-      _tag: "Success",
-      url: "/assets/shot.png",
-      expiresAt: Number.MAX_SAFE_INTEGER,
+    const loaded = (relativePath: string) => {
+      state.assetUrl = {
+        _tag: "Success",
+        url: `/assets/${relativePath}`,
+        expiresAt: Number.MAX_SAFE_INTEGER,
+      };
+      return filePreview(relativePath);
     };
-    await using screen = await render(filePreview("zip/shot.png"));
-    await expect.element(screen.getByRole("button", { name: "Save file" })).toBeVisible();
-
-    await screen.rerender(filePreview("clip.wav"));
-    await expect.element(screen.getByRole("button", { name: "Save file" })).toBeVisible();
+    await using screen = await render(loaded("zip/shot.png"));
+    for (const relativePath of ["zip/shot.png", "clips/demo.mp4", "clips/voice.wav"]) {
+      await screen.rerender(loaded(relativePath));
+      await userEvent.click(screen.getByRole("button", { name: "Save file" }));
+      expect(state.downloadMedia).toHaveBeenLastCalledWith(
+        `/assets/${relativePath}`,
+        relativePath.split("/").at(-1),
+      );
+    }
+    expect(state.mintUrl, "saving re-minted the preview URL").not.toHaveBeenCalled();
   });
 });
