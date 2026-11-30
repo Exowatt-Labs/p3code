@@ -23,6 +23,9 @@ export function buildThreadIconPrompt(input: ThreadIconPromptInput) {
     "",
     `Thread title: ${limitSection(input.title, 300)}`,
     ...(context ? ["", "Opening request:", limitSection(context, 2_000)] : []),
+    "",
+    // Providers without structured output (Phi) only return JSON when asked.
+    'Return a JSON object with one key, icon, e.g. {"icon":"code"}.',
   ].join("\n");
   const outputSchema = Schema.Struct({ icon: ExowattThreadIconName });
   return { prompt, outputSchema };
