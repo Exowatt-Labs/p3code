@@ -12,13 +12,18 @@ with upstream core/react tests. Package imports are relative and formatting foll
 P3. P3 changes to the vendored implementation: `usePetAnimation` schedules at
 100 ms rather than display-refresh requestAnimationFrame frequency; `animation`
 maps waiting-for-user to the waving row (Romeo's "waiting" row reads as asleep),
-looped without the idle break, and success to the jumping row; `PetHost` defaults to
-bottom-right above the composer (an unmoved pet stays there on resize) and takes a
-`renderAccessory` prop for the speech bubble. Hidden-window and
+looped without the idle break, and success to the jumping row; `PetHost` takes a
+`renderAccessory` prop for the speech bubble, `defaultPetId` (shown while nothing is
+selected, so the default follows the theme without being saved), `park` (where an
+unmoved pet sits; null hides it) and `onActivate` (P3 opens the thread that needs you).
+Without `park` it defaults to bottom-right. Upstream's `PetsSettingsPanel` is not
+vendored: P3's settings page uses its own settings rows. Hidden-window and
 reduced-motion handling remain upstream behavior. Keep this delta when updating.
 
 `romeo.t3pet` contains upstream's four unmodified files from `pets/romeo`, zipped
-with a fixed 2000-01-01 timestamp. Vite emits the archive with a content hash and
+with a fixed 2000-01-01 timestamp. `koi.t3pet` is P3's own, drawn by
+`node scripts/generate-koi-pet.ts` (deterministic; `--preview <dir>` also writes the
+atlases as PNG). Edit the script and rerun it rather than touching the archive. Vite emits the archive with a content hash and
 resolves its URL relative to the app, so desktop and remote web clients load it
 without localhost addresses or CDN dependencies. Archive validation runs before
 installation, with size, manifest, path, file-type, and image-dimension checks.
@@ -30,8 +35,11 @@ thread shells: while a pet is shown it reports each visible thread's sidebar sta
 to `petSignals` (needs you > error > working > success > idle; archived, snoozed and
 hidden threads never count) and turns its needs-you and completion events into
 bubbles in place of the in-app toast. With no pet shown the coordinator does no pet
-work. On load, `petRuntime` selects the bundled pet whenever nothing is selected, so
-"enabled" always shows a pet; an explicit choice and the off switch are kept. The
+work. Nothing is selected on a fresh device: the Koi theme shows the koi, every other
+theme Romeo, and only an explicit choice is saved. `ChatCanvas` reports the chat's text
+column through `P3PetLaneReporter`, and an unmoved pet parks in the gutter beside it
+(`petPlacement.ts`), clear of an inline details card, or hides when no gutter fits, so
+it never covers messages or the composer; then the in-app toast comes back. The
 remaining integration points are the root host and Customize route and navigation, plus a redirect for the old Settings URL. No server protocol or provider adapter changes are needed.
 
 These are ordinary files in P3's Exowatt patch stack, included in every build.

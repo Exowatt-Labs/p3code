@@ -195,7 +195,7 @@
     },
     {
       "id": "p3-pets",
-      "title": "P3 pets: host, watches every thread, settings page",
+      "title": "P3 pets: host, watches every thread, parks beside the chat, settings page",
       "anchors": [
         {
           "file": "apps/web/src/routes/__root.tsx",
@@ -208,6 +208,10 @@
         {
           "file": "apps/web/src/routes/_chat.settings.customize.pets.tsx",
           "contains": ["component: P3PetsSettings"]
+        },
+        {
+          "file": "apps/web/src/components/chat/ChatCanvas.tsx",
+          "contains": ["<P3PetLaneReporter"]
         }
       ]
     },

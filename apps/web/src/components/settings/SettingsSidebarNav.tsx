@@ -25,6 +25,7 @@ import {
   KeyboardIcon,
   KeyRoundIcon,
   MicIcon,
+  PawPrintIcon,
   SearchIcon,
   ServerIcon,
   Settings2Icon,
@@ -93,6 +94,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/voice": MicIcon,
   // exowatt: Customize (P3 Appearance plus its sub-pages) replaces Appearance.
   "/settings/customize": Grid2x2PlusIcon,
+  "/settings/customize/pets": PawPrintIcon,
   "/settings/chat": MessageSquareTextIcon,
   "/settings/diffs": FileDiffIcon,
   "/settings/projects": PanelsTopLeftIcon,

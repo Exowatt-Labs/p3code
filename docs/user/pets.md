@@ -1,26 +1,27 @@
 # Pets
 
-Romeo is a small animated cat inside the P3 Code window. He is on by default and
-watches every thread you have, in every connected environment: he sits up and waves
-when any thread or subagent needs your approval or an answer, runs while agents work,
-jumps when one finishes, and reacts to failures. Needs you wins over everything else.
+P3 Code ships two pets: Romeo, a small animated cat, and Koi, a koi drawn in the Koi
+theme's dots and glyphs. The pet follows your theme (Koi with the Koi theme, Romeo with
+every other) until you pick one. It is on by default and watches every thread you have,
+in every connected environment: it waves (the koi surfaces) when any thread or subagent
+needs your approval or an answer, swims or runs while agents work, jumps when one
+finishes, and reacts to failures. Needs you wins over everything else.
 
-When another thread needs you or finishes, a small bubble above him names it, like
-"Diana needs you". Click it to open that thread. One bubble shows at a time, the
-rest queue, each fades after a few seconds (hovering keeps it), and the thread you
-are looking at never gets one. The bubble takes the place of the in-app toast for
-those events; sounds and desktop notifications follow your notification settings.
+When another thread needs you or finishes, a small bubble above the pet names it, like
+"Diana needs you". Click it to open that thread. One bubble shows at a time, the rest
+queue, and each fades after a few seconds; the thread you are looking at never gets
+one. While a thread still needs you, clicking the pet opens it too. The bubble takes
+the place of the in-app toast for those events; sounds and desktop notifications follow
+your notification settings.
 
-Open **Settings → Customize → Pets** to:
+The pet sits in the empty space beside the chat, never over messages or the composer,
+and steps aside when the window is too narrow for it (then the in-app toast is used).
+Drag it to put it anywhere; P3 remembers the spot. You can also focus it and use the
+arrow keys.
 
-- Enable or disable the pet.
-- Adjust size and cursor curiosity.
-- Import another `.t3pet` package, select it, or remove an imported pet.
-
-He starts bottom-right, above the composer. Drag the pet to move him; P3 remembers
-where you put him. You can also focus him and use the arrow keys. Hover or
-click to interact. Only the pet itself intercepts clicks; the rest of the workspace
-stays usable. Animations pause in hidden windows and respect reduced motion.
+Open **Settings → Customize → Pets** to turn the pet off, change its size, choose a pet
+or go back to matching the theme, put a moved pet back, or install another `.t3pet`
+package. Animations pause in hidden windows and respect reduced motion.
 
 Pets and preferences are saved on this device and persist across P3 updates.
 Each browser profile/origin has its own settings. They are not synced to your

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSPropert
 import { useStore } from "zustand";
 import { ChatCanvasContext } from "./ChatCanvasContext";
 import { KoiPond } from "./KoiPond";
+import { P3PetLaneReporter } from "../exowatt-pets/P3PetLaneReporter";
 import type { ChatCanvasPreview } from "./chatCanvasLayout";
 import { resolveChatCanvasModel, type ChatCanvasStore } from "./canvasStore";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
@@ -114,6 +115,25 @@ export function ChatCanvas({
           coverLeft={
             detailsCardInlineOpen && model.detailsCardPlacement
               ? model.detailsCardPlacement.x
+              : null
+          }
+        />
+        {/* exowatt: the pet parks in the gutter beside the chat's text, clear of the details card. */}
+        <P3PetLaneReporter
+          canvasRef={elementRef}
+          laneLeft={layout.chat.left}
+          laneWidth={layout.chat.width}
+          cover={
+            detailsCardInlineOpen && model.detailsCardPlacement
+              ? {
+                  left: model.detailsCardPlacement.x,
+                  bottom:
+                    model.detailsCardPlacement.y +
+                    Math.min(
+                      detailsCardMeasurement?.fullContentHeight ?? Number.POSITIVE_INFINITY,
+                      model.detailsCardPlacement.height,
+                    ),
+                }
               : null
           }
         />

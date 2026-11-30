@@ -99,6 +99,31 @@ export function createP3PetBubbleQueue(limit = BUBBLE_QUEUE_LIMIT) {
 
 export const p3PetBubbles = createP3PetBubbleQueue();
 
+/** Threads that still need you, newest last; outlives the bubble so a click on the pet opens one. */
+const needsYou: P3PetBubble[] = [];
+const sameThread = (a: P3PetBubble, environmentId: EnvironmentId, threadId: ThreadId) =>
+  a.environmentId === environmentId && a.threadId === threadId;
+const forgetNeedsYou = (predicate: (bubble: P3PetBubble) => boolean) => {
+  for (let index = needsYou.length - 1; index >= 0; index--) {
+    if (predicate(needsYou[index]!)) needsYou.splice(index, 1);
+  }
+};
+
+/** Remembers a needs-you thread until it is answered or opened; finished ones are not kept. */
+export function rememberP3PetNeedsYou(bubble: P3PetBubble) {
+  if (bubble.kind !== "needs-you") return;
+  forgetNeedsYou((item) => sameThread(item, bubble.environmentId, bubble.threadId));
+  needsYou.push(bubble);
+}
+
+export function pushP3PetBubble(bubble: P3PetBubble) {
+  rememberP3PetNeedsYou(bubble);
+  p3PetBubbles.push(bubble);
+}
+
+/** The thread a click on the pet opens: the newest one still waiting on you. */
+export const latestP3PetNeedsYou = (): P3PetBubble | undefined => needsYou.at(-1);
+
 let petShown = false;
 const shownListeners = new Set<() => void>();
 export const isP3PetShown = () => petShown;
@@ -109,6 +134,7 @@ export function setP3PetShown(shown: boolean) {
     threadsByEnvironment.clear();
     transients.clear();
     p3PetBubbles.drop(() => true);
+    needsYou.length = 0;
     applyActivity();
   }
   for (const listener of shownListeners) listener();
@@ -144,12 +170,12 @@ export function reportP3PetThreads(environmentId: EnvironmentId, threads: readon
   const needing = new Set(
     threads.filter((thread) => NEEDS_YOU.has(thread.status)).map((thread) => thread.threadId),
   );
-  p3PetBubbles.drop(
-    (bubble) =>
-      bubble.kind === "needs-you" &&
-      bubble.environmentId === environmentId &&
-      !needing.has(bubble.threadId),
-  );
+  const answered = (bubble: P3PetBubble) =>
+    bubble.kind === "needs-you" &&
+    bubble.environmentId === environmentId &&
+    !needing.has(bubble.threadId);
+  p3PetBubbles.drop(answered);
+  forgetNeedsYou(answered);
   applyActivity();
 }
 
@@ -161,7 +187,7 @@ export function reportP3PetEvent(event: P3PetTransient["activity"]) {
 
 /** The open thread never bubbles; opening one clears its bubbles. */
 export function dropP3PetBubblesFor(environmentId: EnvironmentId, threadId: ThreadId) {
-  p3PetBubbles.drop(
-    (bubble) => bubble.environmentId === environmentId && bubble.threadId === threadId,
-  );
+  const opened = (bubble: P3PetBubble) => sameThread(bubble, environmentId, threadId);
+  p3PetBubbles.drop(opened);
+  forgetNeedsYou(opened);
 }

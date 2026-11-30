@@ -30,6 +30,8 @@
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
         "exowatt-mac-after-sign.ts",
+        // The bundled Koi pet's sprite generator, run by hand.
+        "generate-koi-pet.ts",
         "knip-schemas.ts",
         "linux-after-pack.ts",
         "mobile-behavior/run.ts",

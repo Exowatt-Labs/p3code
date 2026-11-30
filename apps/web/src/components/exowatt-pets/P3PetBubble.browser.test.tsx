@@ -51,3 +51,19 @@ it("auto-dismisses after a few seconds, longer when it needs you", async () => {
   vi.advanceTimersByTime(P3_PET_BUBBLE_MS.finished);
   await expect.element(button).not.toBeInTheDocument();
 });
+
+it("never stays open under a resting pointer: hovering restarts the count once", async () => {
+  using _timers = fakeTimers();
+  await using _screen = await render(<P3PetBubble anchor={anchor} />);
+  p3PetBubbles.push(bubble("Tyr", "finished"));
+  const button = page.getByTestId("p3-pet-bubble");
+  await expect.element(button).toBeInTheDocument();
+  vi.advanceTimersByTime(P3_PET_BUBBLE_MS.finished - 1);
+  await userEvent.hover(button);
+  vi.advanceTimersByTime(P3_PET_BUBBLE_MS.finished - 1);
+  await expect.element(button).toBeInTheDocument();
+  await userEvent.unhover(button);
+  await userEvent.hover(button);
+  vi.advanceTimersByTime(1);
+  await expect.element(button).not.toBeInTheDocument();
+});
