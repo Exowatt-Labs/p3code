@@ -504,11 +504,7 @@ describe("assetUrlStateFromResult", () => {
       reason: "not-found",
       checkedPath: "/work/zip/shot.png",
     });
-    expect(notFound()).toEqual({
-      _tag: "Failure",
-      reason: "not-found",
-      checkedPath: "zip/shot.png",
-    });
+    expect(notFound()).toEqual({ _tag: "Failure", reason: "not-found" });
     expect(
       assetUrlStateFromResult(
         AsyncResult.failure(Cause.die(new Error("boom"))),

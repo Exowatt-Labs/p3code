@@ -123,12 +123,10 @@ export function assetUrlStateFromResult(
   if (result._tag === "Failure") {
     const error = Cause.squash(result.cause);
     if (!isAssetNotFoundError(error)) return { _tag: "Failure" };
-    const checkedPath =
-      error.checkedPath ?? ("path" in error.resource ? error.resource.path : undefined);
     return {
       _tag: "Failure",
       reason: "not-found",
-      ...(checkedPath !== undefined ? { checkedPath } : {}),
+      ...(error.checkedPath !== undefined ? { checkedPath: error.checkedPath } : {}),
     };
   }
   if (httpBaseUrl === null || result._tag !== "Success") return { _tag: "Loading" };

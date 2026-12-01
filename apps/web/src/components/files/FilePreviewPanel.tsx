@@ -513,16 +513,8 @@ function WorkspaceAudioPreview(props: {
       />
     );
   }
-  if (url !== null && failedUrl === url) {
-    return (
-      <FileSurfaceFailure
-        message="Unable to load audio."
-        path={props.absolutePath}
-        onRetry={retry}
-      />
-    );
-  }
   if (url === null) return <FileSurfaceLoading />;
+  // A file the browser cannot decode is still worth saving.
   return (
     <>
       <WorkspaceMediaSaveBar
@@ -534,12 +526,20 @@ function WorkspaceAudioPreview(props: {
           asset: { environmentId: props.environmentId, resource },
         }}
       />
-      <AudioPreview
-        src={url}
-        name={props.name}
-        revision={revision}
-        onError={() => setFailedUrl(url)}
-      />
+      {failedUrl === url ? (
+        <FileSurfaceFailure
+          message="Unable to load audio."
+          path={props.absolutePath}
+          onRetry={retry}
+        />
+      ) : (
+        <AudioPreview
+          src={url}
+          name={props.name}
+          revision={revision}
+          onError={() => setFailedUrl(url)}
+        />
+      )}
     </>
   );
 }
