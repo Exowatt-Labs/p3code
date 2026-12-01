@@ -24,6 +24,12 @@ export const EXOWATT_CHANGELOG: ReadonlyArray<ExowattChangelogRelease> = [
   {
     version: EXOWATT_CHANGELOG_NEXT_VERSION,
     upstream: "0.1.10",
+    items: [],
+  },
+  {
+    version: "0.1.10-exowatt.2248",
+    date: "2026-12-01",
+    upstream: "0.1.10",
     items: [
       "Romeo the pet now shows up as soon as Pets is on, sits bottom-right out of the way, and watches all your threads: he waves when one needs you and a small bubble says which (click it to open that thread).",
       "Meet Koi, a pet koi drawn in the Koi theme's dots and glyphs. It shows up by itself with the Koi theme (Romeo with the others), surfaces with ripples when a thread needs you, and a click on it opens that thread.",
