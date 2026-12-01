@@ -372,6 +372,24 @@
       ]
     },
     {
+      "id": "media-preview-save-and-not-found",
+      "title": "File preview: visible Save file for image/video/audio, and a not-found message naming the machine and path",
+      "anchors": [
+        {
+          "file": "apps/web/src/components/files/FilePreviewPanel.tsx",
+          "contains": ["<WorkspaceMediaSaveBar", "File not found on ${environmentLabel}"]
+        },
+        {
+          "file": "packages/client-runtime/src/state/assets.ts",
+          "contains": ["reason: \"not-found\""]
+        },
+        {
+          "file": "apps/server/src/assets/AssetAccess.ts",
+          "contains": ["checkedPath: resolved.absolutePath"]
+        }
+      ]
+    },
+    {
       "id": "fork-feature-guard",
       "title": "This guard runs on every PR",
       "anchors": [

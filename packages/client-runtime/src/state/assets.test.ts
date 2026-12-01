@@ -28,6 +28,7 @@ import { resolveMediaSource } from "../mediaSource.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
+  assetUrlStateFromResult,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   makeRevisionedAssetUrlFamily,
@@ -476,5 +477,39 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+});
+
+describe("assetUrlStateFromResult", () => {
+  it("reports a missing file with the path the server looked up", () => {
+    const resource = {
+      _tag: "workspace-file" as const,
+      threadId: ThreadId.make("thread-1"),
+      path: "zip/shot.png",
+    };
+    const notFound = (checkedPath?: string) =>
+      assetUrlStateFromResult(
+        AsyncResult.failure(
+          Cause.fail(
+            new AssetWorkspaceAssetNotFoundError({
+              resource,
+              ...(checkedPath !== undefined ? { checkedPath } : {}),
+            }),
+          ),
+        ),
+        "http://localhost",
+      );
+    expect(notFound("/work/zip/shot.png")).toEqual({
+      _tag: "Failure",
+      reason: "not-found",
+      checkedPath: "/work/zip/shot.png",
+    });
+    expect(notFound()).toEqual({ _tag: "Failure", reason: "not-found" });
+    expect(
+      assetUrlStateFromResult(
+        AsyncResult.failure(Cause.die(new Error("boom"))),
+        "http://localhost",
+      ),
+    ).toEqual({ _tag: "Failure" });
   });
 });

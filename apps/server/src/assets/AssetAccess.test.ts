@@ -429,6 +429,18 @@ describe("AssetAccess", () => {
           }).pipe(Effect.flip);
           expect(error._tag).toBe("AssetPreviewTypeValidationError");
         }
+        const missing = yield* issueAssetUrl({
+          resource: {
+            _tag: "workspace-file",
+            threadId: ThreadId.make("thread-1"),
+            path: "zip/missing.png",
+          },
+          workspaceRoot: root,
+        }).pipe(Effect.flip);
+        expect(missing).toMatchObject({
+          _tag: "AssetWorkspaceAssetNotFoundError",
+          checkedPath: path.join(root, "zip", "missing.png"),
+        });
       }).pipe(Effect.provide(layerTest)),
   );
 
