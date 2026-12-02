@@ -16,6 +16,7 @@ import { cn } from "~/lib/utils";
 import { exowattThreadIconsEnvironment } from "../../state/exowattThreadIcons";
 import { useEnvironmentQuery } from "../../state/query";
 import { EXOWATT_THREAD_ICON_GLYPHS } from "./exowattThreadIconGlyphs";
+import { splitLeadingEmoji } from "./exowattTitleEmoji";
 
 /** The icon to draw for a thread: the stored pick, else the title's keyword pick. */
 export function useExowattThreadIconName(
@@ -50,6 +51,31 @@ export function ExowattFontAwesomeGlyph(props: {
       {/* Free-solid glyphs are one path; duotone ones would be two. */}
       <path fill="currentColor" d={typeof path === "string" ? path : path.join(" ")} />
     </svg>
+  );
+}
+
+/** The title's leading emoji when it has one, else its Font Awesome glyph. */
+export function ExowattThreadGlyph(props: {
+  readonly icon: ExowattThreadIconName;
+  readonly title: string;
+  readonly className: string;
+}) {
+  const { emoji } = splitLeadingEmoji(props.title);
+  return emoji === null ? (
+    <ExowattFontAwesomeGlyph icon={props.icon} className={props.className} />
+  ) : (
+    <span
+      aria-hidden
+      data-thread-emoji={emoji}
+      // Callers size the emoji with a text class; line-height comes last so it is not merged away.
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center",
+        props.className,
+        "leading-none",
+      )}
+    >
+      {emoji}
+    </span>
   );
 }
 
@@ -99,7 +125,7 @@ export function ExowattThreadIcon(props: {
         props.className,
       )}
     >
-      <ExowattFontAwesomeGlyph icon={icon} className="size-3.5" />
+      <ExowattThreadGlyph icon={icon} title={props.title} className="size-3.5 text-sm" />
       <span
         role="img"
         aria-label={dot.label}

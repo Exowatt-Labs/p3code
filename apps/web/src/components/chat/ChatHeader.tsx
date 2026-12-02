@@ -33,7 +33,8 @@ import { WorkspaceEndStateLabel } from "./TimelineWorkspaceStateRow";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../exowatt/ExowattThreadIcon";
+import { ExowattThreadGlyph, useExowattThreadIconName } from "../exowatt/ExowattThreadIcon";
+import { splitLeadingEmoji } from "../exowatt/exowattTitleEmoji";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -278,6 +279,8 @@ export const ChatHeader = memo(function ChatHeader({
       </WorkspaceBreadcrumbItem>
     </>
   ) : null;
+  // exowatt: a leading emoji is the avatar, so the title text drops it.
+  const shownTitle = splitLeadingEmoji(activeThreadTitle).rest;
   return (
     <div
       ref={breadcrumbContainerRef}
@@ -370,7 +373,7 @@ export const ChatHeader = memo(function ChatHeader({
                 }
               >
                 <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
-                  <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+                  <WorkspaceBreadcrumbText>{shownTitle}</WorkspaceBreadcrumbText>
                 </h2>
               </TooltipTrigger>
               <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
@@ -386,7 +389,7 @@ export const ChatHeader = memo(function ChatHeader({
                   />
                 }
               >
-                <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
+                <WorkspaceBreadcrumbText>{shownTitle}</WorkspaceBreadcrumbText>
               </TooltipTrigger>
               <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
             </Tooltip>
@@ -463,7 +466,7 @@ function ThreadAvatar(props: {
       data-thread-avatar={icon}
       className="hidden size-7 shrink-0 items-center justify-center rounded-full bg-muted/70 text-foreground/85 ring-1 ring-border/70 ring-inset sm:flex"
     >
-      <ExowattFontAwesomeGlyph icon={icon} className="size-3.5" />
+      <ExowattThreadGlyph icon={icon} title={props.title} className="size-3.5 text-sm" />
     </span>
   );
 }

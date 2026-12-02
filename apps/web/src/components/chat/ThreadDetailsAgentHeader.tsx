@@ -4,7 +4,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { useEnvironmentProviders } from "../../state/environments";
 import { useQuietThreadShell } from "../../state/entities";
-import { ExowattFontAwesomeGlyph, useExowattThreadIconName } from "../exowatt/ExowattThreadIcon";
+import { ExowattThreadGlyph, useExowattThreadIconName } from "../exowatt/ExowattThreadIcon";
+import { splitLeadingEmoji } from "../exowatt/exowattTitleEmoji";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 /** The thread's agent, like a contact card: what it works on, where, and on which model. */
@@ -37,11 +38,11 @@ export function ThreadDetailsAgentHeader({
         data-thread-avatar={icon}
         className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted/70 text-foreground/85 ring-1 ring-border/70 ring-inset"
       >
-        <ExowattFontAwesomeGlyph icon={icon} className="size-4" />
+        <ExowattThreadGlyph icon={icon} title={shell.title} className="size-4 text-base" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-sm leading-5 font-semibold text-foreground">
-          {shell.title}
+          {splitLeadingEmoji(shell.title).rest}
         </span>
         {/* Titles run long, so the project shares the model's line instead of the title's. */}
         <span className="flex min-w-0 items-center gap-1 text-xs leading-4 text-muted-foreground">
