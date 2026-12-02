@@ -8,9 +8,8 @@ This repo is Exowatt's internal distribution of
 - `exowatt/main` = an upstream stable or nightly tag + a small, ordered patch
   stack (every Exowatt change is its own commit on top of the tag).
 - The Roadrunner release pipeline ([`.woodpecker/release.yaml`](../.woodpecker/release.yaml),
-  body [`release.sh`](release.sh)) runs on the Roadrunner macOS agent (host being replaced),
-  selected by label only (`platform: darwin/arm64`, `tier: macos`). Its push trigger is off
-  since 2026-11-12 (no macOS agent; manual `RELEASE=1` only). With it on, it builds every eligible
+  body [`release.sh`](release.sh)) runs on the Roadrunner macOS agent (`rr-macos-1`, the office
+  Mac mini), selected by label only (`platform: darwin/arm64`, `tier: macos`). It builds every eligible
   push to `exowatt/main` from that exact commit without a rebase (docs/CI-only pushes and the
   release bot's own `exowatt: changelog: finalize …` / `[skip release]` commits are skipped).
   Rebasing onto a new upstream tag is manual only: run the pipeline on `exowatt/main` with
