@@ -59,13 +59,23 @@ function before(earlier: string, later: string) {
   assert.isBelow(a, b, `${earlier} must come before ${later}`);
 }
 
-itWithPipelines("releases exowatt/main on macOS by hand, with the exo-macsign secrets", () => {
+itWithPipelines("releases exowatt/main pushes on macOS, with the exo-macsign secrets", () => {
   assert.deepStrictEqual(pipeline.labels, { platform: "darwin/arm64", tier: "macos" });
-  // The push trigger stays off until Roadrunner has a macOS agent again (see release.yaml).
   assert.deepStrictEqual(
     pipeline.when.map((clause) => clause.event),
-    ["manual"],
+    ["push", "manual"],
   );
+  const push = whenFor("push");
+  assert.equal(push.branch, "exowatt/main");
+  assert.include(String(push.evaluate), 'not (CI_COMMIT_MESSAGE contains "[skip release]")');
+  assert.include(
+    String(push.evaluate),
+    'not (CI_COMMIT_MESSAGE startsWith "exowatt: changelog: finalize ")',
+  );
+  assert.include(push.path?.exclude ?? [], "docs/**");
+  assert.notInclude(push.path?.exclude ?? [], ".woodpecker/release.yaml");
+  assert.notInclude(push.path?.exclude ?? [], "exowatt/release.sh");
+
   const manual = whenFor("manual");
   assert.equal(manual.branch, "exowatt/main");
   assert.equal(manual.evaluate, 'RELEASE == "1"');
