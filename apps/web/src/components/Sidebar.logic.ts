@@ -55,19 +55,31 @@ import { shortcutModifierStore } from "../shortcutModifierState";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 
-export function shouldNavigateAfterThreadPark(input: {
+/** The row below a parked thread, else the nearest above, so the advance stays beside it. */
+export function resolveParkNeighborKey(
+  orderedKeys: readonly string[],
+  threadKey: string,
+  canOpen: (key: string) => boolean,
+): string | null {
+  const index = orderedKeys.indexOf(threadKey);
+  if (index === -1) return null;
+  return (
+    orderedKeys.slice(index + 1).find(canOpen) ??
+    orderedKeys.slice(0, index).findLast(canOpen) ??
+    null
+  );
+}
+
+export function shouldNavigateAfterSnooze(input: {
   readonly threadKey: string;
   readonly currentThreadKey: string | null;
-  readonly action: "settle" | "snooze";
   readonly now: string;
-  readonly thread: (ThreadSnoozeShell & Pick<SidebarThreadSummary, "settledOverride">) | null;
+  readonly thread: ThreadSnoozeShell | null;
 }): boolean {
   return (
     input.threadKey === input.currentThreadKey &&
     input.thread !== null &&
-    (input.action === "settle"
-      ? input.thread.settledOverride === "settled"
-      : effectiveSnoozed(input.thread, { now: input.now }))
+    effectiveSnoozed(input.thread, { now: input.now })
   );
 }
 
