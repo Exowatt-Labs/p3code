@@ -1789,7 +1789,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const nextCardKey = resolveParkNeighborKey(
       orderedKeys,
       threadKey,
-      (key) => !settledKeys.has(key) && !snoozedKeys.has(key) && !coParkingKeys?.has(key),
+      (key) =>
+        !settledKeys.has(key) &&
+        !snoozedKeys.has(key) &&
+        !coParkingKeys?.has(key) &&
+        !settlingThreadKeysRef.current.has(key),
     );
     const nextThread = nextCardKey ? threadByKeyRef.current.get(nextCardKey) : null;
     return nextThread
@@ -1809,7 +1813,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       settlingThreadKeysRef.current.add(threadKey);
       // Advance before settling: the collapsed shelf keeps listing a settled open thread, so
       // settling first slides its row to the bottom, then drops it once the advance lands.
-      await planForwardNavigation(threadKey, opts.coSettlingKeys)?.();
+      // The advance is cosmetic; the settle still goes out if it fails.
+      await planForwardNavigation(threadKey, opts.coSettlingKeys)?.().catch(() => undefined);
       const result = await settleThread(threadRef);
       settlingThreadKeysRef.current.delete(threadKey);
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -2386,7 +2391,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       keysAtDrop: target.section === "active" ? activeKeysById : pinnedKeysById,
       assignedKeys: new Map(assignments.map(({ id, orderKey }) => [id, orderKey])),
     };
-    setOptimisticDrop(drop);
+    // Dropping the open thread on a collapsed Settled shelf would show it there until the advance.
+    const advance = plan.kind === "settle" ? planForwardNavigation(activeKey) : null;
+    if (advance === null) setOptimisticDrop(drop);
     void (async () => {
       const run = async (
         operation: Promise<AtomCommandResult<unknown, unknown>>,
@@ -2410,7 +2417,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       switch (plan.kind) {
         case "settle": {
           settlingThreadKeysRef.current.add(activeKey);
-          await planForwardNavigation(activeKey)?.();
+          if (advance !== null) {
+            await advance().catch(() => undefined);
+            setOptimisticDrop(drop);
+          }
           await run(settleThread(threadRef), "Failed to settle thread").finally(() =>
             settlingThreadKeysRef.current.delete(activeKey),
           );
