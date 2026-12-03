@@ -1799,7 +1799,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return nextThread
       ? () => navigateToThread(scopeThreadRef(nextThread.environmentId, nextThread.id))
       : shell
-        ? () => handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId))
+        ? () => {
+            // Opening a draft can wait on a remote read; the settle must not wait for it.
+            void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
+            return Promise.resolve();
+          }
         : () => router.navigate({ to: "/" });
   };
 
@@ -2391,9 +2395,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       keysAtDrop: target.section === "active" ? activeKeysById : pinnedKeysById,
       assignedKeys: new Map(assignments.map(({ id, orderKey }) => [id, orderKey])),
     };
-    // Dropping the open thread on a collapsed Settled shelf would show it there until the advance.
-    const advance = plan.kind === "settle" ? planForwardNavigation(activeKey) : null;
-    if (advance === null) setOptimisticDrop(drop);
+    setOptimisticDrop(drop);
     void (async () => {
       const run = async (
         operation: Promise<AtomCommandResult<unknown, unknown>>,
@@ -2417,10 +2419,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       switch (plan.kind) {
         case "settle": {
           settlingThreadKeysRef.current.add(activeKey);
-          if (advance !== null) {
-            await advance().catch(() => undefined);
-            setOptimisticDrop(drop);
-          }
+          await planForwardNavigation(activeKey)?.().catch(() => undefined);
           await run(settleThread(threadRef), "Failed to settle thread").finally(() =>
             settlingThreadKeysRef.current.delete(activeKey),
           );
