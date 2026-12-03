@@ -28,7 +28,8 @@ import {
   sortPinnedThreadsForSidebar,
   sortScopedProjectsForSidebar,
   sortSidebarV2ProjectGroups,
-  shouldNavigateAfterThreadPark,
+  shouldNavigateAfterSnooze,
+  resolveParkNeighborKey,
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
@@ -938,34 +939,36 @@ describe("resolveSidebarSweepKeys", () => {
   });
 });
 
-describe("navigation after parking a thread", () => {
+describe("resolveParkNeighborKey", () => {
+  const ordered = ["a", "b", "c", "d", "e"];
   it.each([
-    ["settle", "settled", null, "thread", true],
-    ["settle", "active", null, "thread", false],
-    ["settle", "settled", null, "other-thread", false],
-    ["snooze", null, "2099-01-01T00:00:00.000Z", "thread", true],
-    ["snooze", null, null, "thread", false],
-    ["snooze", null, "2026-09-12T09:00:00.000Z", "thread", false],
-    ["snooze", null, "2099-01-01T00:00:00.000Z", "thread", false, true],
-    ["snooze", null, "2099-01-01T00:00:00.000Z", "other-thread", false],
+    ["c", [], "d"],
+    ["c", ["d", "e"], "b"],
+    ["e", [], "d"],
+    ["e", ["d"], "c"],
+    ["a", ["b", "c", "d", "e"], null],
+    ["gone", [], null],
+  ] as const)("from %s skipping %j opens %s", (current, parked: readonly string[], expected) => {
+    expect(resolveParkNeighborKey(ordered, current, (key) => !parked.includes(key))).toBe(expected);
+  });
+});
+
+describe("navigation after snoozing a thread", () => {
+  it.each([
+    ["2099-01-01T00:00:00.000Z", "thread", true],
+    [null, "thread", false],
+    ["2026-09-12T09:00:00.000Z", "thread", false],
+    ["2099-01-01T00:00:00.000Z", "thread", false, true],
+    ["2099-01-01T00:00:00.000Z", "other-thread", false],
   ] as const)(
-    "%s with state %s / %s on %s navigates: %s",
-    (
-      action,
-      settledOverride,
-      snoozedUntil,
-      currentThreadKey,
-      expected,
-      hasPendingApprovals: boolean = false,
-    ) => {
+    "snoozed until %s on %s navigates: %s",
+    (snoozedUntil, currentThreadKey, expected, hasPendingApprovals: boolean = false) => {
       expect(
-        shouldNavigateAfterThreadPark({
+        shouldNavigateAfterSnooze({
           threadKey: "thread",
           currentThreadKey,
-          action,
           now: "2026-09-12T10:00:00.000Z",
           thread: {
-            settledOverride,
             snoozedUntil,
             snoozedAt: null,
             session: null,
