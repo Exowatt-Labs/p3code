@@ -15,6 +15,7 @@ import { exowattSidebarThreadNeedsUser } from "./exowattSidebarFilter";
 import type { ExowattSidebarChildSummary } from "./exowattSidebarNesting";
 import { ExowattSidebarRelationshipChip } from "./ExowattSidebarRelationshipChip";
 import { ExowattThreadIcon, type ExowattThreadIconStatus } from "./ExowattThreadIcon";
+import { splitLeadingEmoji } from "./exowattTitleEmoji";
 import type { ExowattSidebarOrigin } from "./exowattSidebarProvenance";
 
 /** Everything a parent row needs to render its nested subagents. */
@@ -164,7 +165,7 @@ export function ExowattSidebarChildList(props: {
                 status={childIconStatus(child)}
                 className="text-icon-muted"
               />
-              <span className="min-w-0 flex-1 truncate">{child.title}</span>
+              <span className="min-w-0 flex-1 truncate">{splitLeadingEmoji(child.title).rest}</span>
               <ExowattSidebarRelationshipChip
                 origin={props.nesting.originByKey.get(key)}
                 onNavigate={onOpenChild}

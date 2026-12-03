@@ -122,6 +122,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 // exowatt: P3 row additions (thread icon lead, nested subagents, lineage provenance).
 import { ExowattThreadIcon, type ExowattThreadIconStatus } from "../exowatt/ExowattThreadIcon";
+import { splitLeadingEmoji } from "../exowatt/exowattTitleEmoji";
 import { exowattCompactPullRequestCount } from "../exowatt/exowattSidebarDensity";
 import {
   ExowattSidebarChildChip,
@@ -1081,7 +1082,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       )}
       dir={textDirection(thread.title)}
     >
-      {thread.title}
+      {/* exowatt: a leading emoji moves into the icon slot, which only slim rows draw. */}
+      {variant === "slim" ? splitLeadingEmoji(thread.title).rest : thread.title}
     </span>
   );
 
