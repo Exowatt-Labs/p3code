@@ -126,7 +126,8 @@
             "origin={props.exowattOrigin}",
             "marksThreadMachine(\n    thread.environmentId,\n    primaryEnvironmentId,\n    environmentCatalogReady,\n  )",
             "data-testid=\"sidebar-row-remote-machine\"",
-            "{remoteMachineIndicator}"
+            "{remoteMachineIndicator}",
+            "data-testid=\"sidebar-search-result-remote-machine\""
           ]
         }
       ]

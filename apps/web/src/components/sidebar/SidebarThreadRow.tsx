@@ -1702,12 +1702,23 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
 }) {
   const thread =
     useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ?? props.thread;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const environmentCatalogReady = useAtomValue(environmentCatalogReadyAtom);
+  const remoteMachineLabel = props.environmentLabel ?? "another machine";
+  const marksRemoteMachine = marksThreadMachine(
+    thread.environmentId,
+    primaryEnvironmentId,
+    environmentCatalogReady,
+  );
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
   });
+  const accessibleLabel = marksRemoteMachine
+    ? `${accessibility.label}, On ${remoteMachineLabel}`
+    : accessibility.label;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   // Results only drag out as chat context; the row keeps its own listbox attributes.
   const { listeners: dragListeners, setNodeRef: setDragNodeRef } = useDraggable({
@@ -1789,7 +1800,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               aria-selected={props.isHighlighted}
               aria-current={accessibility.current}
               aria-describedby={`${props.resultId}-pr`}
-              aria-label={accessibility.label}
+              aria-label={accessibleLabel}
               {...dragListeners}
               onMouseMove={props.onHighlight}
               // Focus stays in the search box, as for Enter. A focused result would lose focus as
@@ -1845,6 +1856,14 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                   settled={props.isSettled}
                 />
               </span>
+              {marksRemoteMachine ? (
+                <EnvironmentMachineIcon
+                  kind={props.environmentMachine}
+                  aria-hidden
+                  data-testid="sidebar-search-result-remote-machine"
+                  className="size-3.5 shrink-0 text-muted-foreground/65"
+                />
+              ) : null}
               <span className="w-8 shrink-0 text-right text-xs text-muted-foreground/55 tabular-nums">
                 <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
               </span>
